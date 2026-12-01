@@ -75,11 +75,10 @@ tools/                   level-inspector, tuning-panel, fixture-capture
 Fill these in as the scripts land, and keep them current:
 
 - `pnpm install`
-- `pnpm dev`: WXT development build with hot reload
-- `pnpm build`: production build of the extension
-- `pnpm test`: unit, golden and replay tests (Vitest)
-- `pnpm test:e2e`: Playwright with the unpacked extension
-- `pnpm check`: lint, import rules and every CI gate
+- `pnpm test`: unit, golden and replay tests (Vitest), through Turborepo
+- `pnpm typecheck`: TypeScript in every package (`protocol` compiles without the DOM library)
+
+Not yet: `pnpm dev` (WXT development build), `pnpm build` (production build), `pnpm test:e2e` (Playwright with the unpacked extension), `pnpm check` (lint, import rules and every CI gate).
 
 ## Testing notes
 
