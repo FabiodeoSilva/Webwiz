@@ -1,0 +1,203 @@
+{
+  "normVersion": 0,
+  "blocks": [
+    {
+      "kind": "infobox-row",
+      "text": "Clockwork kettle",
+      "section": "",
+      "ref": {
+        "fp": 3933335604325935,
+        "occ": 0,
+        "sec": 5239054864098085,
+        "ord": 0,
+        "quote": "Clockwork kettle"
+      }
+    },
+    {
+      "kind": "infobox-row",
+      "text": "Inventor Odile Marchetti",
+      "section": "",
+      "ref": {
+        "fp": 6632029664129680,
+        "occ": 0,
+        "sec": 5239054864098085,
+        "ord": 1,
+        "quote": "Inventor Odile Marchetti",
+        "key": "infobox:Inventor"
+      }
+    },
+    {
+      "kind": "infobox-row",
+      "text": "Power Wound spring",
+      "section": "",
+      "ref": {
+        "fp": 7916067051660214,
+        "occ": 0,
+        "sec": 5239054864098085,
+        "ord": 2,
+        "quote": "Power Wound spring",
+        "key": "infobox:Power"
+      }
+    },
+    {
+      "kind": "p",
+      "text": "A clockwork kettle is an imaginary appliance that boils water with a wound spring instead of electricity. It appears in several invented catalogues.",
+      "section": "",
+      "ref": {
+        "fp": 2238794464536248,
+        "occ": 0,
+        "sec": 5239054864098085,
+        "ord": 3,
+        "quote": "A clockwork kettle is an"
+      }
+    },
+    {
+      "kind": "heading",
+      "text": "History",
+      "section": "History",
+      "ref": {
+        "fp": 2062690503916383,
+        "occ": 0,
+        "sec": 2062690503916383,
+        "ord": 0,
+        "quote": "History",
+        "key": "heading:History"
+      }
+    },
+    {
+      "kind": "figure",
+      "text": "",
+      "section": "History",
+      "ref": {
+        "fp": 5239054864098085,
+        "occ": 0,
+        "sec": 2062690503916383,
+        "ord": 1,
+        "quote": "",
+        "key": "file:Clockwork kettle patent.jpg"
+      }
+    },
+    {
+      "kind": "caption",
+      "text": "Drawing from the 1902 Spring Appliances catalogue",
+      "section": "History",
+      "ref": {
+        "fp": 4739813367654050,
+        "occ": 0,
+        "sec": 2062690503916383,
+        "ord": 2,
+        "quote": "Drawing from the 1902 Sp"
+      }
+    },
+    {
+      "kind": "p",
+      "text": "The first design used a key on the base. Winding it forty times gave about 1.5 litres of boiling water.",
+      "section": "History",
+      "ref": {
+        "fp": 4165055701330144,
+        "occ": 0,
+        "sec": 2062690503916383,
+        "ord": 3,
+        "quote": "The first design used a "
+      }
+    },
+    {
+      "kind": "heading",
+      "text": "Later models",
+      "section": "History > Later models",
+      "ref": {
+        "fp": 7506612488257057,
+        "occ": 0,
+        "sec": 4370427663030179,
+        "ord": 0,
+        "quote": "Later models",
+        "key": "heading:Later models"
+      }
+    },
+    {
+      "kind": "li",
+      "text": "The Marchetti II, with a second spring",
+      "section": "History > Later models",
+      "ref": {
+        "fp": 6436991751437063,
+        "occ": 0,
+        "sec": 4370427663030179,
+        "ord": 1,
+        "quote": "The Marchetti II, with a"
+      }
+    },
+    {
+      "kind": "li",
+      "text": "A travel version",
+      "section": "History > Later models",
+      "ref": {
+        "fp": 7532699175236308,
+        "occ": 0,
+        "sec": 4370427663030179,
+        "ord": 2,
+        "quote": "A travel version"
+      }
+    },
+    {
+      "kind": "li",
+      "text": "The silent model",
+      "section": "History > Later models",
+      "ref": {
+        "fp": 281532552975668,
+        "occ": 0,
+        "sec": 4370427663030179,
+        "ord": 3,
+        "quote": "The silent model"
+      }
+    },
+    {
+      "kind": "p",
+      "text": "It whistles twice, and then it rests.",
+      "section": "History > Later models",
+      "ref": {
+        "fp": 5024692329161031,
+        "occ": 0,
+        "sec": 4370427663030179,
+        "ord": 4,
+        "quote": "It whistles twice, and t"
+      }
+    },
+    {
+      "kind": "p",
+      "text": "The first design used a key on the base.",
+      "section": "History > Later models",
+      "ref": {
+        "fp": 6219820486235972,
+        "occ": 0,
+        "sec": 4370427663030179,
+        "ord": 5,
+        "quote": "The first design used a "
+      }
+    },
+    {
+      "kind": "heading",
+      "text": "See also",
+      "section": "See also",
+      "ref": {
+        "fp": 805478618265039,
+        "occ": 0,
+        "sec": 805478618265039,
+        "ord": 0,
+        "quote": "See also",
+        "key": "heading:See also"
+      }
+    },
+    {
+      "kind": "li",
+      "text": "Steam whistle",
+      "section": "See also",
+      "ref": {
+        "fp": 740180289934965,
+        "occ": 0,
+        "sec": 805478618265039,
+        "ord": 1,
+        "quote": "Steam whistle"
+      }
+    }
+  ]
+}

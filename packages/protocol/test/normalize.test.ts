@@ -1,0 +1,244 @@
+import { describe, expect, it } from "vitest";
+import { NORM_VERSION, blockRef, hash53, normalize, quoteOf, type NormBlock } from "../src/index.js";
+import { contentTree } from "./support/html.js";
+
+const page = (body: string) => `<!doctype html><html><body><div class="mw-parser-output">${body}</div></body></html>`;
+const blocks = (body: string) => normalize(contentTree(page(body)));
+const texts = (body: string) => blocks(body).map((b) => [b.kind, b.text]);
+
+describe("normVersion", () => {
+  it("is v0 until spikes S5 and S11 freeze v1", () => {
+    expect(NORM_VERSION).toBe(0);
+  });
+});
+
+describe("block extraction", () => {
+  it("maps content tags to block kinds, in source order", () => {
+    expect(
+      texts(`
+        <p>Lead.</p>
+        <h2>History</h2>
+        <ul><li>One</li></ul>
+        <blockquote>Quoted.</blockquote>
+        <table><caption>Cap</caption><tr><th>H</th><td>D</td></tr></table>
+        <figure><a href="/wiki/File:A.jpg"><img></a><figcaption>Fig.</figcaption></figure>
+        <h3>Sub</h3><h4>Subsub</h4><h5>Five</h5><h6>Six</h6>`),
+    ).toEqual([
+      ["p", "Lead."],
+      ["heading", "History"],
+      ["li", "One"],
+      ["quote", "Quoted."],
+      ["caption", "Cap"],
+      ["cell", "H"],
+      ["cell", "D"],
+      ["figure", ""],
+      ["caption", "Fig."],
+      ["heading", "Sub"],
+      ["heading", "Subsub"],
+      ["heading", "Five"],
+      ["heading", "Six"],
+    ]);
+  });
+
+  it("ignores wrapper elements", () => {
+    expect(texts(`<section><div><div><p>Deep</p></div></div></section>`)).toEqual([["p", "Deep"]]);
+  });
+
+  it("drops text outside any block", () => {
+    expect(texts(`Loose text<div>more loose</div><p>Kept</p>`)).toEqual([["p", "Kept"]]);
+  });
+
+  it("gives nested blocks their own text only", () => {
+    expect(texts(`<ul><li>Outer<ul><li>Inner</li></ul> tail</li></ul>`)).toEqual([
+      ["li", "Outer tail"],
+      ["li", "Inner"],
+    ]);
+    expect(texts(`<blockquote><p>First</p><p>Second</p></blockquote>`)).toEqual([
+      ["p", "First"],
+      ["p", "Second"],
+    ]);
+  });
+
+  it("drops empty blocks, except figures", () => {
+    expect(texts(`<p> </p><p class="mw-empty-elt"></p><h2></h2><figure><img></figure>`)).toEqual([["figure", ""]]);
+  });
+
+  it("numbers blocks in source order", () => {
+    expect(blocks(`<p>a</p><p>b</p><p>c</p>`).map((b) => b.index)).toEqual([0, 1, 2]);
+  });
+
+  it("passes the adapter's element reference through", () => {
+    expect(blocks(`<p>a</p><h2>b</h2>`).map((b) => b.el)).toEqual(["p", "h2"]);
+  });
+});
+
+describe("text cleanup", () => {
+  it("collapses all whitespace, including no-break spaces, and trims", () => {
+    expect(texts(`<p>  10 km \n\t of   road  </p>`)).toEqual([["p", "10 km of road"]]);
+  });
+
+  it("applies Unicode NFC", () => {
+    expect(blocks(`<p>Café</p>`)[0]?.text).toBe("Café");
+  });
+
+  it("joins inline elements without adding spaces", () => {
+    expect(texts(`<p>A <b>bold</b>ly <a href="/wiki/X">linked</a>, <i>it</i>alic</p>`)).toEqual([
+      ["p", "A boldly linked, italic"],
+    ]);
+  });
+
+  it("separates block-level children with a space, however the engine spaced them", () => {
+    expect(texts(`<p>line one<br>line two</p>`)).toEqual([["p", "line one line two"]]);
+    expect(texts(`<blockquote>a<div>b</div>c</blockquote>`)).toEqual([["quote", "a b c"]]);
+  });
+});
+
+describe("exclusions (markup only, never computed visibility)", () => {
+  it("drops citation markers", () => {
+    expect(texts(`<p>Fact.<sup class="reference"><a href="#cite_note-1">[1]</a></sup> More.</p>`)).toEqual([
+      ["p", "Fact. More."],
+    ]);
+    expect(texts(`<p>Fact.<sup class="mw-ref reference" typeof="mw:Extension/ref"><a>[1]</a></sup></p>`)).toEqual([
+      ["p", "Fact."],
+    ]);
+  });
+
+  it("drops [edit] links", () => {
+    expect(
+      texts(`<div class="mw-heading mw-heading2"><h2 id="History">History</h2><span class="mw-editsection">[<a>edit</a>]</span></div>`),
+    ).toEqual([["heading", "History"]]);
+  });
+
+  it("drops navboxes, maintenance and metadata boxes, and anything collapsed by default", () => {
+    expect(
+      texts(`
+        <p>Keep</p>
+        <div class="navbox"><ul><li>Nav</li></ul></div>
+        <table class="vertical-navbox"><tr><td>VNav</td></tr></table>
+        <table class="box-Refimprove ambox"><tr><td>Fix me</td></tr></table>
+        <div class="metadata"><p>Meta</p></div>
+        <table class="mw-collapsible mw-collapsed"><tr><td>Hidden</td></tr></table>
+        <div class="collapsed"><p>Hidden too</p></div>`),
+    ).toEqual([["p", "Keep"]]);
+  });
+
+  it("drops scripts, styles and other non-text elements", () => {
+    expect(
+      texts(`<style>.x{}</style><p>Text<script>var a = 1;</script><noscript>no js</noscript></p><link rel="x"><meta>`),
+    ).toEqual([["p", "Text"]]);
+  });
+});
+
+describe("infobox rows", () => {
+  const infobox = `
+    <table class="infobox vcard">
+      <tr><th colspan="2" class="infobox-above">Toaster</th></tr>
+      <tr><th class="infobox-label">Inventor</th><td class="infobox-data">Alan MacMasters</td></tr>
+      <tr><th class="infobox-label">Year</th><td class="infobox-data">1893<sup class="reference">[2]</sup></td></tr>
+    </table>`;
+
+  it("makes each row one block, keyed by its label", () => {
+    expect(blocks(infobox).map((b) => [b.kind, b.text, b.key])).toEqual([
+      ["infobox-row", "Toaster", undefined],
+      ["infobox-row", "Inventor Alan MacMasters", "infobox:Inventor"],
+      ["infobox-row", "Year 1893", "infobox:Year"],
+    ]);
+  });
+
+  it("only treats rows as infobox rows inside a table with the infobox class", () => {
+    expect(texts(`<table class="wikitable"><tr><th>A</th><td>B</td></tr></table>`)).toEqual([
+      ["cell", "A"],
+      ["cell", "B"],
+    ]);
+  });
+});
+
+describe("stable keys", () => {
+  it("keys headings by their text", () => {
+    expect(blocks(`<h2 id="Early_life">Early life</h2>`)[0]?.key).toBe("heading:Early life");
+  });
+
+  it("keys figures by file name, from either engine's link format", () => {
+    expect(blocks(`<figure><a href="/wiki/File:Toaster_2.jpg"><img></a></figure>`)[0]?.key).toBe("file:Toaster 2.jpg");
+    expect(blocks(`<figure><a href="./File:Toaster_2.jpg"><img></a></figure>`)[0]?.key).toBe("file:Toaster 2.jpg");
+    expect(blocks(`<figure><a href="/wiki/File:Caf%C3%A9.png?x=1"><img></a></figure>`)[0]?.key).toBe("file:Café.png");
+  });
+
+  it("leaves the key out when there's no stable name", () => {
+    expect(blocks(`<p>x</p><figure><img></figure>`).map((b) => b.key)).toEqual([undefined, undefined]);
+  });
+
+  it("survives a malformed percent-encoding", () => {
+    expect(blocks(`<figure><a href="/wiki/File:Bad%E0%A4.jpg"><img></a></figure>`)[0]?.key).toBe("file:Bad%E0%A4.jpg");
+  });
+});
+
+describe("sections, positions and copies", () => {
+  const doc = `
+    <p>Lead</p>
+    <h2>History</h2><p>Same</p><p>Other</p>
+    <h3>Early life</h3><p>Same</p>
+    <h2>Design</h2><p>Same</p>`;
+
+  it("tracks the heading path, with each heading in its own section", () => {
+    expect(blocks(doc).map((b) => [b.text, b.sectionPath.join(" > "), b.ord])).toEqual([
+      ["Lead", "", 0],
+      ["History", "History", 0],
+      ["Same", "History", 1],
+      ["Other", "History", 2],
+      ["Early life", "History > Early life", 0],
+      ["Same", "History > Early life", 1],
+      ["Design", "Design", 0],
+      ["Same", "Design", 1],
+    ]);
+  });
+
+  it("counts copies of identical text across the whole article", () => {
+    expect(blocks(doc).filter((b) => b.text === "Same").map((b) => b.occ)).toEqual([0, 1, 2]);
+    expect(blocks(doc).find((b) => b.text === "Other")?.occ).toBe(0);
+  });
+
+  it("pops deeper and equal headings when a new heading starts", () => {
+    const b = blocks(`<h2>A</h2><h3>B</h3><h4>C</h4><h3>D</h3><p>x</p><h2>E</h2><p>y</p>`);
+    expect(b.map((x) => x.sectionPath.join(" > "))).toEqual(["A", "A > B", "A > B > C", "A > D", "A > D", "E", "E"]);
+  });
+});
+
+describe("blockRef", () => {
+  const ref = (body: string, i = 0) => {
+    const b: NormBlock<unknown> | undefined = blocks(body)[i];
+    if (!b) throw new Error("no block");
+    return blockRef(b);
+  };
+
+  it("builds a BlockRef from the block", () => {
+    expect(ref(`<h2>History</h2><p>The toaster is a small electric kitchen appliance.</p>`, 1)).toEqual({
+      fp: hash53("The toaster is a small electric kitchen appliance."),
+      occ: 0,
+      sec: hash53("History"),
+      ord: 1,
+      quote: "The toaster is a small e",
+    });
+  });
+
+  it("includes the stable key when there is one", () => {
+    expect(ref(`<h2>History</h2>`).key).toBe("heading:History");
+  });
+
+  it("hashes the lead section's empty path", () => {
+    expect(ref(`<p>Lead</p>`).sec).toBe(hash53(""));
+  });
+});
+
+describe("quoteOf", () => {
+  it("takes the first 24 UTF-16 code units", () => {
+    expect(quoteOf("abcdefghijklmnopqrstuvwxyz")).toBe("abcdefghijklmnopqrstuvwx");
+    expect(quoteOf("short")).toBe("short");
+  });
+
+  it("never splits a surrogate pair", () => {
+    const text = "x".repeat(23) + "🧙" + "tail";
+    expect(quoteOf(text)).toBe("x".repeat(23));
+    expect(quoteOf("x".repeat(22) + "🧙tail")).toBe("x".repeat(22) + "🧙");
+  });
+});

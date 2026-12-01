@@ -161,6 +161,31 @@ Air positions are measured in **content em**: the computed font size of the arti
 - **The rules are versioned** (`normVersion`). Changing any rule means a new version plus migrating stored anchors.
 - **One implementation** lives in the shared `protocol` package and runs in the extension, the browser version and the server, backed by golden tests on saved pages.
 
+#### Normalization v0 (draft until S5 and S11 freeze v1)
+
+The exact rules `protocol/normalize` runs today (`normVersion` 0). They are a draft: spikes S5 and S11 test them on captured pages, and v1 is frozen at the F0 exit gate.
+
+- **Input:** a DOM-free tree of the content root (elements with tag, classes and attributes; text nodes). The extension's adapter builds it from the live page; tests and, later, the server build it from HTML. Only markup is read.
+- **Dropped with everything inside:**
+  - tags: `script`, `style`, `link`, `meta`, `noscript`, `template`
+  - classes: `reference` (citation markers), `mw-editsection` ("[edit]"), `navbox`, `vertical-navbox`, `ambox` (maintenance boxes), `metadata`, `mw-collapsed` and `collapsed` (collapsed by default)
+- **Block tags:** `p`; `h2`–`h6` (heading); `li`; `figcaption` and table `caption` (caption); `td` and `th` (cell); `blockquote` (quote); `figure`. Inside a `table` with the `infobox` class, each `tr` is one infobox-row block and its cells aren't blocks of their own.
+- **A block's text is its own text:** descendant text, minus dropped subtrees and minus nested blocks, which become blocks of their own in source order. Text outside every block isn't indexed.
+- **Spacing:** inline elements (`a`, `b`, `i`, `span`, `sup` and the other phrasing tags) join their text directly. Every other element inside a block, `br` included, adds a space before and after, so engines that space tags differently still agree.
+- **Cleanup:** Unicode NFC, then every run of whitespace (ECMAScript `\s`, which includes no-break spaces) becomes one space, then trim.
+- **Empty blocks are dropped,** except figures, which stay as anchors for images.
+- **Stable keys:** `heading:<text>`; `file:<name>` from a figure's first link to `File:` (either engine's link format, percent-decoded, underscores as spaces); `infobox:<label>` from a row's `th` with the `infobox-label` class.
+- **Sections:** a heading closes every open heading at its level or deeper; a block's section path is the texts of the open headings, outermost first, and a heading belongs to its own section. Before the first heading, the path is empty.
+- **BlockRef fields:**
+  - `fp`: FNV-1a 64-bit over the block text's UTF-8 bytes (lone surrogates as U+FFFD), keeping the low 53 bits. It's simple to reproduce on the server in any language. It isn't collision-resistant against a deliberate attacker, and doesn't need to be: `occ`, `sec`, `ord` and `quote` back it up.
+  - `sec`: the same hash over the section path joined with `" > "`.
+  - `ord`: position within the section, the heading being 0.
+  - `occ`: how many earlier blocks in the article have identical text.
+  - `quote`: the first 24 UTF-16 code units, one fewer if the 24th would split a surrogate pair.
+- **Golden tests:** each case pairs the same page in the old parser's markup and in Parsoid's markup; both must produce identical blocks and hashes, and match a golden file stamped with `normVersion`. Changed output without a bump fails CI.
+
+**Known gaps in v0, for S5 and S11 to settle:** definition-list text (`dd`, `dt`, the common indented lines) isn't a block; infobox images have no block of their own; `File:` is matched only by its English name; the map from normalized offsets back to DOM text nodes is built by the adapter in skeleton slice 2.
+
 #### Resolving an anchor to my screen (the backup ladder)
 
 | Step | Match | Confidence |
