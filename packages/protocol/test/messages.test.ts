@@ -1,0 +1,116 @@
+import { describe, expect, it } from "vitest";
+import {
+  ConsentSchema,
+  InventorySchema,
+  MESSAGES_VERSION,
+  PushSchema,
+  ReqSchema,
+  resSchema,
+  RevSchema,
+  type Item,
+} from "../src/index.js";
+
+const item: Item = {
+  id: "item-1",
+  snapshot: { kind: "word", text: "toaster", role: "body", w: 3, h: 1 },
+  source: {
+    lang: "en",
+    pageId: 1,
+    rev: 2,
+    anchor: { kind: "text", block: { fp: 1, occ: 0, sec: 2, ord: 0, quote: "toaster" }, offset: 0 },
+  },
+  held: false,
+  acquiredAt: 0,
+  origin: "local",
+  season: "s0",
+};
+
+describe("requests: game → service worker", () => {
+  it("are at version 1", () => {
+    expect(MESSAGES_VERSION).toBe(1);
+  });
+
+  it.each([
+    { v: 1, t: "game.ready" },
+    { v: 1, t: "game.toggle" },
+    { v: 1, t: "game.claim", confirm: true },
+    { v: 1, t: "game.linkUsed", linkText: "Steam whistle" },
+    { v: 1, t: "game.state", hp: 80 },
+    { v: 1, t: "game.state", questStep: "q1:start" },
+    { v: 1, t: "game.state" },
+    { v: 1, t: "inventory.get" },
+    { v: 1, t: "inventory.add", item, expectedRev: 0 },
+    { v: 1, t: "inventory.remove", itemId: "item-1", expectedRev: 3 },
+    { v: 1, t: "inventory.setHeld", itemId: "item-1", expectedRev: 4 },
+    { v: 1, t: "inventory.setHeld", itemId: null, expectedRev: 4 },
+    { v: 1, t: "telemetry.count", metric: "summons", value: 1 },
+    { v: 1, t: "telemetry.count", metric: "frame_ms_bucket", value: 33 },
+    { v: 1, t: "consent.set", telemetry: true, crashReports: false },
+  ])("accepts $t", (msg) => {
+    expect(ReqSchema.parse(msg)).toEqual(msg);
+  });
+
+  it.each([
+    ["another version", { v: 2, t: "game.ready" }],
+    ["no version", { t: "game.ready" }],
+    ["an unknown type", { v: 1, t: "game.explode" }],
+    ["messages the docs don't define yet", { v: 1, t: "progress.update", patch: {} }],
+    ["an extra field", { v: 1, t: "game.toggle", url: "https://en.wikipedia.org/wiki/Toaster" }],
+    ["a negative revision", { v: 1, t: "inventory.get", expectedRev: -1 }],
+    ["a stale-proof write without expectedRev", { v: 1, t: "inventory.add", item }],
+    ["an invalid item", { v: 1, t: "inventory.add", item: { ...item, season: "s1" }, expectedRev: 0 }],
+    ["a free-text item ID", { v: 1, t: "inventory.remove", itemId: "the kettle", expectedRev: 0 }],
+    ["a metric off the closed list", { v: 1, t: "telemetry.count", metric: "page_title", value: 1 }],
+    ["a metric value out of range", { v: 1, t: "telemetry.count", metric: "frame_ms_bucket", value: 17 }],
+    ["text in a metric value", { v: 1, t: "telemetry.count", metric: "summons", value: "Toaster" }],
+    ["negative health", { v: 1, t: "game.state", hp: -1 }],
+    ["overlong link text", { v: 1, t: "game.linkUsed", linkText: "x".repeat(201) }],
+  ])("rejects %s", (_name, msg) => {
+    expect(ReqSchema.safeParse(msg).success).toBe(false);
+  });
+});
+
+describe("responses", () => {
+  const InventoryRes = resSchema(InventorySchema);
+
+  it("carry data on success", () => {
+    const ok = { ok: true, data: { rev: 5, items: [item] } };
+    expect(InventoryRes.parse(ok)).toEqual(ok);
+    expect(resSchema(RevSchema).parse({ ok: true, data: { rev: 6 } })).toEqual({ ok: true, data: { rev: 6 } });
+  });
+
+  it.each(["stale", "invalid", "locked", "internal"])("carry the %s error", (error) => {
+    expect(InventoryRes.parse({ ok: false, error })).toEqual({ ok: false, error });
+  });
+
+  it("reject other errors, data on failure, or a missing body", () => {
+    expect(InventoryRes.safeParse({ ok: false, error: "nope" }).success).toBe(false);
+    expect(InventoryRes.safeParse({ ok: false, error: "stale", data: { rev: 1, items: [] } }).success).toBe(false);
+    expect(InventoryRes.safeParse({ ok: true }).success).toBe(false);
+    expect(InventoryRes.safeParse({ ok: true, data: { rev: -1, items: [] } }).success).toBe(false);
+  });
+});
+
+describe("pushes: service worker → game", () => {
+  it.each([
+    { v: 1, t: "game.stop", reason: "dismiss" },
+    { v: 1, t: "game.stop", reason: "moved" },
+    { v: 1, t: "game.stop", reason: "update" },
+    { v: 1, t: "game.claimRequest" },
+  ])("accepts $t", (msg) => {
+    expect(PushSchema.parse(msg)).toEqual(msg);
+  });
+
+  it("rejects unknown reasons and types", () => {
+    expect(PushSchema.safeParse({ v: 1, t: "game.stop", reason: "bored" }).success).toBe(false);
+    expect(PushSchema.safeParse({ v: 1, t: "game.ready" }).success).toBe(false);
+  });
+});
+
+describe("consent record (Section 7.1)", () => {
+  it("accepts both switches and when the player was asked", () => {
+    const c = { telemetry: false, crashReports: true, askedAt: 1_764_600_000_000 };
+    expect(ConsentSchema.parse(c)).toEqual(c);
+    expect(ConsentSchema.safeParse({ telemetry: "yes", crashReports: true, askedAt: 0 }).success).toBe(false);
+  });
+});
