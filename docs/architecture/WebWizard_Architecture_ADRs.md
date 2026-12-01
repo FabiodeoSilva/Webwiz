@@ -353,6 +353,8 @@ settle        { obj, ownership#, rest }                             // authorita
 heal          { obj }
 ```
 
+In `protocol/room`, `ownership#` is `ownership`, the launch velocity is `launch: { vx, vy }`, keyframe times are ms after launch, and the flight time is `flightMs`. A refused grab needs no message of its own: the authority replies `{ ok: false, error: "locked" }` (ADR-011). **Healing also raises the ownership number,** so a late `settle` from before the heal is dropped.
+
 **Room snapshot** for late joiners: a list of displaced objects with their state and resting spot.
 
 ### Options considered
@@ -583,7 +585,12 @@ Three shells mean three release pipelines and three sets of platform rules. That
    - an in-page module is the authority for room state (grab, settle, heal).
 
    Later, a `RemoteAuthority` replaces them for shared state. The gameplay code doesn't change.
-2. **Fake latency in dev and test builds.** The local authority can delay and jitter its replies (0, 100 or 250 ms). The end-to-end suite runs at 250 ms in CI, so code that assumes instant success fails early.
+   **The interface, as built in `protocol/authority`:**
+   - `RoomAuthority`: `grab`, `throw`, `settle` and `heal`. `SaveAuthority`: `getInventory`, `addItem`, `removeItem` and `setHeld`, each with `expectedRev`.
+   - Every method is async, even locally, and every reply has the service worker's shape (extension doc, Section 8): `{ ok: true, data }`, or `{ ok: false, error }` with `stale` (old ownership number, or not the owner), `locked` (someone else holds it), `invalid` (fails validation) or `internal`. Gameplay code handles pending and rejected states one way for both.
+   - `LocalRoomAuthority` keeps ADR-002's state machine, validates every message as a server would, and decides requests in arrival order. Its `as(player)` handle acts for one player, so bots can contest grabs in single-player too.
+   - The `SaveAuthority` for Season 0 is the service worker's Store, reached through messages.
+2. **Fake latency in dev and test builds.** The local authority can delay and jitter its replies (0, 100 or 250 ms). The end-to-end suite runs at 250 ms in CI, so code that assumes instant success fails early. `withLatency` wraps any authority: half the delay (plus optional jitter from a seeded generator) before the request is decided, half after. The delay function is passed in, because `protocol` has no clocks.
 3. **Every piece of state has one owner tier:**
 
    | State | MVP owner | Multiplayer owner | Kind |
