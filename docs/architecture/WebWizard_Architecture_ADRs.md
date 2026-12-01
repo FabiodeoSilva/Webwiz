@@ -143,6 +143,13 @@ type Pos =
 
 Air positions are measured in **content em**: the computed font size of the article's body text in that player's browser (measured once per page from a reference paragraph). Using body text, rather than the font size of the anchor block, keeps a jump the same size whether it starts from a paragraph or a large heading, while still scaling with each player's text-size setting. Being in the air is brief: on landing the position becomes "ground" again, so errors never build up.
 
+**What the `protocol` schemas accept** (they reject anything else, including unknown fields):
+- `fp` and `sec`: integers from 0 to 2^53 − 1.
+- `occ` and `ord`: integers from 0 to 65,535, the block limit below.
+- `quote`: at most 24 UTF-16 code units; `key`, when present, is not empty.
+- Text `offset`: an integer from 0 to 65,535 UTF-16 code units; box `u` and `v`: from 0 to 1.
+- Air `dx`, `dy`, `vx`, `vy`: finite numbers in content em and em/s.
+
 #### The normalization rules *are* the protocol
 
 - **Scope:** only the article content area. The exact selector is defined per site and skin by the adapter.

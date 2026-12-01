@@ -247,7 +247,7 @@ content ────────▶ (nothing)                   data + schemas o
 | Workspace | pnpm workspaces + Turborepo | |
 | Unit and replay tests | Vitest | Runs `sim`, `protocol` and recorded replays in Node |
 | Browser tests | Playwright (Chromium with the unpacked extension) | |
-| Schemas | Zod (or similar) | Messages, saved data, content JSON, remote config |
+| Schemas | Zod (or similar) | Messages, saved data, content JSON, remote config. Zod 4 runs with `jitless: true`, set once in `protocol`: otherwise it compiles parsers with `new Function`, which the no-eval rule forbids (Section 10.1) |
 | HUD | Preact, or vanilla TypeScript | Small; works inside a shadow root |
 
 **Lock-in note:** WXT only touches `apps/extension`. Every package is framework-free, so switching build tools would mean rewriting a thin shell, not the game.

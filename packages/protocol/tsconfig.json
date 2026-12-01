@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // protocol is pure: no DOM, no chrome.*, no Node globals (extension doc, Section 4.2)
+    "lib": ["ES2022"],
+    "types": []
+  },
+  "include": ["src", "test"]
+}
