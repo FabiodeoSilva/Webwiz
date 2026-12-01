@@ -206,6 +206,17 @@ Once a block is found, the character position becomes a DOM Range, and its on-sc
 - **The server builds the canonical block table itself.** It fetches the article for a given revision from Wikipedia's API and runs the same normalization code. The table maps short numeric IDs to text hashes, in source order. **Clients never supply the table.** If a client could upload it, a cheater could fake block distances and defeat the server's range checks (ADR-003).
 - **Each room has a current revision:** the newest one the server has a table for. Clients that loaded a different revision build their own local table and match it to the room's table by hash. Blocks that exist only on their side fall back through the ladder above. **Matching happens once per page load and is cached.**
 - **Each live update** carries about 5 bytes of payload, before message framing: block ID (16 bits), character position (16 bits), and a flags byte for ground/air and facing. The limits this implies are 65,535 blocks per article and 65,535 UTF-16 units per block, both far beyond real articles. The protocol must reject anything over them.
+- **Byte layout** (`protocol/update-codec`; big-endian):
+
+  | Field | Size | Present |
+  |---|---|---|
+  | Block ID | u16 | Always |
+  | Character offset (text anchor), or u × 65,535 (box anchor) | u16 | Always |
+  | Flags: bit 0 air, bit 1 facing left (ground only), bit 2 box anchor; bits 3–7 must be 0 | u8 | Always |
+  | v × 65,535 | u16 | Box anchors |
+  | dx, dy in 1/256 em (±128 em); vx, vy in 1/64 em/s (±512 em/s) | 4 × i16 | Air |
+
+  A ground update is 5 bytes (7 on a box anchor); an air update is 13 bytes (15 on a box anchor). The encoder rejects values the fields can't hold, the decoder rejects any other length or set reserved bits, and positions arrive quantized to those steps.
 
 #### Remote players: replicate intent, not the exact path
 
@@ -291,6 +302,7 @@ type Rest =
   | { margin: "left" | "right"; near: BlockRef; dy: number }; // empty space beside a block
 ```
 
+- **`ObjectId`** is an opaque token of 1 to 64 letters, digits, `:`, `_` or `-`, minted by whoever mints objects (the local authority in the MVP, the room server later). It's never built from page text, so it can appear in command logs and crash reports.
 - **Piles anchor to objects, not to the page**, so stacks stay intact in every layout.
 - **Margins exist on wide screens but not narrow ones.** On narrow screens, margin objects dock against the edge of the text column.
 
