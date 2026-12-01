@@ -1,0 +1,89 @@
+// Shapes the extension saves or hands between contexts: prop snapshots
+// (ADR-008, extension doc Section 5.8), inventory items (Section 7.1) and the
+// activeGame record (Section 6.3).
+
+import { AnchorSchema } from "./positions.js";
+import { token, utf16Max } from "./strings.js";
+import { z } from "./zod.js";
+
+const positiveId = z.int().min(1).max(Number.MAX_SAFE_INTEGER);
+const timestampMs = z.int().min(0).max(Number.MAX_SAFE_INTEGER);
+
+/** Which page: language plus page ID, with the revision as information (ADR-001 layer 1). */
+export const PageRefSchema = z.strictObject({
+  /** Wiki language code, as in the subdomain: "en", "simple", "zh-min-nan". */
+  lang: z.string().regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/).max(32),
+  pageId: positiveId,
+  rev: positiveId,
+});
+export type PageRef = z.infer<typeof PageRefSchema>;
+
+// Computed colors as the browser reports them. Snapshot colors end up in our
+// stylesheet, so nothing else gets through: no names, no var(), no url().
+const cssColor = z
+  .string()
+  .regex(/^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0|1|0?\.\d+)\s*)?\)$/);
+
+// A file name on the wiki: no path separators or characters titles can't hold.
+const fileName = z.string().regex(/^[^/\\#<>[\]|{}\u0000-\u001f]{1,255}$/);
+
+const SNAPSHOT_TEXT_MAX = 200;
+const CRATE_LABEL_MAX = 80;
+
+export const PropSnapshotSchema = z
+  .strictObject({
+    kind: z.enum(["heading", "image", "link", "word", "crate"]),
+    /** At most 200 characters, read with textContent. */
+    text: utf16Max(SNAPSHOT_TEXT_MAX).optional(),
+    /** Wikipedia file name, for images. */
+    imageFile: fileName.optional(),
+    /** Styled by OUR stylesheet. */
+    role: z.enum(["h2", "h3", "body", "link", "crate"]),
+    /** Crates only: the element's tag and a short excerpt. */
+    label: utf16Max(CRATE_LABEL_MAX).optional(),
+    /** Crates only: sampled from computed styles. */
+    colors: z.strictObject({ fg: cssColor, bg: cssColor }).optional(),
+    /** Size in content em. */
+    w: z.number().positive(),
+    h: z.number().positive(),
+  })
+  .superRefine((s, ctx) => {
+    const crate = s.kind === "crate";
+    if (crate !== (s.role === "crate")) ctx.addIssue({ code: "custom", message: "role is crate exactly when kind is crate" });
+    if (!crate && (s.label !== undefined || s.colors !== undefined)) {
+      ctx.addIssue({ code: "custom", message: "label and colors are for crates only" });
+    }
+    if (s.kind === "image" && s.imageFile === undefined) ctx.addIssue({ code: "custom", message: "images need imageFile" });
+  });
+export type PropSnapshot = z.infer<typeof PropSnapshotSchema>;
+
+export const ItemSchema = z.strictObject({
+  id: token(),
+  /** The only drawing source (ADR-008). */
+  snapshot: PropSnapshotSchema,
+  /** Where it came from (ADR-001), computed lazily. */
+  source: z.strictObject({ ...PageRefSchema.shape, anchor: AnchorSchema }),
+  held: z.boolean(),
+  acquiredAt: timestampMs,
+  /** Season 0: never economy data (ADR-011). */
+  origin: z.literal("local"),
+  season: z.literal("s0"),
+});
+export type Item = z.infer<typeof ItemSchema>;
+
+const LINK_TEXT_MAX = 200;
+
+export const ActiveGameSchema = z.strictObject({
+  tabId: z.int().min(0),
+  startedAt: timestampMs,
+  hp: z.number().min(0),
+  /** A quest step ID from content data. */
+  questStep: token().optional(),
+  /** Where to appear next. */
+  spawn: z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("top") }),
+    z.strictObject({ kind: z.literal("fromLink"), linkText: utf16Max(LINK_TEXT_MAX) }),
+  ]),
+  lastPage: PageRefSchema,
+});
+export type ActiveGame = z.infer<typeof ActiveGameSchema>;

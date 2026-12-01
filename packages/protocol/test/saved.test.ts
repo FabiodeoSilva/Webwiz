@@ -1,0 +1,163 @@
+import { describe, expect, expectTypeOf, it } from "vitest";
+import {
+  ActiveGameSchema,
+  ItemSchema,
+  PageRefSchema,
+  PropSnapshotSchema,
+  type ActiveGame,
+  type Anchor,
+  type BlockRef,
+  type Item,
+  type PropSnapshot,
+} from "../src/index.js";
+
+// Shapes copied from the extension doc (Sections 5.8, 6.3 and 7.1).
+type DocPropSnapshot = {
+  kind: "heading" | "image" | "link" | "word" | "crate";
+  text?: string | undefined;
+  imageFile?: string | undefined;
+  role: "h2" | "h3" | "body" | "link" | "crate";
+  label?: string | undefined;
+  colors?: { fg: string; bg: string } | undefined;
+  w: number;
+  h: number;
+};
+type DocItem = {
+  id: string;
+  snapshot: DocPropSnapshot;
+  source: { lang: string; pageId: number; rev: number; anchor: Anchor };
+  held: boolean;
+  acquiredAt: number;
+  origin: "local";
+  season: "s0";
+};
+type DocActiveGame = {
+  tabId: number;
+  startedAt: number;
+  hp: number;
+  questStep?: string | undefined;
+  spawn: { kind: "top" } | { kind: "fromLink"; linkText: string };
+  lastPage: { lang: string; pageId: number; rev: number };
+};
+
+const block: BlockRef = { fp: 1, occ: 0, sec: 2, ord: 0, quote: "Etymology" };
+const heading: PropSnapshot = { kind: "heading", text: "Etymology", role: "h2", w: 6.5, h: 1.4 };
+const item: Item = {
+  id: "item-1",
+  snapshot: heading,
+  source: { lang: "en", pageId: 4_212_345, rev: 1_190_000_001, anchor: { kind: "text", block, offset: 0 } },
+  held: true,
+  acquiredAt: 1_764_600_000_000,
+  origin: "local",
+  season: "s0",
+};
+const game: ActiveGame = {
+  tabId: 42,
+  startedAt: 1_764_600_000_000,
+  hp: 100,
+  spawn: { kind: "top" },
+  lastPage: { lang: "en", pageId: 4_212_345, rev: 1_190_000_001 },
+};
+
+describe("types match the extension doc", () => {
+  it("PropSnapshot, Item and ActiveGame", () => {
+    expectTypeOf<PropSnapshot>().toEqualTypeOf<DocPropSnapshot>();
+    expectTypeOf<Item>().toEqualTypeOf<DocItem>();
+    expectTypeOf<ActiveGame>().toEqualTypeOf<DocActiveGame>();
+  });
+});
+
+describe("PageRef", () => {
+  it.each(["en", "de", "simple", "zh-min-nan", "be-tarask"])("accepts language %s", (lang) => {
+    expect(PageRefSchema.safeParse({ lang, pageId: 1, rev: 1 }).success).toBe(true);
+  });
+
+  it.each([
+    ["an uppercase language", { lang: "EN" }],
+    ["a language with a path", { lang: "en/wiki" }],
+    ["page ID 0", { pageId: 0 }],
+    ["a fractional revision", { rev: 1.5 }],
+  ])("rejects %s", (_name, patch) => {
+    expect(PageRefSchema.safeParse({ lang: "en", pageId: 1, rev: 1, ...patch }).success).toBe(false);
+  });
+});
+
+describe("PropSnapshot (ADR-008)", () => {
+  it.each([
+    ["a heading", heading],
+    ["an image", { kind: "image", imageFile: "Brass kettle.png", role: "body", w: 12, h: 9 }],
+    ["a link", { kind: "link", text: "electricity", role: "link", w: 4, h: 1 }],
+    ["a word", { kind: "word", text: "toaster", role: "body", w: 3.2, h: 1 }],
+    [
+      "a crate",
+      {
+        kind: "crate",
+        role: "crate",
+        label: "<table> Year 1893",
+        colors: { fg: "rgb(32, 33, 34)", bg: "rgba(248, 249, 250, 0.9)" },
+        w: 10,
+        h: 4,
+      },
+    ],
+  ])("accepts %s", (_name, snapshot) => {
+    expect(PropSnapshotSchema.parse(snapshot)).toEqual(snapshot);
+  });
+
+  it.each([
+    ["text over 200 UTF-16 units", { ...heading, text: "x".repeat(201) }],
+    ["a zero width", { ...heading, w: 0 }],
+    ["an infinite height", { ...heading, h: Number.POSITIVE_INFINITY }],
+    ["an image without a file", { kind: "image", role: "body", w: 1, h: 1 }],
+    ["a crate role on a heading", { ...heading, role: "crate" }],
+    ["a crate without the crate role", { kind: "crate", role: "body", label: "<p>", w: 1, h: 1 }],
+    ["a label outside a crate", { ...heading, label: "<h2>" }],
+    ["colors outside a crate", { ...heading, colors: { fg: "rgb(0, 0, 0)", bg: "rgb(1, 1, 1)" } }],
+    ["a CSS injection in a color", { kind: "crate", role: "crate", w: 1, h: 1, colors: { fg: "red; background: url(x)", bg: "rgb(0, 0, 0)" } }],
+    ["a named color", { kind: "crate", role: "crate", w: 1, h: 1, colors: { fg: "red", bg: "rgb(0, 0, 0)" } }],
+    ["a file name with a path", { kind: "image", imageFile: "../x.png", role: "body", w: 1, h: 1 }],
+    ["an unknown field", { ...heading, html: "<b>no</b>" }],
+  ])("rejects %s", (_name, snapshot) => {
+    expect(PropSnapshotSchema.safeParse(snapshot).success).toBe(false);
+  });
+});
+
+describe("Item", () => {
+  it("accepts a Season 0 item", () => {
+    expect(ItemSchema.parse(item)).toEqual(item);
+  });
+
+  it.each([
+    ["another origin", { origin: "server" }],
+    ["another season", { season: "s1" }],
+    ["a free-text ID", { id: "my favourite heading" }],
+    ["a negative timestamp", { acquiredAt: -1 }],
+    ["a bad snapshot", { snapshot: { ...heading, w: -1 } }],
+  ])("rejects %s", (_name, patch) => {
+    expect(ItemSchema.safeParse({ ...item, ...patch }).success).toBe(false);
+  });
+
+  it("requires origin and season (ADR-011)", () => {
+    const { origin: _o, ...noOrigin } = item;
+    const { season: _s, ...noSeason } = item;
+    expect(ItemSchema.safeParse(noOrigin).success).toBe(false);
+    expect(ItemSchema.safeParse(noSeason).success).toBe(false);
+  });
+});
+
+describe("ActiveGame", () => {
+  it("accepts the record, with either spawn hint and an optional quest step", () => {
+    expect(ActiveGameSchema.parse(game)).toEqual(game);
+    const fromLink = { ...game, spawn: { kind: "fromLink", linkText: "Steam whistle" }, questStep: "q1:find-kettle" };
+    expect(ActiveGameSchema.parse(fromLink)).toEqual(fromLink);
+  });
+
+  it.each([
+    ["a negative tab ID", { tabId: -1 }],
+    ["negative health", { hp: -5 }],
+    ["a free-text quest step", { questStep: "go find the kettle" }],
+    ["link text over 200 units", { spawn: { kind: "fromLink", linkText: "x".repeat(201) } }],
+    ["an unknown spawn", { spawn: { kind: "random" } }],
+  ])("rejects %s", (_name, patch) => {
+    expect(ActiveGameSchema.safeParse({ ...game, ...patch }).success).toBe(false);
+  });
+});

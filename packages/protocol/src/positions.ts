@@ -5,17 +5,13 @@ import {
   MAX_HASH53,
   QUOTE_MAX_UTF16_UNITS,
 } from "./limits.js";
+import { utf16Max } from "./strings.js";
 import { z } from "./zod.js";
 
 const hash53 = z.int().min(0).max(MAX_HASH53);
 const blockCount = z.int().min(0).max(MAX_BLOCKS_PER_ARTICLE);
 const unitInterval = z.number().min(0).max(1);
 const em = z.number(); // content em; Zod rejects NaN and ±Infinity
-
-// Zod's string .max() counts Unicode code points; ADR-001 counts UTF-16 code
-// units (the unit of JS strings and DOM Ranges), so measure with .length.
-const utf16Max = (max: number) =>
-  z.string().refine((s) => s.length <= max, { message: `At most ${max} UTF-16 code units` });
 
 /** Layer 2: a block, identified by content with backup clues. */
 export const BlockRefSchema = z.strictObject({
