@@ -1,5 +1,6 @@
 // ADR-002: where a moved object comes to rest.
 import { AnchorSchema, BlockRefSchema } from "./positions.js";
+import { token } from "./strings.js";
 import { z } from "./zod.js";
 
 /**
@@ -7,7 +8,7 @@ import { z } from "./zod.js";
  * mints objects (the local authority now, the room server later), never derived
  * from page text, so IDs can go into command logs and crash reports safely.
  */
-export const ObjectIdSchema = z.string().regex(/^[A-Za-z0-9:_-]{1,64}$/);
+export const ObjectIdSchema = token();
 export type ObjectId = z.infer<typeof ObjectIdSchema>;
 
 const em = z.number();

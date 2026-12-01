@@ -629,6 +629,12 @@ type Item = {
 };
 ```
 
+- **What the `protocol` schemas accept** for snapshots, items and `activeGame`, beyond the types above:
+  - snapshot `text` and `linkText` up to 200 UTF-16 code units; a crate `label` up to 80
+  - `colors` only as `rgb()` or `rgba()`, the form computed styles take, because they end up in our stylesheet
+  - `role` is `crate` exactly when `kind` is; `label` and `colors` only on crates; images need `imageFile`, a file name without path characters
+  - `w` and `h` positive; `id` and `questStep` are tokens (1 to 64 letters, digits, `:`, `_` or `-`), never free text
+  - `lang` is a wiki language code (`en`, `simple`, `zh-min-nan`); page and revision IDs are positive integers; `tabId` isn't negative
 - **Season 0 saves carry over as badges only** (ADR-011). Badge eligibility comes from the tester roster on our side, not from these fields, which anyone can edit.
 
 ### 7.2 Writes
