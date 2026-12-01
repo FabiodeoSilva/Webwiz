@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<!-- Synthetic test page: every kind of Wikipedia control, for the page-action safety gate.
+     Not captured from Wikipedia; captured fixtures join it once tools/fixture-capture runs. -->
+<html><body class="mediawiki ns-0 action-view skin-vector-2022">
+<header>
+  <form action="/w/index.php" id="searchform"><input type="search" name="search" id="searchInput"><button type="submit" id="searchButton">Search</button><input type="hidden" name="title" value="Special:Search"></form>
+  <nav id="p-personal"><ul>
+    <li id="pt-createaccount"><a href="/w/index.php?title=Special:CreateAccount">Create account</a></li>
+    <li id="pt-login"><a href="/w/index.php?title=Special:UserLogin&amp;returnto=X">Log in</a></li>
+    <li id="pt-preferences"><a href="/wiki/Special:Preferences">Preferences</a></li>
+  </ul></nav>
+</header>
+<nav id="p-views"><ul>
+  <li id="ca-view"><a href="/wiki/Clockwork_kettle">Read</a></li>
+  <li id="ca-edit"><a href="/w/index.php?title=Clockwork_kettle&amp;action=edit">Edit</a></li>
+  <li id="ca-history"><a href="/w/index.php?title=Clockwork_kettle&amp;action=history">View history</a></li>
+  <li id="ca-watch"><a class="mw-watchlink" href="/w/index.php?title=Clockwork_kettle&amp;action=watch">Watch</a></li>
+</ul></nav>
+<main><div class="mw-parser-output">
+  <p id="links">See <a id="article-link" href="/wiki/Steam_whistle">steam whistle</a>,
+    a <a id="red-link" class="new" href="/w/index.php?title=Brass_spring&amp;action=edit&amp;redlink=1">red link</a>,
+    <a id="external-link" class="external text" href="https://example.org/kettles">an outside site</a>,
+    <a id="other-wiki" href="https://de.wikipedia.org/wiki/Wasserkocher">another language</a>,
+    <a id="special-random" href="/wiki/Special:Random">a random page</a>,
+    <a id="special-logout" href="/wiki/Special:UserLogout">log out</a>,
+    <a id="js-link" href="javascript:alert(1)">a script link</a>,
+    <a id="footnote" href="#cite_note-1">[1]</a> and
+    <a id="file-link" href="/wiki/File:Brass_kettle.png">a file</a>.</p>
+  <div class="mw-heading mw-heading2"><h2 id="History">History</h2><span class="mw-editsection">[<a id="section-edit" href="/w/index.php?title=Clockwork_kettle&amp;action=edit&amp;section=1">edit</a>]</span></div>
+  <table class="wikitable mw-collapsible"><caption><span class="mw-collapsible-toggle"><a id="collapse-toggle" role="button" tabindex="0">hide</a></span></caption><tr><td>Row</td></tr></table>
+  <span class="ext-phonos"><a id="audio-button" role="button" tabindex="0" href="#">listen</a><audio id="audio" src="kettle.ogg"></audio></span>
+  <div id="editable" contenteditable="true"><span id="inside-editable">typing here</span></div>
+  <div contenteditable="false"><span id="not-editable">read only</span></div>
+  <form id="poll"><label>Vote <input id="vote" type="radio"></label><button id="vote-submit">Vote</button></form>
+  <select id="picker"><option>a</option></select><textarea id="notes"></textarea><button id="plain-button" type="button">Plain</button>
+</div></main>
+<div id="history-row"><a class="mw-thanks-thank-link" id="thank" href="#">thank</a> <span class="mw-rollback-link"><a id="rollback" href="/w/index.php?title=X&amp;action=rollback">rollback</a></span> <span class="mw-history-undo"><a id="undo" href="/w/index.php?title=X&amp;action=edit&amp;undoafter=1">undo</a></span></div>
+</body></html>

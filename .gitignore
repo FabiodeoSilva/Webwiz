@@ -5,3 +5,5 @@ dist/
 .wxt/
 coverage/
 *.log
+test-results/
+playwright-report/

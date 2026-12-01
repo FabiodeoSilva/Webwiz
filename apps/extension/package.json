@@ -1,0 +1,28 @@
+{
+  "name": "@webwiz/extension",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "wxt build",
+    "build:e2e": "wxt build --mode e2e && WXT_LATENCY_MS=250 WEBWIZ_OUT_DIR=.output/latency-250 wxt build --mode e2e",
+    "dev": "wxt",
+    "postinstall": "wxt prepare",
+    "test": "vitest run",
+    "test:e2e": "pnpm build:e2e && playwright test",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@webwiz/adapters": "workspace:*",
+    "@webwiz/content": "workspace:*",
+    "@webwiz/effects": "workspace:*",
+    "@webwiz/platform": "workspace:*",
+    "@webwiz/protocol": "workspace:*",
+    "@webwiz/render": "workspace:*",
+    "@webwiz/sim": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "wxt": "0.21.5"
+  }
+}

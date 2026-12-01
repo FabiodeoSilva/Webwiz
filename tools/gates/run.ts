@@ -1,0 +1,25 @@
+// Runs the build-output CI gates against the production build (`pnpm gates`).
+// The other gates run as tests: import rules (`pnpm lint`), normalization goldens,
+// telemetry and page-action safety (`pnpm test`), and zero idle cost, restore,
+// frame budget and latency (`pnpm test:e2e`). See the extension doc, Section 11.1.
+import { requireBuild } from "./build-output.ts";
+import { checkBundleSize } from "./bundle-size.ts";
+import { checkPermissions } from "./permissions.ts";
+import { checkRemoteCode } from "./remote-code.ts";
+
+requireBuild();
+const size = checkBundleSize();
+const results: [string, string[]][] = [
+  ["Permissions", checkPermissions()],
+  ["Bundle budget", size.problems],
+  ["No WebAssembly or remote code", checkRemoteCode()],
+];
+
+let failed = false;
+for (const [gate, problems] of results) {
+  console.log(`${problems.length === 0 ? "PASS" : "FAIL"}  ${gate}`);
+  for (const p of problems) console.log(`      ${p}`);
+  failed ||= problems.length > 0;
+}
+console.log(`      (${size.report})`);
+if (failed) process.exit(1);
