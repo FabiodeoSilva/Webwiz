@@ -298,7 +298,7 @@ The key is **language + page ID + revision** (ADR-001 layer 1).
 
 ### 5.4 Block model
 
-- **Built with `protocol/normalize`,** following ADR-001's rules exactly.
+- **Built with `protocol/normalize`,** following ADR-001's rules exactly. The adapter converts the content root into `protocol`'s DOM-free tree (`NormNode`), with each element's reference attached so blocks point back to their elements; `protocol` itself never touches the DOM.
 - **Two runtime references:**
   - **Live work** (rescans, keeping the wizard on the same word) uses direct element references plus a normalized-text map. That's cheap.
   - **The full `BlockRef`** (53-bit hash, copy number, section, position, quote) is computed **lazily**, only when something needs a durable anchor: a saved item now, network messages later. Crash reports never include anchors (Section 10.3). That keeps ADR-001's format without paying for it every frame.
@@ -764,7 +764,7 @@ type Push =                                                   // service worker 
 |---|---|---|
 | **Unit** | Engine systems, controller (all three density presets), combat math, normalization, anchor codec, Store migrations | Vitest |
 | **Replay** | Recorded command logs replayed on saved levels must produce identical events (same runtime) | Vitest + fixtures |
-| **Golden** | Normalization identical across both HTML engines (ADR-001 cross-engine test) | Vitest + fixtures |
+| **Golden** | Normalization identical across both HTML engines (ADR-001 cross-engine test); output matches golden files stamped with `normVersion`. Synthetic page pairs live in `packages/protocol/test/golden`; captured pages join them in `test-fixtures` | Vitest + fixtures |
 | **Property** | Anchor round-trips; two-tab and back/forward-cache interleavings never duplicate items | fast-check |
 | **Anchor invariance and survival** | Spike S11, then permanent: random anchors resolve to the same character across widths, text sizes, skins and desktop/mobile; revision pairs re-anchor at the target rate | Playwright + Vitest on fixtures |
 | **Layout** | Real Chromium, widths 360–2560 px, every text size, light and dark, Vector 2022 and old Vector: platforms produced per preset; layers stay above the sticky header and page previews | Playwright on locally served fixtures |

@@ -77,6 +77,7 @@ Fill these in as the scripts land, and keep them current:
 - `pnpm install`
 - `pnpm test`: unit, golden and replay tests (Vitest), through Turborepo
 - `pnpm typecheck`: TypeScript in every package (`protocol` compiles without the DOM library)
+- `pnpm --filter @webwiz/protocol golden:update`: regenerate normalization goldens, only after bumping `NORM_VERSION`
 
 Not yet: `pnpm dev` (WXT development build), `pnpm build` (production build), `pnpm test:e2e` (Playwright with the unpacked extension), `pnpm check` (lint, import rules and every CI gate).
 

@@ -1,0 +1,9 @@
+{
+  // Tests run in Node and may read fixture files; src stays checked by tsconfig.json.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022"],
+    "types": ["node"]
+  },
+  "include": ["src", "test"]
+}

@@ -1,2 +1,4 @@
+export * from "./hash.js";
 export * from "./limits.js";
+export * from "./normalize.js";
 export * from "./positions.js";
