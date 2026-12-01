@@ -44,16 +44,24 @@ export const createDocumentLayer = (doc: Document, id: string): DocumentLayer =>
     margin: "0",
     padding: "0",
     border: "0",
+    // Clip our contents to the layer, so nothing we draw can widen the page.
+    overflow: "hidden",
   });
   const root = host.attachShadow({ mode: "closed" });
   const style = doc.createElement("style");
   style.textContent = CSS;
   root.appendChild(style);
 
+  // Measure the page without us: the host is part of <html>, so its own size
+  // would count in scrollWidth/scrollHeight and it could grow but never shrink.
   const resize = () => {
     const el = doc.documentElement;
-    host.style.width = `${el.scrollWidth}px`;
-    host.style.height = `${el.scrollHeight}px`;
+    host.style.width = "0px";
+    host.style.height = "0px";
+    const width = el.scrollWidth;
+    const height = el.scrollHeight;
+    host.style.width = `${width}px`;
+    host.style.height = `${height}px`;
   };
   resize();
   doc.documentElement.appendChild(host);

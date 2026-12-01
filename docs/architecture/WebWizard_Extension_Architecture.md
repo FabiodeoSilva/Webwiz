@@ -489,7 +489,7 @@ PvP is not in the MVP; when it comes, it follows ADR-003.
 
 | Host | Positioning | Contains | Moved by |
 |---|---|---|---|
-| **Document layer** | `position: absolute; top: 0; left: 0`, sized to the document's scroll width and height; `z-index` at the maximum; `contain: layout style` | Wizard and bot sprites, props, placeholders, projectiles, world effects (pooled, ≤ 100 elements) | The browser's native scrolling, together with the page. Entities move by `transform: translate3d()` in document coordinates. |
+| **Document layer** | `position: absolute; top: 0; left: 0`, sized to the document's scroll width and height, measured with the host collapsed so its own size never counts; `overflow: hidden`, so nothing drawn in it can widen the page; `z-index` at the maximum; `contain: layout style` | Wizard and bot sprites, props, placeholders, projectiles, world effects (pooled, ≤ 100 elements) | The browser's native scrolling, together with the page. Entities move by `transform: translate3d()` in document coordinates. |
 | **Screen layer** | `position: fixed; inset: 0`; `z-index` at the maximum | HUD, pause menu, toasts, screen-wide effects (flash, vignette) on a small canvas, the accessible live region, the input catcher | Pinned to the screen; it's screen-space by nature |
 
 **Why this works:**
@@ -548,7 +548,8 @@ Some interactions affect the real page: following a link, opening a section, pla
 
 **Always blocked, checked before every action:**
 - anything inside a `<form>`, any `type="submit"`, any text input or editable field
-- account and editing actions: watch/unwatch, edit, thank, rollback, undo, log in/out, preferences
+- account and editing actions: watch/unwatch, edit, thank, rollback, undo, log in/out, preferences, and any link with an `action`-style parameter (`action=`, `veaction=`) or under `/w/`
+- any special page (`Special:`, matched case-insensitively after percent-decoding, so aliases and encodings can't slip through). Localized namespace names (`Spezial:`) join when wikis other than English do
 - links leaving the wiki. The game shows "This portal leads outside the Great Library," and the player can pause and click normally if they really want to go.
 - anything not explicitly allowed (the default is deny)
 
@@ -810,7 +811,7 @@ These checks fail the build. They're cheap to set up while the codebase is small
 | Bundle budget | `game.js` exceeds 400 KB gzipped | `pnpm gates` (`tools/gates/bundle-size.ts`) |
 | Frame budget | The longest fixture runs below 50 fps, or a per-frame budget in Section 9 is exceeded in traces | `pnpm test:e2e` (`e2e/frame-budget.spec.ts`); trace budgets join when the engine loop exists |
 | Page-action safety | Any action outside the allowlist fires (Section 5.13) | `pnpm test` (`packages/adapters/test/pageActions.test.ts`): every element of a page holding every kind of Wikipedia control |
-| Latency | The end-to-end suite fails with the local authority delaying replies by 250 ms (ADR-011) | `pnpm test:e2e`: the suite runs against two builds, the second with `WXT_LATENCY_MS=250` |
+| Latency | The end-to-end suite fails with the local authority delaying replies by 250 ms (ADR-011) | `pnpm test:e2e`: the suite runs against two builds, the second with `WXT_LATENCY_MS=250`. Until skeleton slice 3 wires the authority into the game, it only checks that the build carries the delay; slice 3 adds a real grab round trip |
 | Telemetry | A metric outside the closed list, or any page identifier, enters the telemetry pipe | `pnpm test`: the closed list and sample schemas in `protocol`; the service worker's telemetry module joins when it exists |
 | Permissions | The manifest's required permissions change (ADR-014) | `pnpm gates` (`tools/gates/permissions.ts`), which also fails on `content_scripts`, `web_accessible_resources` or a popup |
 | Normalization | Golden outputs change without a `normVersion` bump (ADR-001) | `pnpm test` (`packages/protocol/test/normalize.golden.test.ts`) |

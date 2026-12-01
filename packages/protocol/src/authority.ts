@@ -145,26 +145,28 @@ export type LatencyOptions = {
   delay: (ms: number) => Promise<void>;
 };
 
-type AsyncMethods = Record<string, (...args: never[]) => Promise<unknown>>;
-
 /**
  * Wraps an authority so every reply arrives after a round trip: half the
- * latency (plus jitter) before the request is decided, half after.
- * At 0 ms with no jitter, calls pass straight through.
+ * latency (plus jitter) before the request is decided, half after. Works for
+ * plain objects and class instances alike: any method, own or inherited, is
+ * delayed and called on the original object. At 0 ms with no jitter, calls pass
+ * straight through.
  */
-export const withLatency = <T extends AsyncMethods>(target: T, opts: LatencyOptions): T => {
+export const withLatency = <T extends object>(target: T, opts: LatencyOptions): T => {
   const jitter = opts.jitterMs ?? 0;
   if (jitter > 0 && !opts.rng) throw new Error("withLatency: jitterMs needs a seeded rng");
   if (opts.latencyMs === 0 && jitter === 0) return target;
   const leg = async () => opts.delay(opts.latencyMs / 2 + (jitter > 0 && opts.rng ? opts.rng() * jitter : 0));
-  const wrapped: Record<string, unknown> = {};
-  for (const [name, fn] of Object.entries(target)) {
-    wrapped[name] = async (...args: never[]) => {
-      await leg();
-      const reply = await fn(...args);
-      await leg();
-      return reply;
-    };
-  }
-  return wrapped as T;
+  return new Proxy(target, {
+    get(obj, key) {
+      const value: unknown = Reflect.get(obj, key, obj);
+      if (typeof value !== "function") return value;
+      return async (...args: unknown[]) => {
+        await leg();
+        const reply: unknown = await (value as (...a: unknown[]) => unknown).apply(obj, args);
+        await leg();
+        return reply;
+      };
+    },
+  });
 };

@@ -42,10 +42,11 @@ describe("page-action safety gate", () => {
     ["rollback", "account-or-edit"],
     ["undo", "account-or-edit"],
     ["red-link", "account-or-edit"],
-    ["special-logout", "account-or-edit"],
+    ["special-logout", "special-page"],
     ["external-link", "leaves-wiki"],
     ["other-wiki", "leaves-wiki"],
     ["js-link", "leaves-wiki"],
+    ["special-random", "special-page"],
   ])("blocks #%s as %s", (id, reason) => {
     expect(blockedReason(byId(id), page)).toBe(reason);
     expect(decidePageAction(byId(id), page)).toEqual({ allowed: false, reason });
@@ -57,7 +58,20 @@ describe("page-action safety gate", () => {
     expect(blockedReason(inner as unknown as Element, page)).toBe("leaves-wiki");
   });
 
-  it.each(["article-link", "collapse-toggle", "audio-button", "footnote", "file-link", "special-random", "not-editable", "plain-button"])(
+  it.each([
+    ["a visual-editor edit link", "/wiki/Clockwork_kettle?veaction=edit", "account-or-edit"],
+    ["a source-editor link", "/wiki/Clockwork_kettle?veaction=editsource", "account-or-edit"],
+    ["an encoded special page", "/wiki/Special%3AUserLogout", "special-page"],
+    ["a special-page alias", "/wiki/Special:Login", "special-page"],
+    ["a lowercase special page", "/wiki/special:userlogin", "special-page"],
+    ["a special page via index.php", "/w/index.php?title=Special:UserLogout", "account-or-edit"],
+  ])("blocks %s", (_name, href, reason) => {
+    const a = doc.createElement("a");
+    a.setAttribute("href", href);
+    expect(blockedReason(a as unknown as Element, page)).toBe(reason);
+  });
+
+  it.each(["article-link", "collapse-toggle", "audio-button", "footnote", "file-link", "not-editable", "plain-button"])(
     "leaves #%s to the allowlist, which denies it until M2",
     (id) => {
       expect(blockedReason(byId(id), page)).toBeNull();

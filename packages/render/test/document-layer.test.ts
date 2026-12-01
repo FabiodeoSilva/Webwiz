@@ -31,6 +31,7 @@ describe("document layer (ADR-007, Section 5.10)", () => {
     expect(host.style.pointerEvents).toBe("none");
     expect(host.getAttribute("aria-hidden")).toBe("true");
     expect(host.style.width).toBe(`${doc.documentElement.scrollWidth}px`);
+    expect(host.style.overflow).toBe("hidden"); // our contents can't widen the page
   });
 
   it("styles its contents from a <style> inside the shadow root", () => {

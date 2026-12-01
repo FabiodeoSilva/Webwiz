@@ -178,6 +178,25 @@ describe("withLatency (ADR-011)", () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
+  it("wraps authorities written as classes, whose methods live on the prototype", async () => {
+    class Store {
+      calls = 0;
+      async getInventory() {
+        this.calls++;
+        return { ok: true as const, data: { rev: 1, items: [] } };
+      }
+    }
+    const store = new Store();
+    const slow = withLatency(store, { latencyMs: 100, delay });
+    let reply: unknown;
+    void slow.getInventory().then((r) => (reply = r));
+    await vi.advanceTimersByTimeAsync(99);
+    expect(reply).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(reply).toEqual({ ok: true, data: { rev: 1, items: [] } });
+    expect(store.calls).toBe(1); // called with the instance as `this`
+  });
+
   it("refuses jitter without a generator", () => {
     expect(() => withLatency(new LocalRoomAuthority().as("local"), { latencyMs: 100, jitterMs: 10, delay })).toThrow();
   });

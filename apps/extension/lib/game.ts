@@ -40,14 +40,19 @@ export const startGame = (win: Window = window): StartResult => {
 
   const disposables = createDisposables();
   const teardown = () => disposables.disposeAll();
-  try {
+  return startOrTeardown(() => {
     const layer = createDocumentLayer(doc, randomId());
     disposables.add(() => layer.destroy());
     const wizard = createPlaceholderWizard(layer);
     const spawn = spawnPoint(doc, win);
     wizard.moveTo(spawn.x, spawn.y);
 
+    // Keep the layer the size of the page (Section 5.5's rescan triggers): window
+    // size and zoom, and the body changing size when sections collapse or images load.
     disposables.listen(win, "resize", () => layer.resize());
+    const observer = new ResizeObserver(() => layer.resize());
+    observer.observe(doc.body);
+    disposables.add(() => observer.disconnect());
     disposables.listen(win, "pagehide", teardown);
     disposables.listen(
       win,
@@ -66,9 +71,24 @@ export const startGame = (win: Window = window): StartResult => {
     disposables.add(() => {
       delete registry[GAME_INSTANCE_KEY];
     });
-    return "started";
-  } catch (error) {
-    teardown(); // a crash always removes our layers (Section 1.2)
-    throw error;
+    return "started" as const;
+  }, teardown);
+};
+
+/**
+ * Runs `start`; if it throws, tears down (a crash always removes our layers,
+ * Section 1.2) and rethrows the crash. If teardown fails too, both errors are
+ * thrown together, the crash first, so the real cause is never hidden.
+ */
+export const startOrTeardown = <T>(start: () => T, teardown: () => void): T => {
+  try {
+    return start();
+  } catch (crash) {
+    try {
+      teardown();
+    } catch (cleanupError) {
+      throw new AggregateError([crash, cleanupError], "Game start-up crashed, and teardown failed too");
+    }
+    throw crash;
   }
 };
