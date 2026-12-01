@@ -8,8 +8,8 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 
 ## Source of truth
 
-- `docs/architecture/WebWizard_Extension_Architecture.md` (v0.4): how the extension is built, ADR-005 to ADR-010, spikes, CI gates, build order.
-- `docs/architecture/WebWizard_Architecture_ADRs.md` (v1.4): cross-cutting decisions, ADR-001 to ADR-004 and ADR-011 to ADR-015.
+- `docs/architecture/WebWizard_Extension_Architecture.md` (v0.5): how the extension is built, ADR-005 to ADR-010 and ADR-016, spikes, CI gates, build order.
+- `docs/architecture/WebWizard_Architecture_ADRs.md` (v1.5): cross-cutting decisions, ADR-001 to ADR-004 and ADR-011 to ADR-015.
 - The extension doc wins on implementation detail; the ADR doc wins on cross-cutting decisions.
 - If the work needs something the docs don't cover, or would contradict them, stop and ask, or propose the doc or ADR change in the same PR. Don't invent architecture in code.
 - When code changes behavior the docs describe, update the docs in the same PR.
@@ -17,12 +17,12 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 ## Non-negotiable rules
 
 1. **Never modify Wikipedia's DOM.** Draw only in our two layers (document layer and screen layer, in closed shadow roots). Read page text with `textContent`, never `innerHTML`, and never copy page HTML into our layers.
-2. **Nothing runs until the player summons the game.** No manifest `content_scripts`, no `web_accessible_resources`. The service worker injects `game.js` on demand with `chrome.scripting.executeScript`, and injection is idempotent.
+2. **Nothing runs until the player summons the game.** No manifest `content_scripts`, no `web_accessible_resources`. The service worker injects `game.js` on demand with `chrome.scripting.executeScript`, and injection is idempotent. The only exception is the relay (ADR-016): registered with `scripting.registerContentScripts` while a game is active, unregistered when it ends. The service worker never listens to browsing events such as `tabs.onUpdated`.
 3. **`packages/sim` and `packages/protocol` stay pure:** no DOM, no `chrome.*`, no clocks, no `Math.random`. Time arrives as `dt`; randomness comes from the seeded generator passed in.
 4. **Package boundaries are enforced** (extension doc, Section 4.2). Don't add an import the rules forbid; change the rules only together with the doc.
 5. **Shared or saved state goes through the `Authority` interface** as request → confirm or reject (ADR-011). Never assume instant success; the end-to-end suite runs with 250 ms of injected latency.
 6. **The service worker is the only writer of `chrome.storage`**, using `expectedRev`. It keeps no state in variables and registers every listener synchronously at the top level. Never use the content script's `localStorage` or IndexedDB: they belong to Wikipedia's origin.
-7. **Content is data; behavior is code.** Remote config is declarative JSON only. No `eval`, no remote code, no interpreter for fetched data (Chrome Web Store policy for Manifest V3).
+7. **Content is data; behavior is code.** Remote config is declarative JSON only. No `eval`, no remote code, no interpreter for fetched data (Chrome Web Store policy for Manifest V3). Zod stays out of `game.js`: the service worker validates messages, and the game uses hand-written guards from `protocol`.
 8. **Real page actions only through the allowlist** in `adapters/wikipedia/pageActions.ts`, which denies by default. Never trigger forms, submits, edit or account actions, or links that leave the wiki.
 9. **Text extraction is the protocol** (ADR-001). Any change to the output of `protocol/normalize` needs a `normVersion` bump and regenerated golden files. Offsets count UTF-16 code units.
 10. **Required permissions are frozen:** `storage`, `scripting` and `https://*.wikipedia.org/*` (ADR-014). New access goes in optional permissions, requested in game on a player's click.
@@ -33,13 +33,14 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 
 ## Current work (F0)
 
-Week 1, in this order:
+Week 1 is merged (PRs #1 to #11; report in the F0 week 1 doc). Week 2, in this order:
 
-1. **`packages/protocol` contracts, with tests:** `BlockRef`, `Anchor`, `Pos`, `Rest` and the update codec; `PropSnapshot`, `Item`, `ActiveGame`; versioned message schemas (Zod); the `Authority` interface and a `LocalAuthority` with 0, 100 or 250 ms of latency; the closed metric list; normalization v0 with a golden-test harness.
-2. **Monorepo** (pnpm workspaces + Turborepo) with every CI gate wired while the gates are still trivially green.
-3. **Skeleton slice 1 on live Wikipedia:** toolbar click → inject → read the page ID from the page → draw a placeholder wizard in the document layer → Esc dismisses → page byte-identical.
+1. **Implement the week 1 rulings** (extension doc v0.5, change log; ADR doc v1.5, Appendix D): the relay (ADR-016) and its gate checks; `fp` and `sec` with the `fmix64` finalizer, test vectors, a `NORM_VERSION` bump and regenerated goldens; air re-anchoring and the speed cap; Zod out of `game.js` and the code-generation gate; crash reports without error messages.
+2. **Slice 2:** layout scan into platforms and the wizard controller in `sim`; spike S1 with the tuning panel and the three density presets, as an unpacked build the owner can playtest.
+3. **`tools/fixture-capture`,** authenticated with `WIKIMEDIA_TOKEN`; fixtures for the gates and for S4, S5 and S11; then the S11 layout test.
+4. **Slice 3:** grab, throw and heal through `LocalRoomAuthority`; the latency gate gets its real 250 ms round trip.
 
-Then slices 2–4 (platforms and movement; grab, throw and heal through the local authority; saving and link travel), alongside spikes S1 (feel), S4, S5 and S11 (identity, normalization, anchors) and S12 (ghost runs).
+Then slice 4 (saving and link travel, through the relay) and S12 (ghost runs).
 
 **Not in F0:** servers, accounts, payments, chat, the Safari app, the browser version, sites other than Wikipedia.
 

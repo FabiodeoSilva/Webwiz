@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.4: adds the Foundations phase (F0), spikes S11–S12 and CI gates, and aligns with ADR-011 to ADR-015 in the ADR doc v1.4; see Section 17 |
+| **Status** | Draft v0.5: rulings on the F0 week 1 report, including ADR-016 (re-injection through a relay registered only during play); see Section 17 |
 | **Date** | 2026-12-01 |
 | **Deciders** | Project owner, lead engineer |
 | **Scope** | Desktop Chrome and Edge extension. Wikipedia only ("the Great Library"). Single-player core, built with the hooks multiplayer needs later |
@@ -14,7 +14,7 @@
 
 ## 0. Summary
 
-1. **Nothing of ours runs on Wikipedia until the player summons the wizard.** There is no resident script. The background script (service worker) injects the game on demand and re-injects it on each new article while a game is active (ADR-005, revised).
+1. **Nothing of ours runs on Wikipedia until the player summons the wizard.** There is no resident script. The background script (service worker) injects the game on demand. While a game is active, a tiny relay script registered at runtime tells it when the game tab loads a new article, and it re-injects the game there (ADR-005, ADR-016).
 2. **The game runs in the extension's isolated world.** It can read the page's layout, but the page's own scripts can't reach it.
 3. **The game layer lives in document space** (ADR-007). It's a transparent layer the size of the whole page, so the browser scrolls it natively along with the article. There's no scroll hijacking and no jitter, and players can scroll freely. Only the HUD is pinned to the screen.
 4. **Props are always drawn from snapshots** (ADR-008), styled by our own stylesheet. No page HTML is ever copied into our layer. A grabbed element leaves an opaque, deliberately visible "missing" placeholder in its place.
@@ -61,7 +61,7 @@
 
 | Area | Target |
 |---|---|
-| **Idle cost** | **Zero.** No script of ours on pages where nobody is playing. The service worker stays asleep during normal Wikipedia reading. |
+| **Idle cost** | **Zero while no game is active:** no script of ours on any page, and the service worker stays asleep during normal Wikipedia reading. **While a game is active,** the relay (under 1 KB) runs once per Wikipedia page load in any tab and wakes the worker once (ADR-016). |
 | **Page safety** | The page's DOM is never modified. A crash always removes our layers. |
 | **Frame rate** | 60 fps on a mid-range laptop. Per frame: engine ≤ 3 ms, physics ≤ 2 ms, drawing ≤ 2 ms, layout scanning ≤ 2 ms (spread over frames). |
 | **Summon time** | Playable in ≤ 500 ms on a typical article. |
@@ -100,9 +100,9 @@ Multiplayer, chat, servers (except the opt-in telemetry endpoint), accounts, age
 │  │ • Store (only writer)        │       session: activeGame      │
 │  │ • Game coordinator:          │       sync: settings           │
 │  │   inject on summon, re-inject│                                │
-│  │   on each article (watches   │──── opt-in telemetry ───▶ our  │
-│  │   tabs.onUpdated for the     │     (batched, anonymous)      endpoint
-│  │   active game tab only)      │                                │
+│  │   on each article via the    │──── opt-in telemetry ───▶ our  │
+│  │   relay script, registered   │     (batched, anonymous)      endpoint
+│  │   only during play           │                                │
 │  │ • Commands, lifecycle        │                                │
 │  └──────────────┬───────────────┘                                │
 │                 │ scripting.executeScript (on demand) + messages │
@@ -117,7 +117,7 @@ Multiplayer, chat, servers (except the opt-in telemetry endpoint), accounts, age
 │  │ └─────────────────────────────────────────────────────────┘ │ │
 │  └─────────────────────────────────────────────────────────────┘ │
 │                                                                  │
-│  Every other Wikipedia tab: nothing of ours runs                 │
+│  Other tabs: nothing, or the relay during a game                 │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
@@ -125,7 +125,7 @@ Multiplayer, chat, servers (except the opt-in telemetry endpoint), accounts, age
 
 | Context | Responsibilities | Must never |
 |---|---|---|
-| **Service worker** | Route messages; own saved state; keep the `activeGame` record; inject the game on summon; **re-inject it on each article the active game tab loads**; handle the toolbar button and shortcut; migrations; batch and send opt-in telemetry | Keep state in variables (it's shut down when idle); register listeners asynchronously; wake for tabs that aren't playing |
+| **Service worker** | Route messages; own saved state; keep the `activeGame` record; inject the game on summon; **register the relay while a game is active and re-inject the game when the relay reports that the game tab loaded an article** (ADR-016); handle the toolbar button and shortcut; migrations; batch and send opt-in telemetry | Keep state in variables (it's shut down when idle); register listeners asynchronously; listen to browsing events (`tabs.onUpdated` and the like), which would wake it during normal reading |
 | **Game** (injected content script) | Everything you see and play: adapter, element classifier, level, engine, effects, rendering, input, audio, HUD; enforcing the page-action allowlist | Modify the page's DOM; write to `chrome.storage` directly; insert page HTML; trust anything from the page; trigger any page action outside the allowlist |
 | **Options page** (after M3) | Settings, data export and delete, consent | Hold game logic |
 
@@ -172,13 +172,14 @@ The manifest is generated by WXT. It should come out equivalent to this:
     // access keys; players can rebind at chrome://extensions/shortcuts
   },
   "icons": { "16": "icon-16.png", "48": "icon-48.png", "128": "icon-128.png" }
-  // no "content_scripts": nothing runs on pages until summoned (ADR-005)
+  // no "content_scripts": nothing runs on pages until summoned (ADR-005);
+  // the relay is registered at runtime, only while a game is active (ADR-016)
   // no "web_accessible_resources": assets ship inside game.js (Section 5.10)
 }
 ```
 
 **Why:**
-- **`scripting` + Wikipedia host access** let the service worker inject `game.js` on summon and on each article the active game tab loads. Host access also lets it read that tab's URL in `tabs.onUpdated`, with no `tabs` permission needed.
+- **`scripting` + Wikipedia host access** let the service worker inject `game.js` on summon, and register the relay with `scripting.registerContentScripts` only while a game is active (ADR-016). No `tabs` permission is needed: the relay's message carries `sender.tab`.
 - **No popup,** because `chrome.action.onClicked` only fires when the action has no popup.
 - **No content scripts and no web-accessible resources.** Nothing of ours is on pages, and nothing sits at a URL a site could probe.
 - **Telemetry needs no extra permission.** The service worker sends it with `fetch` to our endpoint, which answers with CORS headers that allow the extension's origin.
@@ -248,7 +249,7 @@ content ────────▶ (nothing)                   data + schemas o
 | Workspace | pnpm workspaces + Turborepo | |
 | Unit and replay tests | Vitest | Runs `sim`, `protocol` and recorded replays in Node |
 | Browser tests | Playwright (Chromium with the unpacked extension) | |
-| Schemas | Zod (or similar) | Messages, saved data, content JSON, remote config. Zod 4 runs with `jitless: true`, set once in `protocol`: otherwise it compiles parsers with `new Function`, which the no-eval rule forbids (Section 10.1) |
+| Schemas | Zod (or similar) | Messages, saved data, content JSON, remote config. Zod 4 runs with `jitless: true`, set once in `protocol`: otherwise it compiles parsers with `new Function`, which the no-eval rule forbids (Section 10.1). **Zod stays out of `game.js`:** the service worker validates every message, and page-derived values in the game (identity) use small hand-written guards exported by `protocol`. Zod's unused code-generation path still ships as text in `background.js`; the unlisted store submission in week 4 tests whether review objects (Section 15) |
 | HUD | Preact, or vanilla TypeScript | Small; works inside a shadow root |
 
 **Lock-in note:** WXT only touches `apps/extension`. Every package is framework-free, so switching build tools would mean rewriting a thin shell, not the game.
@@ -568,7 +569,7 @@ Some interactions affect the real page: following a link, opening a section, pla
 - **Every listener is registered synchronously at the top level** (an event that restarts the worker is missed if its listener is added asynchronously).
 - **No state in variables.**
 - **Every message is validated.**
-- **It reacts only to the active game tab.** The `tabs.onUpdated` handler first checks `tabId === activeGame.tabId` and returns immediately otherwise. Normal Wikipedia reading in other tabs doesn't do work.
+- **It listens only for player actions, install and start-up, and messages** (from the game, and from the relay while a game is active). No browsing-event listeners such as `tabs.onUpdated`: Chrome wakes the worker for every event that has a listener, and those fire during normal reading (ADR-016).
 
 ### 6.2 Modules
 
@@ -576,9 +577,9 @@ Some interactions affect the real page: following a link, opening a section, pla
 |---|---|
 | **Router** | Typed, schema-validated message dispatch |
 | **Store** | The only writer of `chrome.storage`; schema versions; migrations; revisions; the local authority for saved data (ADR-011) |
-| **Game coordinator** | Summon and dismiss; the `activeGame` record; injection on summon; **re-injection when the active game tab finishes loading a Wikipedia article** (`tabs.onUpdated`, `status === "complete"`); ending the game when that tab leaves Wikipedia or closes |
+| **Game coordinator** | Summon and dismiss; the `activeGame` record; injection on summon; **registering the relay on summon and unregistering it when the game ends; re-injection when `relay.pageLoaded` comes from the game tab's top frame** (ADR-016); ending the game when a relay message shows the game tab is gone |
 | **Commands** | Toolbar click and shortcut → toggle in the current tab (if it's a Wikipedia article) |
-| **Lifecycle** | `onInstalled`: defaults, migrations, first-run consent screen. **No re-injection into open tabs is needed,** because nothing runs on pages until summoned |
+| **Lifecycle** | `onInstalled`: defaults, migrations, first-run consent screen; on an update, unregister the relay and clear `activeGame` (the running game is orphaned anyway, Section 7.4). **No re-injection into open tabs is needed,** because nothing runs on pages until summoned |
 | **Telemetry** (opt-in) | Counters and timing histograms buffered in `storage.local`, sent in batches (at most once an hour, and on browser start) via `fetch` to our endpoint; crash reports scrubbed (Section 10.3) |
 | **Config** (post-MVP) | Declarative remote config (feature flags, off switches), cached with safe defaults |
 
@@ -657,9 +658,10 @@ game.linkUsed { linkText } ───────▶ activeGame.spawn = fromLink
               ◀─────────────── ok
 location.assign(link.href)  (only after the ok)
                                                                    page loads
-                                    tabs.onUpdated(tabId,
-                                     status "complete") and
-                                     tabId === activeGame.tabId
+                                                                   relay runs (registered
+                                    relay.pageLoaded ◀──────────── during play)
+                                    sender.tab.id ===
+                                     activeGame.tabId, top frame
                                     inject game.js ──────────────▶ game starts
                                                                    game.ready → gets
                                                                    activeGame, spawns
@@ -674,8 +676,8 @@ location.assign(link.href)  (only after the ok)
 
 ### 7.4 Back/forward cache, updates, crashes
 
-- **Back/forward cache:** pause on `pagehide`. The service worker's re-injection on `pageshow` is harmless because injection is idempotent. The existing instance re-reads `inventory` and `activeGame` before resuming.
-- **Extension update while playing:** the running script is orphaned and extension APIs start throwing ("Extension context invalidated"). The game checks `chrome.runtime.id` before every bridge call. If it's gone, it tears down and shows "The wizard was updated. Press the toolbar button to continue." There's nothing resident to re-inject anywhere else.
+- **Back/forward cache:** pause on `pagehide`. Content scripts don't run again on a restored page, so the relay sends `relay.pageLoaded` again on a `pageshow` with `persisted: true`; the re-injection is harmless because injection is idempotent. The existing instance re-reads `inventory` and `activeGame` before resuming.
+- **Extension update while playing:** the running script is orphaned and extension APIs start throwing ("Extension context invalidated"). The game checks `chrome.runtime.id` before every bridge call. If it's gone, it tears down and shows "The wizard was updated. Press the toolbar button to continue." The new worker's `onInstalled` unregisters the relay and clears `activeGame`, so nothing of the old game lingers.
 - **Crash:**
   - error boundary per frame → teardown → "The wizard tripped" toast
   - with consent, a scrubbed crash report, including the last 60 s of commands, which makes the crash reproducible in Node
@@ -699,7 +701,8 @@ type Req =                                                    // game → servic
   | { v: 1; t: "progress.update"; patch: ProgressPatch }
   | { v: 1; t: "telemetry.count"; metric: MetricName; value: number }   // dropped if no consent
   | { v: 1; t: "crash.report"; report: ScrubbedReport }                 // dropped if no consent
-  | { v: 1; t: "consent.set"; telemetry: boolean; crashReports: boolean };
+  | { v: 1; t: "consent.set"; telemetry: boolean; crashReports: boolean }
+  | { v: 1; t: "relay.pageLoaded" };                         // from the relay, not the game (ADR-016)
 
 type Res<T> = { ok: true; data: T } | { ok: false; error: "stale" | "invalid" | "locked" | "internal" };
 
@@ -717,7 +720,7 @@ type Push =                                                   // service worker 
   | `items_carried` | Items carried to another article since the last batch, 0 to 65,535 |
   | `frame_ms_bucket` | One frame's duration as its bucket: 8, 16, 33, 50, 100 or 250 ms (an upper bound), or 1000 for anything slower |
 
-  Adding a metric bumps `METRICS_VERSION` and updates the privacy disclosures in the same PR (ADR-014).
+  Ratified as metric list v1 (2026-12-01). Adding a metric bumps `METRICS_VERSION` and updates the privacy disclosures in the same PR (ADR-014).
 - **No long-lived ports.**
 - **Implemented in `protocol/messages`** (`MESSAGES_VERSION` 1), with every request, reply and push schema-validated. Still missing because their payloads aren't specified yet: `progress.update` (`ProgressPatch`), `crash.report` (`ScrubbedReport`, Section 10.3) and the `game.ready` reply (its settings shape, Section 7.1). They're added together with those definitions.
 
@@ -727,7 +730,8 @@ type Push =                                                   // service worker 
 
 | Item | Budget |
 |---|---|
-| Cost on pages with no game | **Zero:** nothing injected, service worker not woken |
+| Cost while no game is active | **Zero:** nothing injected or registered, service worker not woken |
+| Cost while a game is active, per Wikipedia page load in any tab | The relay (under 1 KB, no work beyond one message) and one service-worker wake-up |
 | `game.js` including assets | ≤ 400 KB gzipped (Planck is reported at about 70 KB gzipped; the asset atlas is kept ≤ 150 KB) |
 | Summon → playable | ≤ 500 ms on a typical article |
 | Per frame | Engine ≤ 3 ms, physics ≤ 2 ms, drawing ≤ 2 ms, scanning ≤ 2 ms |
@@ -766,6 +770,7 @@ type Push =                                                   // service worker 
 ### 10.3 Crash report scrubbing
 
 - **Stack traces** are reduced to our own file names and line numbers.
+- **Error messages are never sent,** because they can quote page text or URLs. Only the error's class name (`TypeError`) travels, and `ScrubbedReport` is a closed schema like the metric list.
 - **Command logs** contain commands only (`move`, `jump`, `grab#3`…), with block IDs replaced by local indexes. No text, no anchors.
 - **Environment:** extension version, browser version, OS family, skin name, and the platform density setting.
 
@@ -789,7 +794,7 @@ type Push =                                                   // service worker 
 | **Restore** | See below | Playwright |
 | **End-to-end** | Summon → play → grab → use a link carrying the item → dismiss | Playwright, Chromium with the unpacked extension |
 | **Latency** | The end-to-end suite rerun with the local authority delaying replies by 250 ms (ADR-011) | Playwright |
-| **Zero idle cost** | Browse fixture pages without summoning: no injection, no service-worker wake-ups | Playwright + service-worker event tracing |
+| **Zero idle cost** | Browse fixture pages without summoning: no injection, no service-worker wake-ups. After a dismiss, no registered content scripts remain | Playwright + service-worker event tracing |
 | **Performance** | Section 9 budgets | Playwright traces |
 | **Live canary** | Daily summon on several live articles; alert on scan failures | Scheduled CI |
 | **Page-action safety** | Fixture pages containing every kind of Wikipedia control (watch star, edit links, search form, collapsibles, audio): only allowlisted actions can fire. A property test sends *interact* to every element on every fixture: no form submission, no navigation outside main-namespace articles, no account endpoint is ever hit | Playwright + request interception |
@@ -805,7 +810,7 @@ These checks fail the build. They're cheap to set up while the codebase is small
 
 | Gate | Fails the build when | Runs in (`.github/workflows/ci.yml`) |
 |---|---|---|
-| Zero idle cost | Browsing fixture pages without summoning injects anything or wakes the service worker | `pnpm test`: the worker may only register listeners for player actions, install and start-up (`apps/extension/test/zero-idle-listeners.test.ts`), because any event with a listener wakes it. `pnpm test:e2e`: pages browsed without a summon are byte-identical to the same pages in a browser without the extension |
+| Zero idle cost | Browsing fixture pages without summoning injects anything or wakes the service worker | `pnpm test`: the worker may only register listeners for player actions, install and start-up (`apps/extension/test/zero-idle-listeners.test.ts`), because any event with a listener wakes it. `pnpm test:e2e`: pages browsed without a summon are byte-identical to the same pages in a browser without the extension, and after a summon and a dismiss `scripting.getRegisteredContentScripts()` is empty (ADR-016) |
 | Restore | A fixture's DOM after a session and dismiss differs from before summon | `pnpm test:e2e` (`e2e/restore.spec.ts`) |
 | Import rules | A package imports across a forbidden boundary (Section 4.2) | `pnpm lint`: the boundary table in `eslint.config.mjs` mirrors Section 4.2 (type-only edges included), plus no relative imports between packages, no clocks or `Math.random` in `sim` and `protocol`, no `eval`, no `innerHTML`, no page storage |
 | Bundle budget | `game.js` exceeds 400 KB gzipped | `pnpm gates` (`tools/gates/bundle-size.ts`) |
@@ -816,6 +821,7 @@ These checks fail the build. They're cheap to set up while the codebase is small
 | Permissions | The manifest's required permissions change (ADR-014) | `pnpm gates` (`tools/gates/permissions.ts`), which also fails on `content_scripts`, `web_accessible_resources` or a popup |
 | Normalization | Golden outputs change without a `normVersion` bump (ADR-001) | `pnpm test` (`packages/protocol/test/normalize.golden.test.ts`) |
 | No WebAssembly or remote code | A bundle contains WebAssembly or loads code from a URL (Section 10.1) | `pnpm gates` (`tools/gates/remote-code.ts`) |
+| No code generation in the game | `game.js` contains `new Function`, `eval(` or a string-argument `setTimeout`, or `background.js` contains more such sites than the count recorded for the pinned Zod version (Section 4.3) | `pnpm gates` (`tools/gates/remote-code.ts`) |
 
 The gates run on synthetic, script-free pages until `tools/fixture-capture` saves real ones; end-to-end tests serve them in place of `*.wikipedia.org`, so CI never touches the network.
 
@@ -835,6 +841,7 @@ The gates run on synthetic, script-free pages until `tools/fixture-capture` save
   - required permissions unchanged; any new access only as optional permissions (ADR-014)
   - privacy disclosures match the metric list
 - **Remote config (post-MVP):** declarative feature flags and per-skin off switches.
+- **Wikimedia access for tools:** `tools/fixture-capture` (and later the server) authenticates with an OAuth 2 owner-only consumer token, sent as `Authorization: Bearer`, plus a `User-Agent` with contact details. The token lives only in the cloud environment's variables and GitHub's Actions secrets (`WIKIMEDIA_TOKEN`). **The extension never carries a token:** anything shipped in the package can be read by anyone who unzips it, and players' rare API fallback requests come from their own addresses (ADR doc, ADR-014).
 
 ---
 
@@ -877,7 +884,7 @@ The gates run on synthetic, script-free pages until `tools/fixture-capture` save
 
 ## ADR-005 (revised): Where the game runs and how it gets there
 
-**Status:** Proposed (revised in v0.2) · **Date:** 2026-11-30 · **Deciders:** Project owner, lead engineer
+**Status:** Proposed (revised in v0.2; how re-injection is triggered is amended by ADR-016 in v0.5) · **Date:** 2026-11-30 · **Deciders:** Project owner, lead engineer
 
 ### Context
 
@@ -887,7 +894,7 @@ The game must read the page's layout every frame, draw over it, take input, and 
 
 **Run the game in the extension's isolated world, injected only on demand by the service worker:**
 - on the toolbar button or shortcut
-- on each article the active game tab finishes loading (`tabs.onUpdated` filtered to that one tab)
+- on each article the active game tab loads, when the relay reports it (ADR-016; v0.2's `tabs.onUpdated` listener woke the worker during normal reading)
 
 There are no manifest content scripts, and injection is idempotent.
 
@@ -903,7 +910,7 @@ There are no manifest content scripts, and injection is idempotent.
 
 ### Trade-off analysis
 
-Continuity now depends on the service worker reacting to the active tab's page loads. That is one event handler with an early return for every other tab. In exchange: true zero idle cost, nothing of ours on pages people merely read, no re-injection after updates, and less for sites to detect. The small delay between page load and injection (the page finishes loading first) is hidden by the spawn animation.
+Continuity now depends on the service worker hearing about the active tab's page loads, through the relay registered only during play (ADR-016). In exchange: true zero idle cost, nothing of ours on pages people merely read, no re-injection after updates, and less for sites to detect. The small delay between page load and injection (the page finishes loading first) is hidden by the spawn animation.
 
 ### Consequences
 
@@ -913,7 +920,7 @@ Continuity now depends on the service worker reacting to the active tab's page l
 
 ### Action items
 
-1. [ ] Game coordinator: summon, `tabs.onUpdated` filter, idempotent injection.
+1. [ ] Game coordinator: summon, the relay (ADR-016), idempotent injection.
 2. [ ] Zero-idle-cost test in CI.
 
 ---
@@ -1111,6 +1118,66 @@ Tiers keep the promise ("everything responds") while spending effort where it pa
 
 ---
 
+## ADR-016: Re-injection after link travel: a relay registered only during play
+
+**Status:** Accepted by the architect (2026-12-01), amends ADR-005 · **Date:** 2026-12-01 · **Deciders:** Project owner, lead engineer
+
+### Context
+
+- **The F0 week 1 report found a flaw in ADR-005.** It re-injected the game through a top-level `tabs.onUpdated` listener that returns early for other tabs. Chrome wakes the service worker for every event that has a listener, and `tabs.onUpdated` fires on every tab update, so the worker would wake during normal reading. That breaks the zero-idle-cost requirement (Section 1.2), and the gate fails on it.
+- **Listeners must be registered synchronously at the top level** (Section 6.1). A listener added later, only while a game is active, is lost when the worker restarts, and the event that restarted it is missed.
+- **Required permissions are frozen** (ADR-014). `webNavigation`, which supports URL filters, would add a permission with a warning.
+
+### Decision
+
+**While a game is active, a tiny relay script, registered at runtime, tells the service worker when a page loads. The worker re-injects the game if that page is in the game tab.**
+
+```
+summon ─▶ worker: inject game.js; registerContentScripts([{
+            id: "relay", js: ["relay.js"], matches: ["https://*.wikipedia.org/*"],
+            runAt: "document_idle", allFrames: false, persistAcrossSessions: false }])
+page load in any Wikipedia tab, game active ─▶ relay.js: send { v:1, t:"relay.pageLoaded" }
+worker: sender.tab.id === activeGame.tabId and sender.frameId === 0 ? inject game.js : ignore
+          activeGame missing, or the game tab gone ─▶ end the game, unregister the relay
+pageshow with persisted: true ─▶ relay.js sends relay.pageLoaded again (back/forward cache)
+dismiss, game moved and ended, extension update ─▶ unregister the relay
+browser restart ─▶ registration gone (persistAcrossSessions: false); storage.session cleared too
+```
+
+1. **The relay does nothing else:** one message, plus the `pageshow` listener. It reads no page content, has no state, and imports nothing. It ships as its own entry point, kept under 1 KB.
+2. **The worker validates the relay's message like any other:** `sender.id`, a Wikipedia URL, the schema. The page's scripts can't send extension messages.
+3. **`pagehide` teardown (the slice 1 shortcut) must not end the game.** It removes our layers but leaves `activeGame` and the relay registration in place; only dismiss ends the game.
+4. **Rule 2 in `CLAUDE.md` gains one sentence:** the relay may be registered at runtime while a game is active, and is unregistered when it ends.
+
+### Options considered
+
+| Option | Idle cost | Survives a worker restart | Permissions | Verdict |
+|---|---|---|---|---|
+| `tabs.onUpdated` at the top level (ADR-005 v0.2) | Wakes the worker on every tab update | Yes | None new | ✗ Breaks zero idle cost |
+| Register `tabs.onUpdated` only during play | Zero | No: the listener and the waking event are lost | None new | ✗ Link travel silently fails |
+| **Relay registered only during play** | Zero without a game; one wake-up per Wikipedia page load during play | Yes: registrations live in the browser, not the worker | None new | **✓** |
+| `webNavigation.onCompleted` with URL filters | Wakes on Wikipedia loads in any tab, always | Yes | Adds a warning-bearing permission | ✗ Frozen permissions; still wakes during normal reading |
+| The game navigates through the worker, which waits for the load | Zero | No: the worker can be shut down mid-wait; back/forward and manual navigation are missed | None new | ✗ Fragile |
+
+### Trade-off analysis
+
+The relay accepts small costs during play: a few hundred bytes of script in each Wikipedia page load in any of the player's tabs, and one worker wake-up per load. In exchange, there's no cost at all while nobody plays, no new permission, and re-injection survives worker restarts and the back/forward cache. Spike S6 (View Transitions) can reuse the same runtime-registration mechanism.
+
+### Consequences
+
+- **Easier:** honest zero idle cost; one code path for link travel, back/forward and manual navigation within the game tab.
+- **Harder:** another entry point to build and test; cleanup paths (dismiss, update, a closed game tab) must unregister reliably, which the zero-idle-cost gate now checks.
+- **Revisit:** if Chrome adds event filters to `tabs.onUpdated`; if testers notice the relay's wake-ups during play (unlikely at one per page load).
+
+### Action items
+
+1. [ ] `relay.ts` entry point; the `relay.pageLoaded` message in `protocol/messages`.
+2. [ ] Game coordinator: register on summon, unregister on every path that ends the game; `onInstalled` cleanup on update.
+3. [ ] Zero-idle-cost gate: no registered content scripts after a dismiss; worker event tracing during play shows one wake per page load at most.
+4. [ ] `CLAUDE.md` Rule 2 sentence (done with this ADR).
+
+---
+
 ## 15. Open questions
 
 - Default keyboard shortcut.
@@ -1122,7 +1189,7 @@ Tiers keep the promise ("everything responds") while spending effort where it pa
 - Inspect texts: the writing process with the writers room, and how long the "view source" view can be before it overwhelms non-coders.
 - The tester programme: how many testers, and the invite and roster process (ADR-011).
 - Ghost runs as a shipped feature: when, and the default for sharing echoes (ADR-012).
-- **Re-injection versus zero idle cost.** ADR-005 re-injects the game through a top-level `tabs.onUpdated` listener with an early return. But Chrome wakes the service worker for every event that has a listener, and `tabs.onUpdated` fires on every tab update, so that listener would wake the worker during normal reading, and the zero-idle-cost gate fails on it. Options to decide before skeleton slice 4: (a) register the listener only while a game is active, accepting a missed event if the worker restarts mid-game; (b) while a game is active, register a dynamic content script with `scripting.registerContentScripts` (as S6 already considers) that asks the service worker whether its tab is the game tab; (c) accept the wake-ups and narrow the gate.
+- **Zod's unused code-generation text in `background.js`:** if the week 4 unlisted store submission draws an objection, replace Zod in `protocol` with a validator that has no code-generation path, keeping the same schemas. (Re-injection versus zero idle cost: resolved by ADR-016.)
 
 ---
 
@@ -1157,12 +1224,12 @@ Tiers keep the promise ("everything responds") while spending effort where it pa
 | 3 | S12 ghost runs; S11 revision test; S3 checks inside the skeleton; S1 round 2 | Counsel engaged for ADR-013 |
 | 4 | Freeze normalization v1; fix what the spikes found | Exit-gate review; unlisted listing created |
 
-**Walking skeleton, slice 1 (done):** a toolbar click or the shortcut makes the service worker probe the tab's isolated world: a running game is dismissed, otherwise `game.js` is injected (idempotently). The game checks eligibility, reads its identity from the inline config, draws the document layer with a placeholder wizard on the first paragraph that has text, and tears everything down through one `Disposables` registry. Verified on live Wikipedia, including a redirect, which reports the target article's ID (ADR-001). Two deliberate shortcuts until the pause menu and the back/forward-cache work land: **Escape dismisses** instead of pausing (Section 2.3), and **`pagehide` tears down** instead of pausing (Section 7.4). Ineligible pages and unreadable identities exit quietly; their toasts come with the screen layer.
+**Walking skeleton, slice 1 (done):** a toolbar click or the shortcut makes the service worker probe the tab's isolated world: a running game is dismissed, otherwise `game.js` is injected (idempotently). The game checks eligibility, reads its identity from the inline config, draws the document layer with a placeholder wizard on the first paragraph that has text, and tears everything down through one `Disposables` registry. Verified on live Wikipedia, including a redirect, which reports the target article's ID (ADR-001). Two deliberate shortcuts until the pause menu and the back/forward-cache work land: **Escape dismisses** instead of pausing (Section 2.3), and **`pagehide` tears down** instead of pausing (Section 7.4). Ineligible pages and unreadable identities exit quietly; their toasts come with the screen layer. Both shortcuts are accepted for F0 (2026-12-01), with one constraint from ADR-016: `pagehide` teardown never ends the game.
 
 **Exit gate (all required before M1):**
 1. S1 has a winning platform-density preset, or a per-situation rule.
 2. The walking skeleton is green in CI with every gate in Section 11.1.
-3. S4, S5 and S11 pass; normalization v1 is frozen and `normVersion` is set.
+3. S4, S5 and S11 pass, and normalization is frozen at whichever `NORM_VERSION` passed them ("normalization v1" means that frozen draft, not the number 1). Nothing is saved with an anchor before the freeze.
 4. S12's verdict: replays at other widths look plausible to testers.
 5. ADR-011 to ADR-015 are accepted (or revised), and ADR-001, ADR-005 and ADR-007 are moved to Accepted where their spikes passed.
 
@@ -1171,6 +1238,17 @@ Tiers keep the promise ("everything responds") while spending effort where it pa
 ---
 
 ## 17. Change log
+
+**v0.5 (2026-12-01): rulings on the F0 week 1 report.**
+
+1. **ADR-016:** re-injection after link travel goes through a relay registered with `scripting.registerContentScripts` only while a game is active. `tabs.onUpdated` is gone (it woke the worker during normal reading). Sections 0, 1.2, 2.1–2.2, 3, 6.1–6.2, 7.3–7.4, 8, 9 and ADR-005 updated; Rule 2 in `CLAUDE.md` gains one sentence.
+2. **Zero-idle-cost gate** also checks that no content scripts remain registered after a dismiss.
+3. **Zod stays out of `game.js`;** a new gate fails on code generation in the game bundle (Sections 4.3 and 11.1).
+4. **Crash reports never carry error messages,** only error class names (Section 10.3).
+5. **Metric list v1 ratified** (Section 8).
+6. **Wikimedia access for tools:** an OAuth 2 owner-only token held as a secret; never in the extension (Section 12).
+7. **Exit gate wording:** "normalization v1" means the draft frozen after S5 and S11 (Section 16.1). The Escape and `pagehide` shortcuts are accepted for F0.
+8. **Aligned with the ADR doc v1.5** (fingerprint finalizer, air-offset re-anchoring, ratified codec and `ObjectId`).
 
 **v0.4 (2026-12-01): foundations first.**
 
@@ -1239,6 +1317,8 @@ Tiers keep the promise ("everything responds") while spending effort where it pa
 - Planck.js: bodies, bullets, CCD — https://app.unpkg.com/planck@1.5.1/files/docs/pages/body.md
 - Planck.js: limitations (determinism; rectangular characters) — https://unpkg.com/planck@1.5.1/docs/pages/limitations.md
 - Wikimedia APIs: Rate limits — https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits
+- MediaWiki: OAuth owner-only consumers (`Authorization: Bearer` with an access token) — https://www.mediawiki.org/wiki/OAuth/Owner-only_consumers
+- Chrome: `chrome.scripting` (`registerContentScripts`, `persistAcrossSessions`) — https://developer.chrome.com/docs/extensions/reference/api/scripting
 - Web Wizard ADR-001 to ADR-004 and ADR-011 to ADR-015 — `docs/architecture/WebWizard_Architecture_ADRs.md`
 
 *Websites are never done. Neither is v0.4.*
