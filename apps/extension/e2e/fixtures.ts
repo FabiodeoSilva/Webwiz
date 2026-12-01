@@ -1,0 +1,58 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { chromium, test as base, type BrowserContext, type Page, type Worker } from "@playwright/test";
+
+export type ExtensionOptions = { extensionPath: string; expectedLatencyMs: number };
+
+const PAGES = new URL("./pages/", import.meta.url).pathname;
+
+/** Serve our script-free pages in place of Wikipedia, so tests never touch the network. */
+export const serveWikipedia = async (context: BrowserContext): Promise<void> => {
+  await context.route(/^https:\/\/[a-z-]+\.wikipedia\.org\//, async (route) => {
+    const title = new URL(route.request().url()).pathname.match(/^\/wiki\/([^/?#]+)$/)?.[1];
+    const file = title ? join(PAGES, `${decodeURIComponent(title)}.html`) : null;
+    if (file && existsSync(file)) {
+      await route.fulfill({ contentType: "text/html; charset=utf-8", body: readFileSync(file, "utf8") });
+    } else {
+      await route.fulfill({ status: 404, body: "" });
+    }
+  });
+};
+
+export const articleUrl = (title: string) => `https://en.wikipedia.org/wiki/${title}`;
+
+/** The whole document as the browser holds it now. */
+export const serialize = (page: Page): Promise<string> =>
+  page.evaluate(() => new XMLSerializer().serializeToString(document));
+
+/** Calls the same toggle the toolbar button calls (e2e builds only). */
+export const toggleGame = (sw: Worker, url: string): Promise<void> =>
+  sw.evaluate(async (pageUrl) => {
+    const api = (globalThis as unknown as { chrome: { tabs: { query(q: { url: string }): Promise<{ id?: number }[]> } } }).chrome;
+    const hook = (globalThis as unknown as { __webwizE2E: { toggleGame(tabId: number): Promise<void> } }).__webwizE2E;
+    const [tab] = await api.tabs.query({ url: pageUrl });
+    if (tab?.id === undefined) throw new Error(`no tab at ${pageUrl}`);
+    await hook.toggleGame(tab.id);
+  }, url);
+
+export const test = base.extend<ExtensionOptions & { context: BrowserContext; serviceWorker: Worker }>({
+  extensionPath: ["", { option: true }],
+  expectedLatencyMs: [0, { option: true }],
+  context: async ({ extensionPath }, use) => {
+    const path = resolve(extensionPath);
+    if (!existsSync(join(path, "manifest.json"))) throw new Error(`No e2e build at ${path}: run \`pnpm build:e2e\`.`);
+    const context = await chromium.launchPersistentContext("", {
+      channel: "chromium",
+      args: [`--disable-extensions-except=${path}`, `--load-extension=${path}`],
+    });
+    await serveWikipedia(context);
+    await use(context);
+    await context.close();
+  },
+  serviceWorker: async ({ context }, use) => {
+    const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+    await use(sw);
+  },
+});
+
+export { expect } from "@playwright/test";

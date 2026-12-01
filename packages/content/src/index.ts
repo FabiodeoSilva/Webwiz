@@ -1,0 +1,2 @@
+// Data only: tuning, platform-density presets, classifier rules, materials, inspect texts. No logic (extension doc, Section 4.1).
+export {};

@@ -243,7 +243,8 @@ content ────────▶ (nothing)                   data + schemas o
 | Need | Choice | Why |
 |---|---|---|
 | Extension build | **WXT** | Vite-based; generates the manifest; hot reload; builds Chrome, Firefox, Edge and Safari from one codebase. For Firefox it writes `background.scripts` instead of a service worker, because Firefox doesn't support `background.service_worker`. Also automates store zips and submission. |
-| Language | TypeScript, strict | |
+| Language | TypeScript 6.0, strict | TypeScript 7 (the native compiler) isn't supported by typescript-eslint yet; move when it is |
+| Lint | ESLint with typescript-eslint and import-x | Also enforces the import rules (Section 4.2) |
 | Workspace | pnpm workspaces + Turborepo | |
 | Unit and replay tests | Vitest | Runs `sim`, `protocol` and recorded replays in Node |
 | Browser tests | Playwright (Chromium with the unpacked extension) | |
@@ -801,18 +802,21 @@ type Push =                                                   // service worker 
 
 These checks fail the build. They're cheap to set up while the codebase is small, and they keep the architecture from eroding.
 
-| Gate | Fails the build when |
-|---|---|
-| Zero idle cost | Browsing fixture pages without summoning injects anything or wakes the service worker |
-| Restore | A fixture's DOM after a session and dismiss differs from before summon |
-| Import rules | A package imports across a forbidden boundary (Section 4.2) |
-| Bundle budget | `game.js` exceeds 400 KB gzipped |
-| Frame budget | The longest fixture runs below 50 fps, or a per-frame budget in Section 9 is exceeded in traces |
-| Page-action safety | Any action outside the allowlist fires (Section 5.13) |
-| Latency | The end-to-end suite fails with the local authority delaying replies by 250 ms (ADR-011) |
-| Telemetry | A metric outside the closed list, or any page identifier, enters the telemetry pipe |
-| Permissions | The manifest's required permissions change (ADR-014) |
-| Normalization | Golden outputs change without a `normVersion` bump (ADR-001) |
+| Gate | Fails the build when | Runs in (`.github/workflows/ci.yml`) |
+|---|---|---|
+| Zero idle cost | Browsing fixture pages without summoning injects anything or wakes the service worker | `pnpm test`: the worker may only register listeners for player actions, install and start-up (`apps/extension/test/zero-idle-listeners.test.ts`), because any event with a listener wakes it. `pnpm test:e2e`: pages browsed without a summon are byte-identical to the same pages in a browser without the extension |
+| Restore | A fixture's DOM after a session and dismiss differs from before summon | `pnpm test:e2e` (`e2e/restore.spec.ts`) |
+| Import rules | A package imports across a forbidden boundary (Section 4.2) | `pnpm lint`: the boundary table in `eslint.config.mjs` mirrors Section 4.2 (type-only edges included), plus no relative imports between packages, no clocks or `Math.random` in `sim` and `protocol`, no `eval`, no `innerHTML`, no page storage |
+| Bundle budget | `game.js` exceeds 400 KB gzipped | `pnpm gates` (`tools/gates/bundle-size.ts`) |
+| Frame budget | The longest fixture runs below 50 fps, or a per-frame budget in Section 9 is exceeded in traces | `pnpm test:e2e` (`e2e/frame-budget.spec.ts`); trace budgets join when the engine loop exists |
+| Page-action safety | Any action outside the allowlist fires (Section 5.13) | `pnpm test` (`packages/adapters/test/pageActions.test.ts`): every element of a page holding every kind of Wikipedia control |
+| Latency | The end-to-end suite fails with the local authority delaying replies by 250 ms (ADR-011) | `pnpm test:e2e`: the suite runs against two builds, the second with `WXT_LATENCY_MS=250` |
+| Telemetry | A metric outside the closed list, or any page identifier, enters the telemetry pipe | `pnpm test`: the closed list and sample schemas in `protocol`; the service worker's telemetry module joins when it exists |
+| Permissions | The manifest's required permissions change (ADR-014) | `pnpm gates` (`tools/gates/permissions.ts`), which also fails on `content_scripts`, `web_accessible_resources` or a popup |
+| Normalization | Golden outputs change without a `normVersion` bump (ADR-001) | `pnpm test` (`packages/protocol/test/normalize.golden.test.ts`) |
+| No WebAssembly or remote code | A bundle contains WebAssembly or loads code from a URL (Section 10.1) | `pnpm gates` (`tools/gates/remote-code.ts`) |
+
+The gates run on synthetic, script-free pages until `tools/fixture-capture` saves real ones; end-to-end tests serve them in place of `*.wikipedia.org`, so CI never touches the network.
 
 ---
 
@@ -1117,6 +1121,7 @@ Tiers keep the promise ("everything responds") while spending effort where it pa
 - Inspect texts: the writing process with the writers room, and how long the "view source" view can be before it overwhelms non-coders.
 - The tester programme: how many testers, and the invite and roster process (ADR-011).
 - Ghost runs as a shipped feature: when, and the default for sharing echoes (ADR-012).
+- **Re-injection versus zero idle cost.** ADR-005 re-injects the game through a top-level `tabs.onUpdated` listener with an early return. But Chrome wakes the service worker for every event that has a listener, and `tabs.onUpdated` fires on every tab update, so that listener would wake the worker during normal reading, and the zero-idle-cost gate fails on it. Options to decide before skeleton slice 4: (a) register the listener only while a game is active, accepting a missed event if the worker restarts mid-game; (b) while a game is active, register a dynamic content script with `scripting.registerContentScripts` (as S6 already considers) that asks the service worker whether its tab is the game tab; (c) accept the wake-ups and narrow the gate.
 
 ---
 

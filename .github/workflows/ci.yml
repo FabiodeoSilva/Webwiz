@@ -1,0 +1,50 @@
+# Every CI gate in the extension doc, Section 11.1. Never skip, disable or loosen
+# a gate to get a build through: fix the cause, or ask (CLAUDE.md).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4 # version from package.json's packageManager
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Import rules and lint
+        run: pnpm lint
+      - name: Typecheck (sim and protocol without the DOM library)
+        run: pnpm typecheck
+      - name: Unit tests, normalization goldens, telemetry, page-action safety, zero idle cost (worker)
+        run: pnpm test
+      - name: Production build
+        run: pnpm build
+      - name: Permissions, bundle budget, no WebAssembly or remote code
+        run: pnpm gates
+
+      - name: Install Chromium for Playwright
+        run: pnpm --filter @webwiz/extension exec playwright install --with-deps chromium
+      - name: Zero idle cost (page), restore, frame budget, latency at 250 ms
+        run: pnpm test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-results
+          path: apps/extension/test-results
+          retention-days: 7

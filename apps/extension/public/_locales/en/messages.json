@@ -1,0 +1,6 @@
+{
+  "extName": { "message": "Web Wizard" },
+  "extDescription": { "message": "Play as a wizard on the pages of the Great Library." },
+  "actionSummon": { "message": "Summon or dismiss the wizard" },
+  "cmdToggle": { "message": "Summon or dismiss the wizard" }
+}
