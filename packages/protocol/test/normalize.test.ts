@@ -7,8 +7,8 @@ const blocks = (body: string) => normalize(contentTree(page(body)));
 const texts = (body: string) => blocks(body).map((b) => [b.kind, b.text]);
 
 describe("normVersion", () => {
-  it("is v0 until spikes S5 and S11 freeze v1", () => {
-    expect(NORM_VERSION).toBe(0);
+  it("is draft version 1 until spikes S5 and S11 freeze a version", () => {
+    expect(NORM_VERSION).toBe(1);
   });
 });
 
@@ -142,6 +142,28 @@ describe("infobox rows", () => {
       ["infobox-row", "Toaster", undefined],
       ["infobox-row", "Inventor Alan MacMasters", "infobox:Inventor"],
       ["infobox-row", "Year 1893", "infobox:Year"],
+    ]);
+  });
+
+  it("keeps the infobox's caption as a caption block", () => {
+    expect(
+      blocks(`<table class="infobox"><caption class="infobox-title">Clockwork kettle</caption><tr><th class="infobox-label">Inventor</th><td>Odile</td></tr></table>`).map(
+        (b) => [b.kind, b.text, b.key],
+      ),
+    ).toEqual([
+      ["caption", "Clockwork kettle", undefined],
+      ["infobox-row", "Inventor Odile", "infobox:Inventor"],
+    ]);
+  });
+
+  it("reads a label with block markup inside it without emitting extra blocks", () => {
+    expect(
+      blocks(`<table class="infobox"><tr><th class="infobox-label"><span><li>Born</li></span></th><td>1900</td></tr></table><p>After</p>`).map(
+        (b) => [b.kind, b.text, b.key, b.index],
+      ),
+    ).toEqual([
+      ["infobox-row", "Born 1900", "infobox:Born", 0],
+      ["p", "After", undefined, 1],
     ]);
   });
 

@@ -11,6 +11,7 @@ export type BlockedReason =
   | "submit" // a submit control
   | "editable" // a text input, select, textarea or contenteditable
   | "account-or-edit" // watch, edit, thank, rollback, undo, log in/out, preferences…
+  | "special-page" // any Special: page, which include log in/out, preferences and the watchlist
   | "leaves-wiki"; // a link to another site
 
 export type PageActionDecision =
@@ -34,8 +35,6 @@ const ACCOUNT_OR_EDIT_SELECTOR = [
   ".mw-rollback-link", ".mw-history-undo",
 ].join(", ");
 
-const ACCOUNT_SPECIAL_PAGES = /^\/wiki\/Special:(UserLogin|UserLogout|CreateAccount|Preferences|Watchlist|EditWatchlist|Thanks)\b/i;
-
 const EDITABLE_TAGS = new Set(["input", "textarea", "select"]);
 
 const linkReason = (el: Element, page: URL): BlockedReason | null => {
@@ -49,8 +48,19 @@ const linkReason = (el: Element, page: URL): BlockedReason | null => {
     return "leaves-wiki"; // unparseable: treat as unsafe
   }
   if (url.protocol !== "https:" || url.host !== page.host) return "leaves-wiki";
-  if (url.searchParams.has("action") || url.pathname.startsWith("/w/")) return "account-or-edit";
-  if (ACCOUNT_SPECIAL_PAGES.test(url.pathname)) return "account-or-edit";
+  // action=, veaction= and any other *action parameter edit or change something.
+  if ([...url.searchParams.keys()].some((k) => /action$/i.test(k)) || url.pathname.startsWith("/w/")) {
+    return "account-or-edit";
+  }
+  // The whole special namespace, however it's spelled or encoded. Its canonical
+  // name works on every wiki; localized names (Spezial:) come with other languages.
+  let path = url.pathname;
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    return "leaves-wiki"; // malformed encoding: treat as unsafe
+  }
+  if (/^\/wiki\/special:/i.test(path)) return "special-page";
   return null;
 };
 

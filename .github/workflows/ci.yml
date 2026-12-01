@@ -40,7 +40,7 @@ jobs:
 
       - name: Install Chromium for Playwright
         run: pnpm --filter @webwiz/extension exec playwright install --with-deps chromium
-      - name: Zero idle cost (page), restore, frame budget, latency at 250 ms
+      - name: Zero idle cost (page), restore, frame budget, latency (build setting only until slice 3)
         run: pnpm test:e2e
       - uses: actions/upload-artifact@v4
         if: failure()

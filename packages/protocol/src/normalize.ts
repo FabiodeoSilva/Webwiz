@@ -1,5 +1,5 @@
-// Normalization v0 (ADR-001: "the normalization rules are the protocol").
-// The rules are written out in the ADR doc, ADR-001, "Normalization v0".
+// Normalization (ADR-001: "the normalization rules are the protocol").
+// The rules are written out in the ADR doc, ADR-001, "Normalization draft".
 // Any change to this file's output needs a NORM_VERSION bump and regenerated
 // golden files (CLAUDE.md rule 9).
 //
@@ -11,8 +11,12 @@ import { hash53 } from "./hash.js";
 import { QUOTE_MAX_UTF16_UNITS } from "./limits.js";
 import type { BlockRef } from "./positions.js";
 
-/** v0 until spikes S5 and S11 pass; then v1 is frozen. */
-export const NORM_VERSION = 0;
+/**
+ * A draft until spikes S5 and S11 pass and a version is frozen (ADR-001,
+ * "Normalization draft"). 1: infobox captions become caption blocks; infobox
+ * labels never emit blocks of their own.
+ */
+export const NORM_VERSION = 1;
 
 /**
  * A node of the article content tree. `R` is an opaque reference the caller
@@ -126,7 +130,7 @@ const fileKey = <R>(el: NormElement<R>): string | undefined => {
 
 type Draft<R> = { kind: BlockKind; text: string; level?: number; key?: string; el?: R };
 
-/** Extract the article's blocks, in source order, following the v0 rules. */
+/** Extract the article's blocks, in source order, following the draft rules. */
 export const normalize = <R>(root: NormNode<R>): NormBlock<R>[] => {
   const drafts: Draft<R>[] = [];
 
@@ -150,8 +154,9 @@ export const normalize = <R>(root: NormNode<R>): NormBlock<R>[] => {
 
   const isInfobox = (el: NormElement<R>): boolean => el.tag === "table" && el.classes.includes("infobox");
 
+  // Inside an infobox, each row is one block, and so is the table's caption (its title).
   const startsBlock = (el: NormElement<R>, inInfobox: boolean): boolean =>
-    inInfobox ? el.tag === "tr" : el.tag in BLOCK_TAGS;
+    inInfobox ? el.tag === "tr" || el.tag === "caption" : el.tag in BLOCK_TAGS;
 
   // Emits a block for `el` (reserving its place before nested blocks), or walks a wrapper.
   const visit = (node: NormNode<R>, inInfobox: boolean): void => {
@@ -160,7 +165,7 @@ export const normalize = <R>(root: NormNode<R>): NormBlock<R>[] => {
       for (const child of node.children) visit(child, inInfobox || isInfobox(node));
       return;
     }
-    const kind: BlockKind = inInfobox ? "infobox-row" : (BLOCK_TAGS[node.tag] as BlockKind);
+    const kind: BlockKind = inInfobox && node.tag === "tr" ? "infobox-row" : (BLOCK_TAGS[node.tag] as BlockKind);
     const draft: Draft<R> = { kind, text: "" };
     if (node.ref !== undefined) draft.el = node.ref;
     drafts.push(draft);
@@ -177,16 +182,18 @@ export const normalize = <R>(root: NormNode<R>): NormBlock<R>[] => {
       if (key) draft.key = key;
     } else if (kind === "infobox-row") {
       const label = node.children.find((c): c is NormElement<R> => c.type === "element" && c.tag === "th");
-      const labelText = label && label.classes.includes("infobox-label") ? cleanText(textOf(label)) : "";
+      const labelText = label && label.classes.includes("infobox-label") ? cleanText(plainText(label)) : "";
       if (labelText) draft.key = `infobox:${labelText}`;
     }
   };
 
-  const textOf = (node: NormNode<R>): string => {
-    const parts: string[] = [];
+  // All text under a node, with the same spacing and exclusions as block text,
+  // but never emitting blocks: for reading a label that's already part of a row.
+  const plainText = (node: NormNode<R>): string => {
     if (node.type === "text") return node.text;
-    for (const child of node.children) collect(child, parts, false);
-    return parts.join("");
+    if (isSkipped(node)) return "";
+    const inner = node.children.map(plainText).join("");
+    return INLINE_TAGS.has(node.tag) ? inner : ` ${inner} `;
   };
 
   visit(root, false);

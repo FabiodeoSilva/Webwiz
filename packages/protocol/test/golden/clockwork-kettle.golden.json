@@ -1,8 +1,8 @@
 {
-  "normVersion": 0,
+  "normVersion": 1,
   "blocks": [
     {
-      "kind": "infobox-row",
+      "kind": "caption",
       "text": "Clockwork kettle",
       "section": "",
       "ref": {
@@ -15,13 +15,25 @@
     },
     {
       "kind": "infobox-row",
+      "text": "Clockwork kettle",
+      "section": "",
+      "ref": {
+        "fp": 3933335604325935,
+        "occ": 1,
+        "sec": 5239054864098085,
+        "ord": 1,
+        "quote": "Clockwork kettle"
+      }
+    },
+    {
+      "kind": "infobox-row",
       "text": "Inventor Odile Marchetti",
       "section": "",
       "ref": {
         "fp": 6632029664129680,
         "occ": 0,
         "sec": 5239054864098085,
-        "ord": 1,
+        "ord": 2,
         "quote": "Inventor Odile Marchetti",
         "key": "infobox:Inventor"
       }
@@ -34,7 +46,7 @@
         "fp": 7916067051660214,
         "occ": 0,
         "sec": 5239054864098085,
-        "ord": 2,
+        "ord": 3,
         "quote": "Power Wound spring",
         "key": "infobox:Power"
       }
@@ -47,7 +59,7 @@
         "fp": 2238794464536248,
         "occ": 0,
         "sec": 5239054864098085,
-        "ord": 3,
+        "ord": 4,
         "quote": "A clockwork kettle is an"
       }
     },
