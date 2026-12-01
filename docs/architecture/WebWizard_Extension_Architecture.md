@@ -700,7 +700,16 @@ type Push =                                                   // service worker 
   | { v: 1; t: "game.claimRequest" };
 ```
 
-- **`MetricName` is a closed list** defined in `protocol` (for example `session_length_s`, `summons`, `items_carried`, `frame_ms_bucket`). The telemetry pipe can't carry free text, so it can't carry page data even by accident.
+- **`MetricName` is a closed list** defined in `protocol` (`METRICS_VERSION` 1). The telemetry pipe can't carry free text, so it can't carry page data even by accident. Each sample is a name and one bounded number, with no other fields:
+
+  | Metric | Value |
+  |---|---|
+  | `session_length_s` | Whole seconds of one play session, 0 to 86,400 |
+  | `summons` | Count since the last batch, 0 to 65,535 |
+  | `items_carried` | Items carried to another article since the last batch, 0 to 65,535 |
+  | `frame_ms_bucket` | One frame's duration as its bucket: 8, 16, 33, 50, 100 or 250 ms (an upper bound), or 1000 for anything slower |
+
+  Adding a metric bumps `METRICS_VERSION` and updates the privacy disclosures in the same PR (ADR-014).
 - **No long-lived ports.**
 
 ---
