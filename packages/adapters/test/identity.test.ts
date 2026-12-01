@@ -1,0 +1,81 @@
+import { Window } from "happy-dom";
+import { describe, expect, it } from "vitest";
+import { isEligibleArticle, langFromHost, readPageIdentity } from "../src/index.js";
+
+const parse = (html: string, url = "https://en.wikipedia.org/wiki/Clockwork_kettle") =>
+  new new Window({ url }).DOMParser().parseFromString(html, "text/html") as unknown as Document;
+
+// The inline config MediaWiki writes into the page head (Vector 2022).
+const RLCONF = `<script>document.documentElement.className="client-js";RLCONF={"wgBreakFrames":false,"wgPageName":"Clockwork_kettle","wgTitle":"Clockwork kettle","wgCurRevisionId":1190000001,"wgRevisionId":1190000001,"wgArticleId":4212345,"wgIsArticle":true,"wgAction":"view","wgNamespaceNumber":0,"wgPageContentLanguage":"en"};RLSTATE={"ext.gadget.charinsert-styles":"ready"};</script>`;
+
+describe("langFromHost", () => {
+  it.each([
+    ["en.wikipedia.org", "en"],
+    ["en.m.wikipedia.org", "en"],
+    ["simple.wikipedia.org", "simple"],
+    ["zh-min-nan.wikipedia.org", "zh-min-nan"],
+  ])("%s → %s", (host, lang) => {
+    expect(langFromHost(host)).toBe(lang);
+  });
+
+  it.each(["www.wikipedia.org", "wikipedia.org", "en.wikipedia.org.evil.example", "en.wiktionary.org"])("rejects %s", (host) => {
+    expect(langFromHost(host)).toBeNull();
+  });
+});
+
+describe("readPageIdentity: from the page's inline config (Section 5.3)", () => {
+  it("reads language, page ID and revision", () => {
+    const doc = parse(`<html><head>${RLCONF}</head><body></body></html>`);
+    expect(readPageIdentity(doc, new URL("https://en.wikipedia.org/wiki/Clockwork_kettle"))).toEqual({
+      lang: "en",
+      pageId: 4212345,
+      rev: 1190000001,
+    });
+  });
+
+  it("reads the displayed revision, not the current one, on an old revision", () => {
+    const old = RLCONF.replace('"wgRevisionId":1190000001', '"wgRevisionId":1100000000');
+    const doc = parse(`<html><head>${old}</head><body></body></html>`);
+    expect(readPageIdentity(doc, new URL("https://en.wikipedia.org/w/index.php?oldid=1100000000"))?.rev).toBe(1100000000);
+  });
+
+  it("reads the older mw.config.set format", () => {
+    const doc = parse(
+      `<html><head><script>(RLQ=window.RLQ||[]).push(function(){mw.config.set({"wgArticleId":77,"wgRevisionId":88,"wgNamespaceNumber":0});});</script></head><body></body></html>`,
+    );
+    expect(readPageIdentity(doc, new URL("https://simple.wikipedia.org/wiki/X"))).toEqual({ lang: "simple", pageId: 77, rev: 88 });
+  });
+
+  it.each([
+    ["no config at all", `<html><head></head><body></body></html>`],
+    ["a page that doesn't exist (article ID 0)", RLCONF.replace('"wgArticleId":4212345', '"wgArticleId":0')],
+    ["a missing revision", RLCONF.replace('"wgRevisionId":1190000001,', "")],
+    ["a config only in the body text", `<html><body><p>"wgArticleId":5,"wgRevisionId":6</p></body></html>`],
+  ])("fails safely with %s", (_name, html) => {
+    const doc = parse(html.startsWith("<html") ? html : `<html><head>${html}</head><body></body></html>`);
+    expect(readPageIdentity(doc, new URL("https://en.wikipedia.org/wiki/X"))).toBeNull();
+  });
+
+  it("fails safely off Wikipedia", () => {
+    const doc = parse(`<html><head>${RLCONF}</head><body></body></html>`);
+    expect(readPageIdentity(doc, new URL("https://example.org/wiki/X"))).toBeNull();
+  });
+});
+
+describe("isEligibleArticle (Section 5.2)", () => {
+  const body = (classes: string) => parse(`<html><body class="${classes}"></body></html>`);
+
+  it("accepts a main-namespace article in normal view", () => {
+    expect(isEligibleArticle(body("mediawiki ltr ns-0 ns-subject page-Toaster action-view skin-vector-2022"))).toBe(true);
+  });
+
+  it.each([
+    ["a talk page", "mediawiki ns-1 ns-talk action-view"],
+    ["a special page", "mediawiki ns--1 ns-special action-view"],
+    ["the editor", "mediawiki ns-0 action-edit"],
+    ["the history", "mediawiki ns-0 action-history"],
+    ["a page with no MediaWiki classes", ""],
+  ])("rejects %s", (_name, classes) => {
+    expect(isEligibleArticle(body(classes))).toBe(false);
+  });
+});

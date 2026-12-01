@@ -10,7 +10,7 @@ const PAGES = new URL("./pages/", import.meta.url).pathname;
 export const serveWikipedia = async (context: BrowserContext): Promise<void> => {
   await context.route(/^https:\/\/[a-z-]+\.wikipedia\.org\//, async (route) => {
     const title = new URL(route.request().url()).pathname.match(/^\/wiki\/([^/?#]+)$/)?.[1];
-    const file = title ? join(PAGES, `${decodeURIComponent(title)}.html`) : null;
+    const file = title ? join(PAGES, `${decodeURIComponent(title).replace(/:/g, "_")}.html`) : null;
     if (file && existsSync(file)) {
       await route.fulfill({ contentType: "text/html; charset=utf-8", body: readFileSync(file, "utf8") });
     } else {
@@ -25,15 +25,31 @@ export const articleUrl = (title: string) => `https://en.wikipedia.org/wiki/${ti
 export const serialize = (page: Page): Promise<string> =>
   page.evaluate(() => new XMLSerializer().serializeToString(document));
 
-/** Calls the same toggle the toolbar button calls (e2e builds only). */
-export const toggleGame = (sw: Worker, url: string): Promise<void> =>
-  sw.evaluate(async (pageUrl) => {
-    const api = (globalThis as unknown as { chrome: { tabs: { query(q: { url: string }): Promise<{ id?: number }[]> } } }).chrome;
-    const hook = (globalThis as unknown as { __webwizE2E: { toggleGame(tabId: number): Promise<void> } }).__webwizE2E;
-    const [tab] = await api.tabs.query({ url: pageUrl });
-    if (tab?.id === undefined) throw new Error(`no tab at ${pageUrl}`);
-    await hook.toggleGame(tab.id);
-  }, url);
+type GameStatus = { page: { lang: string; pageId: number; rev: number }; wizard: { x: number; y: number } };
+type Hook = { toggleGame(tabId: number): Promise<string>; gameStatus(tabId: number): Promise<GameStatus | null>; inject(tabId: number): Promise<void> };
+
+/** Runs one of the e2e hook's coordinator calls for the tab showing `url` (e2e builds only). */
+const callHook = <R>(sw: Worker, url: string, method: keyof Hook): Promise<R> =>
+  sw.evaluate(
+    async ([pageUrl, name]) => {
+      const api = (globalThis as unknown as { chrome: { tabs: { query(q: { url: string }): Promise<{ id?: number }[]> } } }).chrome;
+      const hook = (globalThis as unknown as { __webwizE2E: Record<string, (tabId: number) => Promise<unknown>> }).__webwizE2E;
+      const [tab] = await api.tabs.query({ url: pageUrl });
+      if (tab?.id === undefined) throw new Error(`no tab at ${pageUrl}`);
+      return hook[name]!(tab.id);
+    },
+    [url, method] as const,
+  ) as Promise<R>;
+
+/** Calls the same toggle the toolbar button calls. */
+export const toggleGame = (sw: Worker, url: string) => callHook<string>(sw, url, "toggleGame");
+/** The running game's status in that tab, or null. */
+export const gameStatus = (sw: Worker, url: string) => callHook<GameStatus | null>(sw, url, "gameStatus");
+/** Injects game.js directly, bypassing the toggle. */
+export const injectGame = (sw: Worker, url: string) => callHook<void>(sw, url, "inject");
+
+/** How many elements <html> holds: 2 for the page alone, 3 with our document layer. */
+export const htmlChildren = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.children.length);
 
 export const test = base.extend<ExtensionOptions & { context: BrowserContext; serviceWorker: Worker }>({
   extensionPath: ["", { option: true }],
