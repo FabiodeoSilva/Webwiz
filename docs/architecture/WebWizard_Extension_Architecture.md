@@ -1,0 +1,1220 @@
+# Web Wizard: Chrome Extension Architecture (MVP)
+
+**The detailed design for the Season 0 browser extension, plus ADR-005 to ADR-010**
+
+| | |
+|---|---|
+| **Status** | Draft v0.4: adds the Foundations phase (F0), spikes S11–S12 and CI gates, and aligns with ADR-011 to ADR-015 in the ADR doc v1.4; see Section 17 |
+| **Date** | 2026-12-01 |
+| **Deciders** | Project owner, lead engineer |
+| **Scope** | Desktop Chrome and Edge extension. Wikipedia only ("the Great Library"). Single-player core, built with the hooks multiplayer needs later |
+| **Relationship to other docs** | `docs/architecture/WebWizard_Architecture_ADRs.md` (ADR-001 to ADR-004 and ADR-011 to ADR-015) governs the cross-cutting decisions: positions, shared objects, PvP, clients, state authority, how players meet, safety, platform contracts and money. **This doc governs how the extension is built.** It supersedes the implementation notes in that doc's Appendix A |
+
+---
+
+## 0. Summary
+
+1. **Nothing of ours runs on Wikipedia until the player summons the wizard.** There is no resident script. The background script (service worker) injects the game on demand and re-injects it on each new article while a game is active (ADR-005, revised).
+2. **The game runs in the extension's isolated world.** It can read the page's layout, but the page's own scripts can't reach it.
+3. **The game layer lives in document space** (ADR-007). It's a transparent layer the size of the whole page, so the browser scrolls it natively along with the article. There's no scroll hijacking and no jitter, and players can scroll freely. Only the HUD is pinned to the screen.
+4. **Props are always drawn from snapshots** (ADR-008), styled by our own stylesheet. No page HTML is ever copied into our layer. A grabbed element leaves an opaque, deliberately visible "missing" placeholder in its place.
+5. **The page's DOM is never modified.**
+6. **The service worker owns all saved data** (ADR-006), using revisions so tabs can't race each other.
+7. **The engine is plain TypeScript with no I/O.** Commands go in; state and events come out. A separate effects layer does the saving, messaging and sound. That keeps the engine replayable and testable.
+8. **Platform density is a setting.** Spike S1 compares three ways of turning text into platforms before anything is built on top.
+9. **Art, fonts and sounds ship inside the injected game script as bytes.** Nothing is web-accessible and nothing is fetched by URL.
+10. **Opt-in, anonymous usage stats and crash reports** (ADR-009), so the MVP can actually measure whether it works. Never URLs, never article IDs.
+11. **Built in slices:** F0 foundations (including the feel prototype) → M1 single-article playground → M2 carrying items across articles → M3 combat.
+12. **Every element is interactable somehow** (ADR-010):
+    - **Tier 1, all elements:** physical presence, a reaction when hit, and *inspect*, where the wizard explains what the element is. That makes every element teachable.
+    - **Tier 2, many elements:** game abilities by material, such as paper paragraphs, glass images and ladder lists.
+    - **Tier 3, a few elements:** real page actions, only from an allowlist written in code.
+13. **Links are used by touching them,** not by standing on them, so link travel works with every platform-density preset.
+14. **Single-player runs against a local authority** that uses the future server's request→confirm messages, with fake latency in CI, so multiplayer later swaps one module instead of rewriting gameplay (ADR doc, ADR-011).
+15. **Foundations first** (Section 16.1). Before M1, phase F0 builds a walking skeleton through every boundary, runs the feel prototype and two new spikes (S11, anchor test; S12, ghost runs), and turns the architecture's rules into CI gates. It ends at an exit gate.
+
+---
+
+## 1. Requirements
+
+### 1.1 Functional, by milestone
+
+| ID | Requirement | Milestone |
+|---|---|---|
+| F1 | **Summon and dismiss** the wizard on a Wikipedia article (main namespace) from the toolbar button or a keyboard shortcut | M1 |
+| F2 | **Build a playable level from the page:** text becomes platforms (density per S1), images and the infobox become solid blocks | F0 / M1 |
+| F3 | **Wizard movement:** run, jump (variable height), fall, drop through, with a camera that follows gently | F0 / M1 |
+| F4 | **Grab and throw** headings, images, links and single words with physics; the page heals on its own | M1 |
+| F5 | **Carry items across articles:** use a link through the game and arrive still holding the item; inventory persists | M2 |
+| F6 | **Basic combat against bot wizards:** health, damage from impacts, knockback, a short invulnerability window, respawn, one bolt spell | M3 |
+| F7 | **Opt-in usage stats and crash reports** | M1 |
+| F8 | **Full restore** on dismiss, on crash, and on navigation away | M1 |
+| F9 | Link runs (timed deliveries) | After M3 |
+| F10 | Options page (key bindings, volume, data export and delete). Before then, settings live in the in-game pause menu | After M3 |
+| F11 | **Tier 1 interaction for every element in the article:** presence (platform or solid), a reaction when hit, and *inspect* | M1 |
+| F12 | **Touch-based link use and allowlisted page actions:** article links, local show/hide toggles, pronunciation audio | M2 |
+| F13 | **Tier 2 materials beyond the MVP set; interface elements outside the article; moving platforms (sticky header); coding spells on projections** | After M3 |
+| F14 | **Season 0 saves are marked** (`origin: "local"`, `season: "s0"`), and the game says plainly that only badges carry over (ADR-011) | M2 |
+| F15 | **Ghost runs:** record a run on an article and replay it at any layout (spike S12; echoes for other players come with multiplayer, ADR-012) | F0 (spike) / After M3 |
+
+### 1.2 Non-functional
+
+| Area | Target |
+|---|---|
+| **Idle cost** | **Zero.** No script of ours on pages where nobody is playing. The service worker stays asleep during normal Wikipedia reading. |
+| **Page safety** | The page's DOM is never modified. A crash always removes our layers. |
+| **Frame rate** | 60 fps on a mid-range laptop. Per frame: engine ≤ 3 ms, physics ≤ 2 ms, drawing ≤ 2 ms, layout scanning ≤ 2 ms (spread over frames). |
+| **Summon time** | Playable in ≤ 500 ms on a typical article. |
+| **Memory** | ≤ 100 MB extra while playing. |
+| **Privacy** | Without consent, the only network requests are to Wikipedia's own API (same site). With consent, anonymous aggregate stats and scrubbed crash reports are sent to our endpoint (ADR-009). Never URLs, titles or article IDs. The telemetry endpoint doesn't log IP addresses. |
+| **Security** | No remote code, no `eval`, no page HTML in our layer, validated messages. **Real page actions only from an allowlist in code** (Section 5.13). |
+| **Accessibility** | Rebindable keys; reduced-motion support; decorative layers hidden from screen readers; game events announced through an accessible live region; free scrolling preserved. |
+| **Compatibility** | Chrome and Edge, current versions. The exact `minimum_chrome_version` is set after the spikes. Firefox and Safari later, from the same code. |
+| **Store compliance** | Manifest V3; all logic in the package; only declarative remote config. |
+| **Testability** | Engine runs in Node; replays from (level snapshot + command log); layout tested in real Chromium. |
+
+### 1.3 Constraints and assumptions
+
+- Small team; TypeScript throughout.
+- Primary target: Wikipedia's default desktop skin (Vector 2022), light and dark. Old Vector and the mobile site are best-effort and must not crash.
+- English first, but nothing hard-codes English. All interface text is externalized from day one.
+
+### 1.4 Out of scope for the MVP
+
+Multiplayer, chat, servers (except the opt-in telemetry endpoint), accounts, age checks, payments, Citadels, resources, familiars, sites other than Wikipedia, phones, the browser version on our site, Safari.
+
+---
+
+## 2. High-level design
+
+### 2.1 Extension contexts
+
+```
+┌──────────────────────────── Chrome ──────────────────────────────┐
+│ Toolbar button / keyboard command                                │
+│        │                                                         │
+│        ▼                                                         │
+│  ┌──────────────────────────────┐       chrome.storage           │
+│  │ Service worker               │◀────▶ local: profile, inventory,│
+│  │ • Router (messages)          │       progress, consent        │
+│  │ • Store (only writer)        │       session: activeGame      │
+│  │ • Game coordinator:          │       sync: settings           │
+│  │   inject on summon, re-inject│                                │
+│  │   on each article (watches   │──── opt-in telemetry ───▶ our  │
+│  │   tabs.onUpdated for the     │     (batched, anonymous)      endpoint
+│  │   active game tab only)      │                                │
+│  │ • Commands, lifecycle        │                                │
+│  └──────────────┬───────────────┘                                │
+│                 │ scripting.executeScript (on demand) + messages │
+│  ┌──────────────▼──────────── Wikipedia tab (game active) ─────┐ │
+│  │ Page DOM (Wikipedia's; never modified)                      │ │
+│  │   ▲ reads layout                                            │ │
+│  │ ┌─┴──────────── Isolated world: game.js ──────────────────┐ │ │
+│  │ │ Adapter → Level → Engine (no I/O) → Effects layer       │ │ │
+│  │ │ Document layer (scrolls with the page): sprites, props, │ │ │
+│  │ │   placeholders, world effects                           │ │ │
+│  │ │ Screen layer (pinned): HUD, screen effects, input       │ │ │
+│  │ └─────────────────────────────────────────────────────────┘ │ │
+│  └─────────────────────────────────────────────────────────────┘ │
+│                                                                  │
+│  Every other Wikipedia tab: nothing of ours runs                 │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+### 2.2 Who does what
+
+| Context | Responsibilities | Must never |
+|---|---|---|
+| **Service worker** | Route messages; own saved state; keep the `activeGame` record; inject the game on summon; **re-inject it on each article the active game tab loads**; handle the toolbar button and shortcut; migrations; batch and send opt-in telemetry | Keep state in variables (it's shut down when idle); register listeners asynchronously; wake for tabs that aren't playing |
+| **Game** (injected content script) | Everything you see and play: adapter, element classifier, level, engine, effects, rendering, input, audio, HUD; enforcing the page-action allowlist | Modify the page's DOM; write to `chrome.storage` directly; insert page HTML; trust anything from the page; trigger any page action outside the allowlist |
+| **Options page** (after M3) | Settings, data export and delete, consent | Hold game logic |
+
+### 2.3 Lifecycle
+
+```
+                     ┌──────────────┐
+  summon ───────────▶│   Loading    │ service worker injects game.js;
+  (or the active     │              │ game checks eligibility, builds the
+   game tab loads    └──────┬───────┘ page model and the first level chunk
+   a new article)           ▼
+┌─────────────┐  Esc /  ┌──────────────┐
+│   Paused    │◀───────▶│   Playing    │
+│ loop stopped│ tab     │ loop running │
+│ input freed │ hidden  │              │
+└──────┬──────┘         └──────┬───────┘
+       └──── dismiss / crash ──┴──▶ teardown: our layers removed
+                                    (page was never modified)
+```
+
+**Injection is idempotent.** If `game.js` is injected into a document that already has a running game (for example, a page restored from the back/forward cache), the second injection finds the existing instance through a flag in the isolated world and simply resumes it.
+
+---
+
+## 3. Manifest
+
+The manifest is generated by WXT. It should come out equivalent to this:
+
+```jsonc
+{
+  "manifest_version": 3,
+  "name": "__MSG_extName__",
+  "description": "__MSG_extDescription__",
+  "version": "0.4.0",
+  "default_locale": "en",
+  "action": { "default_title": "__MSG_actionSummon__" },    // no popup: a click toggles the game
+  "background": { "service_worker": "background.js", "type": "module" },
+  "permissions": ["storage", "scripting"],                   // frozen (ADR-014)
+  "host_permissions": ["https://*.wikipedia.org/*"],         // frozen (ADR-014)
+  // "optional_host_permissions": future sites only, requested in game (ADR-014)
+  "commands": {
+    "toggle-game": { "description": "__MSG_cmdToggle__" }
+    // suggested_key: chosen to avoid Chrome's shortcuts and Wikipedia's Alt+Shift
+    // access keys; players can rebind at chrome://extensions/shortcuts
+  },
+  "icons": { "16": "icon-16.png", "48": "icon-48.png", "128": "icon-128.png" }
+  // no "content_scripts": nothing runs on pages until summoned (ADR-005)
+  // no "web_accessible_resources": assets ship inside game.js (Section 5.10)
+}
+```
+
+**Why:**
+- **`scripting` + Wikipedia host access** let the service worker inject `game.js` on summon and on each article the active game tab loads. Host access also lets it read that tab's URL in `tabs.onUpdated`, with no `tabs` permission needed.
+- **No popup,** because `chrome.action.onClicked` only fires when the action has no popup.
+- **No content scripts and no web-accessible resources.** Nothing of ours is on pages, and nothing sits at a URL a site could probe.
+- **Telemetry needs no extra permission.** The service worker sends it with `fetch` to our endpoint, which answers with CORS headers that allow the extension's origin.
+- **The required permissions are frozen** (ADR-014). An update that adds a permission with a warning disables the extension until each user accepts it. New sites go in `optional_host_permissions` and are requested in game with `chrome.permissions.request()` on a player's click. A CI gate fails the build on any change to the required set (Section 11.1).
+
+---
+
+## 4. Code structure
+
+### 4.1 Monorepo
+
+```
+web-wizard/
+├─ apps/
+│  └─ extension/                 WXT project (thin shell)
+│     ├─ entrypoints/
+│     │  ├─ background.ts        service worker
+│     │  ├─ game.ts              unlisted script, injected on demand
+│     │  └─ options/             options page (after M3)
+│     ├─ assets/                 sprites, sounds, fonts (bundled into game.js as bytes)
+│     ├─ locales/                i18n message files
+│     └─ wxt.config.ts
+├─ packages/
+│  ├─ protocol/   normalization, BlockRef/Anchor/Pos, anchor codec, distance metric,
+│  │              message schemas, authority interface (shared with the server later)
+│  ├─ sim/        engine: entities, systems, fixed step, combat rules, wizard
+│  │              controller, physics wrapper (Planck). No DOM, no I/O.
+│  ├─ content/    data only: spells, enemies, items, tuning, platform-density presets,
+│  │              classifier rules, materials, inspect texts (in the Wizard's voice)
+│  ├─ adapters/   wikipedia/: eligibility, page identity, content root, block
+│  │              extraction (uses protocol), layout scanner (uses DOM),
+│  │              element classifier, page-action allowlist (code, not data)
+│  ├─ render/     document layer, screen layer, prop snapshot renderer, HUD
+│  ├─ effects/    turns engine events into I/O: saves, messages, sound, telemetry,
+│  │              command log
+│  ├─ platform/   browser-API shims: messaging, storage client, asset decoding, audio
+│  └─ test-fixtures/ saved Wikipedia pages (both HTML engines, scripts removed),
+│                    golden outputs, recorded command logs
+└─ tools/
+   ├─ level-inspector/   draws platforms and blocks over a page (debug)
+   ├─ tuning-panel/      live sliders for content values (dev builds only)
+   └─ fixture-capture/   saves pages and revisions for tests
+```
+
+### 4.2 Dependency rules (enforced in CI)
+
+```
+apps/extension ──▶ adapters, render, effects, platform, sim, content, protocol
+effects ────────▶ platform, sim (event types), protocol
+adapters ───────▶ protocol, sim (types only)
+render ─────────▶ sim (types only)
+platform ───────▶ protocol
+sim ────────────▶ protocol, content (types)   ✗ DOM ✗ chrome.* ✗ clocks ✗ Math.random
+protocol ───────▶ (nothing)                   ✗ DOM ✗ chrome.*
+content ────────▶ (nothing)                   data + schemas only
+```
+
+**Enforcement:** a dependency-boundary lint rule plus `tsconfig` settings. `sim` and `protocol` compile without the DOM library. `sim` takes time only as `dt` and randomness only from a seeded generator passed in, so replays are exact on the same runtime.
+
+### 4.3 Tooling
+
+| Need | Choice | Why |
+|---|---|---|
+| Extension build | **WXT** | Vite-based; generates the manifest; hot reload; builds Chrome, Firefox, Edge and Safari from one codebase. For Firefox it writes `background.scripts` instead of a service worker, because Firefox doesn't support `background.service_worker`. Also automates store zips and submission. |
+| Language | TypeScript, strict | |
+| Workspace | pnpm workspaces + Turborepo | |
+| Unit and replay tests | Vitest | Runs `sim`, `protocol` and recorded replays in Node |
+| Browser tests | Playwright (Chromium with the unpacked extension) | |
+| Schemas | Zod (or similar) | Messages, saved data, content JSON, remote config |
+| HUD | Preact, or vanilla TypeScript | Small; works inside a shadow root |
+
+**Lock-in note:** WXT only touches `apps/extension`. Every package is framework-free, so switching build tools would mean rewriting a thin shell, not the game.
+
+---
+
+## 5. Inside the game (content script runtime)
+
+### 5.1 Layers
+
+```
+┌────────────────────────────────────────────────────────────┐
+│ Input (keyboard, pointer)                                  │
+├────────────────────────────────────────────────────────────┤
+│ Engine (packages/sim): step(state, commands, dt)           │
+│   → { state, events }, fixed 60 Hz, no I/O                 │
+├──────────────────────────┬─────────────────────────────────┤
+│ Level (geometry):        │ Effects (packages/effects):     │
+│ platforms per density    │ saves via the service worker,   │
+│ setting, solids, spatial │ sound, telemetry counters,      │
+│ index                    │ command-log ring buffer         │
+├──────────────────────────┴─────────────────────────────────┤
+│ Renderer: document layer (world) + screen layer (HUD)      │
+├────────────────────────────────────────────────────────────┤
+│ Wikipedia adapter: eligibility, identity, content root,    │
+│ block model, layout scanner                                │
+├────────────────────────────────────────────────────────────┤
+│ Platform bridge: messages, storage subscription, assets    │
+└────────────────────────────────────────────────────────────┘
+```
+
+### 5.2 Start-up
+
+1. The service worker injects `game.js` into the tab. That happens on the toolbar button or shortcut, or automatically when the active game tab finishes loading a new article (Section 7.3).
+2. **Idempotency check:** if a game instance already exists in this isolated world, resume it and stop here.
+3. **Eligibility:** main-namespace article in normal view. MediaWiki marks the namespace on `<body>` (for example, an `ns-0` class), and view modes carry action classes. The exact selectors live in the adapter and are verified in spike S4. If the page is ineligible, show a short toast and exit cleanly.
+4. Request `game.ready` from the service worker. It returns the `activeGame` record (spawn hint, health, quest step), settings and consent.
+5. Build the page identity, the block model (near the viewport first), the first level chunk, and both layers. Then start the loop.
+
+### 5.3 Page identity
+
+The key is **language + page ID + revision** (ADR-001 layer 1).
+
+| Source | How | Notes |
+|---|---|---|
+| **Primary:** the page's inline config | MediaWiki writes a config object into an inline `<script>` in the page head, including the article ID and revision ID. The isolated world can read the script element's *text* (it can't read the page's JavaScript variables) and parse those fields | Fast, no network. The format is undocumented, so the parser must fail safely. Verify in S4. |
+| **Fallback:** Wikipedia's API | Same-site `fetch` to `/w/api.php` (`action=query`, `prop=info`, redirects resolved), sending an `Api-User-Agent` header that identifies the extension, as Wikimedia's User-Agent policy asks of browser scripts | Documented. Returns the page ID of the redirect *target* (ADR-001). |
+
+### 5.4 Block model
+
+- **Built with `protocol/normalize`,** following ADR-001's rules exactly.
+- **Two runtime references:**
+  - **Live work** (rescans, keeping the wizard on the same word) uses direct element references plus a normalized-text map. That's cheap.
+  - **The full `BlockRef`** (53-bit hash, copy number, section, position, quote) is computed **lazily**, only when something needs a durable anchor: a saved item now, network messages later. Crash reports never include anchors (Section 10.3). That keeps ADR-001's format without paying for it every frame.
+
+```ts
+type Block = {
+  localId: number;                 // index in source order
+  kind: "p" | "heading" | "li" | "caption" | "cell" | "quote" | "figure" | "infobox-row";
+  el: Element;
+  text: string;                    // normalized
+  textMap: TextSegment[];          // normalized offsets ↔ (Text node, DOM offset)
+  ref?: BlockRef;                  // computed on first need, then cached
+};
+```
+
+#### 5.4.1 Element classifier and profiles (ADR-010)
+
+**Every element the wizard can touch gets a profile.** The classifier maps a DOM element to a profile using declarative rules in `content` (tag, role, Wikipedia class patterns → kind and material). It works **on contact**: an element is classified the first time the wizard touches, targets or hits it, and the result is cached in a `WeakMap`. Nothing is classified up front, so pages with thousands of elements cost nothing extra.
+
+```ts
+type ElementProfile = {
+  kind: string;                 // "paragraph", "heading", "image", "list", "table", "link",
+                                // "code", "quote", "button", "audio", "unknown", ...
+  material: Material;           // drives tier-2 behavior and sounds
+  geometry: "platform" | "solid" | "ladder" | "inline" | "none";
+  abilities: Ability[];         // tier 2, e.g. "liftable", "breakable", "climbable", "tearable"
+  pageAction?: PageActionKind;  // tier 3, only if the allowlist permits it (Section 5.13)
+  inspectKey: string;           // which inspect text to show
+  stableKey?: string;           // e.g. "ui:search" for interface elements (ADR-001 BlockRef.key)
+};
+
+type Material = "paper" | "stone" | "glass" | "wood" | "rope" | "rune" | "echo" | "switch" | "crate";
+```
+
+**The three tiers:**
+
+| Tier | Who gets it | What it means |
+|---|---|---|
+| **1** | **Every element**, including unknown ones | Presence (from `geometry`), a visual reaction when hit (wobble or glitch, drawn in our layer), and **inspect** |
+| **2** | Elements whose material grants abilities | Game behavior by material; the starting set is below |
+| **3** | Only elements whose page action passes the allowlist | A real effect on the page: navigation, a local toggle, playing audio |
+
+**Starting materials** (the MVP ships the first four; the rest come after M3):
+
+| Element | Material | Plays as |
+|---|---|---|
+| Paragraph | paper | Platform (per density preset); later tearable |
+| Heading | stone | Heavy prop; platform |
+| Image | glass | Liftable; later shatters and heals |
+| Link | rope | Touch to travel (Section 5.11) |
+| List | wood | Later a ladder (`climbable`) |
+| Table | wood | Solid; later breaks into crates |
+| Code block | rune | Solid; later a spell surface |
+| Quote | echo | Platform; later repeats sounds and spells |
+| Button | switch | Solid; may get a page action (allowlist) |
+| Anything unknown | crate | Solid if it has a box, otherwise inline; can be lifted as a labeled crate |
+
+**Inspect** is the teaching hook. Pointing at an element and pressing *inspect* opens a small HUD card with:
+- the element's tag (`<table>`, `<a>`, `<figure>`)
+- a one-line explanation in the Wizard's voice, from `content/inspect` (written with the writers room, for example: "That's a `<table>`. In 2004 we used these for page layout. It was a crime.")
+- for curious players, a read-only "view source" with the tag and a few key computed CSS properties
+
+Inspect never changes anything, so it's safe on every element, including interface elements and ones the allowlist blocks.
+
+### 5.5 Level geometry and platform density
+
+**World units:** CSS pixels in **document coordinates**, the same space the document layer is drawn in. Engine positions map 1:1 to `transform` values, with no conversion each frame.
+
+**Platform density is a setting** (`content/platformDensity`). Spike S1 picks the default:
+
+| Preset | Platforms | Expected feel |
+|---|---|---|
+| **A: every line** | One one-way platform per line of text (from `Range.getClientRects()`) | Fine control, but falls are short (lines are ~22–26 px apart and the wizard is 44 px tall) and dense text feels like stairs |
+| **B: block tops** | One platform per paragraph, heading or list *top edge*; text inside a block is open air | Big readable jumps and falls; paragraphs become ledges |
+| **C: lines, fall-through at speed** | Every line, but a falling wizard passes through lines while above a speed threshold | Walk along sentences, but falls feel real |
+
+- **Every platform keeps `{ blockId, charStart, charEnd }`,** in all presets. In preset B the range covers the whole block.
+- **Every element's geometry comes from its profile** (Section 5.4.1): text blocks become platforms per the preset; images, figures, the infobox, tables, code blocks and buttons become solid boxes; inline elements inside text (links, words) ride on their line's platform and are reached by touch.
+- **The scan stays inside the article for the MVP.** Interface elements (header, sidebar, footer) come after M3, with stable names instead of text hashes.
+- **Moving platforms (after M3):** sticky and fixed elements, such as Wikipedia's sticky header, move with the screen rather than the article. Their geometry gets a `viewportAnchored` flag and is shifted by the scroll offset on every scroll event.
+- **Spatial index:** a uniform grid hash with cells of about 256 px.
+- **The Level is the single source of geometry.** The wizard controller and Planck's static bodies are both derived from it, never built separately.
+
+**When to rescan:** the triggers are unchanged from v0.1:
+- resize, zoom and devicePixelRatio changes
+- `ResizeObserver` on the content root and figures
+- image `load` events
+- `MutationObserver` on the content root
+- fonts finishing loading
+- Wikipedia appearance classes changing on `<html>`
+
+**Rescan rules:**
+- Layout reads are grouped together.
+- ≤ 2 ms of scanning per frame.
+- Anchored entities re-place themselves onto the same word afterward.
+- The document layer is resized to the document's scroll size whenever that changes.
+
+### 5.6 Engine
+
+```ts
+// packages/sim: no DOM, no I/O, no clocks, no Math.random
+function step(state: World, commands: Command[], dt: number): StepEvent[];
+```
+
+- **What "no I/O" means here.** Planck's world is a mutable object, so the engine isn't functionally pure. It's pure in the sense that matters: no side effects outside its own state, and given the same level, seed and commands it produces the same result on the same runtime.
+- **Loop:** fixed 1/60 s timestep with an accumulator, capped at 5 substeps per frame. Drawing interpolates between steps. Pause on tab hidden, Esc or page fullscreen.
+
+**System order:**
+1. Input → commands
+2. Controller
+3. Abilities
+4. AI
+5. Physics
+6. Collisions
+7. Combat
+8. Health
+9. Camera intent
+
+**Events out:** for example `ItemPickedUp`, `ItemDropped`, `Damaged`, `Died`, `LinkUsed`, `SpellCast`, `PropHealed`. The **effects layer** turns them into saves, sounds, HUD updates and telemetry counters. The engine itself never touches the outside world.
+
+**Command log:** the effects layer keeps a ring buffer of the last ~60 s of commands, plus periodic engine snapshots. It's cheap from day one, and it's the base for clips and replays later. It also makes crash reports reproducible.
+
+### 5.7 Wizard movement controller
+
+The rules are unchanged from v0.1:
+- an axis-aligned box of about 18 × 44 px
+- coyote time, jump buffering and variable jump height
+- one-way platforms; down + jump drops through
+- box collision with solids
+- a ground anchor `{ blockId, charOffset }` that re-places the wizard after a rescan
+- not a physics body, because rigid-body characters feel floaty and snag
+
+**Addition:** in **preset C**, a falling wizard ignores line platforms while its fall speed is above `fallThroughSpeed` (tunable).
+
+### 5.8 Props: grab, carry, throw
+
+**Physics (Planck.js):**
+- 32 px = 1 m
+- static bodies derived from the Level near active props (≤ 300)
+- one-way contacts through `pre-solve`
+- thrown props are `bullet` bodies (continuous collision detection)
+- sleeping on; ≤ 30 dynamic props
+
+**Grab sequence:**
+1. **Hit-test** within the wizard's reach and classify what's there (Section 5.4.1). An element can be grabbed if its profile has the `liftable` ability. The MVP grants it to headings, images, links and single words (found through `textMap`). After M3, any other element can be lifted as a **labeled crate**: a snapshot made of its tag, a short text excerpt and its sampled colors.
+2. **Snapshot** the grabbed thing (ADR-008):
+
+   ```ts
+   type PropSnapshot = {
+     kind: "heading" | "image" | "link" | "word" | "crate";
+     text?: string;                       // ≤ 200 chars, via textContent
+     imageFile?: string;                  // Wikipedia file name
+     role: "h2" | "h3" | "body" | "link" | "crate"; // styled by OUR stylesheet
+     label?: string;                      // crate only: the element's tag and a short excerpt
+     colors?: { fg: string; bg: string }; // crate only: sampled from computed styles
+     w: number; h: number;                // content em
+   };
+   ```
+
+3. **Draw the prop from the snapshot** in the document layer. Our stylesheet styles each role using the page's body font family and the text and link colors, sampled once per page from computed styles. Images use an `<img>` with the file's URL on `upload.wikimedia.org`, which the browser usually has cached already.
+4. **Placeholder:** draw an **opaque, deliberately visible "missing" placeholder** over the original's spot. It's a glitch or static pattern in the HUD's colors, so it doesn't need to match the page background, and it reads as "this was taken, the page will heal." It's anchored to the block and follows rescans.
+5. **Create the physics body:** mass = area × density for the type (from `content`).
+6. **Carry** (kinematic) → **throw** (dynamic bullet) → **heal:** after the timer or on dismiss, the prop floats home and the placeholder disappears.
+
+**Every grab, settle and heal goes through the local authority** (ADR doc, ADR-011) as the ADR-002 messages (`grab.request` → `grab.granted`, `settle`, `heal`). In single-player it answers at once, or after the injected delay in dev and test builds, so the game never assumes instant success.
+
+**Exactly the same snapshot renderer** draws carried items on other articles (ADR-002). There's one drawing path, and no page HTML ever enters our layer.
+
+**The general rule (ADR-010):** whenever any element is affected beyond being static geometry (lifted, broken, hit by a spell), it gets a **projection** in our layer, drawn from its snapshot, and a placeholder over the original. Coding spells later act on that projection. Casting `transform: rotate(180deg)` on a heading spins its projection while the real page stays untouched.
+
+**Teardown guarantee:** every element, listener and observer goes through one `Disposables` registry. Dismiss, crash and `pagehide` all run it.
+
+### 5.9 Combat (M3: player vs. bots, on one screen)
+
+Unchanged from v0.1:
+- **damage** from Planck's `post-solve` contact impulse (`damage = clamp((impulse − threshold) × k)`, numbers in `content`)
+- **after a hit:** knockback, then about 600 ms of invulnerability
+- **respawn** at the nearest heading above, or the top of the article
+- **bolt spell** with a slight homing pull
+- **bots:** a state-machine AI that issues commands like a player
+
+PvP is not in the MVP; when it comes, it follows ADR-003.
+
+### 5.10 Rendering (ADR-007)
+
+**Two hosts, both appended to `<html>`, both with closed shadow roots, random IDs and `pointer-events: none` by default:**
+
+| Host | Positioning | Contains | Moved by |
+|---|---|---|---|
+| **Document layer** | `position: absolute; top: 0; left: 0`, sized to the document's scroll width and height; `z-index` at the maximum; `contain: layout style` | Wizard and bot sprites, props, placeholders, projectiles, world effects (pooled, ≤ 100 elements) | The browser's native scrolling, together with the page. Entities move by `transform: translate3d()` in document coordinates. |
+| **Screen layer** | `position: fixed; inset: 0`; `z-index` at the maximum | HUD, pause menu, toasts, screen-wide effects (flash, vignette) on a small canvas, the accessible live region, the input catcher | Pinned to the screen; it's screen-space by nature |
+
+**Why this works:**
+- **The world layer is part of the document,** so the compositor scrolls it in the same frame as the article. Jitter is impossible by construction, and players can scroll with the wheel, trackpad or keyboard as usual.
+- **A few dozen elements moved by `transform` per frame** is cheap for the compositor. There's no giant canvas (browsers cap canvas size far below the length of long articles) and no per-frame `scrollTo`.
+- **Wikipedia's sticky header and its own pop-ups** are ordinary page elements, so a root-level host at the maximum `z-index` paints above them. Spike S3 confirms this on Vector 2022, including page previews and the sticky header.
+
+**The camera nudges instead of controlling:**
+- **Comfort box:** when the wizard leaves the middle ~60% of the viewport, the camera calls `scrollBy()` with smooth behavior to bring it back.
+- **Detached mode:** if the player scrolls away on purpose, the camera detaches. An arrow at the screen edge points to the wizard, and a key re-centers. The camera re-attaches when the wizard re-enters the comfort box.
+- **Reduced motion:** with `prefers-reduced-motion`, camera moves are instant and screen shake is off.
+
+**Assets ship inside `game.js`:**
+- **How:** sprites, fonts and sounds are imported at build time as bytes (Vite asset inlining or a small build plugin):
+  - images → `createImageBitmap(new Blob([bytes]))`
+  - fonts → `new FontFace(name, bytes)`
+  - sounds → `audioContext.decodeAudioData(bytes)`
+- **Why:** nothing is fetched by URL, so the page's Content Security Policy shouldn't come into play (spike S3 confirms), and there are no web-accessible resources at all.
+- **Cost:** a larger injected script. It loads only on summon, and the atlas is kept small (Section 9).
+
+**Accessibility:**
+- The document layer and decorative parts are `aria-hidden="true"`.
+- The HUD exposes real controls.
+- An `aria-live="polite"` region announces events ("Picked up: *Etymology*", "Health low").
+- We never move keyboard focus without the player asking.
+
+**Styles:** a `<style>` element inside each shadow root (this avoids cross-world quirks some browsers have had with constructable stylesheets).
+
+### 5.11 Input
+
+- **Keyboard:** capture-phase listeners on `window`. While Playing, bound keys are handled with `preventDefault()`. Exception: focus in an input, textarea, select or contenteditable (for example, Wikipedia's search box).
+- **Mouse:** while Playing, the screen layer's transparent input catcher takes **clicks** (aim, grab, throw), so the player doesn't follow a link or select text by accident. **Wheel events aren't intercepted, so the page still scrolls normally.** The catcher has no scrollable area of its own, so wheel scrolling should pass through to the document; spike S3 confirms this. Links are used through the game (touch a link + *interact*, see below). Esc pauses and frees the mouse.
+- **Verbs:** move, jump, grab/throw, **inspect**, and **interact**.
+- **Interact uses touch, not standing.** The wizard can use a link (or any element with an allowlisted page action) when its box **overlaps** the element's on-screen box, from `Range.getClientRects()` for inline links. That works with every platform-density preset; preset B never puts the wizard on an individual link, so standing-based use would quietly break there. When several elements overlap, the nearest to the wizard's hands wins, and the HUD shows which one is selected.
+- **Affordance hints:** elements within reach get a subtle outline in the document layer, with small icons for the verbs available (inspect, grab, interact). At most 10 hints at a time, nearest first. Players can't learn "everything is interactable" without seeing what's possible.
+- **Bindings:** stored in `storage.sync`.
+
+### 5.12 Audio
+
+- WebAudio, with one `AudioContext` created on summon.
+- It starts **suspended** until the player's first key press or click in the page. A toolbar click happens in browser chrome, so it isn't an in-page gesture.
+- Channels: effects, music, UI.
+- Sound is triggered from engine events by the effects layer.
+
+### 5.13 Page actions and the allowlist (ADR-010, tier 3)
+
+Some interactions affect the real page: following a link, opening a section, playing a pronunciation clip. These are the only times the game causes page scripts to run, so they're tightly controlled.
+
+**The allowlist is code in `adapters/wikipedia/pageActions.ts`, not data.** Remote config can disable entries but can never add any.
+
+| Allowed (MVP set) | How it's performed |
+|---|---|
+| Links to main-namespace articles on the same wiki (`/wiki/Title`, no `action=` parameter, not `Special:`, `File:`, `Talk:` or other namespaces) | `location.assign(href)`, after the service worker acknowledges (Section 7.3) |
+| Local show/hide toggles inside the article (collapsible sections and boxes) | `element.click()` from the player's key press |
+| Pronunciation and other audio players inside the article | `element.click()` from the player's key press |
+
+**Always blocked, checked before every action:**
+- anything inside a `<form>`, any `type="submit"`, any text input or editable field
+- account and editing actions: watch/unwatch, edit, thank, rollback, undo, log in/out, preferences
+- links leaving the wiki. The game shows "This portal leads outside the Great Library," and the player can pause and click normally if they really want to go.
+- anything not explicitly allowed (the default is deny)
+
+**Rules:**
+- **Every page action comes from a deliberate *interact* key press,** never from stepping on something. The press provides the user activation that audio needs.
+- **After an action, expect layout changes.** The observers in Section 5.5 trigger a rescan.
+- **Page actions are local in multiplayer.** A section opened by one player is open only on that player's screen. What's shared lives in our layer (ADR-002).
+- **Pressure plates and levers for puzzles** are game objects in our layer. They never trigger real page actions.
+
+---
+
+## 6. Service worker
+
+### 6.1 Rules
+
+- **Every listener is registered synchronously at the top level** (an event that restarts the worker is missed if its listener is added asynchronously).
+- **No state in variables.**
+- **Every message is validated.**
+- **It reacts only to the active game tab.** The `tabs.onUpdated` handler first checks `tabId === activeGame.tabId` and returns immediately otherwise. Normal Wikipedia reading in other tabs doesn't do work.
+
+### 6.2 Modules
+
+| Module | Responsibility |
+|---|---|
+| **Router** | Typed, schema-validated message dispatch |
+| **Store** | The only writer of `chrome.storage`; schema versions; migrations; revisions; the local authority for saved data (ADR-011) |
+| **Game coordinator** | Summon and dismiss; the `activeGame` record; injection on summon; **re-injection when the active game tab finishes loading a Wikipedia article** (`tabs.onUpdated`, `status === "complete"`); ending the game when that tab leaves Wikipedia or closes |
+| **Commands** | Toolbar click and shortcut → toggle in the current tab (if it's a Wikipedia article) |
+| **Lifecycle** | `onInstalled`: defaults, migrations, first-run consent screen. **No re-injection into open tabs is needed,** because nothing runs on pages until summoned |
+| **Telemetry** (opt-in) | Counters and timing histograms buffered in `storage.local`, sent in batches (at most once an hour, and on browser start) via `fetch` to our endpoint; crash reports scrubbed (Section 10.3) |
+| **Config** (post-MVP) | Declarative remote config (feature flags, off switches), cached with safe defaults |
+
+### 6.3 The `activeGame` record (replaces v0.1's hand-off records)
+
+```ts
+type ActiveGame = {
+  tabId: number;
+  startedAt: number;
+  hp: number;
+  questStep?: string;
+  spawn: { kind: "top" } | { kind: "fromLink"; linkText: string };  // where to appear next
+  lastPage: { lang: string; pageId: number; rev: number };
+};
+```
+
+- **Stored in `storage.session`,** written only by the service worker. That area isn't exposed to content scripts by default.
+- **Kept up to date** from the game's events (health change, quest step, link used), so it's always current. There's no "use exactly once" logic.
+- **One game at a time is enforced by its existence.** Summoning in another tab asks "Move the wizard here?" On confirm, the old tab gets `game.stop` and the record moves.
+
+---
+
+## 7. Saved data and navigation
+
+### 7.1 Storage layout
+
+| Area | Key | Content |
+|---|---|---|
+| `local` | `meta` | `{ schemaVersion }` |
+| `local` | `profile` | `{ wizardName, createdAt }` |
+| `local` | `inventory` | `{ rev, items: Item[] }`, where `rev` increases on every change |
+| `local` | `progress` | Quests, stats |
+| `local` | `consent` | `{ telemetry: boolean, crashReports: boolean, askedAt }` |
+| `local` | `telemetryBuffer` | Pending anonymous counters (only if consented) |
+| `sync` | `settings` | Bindings, volume, reduced effects |
+| `session` | `activeGame` | Section 6.3 |
+
+- **The service worker is the only writer** (ADR-006).
+- **Never use the content script's `localStorage` or IndexedDB.** Those belong to Wikipedia's origin.
+
+```ts
+type Item = {
+  id: string;
+  snapshot: PropSnapshot;                                            // the only drawing source (ADR-008)
+  source: { lang: string; pageId: number; rev: number; anchor: Anchor };  // ADR-001, computed lazily
+  held: boolean;
+  acquiredAt: number;
+  origin: "local";                                                   // Season 0: never economy data (ADR-011)
+  season: "s0";
+};
+```
+
+- **Season 0 saves carry over as badges only** (ADR-011). Badge eligibility comes from the tester roster on our side, not from these fields, which anyone can edit.
+
+### 7.2 Writes
+
+- **Optimistic concurrency:** `inventory.add { item, expectedRev }` → the service worker checks `rev`, writes, awaits the write, and replies with the new `rev`. A stale `expectedRev` is rejected and the game re-reads.
+- **The HUD updates optimistically** and rolls back on `stale`.
+- **Migrations** run in `onInstalled` and on startup.
+- **Corrupt data** is copied to `quarantine:<timestamp>` and reset to defaults.
+
+### 7.3 Following a link with the wizard
+
+```
+Game (article A)                    Service worker                Tab (article B)
+────────────────                    ──────────────                ───────────────
+wizard touches a link + interact
+game.linkUsed { linkText } ───────▶ activeGame.spawn = fromLink
+                                    (await the write)
+              ◀─────────────── ok
+location.assign(link.href)  (only after the ok)
+                                                                   page loads
+                                    tabs.onUpdated(tabId,
+                                     status "complete") and
+                                     tabId === activeGame.tabId
+                                    inject game.js ──────────────▶ game starts
+                                                                   game.ready → gets
+                                                                   activeGame, spawns
+                                                                   the wizard, still
+                                                                   holding its item
+                                                                   (inventory.held)
+```
+
+- **Navigation waits for the acknowledgment,** so the spawn hint is never lost.
+- **If the article loaded isn't eligible** (for example, a special page), the game shows a toast and stays paused until the player returns to an article.
+- **Page-transition animation (spike S6):** cross-document View Transitions need both pages to opt in. A `document_start` CSS opt-in can be registered with `scripting.registerContentScripts` only while a game is active. Caveat: while registered, it also applies to the player's other Wikipedia tabs, and the spike decides whether that's acceptable.
+
+### 7.4 Back/forward cache, updates, crashes
+
+- **Back/forward cache:** pause on `pagehide`. The service worker's re-injection on `pageshow` is harmless because injection is idempotent. The existing instance re-reads `inventory` and `activeGame` before resuming.
+- **Extension update while playing:** the running script is orphaned and extension APIs start throwing ("Extension context invalidated"). The game checks `chrome.runtime.id` before every bridge call. If it's gone, it tears down and shows "The wizard was updated. Press the toolbar button to continue." There's nothing resident to re-inject anywhere else.
+- **Crash:**
+  - error boundary per frame → teardown → "The wizard tripped" toast
+  - with consent, a scrubbed crash report, including the last 60 s of commands, which makes the crash reproducible in Node
+- **Degradation watchdog:** frames over 50 ms for 2 s straight → fewer props, no world effects, lower-resolution screen effects.
+
+---
+
+## 8. Messages (game ↔ service worker)
+
+```ts
+type Req =                                                    // game → service worker
+  | { v: 1; t: "game.ready" }                                 // returns activeGame, settings, consent
+  | { v: 1; t: "game.toggle" }
+  | { v: 1; t: "game.claim"; confirm: boolean }               // "move the wizard here?"
+  | { v: 1; t: "game.linkUsed"; linkText: string }
+  | { v: 1; t: "game.state"; hp?: number; questStep?: string }
+  | { v: 1; t: "inventory.get" }
+  | { v: 1; t: "inventory.add"; item: Item; expectedRev: number }
+  | { v: 1; t: "inventory.remove"; itemId: string; expectedRev: number }
+  | { v: 1; t: "inventory.setHeld"; itemId: string | null; expectedRev: number }
+  | { v: 1; t: "progress.update"; patch: ProgressPatch }
+  | { v: 1; t: "telemetry.count"; metric: MetricName; value: number }   // dropped if no consent
+  | { v: 1; t: "crash.report"; report: ScrubbedReport }                 // dropped if no consent
+  | { v: 1; t: "consent.set"; telemetry: boolean; crashReports: boolean };
+
+type Res<T> = { ok: true; data: T } | { ok: false; error: "stale" | "invalid" | "locked" | "internal" };
+
+type Push =                                                   // service worker → game
+  | { v: 1; t: "game.stop"; reason: "dismiss" | "moved" | "update" }
+  | { v: 1; t: "game.claimRequest" };
+```
+
+- **`MetricName` is a closed list** defined in `protocol` (for example `session_length_s`, `summons`, `items_carried`, `frame_ms_bucket`). The telemetry pipe can't carry free text, so it can't carry page data even by accident.
+- **No long-lived ports.**
+
+---
+
+## 9. Performance budgets
+
+| Item | Budget |
+|---|---|
+| Cost on pages with no game | **Zero:** nothing injected, service worker not woken |
+| `game.js` including assets | ≤ 400 KB gzipped (Planck is reported at about 70 KB gzipped; the asset atlas is kept ≤ 150 KB) |
+| Summon → playable | ≤ 500 ms on a typical article |
+| Per frame | Engine ≤ 3 ms, physics ≤ 2 ms, drawing ≤ 2 ms, scanning ≤ 2 ms |
+| Elements in the document layer | ≤ 100 (pooled) |
+| Dynamic props / active static bodies | ≤ 30 / ≤ 300 |
+| Extra memory while playing | ≤ 100 MB |
+| Longest article in the fixtures | ≥ 50 fps |
+| Element classification | ≤ 0.2 ms per element, on contact only; cached |
+| Affordance hints on screen | ≤ 10 |
+
+---
+
+## 10. Security and privacy
+
+### 10.1 Threats
+
+| Threat | Mitigation |
+|---|---|
+| Page scripts tamper with the game | Isolated world (separate globals and prototypes); we never listen to `window.postMessage` |
+| Page detects our layers | Closed shadow roots, random IDs, nothing web-accessible, nothing injected unless summoned. Accepted: while playing, a page can tell elements were added |
+| Malicious content in Wikipedia text | Only `textContent` is read. Props are drawn from snapshots by our stylesheet, so **no page HTML ever enters our layers** |
+| Forged messages | Accept only `sender.id === chrome.runtime.id`, from a tab whose URL matches `https://*.wikipedia.org/*`; schema validation on every message |
+| Remote code | None. Remote config (later) is declarative and schema-validated |
+| Supply chain | Lockfile, a short audited dependency list, a CI check for WebAssembly or remote loading in bundles |
+| Telemetry leaking reading history | Closed metric list; no free-text fields; reports scrubbed (Section 10.3); opt-in only |
+| The game triggers a harmful page action (an account change, a form submission, leaving the site) | Code-level allowlist with default deny; blocked-category checks before every action; deliberate key press required; dedicated safety tests (Section 11) |
+
+### 10.2 Privacy
+
+- **Without consent:** the only network traffic is same-site calls to Wikipedia's API.
+- **With consent:** anonymous counters and timing ranges, plus scrubbed crash reports, go to our endpoint.
+- **Never sent:** no URLs, titles, page IDs, revision IDs or text content, ever.
+- **Telemetry endpoint:** doesn't log IP addresses; it may use them briefly for rate limiting.
+- **Data controls:** a pause-menu entry (and later the options page) for export, delete and changing consent.
+
+### 10.3 Crash report scrubbing
+
+- **Stack traces** are reduced to our own file names and line numbers.
+- **Command logs** contain commands only (`move`, `jump`, `grab#3`…), with block IDs replaced by local indexes. No text, no anchors.
+- **Environment:** extension version, browser version, OS family, skin name, and the platform density setting.
+
+**Store listing permission justifications:**
+- `storage`: save progress and settings
+- `scripting`: load the game only when summoned
+- Wikipedia access: the game only works on Wikipedia
+
+---
+
+## 11. Testing
+
+| Level | What | Tools |
+|---|---|---|
+| **Unit** | Engine systems, controller (all three density presets), combat math, normalization, anchor codec, Store migrations | Vitest |
+| **Replay** | Recorded command logs replayed on saved levels must produce identical events (same runtime) | Vitest + fixtures |
+| **Golden** | Normalization identical across both HTML engines (ADR-001 cross-engine test) | Vitest + fixtures |
+| **Property** | Anchor round-trips; two-tab and back/forward-cache interleavings never duplicate items | fast-check |
+| **Anchor invariance and survival** | Spike S11, then permanent: random anchors resolve to the same character across widths, text sizes, skins and desktop/mobile; revision pairs re-anchor at the target rate | Playwright + Vitest on fixtures |
+| **Layout** | Real Chromium, widths 360–2560 px, every text size, light and dark, Vector 2022 and old Vector: platforms produced per preset; layers stay above the sticky header and page previews | Playwright on locally served fixtures |
+| **Restore** | See below | Playwright |
+| **End-to-end** | Summon → play → grab → use a link carrying the item → dismiss | Playwright, Chromium with the unpacked extension |
+| **Latency** | The end-to-end suite rerun with the local authority delaying replies by 250 ms (ADR-011) | Playwright |
+| **Zero idle cost** | Browse fixture pages without summoning: no injection, no service-worker wake-ups | Playwright + service-worker event tracing |
+| **Performance** | Section 9 budgets | Playwright traces |
+| **Live canary** | Daily summon on several live articles; alert on scan failures | Scheduled CI |
+| **Page-action safety** | Fixture pages containing every kind of Wikipedia control (watch star, edit links, search form, collapsibles, audio): only allowlisted actions can fire. A property test sends *interact* to every element on every fixture: no form submission, no navigation outside main-namespace articles, no account endpoint is ever hit | Playwright + request interception |
+| **Classifier coverage** | Every element on every fixture gets a profile; unknown elements fall back to `crate` without errors | Playwright + Vitest |
+
+**The restore test, made reliable:**
+- **On fixtures:** fixtures are saved **with Wikipedia's scripts removed**, so the DOM can't change by itself. After any session and a dismiss, the DOM must be byte-identical to before summon.
+- **On live pages:** the comparison isn't against "before," because Wikipedia's scripts change the page over time. It's against a **control tab** that loads the same article at the same time and waits the same duration without the extension acting. Expected difference: none attributable to us.
+
+### 11.1 CI gates (from the first commit)
+
+These checks fail the build. They're cheap to set up while the codebase is small, and they keep the architecture from eroding.
+
+| Gate | Fails the build when |
+|---|---|
+| Zero idle cost | Browsing fixture pages without summoning injects anything or wakes the service worker |
+| Restore | A fixture's DOM after a session and dismiss differs from before summon |
+| Import rules | A package imports across a forbidden boundary (Section 4.2) |
+| Bundle budget | `game.js` exceeds 400 KB gzipped |
+| Frame budget | The longest fixture runs below 50 fps, or a per-frame budget in Section 9 is exceeded in traces |
+| Page-action safety | Any action outside the allowlist fires (Section 5.13) |
+| Latency | The end-to-end suite fails with the local authority delaying replies by 250 ms (ADR-011) |
+| Telemetry | A metric outside the closed list, or any page identifier, enters the telemetry pipe |
+| Permissions | The manifest's required permissions change (ADR-014) |
+| Normalization | Golden outputs change without a `normVersion` bump (ADR-001) |
+
+---
+
+## 12. Build, release and operations
+
+- **Builds:** `wxt build` for Chrome and Edge; `-b firefox` later; `wxt zip` and automated store submission.
+- **Channels:** local unpacked → **one** Chrome Web Store listing, unlisted for testers → the same listing made public. One listing keeps the extension ID, so testers keep their saves (ADR-014).
+- **Before the first tester build:**
+  - privacy policy and store disclosures published (ADR-014)
+  - the tester invite says plainly that only badges carry over (ADR-011)
+  - the tester roster holds email only and is deleted once badges are granted
+- **Versioning:** semantic versions; the message protocol, storage schema and metric list have their own versions.
+- **Release checklist:**
+  - all CI gates green (Section 11.1)
+  - required permissions unchanged; any new access only as optional permissions (ADR-014)
+  - privacy disclosures match the metric list
+- **Remote config (post-MVP):** declarative feature flags and per-skin off switches.
+
+---
+
+## 13. Hooks for multiplayer, built now
+
+| Hook | In the MVP | Later |
+|---|---|---|
+| Page identity | Saves | Room key (ADR-001, ADR-004) |
+| `protocol` (normalize, lazy `BlockRef`, anchors, distance) | Saved items | Shared with the server's block-table service |
+| Engine as `step(state, commands, dt)` | Local play, replays, crash repro | Replication; prediction; server referee for skirmishes (ADR-003) |
+| Command log | Crash repro, future clips | Network input stream |
+| Prop state machine + snapshots | Local | ADR-002 ownership, keyframes, settle; snapshots draw remote props |
+| `NetClient` interface | `LocalLoopback` | WebSocket; location decided in spike S9 |
+| Projections for affected elements (ADR-010) | Local | Shared through ADR-002 like props; real page actions stay local |
+| Local authority (ADR-011) | Answers grabs, settles, heals and saves; latency injection in CI | A `RemoteAuthority` replaces it for shared state |
+| Run recording (spike S12) | Ghost runs of your own play | Echoes for other players (ADR-012); the remote-wizard renderer for multiplayer and for ADR-003's skirmish prototype |
+
+---
+
+## 14. Spikes (before production code)
+
+| # | Question | Pass criteria |
+|---|---|---|
+| **S1** | **Which platform density feels best: A (every line), B (block tops) or C (lines with fall-through)?** | Five testers × 10 minutes per preset; a clear winner, or a per-situation rule; numbers recorded in `content` |
+| **S2** | Do snapshot-styled props (our stylesheet + sampled font and colors) look good next to the real text, in light and dark mode? | Testers find them readable and fitting; the art lead signs off |
+| **S3** | Do the document layer and screen layer stay above Vector 2022's sticky header and page previews? Does wheel scrolling pass through the input catcher? Do bytes-bundled images, fonts and sounds load with no CSP errors? | All visible; page scrolls normally while playing; no console errors |
+| **S4** | Page ID and revision from the inline config, with the API fallback; eligibility selectors | 100% correct on 50 fixtures, redirects included |
+| **S5** | Normalization identical across both HTML engines | Identical blocks and hashes on 50 page pairs |
+| **S6** | Cross-document View Transitions with dynamically registered opt-in CSS; side effects on the player's other tabs | Works, or side effects documented and judged acceptable |
+| **S7** | Planck with 300 static and 30 dynamic bodies on the longest article | Physics ≤ 2 ms per frame |
+| **S8** | Audio resumes on the first in-page gesture | No warnings; sound on first key press |
+| **S9** (post-MVP) | Where the multiplayer socket lives (content script, service worker, offscreen document) | Decision record |
+| **S10** | Can the classifier handle everything on real pages, quickly? Do touch-based links feel natural with each density preset? | Every element on 50 fixtures classified (unknowns become crates), ≤ 0.2 ms each; testers use links without confusion in presets A, B and C |
+| **S11** | Do anchors land on the same character in every layout, and survive edits? (ADR-001 action items 3 and 4) | Random anchors resolved at widths 360–2560 px, every text size, both skins, desktop and mobile land on the same character; consecutive revision pairs from 50 article histories re-anchor at high confidence, and the measured rate becomes the target; normalization v1 frozen |
+| **S12** | Ghost runs: record a run in the multiplayer format (ADR-001 positions, ADR-002 keyframes) and replay it at another width, zoom, theme and a later revision. Do remote wizards look right? | Testers judge replays at three widths as plausible (hops at line breaks, jumps that fit, objects landing on the same words); the remote-wizard renderer is reusable for multiplayer and for ADR-003's skirmish prototype |
+
+*S3 runs inside the walking skeleton (Section 16.1). S11 and S12 are new in v0.4.*
+
+---
+
+## ADR-005 (revised): Where the game runs and how it gets there
+
+**Status:** Proposed (revised in v0.2) · **Date:** 2026-11-30 · **Deciders:** Project owner, lead engineer
+
+### Context
+
+The game must read the page's layout every frame, draw over it, take input, and stay safe from page scripts. v0.1 used a tiny resident bootstrap on every article, but it messaged the service worker on *every* Wikipedia page view, waking it during normal reading. It also left a script on every page and needed re-injecting after updates.
+
+### Decision
+
+**Run the game in the extension's isolated world, injected only on demand by the service worker:**
+- on the toolbar button or shortcut
+- on each article the active game tab finishes loading (`tabs.onUpdated` filtered to that one tab)
+
+There are no manifest content scripts, and injection is idempotent.
+
+### Options considered
+
+| Option | Complexity | Idle cost | Safety from page scripts | Verdict |
+|---|---|---|---|---|
+| **Isolated world, injected only on demand** | Medium | **Zero** | Strong | **Choose** |
+| Isolated world + resident bootstrap (v0.1) | Medium | Wakes the service worker on every Wikipedia page view | Strong | Superseded |
+| Full game always loaded | Low | High | Strong | Reject |
+| Page's main world | Low | Same as chosen | Weak; no extension APIs | Reject |
+| Extension iframe over the page | High | Low | Strong; can't read layout | Reject |
+
+### Trade-off analysis
+
+Continuity now depends on the service worker reacting to the active tab's page loads. That is one event handler with an early return for every other tab. In exchange: true zero idle cost, nothing of ours on pages people merely read, no re-injection after updates, and less for sites to detect. The small delay between page load and injection (the page finishes loading first) is hidden by the spawn animation.
+
+### Consequences
+
+- **Easier:** privacy and performance story; store review; update handling.
+- **Harder:** the game appears just *after* the next article loads, not at the very first paint (S6 may smooth this over).
+- **Revisit:** if View Transitions (S6) need earlier injection, use dynamically registered scripts, but only while a game is active.
+
+### Action items
+
+1. [ ] Game coordinator: summon, `tabs.onUpdated` filter, idempotent injection.
+2. [ ] Zero-idle-cost test in CI.
+
+---
+
+## ADR-006: The service worker is the only writer of saved data
+
+**Status:** Proposed · **Date:** 2026-11-30
+
+The decision is unchanged from v0.1: all writes go through the Store, with revisions (`expectedRev`) and awaited writes; tabs read and subscribe. v0.2 adds two things:
+- The `activeGame` session record replaces per-navigation hand-off records (Section 6.3).
+- Navigation waits for the acknowledgment (Section 7.3).
+
+**Options rejected (as in v0.1):**
+- direct writes from content scripts (races)
+- the content script's `localStorage` or IndexedDB (Wikipedia's origin)
+- a server from day one (out of scope)
+
+---
+
+## ADR-007: Draw the world in document space
+
+**Status:** Proposed · **Date:** 2026-11-30 · **Deciders:** Project owner, lead engineer
+
+### Context
+
+v0.1 drew everything in a screen-pinned layer and made the game control scrolling, calling `scrollTo()` every frame. That makes Wikipedia's own scroll handling (sticky header, table-of-contents highlighting) run 60 times a second, blocks the player's normal scrolling, and needs careful camera code to avoid jitter that the design itself creates. A single canvas covering the article isn't an option either: browsers cap canvas size far below the length of long articles.
+
+### Decision
+
+**Two layers:**
+- a **document layer**, absolutely positioned and sized to the document, holding all world entities as transformed elements; the browser scrolls it natively with the article
+- a **screen layer**, fixed, holding the HUD, screen effects and input
+
+**The camera nudges** (comfort box, detach and re-center) instead of controlling scrolling.
+
+### Options considered
+
+| Option | Complexity | Jitter | Player can scroll | Page scroll handlers | Verdict |
+|---|---|---|---|---|---|
+| **Document layer + screen layer** | Medium | None, by construction | Yes | Fire only on real scrolls | **Choose** |
+| Screen-pinned canvas + game-controlled scrolling (v0.1) | Medium | Avoidable only with careful ordering | No (wheel blocked) | Fire every frame | Superseded |
+| One canvas covering the whole document | Low | None | Yes | Normal | Reject: exceeds browser canvas limits on long articles; huge memory |
+| Screen-pinned canvas, native scrolling | Low | Visible lag during scrolls | Yes | Normal | Reject |
+
+### Trade-off analysis
+
+World entities become DOM elements instead of canvas drawings. That's fine for the expected count (≤ 100), and `transform` keeps them on the compositor. Particle-heavy effects are limited to the screen layer or kept small. In exchange, scrolling is native, smooth and accessible, the page does less work, and the camera code shrinks.
+
+### Consequences
+
+- **Easier:** no jitter; normal scrolling; less load on Wikipedia's scripts.
+- **Harder:** many-particle effects need budgeting; the document layer must be resized when the document's size changes.
+- **Revisit:** if effects ever need hundreds of particles, add a small canvas *tile* that follows the camera inside the document layer.
+
+### Action items
+
+1. [ ] Implement both hosts and the comfort-box camera.
+2. [ ] Spike S3: stacking above the sticky header and page previews.
+
+---
+
+## ADR-008: Draw props only from snapshots
+
+**Status:** Proposed · **Date:** 2026-11-30 · **Deciders:** Project owner, lead engineer, art lead
+
+### Context
+
+v0.1 drew a grabbed element as a cloned copy of the page's HTML with hundreds of copied computed styles, sanitized, while carried items on other pages were drawn from snapshots. That's two drawing paths, fidelity edge cases (pseudo-elements, fonts, links), and page HTML entering our layer. v0.1 also hid the original with a patch in the page's background color, which breaks on images, gradients, dark-mode switches and every rescan.
+
+### Decision
+
+- **Every prop, everywhere, is drawn from a `PropSnapshot`** (kind, text via `textContent`, image file name, role, size in content em), styled by our own stylesheet with the page's font and colors sampled once.
+- **The original's spot gets an opaque, deliberately visible "missing" placeholder.**
+
+### Options considered
+
+| Option | Complexity | Fidelity | Security | Verdict |
+|---|---|---|---|---|
+| **Snapshot-only drawing + visible placeholder** | Low | Stylized, consistent everywhere | No page HTML in our layer | **Choose** |
+| Cloned HTML + copied styles + background-colored patch (v0.1) | High | High on the source page only | Sanitization required | Superseded |
+| Moving the real element with CSS transforms | Low | Perfect | Modifies the page | Reject (breaks the never-modify rule) |
+| Screenshots of the element | Medium | Perfect | Fine | Reject (screenshot API capped at 2 calls per second; visible area only) |
+
+### Trade-off analysis
+
+Props no longer look *exactly* like the page. They look like game objects made of the page, which fits the art direction (the bible's gorgeous front end over 8-bit back end). In exchange, the code is simpler, there's one drawing path, no sanitizer, and the placeholder is robust and readable as part of the game.
+
+### Consequences
+
+- **Easier:** security; consistency between pages; fewer edge cases.
+- **Harder:** the art lead must design the prop styles and the placeholder.
+- **Revisit:** if testers miss exact fidelity for some element type, add a per-type style rather than reintroducing clones.
+
+### Action items
+
+1. [ ] Prop stylesheet per role; placeholder art (glitch or static).
+2. [ ] Spike S2.
+
+---
+
+## ADR-009: Opt-in, anonymous usage stats and crash reports
+
+**Status:** Proposed · **Date:** 2026-11-30 · **Deciders:** Project owner, lead engineer
+
+### Context
+
+The MVP exists to prove that players come back, play long enough, and don't crash. v0.1 collected nothing, so the MVP couldn't answer its own questions. Collecting anything on a reading site is privacy-sensitive, and the store requires disclosure.
+
+### Decision
+
+- **Opt-in at first run**, with separate switches for usage stats and crash reports.
+- **Usage stats** are a closed list of counters and timing ranges.
+- **Crash reports** are scrubbed: our own stack frames, a commands-only log, and environment info.
+- **Never sent:** URLs, titles, page or revision IDs, or any text.
+- **Transport:** batched from the service worker to our endpoint.
+
+### Options considered
+
+| Option | Verdict |
+|---|---|
+| Nothing (v0.1) | ✗ The MVP can't measure retention, session length or stability |
+| **Opt-in, closed metric list, scrubbed crash reports** | ✓ Answers the MVP's questions with the smallest privacy footprint |
+| Opt-out analytics | ✗ Wrong for a reading site and a young audience; store and legal risk |
+| A third-party analytics SDK | ✗ Usually remote code or broad data collection; conflicts with store policy and our privacy stance |
+
+### Trade-off analysis
+
+Opt-in means only a fraction of players report, so numbers are directional, not exact. That's enough to tell whether people come back and whether the game crashes. The closed metric list costs a protocol change whenever a new metric is added; that friction is intentional.
+
+### Consequences
+
+- **Easier:** go/no-go decisions after the tester phase; crash fixing (reports replay in Node).
+- **Harder:** a small endpoint to run; privacy disclosures to keep accurate.
+- **Revisit:** before any public launch to young audiences, legal review of consent flows (ADR doc, risk 8).
+
+### Action items
+
+1. [ ] Closed metric list in `protocol`; consent screen; telemetry module.
+2. [ ] Crash report scrubber with unit tests asserting no URL, title or text fields.
+3. [ ] A minimal endpoint that only accepts the closed list.
+
+---
+
+## ADR-010: Every element is interactable, in tiers
+
+**Status:** Proposed · **Date:** 2026-11-30 · **Deciders:** Project owner, lead engineer, game designer, writers room
+
+### Context
+
+The original pitch is a game where players "interact with literally all elements of the page." v0.2 only turned text into platforms, a few element types into solid blocks, and four types into props. A button, for example, did nothing, and link use assumed the wizard stood on the link, which breaks with platform-density preset B. Making everything interactive carries risks:
+- the page turns into noise
+- the code fills with special cases
+- the game could trigger real page actions with consequences on the player's account (the watchlist, edits, thanks, logging out)
+
+### Decision
+
+**Every element is interactable somehow, through three tiers:**
+1. **Tier 1, all elements:** presence, a reaction when hit, and inspect (the teaching hook).
+2. **Tier 2, many elements:** game abilities by material.
+3. **Tier 3, a few elements:** real page actions, from a code-level allowlist with default deny.
+
+**How it's built:**
+- **Classification:** declarative rules, applied on contact and cached.
+- **Affected elements become projections** drawn from snapshots, with a generic labeled-crate fallback, so no page HTML is ever copied.
+- **Links and page actions are used by touch,** not by standing on them.
+- **Affordance hints** show what's possible.
+
+### Options considered
+
+| Option | Complexity | Fun | Safety | Verdict |
+|---|---|---|---|---|
+| A fixed list of interactive types (v0.2) | Low | Limited; many elements are dead | High | Superseded |
+| **Tiers: everything has presence and inspect, materials by type, a page-action allowlist** | Medium | High, with consistent rules players can learn | High (default deny) | **Choose** |
+| Every element does everything (including clicking real controls) | High | Chaotic | Low: account actions, form submissions | Reject |
+| Classify every element up front on summon | Medium | Same as chosen | Same | Reject: slow on large pages; classifying on contact is enough |
+
+### Trade-off analysis
+
+Tiers keep the promise ("everything responds") while spending effort where it pays off: one generic fallback (crate) covers the long tail, and materials give the common elements consistent, learnable behavior. The allowlist costs some fun (no pressing arbitrary buttons), but it's the only defensible position when the game runs on a site where clicks can change the player's account. Inspect turns the whole page into teaching material at almost no engineering cost. It needs writing, not code.
+
+### Consequences
+
+- **Easier:** honoring the pitch; teaching through play; adding new element types (a rule plus a material); safety reviews (one allowlist file).
+- **Harder:** the writers room needs to produce inspect texts; the art lead needs per-material reactions; the safety tests must cover every Wikipedia control.
+- **Revisit:** before supporting sites other than Wikipedia, each site adapter needs its own allowlist. On sites built with frameworks like React, pressing controls changes app state, so the default must stay deny.
+
+### Action items
+
+1. [ ] Implement the classifier, profiles, materials (the MVP four) and the crate fallback.
+2. [ ] Implement inspect (HUD card) and affordance hints.
+3. [ ] Implement touch-based interact and `pageActions.ts` with its blocked categories.
+4. [ ] Write page-action safety tests and classifier coverage tests.
+5. [ ] Writers room: the first 30 inspect texts (most common tags first).
+6. [ ] Spike S10.
+
+---
+
+## 15. Open questions
+
+- Default keyboard shortcut.
+- Healing timer length.
+- HUD and placeholder style (recommendation: skeuomorphic HUD; the placeholder as 8-bit glitch, matching the bible's front-end vs. back-end look).
+- Whether the mobile Wikipedia site is playable in narrow desktop windows, or fails gracefully.
+- The telemetry endpoint: host and retention period.
+- Which tier-2 materials ship right after M3 (recommendation: lists as ladders and glass images that shatter, the most visual for clips).
+- Inspect texts: the writing process with the writers room, and how long the "view source" view can be before it overwhelms non-coders.
+- The tester programme: how many testers, and the invite and roster process (ADR-011).
+- Ghost runs as a shipped feature: when, and the default for sharing echoes (ADR-012).
+
+---
+
+## 16. Build order
+
+| Milestone | Delivers | Exit criteria |
+|---|---|---|
+| **F0: Foundations** (about 3–4 weeks) | Walking skeleton, feel prototype, identity and anchor spikes, ghost runs, CI gates, decisions (Section 16.1) | The exit gate in Section 16.1 |
+| **M1: playground** | On-demand injection, both layers, comfort-box camera, adapter (identity, blocks, scanner), element classifier with tier 1 for everything (presence, hit reactions, inspect), affordance hints, grab and throw with snapshots and placeholders through the local authority (ADR-011), healing, teardown, consent with stats and crash reports | Playable on any article; every element responds; all CI gates green; first stats arriving |
+| **M2: across articles** | Store, inventory with `origin` and `season`, `activeGame`, touch-based link use, allowlisted page actions with safety tests, back/forward cache handling, update handling, the "only badges carry over" notice | Carry an item through 10 articles with no loss or duplication, also under 250 ms injected latency; safety tests green |
+| **M3: combat** | Health, damage, bolt, bots, audio | Testers fight for 10 minutes; no crashes in reports |
+| **After M3** | Link runs, options page, audio polish, View Transitions (S6), tier-2 materials, crate lifting for any element, interface elements and moving platforms, coding spells on projections, ghost runs as a feature, the store listing made public. Then the multiplayer phase (Season 1): accounts, age checks, rooms at meeting places, echoes, chat and moderation (ADR doc, ADR-011 to ADR-015) | |
+
+### 16.1 Phase F0: Foundations
+
+**Why first.** Every ADR is still Proposed, and the core bets are unproven: movement feel (ADR doc, risk 1), identical text from both HTML engines (ADR-001), and how remote wizards will look. F0 turns the riskiest assumptions into evidence before feature work builds on them.
+
+**Three tracks run in parallel:**
+
+| Track | Work |
+|---|---|
+| **Prove** | **Walking skeleton:** the thinnest build that crosses every boundary on live Wikipedia: inject → page identity → one block → engine tick → draw in both layers → save through the service worker (local authority) → follow a link by touch → re-inject → item still held → dismiss → page untouched. Spike S3 runs inside it. **S1:** the feel prototype on fixtures, with the tuning panel. **S4, S5 and S11:** identity, cross-engine normalization, anchor invariance and survival; then freeze normalization v1. **S12:** ghost runs. |
+| **Decide** | ADR-011 to ADR-015 are recorded in the ADR doc v1.4, with the owner's decisions. Remaining in F0: create the single store listing (unlisted) with the final name and icon; publish the privacy policy; start counsel and the provider shortlists for ADR-013 (long lead times; they don't block M1). |
+| **Guard** | All CI gates in Section 11.1 run from the first commit. |
+
+**Suggested schedule** (small team):
+
+| Week | Prove | Decide and guard |
+|---|---|---|
+| 1 | Repository and CI; skeleton through injection and drawing; S1 build starts; fixture capture for S4, S5 and S11 | CI gates scaffolded; listing name and icon; privacy policy draft |
+| 2 | Skeleton through saving and link travel; S1 playtest, round 1; S11 layout test | Latency gate live (local authority) |
+| 3 | S12 ghost runs; S11 revision test; S3 checks inside the skeleton; S1 round 2 | Counsel engaged for ADR-013 |
+| 4 | Freeze normalization v1; fix what the spikes found | Exit-gate review; unlisted listing created |
+
+**Exit gate (all required before M1):**
+1. S1 has a winning platform-density preset, or a per-situation rule.
+2. The walking skeleton is green in CI with every gate in Section 11.1.
+3. S4, S5 and S11 pass; normalization v1 is frozen and `normVersion` is set.
+4. S12's verdict: replays at other widths look plausible to testers.
+5. ADR-011 to ADR-015 are accepted (or revised), and ADR-001, ADR-005 and ADR-007 are moved to Accepted where their spikes passed.
+
+**Not in F0:** servers, accounts, payments, chat, the Safari app, the browser version. ADR-011 keeps their seams open.
+
+---
+
+## 17. Change log
+
+**v0.4 (2026-12-01): foundations first.**
+
+1. **Phase F0: Foundations** replaces M0 (Section 16.1): a walking skeleton on live Wikipedia, the feel prototype, identity and anchor spikes, ghost runs, CI gates, and an exit gate before M1.
+2. **New spikes:** S11 (anchor invariance and survival: ADR-001's layout and revision tests, previously unscheduled) and S12 (ghost runs: a first look at how remote wizards will appear, with no server).
+3. **CI gates from the first commit** (Section 11.1), including a 250 ms latency run and a permission-diff check.
+4. **Local authority** (ADR-011): grabs, settles, heals and saves go through request→confirm messages. New summary item, Section 5.8 rule, Store responsibility, hooks row and latency test.
+5. **Saved items** carry `origin: "local"` and `season: "s0"`; only badges carry over (ADR-011; new requirement F14).
+6. **Permissions frozen;** future sites go in optional host permissions (ADR-014). One store listing, unlisted then public.
+7. **Privacy:** the telemetry endpoint doesn't log IP addresses.
+8. **New requirement F15** (ghost runs); chat and age checks listed as out of scope for the MVP.
+9. **Aligned with the ADR doc v1.4** (ADR-011 to ADR-015) and the owner's decisions of 2026-12-01.
+
+**v0.3 (2026-11-30): every element is interactable.**
+
+1. **ADR-010:** three interaction tiers (presence + reaction + inspect for all; materials for many; allowlisted page actions for a few).
+2. **Element classifier** (Section 5.4.1), on contact and cached; profiles with kind, material, geometry, abilities, page action and inspect text.
+3. **Generic crate snapshots,** so any element can be lifted or affected without copying page HTML; affected elements become projections.
+4. **Links and page actions are used by touch** (box overlap), fixing link use under platform-density preset B. ADR-003's link terrain rule becomes "touching a link" (ADR doc v1.3).
+5. **Page-action allowlist** in code with default deny, plus blocked categories (forms, account and editing actions, leaving the wiki) and safety tests.
+6. **Affordance hints and the inspect HUD card;** inspect texts written in the Wizard's voice.
+7. **Moving platforms and interface elements** planned for after M3.
+8. **Spike S10;** new requirements F11–F13; budgets for classification and hints.
+
+**v0.2 (2026-11-30): critique folded in.**
+
+1. **Platform density** is a setting with three presets; spike S1 compares them (every line is likely too dense).
+2. **Document-space rendering** (ADR-007) replaces the screen-pinned canvas and per-frame `scrollTo`. Native scrolling, a comfort-box camera, players can scroll.
+3. **No resident bootstrap** (ADR-005 revised). The service worker injects on summon and on the active game tab's page loads; true zero idle cost; no re-injection after updates.
+4. **Snapshot-only props** (ADR-008). No cloned page HTML, no sanitizer, one drawing path; an opaque visible "missing" placeholder replaces the background-colored patch.
+5. **Opt-in usage stats and crash reports** (ADR-009), so the MVP can measure retention and stability.
+6. **The engine does no I/O.** `step(state, commands, dt)` → events; a new `effects` package does the saving, sound and telemetry; seeded randomness.
+7. **Assets are bundled as bytes** in `game.js`. No web-accessible resources, no URL fetches, no `use_dynamic_url` needed.
+8. **The restore test** uses script-free fixtures, plus a control tab on live pages.
+9. **One `activeGame` record** replaces the per-navigation hand-off records.
+10. **Milestones M0–M3** replace one large MVP; link runs and the options page move after M3.
+11. **Small fixes:**
+    - navigation waits for the service worker's acknowledgment
+    - `Api-User-Agent` header on Wikipedia API calls
+    - screen-reader handling (hidden decorative layers, live region)
+    - a tuning panel
+    - a rolling command log
+    - lazy `BlockRef` computation
+    - "the Level is the single source of geometry"
+12. **Removed:**
+    - the top-layer popover host (no longer needed with root-level layers)
+    - `web_accessible_resources`
+    - `minimum_chrome_version: 130`
+    - the content-script bootstrap
+    - computed-style copying
+
+**v0.1 (2026-11-30):** first draft.
+
+---
+
+## References
+
+- WXT — https://wxt.dev/knowledge/docs.txt · https://github.com/wxt-dev/wxt
+- WXT output for Chrome (service worker) vs. Firefox (background scripts) — https://blog.logrocket.com/?p=190366
+- MDN: `background` manifest key (Firefox doesn't support `background.service_worker`) — https://developer.mozilla.org/docs/Mozilla/Add-ons/WebExtensions/manifest.json/background
+- Chrome: migrating to a service worker (top-level listeners; storage instead of globals) — https://developer.chrome.com/docs/extensions/migrating/to-service-workers?authuser=6
+- Chrome: `chrome.storage` (quotas; session access levels) — https://developer.chrome.com/docs/extensions/reference/storage/
+- Chrome: Permission warning guidelines (updates that add warning-bearing permissions disable the extension) — https://developer.chrome.com/docs/extensions/develop/concepts/permission-warnings
+- Chrome Web Store: Manifest V3 requirements — https://developer.chrome.com/docs/webstore/program-policies/mv3-requirements
+- Chrome: cross-document view transitions — https://developer.chrome.com/docs/web-platform/view-transitions/cross-document
+- Planck.js: bodies, bullets, CCD — https://app.unpkg.com/planck@1.5.1/files/docs/pages/body.md
+- Planck.js: limitations (determinism; rectangular characters) — https://unpkg.com/planck@1.5.1/docs/pages/limitations.md
+- Wikimedia APIs: Rate limits — https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits
+- Web Wizard ADR-001 to ADR-004 and ADR-011 to ADR-015 — `docs/architecture/WebWizard_Architecture_ADRs.md`
+
+*Websites are never done. Neither is v0.4.*
