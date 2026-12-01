@@ -717,6 +717,7 @@ type Push =                                                   // service worker 
 
   Adding a metric bumps `METRICS_VERSION` and updates the privacy disclosures in the same PR (ADR-014).
 - **No long-lived ports.**
+- **Implemented in `protocol/messages`** (`MESSAGES_VERSION` 1), with every request, reply and push schema-validated. Still missing because their payloads aren't specified yet: `progress.update` (`ProgressPatch`), `crash.report` (`ScrubbedReport`, Section 10.3) and the `game.ready` reply (its settings shape, Section 7.1). They're added together with those definitions.
 
 ---
 
