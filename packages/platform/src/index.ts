@@ -1,2 +1,2 @@
 // Browser-API shims: messaging, storage client, asset decoding, audio (extension doc, Section 4.1).
-export {};
+export * from "./disposables.js";

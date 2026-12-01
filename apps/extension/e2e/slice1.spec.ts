@@ -1,0 +1,104 @@
+// Skeleton slice 1 (CLAUDE.md, F0 week 1): toolbar click → inject → read the page
+// ID from the page → draw a placeholder wizard in the document layer → Esc
+// dismisses → page byte-identical (that last step is restore.spec.ts).
+import { articleUrl, expect, gameStatus, htmlChildren, injectGame, test, toggleGame } from "./fixtures";
+
+test("a toolbar click summons the wizard, with the page's identity", async ({ context, serviceWorker }) => {
+  const url = articleUrl("Clockwork_kettle");
+  const page = await context.newPage();
+  await page.goto(url);
+  expect(await gameStatus(serviceWorker, url)).toBeNull();
+
+  expect(await toggleGame(serviceWorker, url)).toBe("summoned");
+  const status = await gameStatus(serviceWorker, url);
+  expect(status?.page).toEqual({ lang: "en", pageId: 4212345, rev: 1190000001 });
+
+  // The wizard stands on the first paragraph with text, in document coordinates
+  // (live pages start with an empty <p class="mw-empty-elt">).
+  const para = await page.evaluate(() => {
+    const first = [...document.querySelectorAll(".mw-parser-output p")].find((p) => p.textContent!.trim() !== "")!;
+    const r = first.getBoundingClientRect();
+    return { x: Math.round(r.left + scrollX), y: Math.round(r.top + scrollY) };
+  });
+  expect(status?.wizard).toEqual({ x: para.x, y: para.y - 44 });
+});
+
+test("the document layer is one closed, click-through host on <html>", async ({ context, serviceWorker }) => {
+  const url = articleUrl("Clockwork_kettle");
+  const page = await context.newPage();
+  await page.goto(url);
+  await toggleGame(serviceWorker, url);
+
+  expect(await htmlChildren(page)).toBe(3);
+  const host = await page.evaluate(() => {
+    const el = document.documentElement.lastElementChild as HTMLElement;
+    const cs = getComputedStyle(el);
+    return {
+      id: el.id,
+      shadowRoot: el.shadowRoot,
+      pointerEvents: cs.pointerEvents,
+      position: cs.position,
+      zIndex: cs.zIndex,
+      ariaHidden: el.getAttribute("aria-hidden"),
+      coversDocument: el.offsetHeight === document.documentElement.scrollHeight,
+    };
+  });
+  expect(host).toEqual({
+    id: expect.stringMatching(/^ww-[0-9a-f]{12}$/),
+    shadowRoot: null,
+    pointerEvents: "none",
+    position: "absolute",
+    zIndex: "2147483647",
+    ariaHidden: "true",
+    coversDocument: true,
+  });
+
+  // Clicks still reach the page through the layer.
+  const link = page.locator(".mw-parser-output p a").first();
+  expect(await link.evaluate((a) => document.elementFromPoint(a.getBoundingClientRect().x + 2, a.getBoundingClientRect().y + 2) === a)).toBe(true);
+});
+
+test("Escape dismisses, but not while typing in the search box", async ({ context, serviceWorker }) => {
+  const url = articleUrl("Steam_whistle");
+  const page = await context.newPage();
+  await page.goto(url);
+  await toggleGame(serviceWorker, url);
+
+  await page.locator("#searchInput").focus();
+  await page.keyboard.press("Escape");
+  expect(await gameStatus(serviceWorker, url)).not.toBeNull();
+
+  await page.locator("#searchInput").blur();
+  await page.keyboard.press("Escape");
+  expect(await gameStatus(serviceWorker, url)).toBeNull();
+  expect(await htmlChildren(page)).toBe(2);
+});
+
+test("a second toolbar click dismisses", async ({ context, serviceWorker }) => {
+  const url = articleUrl("Clockwork_kettle");
+  const page = await context.newPage();
+  await page.goto(url);
+  expect(await toggleGame(serviceWorker, url)).toBe("summoned");
+  expect(await toggleGame(serviceWorker, url)).toBe("dismissed");
+  expect(await htmlChildren(page)).toBe(2);
+});
+
+test("injecting game.js twice keeps one game", async ({ context, serviceWorker }) => {
+  const url = articleUrl("Clockwork_kettle");
+  const page = await context.newPage();
+  await page.goto(url);
+  await injectGame(serviceWorker, url);
+  await injectGame(serviceWorker, url);
+  expect(await htmlChildren(page)).toBe(3);
+  expect(await toggleGame(serviceWorker, url)).toBe("dismissed");
+  expect(await htmlChildren(page)).toBe(2);
+});
+
+test("a talk page is refused and left untouched", async ({ context, serviceWorker }) => {
+  const url = articleUrl("Talk:Clockwork_kettle");
+  const page = await context.newPage();
+  await page.goto(url);
+  await toggleGame(serviceWorker, url);
+  expect(await gameStatus(serviceWorker, url)).toBeNull();
+  expect(await htmlChildren(page)).toBe(2);
+});

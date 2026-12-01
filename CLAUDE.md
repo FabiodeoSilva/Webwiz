@@ -87,7 +87,7 @@ Fill these in as the scripts land, and keep them current:
 
 ## Testing notes
 
-- Fixtures come from `tools/fixture-capture` and are never edited by hand; recapture instead.
+- Fixtures come from `tools/fixture-capture` and are never edited by hand; recapture instead. They keep MediaWiki's inline config script (the game's page identity comes from it) and drop every other script.
 - Cloud sessions need `*.wikipedia.org` and `*.wikimedia.org` in the environment's allowed domains to capture fixtures or test live pages.
 - Requests to Wikipedia's API send an `Api-User-Agent` header, stay rare, and are cached per page and revision.
 - To load the unpacked extension, use the Chrome at `$CHROME_PATH` in cloud sessions, or Playwright's Chromium locally.

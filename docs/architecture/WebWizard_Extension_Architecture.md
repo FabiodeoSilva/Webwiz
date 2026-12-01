@@ -795,7 +795,7 @@ type Push =                                                   // service worker 
 | **Classifier coverage** | Every element on every fixture gets a profile; unknown elements fall back to `crate` without errors | Playwright + Vitest |
 
 **The restore test, made reliable:**
-- **On fixtures:** fixtures are saved **with Wikipedia's scripts removed**, so the DOM can't change by itself. After any session and a dismiss, the DOM must be byte-identical to before summon.
+- **On fixtures:** fixtures are saved **with Wikipedia's scripts removed**, so the DOM can't change by itself. The one exception is MediaWiki's inline config script in the head: the game reads its page identity from that script's text (Section 5.3). It runs once while the page parses and never again, so the DOM still can't change by itself. After any session and a dismiss, the DOM must be byte-identical to before summon.
 - **On live pages:** the comparison isn't against "before," because Wikipedia's scripts change the page over time. It's against a **control tab** that loads the same article at the same time and waits the same duration without the extension acting. Expected difference: none attributable to us.
 
 ### 11.1 CI gates (from the first commit)
@@ -1155,6 +1155,8 @@ Tiers keep the promise ("everything responds") while spending effort where it pa
 | 2 | Skeleton through saving and link travel; S1 playtest, round 1; S11 layout test | Latency gate live (local authority) |
 | 3 | S12 ghost runs; S11 revision test; S3 checks inside the skeleton; S1 round 2 | Counsel engaged for ADR-013 |
 | 4 | Freeze normalization v1; fix what the spikes found | Exit-gate review; unlisted listing created |
+
+**Walking skeleton, slice 1 (done):** a toolbar click or the shortcut makes the service worker probe the tab's isolated world: a running game is dismissed, otherwise `game.js` is injected (idempotently). The game checks eligibility, reads its identity from the inline config, draws the document layer with a placeholder wizard on the first paragraph that has text, and tears everything down through one `Disposables` registry. Verified on live Wikipedia, including a redirect, which reports the target article's ID (ADR-001). Two deliberate shortcuts until the pause menu and the back/forward-cache work land: **Escape dismisses** instead of pausing (Section 2.3), and **`pagehide` tears down** instead of pausing (Section 7.4). Ineligible pages and unreadable identities exit quietly; their toasts come with the screen layer.
 
 **Exit gate (all required before M1):**
 1. S1 has a winning platform-density preset, or a per-situation rule.

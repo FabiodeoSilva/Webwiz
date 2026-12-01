@@ -118,6 +118,10 @@ importers:
       '@webwiz/sim':
         specifier: workspace:*
         version: link:../sim
+    devDependencies:
+      happy-dom:
+        specifier: 21.0.4
+        version: 21.0.4
 
   packages/sim:
     dependencies:
