@@ -25,42 +25,62 @@ test("the longest fixture runs at 50 fps or more while playing, within the frame
   await toggleGame(serviceWorker, url);
   await expect.poll(async () => (await gameStatus(serviceWorker, url))?.playing, { timeout: 10_000 }).toBe(true);
 
-  // Forced layouts while playing, attributed to their script.
+  // 1. Frames per second, measured as before ADR-019: running, right after the game is
+  // playable, with nothing else attached. A Chrome trace costs the browser time of its
+  // own, so it never overlaps this count. (The only CI count under 50, 47.6 fps, is the
+  // one that overlapped a trace started 300 ms before; untraced counts on the same page
+  // read 60.3 and 60.4. Locally, at up to 4x slowdown, the trace made no difference.)
+  await page.keyboard.down("ArrowRight");
+  const { framesPerSecond, longestGapMs } = await page.evaluate(
+    () =>
+      new Promise<{ framesPerSecond: number; longestGapMs: number }>((resolve) => {
+        let frames = 0;
+        let longestGapMs = 0;
+        const start = performance.now();
+        let last = start;
+        const tick = (now: number) => {
+          frames++;
+          longestGapMs = Math.max(longestGapMs, now - last);
+          last = now;
+          const elapsed = performance.now() - start;
+          if (elapsed < 2000) requestAnimationFrame(tick);
+          else resolve({ framesPerSecond: (frames * 1000) / elapsed, longestGapMs });
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
+  await page.keyboard.up("ArrowRight");
+
+  // 2. Play until there are enough game frames: run back and forth and jump.
+  const play = async () => {
+    for (let round = 0; round < 40; round++) {
+      if ((await gameStatus(serviceWorker, url))!.perf.gameFrames.length >= MIN_GAME_FRAMES) return;
+      const key = round % 2 === 0 ? "ArrowRight" : "ArrowLeft";
+      await page.keyboard.down(key);
+      await page.keyboard.press("Space");
+      await page.waitForTimeout(500);
+      await page.keyboard.up(key);
+    }
+  };
+  await play();
+
+  // 3. Forced layouts while playing, attributed to their script, by Chrome trace.
   const cdp = await context.newCDPSession(page);
   const events: TraceEvent[] = [];
   cdp.on("Tracing.dataCollected", (e) => events.push(...(e.value as unknown as TraceEvent[])));
   await cdp.send("Tracing.start", { categories: "devtools.timeline,disabled-by-default-devtools.timeline.stack,disabled-by-default-v8.gc,blink.user_timing", transferMode: "ReportEvents" });
-
   // Starting a trace makes the browser rebuild part of its layout (we saw elements named
   // "spinner" leave it, at the first frame after Tracing.start). Count from a mark set
   // after that has settled.
   await page.waitForTimeout(300);
   await page.evaluate(() => performance.mark("webwiz-play-check"));
-
-  // Play: run back and forth and jump, measuring frames per second as we go.
-  const fps = page.evaluate(
-    () =>
-      new Promise<number>((resolve) => {
-        let frames = 0;
-        const start = performance.now();
-        const tick = () => {
-          frames++;
-          const elapsed = performance.now() - start;
-          if (elapsed < 2000) requestAnimationFrame(tick);
-          else resolve((frames * 1000) / elapsed);
-        };
-        requestAnimationFrame(tick);
-      }),
-  );
-  for (let round = 0; round < 40; round++) {
-    if (((await gameStatus(serviceWorker, url))!.perf.gameFrames.length) >= MIN_GAME_FRAMES) break;
+  for (let round = 0; round < 6; round++) {
     const key = round % 2 === 0 ? "ArrowRight" : "ArrowLeft";
     await page.keyboard.down(key);
     await page.keyboard.press("Space");
     await page.waitForTimeout(500);
     await page.keyboard.up(key);
   }
-  const framesPerSecond = await fps;
   const done = new Promise((r) => cdp.once("Tracing.tracingComplete", r));
   await cdp.send("Tracing.end");
   await done;
@@ -73,13 +93,14 @@ test("the longest fixture runs at 50 fps or more while playing, within the frame
   const forced = (events as unknown as (TraceEvent & { ts: number })[]).filter(
     (e) => e.ts >= from && e.name === "Layout" && e.args?.beginData?.stackTrace?.some((f) => f.url.endsWith("/game.js")),
   );
+  for (const f of forced) console.log("forced layout from:", JSON.stringify((f.args?.beginData?.stackTrace ?? []).slice(0, 8))); // to find it in the built game.js
   expect(from).toBeGreaterThan(0); // the mark is in the trace
   const collections = events.filter((e) => e.name === "MinorGC").length;
   const g = perf.gameFrames;
   console.log(
-    `${LONGEST_FIXTURE}: ${framesPerSecond.toFixed(1)} fps, playable after ${perf.playableAfterMs?.toFixed(0)} ms; ` +
+    `${LONGEST_FIXTURE}: ${framesPerSecond.toFixed(1)} fps (longest gap ${longestGapMs.toFixed(0)} ms), playable after ${perf.playableAfterMs?.toFixed(0)} ms; ` +
       `game frame over ${g.length} frames: p95 ${pct(g, 0.95).toFixed(2)} ms, p99 ${pct(g, 0.99).toFixed(2)} ms, max ${Math.max(...g).toFixed(2)} ms; ` +
-      `most in a frame: ${perf.maxGameWork.steps} steps, ${perf.maxGameWork.draws} draws; forced layouts from game.js: ${forced.length}; minor collections while playing: ${collections}`,
+      `most in a frame: ${perf.maxGameWork.steps} steps, ${perf.maxGameWork.draws} draws; forced layouts from game.js: ${forced.length}; minor collections in 3 s of traced play: ${collections}`,
   );
   expect(framesPerSecond).toBeGreaterThanOrEqual(50);
   expect(perf.playableAfterMs).toBeLessThanOrEqual(500);
