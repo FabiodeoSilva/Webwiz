@@ -394,6 +394,13 @@ export const createScanner = (o: ScannerOptions): Scanner => {
   // ticks in 0.1 ms steps. The first unit of a frame always runs, so a slow unit
   // can never stall the scan.
   const TICK_MS = 0.1;
+  // A frame also plans to end early enough that one more pause (a minor
+  // collection, up to 2.3 ms in a Chrome trace on Photosynthesis) still leaves it
+  // within twice its budget, the cap of ruling 4: during play, 2 × 2 − 2.5 = 1.5 ms
+  // of scanning. The allowance is the largest spike seen this session, fading
+  // slowly, never below 2.5 ms: slower machines pause longer.
+  const PAUSE_FLOOR_MS = 2.5;
+  let pauseMs = PAUSE_FLOOR_MS;
   let typicalMs = TICK_MS;
   let spikeMs = 2.5; // until measured: about the largest minor collection seen while reading the text
 
@@ -401,16 +408,19 @@ export const createScanner = (o: ScannerOptions): Scanner => {
     step: (budgetMs) => {
       const start = o.now();
       const reserve = Math.min(spikeMs, budgetMs / 2) + TICK_MS;
+      const limit = Math.min(budgetMs - reserve, 2 * budgetMs - pauseMs);
       for (let first = true; ; first = false) {
         const t = o.now();
-        if (!first && t - start + typicalMs + reserve > budgetMs) break;
+        if (!first && t - start + typicalMs > limit) break;
         const more = unit();
         const d = o.now() - t;
         typicalMs = Math.max(TICK_MS, typicalMs * 0.9 + d * 0.1);
         spikeMs = Math.max(spikeMs, d);
+        pauseMs = Math.max(pauseMs, d);
         if (!more) break;
       }
       spikeMs *= 0.9; // a spike fades over a few dozen frames
+      pauseMs = Math.max(PAUSE_FLOOR_MS, pauseMs * 0.999); // over a few thousand
       maxStepMs = Math.max(maxStepMs, o.now() - start);
       return finished();
     },
