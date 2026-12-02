@@ -25,11 +25,12 @@ class LazyElement {
     return (this.#tag ??= this.ref.tagName.toLowerCase());
   }
   get classes(): string[] {
-    // From the attribute, split like the HTML parse: most elements have none, and they
-    // share one empty list (the normalizer reads classes on every element).
+    // From the attribute, split like the browser's classList, on ASCII whitespace only
+    // (not U+00A0): most elements have none, and they share one empty list (the
+    // normalizer reads classes on every element).
     if (this.#classes === null) {
       const value = this.ref.getAttribute("class");
-      this.#classes = value ? value.split(/\s+/).filter(Boolean) : NO_CLASSES;
+      this.#classes = value ? value.split(/[\t\n\f\r ]+/).filter(Boolean) : NO_CLASSES;
     }
     return this.#classes;
   }
