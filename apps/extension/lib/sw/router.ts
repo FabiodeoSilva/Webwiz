@@ -23,8 +23,8 @@ export const handleMessage = async (raw: unknown, sender: Sender, runtimeId: str
         await coordinator.gameDismissed(tabId);
         return { ok: true, data: null };
       case "relay.pageLoaded":
-        await coordinator.relayPageLoaded(sender);
-        return { ok: true, data: null };
+        // stale: no game is active, so that page's relay stops listening (ADR-016).
+        return (await coordinator.relayPageLoaded(sender)) ? { ok: true, data: null } : { ok: false, error: "stale" };
       case "crash.report":
         // Sent only with consent (Section 10.3). Consent is stored with the Store
         // (slice 4) and nothing sends reports anywhere yet, so every report is dropped.

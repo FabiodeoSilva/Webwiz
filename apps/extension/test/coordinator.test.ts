@@ -12,23 +12,44 @@ const fakeBrowser = () => {
   let registered: { id: string }[] = [];
   const tabs = new Map<number, { id: number; url?: string }>();
   const running = new Set<number>();
+  /** Tabs whose page holds the mark a game leaves when it ends (dismissed, not navigated away). */
+  const ended = new Set<number>();
   const unscriptable = new Set<number>();
   const injected: number[] = [];
+  const relayInjected: number[] = [];
   const sent: [number, unknown][] = [];
+  /** Runs just before the worker checks a tab's game state: a dismissal racing game.ready. */
+  const hooks: { beforeStateCheck?: (tabId: number) => void; afterSet?: () => Promise<void> } = {};
+  const dismiss = (tabId: number) => {
+    running.delete(tabId);
+    ended.add(tabId);
+  };
 
   const api: CoordinatorApi = {
     scripting: {
       executeScript: async (injection) => {
         const tabId = injection.target.tabId;
         if (unscriptable.has(tabId)) throw new Error("Cannot access contents of the page");
-        if (injection.func) {
-          // The probe: dismiss a running game.
-          if (!running.has(tabId)) return [{ result: "absent" }];
-          running.delete(tabId);
-          return [{ result: "dismissed" }];
+        switch (injection.func?.name) {
+          case "dismissIfRunning":
+            if (!running.has(tabId)) return [{ result: "absent" }];
+            dismiss(tabId);
+            return [{ result: "dismissed" }];
+          case "gameState":
+            hooks.beforeStateCheck?.(tabId);
+            return [{ result: running.has(tabId) ? "running" : ended.has(tabId) ? "ended" : "absent" }];
+          case undefined:
+            break;
+          default:
+            throw new Error(`unexpected probe ${injection.func?.name}`);
+        }
+        if (injection.files?.[0] === "/relay.js") {
+          relayInjected.push(tabId);
+          return [{}];
         }
         injected.push(tabId);
         running.add(tabId);
+        ended.delete(tabId);
         return [{}];
       },
       registerContentScripts: async (scripts) => {
@@ -48,6 +69,9 @@ const fakeBrowser = () => {
         get: async (key) => (session.has(key) ? { [key]: session.get(key) } : {}),
         set: async (items) => {
           for (const [k, v] of Object.entries(items)) session.set(k, structuredClone(v));
+          const after = hooks.afterSet;
+          hooks.afterSet = undefined;
+          await after?.();
         },
         remove: async (key) => {
           session.delete(key);
@@ -68,7 +92,21 @@ const fakeBrowser = () => {
     },
   };
   const openTab = (id: number, url = WIKI + "Toaster") => tabs.set(id, { id, url });
-  return { api, session, tabs, running, unscriptable, injected, sent, openTab, relayRegistered: () => registered.some((r) => r.id === RELAY_ID) };
+  return {
+    api,
+    session,
+    tabs,
+    running,
+    ended,
+    dismiss,
+    hooks,
+    unscriptable,
+    injected,
+    relayInjected,
+    sent,
+    openTab,
+    relayRegistered: () => registered.some((r) => r.id === RELAY_ID),
+  };
 };
 
 const setup = () => {
@@ -166,6 +204,111 @@ describe("game.ready", () => {
   });
 });
 
+describe("game.ready racing a dismissal (no lock: the worker checks after recording)", () => {
+  it("a second click during start-up, before game.ready arrives, leaves no game recorded", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    await c.toggleGame(1);
+    expect(await c.toggleGame(1)).toBe("dismissed"); // the game started, but game.ready is still on its way
+    await c.gameReady(1, page(1));
+    expect(b.session.has("activeGame")).toBe(false);
+    expect(b.relayRegistered()).toBe(false);
+  });
+
+  it("a dismissal landing while game.ready is being recorded leaves no game recorded", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    await c.toggleGame(1);
+    b.hooks.beforeStateCheck = (tabId) => b.dismiss(tabId); // after the record is written, before the check
+    await c.gameReady(1, page(1));
+    expect(b.session.has("activeGame")).toBe(false);
+    expect(b.relayRegistered()).toBe(false);
+  });
+
+  it("a dismissal that ends the game before game.ready registers the relay leaves no relay behind", async () => {
+    // Found by sweeping double-click gaps in Chromium: at 2–4 ms, the toolbar's endGame ran
+    // between game.ready's write and its registration, so the relay outlived the record.
+    const { b, c } = setup();
+    b.openTab(1);
+    await c.toggleGame(1);
+    b.hooks.afterSet = async () => {
+      b.dismiss(1);
+      await c.endGame(); // the second click's dismissal, finding the record just written
+    };
+    await c.gameReady(1, page(1));
+    expect(b.session.has("activeGame")).toBe(false);
+    expect(b.relayRegistered()).toBe(false);
+  });
+
+  it("an ended page doesn't end a game that has moved to another tab meanwhile", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    b.openTab(2);
+    await c.toggleGame(1);
+    b.hooks.beforeStateCheck = (tabId) => {
+      b.dismiss(tabId);
+      b.session.set("activeGame", { tabId: 2, startedAt: 1, hp: 100, spawn: { kind: "top" }, lastPage: page(2) });
+    };
+    await c.gameReady(1, page(1));
+    expect(b.session.get("activeGame")).toMatchObject({ tabId: 2 });
+    expect(b.relayRegistered()).toBe(true);
+  });
+
+  it("a dismissal after the check finds the record and ends the game itself", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    await c.toggleGame(1);
+    await c.gameReady(1, page(1));
+    expect(await c.toggleGame(1)).toBe("dismissed");
+    expect(b.session.has("activeGame")).toBe(false);
+    expect(b.relayRegistered()).toBe(false);
+  });
+
+  it("a page still loading in the game tab (no game yet, no ended mark) keeps the game", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    await c.toggleGame(1);
+    b.hooks.beforeStateCheck = (tabId) => b.running.delete(tabId); // the player followed a link at once
+    await c.gameReady(1, page(1));
+    expect(b.session.get("activeGame")).toMatchObject({ tabId: 1 });
+    expect(b.relayRegistered()).toBe(true);
+  });
+});
+
+describe("the relay in the summon page (back/forward cache, ADR-016)", () => {
+  it("is injected into the game tab's page when a game starts or moves, not on every page", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    b.openTab(2);
+    await c.toggleGame(1);
+    await c.gameReady(1, page(1));
+    expect(b.relayInjected).toEqual([1]); // the summon page loaded before the relay was registered
+    await c.gameReady(1, page(2));
+    expect(b.relayInjected).toEqual([1]); // pages loaded during play already have it
+    await c.toggleGame(2);
+    await c.gameReady(2, page(3));
+    expect(b.relayInjected).toEqual([1, 2]); // the game moved to a page loaded before
+  });
+
+  it("isn't injected into a page whose game was dismissed meanwhile", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    await c.toggleGame(1);
+    b.hooks.beforeStateCheck = (tabId) => b.dismiss(tabId);
+    await c.gameReady(1, page(1));
+    expect(b.relayInjected).toEqual([]);
+  });
+
+  it("a page the worker can no longer script doesn't fail game.ready", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    await c.toggleGame(1);
+    b.hooks.beforeStateCheck = (tabId) => b.unscriptable.add(tabId);
+    await expect(c.gameReady(1, page(1))).resolves.toBeUndefined();
+    expect(b.session.get("activeGame")).toMatchObject({ tabId: 1 });
+  });
+});
+
 describe("relay.pageLoaded (ADR-016)", () => {
   const playing = async () => {
     const s = setup();
@@ -217,6 +360,14 @@ describe("relay.pageLoaded (ADR-016)", () => {
     await b.api.scripting.registerContentScripts([{ id: RELAY_ID } as never]);
     await c.relayPageLoaded({ tab: { id: 5 }, frameId: 0 });
     expect(b.relayRegistered()).toBe(false);
+  });
+
+  it("says whether a game is still active, so a relay in a page from a finished game removes itself", async () => {
+    const { b, c } = await playing();
+    expect(await c.relayPageLoaded({ tab: { id: 2 }, frameId: 0 })).toBe(true);
+    b.tabs.delete(1);
+    expect(await c.relayPageLoaded({ tab: { id: 2 }, frameId: 0 })).toBe(false); // that load ended it
+    expect(await c.relayPageLoaded({ tab: { id: 2 }, frameId: 0 })).toBe(false); // nothing active
   });
 
   it("counts every relay message, for the one-wake-per-load check", async () => {

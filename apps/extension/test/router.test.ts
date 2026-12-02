@@ -10,7 +10,7 @@ const fakeCoordinator = () =>
   ({
     gameReady: vi.fn(async () => undefined),
     gameDismissed: vi.fn(async () => undefined),
-    relayPageLoaded: vi.fn(async () => undefined),
+    relayPageLoaded: vi.fn(async () => true),
   }) as unknown as Coordinator & Record<"gameReady" | "gameDismissed" | "relayPageLoaded", ReturnType<typeof vi.fn>>;
 
 describe("message router: every message is checked first (Section 10.1)", () => {
@@ -60,6 +60,12 @@ describe("message router: every message is checked first (Section 10.1)", () => 
     expect(await handleMessage({ v: 1, t: "crash.report", report }, sender, RUNTIME, c)).toEqual({ ok: true, data: null });
     expect(await handleMessage({ v: 1, t: "crash.report", report: { ...report, message: "Toaster" } }, sender, RUNTIME, c)).toEqual({ ok: false, error: "invalid" });
     expect([c.gameReady, c.gameDismissed, c.relayPageLoaded].every((f) => f.mock.calls.length === 0)).toBe(true);
+  });
+
+  it("answers a relay with stale once no game is active, so it stops reporting", async () => {
+    const c = fakeCoordinator();
+    c.relayPageLoaded.mockResolvedValueOnce(false);
+    expect(await handleMessage({ v: 1, t: "relay.pageLoaded" }, sender, RUNTIME, c)).toEqual({ ok: false, error: "stale" });
   });
 
   it("answers internal for valid messages not handled yet", async () => {

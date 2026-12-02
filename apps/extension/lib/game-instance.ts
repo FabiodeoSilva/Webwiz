@@ -5,6 +5,11 @@ import type { LevelInput, PlatformDensity } from "@webwiz/sim";
 // world (Section 2.3: injection is idempotent). Page scripts can't see it.
 export const GAME_INSTANCE_KEY = "__webwizGame";
 
+// Set in the same world when a game ends in this page (dismissed or crashed), and
+// cleared when a game starts again. Navigation never sets it: a page hide isn't
+// an ending. It lets the worker tell "dismissed" from "still loading" (ADR-016).
+export const GAME_ENDED_KEY = "__webwizGameEnded";
+
 export type GameStatus = {
   page: PageRef;
   wizard: { x: number; y: number };
