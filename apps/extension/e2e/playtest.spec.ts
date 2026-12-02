@@ -10,7 +10,21 @@ test("the tuning panel switches the preset live, and the game leaves its keys al
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(TOASTER);
   await toggleGame(serviceWorker, TOASTER);
-  await expect.poll(async () => (await gameStatus(serviceWorker, TOASTER))?.wizard.ground, { timeout: 15_000 }).toBe("platform");
+  // Settled: the first scan done and the wizard at rest. Until then a rescan (a late
+  // font or image) can re-anchor the wizard, which moved it 39 px once on CI.
+  let lastX: number | null = null;
+  await expect
+    .poll(
+      async () => {
+        const s = await gameStatus(serviceWorker, TOASTER);
+        const x = s?.wizard.x ?? null;
+        const settled = s !== null && s.wizard.ground === "platform" && !s.growing && s.scan.total > 0 && s.scan.scanned === s.scan.total && x === lastX;
+        lastX = x;
+        return settled;
+      },
+      { timeout: 15_000, intervals: [300] },
+    )
+    .toBe(true);
   const before = (await gameStatus(serviceWorker, TOASTER))!;
   expect(before.tuning.density).toBe("B");
 
