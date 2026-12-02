@@ -124,6 +124,9 @@ importers:
       '@types/node':
         specifier: 26.6.11
         version: 26.6.11
+      '@webwiz/test-fixtures':
+        specifier: workspace:*
+        version: link:../test-fixtures
       parse5:
         specifier: 8.1.1
         version: 8.1.1

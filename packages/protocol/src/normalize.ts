@@ -14,9 +14,11 @@ import type { BlockRef } from "./types.js";
 /**
  * A draft until spikes S5 and S11 pass and a version is frozen (ADR-001,
  * "Normalization draft"). 1: infobox captions become caption blocks; infobox
- * labels never emit blocks of their own. 2: fp and sec use the fmix64 finalizer.
+ * labels never emit blocks of their own. 2: fp and sec use the fmix64 finalizer. 3: a note's links
+ * back to its citations are dropped; figures are keyed by the stored file their image
+ * shows (both differed between the HTML engines on captured pages, spike S5).
  */
-export const NORM_VERSION = 2;
+export const NORM_VERSION = 3;
 
 /**
  * A node of the article content tree. `R` is an opaque reference the caller
@@ -91,6 +93,7 @@ const SKIP_TAGS = new Set([
 ]);
 const SKIP_CLASSES = new Set([
   "reference", // citation markers like [12]
+  "mw-cite-backlink", // a note's links back to its citations: "^ a b" in one engine, "↑ 1 2" in the other
   "mw-editsection", // "[edit]" links
   "navbox",
   "vertical-navbox",
@@ -180,26 +183,38 @@ export const quoteOf = (text: string): string => {
   return quote;
 };
 
+/** The stored file's name in an image URL: the path segment after the two hash directories (".../e/e9/Name.jpg/250px-Name.jpg"). */
+const STORED_FILE = /\/[0-9a-f]\/[0-9a-f]{2}\/([^/?#]+)/;
+
+const decoded = (raw: string): string => {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw; // keep the raw name if the percent-encoding is malformed
+  }
+};
+
+/**
+ * A figure's key is its file's name. The image's own URL names the stored file in
+ * both engines; the link doesn't: one engine links the stored file, the other the
+ * name as written, which can be a redirect or differ in case.
+ */
 const fileKey = <R>(el: NormElement<R>): string | undefined => {
   const stack: NormNode<R>[] = [...el.children];
+  let linked: string | undefined;
   while (stack.length > 0) {
     const node = stack.shift();
     if (!node || node.type !== "element") continue;
+    const stored = node.tag === "img" ? STORED_FILE.exec(node.attrs["src"] ?? "")?.[1] : undefined;
+    if (stored) return `file:${decoded(stored).replace(/_/g, " ")}`;
     const href = node.attrs["href"];
     const at = href?.lastIndexOf("File:") ?? -1;
-    if (href && at >= 0) {
-      const raw = href.slice(at + "File:".length).split(/[?#]/)[0] ?? "";
-      let name = raw;
-      try {
-        name = decodeURIComponent(raw);
-      } catch {
-        // keep the raw name if the percent-encoding is malformed
-      }
-      return `file:${name.replace(/_/g, " ")}`;
+    if (href && at >= 0 && linked === undefined) {
+      linked = `file:${decoded(href.slice(at + "File:".length).split(/[?#]/)[0] ?? "").replace(/_/g, " ")}`;
     }
     stack.unshift(...node.children);
   }
-  return undefined;
+  return linked; // no image (a missing file): the link is all there is
 };
 
 type Draft<R> = {

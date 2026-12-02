@@ -33,9 +33,24 @@ const findContentRoot = (node: P5Node): P5Node | null => {
   return null;
 };
 
-/** Parse a page and return its article content root (`.mw-parser-output`) as a NormNode tree. */
+const findById = (node: P5Node, id: string): P5Node | null => {
+  if ("attrs" in node && node.attrs.some((a) => a.name === "id" && a.value === id)) return node;
+  for (const child of "childNodes" in node ? node.childNodes : []) {
+    const found = findById(child as P5Node, id);
+    if (found) return found;
+  }
+  return null;
+};
+
+/**
+ * Parse a page and return its article content root as a NormNode tree: the
+ * `.mw-parser-output` inside `#mw-content-text`, else the first one (as the
+ * adapter's contentRoot does; a real page has others, in its site notice).
+ */
 export const contentTree = (html: string): NormNode<string> => {
-  const root = findContentRoot(parse(html));
+  const doc = parse(html);
+  const content = findById(doc, "mw-content-text");
+  const root = (content && findContentRoot(content)) ?? findContentRoot(doc);
   if (!root) throw new Error("No .mw-parser-output element in the page");
   const tree = toNorm(root as DefaultTreeAdapterMap["childNode"]);
   if (!tree) throw new Error("Content root is not an element");
