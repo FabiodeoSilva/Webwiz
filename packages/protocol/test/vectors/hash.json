@@ -1,0 +1,78 @@
+{
+  "description": "Test vectors for Web Wizard block fingerprints (ADR-001): fp and sec = FNV-1a 64-bit over the text's UTF-8 bytes (lone surrogates as U+FFFD), then MurmurHash3's fmix64, keeping the low 53 bits. `utf8` is the exact input bytes, so implementations in languages that can't hold a lone surrogate can hash the bytes.",
+  "algorithm": "h = FNV-1a-64(utf8(text)); h ^= h >> 33; h *= 0xff51afd7ed558ccd; h ^= h >> 33; h *= 0xc4ceb9fe1a85ec53; h ^= h >> 33 (all mod 2^64); fp = h & (2^53 - 1)",
+  "vectors": [
+    {
+      "name": "empty",
+      "text": "",
+      "utf8": "",
+      "fnv1a64": "cbf29ce484222325",
+      "fmix64": "efd01f60ba992926",
+      "fp": 4538099935291686
+    },
+    {
+      "name": "ascii",
+      "text": "The toaster is a small electric kitchen appliance.",
+      "utf8": "54686520746f6173746572206973206120736d616c6c20656c656374726963206b69746368656e206170706c69616e63652e",
+      "fnv1a64": "b174b2aa302cc1ee",
+      "fmix64": "e9ea64efa7162a41",
+      "fp": 2925730230315585
+    },
+    {
+      "name": "accented-latin",
+      "text": "Café crème brûlée, naïve façade",
+      "utf8": "436166c3a9206372c3a86d65206272c3bb6cc3a9652c206e61c3af7665206661c3a7616465",
+      "fnv1a64": "93bb352e2b5b99b3",
+      "fmix64": "78f12b394934661c",
+      "fp": 4832599645382172
+    },
+    {
+      "name": "greek",
+      "text": "Ελληνική γλώσσα",
+      "utf8": "ce95cebbcebbceb7cebdceb9cebaceae20ceb3cebbcf8ecf83cf83ceb1",
+      "fnv1a64": "053c274ac8d8712d",
+      "fmix64": "eece4510295416c8",
+      "fp": 4016585389119176
+    },
+    {
+      "name": "cjk",
+      "text": "日本語の百科事典",
+      "utf8": "e697a5e69cace8aa9ee381aee799bee7a791e4ba8be585b8",
+      "fnv1a64": "b214f850cd089aa7",
+      "fmix64": "25429bce225acbbd",
+      "fp": 734259595365309
+    },
+    {
+      "name": "arabic",
+      "text": "اللغة العربية",
+      "utf8": "d8a7d984d984d8bad8a920d8a7d984d8b9d8b1d8a8d98ad8a9",
+      "fnv1a64": "9af00621fb9eb243",
+      "fmix64": "67b250cc2edcb14d",
+      "fp": 5155387470557517
+    },
+    {
+      "name": "emoji-outside-bmp",
+      "text": "🧙 wizard",
+      "utf8": "f09fa7992077697a617264",
+      "fnv1a64": "a25493bbec054c23",
+      "fmix64": "8939ccf017b35627",
+      "fp": 7262205979612711
+    },
+    {
+      "name": "lone-surrogate",
+      "text": "a\ud800b",
+      "utf8": "61efbfbd62",
+      "fnv1a64": "6793f3a9fb1eeead",
+      "fmix64": "90b882f2669af96e",
+      "fp": 6899377056184686
+    },
+    {
+      "name": "section-path",
+      "text": "History > Early life",
+      "utf8": "486973746f7279203e204561726c79206c696665",
+      "fnv1a64": "9d225986c55be3e4",
+      "fmix64": "b2799b18de069af8",
+      "fp": 7207405524261624
+    }
+  ]
+}
