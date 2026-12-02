@@ -111,11 +111,24 @@ export const attribution = (m: Manifest): string =>
     "Their text is by Wikipedia's contributors and licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/);",
     "the history of each revision lists its authors. Scripts were removed; images were not saved. Wikipedia is a trademark of the Wikimedia Foundation.",
     "",
-    "| Article | Revision | Captured |",
-    "| --- | --- | --- |",
-    ...[...m.pages]
-      .sort((a, b) => a.pageName.localeCompare(b.pageName))
-      .map((p) => `| [${p.title}](${ORIGIN}/wiki/${encodeURIComponent(p.pageName)}) | [${p.rev}](${ORIGIN}/w/index.php?oldid=${p.rev}) (page ${p.pageId}) | ${p.capturedAt.slice(0, 10)} |`),
+    "| Article | Revision | Engines | Captured |",
+    "| --- | --- | --- | --- |",
+    // One row per article and revision; both engines' captures share it.
+    ...[
+      ...m.pages
+        .reduce((rows, p) => {
+          const key = `${p.pageName}\u0000${p.rev}`;
+          rows.set(key, [...(rows.get(key) ?? []), p]);
+          return rows;
+        }, new Map<string, PageEntry[]>())
+        .values(),
+    ]
+      .map((group) => ({ p: group[0] as PageEntry, engines: group.map((g) => g.engine).sort().join(", ") }))
+      .sort((a, b) => a.p.pageName.localeCompare(b.p.pageName))
+      .map(
+        ({ p, engines }) =>
+          `| [${p.title}](${ORIGIN}/wiki/${encodeURIComponent(p.pageName)}) | [${p.rev}](${ORIGIN}/w/index.php?oldid=${p.rev}) (page ${p.pageId}) | ${engines} | ${p.capturedAt.slice(0, 10)} |`,
+      ),
     "",
   ].join("\n");
 
@@ -169,11 +182,21 @@ const main = async () => {
   const engines: Engine[] = choice === "both" ? ["legacy", "parsoid"] : choice === "legacy" || choice === "parsoid" ? [choice] : [];
   if (args.length === 0 || engines.length === 0) throw new Error("Usage: pnpm capture [--engine legacy|parsoid|both] <Title> [<Title>...]");
   const manifest = loadManifest();
+  const pause = () => new Promise((r) => setTimeout(r, FETCH_GAP_MS));
   for (const title of args) {
-    for (const engine of engines) {
-      const entry = await capture(title, manifest, engine);
-      console.log(`captured ${entry.pageName} (${engine}): page ${entry.pageId}, revision ${entry.rev}, ${entry.stylesheets.length} stylesheets`);
-      await new Promise((r) => setTimeout(r, FETCH_GAP_MS));
+    // Both engines must show the same revision (spike S5 compares them): an edit
+    // between the two fetches means capturing both again, once.
+    for (let attempt = 1; ; attempt++) {
+      const entries: PageEntry[] = [];
+      for (const engine of engines) {
+        const entry = await capture(title, manifest, engine);
+        entries.push(entry);
+        console.log(`captured ${entry.pageName} (${engine}): page ${entry.pageId}, revision ${entry.rev}, ${entry.stylesheets.length} stylesheets`);
+        await pause();
+      }
+      if (new Set(entries.map((e) => e.rev)).size <= 1) break;
+      if (attempt === 2) throw new Error(`${title}: the engines showed different revisions twice (${entries.map((e) => `${e.engine} ${e.rev}`).join(", ")}); try again later`);
+      console.log(`${title}: edited between engines, capturing again`);
     }
   }
   manifest.pages.sort((a, b) => a.pageName.localeCompare(b.pageName));

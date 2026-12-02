@@ -110,20 +110,27 @@ export const nodeFragments = <N>(layout: TextLayout<N>, span: TextSpan<N>): Frag
  * - or it moved far: its middle is more than one text height above or below the
  *   line, as when text continues at the head of the next column of a reference
  *   list, to the right of where it was.
- * Text inside MathML never starts a line: Chrome lays formulas out in two
- * dimensions (a denominator below and left of its numerator, an exponent raised
- * well above the line), so a formula joins the line it's on.
- * A line's top is the top of its widest fragment: the text, not a script poking
- * above it.
+ * A formula (text inside MathML) is laid out in two dimensions: a denominator
+ * below and left of its numerator, an exponent raised well above the line. So a
+ * formula only starts a line where wrapped text would: its middle below the
+ * line's text and its left edge back at the block's start (a formula that begins
+ * a wrapped line). Formulas never set the line's text height or top; a line that
+ * so far holds only a formula takes them from its first text.
+ * A line's top is the top of its widest text fragment: the text, not a script
+ * poking above it.
  */
 export const groupLines = (fragments: readonly Fragment[]): Line[] => {
-  const lines: (Line & { widest: number; textTop: number; textBottom: number })[] = [];
+  const lines: (Line & { widest: number; textTop: number; textBottom: number; hasText: boolean })[] = [];
   for (const f of [...fragments].sort((a, b) => a.start - b.start || a.box.top - b.box.top)) {
     const line = lines.at(-1);
     const width = f.box.right - f.box.left;
     const mid = (f.box.top + f.box.bottom) / 2;
     const h = line ? line.textBottom - line.textTop : 0;
-    const wraps = !line || (!f.math && ((mid > line.bottom && f.box.left < line.x1 - 1) || mid > line.textBottom + h || mid < line.textTop - h));
+    let wraps: boolean;
+    if (!line) wraps = true;
+    else if (f.math) wraps = line.hasText && mid > line.textBottom && f.box.left < line.x1 - 1 && f.box.left < (lines[0] as Line).x0 + h;
+    else if (!line.hasText) wraps = mid > line.bottom && f.box.left < line.x1 - 1;
+    else wraps = (mid > line.bottom && f.box.left < line.x1 - 1) || mid > line.textBottom + h || mid < line.textTop - h;
     if (wraps) {
       lines.push({
         x0: f.box.left,
@@ -132,24 +139,27 @@ export const groupLines = (fragments: readonly Fragment[]): Line[] => {
         bottom: f.box.bottom,
         start: f.start,
         end: f.end,
-        widest: width,
+        widest: f.math ? 0 : width,
         textTop: f.box.top,
         textBottom: f.box.bottom,
+        hasText: !f.math,
       });
       continue;
     }
-    line.x0 = Math.min(line.x0, f.box.left);
-    line.x1 = Math.max(line.x1, f.box.right);
-    line.bottom = Math.max(line.bottom, f.box.bottom);
-    line.end = Math.max(line.end, f.end);
-    if (width > line.widest) {
-      line.widest = width;
-      line.top = f.box.top;
-      line.textTop = f.box.top;
-      line.textBottom = f.box.bottom;
+    const open = line as NonNullable<typeof line>;
+    open.x0 = Math.min(open.x0, f.box.left);
+    open.x1 = Math.max(open.x1, f.box.right);
+    open.bottom = Math.max(open.bottom, f.box.bottom);
+    open.end = Math.max(open.end, f.end);
+    if (!f.math && (!open.hasText || width > open.widest)) {
+      open.widest = width;
+      open.top = f.box.top;
+      open.textTop = f.box.top;
+      open.textBottom = f.box.bottom;
+      open.hasText = true;
     }
   }
-  return lines.map(({ widest: _w, textTop: _t, textBottom: _b, ...line }) => line);
+  return lines.map(({ widest: _w, textTop: _t, textBottom: _b, hasText: _h, ...line }) => line);
 };
 
 export type BlockPlatformOptions = {

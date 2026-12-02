@@ -141,6 +141,31 @@ describe("groupLines on real-page shapes (week 4 fixtures)", () => {
     ]);
   });
 
+  it("starts a new line at a formula that begins a wrapped line, and keeps the text height from text", () => {
+    const lines = groupLines([
+      { box: { left: 0, top: 100, right: 500, bottom: 118 }, start: 0, end: 50 },
+      { box: { left: 0, top: 126, right: 600, bottom: 143 }, start: 50, end: 51, math: true }, // wider than the text so far
+      { box: { left: 600, top: 126, right: 900, bottom: 143 }, start: 51, end: 80 },
+    ]);
+    expect(lines.map((l) => [l.top, l.start, l.end])).toEqual([
+      [100, 0, 50],
+      [126, 50, 80],
+    ]);
+  });
+
+  it("keeps a formula's denominator on the line its numerator started", () => {
+    const lines = groupLines([
+      { box: { left: 0, top: 100, right: 500, bottom: 118 }, start: 0, end: 50 },
+      { box: { left: 2, top: 120, right: 20, bottom: 134 }, start: 50, end: 51, math: true }, // numerator, starting line 2
+      { box: { left: 0, top: 140, right: 22, bottom: 154 }, start: 51, end: 52, math: true }, // denominator: below and left
+      { box: { left: 24, top: 128, right: 400, bottom: 145 }, start: 52, end: 80 },
+    ]);
+    expect(lines.map((l) => [l.top, l.start, l.end])).toEqual([
+      [100, 0, 50],
+      [128, 50, 80],
+    ]);
+  });
+
   it("starts a new line when the text continues in the next column, up or down", () => {
     const lines = groupLines([
       { box: { left: 0, top: 900, right: 380, bottom: 917 }, start: 0, end: 40 }, // the foot of column 1
