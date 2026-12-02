@@ -5,22 +5,11 @@
 // text sizes, skins, pixel ratios) arrives with 3c-5; this runs every full page at
 // a desktop and a phone width.
 import { manifest } from "@webwiz/test-fixtures";
-import { rolldown } from "rolldown";
-import { fileURLToPath } from "node:url";
 import { articleUrl, expect, test } from "./fixtures";
+import { probeScript } from "./support/probe";
 
 const ANCHORS = 200;
 const WIDTHS = [1280, 360];
-
-let probe: string | undefined;
-const probeScript = async () => {
-  if (probe) return probe;
-  const bundle = await rolldown({ input: fileURLToPath(new URL("./support/anchor-probe.ts", import.meta.url)), platform: "browser", logLevel: "silent" });
-  const { output } = await bundle.generate({ format: "iife" });
-  await bundle.close();
-  probe = output[0].code;
-  return probe;
-};
 
 type Failure = { check: string; text: string; got: unknown; where?: unknown };
 
@@ -44,7 +33,7 @@ for (const page of manifest().pages) {
       );
       // Reported, not gated: how many sampled characters were excluded, and why.
       console.log(`${page.pageName} (${page.engine}) ${width} px: excluded ${JSON.stringify(result.excluded)}, bidi run edges ${result.runEdges}`);
-      const summary = result.failures.slice(0, 10).map((f) => `${f.check}: "${f.text}" ${JSON.stringify(f.got)} at ${JSON.stringify(f.where)}`);
+      const summary = result.failures.slice(0, 10).map((f) => `${f.check}: "${f.text}" ${JSON.stringify(f.got)} at ${JSON.stringify(f.where)} wanted ${JSON.stringify((f as unknown as { anchor: unknown }).anchor)}`);
       expect(result.checked).toBe(ANCHORS);
       expect(summary, `${result.failures.length} of ${result.checked} anchors failed`).toEqual([]);
     });

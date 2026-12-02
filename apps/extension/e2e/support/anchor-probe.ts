@@ -38,6 +38,11 @@ const caretAt = (x: number, y: number): { node: Node; offset: number } | null =>
 };
 
 const probe = {
+  /** Each block's normalized text, by block number (the layout scan's blockId). */
+  blockTexts(): string[] {
+    return now().blocks.map((b) => b.text);
+  },
+
   /**
    * `count` anchors on grapheme boundaries in text blocks. Excluded by definition
    * (ADR-020), and counted: blocks that aren't laid out, characters with no box of
@@ -136,18 +141,19 @@ const probe = {
       if (sorted[0] !== want[0] || sorted[1] !== want[1]) {
         // Where a right-to-left run meets a left-to-right line (or the reverse), the
         // run's start and its end share one visual spot, and the browser reports
-        // either, or the position just outside the run. So a grapheme edge on a run
-        // boundary can't be checked; its other edge still must be, and nothing else
-        // may come back. Graphemes away from run boundaries stay strict.
+        // either, or the position just outside the run; Chromium does the same at the
+        // word spaces inside a run (owner ruling, week 4). So a grapheme edge on a run
+        // boundary or a word space can't be checked; its other edge still must be,
+        // and nothing else may come back. Graphemes away from those stay strict.
         const run = parent ? bidiRun(parent) : null;
-        const ends = run ? runEnds(r, i, run) : null;
+        const ends = run ? runBoundaries(r, i, run) : null;
         const onBoundary = ends ? want.filter((w) => ends.includes(w)) : [];
         const required = want.filter((w) => !onBoundary.includes(w));
         const allowed = (e: number | null, c: { node: Node } | null) =>
           (e !== null && (want.includes(e) || ends!.includes(e))) || (c !== null && !run!.contains(c.node));
         const ok = onBoundary.length > 0 && required.every((w) => edges.includes(w)) && edges.every((e, k) => allowed(e, carets[k] ?? null));
         if (ok) runEdges++;
-        else fail("browser hit test", { edges, want, ends });
+        else fail("browser hit test", { edges, want });
       }
     }
     return { checked: anchors.length, failures, runEdges };
@@ -162,11 +168,19 @@ const bidiRun = (el: Element): Element | null => {
   return null;
 };
 
-/** A bidi run's logical start and end, as normalized offsets in the block. */
-const runEnds = (r: Reading, index: number, run: Element): number[] | null => {
-  const inside = (r.blocks[index]?.spans ?? []).filter((sp) => run.contains(sp.node));
-  if (inside.length === 0) return null;
-  return [inside[0]!.norm[0]!, inside[inside.length - 1]!.norm[inside[inside.length - 1]!.norm.length - 1]!];
+/**
+ * A bidi run's ambiguous caret positions, as normalized offsets in the block: its
+ * logical start and end, and both sides of each word space inside it.
+ */
+const runBoundaries = (r: Reading, index: number, run: Element): number[] | null => {
+  const block = r.blocks[index];
+  const inside = (block?.spans ?? []).filter((sp) => run.contains(sp.node));
+  if (!block || inside.length === 0) return null;
+  const last = inside[inside.length - 1]!;
+  const [start, end] = [inside[0]!.norm[0]!, last.norm[last.norm.length - 1]!];
+  const boundaries = [start, end];
+  for (let o = start; o < end; o++) if (block.text[o] === " ") boundaries.push(o, o + 1);
+  return boundaries;
 };
 
 /** The element holding the raw character of a block's normalized offset. */
