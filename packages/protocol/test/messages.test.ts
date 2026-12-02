@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  MESSAGES_VERSION,
+  type Item,
+} from "../src/index.js";
+import {
   ConsentSchema,
   InventorySchema,
-  MESSAGES_VERSION,
   PushSchema,
   ReqSchema,
   resSchema,
   RevSchema,
-  type Item,
-} from "../src/index.js";
+} from "../src/schemas/index.js";
 
 const item: Item = {
   id: "item-1",

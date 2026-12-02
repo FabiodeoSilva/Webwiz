@@ -3,10 +3,12 @@ import {
   FRAME_MS_BUCKETS,
   METRIC_NAMES,
   METRICS_VERSION,
-  MetricNameSchema,
-  MetricSampleSchema,
   frameMsBucket,
 } from "../src/index.js";
+import {
+  MetricNameSchema,
+  MetricSampleSchema,
+} from "../src/schemas/index.js";
 
 describe("closed metric list (ADR-009)", () => {
   it("holds exactly the four approved metrics, at version 1", () => {

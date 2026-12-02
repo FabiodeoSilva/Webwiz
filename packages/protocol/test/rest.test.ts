@@ -1,5 +1,14 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { ObjectIdSchema, RestSchema, type Anchor, type BlockRef, type ObjectId, type Rest } from "../src/index.js";
+import {
+  type Anchor,
+  type BlockRef,
+  type ObjectId,
+  type Rest,
+} from "../src/index.js";
+import {
+  ObjectIdSchema,
+  RestSchema,
+} from "../src/schemas/index.js";
 
 const block: BlockRef = { fp: 7, occ: 0, sec: 9, ord: 1, quote: "Lead" };
 const anchor: Anchor = { kind: "text", block, offset: 3 };

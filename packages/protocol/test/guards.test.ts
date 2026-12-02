@@ -1,0 +1,102 @@
+// The hand-written guards (default entry, no Zod) must accept and reject exactly
+// what the Zod schemas (schemas entry) do. Each guard is run against its schema on
+// valid samples and on systematic mutants of them: every key removed, an unknown
+// key added, and every leaf replaced by each awkward value below.
+import { describe, expect, it } from "vitest";
+import * as G from "../src/index.js";
+import * as S from "../src/schemas/index.js";
+
+const AWKWARD: unknown[] = [
+  undefined, null, true, false, {}, [], [1],
+  -1, 0, 1, -0.5, 0.25, 1.5, 64, 65_535, 65_536, 2 ** 53 - 1, 2 ** 53, NaN, Infinity, -Infinity,
+  "", "x", "en", "obj-1", "has space", "x".repeat(24), "x".repeat(25), "🧙".repeat(12), "🧙".repeat(12) + "a",
+  "text", "box", "ground", "air", "left", "top", "bounce", "game.stop", "dismiss",
+];
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+function* mutants(value: unknown): Generator<unknown> {
+  yield* AWKWARD;
+  if (Array.isArray(value)) {
+    yield [];
+    for (let i = 0; i < value.length; i++) {
+      for (const m of mutants(value[i])) yield value.map((x, j) => (j === i ? m : x));
+    }
+    for (const extra of AWKWARD) yield [...value, extra];
+  } else if (isPlainObject(value)) {
+    yield { ...value, zz: 1 };
+    for (const key of Object.keys(value)) {
+      const { [key]: _drop, ...without } = value;
+      yield without;
+      for (const m of mutants(value[key])) yield { ...value, [key]: m };
+    }
+  }
+}
+
+const block = { fp: 2 ** 52 + 5, occ: 0, sec: 99, ord: 3, quote: "The toaster is a small e" };
+const blockKeyed = { ...block, key: "heading:History", quote: "🧙".repeat(12) };
+const textAnchor = { kind: "text", block, offset: 412 };
+const boxAnchor = { kind: "box", block: blockKeyed, u: 0.25, v: 1 };
+const ground = { mode: "ground", at: textAnchor, facing: -1 };
+const air = { mode: "air", ref: boxAnchor, dx: -1.5, dy: 3, vx: 12, vy: -40 };
+const rests = [{ on: textAnchor }, { onObject: "obj-2", dx: 0.5, dy: -1 }, { margin: "right", near: block, dy: 2 }];
+const keyframe = { at: textAnchor, t: 250, kind: "bounce" };
+
+type Case = [name: string, guard: (x: unknown) => boolean, schema: { safeParse(x: unknown): { success: boolean } }, samples: unknown[]];
+
+const CASES: Case[] = [
+  ["isBlockRef", G.isBlockRef, S.BlockRefSchema, [block, blockKeyed]],
+  ["isAnchor", G.isAnchor, S.AnchorSchema, [textAnchor, boxAnchor]],
+  ["isPos", G.isPos, S.PosSchema, [ground, air]],
+  ["isObjectId", G.isObjectId, S.ObjectIdSchema, ["obj-1", "h:12:0"]],
+  ["isRest", G.isRest, S.RestSchema, rests],
+  ["isPageRef", G.isPageRef, S.PageRefSchema, [{ lang: "zh-min-nan", pageId: 242672, rev: 1387199350 }]],
+  ["isGrabRequest", G.isGrabRequest, S.GrabRequestSchema, [{ obj: "h:1", t: 1000 }]],
+  ["isGrabGranted", G.isGrabGranted, S.GrabGrantedSchema, [{ obj: "h:1", owner: "local", ownership: 1 }]],
+  ["isCarry", G.isCarry, S.CarrySchema, [{ obj: "h:1", ownership: 2, pos: air }]],
+  [
+    "isThrow",
+    G.isThrow,
+    S.ThrowSchema,
+    [{ obj: "h:1", ownership: 1, from: ground, launch: { vx: 12, vy: -20 }, keyframes: [keyframe], rest: rests[0], flightMs: 900 }],
+  ],
+  ["isCorrect", G.isCorrect, S.CorrectSchema, [{ obj: "h:1", ownership: 3, keyframes: [keyframe, { ...keyframe, kind: "hit" }], rest: rests[1] }]],
+  ["isSettle", G.isSettle, S.SettleSchema, rests.map((rest) => ({ obj: "h:1", ownership: 1, rest }))],
+  ["isHeal", G.isHeal, S.HealSchema, [{ obj: "h:1" }]],
+  ["isPush", G.isPush, S.PushSchema, [{ v: 1, t: "game.stop", reason: "moved" }, { v: 1, t: "game.claimRequest" }]],
+  [
+    "isMetricSample",
+    G.isMetricSample,
+    S.MetricSampleSchema,
+    [
+      { metric: "session_length_s", value: 600 },
+      { metric: "summons", value: 3 },
+      { metric: "frame_ms_bucket", value: 33 },
+    ],
+  ],
+  [
+    "isRes(isPageRef)",
+    (x) => G.isRes(x, G.isPageRef),
+    S.resSchema(S.PageRefSchema),
+    [{ ok: true, data: { lang: "en", pageId: 1, rev: 2 } }, { ok: false, error: "stale" }],
+  ],
+];
+
+describe("guards agree with the Zod schemas", () => {
+  it.each(CASES)("%s", (_name, guard, schema, samples) => {
+    let checked = 0;
+    const disagreements: string[] = [];
+    for (const sample of samples) {
+      expect(schema.safeParse(sample).success).toBe(true); // the samples really are valid
+      for (const candidate of [sample, ...mutants(sample)]) {
+        checked++;
+        const expected = schema.safeParse(candidate).success;
+        if (guard(candidate) !== expected) {
+          disagreements.push(`${expected ? "rejected" : "accepted"} ${JSON.stringify(candidate, (_k, v: unknown) => (v === undefined ? "__undefined__" : typeof v === "number" && !Number.isFinite(v) ? String(v) : v))}`);
+        }
+      }
+    }
+    expect(disagreements.slice(0, 5)).toEqual([]);
+    expect(checked).toBeGreaterThan(40);
+  });
+});

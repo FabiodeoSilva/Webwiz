@@ -1,11 +1,12 @@
+// @webwiz/protocol: everything the game may use, with no Zod (CLAUDE.md rule 7).
+// Zod schemas live in the separate @webwiz/protocol/schemas entry, for the
+// service worker only.
 export * from "./authority.js";
+export * from "./guards.js";
 export * from "./hash.js";
 export * from "./limits.js";
 export * from "./messages.js";
 export * from "./metrics.js";
 export * from "./normalize.js";
-export * from "./positions.js";
-export * from "./rest.js";
-export * from "./room.js";
-export * from "./saved.js";
 export * from "./update-codec.js";
+export type * from "./types.js";

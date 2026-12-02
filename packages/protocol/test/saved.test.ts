@@ -1,15 +1,17 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
-  ActiveGameSchema,
-  ItemSchema,
-  PageRefSchema,
-  PropSnapshotSchema,
   type ActiveGame,
   type Anchor,
   type BlockRef,
   type Item,
   type PropSnapshot,
 } from "../src/index.js";
+import {
+  ActiveGameSchema,
+  ItemSchema,
+  PageRefSchema,
+  PropSnapshotSchema,
+} from "../src/schemas/index.js";
 
 // Shapes copied from the extension doc (Sections 5.8, 6.3 and 7.1).
 type DocPropSnapshot = {

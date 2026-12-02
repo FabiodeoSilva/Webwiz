@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BlockRefSchema, PosSchema } from "../src/index.js";
+import {
+  BlockRefSchema,
+  PosSchema,
+} from "../src/schemas/index.js";
 
 // CLAUDE.md rule 7: no eval. Zod 4 compiles object parsers with `new Function`
 // unless it runs jitless; protocol must switch that off before any parse.

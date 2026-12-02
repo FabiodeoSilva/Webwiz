@@ -4,6 +4,7 @@
 // frame budget and latency (`pnpm test:e2e`). See the extension doc, Section 11.1.
 import { requireBuild } from "./build-output.ts";
 import { checkBundleSize } from "./bundle-size.ts";
+import { checkCodegen } from "./codegen.ts";
 import { checkPermissions } from "./permissions.ts";
 import { checkRemoteCode } from "./remote-code.ts";
 
@@ -13,6 +14,7 @@ const results: [string, string[]][] = [
   ["Permissions", checkPermissions()],
   ["Bundle budget", size.problems],
   ["No WebAssembly or remote code", checkRemoteCode()],
+  ["No code generation in the game", checkCodegen()],
 ];
 
 let failed = false;

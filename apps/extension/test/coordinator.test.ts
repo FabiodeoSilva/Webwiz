@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createCoordinator, isWikipediaUrl, type CoordinatorApi } from "../lib/coordinator";
+import { createCoordinator, isWikipediaUrl, type CoordinatorApi } from "../lib/sw/coordinator";
 import { GAME_INSTANCE_KEY } from "../lib/game-instance";
 
 const fakeApi = (probeResult: unknown, fail = false) => {

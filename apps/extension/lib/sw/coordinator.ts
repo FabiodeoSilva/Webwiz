@@ -2,7 +2,7 @@
 // The service worker keeps no state: it asks the tab's isolated world whether a
 // game is running, dismisses it if so, and otherwise injects game.js.
 // The activeGame record and re-injection on link travel come with slice 4.
-import { GAME_INSTANCE_KEY, type GameStatus } from "./game-instance";
+import { GAME_INSTANCE_KEY, type GameStatus } from "../game-instance";
 
 type ScriptResult = { result?: unknown };
 export type CoordinatorApi = {

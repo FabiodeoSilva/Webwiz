@@ -3,7 +3,7 @@
 // head. The isolated world can read the script's text, not the page's variables.
 // The format is undocumented, so parsing fails safely (null). The API fallback is
 // spike S4's work.
-import { PageRefSchema, type PageRef } from "@webwiz/protocol";
+import { isPageRef, type PageRef } from "@webwiz/protocol";
 
 /** The wiki language from the host: "en.wikipedia.org" and "en.m.wikipedia.org" → "en". */
 export const langFromHost = (host: string): string | null => {
@@ -24,6 +24,6 @@ export const readPageIdentity = (doc: Document, location: URL): PageRef | null =
     .map((s) => s.textContent ?? "")
     .find((t) => t.includes('"wgArticleId"'));
   if (!config) return null;
-  const parsed = PageRefSchema.safeParse({ lang, pageId: field(config, "wgArticleId"), rev: field(config, "wgRevisionId") });
-  return parsed.success ? parsed.data : null;
+  const candidate = { lang, pageId: field(config, "wgArticleId"), rev: field(config, "wgRevisionId") };
+  return isPageRef(candidate) ? candidate : null;
 };
