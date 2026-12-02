@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | ADR-001 to ADR-004, ADR-012 and ADR-014: Proposed. ADR-011, ADR-013 and ADR-015: the owner's decisions are accepted (2026-12-01); their design details are Proposed |
-| **Version** | 1.4: adds ADR-011 to ADR-015 after the foundations review and records the owner's decisions of 2026-12-01; see Appendix D |
+| **Version** | 1.5: the architect's rulings on the F0 week 1 report (fingerprint finalizer, air re-anchoring, ratified codec, `ObjectId` and Wikimedia access for tools); see Appendix D |
 | **Date** | 2026-12-01 |
 | **Deciders** | Project owner, lead engineer |
 | **Scope** | The Web Wizard browser game ("The Overweb", Season 0: *The Great Library*) |
@@ -177,7 +177,8 @@ The exact rules `protocol/normalize` runs today (`normVersion` 1). They are a dr
 - **Stable keys:** `heading:<text>`; `file:<name>` from a figure's first link to `File:` (either engine's link format, percent-decoded, underscores as spaces); `infobox:<label>` from a row's `th` with the `infobox-label` class, read as plain text (block markup inside a label never becomes a block of its own).
 - **Sections:** a heading closes every open heading at its level or deeper; a block's section path is the texts of the open headings, outermost first, and a heading belongs to its own section. Before the first heading, the path is empty.
 - **BlockRef fields:**
-  - `fp`: FNV-1a 64-bit over the block text's UTF-8 bytes (lone surrogates as U+FFFD), keeping the low 53 bits. It's simple to reproduce on the server in any language. It isn't collision-resistant against a deliberate attacker, and doesn't need to be: `occ`, `sec`, `ord` and `quote` back it up.
+  - `fp`: FNV-1a 64-bit over the block text's UTF-8 bytes (lone surrogates as U+FFFD), **then MurmurHash3's 64-bit finalizer (`fmix64`), keeping the low 53 bits**: `h ^= h >> 33; h *= 0xff51afd7ed558ccd; h ^= h >> 33; h *= 0xc4ceb9fe1a85ec53; h ^= h >> 33` (mod 2^64), then `h & (2^53 − 1)`. Ratified 2026-12-01; permanent once anchors are saved. Why the finalizer: in FNV, the low bits of the hash depend only on the low bits of the input bytes, so plain truncation keeps the weakest bits. Two texts that differ only in one byte's top bit always shared the low 7 bits of the old `fp` (20,000 of 20,000 random 40-byte pairs; ideal is about 156). Xor-folding the top 11 bits down helps but not enough (607). With the finalizer: 163, and a one-bit change in the input flips 26.5 of the 53 output bits on average. It runs once per block, not per byte, so its cost is negligible. It's simple to reproduce on the server in any language. It isn't collision-resistant against a deliberate attacker, and doesn't need to be: `occ`, `sec`, `ord` and `quote` back it up.
+  - **Test vectors** in `packages/protocol/test/vectors/hash.json` (empty text, ASCII, accented Latin, Greek, CJK, Arabic, an emoji outside the Basic Multilingual Plane, a lone surrogate) pin the FNV-1a 64-bit value, the finalized value and `fp`, so a server in another language can prove it matches.
   - `sec`: the same hash over the section path joined with `" > "`.
   - `ord`: position within the section, the heading being 0.
   - `occ`: how many earlier blocks in the article have identical text.
@@ -216,7 +217,9 @@ Once a block is found, the character position becomes a DOM Range, and its on-sc
   | v × 65,535 | u16 | Box anchors |
   | dx, dy in 1/256 em (±128 em); vx, vy in 1/64 em/s (±512 em/s) | 4 × i16 | Air |
 
-  A ground update is 5 bytes (7 on a box anchor); an air update is 13 bytes (15 on a box anchor). The encoder rejects values the fields can't hold, the decoder rejects any other length or set reserved bits, and positions arrive quantized to those steps.
+  A ground update is 5 bytes (7 on a box anchor); an air update is 13 bytes (15 on a box anchor). The encoder rejects values the fields can't hold, the decoder rejects any other length or set reserved bits, and positions arrive quantized to those steps. **Ratified 2026-12-01**, with two rules:
+  - **Re-anchoring in the air:** the sender picks the nearest block as the air reference on every update, and must switch before |dx| or |dy| reaches 64 em, half the field's range. A long fall (an infinite-scroll drop) therefore never overflows; if it would anyway, the encoder refuses rather than wrapping.
+  - **Speed cap:** the simulation clamps velocity below ±512 em/s, so velocities always fit.
 
 #### Remote players: replicate intent, not the exact path
 
@@ -302,7 +305,7 @@ type Rest =
   | { margin: "left" | "right"; near: BlockRef; dy: number }; // empty space beside a block
 ```
 
-- **`ObjectId`** is an opaque token of 1 to 64 letters, digits, `:`, `_` or `-`, minted by whoever mints objects (the local authority in the MVP, the room server later). It's never built from page text, so it can appear in command logs and crash reports.
+- **`ObjectId`** is an opaque token of 1 to 64 letters, digits, `:`, `_` or `-`, minted by whoever mints objects (the local authority in the MVP, the room server later). It's never built from page text, so it can appear in command logs and crash reports. Ratified 2026-12-01.
 - **Piles anchor to objects, not to the page**, so stacks stay intact in every layout.
 - **Margins exist on wide screens but not narrow ones.** On narrow screens, margin objects dock against the edge of the text column.
 
@@ -877,6 +880,8 @@ Outside parties set rules we can't change: the Chrome Web Store, the Wikimedia F
 4. **Wikimedia budget:**
    - **Extension:** reads page identity from the page itself. The API fallback sends `Api-User-Agent` and is cached per page and revision.
    - **Server:** the block-table service fetches each (page, revision) **once** and caches it, uses authenticated access, fetches only for meeting places, Citadel sites and beacons (ADR-012), and follows the recent-changes feed only for pages holding traces.
+   - **Tools** (`tools/fixture-capture`): authenticated from F0 with an OAuth 2 owner-only consumer token held as a secret, because shared cloud addresses hit the anonymous limits on the first call (F0 week 1).
+   - **Never a token in the extension:** anything in the package can be read by anyone who unzips it.
    - **Browser version (ADR-004):** serves articles from our cache, never one fetch per player.
 5. **Talk to the Wikimedia Foundation early:** planned traffic, attribution, the trademark position, and whether a higher API tier or a partnership makes sense.
 6. **Privacy policy and store disclosures** are published before the first tester build and kept in step with the closed telemetry metric list (extension doc, ADR-009).
@@ -1063,6 +1068,8 @@ tools/
 ---
 
 ## Appendix D: Revision history
+
+**v1.5 (2026-12-01): rulings on the F0 week 1 report.** ADR-001: `fp` and `sec` are FNV-1a 64-bit plus MurmurHash3's `fmix64` finalizer, low 53 bits (truncation alone kept FNV's weakest bits), with published test vectors; the update codec is ratified, with re-anchoring before 64 em in the air and a speed cap; `ObjectId` is ratified. ADR-014: tools authenticate to Wikimedia from F0; the extension never carries a token. The extension doc v0.5 adds ADR-016 (re-injection through a relay registered only during play).
 
 **v1.4 (2026-12-01): foundations review and owner decisions.** Added ADR-011 (state authority; Season 0 carries over as badges only), ADR-012 (players meet at meeting places and events; echoes and labeled haunts), ADR-013 (audience 14+ with open chat: the safety architecture), ADR-014 (store identity, frozen permissions, Wikimedia budget) and ADR-015 (cosmetics only). Recorded the owner's decisions of 2026-12-01. Added principles 9 and 10, eight glossary terms and risks 16–21; updated risks 1 and 6–9 and 15; resolved two open questions and added new ones. ADR-001's layout and revision tests are now scheduled as spike S11. The Foundations phase (F0) that comes before M1 is defined in the extension doc v0.4.
 
