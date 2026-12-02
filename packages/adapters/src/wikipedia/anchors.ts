@@ -56,18 +56,20 @@ export const anchorAt = (reading: Reading, point: PagePoint): Anchor | null => {
   const cy = point.y - sy;
   const range = reading.doc.createRange();
 
-  // Which block: the smallest whose box holds the point, a block with a line there first.
+  // Which block: the smallest with a line at the point, else the smallest whose box
+  // holds it. Lines are looked for in every block whose box spans the point's height:
+  // text can overflow its box sideways (a hanging indent in a citation list).
   let textHit: { block: NormBlock<Node>; area: number } | undefined;
   let boxHit: { block: NormBlock<Node>; area: number; rect: DOMRect } | undefined;
   for (const block of reading.blocks) {
     const el = block.el as Element | undefined;
     if (!el) continue;
     const rect = el.getBoundingClientRect();
-    if (!hasArea(rect) || !contains(rect, cx, cy)) continue;
+    if (!hasArea(rect) || cy < rect.top - 0.5 || cy > rect.bottom + 0.5) continue;
     const a = area(rect);
     const lines = (block.spans ?? []).some((s) => rangeRects(range, s.node, 0, nodeLength(s)).some((r) => contains(r, cx, cy)));
     if (lines && block.text && (!textHit || a < textHit.area)) textHit = { block, area: a };
-    if (!boxHit || a < boxHit.area) boxHit = { block, area: a, rect };
+    if (contains(rect, cx, cy) && (!boxHit || a < boxHit.area)) boxHit = { block, area: a, rect };
   }
   const block = textHit?.block ?? (boxHit && boxHit.block.text && boxHit.block.spans?.length ? boxHit.block : undefined);
   if (block) {
