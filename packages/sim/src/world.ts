@@ -1,0 +1,215 @@
+// The engine step (extension doc, Section 5.6) and the wizard movement controller
+// (Section 5.7). No DOM, no I/O, no clocks, no randomness: the same level, tuning
+// and commands always give the same result on the same runtime.
+//
+// Controller rules: an axis-aligned box, not a physics body; coyote time, jump
+// buffering and variable jump height; one-way platforms, with down + jump to drop
+// through; box collision with solids; in preset C, line platforms are passed
+// through while falling faster than fallThroughSpeed; speed capped at 511 em/s
+// (ADR-001 ruling).
+
+import type { Tuning } from "@webwiz/content";
+import { SPEED_CAP_EM_S } from "@webwiz/protocol";
+import { anchorOn, type GroundAnchor } from "./anchor.js";
+import type { Level, Platform } from "./level.js";
+
+/** The fixed simulation step: 60 Hz (Section 5.6). */
+export const FIXED_DT = 1 / 60;
+
+/** Player input, as discrete changes (so the command log stays small and replayable). */
+export type Command = { t: "move"; x: -1 | 0 | 1 } | { t: "jump"; down: boolean } | { t: "crouch"; down: boolean };
+
+export type StepEvent = { t: "jumped" } | { t: "landed" };
+
+export type Ground = { kind: "platform"; id: number } | { kind: "solid"; id: number } | { kind: "floor" };
+
+export type Wizard = {
+  /** Top-left corner, document px. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  vx: number;
+  vy: number;
+  facing: 1 | -1;
+  onGround: boolean;
+  ground: Ground | null;
+  /** Seconds left in which a jump still works after leaving the ground. */
+  coyote: number;
+  /** Seconds left in which a jump press is remembered. */
+  jumpBuffer: number;
+  /** A platform being dropped through (down + jump), ignored until the wizard is below it. */
+  droppingThrough: number | null;
+  anchor: GroundAnchor | null;
+};
+
+export type World = {
+  level: Level;
+  tuning: Tuning;
+  wizard: Wizard;
+  held: { x: -1 | 0 | 1; jump: boolean; crouch: boolean };
+};
+
+export const createWorld = (level: Level, tuning: Tuning, spawn: { x: number; y: number }): World => ({
+  level,
+  tuning,
+  wizard: {
+    x: spawn.x,
+    y: spawn.y,
+    w: tuning.wizardWidth,
+    h: tuning.wizardHeight,
+    vx: 0,
+    vy: 0,
+    facing: 1,
+    onGround: false,
+    ground: null,
+    coyote: 0,
+    jumpBuffer: 0,
+    droppingThrough: null,
+    anchor: null,
+  },
+  held: { x: 0, jump: false, crouch: false },
+});
+
+const approach = (value: number, target: number, delta: number) =>
+  value < target ? Math.min(target, value + delta) : Math.max(target, value - delta);
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/** Feet overlap a horizontal span (strictly: touching edges don't count). */
+const feetOver = (w: Wizard, x0: number, x1: number) => w.x < x1 && w.x + w.w > x0;
+
+const landable = (world: World, p: Platform): boolean => {
+  const { wizard: w, tuning } = world;
+  if (p.id === w.droppingThrough) return false;
+  return !(tuning.density === "C" && p.kind === "line" && w.vy > tuning.fallThroughSpeed);
+};
+
+/** What the wizard is standing on right now, if anything. */
+const supportAt = (world: World): Ground | null => {
+  const { wizard: w, level } = world;
+  const feet = w.y + w.h;
+  if (feet >= level.height) return { kind: "floor" };
+  const p = level.platformsIn(w.x, feet, w.x + w.w, feet).find((q) => q.y === feet && feetOver(w, q.x0, q.x1) && q.id !== w.droppingThrough);
+  if (p) return { kind: "platform", id: p.id };
+  const s = level.solidsIn(w.x, feet, w.x + w.w, feet).find((q) => q.y === feet && feetOver(w, q.x, q.x + q.w));
+  return s ? { kind: "solid", id: s.id } : null;
+};
+
+export const step = (world: World, commands: readonly Command[], dt: number): StepEvent[] => {
+  const { wizard: w, tuning: t, level, held } = world;
+  const events: StepEvent[] = [];
+
+  // 1. Input → held state; a jump press is buffered, an early release cuts the jump.
+  let pressed = false;
+  for (const c of commands) {
+    if (c.t === "move") held.x = c.x;
+    else if (c.t === "crouch") held.crouch = c.down;
+    else {
+      if (c.down && !held.jump) pressed = true;
+      if (!c.down && held.jump && w.vy < 0) w.vy *= t.jumpCut;
+      held.jump = c.down;
+    }
+  }
+  w.jumpBuffer = pressed ? t.jumpBuffer : Math.max(0, w.jumpBuffer - dt);
+  w.coyote = w.onGround ? t.coyoteTime : Math.max(0, w.coyote - dt);
+
+  // 2. Jump, or drop through a platform (down + jump).
+  if (w.jumpBuffer > 0) {
+    if (w.onGround && held.crouch) {
+      if (w.ground?.kind === "platform") {
+        w.droppingThrough = w.ground.id;
+        w.onGround = false;
+        w.ground = null;
+        w.coyote = 0;
+      }
+      w.jumpBuffer = 0; // down + jump never jumps
+    } else if (w.onGround || w.coyote > 0) {
+      w.vy = held.jump ? -t.jumpSpeed : -t.jumpSpeed * t.jumpCut; // a buffered press already released jumps low
+      w.onGround = false;
+      w.ground = null;
+      w.coyote = 0;
+      w.jumpBuffer = 0;
+      events.push({ t: "jumped" });
+    }
+  }
+
+  // 3. Velocity: run, friction, gravity; then the caps.
+  if (held.x !== 0) {
+    w.vx = approach(w.vx, held.x * t.runSpeed, (w.onGround ? t.groundAccel : t.airAccel) * dt);
+    w.facing = held.x;
+  } else if (w.onGround) {
+    w.vx = approach(w.vx, 0, t.groundFriction * dt);
+  }
+  if (!w.onGround) w.vy = Math.min(w.vy + t.gravity * dt, t.maxFallSpeed);
+  const cap = SPEED_CAP_EM_S * level.contentEmPx;
+  w.vx = clamp(w.vx, -cap, cap);
+  w.vy = clamp(w.vy, -cap, cap);
+
+  // 4. Move horizontally; solids and the page edges stop the wizard.
+  let nx = w.x + w.vx * dt;
+  for (const s of level.solidsIn(Math.min(w.x, nx), w.y, Math.max(w.x, nx) + w.w, w.y + w.h)) {
+    if (!(w.y < s.y + s.h && w.y + w.h > s.y)) continue;
+    if (w.vx > 0 && w.x + w.w <= s.x && nx + w.w > s.x) nx = s.x - w.w;
+    else if (w.vx < 0 && w.x >= s.x + s.w && nx < s.x + s.w) nx = s.x + s.w;
+  }
+  const clampedX = clamp(nx, 0, level.width - w.w);
+  if (clampedX !== nx || nx !== w.x + w.vx * dt) w.vx = 0;
+  w.x = clampedX;
+
+  // 5. Still supported after moving sideways? Walking off an edge starts a fall.
+  if (w.onGround) {
+    const support = supportAt(world);
+    if (support) w.ground = support;
+    else {
+      w.onGround = false;
+      w.ground = null;
+    }
+  }
+
+  // 6. Move vertically: ceilings stop a rise; a fall lands on the highest thing crossed.
+  if (!w.onGround) {
+    const feet = w.y + w.h;
+    let ny = w.y + w.vy * dt;
+    if (w.vy < 0) {
+      for (const s of level.solidsIn(w.x, ny, w.x + w.w, w.y)) {
+        if (feetOver(w, s.x, s.x + s.w) && w.y >= s.y + s.h && ny < s.y + s.h) {
+          ny = s.y + s.h;
+          w.vy = 0;
+        }
+      }
+    } else {
+      const newFeet = ny + w.h;
+      let land: { y: number; ground: Ground } | null = newFeet >= level.height ? { y: level.height, ground: { kind: "floor" } } : null;
+      for (const p of level.platformsIn(w.x, feet, w.x + w.w, newFeet)) {
+        if (feet <= p.y && newFeet >= p.y && feetOver(w, p.x0, p.x1) && landable(world, p) && (!land || p.y < land.y)) {
+          land = { y: p.y, ground: { kind: "platform", id: p.id } };
+        }
+      }
+      for (const s of level.solidsIn(w.x, feet, w.x + w.w, newFeet)) {
+        if (feet <= s.y && newFeet >= s.y && feetOver(w, s.x, s.x + s.w) && (!land || s.y < land.y)) {
+          land = { y: s.y, ground: { kind: "solid", id: s.id } };
+        }
+      }
+      if (land) {
+        ny = land.y - w.h;
+        w.vy = 0;
+        w.onGround = true;
+        w.ground = land.ground;
+        events.push({ t: "landed" });
+      }
+    }
+    w.y = ny;
+  }
+
+  // 7. A platform being dropped through is cleared once the wizard is below it.
+  if (w.droppingThrough !== null) {
+    const through = level.platforms[w.droppingThrough];
+    if (!through || w.y + w.h > through.y) w.droppingThrough = null;
+  }
+
+  // 8. The ground anchor: which characters the wizard stands on.
+  const ground = w.ground;
+  w.anchor = ground?.kind === "platform" ? anchorOn(level.platforms[ground.id] as Platform, w.x + w.w / 2) : null;
+
+  return events;
+};
