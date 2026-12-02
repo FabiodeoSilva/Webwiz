@@ -4,8 +4,10 @@ import type { NormNode } from "../../src/index.js";
 
 type P5Node = DefaultTreeAdapterMap["childNode"] | DefaultTreeAdapterMap["document"];
 
+let textCounter = 0;
 const toNorm = (node: P5Node): NormNode<string> | null => {
-  if (node.nodeName === "#text") return { type: "text", text: (node as { value: string }).value };
+  // Text nodes get a ref too ("#text-N"), for testing spans.
+  if (node.nodeName === "#text") return { type: "text", text: (node as { value: string }).value, ref: `#text-${textCounter++}` };
   if (!("tagName" in node)) return null; // comments, doctype
   const attrs: Record<string, string> = {};
   for (const a of node.attrs) attrs[a.name] = a.value;

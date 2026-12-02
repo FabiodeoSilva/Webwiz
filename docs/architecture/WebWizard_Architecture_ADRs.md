@@ -185,7 +185,9 @@ The exact rules `protocol/normalize` runs today (`normVersion` 2: version 2 adde
   - `quote`: the first 24 UTF-16 code units, one fewer if the 24th would split a surrogate pair.
 - **Golden tests:** each case pairs the same page in the old parser's markup and in Parsoid's markup; both must produce identical blocks and hashes, and match a golden file stamped with `normVersion`. Changed output without a bump fails CI.
 
-**Known gaps in the draft, for S5 and S11 to settle:** definition-list text (`dd`, `dt`, the common indented lines) isn't a block; infobox images have no block of their own; `File:` is matched only by its English name; the map from normalized offsets back to DOM text nodes is built by the adapter in skeleton slice 2.
+**Known gaps in the draft, for S5 and S11 to settle:** definition-list text (`dd`, `dt`, the common indented lines) isn't a block; infobox images have no block of their own; `File:` is matched only by its English name.
+
+**Offset map (built in slice 2):** `normalize(root, { spans: true })` also returns, per block, one span per text node: the node's reference and, for each of its UTF-16 code units, the normalized offset it lands on (collapsed whitespace maps to the space it collapsed into; trimmed characters to the nearest kept one). Spans are extra output beside the block, not part of its text or `BlockRef`, so they need no `normVersion` bump; the golden files don't include them. A block gets no spans when NFC changes its text, since then offsets can't be mapped one to one; the extension falls back to a top-edge platform for such a block.
 
 #### Resolving an anchor to my screen (the backup ladder)
 

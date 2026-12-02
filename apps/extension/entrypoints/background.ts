@@ -1,5 +1,6 @@
 import { browser } from "wxt/browser";
 import { defineBackground } from "wxt/utils/define-background";
+import { GAME_INSTANCE_KEY } from "../lib/game-instance";
 import { readActiveGame } from "../lib/sw/active-game";
 import { createCoordinator, type CoordinatorApi } from "../lib/sw/coordinator";
 import { registerListeners, type ListenerApi } from "../lib/sw/listeners";
@@ -29,6 +30,19 @@ export default defineBackground({
         latencyMs,
         registeredScripts: () => api.scripting.getRegisteredContentScripts(),
         activeGame: () => readActiveGame(api.storage.session),
+        // Calls a method on the game instance in a tab (level(), setDensity()).
+        gameCall: async (tabId: number, method: string, arg?: unknown) => {
+          const [res] = await api.scripting.executeScript({
+            target: { tabId },
+            func: ((key: string, name: string, value: unknown) => {
+              const game = (globalThis as unknown as Record<string, Record<string, (v: unknown) => unknown> | undefined>)[key];
+              const fn = game?.[name];
+              return typeof fn === "function" ? (fn(value) ?? null) : null;
+            }) as (...args: never[]) => unknown,
+            args: [GAME_INSTANCE_KEY, method, arg ?? null],
+          });
+          return res?.result ?? null;
+        },
       };
     }
   },

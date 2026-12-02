@@ -1,6 +1,8 @@
 // Site adapters. wikipedia/: eligibility, page identity, blocks, layout scan, classifier,
 // and the page-action allowlist (extension doc, Sections 5.3 to 5.5 and 5.13).
 export * from "./wikipedia/content-root.js";
+export * from "./wikipedia/dom-tree.js";
 export * from "./wikipedia/eligibility.js";
 export * from "./wikipedia/identity.js";
+export * from "./wikipedia/layout.js";
 export * from "./wikipedia/pageActions.js";

@@ -400,6 +400,14 @@ Inspect never changes anything, so it's safe on every element, including interfa
 - Anchored entities re-place themselves onto the same word afterward.
 - The document layer is resized to the document's scroll size whenever that changes.
 
+**As built (F0 week 2, `adapters/wikipedia/layout.ts`):**
+- **Input:** `toNormTree` turns the content root into `protocol`'s tree (only `href` is copied of the attributes); `normalize(…, { spans: true })` gives each block a span per text node mapping DOM offsets to normalized offsets (ADR doc, ADR-001, "Offset map"). This is the block model's `textMap` (Section 5.4).
+- **Lines:** per text node, `Range.getClientRects()` gives one box per line, and a binary search over character boxes finds the offset where each line starts. Collapsed whitespace has an empty box and counts on the line of the visible character before it, as the browser hangs it. Fragments are grouped into lines **in reading order**: a fragment starts a new line only when it begins left of the line's right end and its middle is below the line. Subscripts and stacked super/subscripts (chemistry templates such as HCO₃⁻) stick out of their line without starting a new one, and a line's top is the top of its widest fragment.
+- **Platforms:** presets A and C give one `line` platform per line; the character ranges are contiguous, from 0 to the block's length. Preset B gives one `block-top` platform spanning the **first line**, because text beside a float wraps short and a wider edge would run under the float. A block whose text NFC changes has no spans, and gets a top-edge platform from its content's line boxes. As a last guard, every platform is cut where a solid crosses it, keeping the widest piece.
+- **Solids** (until the classifier of Section 5.4.1 lands in slice 3): the outermost `figure`, `table` and `pre` elements in the content root. Text inside them and figure blocks get no platforms.
+- **Incremental:** blocks are queued nearest the viewport's middle first; each frame scans until 2 ms have passed, finishing the block in hand. `contentEmPx` is the first paragraph's font size. Changing the preset (the S1 tuning panel) rescans every block.
+- **Measured** (end-to-end, the three captured pages at 1280 × 800): Photosynthesis has 285 text blocks and 1,034 line platforms in preset A; the longest frame of scanning stays under 5 ms (budget 2 ms, plus the block in hand).
+
 ### 5.6 Engine
 
 ```ts

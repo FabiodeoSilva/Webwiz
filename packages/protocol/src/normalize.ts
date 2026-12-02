@@ -23,7 +23,7 @@ export const NORM_VERSION = 2;
  * attaches to elements (the adapter uses the DOM element); it's passed through.
  */
 export type NormNode<R = unknown> =
-  | { type: "text"; text: string }
+  | { type: "text"; text: string; ref?: R }
   | {
       type: "element";
       tag: string; // lowercase
@@ -51,7 +51,24 @@ export type NormBlock<R = unknown> = {
   occ: number;
   key?: string;
   el?: R;
+  /**
+   * With `normalize(root, { spans: true })`: the text nodes this block's text came
+   * from, in order. Absent when NFC would change the block's text (an exact map
+   * isn't possible then).
+   */
+  spans?: TextSpan<R>[];
 };
+
+/**
+ * One text node's place in its block's normalized text: `norm[k]` is the
+ * normalized offset of the node's offset k (k = 0 … length). Whitespace that
+ * collapses or trims away maps to where it went.
+ */
+export type TextSpan<R = unknown> = { node: R; norm: Uint32Array };
+
+export type NormalizeOptions = { spans?: boolean };
+
+type Part<R> = { text: string; node?: R };
 
 // Subtrees dropped with all their content.
 const SKIP_TAGS = new Set(["script", "style", "link", "meta", "noscript", "template"]);
@@ -128,17 +145,56 @@ const fileKey = <R>(el: NormElement<R>): string | undefined => {
   return undefined;
 };
 
-type Draft<R> = { kind: BlockKind; text: string; level?: number; key?: string; el?: R };
+type Draft<R> = { kind: BlockKind; text: string; level?: number; key?: string; el?: R; spans?: TextSpan<R>[] };
+
+/**
+ * cleanText, tracking where every raw position lands. Returns null when NFC would
+ * change the text: then positions can't be mapped exactly.
+ */
+const mapParts = <R>(parts: readonly Part<R>[]): { text: string; spans: TextSpan<R>[] } | null => {
+  const raw = parts.map((p) => p.text).join("");
+  if (raw.normalize("NFC") !== raw) return null;
+  // Collapse runs of whitespace to one space, recording each raw position's output position.
+  const map = new Uint32Array(raw.length + 1);
+  let out = "";
+  let inSpace = false;
+  for (let i = 0; i < raw.length; i++) {
+    if (/\s/u.test(raw[i] as string)) {
+      if (!inSpace) out += " ";
+      inSpace = true;
+      map[i] = out.length - 1;
+    } else {
+      map[i] = out.length;
+      out += raw[i];
+      inSpace = false;
+    }
+  }
+  map[raw.length] = out.length;
+  // Trim, shifting and clamping positions into the trimmed text.
+  const lead = out.startsWith(" ") ? 1 : 0;
+  const text = out.slice(lead, out.endsWith(" ") && out.length > lead ? -1 : undefined);
+  const spans: TextSpan<R>[] = [];
+  let at = 0;
+  for (const part of parts) {
+    if (part.node !== undefined) {
+      const norm = new Uint32Array(part.text.length + 1);
+      for (let k = 0; k <= part.text.length; k++) norm[k] = Math.min(text.length, Math.max(0, (map[at + k] as number) - lead));
+      spans.push({ node: part.node, norm });
+    }
+    at += part.text.length;
+  }
+  return { text, spans };
+};
 
 /** Extract the article's blocks, in source order, following the draft rules. */
-export const normalize = <R>(root: NormNode<R>): NormBlock<R>[] => {
+export const normalize = <R>(root: NormNode<R>, options: NormalizeOptions = {}): NormBlock<R>[] => {
   const drafts: Draft<R>[] = [];
 
   // Collects a block's own text: descendants, minus skipped subtrees and nested blocks
   // (which are emitted as blocks of their own, in source order).
-  const collect = (node: NormNode<R>, parts: string[], inInfobox: boolean): void => {
+  const collect = (node: NormNode<R>, parts: Part<R>[], inInfobox: boolean): void => {
     if (node.type === "text") {
-      parts.push(node.text);
+      parts.push(node.ref === undefined ? { text: node.text } : { text: node.text, node: node.ref });
       return;
     }
     if (isSkipped(node)) return;
@@ -147,9 +203,9 @@ export const normalize = <R>(root: NormNode<R>): NormBlock<R>[] => {
       return;
     }
     const spaced = !INLINE_TAGS.has(node.tag);
-    if (spaced) parts.push(" ");
+    if (spaced) parts.push({ text: " " });
     for (const child of node.children) collect(child, parts, inInfobox || isInfobox(node));
-    if (spaced) parts.push(" ");
+    if (spaced) parts.push({ text: " " });
   };
 
   const isInfobox = (el: NormElement<R>): boolean => el.tag === "table" && el.classes.includes("infobox");
@@ -170,9 +226,13 @@ export const normalize = <R>(root: NormNode<R>): NormBlock<R>[] => {
     if (node.ref !== undefined) draft.el = node.ref;
     drafts.push(draft);
 
-    const parts: string[] = [];
+    const parts: Part<R>[] = [];
     for (const child of node.children) collect(child, parts, inInfobox);
-    draft.text = cleanText(parts.join(""));
+    draft.text = cleanText(parts.map((p) => p.text).join(""));
+    if (options.spans) {
+      const mapped = mapParts(parts);
+      if (mapped && mapped.text === draft.text) draft.spans = mapped.spans;
+    }
 
     if (kind === "heading") {
       draft.level = HEADING_LEVEL[node.tag];
@@ -223,6 +283,7 @@ export const normalize = <R>(root: NormNode<R>): NormBlock<R>[] => {
     };
     if (draft.key !== undefined) block.key = draft.key;
     if (draft.el !== undefined) block.el = draft.el;
+    if (draft.spans !== undefined) block.spans = draft.spans;
     blocks.push(block);
   }
   return blocks;
