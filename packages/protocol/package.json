@@ -17,6 +17,7 @@
   },
   "devDependencies": {
     "@types/node": "26.6.11",
+    "@webwiz/test-fixtures": "workspace:*",
     "parse5": "8.1.1"
   }
 }

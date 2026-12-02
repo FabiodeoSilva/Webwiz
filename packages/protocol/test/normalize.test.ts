@@ -7,8 +7,8 @@ const blocks = (body: string) => normalize(contentTree(page(body)));
 const texts = (body: string) => blocks(body).map((b) => [b.kind, b.text]);
 
 describe("normVersion", () => {
-  it("is draft version 2 until spikes S5 and S11 freeze a version", () => {
-    expect(NORM_VERSION).toBe(2);
+  it("is draft version 3 until spikes S5 and S11 freeze a version", () => {
+    expect(NORM_VERSION).toBe(3);
   });
 });
 
@@ -186,12 +186,36 @@ describe("stable keys", () => {
     expect(blocks(`<figure><a href="/wiki/File:Caf%C3%A9.png?x=1"><img></a></figure>`)[0]?.key).toBe("file:Café.png");
   });
 
+  it("keys by the stored file the image shows, when the link names a redirect or another case (S5)", () => {
+    const thumb = (name: string) => `//upload.wikimedia.org/wikipedia/commons/thumb/e/e9/${name}/250px-${name}`;
+    // Captured on Mount Everest: one engine links the stored file, the other the name as written.
+    expect(blocks(`<figure><a href="/wiki/File:Avalanche_on_Everest.jpg"><img src="${thumb("Avalanche_on_Everest.jpg")}"></a></figure>`)[0]?.key).toBe(
+      "file:Avalanche on Everest.jpg",
+    );
+    expect(
+      blocks(`<figure><a href="./File:Avalanche_on_Everest.JPG"><img resource="./File:Avalanche_on_Everest.JPG" src="${thumb("Avalanche_on_Everest.jpg")}"></a></figure>`)[0]?.key,
+    ).toBe("file:Avalanche on Everest.jpg");
+    // Not a thumbnail, and percent-encoded.
+    expect(blocks(`<figure><a href="/wiki/File:Cafe.png"><img src="//upload.wikimedia.org/wikipedia/commons/a/a1/Caf%C3%A9.png"></a></figure>`)[0]?.key).toBe(
+      "file:Café.png",
+    );
+  });
+
   it("leaves the key out when there's no stable name", () => {
     expect(blocks(`<p>x</p><figure><img></figure>`).map((b) => b.key)).toEqual([undefined, undefined]);
   });
 
   it("survives a malformed percent-encoding", () => {
     expect(blocks(`<figure><a href="/wiki/File:Bad%E0%A4.jpg"><img></a></figure>`)[0]?.key).toBe("file:Bad%E0%A4.jpg");
+  });
+});
+
+describe("citation lists", () => {
+  it("drops a note's links back to its citations, which differ by engine (S5)", () => {
+    const legacy = `<ol class="references"><li id="cite_note-a-2"><span class="mw-cite-backlink">^ <a href="#r1"><sup><i><b>a</b></i></sup></a> <a href="#r2"><sup><i><b>b</b></i></sup></a></span> <span class="reference-text">Hoad, p. 252.</span></li></ol>`;
+    const parsoid = `<ol class="mw-references references"><li id="cite_note-a-2"><span rel="mw:referencedBy" class="mw-cite-backlink"><a href="#r1"><span class="mw-linkback-text">1</span></a> <a href="#r2"><span class="mw-linkback-text">2</span></a></span> <span class="mw-reference-text reference-text">Hoad, p. 252.</span></li></ol>`;
+    expect(texts(legacy)).toEqual([["li", "Hoad, p. 252."]]);
+    expect(blocks(parsoid).map(blockRef)).toEqual(blocks(legacy).map(blockRef));
   });
 });
 
