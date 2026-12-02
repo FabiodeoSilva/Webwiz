@@ -148,3 +148,32 @@ test("a page script changing the article doesn't trip the game: it re-reads the 
   expect(s.playing).toBe(true);
   await expect.poll(async () => (await status(serviceWorker)).wizard.ground).toBe("platform");
 });
+
+test("only an image without a fixed size restarts the scan when it loads", async ({ context, serviceWorker }) => {
+  const page = await context.newPage();
+  await playing(page, serviceWorker);
+  const complete = async () => {
+    const { scan } = await status(serviceWorker);
+    return scan.total > 0 && scan.scanned === scan.total;
+  };
+  await expect.poll(complete).toBe(true);
+  const restarted = async () => {
+    for (let i = 0; i < 12; i++) {
+      if (!(await complete())) return true;
+      await page.waitForTimeout(50);
+    }
+    return false;
+  };
+  const fire = (sized: boolean) =>
+    page.evaluate((withSize) => {
+      const img = [...document.querySelectorAll("#mw-content-text img")].find((i) => i.hasAttribute("width") === withSize);
+      const target = img ?? Object.assign(document.createElement("img"), {});
+      if (!img) document.querySelector("#mw-content-text p")!.append(target); // a page without one: add an unsized image
+      target.dispatchEvent(new Event("load"));
+    }, sized);
+  await fire(true);
+  expect(await restarted()).toBe(false); // width and height in the markup: the layout can't have changed
+  await expect.poll(complete).toBe(true);
+  await fire(false);
+  expect(await restarted()).toBe(true);
+});

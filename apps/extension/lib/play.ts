@@ -95,6 +95,9 @@ export const startPlay = (o: PlayOptions) => {
   const scanFrames = { loading: [scannerBuildMs] as number[], playing: [] as number[] }; // building the scanner is scan work too
   const reducedMotion = win.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
+  /** The level in play: the last complete scan (a rescan in progress has only part of one). */
+  let levelInPlay: ReturnType<Scanner["levelInput"]> | null = null;
+
   const swapIn = (level: Level) => {
     if (!world) {
       world = createWorld(level, tuning, o.spawn);
@@ -119,7 +122,8 @@ export const startPlay = (o: PlayOptions) => {
     if (scanFrames[phase].length < MAX_FRAME_RECORDS) scanFrames[phase].push(win.performance.now() - t0);
     if (!done) return;
     scanning = false;
-    swapIn(buildLevel(scanner.levelInput()));
+    levelInPlay = scanner.levelInput();
+    swapIn(buildLevel(levelInPlay));
     renormalized = false;
   };
 
@@ -246,7 +250,20 @@ export const startPlay = (o: PlayOptions) => {
   };
   disposables.add(() => win.clearTimeout(timer));
   disposables.listen(win, "resize", () => requestRescan("layout"));
-  disposables.listen(o.root, "load", () => requestRescan("layout"), { capture: true }); // images
+  // An image that finishes loading changes the layout only if its size wasn't
+  // fixed in the markup. Wikipedia's images carry width and height, and on a slow
+  // network they load over seconds: rescanning for each would keep restarting the
+  // scan (CI's real image loads did). Real size changes reach the ResizeObserver.
+  disposables.listen(
+    o.root,
+    "load",
+    (e) => {
+      const img = e.target as Element;
+      if (img.tagName === "IMG" && img.hasAttribute("width") && img.hasAttribute("height")) return;
+      requestRescan("layout");
+    },
+    { capture: true },
+  );
   if (doc.fonts) disposables.listen(doc.fonts, "loadingdone", () => requestRescan("layout"));
   let firstResize = true;
   const resizes = new ResizeObserver(() => {
@@ -273,7 +290,7 @@ export const startPlay = (o: PlayOptions) => {
       playing: world !== null,
       perf: { playableAfterMs, maxFrameMs, scannerBuildMs, scanFrames },
     }),
-    level: () => scanner.levelInput(),
+    level: () => levelInPlay ?? scanner.levelInput(),
     setDensity: (density: PlatformDensity) => {
       tuning = { ...tuning, density };
       if (world) world.tuning = tuning;
