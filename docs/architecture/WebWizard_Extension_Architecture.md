@@ -925,7 +925,7 @@ End-to-end tests serve pages in place of `*.wikipedia.org`, so CI never touches 
 | **S8** | Audio resumes on the first in-page gesture | No warnings; sound on first key press |
 | **S9** (post-MVP) | Where the multiplayer socket lives (content script, service worker, offscreen document) | Decision record |
 | **S10** | Can the classifier handle everything on real pages, quickly? Do touch-based links feel natural with each density preset? | Every element on 50 fixtures classified (unknowns become crates), ≤ 0.2 ms each; testers use links without confusion in presets A, B and C |
-| **S11** | Do anchors land on the same character in every layout, and survive edits? (ADR-001 action items 3 and 4) | Random anchors resolved at widths 360–2560 px, every text size, both skins, desktop and mobile land on the same character; consecutive revision pairs from 50 article histories re-anchor at high confidence, and the measured rate becomes the target; normalization v1 frozen |
+| **S11** | Do anchors land on the same character in every layout, and survive edits? (ADR-001 action items 3 and 4; designed in ADR-020) | Random anchors resolved at widths 360–2560 px, every text size, both skins, desktop and mobile land on the same character; consecutive revision pairs from 50 article histories re-anchor at high confidence, and the measured rate becomes the target; normalization v1 frozen |
 | **S12** | Ghost runs: record a run in the multiplayer format (ADR-001 positions, ADR-002 keyframes) and replay it at another width, zoom, theme and a later revision. Do remote wizards look right? | Testers judge replays at three widths as plausible (hops at line breaks, jumps that fit, objects landing on the same words); the remote-wizard renderer is reusable for multiplayer and for ADR-003's skirmish prototype |
 
 **S1 as built (F0 week 3):** the playtest build (`pnpm --filter @webwiz/extension zip:playtest`; CI uploads it as `webwiz-s1-playtest` on every run) adds the tuning panel (backquote: every movement value and the three presets, live; "Copy values" as JSON; values in memory only, owner decision D5) and the level inspector (backslash: the level in play drawn over the page, one svg). The guide for testers is `docs/playtest/S1.md`. The numbers S1 settles on go into `content/tuning.ts`.
@@ -1298,6 +1298,47 @@ The check's phases never overlap: frames per second are counted first, untraced,
 
 One principle for every per-frame budget: count work, measure time as percentiles. The physics budget (slice 3) follows it from the start.
 
+## ADR-020: Anchor resolution in the page, and the S11 layout test
+
+**Status:** Accepted by the owner (2026-12-02) · **Date:** 2026-12-02 · **Deciders:** architect, project owner, lead engineer · **Implements:** ADR doc, ADR-001 action items 2 (resolver, steps 1, 2 and 6) and 3 (layout test); the revision test (item 4) follows as S11 part 2
+
+### Context
+
+S11 asks whether a random anchor lands on the same character in every layout. Four things can break that:
+
+| Source | What changes | Can it break an anchor? |
+|---|---|---|
+| Width, text size, zoom | Line breaks, glyph positions | Only through the pixel ↔ character mapping: normalization reads markup only, so the text is identical |
+| Desktop skin (Vector 2022, legacy Vector) | The page around the content | Unlikely; checked cheaply |
+| Mobile (Minerva, `en.m.wikipedia.org`) | MobileFrontend rewrites the HTML: wrapped sections, lazy-image placeholders without `src`, collapsed references | Yes, at the text level, like S5 between desktop and mobile |
+| Our mapping | `sim/anchor.ts` maps a pixel to a character by linear interpolation along the line | Yes: off by several characters mid-line in a proportional font, yet self-consistent in one layout, so a round trip alone can't catch it |
+
+`sim` is pure, the frame reads no layout (ADR-017, ADR-019), and durable anchors are computed lazily (Section 5.4).
+
+### Decision
+
+1. **Two mappings.** `sim` keeps its linear `GroundAnchor` for putting the wizard back after a rescan (local, per frame; week 2 ruling 2). Every stored or sent `Pos` goes through `adapters/wikipedia/anchors.ts`: `anchorAt(point)` (line fragment, then a binary search over character boxes, snapped to a grapheme) and `pointOf(anchor)` (resolve the block, map the offset through its spans, read a `Range`). On demand only, never in the frame.
+2. **A pure resolver in `protocol`:** `blockTable(blocks).resolve(ref)`: step 1 (a stable name no other block shares), step 2 (text hash + copy number), else lost (step 6). Steps 3–5 arrive with the revision test. `graphemeStarts` and `snapToGrapheme` keep anchors on whole characters.
+3. **Text invariance across skins** (Vitest, a gate): legacy Vector and Minerva captures of one revision normalize to the same blocks as Vector 2022; each difference is fixed by a rule or listed as a known difference (owner ruling on S5).
+4. **Geometry across layouts** (Playwright): 200 seeded anchors on grapheme boundaries per layout must pass (a) `anchorAt(pointOf(a)) = a`, (b) the browser's own hit test (`caretPositionFromPoint`, mapped back through the spans) at `pointOf(a)` gives `a`, and (c) the same `BlockRef` resolves at high confidence in every layout of the page. Pass bar: 100%. Collapsed whitespace at a line wrap has no box and is excluded by definition: an anchor there resolves to the end of the line above. Reported, not gated: the linear mapping's distance from the real glyph, in characters (p50, p95).
+5. **Matrix:** Photosynthesis, Pythagorean theorem, Hebrew alphabet, Chinese characters, Emoji, United States × widths 360, 768, 1280, 1920, 2560 × text sizes (Vector 2022 small/standard/large; Minerva small/regular/large/x-large) × skins (Vector 2022 and legacy Vector at desktop widths, Minerva at 360 and 768) × device pixel ratio 1 and 2. A pairwise cover on pull requests, in a parallel CI job; the full matrix on pushes to `main`. The text-size class is set by the test harness, as the reader's own setting would; the game never does.
+
+| Option | Catches the linear error | Catches mobile HTML | Independent of our code | Verdict |
+|---|---|---|---|---|
+| Anchor equality only | No | No | n/a | ✗ |
+| Our round trip only | No | No | No | ✗ |
+| **Round trip + browser hit test + text invariance** | **Yes** | **Yes** | **Yes** | **✓** |
+
+### Consequences
+
+- Saved items and later messages get one exact boundary; S11 answers "the same character on screen", not "the same number".
+- Three skins of full pages add about 3–4 MB of fixtures; the capture tool and the e2e server learn `en.m.wikipedia.org`.
+- **Revisit:** if the reported linear error is visible (p95 over 2 characters), give `sim` exact x for the standing wizard. Normalization freezes after the revision test and the MathML spacing question.
+
+### Build order
+
+3c-1 resolver and graphemes · 3c-2 `anchorAt` and `pointOf` · 3c-3 captures by skin, mobile host · 3c-4 text invariance across skins · 3c-5 the layout test, results into Section 14.
+
 ## ADR-018: Test fixtures stay in the repository
 
 **Status:** Accepted by the owner on the architect's recommendation (2026-12-02) · **Date:** 2026-12-02 · **Deciders:** architect, project owner
@@ -1391,6 +1432,7 @@ Every gate runs offline in CI; clones grow by about 10 MB; the gate forces a dec
 2. **Spike S5, reference lists:** the cross-engine test compares the blocks inside `ol.references` as a set, every field but `ord` still matching (the engines number citations in templates in different orders); the order is exact everywhere else (ADR doc, ADR-001).
 3. **Normalization draft version 3:** citation backlinks, bare links' numbers and maintenance tags dropped; a quote's paragraphs are its text; figures keyed by the stored file (ADR doc, ADR-001). Found on S5's 50 page pairs: 7 full pages and 43 content-only captures (`pairs/` in `test-fixtures`, `pnpm capture --content-only`).
 4. **Spike S5, known engine differences** (owner ruling, option A): two notes where the engines show different content (Water, Python) are listed in the cross-engine test by page and block, and must still occur; anything else fails (ADR doc, ADR-001).
+5. **ADR-020 accepted** (the owner): anchor resolution in the page (exact, on demand, in `adapters`; a pure resolver in `protocol`) and the S11 layout test (text invariance across skins; geometry checked against the browser's own hit test; pairwise matrix on pull requests, full on `main`).
 
 **v0.7 (2026-12-02): rulings on the F0 week 3 report.**
 
