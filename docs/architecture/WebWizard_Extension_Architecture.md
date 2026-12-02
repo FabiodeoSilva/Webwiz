@@ -1318,7 +1318,7 @@ S11 asks whether a random anchor lands on the same character in every layout. Fo
 ### Decision
 
 1. **Two mappings.** `sim` keeps its linear `GroundAnchor` for putting the wizard back after a rescan (local, per frame; week 2 ruling 2). Every stored or sent `Pos` goes through `adapters/wikipedia/anchors.ts`: `anchorAt(point)` (line fragment, then a binary search over character boxes, snapped to a grapheme) and `pointOf(anchor)` (resolve the block, map the offset through its spans, read a `Range`). On demand only, never in the frame.
-2. **A pure resolver in `protocol`:** `blockTable(blocks).resolve(ref)`: step 1 (a stable name no other block shares), step 2 (text hash + copy number), else lost (step 6). Steps 3–5 arrive with the revision test. `graphemeStarts` and `snapToGrapheme` keep anchors on whole characters.
+2. **A pure resolver in `protocol`:** `blockTable(blocks).resolve(ref)`: step 1 (a stable name no other block shares; normalization already leaves shared names off), step 2 (text hash + copy number, confirmed by the quote), else lost (step 6). Steps 3–5 arrive with the revision test. Boundaries: the protocol guarantees only code points (`codePointStart`: never half a surrogate pair), the same on every engine. Grapheme snapping (`graphemeStarts`, `snapToGrapheme` in `adapters`) follows the browser's Unicode tables, which change between versions, so it runs once, where an anchor is made, and the stored offset is never snapped again when it resolves.
 3. **Text invariance across skins** (Vitest, a gate): legacy Vector and Minerva captures of one revision normalize to the same blocks as Vector 2022; each difference is fixed by a rule or listed as a known difference (owner ruling on S5).
 4. **Geometry across layouts** (Playwright): 200 seeded anchors on grapheme boundaries per layout must pass (a) `anchorAt(pointOf(a)) = a`, (b) the browser's own hit test (`caretPositionFromPoint`, mapped back through the spans) at `pointOf(a)` gives `a`, and (c) the same `BlockRef` resolves at high confidence in every layout of the page. Pass bar: 100%. Collapsed whitespace at a line wrap has no box and is excluded by definition: an anchor there resolves to the end of the line above. Reported, not gated: the linear mapping's distance from the real glyph, in characters (p50, p95).
 5. **Matrix:** Photosynthesis, Pythagorean theorem, Hebrew alphabet, Chinese characters, Emoji, United States × widths 360, 768, 1280, 1920, 2560 × text sizes (Vector 2022 small/standard/large; Minerva small/regular/large/x-large) × skins (Vector 2022 and legacy Vector at desktop widths, Minerva at 360 and 768) × device pixel ratio 1 and 2. A pairwise cover on pull requests, in a parallel CI job; the full matrix on pushes to `main`. The text-size class is set by the test harness, as the reader's own setting would; the game never does.
@@ -1337,7 +1337,7 @@ S11 asks whether a random anchor lands on the same character in every layout. Fo
 
 ### Build order
 
-3c-1 resolver and graphemes · 3c-2 `anchorAt` and `pointOf` · 3c-3 captures by skin, mobile host · 3c-4 text invariance across skins · 3c-5 the layout test, results into Section 14.
+3c-1 resolver, code point rule, graphemes in adapters · 3c-2 `anchorAt` and `pointOf` · 3c-3 captures by skin, mobile host · 3c-4 text invariance across skins · 3c-5 the layout test, results into Section 14.
 
 ## ADR-018: Test fixtures stay in the repository
 

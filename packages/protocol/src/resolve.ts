@@ -7,7 +7,7 @@
 // fuzzy search for the quote, the section heading alone) arrive with S11's revision
 // test, the first thing that needs them; until then a block they would find is lost.
 import { hash53 } from "./hash.js";
-import type { NormBlock } from "./normalize.js";
+import { quoteOf, type NormBlock } from "./normalize.js";
 import type { BlockRef } from "./types.js";
 
 export type Confidence = "high" | "medium" | "low" | "lost";
@@ -25,45 +25,44 @@ type Readable = Pick<NormBlock<unknown>, "index" | "text" | "occ" | "key">;
 
 /**
  * Indexes one reading's blocks for resolving: by stable name (only names no other
- * block shares) and by text hash plus copy number. Built on demand, when something
- * needs a durable anchor (a save, later a message), never per frame.
+ * block shares) and by text hash plus copy number, confirmed by the quote. Built on
+ * demand, when something needs a durable anchor (a save, later a message), never
+ * per frame.
  */
 export const blockTable = (blocks: readonly Readable[]): BlockTable => {
   const byKey = new Map<string, number | null>(); // null: shared by two blocks, so not a stable name
-  const byText = new Map<string, number>();
+  const byText = new Map<string, Readable[]>(); // a bucket: two texts can share a hash
   for (const b of blocks) {
     if (b.key !== undefined) byKey.set(b.key, byKey.has(b.key) ? null : b.index);
-    byText.set(`${hash53(b.text)}:${b.occ}`, b.index);
+    const bucket = `${hash53(b.text)}:${b.occ}`;
+    byText.set(bucket, [...(byText.get(bucket) ?? []), b]);
   }
   return {
     size: blocks.length,
     resolve: (ref) => {
       const named = ref.key === undefined ? undefined : byKey.get(ref.key);
       if (typeof named === "number") return { index: named, confidence: "high", step: 1 };
-      const exact = byText.get(`${ref.fp}:${ref.occ}`);
-      if (exact !== undefined) return { index: exact, confidence: "high", step: 2 };
+      // The hash alone isn't proof: the quote must match too.
+      const exact = byText.get(`${ref.fp}:${ref.occ}`)?.find((b) => quoteOf(b.text) === ref.quote);
+      if (exact !== undefined) return { index: exact.index, confidence: "high", step: 2 };
       return { index: null, confidence: "lost", step: 6 };
     },
   };
 };
 
-// Intl.Segmenter is deterministic for a given ICU version and needs no DOM.
-const segmenter = new Intl.Segmenter("und", { granularity: "grapheme" });
-
 /**
- * Where each grapheme (a user-perceived character: a surrogate pair, a letter with
- * its combining marks, an emoji sequence) starts, in UTF-16 code units. Anchors land
- * on these: half a character can't be stood on or pointed at.
+ * The start of the code point `offset` is in, in UTF-16 code units: an offset never
+ * lands between the halves of a surrogate pair. This is the only boundary rule the
+ * protocol guarantees, because it's the same on every engine. Grapheme snapping
+ * (whole user-perceived characters) depends on the browser's Unicode tables, so it
+ * happens once, where an anchor is made (adapters), and is never redone when one
+ * resolves.
  */
-export const graphemeStarts = (text: string): number[] => Array.from(segmenter.segment(text), (s) => s.index);
-
-/** The start of the grapheme `offset` is in; the end of the text stays the end. */
-export const snapToGrapheme = (text: string, offset: number): number => {
+export const codePointStart = (text: string, offset: number): number => {
+  if (offset <= 0) return 0;
   if (offset >= text.length) return text.length;
-  let start = 0;
-  for (const s of segmenter.segment(text)) {
-    if (s.index > offset) break;
-    start = s.index;
-  }
-  return start;
+  const unit = text.charCodeAt(offset);
+  const before = text.charCodeAt(offset - 1);
+  const splitsPair = unit >= 0xdc00 && unit <= 0xdfff && before >= 0xd800 && before <= 0xdbff;
+  return splitsPair ? offset - 1 : offset;
 };

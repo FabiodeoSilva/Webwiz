@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockRef, blockTable, graphemeStarts, normalize, snapToGrapheme } from "../src/index.js";
+import { blockRef, blockTable, codePointStart, normalize } from "../src/index.js";
 import { contentTree } from "./support/html.js";
 
 // ADR-001's backup ladder (ADR-020): steps 1, 2 and 6 now; 3–5 with S11's revision test.
@@ -36,10 +36,24 @@ describe("resolving a BlockRef in this reading of the page (ADR-001 ladder)", ()
     ]);
   });
 
+  it("step 2 needs the quote too: a matching hash alone isn't proof", () => {
+    const copy = blocks.find((b) => b.text === "Bread.")!;
+    expect(table.resolve({ ...blockRef(copy), quote: "Something else" })).toEqual({ index: null, confidence: "lost", step: 6 });
+  });
+
   it("a name two blocks share isn't stable: it falls to step 2", () => {
     const twice = read(`<h2>Notes</h2><p>a</p><h2>Notes</h2><p>b</p>`);
     const second = twice.filter((b) => b.kind === "heading")[1]!;
     expect(blockTable(twice).resolve(blockRef(second))).toEqual({ index: second.index, confidence: "high", step: 2 });
+  });
+
+  it("never trusts a name the blocks it's given share (normalization leaves such names off, too)", () => {
+    const shared = blockTable([
+      { index: 0, text: "a", occ: 0, key: "heading:Notes" },
+      { index: 1, text: "b", occ: 0, key: "heading:Notes" },
+    ]);
+    const ref = { ...blockRef({ ...blocks[0]!, text: "b", occ: 0 }), key: "heading:Notes" };
+    expect(shared.resolve(ref)).toEqual({ index: 1, confidence: "high", step: 2 });
   });
 
   it("step 6: anything else is lost until steps 3–5 land (S11's revision test)", () => {
@@ -54,24 +68,18 @@ describe("resolving a BlockRef in this reading of the page (ADR-001 ladder)", ()
   });
 });
 
-describe("grapheme boundaries, in UTF-16 code units (anchors land on whole characters)", () => {
-  it("are every code unit for plain text", () => {
-    expect(graphemeStarts("abc")).toEqual([0, 1, 2]);
+describe("code point boundaries, the protocol's only boundary rule", () => {
+  it("never splits a surrogate pair", () => {
+    expect(codePointStart("a😀b", 2)).toBe(1); // inside 😀: back to its first half
+    expect(codePointStart("a😀b", 1)).toBe(1);
+    expect(codePointStart("a😀b", 3)).toBe(3);
   });
 
-  it("keep surrogate pairs, combining marks and emoji sequences whole", () => {
-    expect(graphemeStarts("a😀b")).toEqual([0, 1, 3]); // 😀 is two code units
-    expect(graphemeStarts("e\u0301x")).toEqual([0, 2]); // e + combining acute
-    expect(graphemeStarts("\u{1F469}\u200D\u{1F52C}!")).toEqual([0, 5]); // woman scientist: a ZWJ sequence of 5 units
-    expect(graphemeStarts("🇯🇵")).toEqual([0]); // a flag: two regional indicators
-  });
-
-  it("snap an offset back to the start of the grapheme it's in", () => {
-    expect(snapToGrapheme("a😀b", 2)).toBe(1);
-    expect(snapToGrapheme("a😀b", 3)).toBe(3);
-    expect(snapToGrapheme("e\u0301x", 1)).toBe(0);
-    expect(snapToGrapheme("abc", 0)).toBe(0);
-    expect(snapToGrapheme("abc", 3)).toBe(3); // the end of the text stays the end
-    expect(snapToGrapheme("", 0)).toBe(0);
+  it("leaves everything else alone, combining marks included (grapheme snapping is the adapter's, at creation)", () => {
+    expect(codePointStart("e\u0301x", 1)).toBe(1);
+    expect(codePointStart("abc", 0)).toBe(0);
+    expect(codePointStart("abc", 3)).toBe(3);
+    expect(codePointStart("abc", 9)).toBe(3);
+    expect(codePointStart("", 0)).toBe(0);
   });
 });

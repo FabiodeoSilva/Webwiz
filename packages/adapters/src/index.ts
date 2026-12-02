@@ -3,6 +3,7 @@
 export * from "./wikipedia/content-root.js";
 export * from "./wikipedia/dom-tree.js";
 export * from "./wikipedia/eligibility.js";
+export * from "./wikipedia/grapheme.js";
 export * from "./wikipedia/identity.js";
 export * from "./wikipedia/layout.js";
 export * from "./wikipedia/pageActions.js";
