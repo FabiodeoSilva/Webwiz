@@ -14,9 +14,12 @@ import type { BlockRef } from "./types.js";
 /**
  * A draft until spikes S5 and S11 pass and a version is frozen (ADR-001,
  * "Normalization draft"). 1: infobox captions become caption blocks; infobox
- * labels never emit blocks of their own. 2: fp and sec use the fmix64 finalizer.
+ * labels never emit blocks of their own. 2: fp and sec use the fmix64 finalizer. 3: from spike S5's
+ * page pairs, where the HTML engines differed: a note's links back to its citations,
+ * bare links' numbers and maintenance tags are dropped; a quote's paragraphs are its
+ * text; figures are keyed by the stored file their image shows.
  */
-export const NORM_VERSION = 2;
+export const NORM_VERSION = 3;
 
 /**
  * A node of the article content tree. `R` is an opaque reference the caller
@@ -91,6 +94,9 @@ const SKIP_TAGS = new Set([
 ]);
 const SKIP_CLASSES = new Set([
   "reference", // citation markers like [12]
+  "mw-cite-backlink", // a note's links back to its citations: "^ a b" in one engine, "↑ 1 2" in the other
+  "autonumber", // a bare link's number: "[1]" as text in one engine, drawn by CSS in the other
+  "Inline-Template", // maintenance tags like [citation needed]; one engine keeps a line break before them
   "mw-editsection", // "[edit]" links
   "navbox",
   "vertical-navbox",
@@ -180,26 +186,43 @@ export const quoteOf = (text: string): string => {
   return quote;
 };
 
+/** The stored file's name in an image URL: the path segment after the two hash directories (".../e/e9/Name.jpg/250px-Name.jpg"). */
+const STORED_FILE = /\/[0-9a-f]\/[0-9a-f]{2}\/([^/?#]+)/;
+
+const decoded = (raw: string): string => {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw; // keep the raw name if the percent-encoding is malformed
+  }
+};
+
+/**
+ * A figure's key is its file's name. The image's own URL names the stored file in
+ * both engines; the link doesn't: one engine links the stored file, the other the
+ * name as written, which can be a redirect or differ in case. A lazy image (the
+ * mobile skin) has no src until it loads: its placeholder carries the same URL in
+ * data-src, so the key is the same before and after. The caption is never read: an
+ * icon or a link in it names some other file.
+ */
 const fileKey = <R>(el: NormElement<R>): string | undefined => {
   const stack: NormNode<R>[] = [...el.children];
+  let linked: string | undefined;
   while (stack.length > 0) {
     const node = stack.shift();
-    if (!node || node.type !== "element") continue;
+    if (!node || node.type !== "element" || node.tag === "figcaption") continue;
+    const lazy = node.tag === "img" || node.tag === "span" ? node.attrs["data-src"] : undefined;
+    const url = (node.tag === "img" ? node.attrs["src"] : undefined) ?? lazy ?? "";
+    const stored = STORED_FILE.exec(url)?.[1];
+    if (stored) return `file:${decoded(stored).replace(/_/g, " ")}`;
     const href = node.attrs["href"];
     const at = href?.lastIndexOf("File:") ?? -1;
-    if (href && at >= 0) {
-      const raw = href.slice(at + "File:".length).split(/[?#]/)[0] ?? "";
-      let name = raw;
-      try {
-        name = decodeURIComponent(raw);
-      } catch {
-        // keep the raw name if the percent-encoding is malformed
-      }
-      return `file:${name.replace(/_/g, " ")}`;
+    if (href && at >= 0 && linked === undefined) {
+      linked = `file:${decoded(href.slice(at + "File:".length).split(/[?#]/)[0] ?? "").replace(/_/g, " ")}`;
     }
     stack.unshift(...node.children);
   }
-  return undefined;
+  return linked; // no image (a missing file): the link is all there is
 };
 
 type Draft<R> = {
@@ -366,7 +389,14 @@ export const createNormalizer = <R>(
     drafts.push(draft);
 
     const parts: Part<R>[] = [];
-    for (const child of node.children) yield* collect(child, parts, inInfobox);
+    for (const child of node.children) {
+      // A quote's paragraphs are its text: one engine wraps a quote's text in <p>, the other doesn't.
+      if (kind === "quote" && child.type === "element" && child.tag === "p" && !isSkipped(child)) {
+        parts.push(SPACE);
+        for (const c of child.children) yield* collect(c, parts, inInfobox);
+        parts.push(SPACE);
+      } else yield* collect(child, parts, inInfobox);
+    }
     const raw = parts.map((p) => p.text).join("");
     draft.text = cleanText(raw);
     if (options.spans) {
@@ -408,6 +438,14 @@ export const createNormalizer = <R>(
     const blocks: NormBlock<R>[] = [];
     const headings: { level: number; text: string }[] = [];
     const copies = new Map<string, number>();
+    // A key two blocks share isn't a stable name: an anchor saved on it could
+    // resolve to either. It's left off both, and they're found by their text.
+    const keyCount = new Map<string, number>();
+    for (const draft of drafts) {
+      if (draft.key !== undefined && (draft.text || draft.kind === "figure")) {
+        keyCount.set(draft.key, (keyCount.get(draft.key) ?? 0) + 1);
+      }
+    }
     let ord = 0;
     for (const draft of drafts) {
       if (!draft.text && draft.kind !== "figure") continue; // empty blocks carry nothing to anchor
@@ -431,7 +469,7 @@ export const createNormalizer = <R>(
         ord: ord++,
         occ,
       };
-      if (draft.key !== undefined) block.key = draft.key;
+      if (draft.key !== undefined && keyCount.get(draft.key) === 1) block.key = draft.key;
       if (draft.el !== undefined) block.el = draft.el;
       if (draft.spans !== undefined) block.spans = draft.spans;
       blocks.push(block);

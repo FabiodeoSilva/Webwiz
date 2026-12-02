@@ -7,8 +7,8 @@ const blocks = (body: string) => normalize(contentTree(page(body)));
 const texts = (body: string) => blocks(body).map((b) => [b.kind, b.text]);
 
 describe("normVersion", () => {
-  it("is draft version 2 until spikes S5 and S11 freeze a version", () => {
-    expect(NORM_VERSION).toBe(2);
+  it("is draft version 3 until spikes S5 and S11 freeze a version", () => {
+    expect(NORM_VERSION).toBe(3);
   });
 });
 
@@ -53,10 +53,11 @@ describe("block extraction", () => {
       ["li", "Outer tail"],
       ["li", "Inner"],
     ]);
-    expect(texts(`<blockquote><p>First</p><p>Second</p></blockquote>`)).toEqual([
-      ["p", "First"],
-      ["p", "Second"],
+    expect(texts(`<blockquote><ul><li>First</li></ul>Second</blockquote>`)).toEqual([
+      ["quote", "Second"],
+      ["li", "First"],
     ]);
+    // Except a quote's own paragraphs, which are its text (normVersion 3, spike S5).
   });
 
   it("drops empty blocks, except figures", () => {
@@ -186,12 +187,88 @@ describe("stable keys", () => {
     expect(blocks(`<figure><a href="/wiki/File:Caf%C3%A9.png?x=1"><img></a></figure>`)[0]?.key).toBe("file:Café.png");
   });
 
+  it("keys by the stored file the image shows, when the link names a redirect or another case (S5)", () => {
+    const thumb = (name: string) => `//upload.wikimedia.org/wikipedia/commons/thumb/e/e9/${name}/250px-${name}`;
+    // Captured on Mount Everest: one engine links the stored file, the other the name as written.
+    expect(blocks(`<figure><a href="/wiki/File:Avalanche_on_Everest.jpg"><img src="${thumb("Avalanche_on_Everest.jpg")}"></a></figure>`)[0]?.key).toBe(
+      "file:Avalanche on Everest.jpg",
+    );
+    expect(
+      blocks(`<figure><a href="./File:Avalanche_on_Everest.JPG"><img resource="./File:Avalanche_on_Everest.JPG" src="${thumb("Avalanche_on_Everest.jpg")}"></a></figure>`)[0]?.key,
+    ).toBe("file:Avalanche on Everest.jpg");
+    // Not a thumbnail, and percent-encoded.
+    expect(blocks(`<figure><a href="/wiki/File:Cafe.png"><img src="//upload.wikimedia.org/wikipedia/commons/a/a1/Caf%C3%A9.png"></a></figure>`)[0]?.key).toBe(
+      "file:Café.png",
+    );
+  });
+
+  it("never takes the file from the caption: an icon there names another file", () => {
+    const icon = "//upload.wikimedia.org/wikipedia/commons/7/7e/Speaker_Icon.svg";
+    expect(blocks(`<figure><a href="/wiki/File:Toaster.jpg"><img></a><figcaption><img src="${icon}"> A toaster.</figcaption></figure>`)[0]?.key).toBe(
+      "file:Toaster.jpg",
+    );
+    expect(blocks(`<figure><img><figcaption><a href="/wiki/File:Other.ogg">listen</a></figcaption></figure>`)[0]?.key).toBeUndefined();
+  });
+
+  it("keys a lazy image (the mobile skin) the same before and after it loads", () => {
+    const url = "//upload.wikimedia.org/wikipedia/commons/thumb/e/e9/Toaster.jpg/250px-Toaster.jpg";
+    const before = `<figure><a href="/wiki/File:Toaster.JPG"><span class="lazy-image-placeholder" data-src="${url}"></span></a></figure>`;
+    const after = `<figure><a href="/wiki/File:Toaster.JPG"><img class="lazy-image-loaded" src="${url}"></a></figure>`;
+    expect(blocks(before)[0]?.key).toBe("file:Toaster.jpg");
+    expect(blocks(after)[0]?.key).toBe("file:Toaster.jpg");
+  });
+
   it("leaves the key out when there's no stable name", () => {
     expect(blocks(`<p>x</p><figure><img></figure>`).map((b) => b.key)).toEqual([undefined, undefined]);
   });
 
+  it("leaves a key two blocks share off both: it names neither", () => {
+    expect(blocks(`<h2>Notes</h2><p>a</p><h2>Notes</h2><h2>Other</h2>`).map((b) => b.key)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      "heading:Other",
+    ]);
+    const twice = `<figure><a href="/wiki/File:A.jpg"><img></a></figure>`;
+    expect(blocks(twice + twice).map((b) => b.key)).toEqual([undefined, undefined]);
+  });
+
   it("survives a malformed percent-encoding", () => {
     expect(blocks(`<figure><a href="/wiki/File:Bad%E0%A4.jpg"><img></a></figure>`)[0]?.key).toBe("file:Bad%E0%A4.jpg");
+  });
+});
+
+describe("citation lists", () => {
+  it("drops a note's links back to its citations, which differ by engine (S5)", () => {
+    const legacy = `<ol class="references"><li id="cite_note-a-2"><span class="mw-cite-backlink">^ <a href="#r1"><sup><i><b>a</b></i></sup></a> <a href="#r2"><sup><i><b>b</b></i></sup></a></span> <span class="reference-text">Hoad, p. 252.</span></li></ol>`;
+    const parsoid = `<ol class="mw-references references"><li id="cite_note-a-2"><span rel="mw:referencedBy" class="mw-cite-backlink"><a href="#r1"><span class="mw-linkback-text">1</span></a> <a href="#r2"><span class="mw-linkback-text">2</span></a></span> <span class="mw-reference-text reference-text">Hoad, p. 252.</span></li></ol>`;
+    expect(texts(legacy)).toEqual([["li", "Hoad, p. 252."]]);
+    expect(blocks(parsoid).map(blockRef)).toEqual(blocks(legacy).map(blockRef));
+  });
+});
+
+describe("engine differences found by spike S5", () => {
+  it("drops a bare link's number, text in one engine and CSS in the other", () => {
+    const legacy = `<p>Plot 1677, p. <a class="external autonumber" href="https://example.org/">[1]</a></p>`;
+    const parsoid = `<p>Plot 1677, p. <a rel="mw:ExtLink nofollow" class="external autonumber" href="https://example.org/"></a></p>`;
+    expect(texts(legacy)).toEqual([["p", "Plot 1677, p."]]);
+    expect(blocks(parsoid).map(blockRef)).toEqual(blocks(legacy).map(blockRef));
+  });
+
+  it("drops maintenance tags, which one engine follows a line break into", () => {
+    const tag = `<sup class="noprint Inline-Template Template-Fact">[<i><a href="/wiki/Wikipedia:Citation_needed"><span>citation needed</span></a></i>]</sup>`;
+    const legacy = `<p>In Mauritania.${tag} More.</p>`;
+    const parsoid = `<p>In Mauritania.\n<link rel="mw:PageProp/Category" href="./Category:X">${tag} More.</p>`;
+    expect(texts(legacy)).toEqual([["p", "In Mauritania. More."]]);
+    expect(blocks(parsoid).map(blockRef)).toEqual(blocks(legacy).map(blockRef));
+  });
+
+  it("makes a quote's paragraphs its text, wrapped in <p> or not", () => {
+    const legacy = `<blockquote class="templatequote"><p>Caffeine-induced increases.</p></blockquote>`;
+    const parsoid = `<blockquote class="templatequote ">Caffeine-induced increases.</blockquote>`;
+    expect(texts(legacy)).toEqual([["quote", "Caffeine-induced increases."]]);
+    expect(blocks(parsoid).map(blockRef)).toEqual(blocks(legacy).map(blockRef));
+    expect(texts(`<blockquote><p>One.</p><p>Two.</p></blockquote>`)).toEqual([["quote", "One. Two."]]);
   });
 });
 

@@ -1,5 +1,5 @@
 {
-  "normVersion": 2,
+  "normVersion": 3,
   "blocks": [
     {
       "kind": "caption",
@@ -163,7 +163,7 @@
       }
     },
     {
-      "kind": "p",
+      "kind": "quote",
       "text": "It whistles twice, and then it rests.",
       "section": "History > Later models",
       "ref": {
