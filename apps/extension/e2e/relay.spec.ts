@@ -3,6 +3,7 @@
 import {
   OUTSIDE_URL,
   articleUrl,
+  doubleClick,
   expect,
   gameStatus,
   htmlChildren,
@@ -116,5 +117,70 @@ test.describe("the relay (ADR-016)", () => {
     await page.goBack();
     await expect.poll(async () => (await gameStatus(serviceWorker, KETTLE))?.page.pageId).toBe(4212345);
     expect((await workerState(serviceWorker)).registered).toEqual(["relay"]);
+  });
+
+  test("a double click at any speed leaves the game either fully on or fully off", async ({ context, serviceWorker }) => {
+    const page = await context.newPage();
+    await page.goto(KETTLE);
+    // The 2–4 ms gaps once left the relay registered after the record was gone.
+    for (const gapMs of [0, 2, 4, 6, 8, 10, 15, 20, 30, 60, 120, 250]) {
+      await doubleClick(serviceWorker, KETTLE, gapMs);
+      await page.waitForTimeout(400); // let game.ready and every check settle
+      const running = (await gameStatus(serviceWorker, KETTLE)) !== null;
+      const state = await workerState(serviceWorker);
+      expect({ gapMs, recorded: state.activeGame !== null, relay: state.registered.length > 0 }).toEqual({ gapMs, recorded: running, relay: running });
+      if (running) await toggleGame(serviceWorker, KETTLE); // back to off for the next round
+      await expect.poll(async () => (await workerState(serviceWorker)).registered).toEqual([]);
+    }
+  });
+});
+
+// The same flows with Chrome's back/forward cache on, as players have it.
+test.describe("the relay with the back/forward cache (ADR-016)", () => {
+  test.use({ backForwardCache: true });
+  // A restore fires no load event, so navigations wait only for the commit.
+
+  /** True if the page came back from the cache: its own script state survived. */
+  const restored = (page: import("@playwright/test").Page) => page.evaluate(() => (window as unknown as { __kept?: number }).__kept === 1);
+  const keep = (page: import("@playwright/test").Page) => page.evaluate(() => ((window as unknown as { __kept?: number }).__kept = 1));
+
+  test("going back to the page the game was summoned on brings it back", async ({ context, serviceWorker }) => {
+    const page = await context.newPage();
+    await page.goto(KETTLE);
+    await keep(page);
+    await toggleGame(serviceWorker, KETTLE);
+    await expect.poll(async () => (await workerState(serviceWorker)).registered).toEqual(["relay"]);
+
+    await page.goto(WHISTLE);
+    await expect.poll(async () => (await gameStatus(serviceWorker, WHISTLE))?.page.pageId).toBe(4212346);
+    await page.goBack({ waitUntil: "commit" });
+    expect(await restored(page)).toBe(true); // really from the cache, where no content script runs again
+    await expect.poll(async () => (await gameStatus(serviceWorker, KETTLE))?.page.pageId).toBe(4212345);
+  });
+
+  test("after the game ends, each page from it wakes the worker once at most", async ({ context, serviceWorker }) => {
+    const page = await context.newPage();
+    await page.goto(KETTLE);
+    await keep(page);
+    await toggleGame(serviceWorker, KETTLE);
+    await page.goto(WHISTLE);
+    await expect.poll(async () => (await gameStatus(serviceWorker, WHISTLE))?.page.pageId).toBe(4212346);
+    await keep(page);
+    await page.keyboard.press("Escape");
+    await expect.poll(async () => (await workerState(serviceWorker)).registered).toEqual([]);
+
+    const before = (await workerState(serviceWorker)).relayMessages;
+    await page.goBack({ waitUntil: "commit" }); // Kettle: its relay (injected at the summon) reports once, hears "stale", stops
+    expect(await restored(page)).toBe(true);
+    await expect.poll(async () => (await workerState(serviceWorker)).relayMessages).toBe(before + 1);
+    await page.goForward({ waitUntil: "commit" }); // Whistle: the same, once
+    expect(await restored(page)).toBe(true);
+    await expect.poll(async () => (await workerState(serviceWorker)).relayMessages).toBe(before + 2);
+    await page.goBack({ waitUntil: "commit" });
+    await page.goForward({ waitUntil: "commit" });
+    await page.waitForTimeout(300);
+    expect((await workerState(serviceWorker)).relayMessages).toBe(before + 2); // never again
+    expect(await gameStatus(serviceWorker, WHISTLE)).toBeNull();
+    expect((await workerState(serviceWorker)).activeGame).toBeNull();
   });
 });

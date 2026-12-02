@@ -3,7 +3,12 @@ import { join, resolve } from "node:path";
 import { chromium, test as base, type BrowserContext, type Page, type Worker } from "@playwright/test";
 import { findPage, pageHtml, resource } from "@webwiz/test-fixtures";
 
-export type ExtensionOptions = { extensionPath: string; expectedLatencyMs: number };
+export type ExtensionOptions = {
+  extensionPath: string;
+  expectedLatencyMs: number;
+  /** Playwright turns Chrome's back/forward cache off by default; tests of restores turn it back on. */
+  backForwardCache: boolean;
+};
 
 const PAGES = new URL("./pages/", import.meta.url).pathname;
 
@@ -73,6 +78,21 @@ const callHook = <R>(sw: Worker, url: string, method: keyof Hook): Promise<R> =>
     [url, method] as const,
   ) as Promise<R>;
 
+/** Two toolbar clicks on the tab at `url`, `gapMs` apart, without waiting for the first to finish. */
+export const doubleClick = (sw: Worker, url: string, gapMs: number): Promise<string[]> =>
+  sw.evaluate(
+    async ([pageUrl, gap]) => {
+      const api = (globalThis as unknown as { chrome: { tabs: { query(q: { url: string }): Promise<{ id?: number }[]> } } }).chrome;
+      const hook = (globalThis as unknown as { __webwizE2E: { toggleGame(tabId: number): Promise<string> } }).__webwizE2E;
+      const [tab] = await api.tabs.query({ url: pageUrl as string });
+      if (tab?.id === undefined) throw new Error(`no tab at ${pageUrl as string}`);
+      const first = hook.toggleGame(tab.id);
+      await new Promise((r) => setTimeout(r, gap as number));
+      return Promise.all([first, hook.toggleGame(tab.id)]);
+    },
+    [url, gapMs] as const,
+  );
+
 /** Calls the same toggle the toolbar button calls. */
 export const toggleGame = (sw: Worker, url: string) => callHook<string>(sw, url, "toggleGame");
 /** The running game's status in that tab, or null. */
@@ -115,12 +135,14 @@ export const htmlChildren = (page: Page): Promise<number> => page.evaluate(() =>
 export const test = base.extend<ExtensionOptions & { context: BrowserContext; serviceWorker: Worker }>({
   extensionPath: ["", { option: true }],
   expectedLatencyMs: [0, { option: true }],
-  context: async ({ extensionPath }, use) => {
+  backForwardCache: [false, { option: true }],
+  context: async ({ extensionPath, backForwardCache }, use) => {
     const path = resolve(extensionPath);
     if (!existsSync(join(path, "manifest.json"))) throw new Error(`No e2e build at ${path}: run \`pnpm build:e2e\`.`);
     const context = await chromium.launchPersistentContext("", {
       channel: "chromium",
       args: [`--disable-extensions-except=${path}`, `--load-extension=${path}`],
+      ...(backForwardCache ? { ignoreDefaultArgs: ["--disable-back-forward-cache"] } : {}),
     });
     await serveWikipedia(context);
     await use(context);

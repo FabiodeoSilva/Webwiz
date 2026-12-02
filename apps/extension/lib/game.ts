@@ -13,7 +13,7 @@ import { DEFAULT_TUNING } from "@webwiz/content";
 import { createBridge, createDisposables, type Bridge, type RuntimeLike } from "@webwiz/platform";
 import { isPush, isRes, type PageRef } from "@webwiz/protocol";
 import { WIZARD_SIZE, createDocumentLayer, createPlaceholderWizard } from "@webwiz/render";
-import { GAME_INSTANCE_KEY, type GameInstance } from "./game-instance";
+import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type GameInstance } from "./game-instance";
 import { isDismissKey } from "./input";
 
 export type StartResult = "started" | "already-running" | "ineligible" | "no-identity" | "orphaned";
@@ -44,7 +44,7 @@ const defaultBridge = (): Bridge =>
 const isNull = (x: unknown): x is null => x === null;
 
 export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()): StartResult => {
-  const registry = globalThis as unknown as Record<string, GameInstance | undefined>;
+  const registry = globalThis as unknown as Record<string, GameInstance | boolean | undefined>;
   // Injection is idempotent: a second game.js finds the running instance and stops (Section 2.3).
   if (registry[GAME_INSTANCE_KEY]) return "already-running";
 
@@ -72,6 +72,17 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     );
   };
   const announce = (page: PageRef) => tell({ v: 1, t: "game.ready", page });
+  /**
+   * The game ends here (Escape, the toolbar, a crash): mark the page, tear down,
+   * and tell the worker, which forgets the game and unregisters the relay. A page
+   * hide and a move to another tab only tear down: the game goes on elsewhere.
+   */
+  const end = () => {
+    registry[GAME_ENDED_KEY] = true;
+    teardown();
+    tell({ v: 1, t: "game.toggle" });
+  };
+  delete registry[GAME_ENDED_KEY];
   return startOrTeardown(() => {
     const layer = createDocumentLayer(doc, randomId());
     disposables.add(() => layer.destroy());
@@ -94,8 +105,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         if (!isDismissKey(e, doc.activeElement)) return;
         e.preventDefault();
         e.stopPropagation();
-        teardown();
-        tell({ v: 1, t: "game.toggle" }); // the player ended the game: the worker unregisters the relay
+        end();
       },
       { capture: true },
     );
@@ -116,12 +126,12 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     const scanFrame = () =>
       startOrTeardown(() => {
         frame = scanner.step(SCAN_BUDGET_MS) ? 0 : win.requestAnimationFrame(scanFrame);
-      }, teardown);
+      }, end);
     scanFrame();
     disposables.add(() => win.cancelAnimationFrame(frame));
 
     registry[GAME_INSTANCE_KEY] = {
-      dismiss: teardown,
+      dismiss: end,
       status: () => ({ page, wizard: wizard.position(), scan: { density: scanner.density, ...scanner.progress } }),
       level: () => scanner.levelInput(),
       setDensity: (density) => {
@@ -135,7 +145,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     });
     announce(page);
     return "started" as const;
-  }, teardown);
+  }, end);
 };
 
 /**

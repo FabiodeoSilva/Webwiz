@@ -61,7 +61,7 @@
 
 | Area | Target |
 |---|---|
-| **Idle cost** | **Zero while no game is active:** no script of ours on any page, and the service worker stays asleep during normal Wikipedia reading. **While a game is active,** the relay (under 1 KB) runs once per Wikipedia page load in any tab and wakes the worker once (ADR-016). |
+| **Idle cost** | **Zero while no game is active:** no script of ours on any page, and the service worker stays asleep during normal Wikipedia reading. **While a game is active,** the relay (under 1 KB) runs once per Wikipedia page load in any tab and wakes the worker once (ADR-016). **After a game ends,** a page loaded during it wakes the worker once at most, on its first back/forward restore, and then never again. |
 | **Page safety** | The page's DOM is never modified. A crash always removes our layers. |
 | **Frame rate** | 60 fps on a mid-range laptop. Per frame: engine ≤ 3 ms, physics ≤ 2 ms, drawing ≤ 2 ms, layout scanning ≤ 2 ms (spread over frames). |
 | **Summon time** | Playable in ≤ 500 ms on a typical article. |
@@ -693,7 +693,7 @@ location.assign(link.href)  (only after the ok)
 
 ### 7.4 Back/forward cache, updates, crashes
 
-- **Back/forward cache:** pause on `pagehide`. Content scripts don't run again on a restored page, so the relay sends `relay.pageLoaded` again on a `pageshow` with `persisted: true`; the re-injection is harmless because injection is idempotent. The existing instance re-reads `inventory` and `activeGame` before resuming.
+- **Back/forward cache:** pause on `pagehide`. Content scripts don't run again on a restored page, so the relay sends `relay.pageLoaded` again on a `pageshow` with `persisted: true`; the re-injection is harmless because injection is idempotent. The summon page gets the relay by injection when the game starts there (ADR-016, amendment 5). The existing instance re-reads `inventory` and `activeGame` before resuming.
 - **Extension update while playing:** the running script is orphaned and extension APIs start throwing ("Extension context invalidated"). The game checks `chrome.runtime.id` before every bridge call. If it's gone, it tears down and shows "The wizard was updated. Press the toolbar button to continue." The new worker's `onInstalled` unregisters the relay and clears `activeGame`, so nothing of the old game lingers.
 - **Crash:**
   - error boundary per frame → teardown → "The wizard tripped" toast
@@ -1167,14 +1167,22 @@ page load in any Wikipedia tab, game active ─▶ relay.js: send { v:1, t:"rela
 worker: sender.tab.id === activeGame.tabId and sender.frameId === 0 ? inject game.js : ignore
           activeGame missing, or the game tab gone ─▶ end the game, unregister the relay
 pageshow with persisted: true ─▶ relay.js sends relay.pageLoaded again (back/forward cache)
+game.ready in a new tab ─▶ worker: executeScript relay.js into that page too (it loaded before the registration)
+relay.pageLoaded with no game active ─▶ worker answers stale ─▶ relay.js removes its pageshow listener
 dismiss, game moved and ended, extension update ─▶ unregister the relay
 browser restart ─▶ registration gone (persistAcrossSessions: false); storage.session cleared too
 ```
 
-1. **The relay does nothing else:** one message, plus the `pageshow` listener. It reads no page content, has no state, and imports nothing. It ships as its own entry point, kept under 1 KB.
+1. **The relay does nothing else:** one message, plus the `pageshow` listener. It reads no page content and keeps no game state (only a flag so it runs once per page, however often it's injected). It ships as its own entry point, kept under 1 KB.
 2. **The worker validates the relay's message like any other:** `sender.id`, a Wikipedia URL, the schema. The page's scripts can't send extension messages.
 3. **`pagehide` teardown (the slice 1 shortcut) must not end the game.** It removes our layers but leaves `activeGame` and the relay registration in place; only dismiss ends the game.
 4. **Rule 2 in `CLAUDE.md` gains one sentence:** the relay may be registered at runtime while a game is active, and is unregistered when it ends.
+
+**Amendments (F0 week 2 code review):**
+
+5. **The page a game starts in gets the relay too.** A registration only reaches pages loaded after it, so the summon page had no `pageshow` listener, and coming back to it from the back/forward cache didn't bring the game back. When `game.ready` arrives from a tab the game wasn't in, the worker injects `relay.js` into that page with `executeScript`. On a page that already runs a game, or whose game just ended, the relay doesn't report the load; it only listens for later restores. Pages earlier in the tab's history than the summon page still have no relay: the game comes back at the next page load there. Playwright turns the back/forward cache off by default, so the end-to-end tests of restores turn it back on.
+6. **A relay stops once the game is over.** Pages loaded during play keep the relay's listener after the registration is gone. The worker answers `relay.pageLoaded` with `stale` when no game is active, and the relay removes its listener: each page from a finished game wakes the worker once at most, on its first restore.
+7. **No lock against interleaving.** The worker keeps no state in variables, so its handlers can interleave at every `await`: a second toolbar click during start-up could leave a game recorded with nothing on screen, or the relay registered with no game. Instead, `game.ready` records first and checks second: it asks the tab whether the game runs, has ended, or is absent (a page still loading). A game that ends (Escape, the toolbar, a crash) leaves a mark in its page's isolated world (`__webwizGameEnded`) and sends `game.toggle`; a page hide or a move doesn't. If the check finds the mark, the worker ends the game, unless another tab holds it by then. A dismissal after the check finds the record and ends the game itself. An end-to-end test clicks twice at gaps from 0 to 250 ms and requires the game, the record and the relay to be all on or all off; the 2–4 ms gaps caught a version that left the relay behind.
 
 ### Options considered
 

@@ -12,8 +12,14 @@
 //   gets game.js again; a load anywhere else checks that the game tab still exists
 //   and is still on Wikipedia, and ends the game if not.
 // - Every path that ends the game clears activeGame and unregisters the relay.
+//
+// No lock: handlers can interleave at every await. game.ready therefore records
+// the game first and checks afterwards that it still runs. A dismissal that came
+// before the check is caught by the check (the page carries the mark a game
+// leaves when it ends); one that comes after finds the record and ends the game
+// itself.
 import type { ActiveGame, PageRef } from "@webwiz/protocol";
-import { GAME_INSTANCE_KEY, type GameStatus } from "../game-instance";
+import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type GameStatus } from "../game-instance";
 import { clearActiveGame, readActiveGame, writeActiveGame, type SessionArea } from "./active-game";
 import { ensureRelay, removeRelay, type ScriptingRegistry } from "./relay-registration";
 
@@ -46,6 +52,13 @@ function dismissIfRunning(key: string): "dismissed" | "absent" {
   if (!game) return "absent";
   game.dismiss();
   return "dismissed";
+}
+
+/** "running"; "ended" (dismissed or crashed in this page); or "absent" (no game yet: a page still loading). */
+function gameState(key: string, endedKey: string): "running" | "ended" | "absent" {
+  const world = globalThis as unknown as Record<string, unknown>;
+  if (world[key]) return "running";
+  return world[endedKey] ? "ended" : "absent";
 }
 
 function readStatus(key: string): unknown {
@@ -103,9 +116,24 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     return "summoned";
   };
 
+  const stateIn = async (tabId: number): Promise<"running" | "ended" | "absent" | "unreachable"> => {
+    try {
+      const [res] = await api.scripting.executeScript({
+        target: { tabId },
+        func: gameState as (...args: never[]) => unknown,
+        args: [GAME_INSTANCE_KEY, GAME_ENDED_KEY],
+      });
+      const state = res?.result;
+      return state === "running" || state === "ended" ? state : "absent";
+    } catch {
+      return "unreachable"; // closed, or gone off Wikipedia: the relay paths handle those
+    }
+  };
+
   /** The game started on an eligible article in the sender's tab. */
   const gameReady = async (tabId: number, page: PageRef): Promise<void> => {
     const current = await readActiveGame(session);
+    const newHere = !current || current.tabId !== tabId;
     if (current && current.tabId !== tabId) {
       // The wizard moves here: the old tab's game stops. A closed old tab is fine.
       await api.tabs.sendMessage(current.tabId, { v: 1, t: "game.stop", reason: "moved" }).catch(() => undefined);
@@ -115,6 +143,23 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
       : { tabId, startedAt: now(), hp: STARTING_HP, spawn: { kind: "top" }, lastPage: page };
     await writeActiveGame(session, game);
     await ensureRelay(api.scripting);
+
+    // Recorded first, checked second (see the top of this file).
+    const state = await stateIn(tabId);
+    if (state === "ended") {
+      // Ended here: forget it, unless another tab holds the game now. With no record
+      // at all, a dismissal already cleared it, possibly before ensureRelay above
+      // registered the relay again, so the relay still has to go.
+      const holder = (await readActiveGame(session))?.tabId;
+      if (holder === undefined || holder === tabId) await endGame();
+      return;
+    }
+    // The page the game started in loaded before the relay was registered, so it
+    // has no relay: without one, coming back to it from the back/forward cache
+    // wouldn't bring the game back. Pages loaded during play already have it.
+    if (newHere && state === "running") {
+      await api.scripting.executeScript({ target: { tabId }, files: ["/relay.js"] }).catch(() => undefined);
+    }
   };
 
   /** The player dismissed the game from inside it (Escape). */
@@ -123,23 +168,30 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     if (current?.tabId === tabId) await endGame();
   };
 
-  /** The relay saw a Wikipedia page load while a game is active. */
-  const relayPageLoaded = async (sender: Sender): Promise<void> => {
+  /**
+   * The relay saw a Wikipedia page load (or a page come back from the
+   * back/forward cache). Answers whether a game is still active: when not, the
+   * relay in that page stops listening, so pages from a finished game wake the
+   * worker once at most.
+   */
+  const relayPageLoaded = async (sender: Sender): Promise<boolean> => {
     stats.relayMessages++;
     const tabId = sender.tab?.id;
     const current = await readActiveGame(session);
     if (!current) {
       await removeRelay(api.scripting); // a stale registration: nothing is active
-      return;
+      return false;
     }
     if (tabId === current.tabId) {
       if (sender.frameId === 0) await inject(tabId); // idempotent: a running game just stays
-      return;
+      return true;
     }
     // Another tab: does the game tab still exist, still on Wikipedia? (Off our
     // hosts, its URL isn't visible to us, so it reads as not Wikipedia.)
     const gameTab = await api.tabs.get(current.tabId).catch(() => undefined);
-    if (!gameTab || !isWikipediaUrl(gameTab.url)) await endGame();
+    if (gameTab && isWikipediaUrl(gameTab.url)) return true;
+    await endGame();
+    return false;
   };
 
   /** The extension was installed or updated: a running game is orphaned anyway (Section 7.4). */
