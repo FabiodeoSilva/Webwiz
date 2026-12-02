@@ -22,7 +22,9 @@ const BLANK_GIF = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAA
  * with their saved stylesheets. Wikipedia's images become blank images.
  */
 export const serveWikipedia = async (context: BrowserContext): Promise<void> => {
-  await context.route(/^https:\/\/upload\.wikimedia\.org\//, (route) => route.fulfill({ contentType: "image/gif", body: BLANK_GIF }));
+  // Every Wikimedia image host (upload., thumb. and the like) gets a blank image: in
+  // CI, which has network, real images loaded and changed what the tests saw.
+  await context.route(/^https:\/\/[a-z.-]+\.wikimedia\.org\//, (route) => route.fulfill({ contentType: "image/gif", body: BLANK_GIF }));
   await context.route(/^https:\/\/[a-z-]+\.wikipedia\.org\//, async (route) => {
     const url = route.request().url();
     const title = new URL(url).pathname.match(/^\/wiki\/([^/?#]+)$/)?.[1];

@@ -35,7 +35,15 @@ export type NormNode<R = unknown> =
 
 type NormElement<R> = Extract<NormNode<R>, { type: "element" }>;
 
-export type BlockKind = "p" | "heading" | "li" | "caption" | "cell" | "quote" | "figure" | "infobox-row";
+export type BlockKind =
+  | "p"
+  | "heading"
+  | "li"
+  | "caption"
+  | "cell"
+  | "quote"
+  | "figure"
+  | "infobox-row";
 
 export type NormBlock<R = unknown> = {
   /** Position in source order (the extension doc's `localId`). */
@@ -69,9 +77,18 @@ export type TextSpan<R = unknown> = { node: R; norm: Uint32Array };
 export type NormalizeOptions = { spans?: boolean };
 
 type Part<R> = { text: string; node?: R };
+/** One shared part for the spaces around spacing elements (never mutated): the scan allocates less. */
+const SPACE: Part<never> = Object.freeze({ text: " " });
 
 // Subtrees dropped with all their content.
-const SKIP_TAGS = new Set(["script", "style", "link", "meta", "noscript", "template"]);
+const SKIP_TAGS = new Set([
+  "script",
+  "style",
+  "link",
+  "meta",
+  "noscript",
+  "template",
+]);
 const SKIP_CLASSES = new Set([
   "reference", // citation markers like [12]
   "mw-editsection", // "[edit]" links
@@ -83,7 +100,13 @@ const SKIP_CLASSES = new Set([
   "collapsed",
 ]);
 
-const HEADING_LEVEL: Readonly<Record<string, number>> = { h2: 2, h3: 3, h4: 4, h5: 5, h6: 6 };
+const HEADING_LEVEL: Readonly<Record<string, number>> = {
+  h2: 2,
+  h3: 3,
+  h4: 4,
+  h5: 5,
+  h6: 6,
+};
 
 const BLOCK_TAGS: Readonly<Record<string, BlockKind>> = {
   p: "p",
@@ -104,22 +127,56 @@ const BLOCK_TAGS: Readonly<Record<string, BlockKind>> = {
 // Inline elements join their text directly; every other element is separated
 // from its neighbours by a space, so engines that space tags differently agree.
 const INLINE_TAGS = new Set([
-  "a", "abbr", "b", "bdi", "bdo", "cite", "code", "data", "del", "dfn", "em", "i", "img", "ins",
-  "kbd", "mark", "q", "rp", "rt", "ruby", "s", "samp", "small", "span", "strong", "sub", "sup",
-  "time", "u", "var", "wbr",
+  "a",
+  "abbr",
+  "b",
+  "bdi",
+  "bdo",
+  "cite",
+  "code",
+  "data",
+  "del",
+  "dfn",
+  "em",
+  "i",
+  "img",
+  "ins",
+  "kbd",
+  "mark",
+  "q",
+  "rp",
+  "rt",
+  "ruby",
+  "s",
+  "samp",
+  "small",
+  "span",
+  "strong",
+  "sub",
+  "sup",
+  "time",
+  "u",
+  "var",
+  "wbr",
 ]);
 
 const isSkipped = <R>(el: NormElement<R>): boolean =>
   SKIP_TAGS.has(el.tag) || el.classes.some((c) => SKIP_CLASSES.has(c));
 
 /** NFC, then every run of whitespace (ECMAScript \s, which includes no-break spaces) becomes one space; trimmed. */
-const cleanText = (raw: string): string => raw.normalize("NFC").replace(/\s+/gu, " ").trim();
+const cleanText = (raw: string): string =>
+  (isNfc(raw) ? raw : raw.normalize("NFC")).replace(/\s+/gu, " ").trim();
 
 /** First 24 UTF-16 code units, never ending on half a surrogate pair. */
 export const quoteOf = (text: string): string => {
   let quote = text.slice(0, QUOTE_MAX_UTF16_UNITS);
   const last = quote.charCodeAt(quote.length - 1);
-  if (quote.length === QUOTE_MAX_UTF16_UNITS && last >= 0xd800 && last <= 0xdbff) quote = quote.slice(0, -1);
+  if (
+    quote.length === QUOTE_MAX_UTF16_UNITS &&
+    last >= 0xd800 &&
+    last <= 0xdbff
+  )
+    quote = quote.slice(0, -1);
   return quote;
 };
 
@@ -145,34 +202,72 @@ const fileKey = <R>(el: NormElement<R>): string | undefined => {
   return undefined;
 };
 
-type Draft<R> = { kind: BlockKind; text: string; level?: number; key?: string; el?: R; spans?: TextSpan<R>[] };
+type Draft<R> = {
+  kind: BlockKind;
+  text: string;
+  level?: number;
+  key?: string;
+  el?: R;
+  spans?: TextSpan<R>[];
+};
 
 /**
  * cleanText, tracking where every raw position lands. Returns null when NFC would
  * change the text: then positions can't be mapped exactly.
  */
-const mapParts = <R>(parts: readonly Part<R>[]): { text: string; spans: TextSpan<R>[] } | null => {
-  const raw = parts.map((p) => p.text).join("");
-  if (raw.normalize("NFC") !== raw) return null;
-  // Collapse runs of whitespace to one space, recording each raw position's output position.
+/** ECMAScript's \s with the u flag: WhiteSpace and LineTerminator. */
+const isSpace = (c: number): boolean =>
+  (c >= 0x09 && c <= 0x0d) ||
+  c === 0x20 ||
+  c === 0xa0 ||
+  c === 0x1680 ||
+  (c >= 0x2000 && c <= 0x200a) ||
+  c === 0x2028 ||
+  c === 0x2029 ||
+  c === 0x202f ||
+  c === 0x205f ||
+  c === 0x3000 ||
+  c === 0xfeff;
+
+/** True if NFC leaves the text as it is. Below U+0300 nothing composes, so most text needs no copy. */
+const isNfc = (raw: string): boolean => {
+  for (let i = 0; i < raw.length; i++) if (raw.charCodeAt(i) >= 0x300) return raw.normalize("NFC") === raw;
+  return true;
+};
+
+/**
+ * Maps each text node's UTF-16 offsets to offsets in the block's text (`text`,
+ * already cleaned from `raw`): runs of whitespace collapse to one space, then the
+ * ends are trimmed. Null when NFC would change the text: offsets can't be mapped
+ * one to one then. Works on char codes and builds no strings, since it runs on
+ * every block of the article (ruling 4 on the week 2 report: the scan must leave
+ * little garbage).
+ */
+const mapParts = <R>(parts: readonly Part<R>[], raw: string, text: string): TextSpan<R>[] | null => {
+  if (!isNfc(raw)) return null;
+  // Output position of each raw position after collapsing, before trimming.
   const map = new Uint32Array(raw.length + 1);
-  let out = "";
+  let outLength = 0;
   let inSpace = false;
+  let leadSpace = false;
   for (let i = 0; i < raw.length; i++) {
-    if (/\s/u.test(raw[i] as string)) {
-      if (!inSpace) out += " ";
+    if (isSpace(raw.charCodeAt(i))) {
+      if (!inSpace) {
+        if (outLength === 0) leadSpace = true;
+        outLength++;
+      }
       inSpace = true;
-      map[i] = out.length - 1;
+      map[i] = outLength - 1;
     } else {
-      map[i] = out.length;
-      out += raw[i];
+      map[i] = outLength;
+      outLength++;
       inSpace = false;
     }
   }
-  map[raw.length] = out.length;
-  // Trim, shifting and clamping positions into the trimmed text.
-  const lead = out.startsWith(" ") ? 1 : 0;
-  const text = out.slice(lead, out.endsWith(" ") && out.length > lead ? -1 : undefined);
+  map[raw.length] = outLength;
+  const lead = leadSpace ? 1 : 0;
+  const trail = inSpace && outLength > lead ? 1 : 0;
+  if (outLength - lead - trail !== text.length) return null; // never expected: the two cleanings disagree
   const spans: TextSpan<R>[] = [];
   let at = 0;
   for (const part of parts) {
@@ -183,55 +278,98 @@ const mapParts = <R>(parts: readonly Part<R>[]): { text: string; spans: TextSpan
     }
     at += part.text.length;
   }
-  return { text, spans };
+  return spans;
 };
 
-/** Extract the article's blocks, in source order, following the draft rules. */
-export const normalize = <R>(root: NormNode<R>, options: NormalizeOptions = {}): NormBlock<R>[] => {
+export type Normalizer<R> = {
+  /**
+   * Works until done, pausing after each block for which `shouldPause()` says so.
+   * Returns true once every block is out. The caller owns the clock: protocol has none.
+   */
+  step(shouldPause: () => boolean): boolean;
+  readonly done: boolean;
+  /** The blocks, once done (throws before). */
+  blocks(): NormBlock<R>[];
+};
+
+/**
+ * Resumable normalization: the same rules and output as normalize(), but it can
+ * pause between blocks, so a scan's slices stay within their frame budget
+ * (extension doc, Section 5.5). Sections and copies are counted at the end,
+ * over every block, as they need the whole article.
+ */
+export const createNormalizer = <R>(
+  root: NormNode<R>,
+  options: NormalizeOptions = {},
+): Normalizer<R> => {
   const drafts: Draft<R>[] = [];
+  // A place to pause every 32 elements, inside blocks too: one paragraph of math or
+  // chemistry markup is thousands of elements, too long for one slice.
+  let walked = 0;
+  const PAUSE_EVERY = 32;
 
   // Collects a block's own text: descendants, minus skipped subtrees and nested blocks
   // (which are emitted as blocks of their own, in source order).
-  const collect = (node: NormNode<R>, parts: Part<R>[], inInfobox: boolean): void => {
+  function* collect(
+    node: NormNode<R>,
+    parts: Part<R>[],
+    inInfobox: boolean,
+  ): Generator<void, void, void> {
     if (node.type === "text") {
-      parts.push(node.ref === undefined ? { text: node.text } : { text: node.text, node: node.ref });
+      parts.push(
+        node.ref === undefined
+          ? { text: node.text }
+          : { text: node.text, node: node.ref },
+      );
       return;
     }
     if (isSkipped(node)) return;
     if (startsBlock(node, inInfobox)) {
-      visit(node, inInfobox);
+      yield* visit(node, inInfobox);
       return;
     }
+    if (++walked % PAUSE_EVERY === 0) yield;
     const spaced = !INLINE_TAGS.has(node.tag);
-    if (spaced) parts.push({ text: " " });
-    for (const child of node.children) collect(child, parts, inInfobox || isInfobox(node));
-    if (spaced) parts.push({ text: " " });
-  };
+    if (spaced) parts.push(SPACE);
+    for (const child of node.children)
+      yield* collect(child, parts, inInfobox || isInfobox(node));
+    if (spaced) parts.push(SPACE);
+  }
 
-  const isInfobox = (el: NormElement<R>): boolean => el.tag === "table" && el.classes.includes("infobox");
+  const isInfobox = (el: NormElement<R>): boolean =>
+    el.tag === "table" && el.classes.includes("infobox");
 
   // Inside an infobox, each row is one block, and so is the table's caption (its title).
   const startsBlock = (el: NormElement<R>, inInfobox: boolean): boolean =>
     inInfobox ? el.tag === "tr" || el.tag === "caption" : el.tag in BLOCK_TAGS;
 
   // Emits a block for `el` (reserving its place before nested blocks), or walks a wrapper.
-  const visit = (node: NormNode<R>, inInfobox: boolean): void => {
+  function* visit(
+    node: NormNode<R>,
+    inInfobox: boolean,
+  ): Generator<void, void, void> {
     if (node.type === "text" || isSkipped(node)) return;
+    if (++walked % PAUSE_EVERY === 0) yield;
     if (!startsBlock(node, inInfobox)) {
-      for (const child of node.children) visit(child, inInfobox || isInfobox(node));
+      for (const child of node.children)
+        yield* visit(child, inInfobox || isInfobox(node));
       return;
     }
-    const kind: BlockKind = inInfobox && node.tag === "tr" ? "infobox-row" : (BLOCK_TAGS[node.tag] as BlockKind);
+    const kind: BlockKind =
+      inInfobox && node.tag === "tr"
+        ? "infobox-row"
+        : (BLOCK_TAGS[node.tag] as BlockKind);
     const draft: Draft<R> = { kind, text: "" };
     if (node.ref !== undefined) draft.el = node.ref;
     drafts.push(draft);
 
     const parts: Part<R>[] = [];
-    for (const child of node.children) collect(child, parts, inInfobox);
-    draft.text = cleanText(parts.map((p) => p.text).join(""));
+    for (const child of node.children) yield* collect(child, parts, inInfobox);
+    const raw = parts.map((p) => p.text).join("");
+    draft.text = cleanText(raw);
     if (options.spans) {
-      const mapped = mapParts(parts);
-      if (mapped && mapped.text === draft.text) draft.spans = mapped.spans;
+      const spans = mapParts(parts, raw, draft.text);
+      if (spans) draft.spans = spans;
     }
 
     if (kind === "heading") {
@@ -241,11 +379,17 @@ export const normalize = <R>(root: NormNode<R>, options: NormalizeOptions = {}):
       const key = fileKey(node);
       if (key) draft.key = key;
     } else if (kind === "infobox-row") {
-      const label = node.children.find((c): c is NormElement<R> => c.type === "element" && c.tag === "th");
-      const labelText = label && label.classes.includes("infobox-label") ? cleanText(plainText(label)) : "";
+      const label = node.children.find(
+        (c): c is NormElement<R> => c.type === "element" && c.tag === "th",
+      );
+      const labelText =
+        label && label.classes.includes("infobox-label")
+          ? cleanText(plainText(label))
+          : "";
       if (labelText) draft.key = `infobox:${labelText}`;
     }
-  };
+    yield; // a block is out: a place to pause
+  }
 
   // All text under a node, with the same spacing and exclusions as block text,
   // but never emitting blocks: for reading a label that's already part of a row.
@@ -256,37 +400,78 @@ export const normalize = <R>(root: NormNode<R>, options: NormalizeOptions = {}):
     return INLINE_TAGS.has(node.tag) ? inner : ` ${inner} `;
   };
 
-  visit(root, false);
-
-  // Sections, positions and copies, over the kept blocks.
-  const blocks: NormBlock<R>[] = [];
-  const headings: { level: number; text: string }[] = [];
-  const copies = new Map<string, number>();
-  let ord = 0;
-  for (const draft of drafts) {
-    if (!draft.text && draft.kind !== "figure") continue; // empty blocks carry nothing to anchor
-    if (draft.kind === "heading" && draft.level !== undefined) {
-      const level = draft.level;
-      while (headings.length > 0 && (headings[headings.length - 1]?.level ?? 0) >= level) headings.pop();
-      headings.push({ level, text: draft.text });
-      ord = 0;
+  // Sections, positions and copies, over the kept blocks (pausing between them too:
+  // on a long article this pass alone outlasts a frame's slice).
+  function* finish(): Generator<void, NormBlock<R>[], void> {
+    const blocks: NormBlock<R>[] = [];
+    const headings: { level: number; text: string }[] = [];
+    const copies = new Map<string, number>();
+    let ord = 0;
+    for (const draft of drafts) {
+      if (!draft.text && draft.kind !== "figure") continue; // empty blocks carry nothing to anchor
+      if (draft.kind === "heading" && draft.level !== undefined) {
+        const level = draft.level;
+        while (
+          headings.length > 0 &&
+          (headings[headings.length - 1]?.level ?? 0) >= level
+        )
+          headings.pop();
+        headings.push({ level, text: draft.text });
+        ord = 0;
+      }
+      const occ = copies.get(draft.text) ?? 0;
+      copies.set(draft.text, occ + 1);
+      const block: NormBlock<R> = {
+        index: blocks.length,
+        kind: draft.kind,
+        text: draft.text,
+        sectionPath: headings.map((h) => h.text),
+        ord: ord++,
+        occ,
+      };
+      if (draft.key !== undefined) block.key = draft.key;
+      if (draft.el !== undefined) block.el = draft.el;
+      if (draft.spans !== undefined) block.spans = draft.spans;
+      blocks.push(block);
+      yield;
     }
-    const occ = copies.get(draft.text) ?? 0;
-    copies.set(draft.text, occ + 1);
-    const block: NormBlock<R> = {
-      index: blocks.length,
-      kind: draft.kind,
-      text: draft.text,
-      sectionPath: headings.map((h) => h.text),
-      ord: ord++,
-      occ,
-    };
-    if (draft.key !== undefined) block.key = draft.key;
-    if (draft.el !== undefined) block.el = draft.el;
-    if (draft.spans !== undefined) block.spans = draft.spans;
-    blocks.push(block);
+    return blocks;
   }
-  return blocks;
+
+  function* all(): Generator<void, NormBlock<R>[], void> {
+    yield* visit(root, false);
+    return yield* finish();
+  }
+
+  const work = all();
+  let result: NormBlock<R>[] | null = null;
+  return {
+    step(shouldPause) {
+      while (result === null) {
+        const next = work.next();
+        if (next.done) result = next.value;
+        else if (shouldPause()) break;
+      }
+      return result !== null;
+    },
+    get done() {
+      return result !== null;
+    },
+    blocks() {
+      if (result === null) throw new Error("Normalization isn't done yet");
+      return result;
+    },
+  };
+};
+
+/** Extract the article's blocks, in source order, following the draft rules. */
+export const normalize = <R>(
+  root: NormNode<R>,
+  options: NormalizeOptions = {},
+): NormBlock<R>[] => {
+  const n = createNormalizer(root, options);
+  n.step(() => false);
+  return n.blocks();
 };
 
 /** The durable BlockRef for a block. Computed on demand (extension doc, Section 5.4). */

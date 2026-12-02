@@ -6,6 +6,8 @@ import {
   MAX_HASH53,
   QUOTE_MAX_UTF16_UNITS,
   SPEED_CAP_EM_S,
+  isAnchor,
+  isPos,
   type Anchor,
   type BlockRef,
   type Pos,
@@ -176,5 +178,29 @@ describe("Pos", () => {
 
   it("rejects an air position missing a velocity", () => {
     expect(PosSchema.safeParse({ mode: "air", ref: at, dx: 0, dy: 0, vx: 0 }).success).toBe(false);
+  });
+});
+
+// Ruling 2 on the week 2 report: a position that is stored or sent resolves by
+// fp + occ, never by block number. Block numbers (the sim's GroundAnchor.blockId)
+// are local: they shift when the text is read again after a content change.
+describe("stored and sent positions carry no block number (ruling 2)", () => {
+  const at: Anchor = { kind: "text", block, offset: 412 };
+
+  it.each([
+    ["an anchor with a block number beside its BlockRef", { ...at, blockId: 7 }],
+    ["an anchor with a block number instead of a BlockRef", { kind: "text", blockId: 7, offset: 412 }],
+    ["a BlockRef carrying a block number", { ...at, block: { ...block, index: 7 } }],
+    ["a BlockRef without fp", { ...at, block: { occ: 0, sec: 1, ord: 3, quote: "x" } }],
+    ["a BlockRef without occ", { ...at, block: { fp: 1, sec: 1, ord: 3, quote: "x" } }],
+  ])("refuses %s, in the schema and the game's guard", (_name, anchor) => {
+    expect(AnchorSchema.safeParse(anchor).success).toBe(false);
+    expect(isAnchor(anchor)).toBe(false);
+    expect(PosSchema.safeParse({ mode: "ground", at: anchor, facing: 1 }).success).toBe(false);
+    expect(isPos({ mode: "ground", at: anchor, facing: 1 })).toBe(false);
+  });
+
+  it("accepts the same position resolved by fp + occ", () => {
+    expect(isPos({ mode: "ground", at, facing: 1 })).toBe(true);
   });
 });

@@ -20,8 +20,14 @@ import { initialCamera, planCamera, type ScreenLayer } from "@webwiz/render";
 import { FIXED_DT, buildLevel, createWorld, fixedSteps, reanchor, step, type Level, type World } from "@webwiz/sim";
 import { createKeyInput, isTyping } from "./input";
 
-/** Layout scanning per frame (Section 9: scanning ≤ 2 ms). */
-export const SCAN_BUDGET_MS = 2;
+/**
+ * Scanning per frame (Section 9; ruling 4 on the week 2 report): up to 8 ms a
+ * frame before the game is playable, 2 ms during play. The unit of work is a
+ * line, so a frame overruns its budget by one line at most.
+ */
+export const SCAN_BUDGET_MS = { loading: 8, playing: 2 } as const;
+/** Scan frame times kept for the budget check, per phase. */
+const MAX_FRAME_RECORDS = 20_000;
 /** Rescan triggers settle for this long before a rescan starts. */
 const RESCAN_DEBOUNCE_MS = 150;
 /** A scroll this soon after the player's own scroll input (wheel, touch, keys, scrollbar) is theirs. */
@@ -49,8 +55,18 @@ export type PlayStatus = {
   camera: "attached" | "detached";
   scan: { density: PlatformDensity; scanned: number; total: number; maxStepMs: number };
   playing: boolean;
+  /** Waiting at the edge of the scanned part of the page (ruling 3). */
+  held: boolean;
+  /** The first scan is still adding to the level in play. */
+  growing: boolean;
   /** Section 9 checks: summon → playable, and the longest frame of engine plus drawing plus camera. */
-  perf: { playableAfterMs: number | null; maxFrameMs: number };
+  perf: {
+    playableAfterMs: number | null;
+    maxFrameMs: number;
+    scannerBuildMs: number;
+    /** How long each frame's scan took, in ms, before playable and during play (the ruling 4 budget check). */
+    scanFrames: { loading: number[]; playing: number[] };
+  };
 };
 
 export const startPlay = (o: PlayOptions) => {
@@ -59,8 +75,21 @@ export const startPlay = (o: PlayOptions) => {
   const makeScanner = (density: PlatformDensity): Scanner =>
     createScanner({ doc, win, root: o.root, density, now: () => win.performance.now() });
 
+  const ctorStart = win.performance.now();
   let scanner = makeScanner(tuning.density);
+  const scannerBuildMs = win.performance.now() - ctorStart;
   let scanning = true;
+  /**
+   * The first scan grows the level in play (ruling 3 on the week 2 report): play
+   * starts once the viewport and one screen above and below are measured, and the
+   * rest joins block by block, nearest the wizard first. Later rescans keep the old
+   * level in play until the new one is complete.
+   */
+  let growing = true;
+  /** A rescan's level waits to replace the one in play until it covers enough to play on. */
+  let swapPending = false;
+  let focusY: number | null = null;
+  let held = false;
   /** What the rescan in progress was for: a content change re-reads the text, so anchors don't carry over. */
   let renormalized = false;
   let world: World | null = null;
@@ -78,7 +107,11 @@ export const startPlay = (o: PlayOptions) => {
   const startedAt = win.performance.now();
   let playableAfterMs: number | null = null;
   let maxFrameMs = 0;
+  const scanFrames = { loading: [scannerBuildMs] as number[], playing: [] as number[] }; // building the scanner is scan work too
   const reducedMotion = win.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+
+  /** The level in play: the last complete scan (a rescan in progress has only part of one). */
+  let levelInPlay: ReturnType<Scanner["levelInput"]> | null = null;
 
   const swapIn = (level: Level) => {
     if (!world) {
@@ -96,16 +129,67 @@ export const startPlay = (o: PlayOptions) => {
     }
   };
 
+  /** The viewport plus one screen above and below is measured: enough to play. */
+  const enoughToPlay = (): boolean => {
+    const band = scanner.band();
+    const h = win.innerHeight;
+    return band !== null && band.top <= win.scrollY - h && band.bottom >= win.scrollY + 2 * h;
+  };
+
   const scanWork = () => {
     if (!scanning) return;
-    if (!scanner.step(SCAN_BUDGET_MS)) return;
+    const phase = world ? "playing" : "loading";
+    const t0 = win.performance.now();
+    const done = scanner.step(SCAN_BUDGET_MS[phase]);
+    if (scanFrames[phase].length < MAX_FRAME_RECORDS) scanFrames[phase].push(win.performance.now() - t0);
+    if (growing) {
+      if ((!world || swapPending) && (done || enoughToPlay())) {
+        scanner.takeNew(); // already in the level built now
+        swapIn(buildLevel(scanner.levelInput()));
+        swapPending = false;
+        renormalized = false;
+      } else if (world && !swapPending) {
+        const fresh = scanner.takeNew();
+        if (fresh.length > 0) world.level.addPlatforms(fresh);
+      }
+      if (!done) return;
+      growing = false;
+      scanning = false;
+      levelInPlay = scanner.levelInput();
+      return;
+    }
+    if (!done) return;
     scanning = false;
-    swapIn(buildLevel(scanner.levelInput()));
+    levelInPlay = scanner.levelInput();
+    swapIn(buildLevel(levelInPlay));
     renormalized = false;
   };
 
   const simWork = (elapsed: number) => {
     if (!world) return;
+    if (swapPending && focusY === null) {
+      focusY = world.wizard.y + world.wizard.h / 2; // a rescan measures around the wizard first
+      scanner.setFocus(focusY);
+    }
+    if (growing && !swapPending) {
+      // The frontier stays ahead of the wizard; a wizard that reaches unscanned
+      // space waits there until the scan catches up. (Before a rescan's level
+      // replaces the old one, the wizard plays on the old one.)
+      const w = world.wizard;
+      const cy = w.y + w.h / 2;
+      if (focusY === null || Math.abs(cy - focusY) > win.innerHeight / 4) {
+        focusY = cy;
+        scanner.setFocus(cy);
+      }
+      const band = scanner.band();
+      held = band !== null && (w.y < band.top || w.y + w.h > band.bottom);
+      if (held) {
+        accumulator = 0;
+        return;
+      }
+    } else {
+      held = false;
+    }
     const plan = fixedSteps(accumulator, elapsed);
     accumulator = plan.accumulator;
     for (let i = 0; i < plan.steps; i++) {
@@ -139,11 +223,22 @@ export const startPlay = (o: PlayOptions) => {
     o.screen.pointTo(result.arrow);
   };
 
+  // The scan runs in a task posted right after each frame, once the browser has
+  // laid the page out: its reads then cost nothing extra. From inside the frame,
+  // the first read after any change (an image loaded, the window resized) would
+  // pay for laying out the whole article.
+  const afterFrame = new MessageChannel();
+  afterFrame.port1.onmessage = () => o.guard(scanWork);
+  disposables.add(() => {
+    afterFrame.port1.onmessage = null;
+    afterFrame.port1.close();
+  });
+
   const frame = (t: number) => {
     o.guard(() => {
       const elapsed = last === null ? 0 : (t - last) / 1000;
       last = t;
-      scanWork();
+      if (scanning) afterFrame.port2.postMessage(0);
       const t0 = win.performance.now();
       simWork(elapsed);
       cameraWork();
@@ -210,13 +305,31 @@ export const startPlay = (o: PlayOptions) => {
       } else {
         scanner.rescan();
       }
+      // Like the first scan (ruling 3): nearest the wizard first; the new level
+      // replaces the old once it covers the viewport and a screen around it, then grows.
+      growing = true;
+      swapPending = world !== null;
+      focusY = null;
       pending = null;
       scanning = true;
     }, RESCAN_DEBOUNCE_MS);
   };
   disposables.add(() => win.clearTimeout(timer));
   disposables.listen(win, "resize", () => requestRescan("layout"));
-  disposables.listen(o.root, "load", () => requestRescan("layout"), { capture: true }); // images
+  // An image that finishes loading changes the layout only if its size wasn't
+  // fixed in the markup. Wikipedia's images carry width and height, and on a slow
+  // network they load over seconds: rescanning for each would keep restarting the
+  // scan (CI's real image loads did). Real size changes reach the ResizeObserver.
+  disposables.listen(
+    o.root,
+    "load",
+    (e) => {
+      const img = e.target as Element;
+      if (img.tagName === "IMG" && img.hasAttribute("width") && img.hasAttribute("height")) return;
+      requestRescan("layout");
+    },
+    { capture: true },
+  );
   if (doc.fonts) disposables.listen(doc.fonts, "loadingdone", () => requestRescan("layout"));
   let firstResize = true;
   const resizes = new ResizeObserver(() => {
@@ -241,14 +354,20 @@ export const startPlay = (o: PlayOptions) => {
       camera: camera.mode,
       scan: { density: scanner.density, ...scanner.progress },
       playing: world !== null,
-      perf: { playableAfterMs, maxFrameMs },
+      held,
+      growing,
+      perf: { playableAfterMs, maxFrameMs, scannerBuildMs, scanFrames },
     }),
-    level: () => scanner.levelInput(),
+    // The level in play: the growing one, or the last complete one.
+    level: () => (growing && !swapPending ? scanner.levelInput() : (levelInPlay ?? scanner.levelInput())),
     setDensity: (density: PlatformDensity) => {
       tuning = { ...tuning, density };
       if (world) world.tuning = tuning;
       scanner.setDensity(density);
       scanning = true;
+      growing = true;
+      swapPending = world !== null;
+      focusY = null;
     },
     commandLog: () => log.entries(),
   };

@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.5: rulings on the F0 week 1 report, including ADR-016 (re-injection through a relay registered only during play); see Section 17 |
+| **Status** | Draft v0.6: rulings on the F0 week 2 report (ADR-016 amendments ratified, the scan budget per line, a partial scan before play); see Section 17 |
 | **Date** | 2026-12-01 |
 | **Deciders** | Project owner, lead engineer |
 | **Scope** | Desktop Chrome and Edge extension. Wikipedia only ("the Great Library"). Single-player core, built with the hooks multiplayer needs later |
@@ -406,8 +406,12 @@ Inspect never changes anything, so it's safe on every element, including interfa
 - **Lines:** per text node, `Range.getClientRects()` gives one box per line, and a binary search over character boxes finds the offset where each line starts. Collapsed whitespace has an empty box and counts on the line of the visible character before it, as the browser hangs it. Fragments are grouped into lines **in reading order**: a fragment starts a new line only when it begins left of the line's right end and its middle is below the line. Subscripts and stacked super/subscripts (chemistry templates such as HCO₃⁻) stick out of their line without starting a new one, and a line's top is the top of its widest fragment.
 - **Platforms:** presets A and C give one `line` platform per line; the character ranges are contiguous, from 0 to the block's length. Preset B gives one `block-top` platform spanning the **first line**, because text beside a float wraps short and a wider edge would run under the float. A block whose text NFC changes has no spans, and gets a top-edge platform from its content's line boxes. As a last guard, every platform is cut where a solid crosses it, keeping the widest piece.
 - **Solids** (until the classifier of Section 5.4.1 lands in slice 3): the outermost `figure`, `table` and `pre` elements in the content root. Text inside them and figure blocks get no platforms.
-- **Incremental:** blocks are queued nearest the viewport's middle first; each frame scans until 2 ms have passed, finishing the block in hand. `contentEmPx` is the first paragraph's font size. Changing the preset (the S1 tuning panel) rescans every block.
-- **Measured** (end-to-end, the three captured pages at 1280 × 800): Photosynthesis has 285 text blocks and 1,034 line platforms in preset A; the longest frame of scanning stays under 5 ms (budget 2 ms, plus the block in hand).
+- **Incremental (ruling 4 on the week 2 report):** the scan is one queue of small units: reading the text a block at a time (`createNormalizer` in `protocol`, resumable, pausing every 32 elements, over a tree converted lazily from the DOM); finding the solids, one element at a time; placing the text blocks, one at a time, then sorting them nearest the viewport first; then measuring, **one line at a time**. Budgets: **8 ms a frame before the game is playable, 2 ms during play.** The scan runs in a task posted right after each frame, once the browser has laid the page out, so its reads never pay for a pending layout. Every read is turned into document coordinates when taken, so a scroll between frames can't shift half a block.
+- **How a frame plans:** it ends when the next unit wouldn't fit before the earlier of two limits: the budget minus a reserve (the largest recent spike, at most half the budget), and twice the budget minus a pause allowance (the largest spike this session, at least 2.5 ms), so one more pause still keeps it under the 2× cap. Minor garbage collections land in about one loading frame in two (Chrome trace: 14 per summon on Photosynthesis, up to 2.3 ms). During play this works out to about 1.5 ms of scanning per frame. The first unit of a frame always runs, so a slow unit never stalls the scan.
+- **Measured** (8 pooled summons of Photosynthesis, 1280 × 800, locally, with the partial scan): before playable, p95 6.4–7.0 ms over 52–62 frames; during play, p95 1.5–1.6 ms over 830–1,400 frames; worst frames 7.2–8.8 ms and 2.8–3.7 ms; 8 of 8 runs passed. Before the partial scan, 1 run in 10 had a play frame of 5.7 ms (a pause over 4 ms): the residual risk. Photosynthesis has 285 text blocks and 1,034 line platforms in preset A. `contentEmPx` is the first paragraph's font size. Changing the preset rescans every block.
+- **Partial scan before play (ruling 3, built in week 3):** blocks are measured nearest a focus first: the viewport's middle at the summon, then the wizard (re-aimed when it moves a quarter screen). The scanner reports the band around the focus where every block is measured. The sim starts once that band covers the viewport plus one screen above and below; until the first scan is complete, newly measured platforms join the level in play each frame (`Level.addPlatforms`, existing ids unchanged), and a wizard whose box leaves the band waits until the scan catches up. Rescans (resize, preset, content) work the same way: they measure around the wizard first, and the new level replaces the old one once it covers the viewport and a screen around it, then grows; until then the wizard plays on the old level. (Keeping the old level until the whole page was re-measured left the wizard on stale platforms for seconds at the play budget.) Measured: Photosynthesis playable after ~90 ms with 42 of 285 blocks measured (305 ms when the whole page came first; 560 ms in CI under ruling 4's slices, over the 500 ms budget).
+- **Image loads:** an image that loads restarts the scan only if its size isn't fixed in the markup; Wikipedia's images carry `width` and `height`, and in CI, real image loads kept restarting a rescan that never finished.
+- **Positions (ruling 2):** after a content change the wizard may keep its pixel position locally, but every stored or sent position resolves by `fp` + `occ`, never by block number; `protocol`'s schemas and guards refuse block numbers in positions (tested).
 
 ### 5.6 Engine
 
@@ -761,7 +765,7 @@ type Push =                                                   // service worker 
 | Cost while a game is active, per Wikipedia page load in any tab | The relay (under 1 KB, no work beyond one message) and one service-worker wake-up |
 | `game.js` including assets | ≤ 400 KB gzipped (Planck is reported at about 70 KB gzipped; the asset atlas is kept ≤ 150 KB) |
 | Summon → playable | ≤ 500 ms on a typical article |
-| Per frame | Engine ≤ 3 ms, physics ≤ 2 ms, drawing ≤ 2 ms, scanning ≤ 2 ms |
+| Per frame | Engine ≤ 3 ms, physics ≤ 2 ms, drawing ≤ 2 ms, scanning ≤ 8 ms before the game is playable and ≤ 2 ms during play, at the 95th percentile, no frame over twice that (week 2 ruling 4; the unit of work is a line) |
 | Elements in the document layer | ≤ 100 (pooled) |
 | Dynamic props / active static bodies | ≤ 30 / ≤ 300 |
 | Extra memory while playing | ≤ 100 MB |
@@ -850,7 +854,7 @@ These checks fail the build. They're cheap to set up while the codebase is small
 | Restore | A fixture's DOM after a session and dismiss differs from before summon | `pnpm test:e2e` (`e2e/restore.spec.ts`) |
 | Import rules | A package imports across a forbidden boundary (Section 4.2) | `pnpm lint`: the boundary table in `eslint.config.mjs` mirrors Section 4.2 (type-only edges included), plus no relative imports between packages, no clocks or `Math.random` in `sim` and `protocol`, no `eval`, no `innerHTML`, no page storage |
 | Bundle budget | `game.js` exceeds 400 KB gzipped, or `relay.js` exceeds 1 KB (ADR-016) | `pnpm gates` (`tools/gates/bundle-size.ts`) |
-| Frame budget | The longest fixture runs below 50 fps, or a per-frame budget in Section 9 is exceeded | `pnpm test:e2e` (`e2e/frame-budget.spec.ts`): on Photosynthesis, the longest captured page, while the wizard runs: ≥ 50 fps, summon → playable ≤ 500 ms, the game's frame work (engine, drawing, camera) ≤ 5 ms; scanning ≤ 2 ms per frame plus the block in hand (`e2e/layout-scan.spec.ts`). Physics joins the frame budget with slice 3 |
+| Frame budget | The longest fixture runs below 50 fps, or a per-frame budget in Section 9 is exceeded | `pnpm test:e2e` (`e2e/frame-budget.spec.ts`): on Photosynthesis, the longest captured page, while the wizard runs: ≥ 50 fps, summon → playable ≤ 500 ms, the game's frame work (engine, drawing, camera) ≤ 5 ms; scanning ≤ 8 ms per frame before playable and ≤ 2 ms during play at the 95th percentile, no frame over twice that, over the frames of 8 pooled summons of the longest fixture (`e2e/layout-scan.spec.ts`). Physics joins the frame budget with slice 3 |
 | Page-action safety | Any action outside the allowlist fires (Section 5.13) | `pnpm test` (`packages/adapters/test/pageActions.test.ts`): every element of a page holding every kind of Wikipedia control |
 | Latency | The end-to-end suite fails with the local authority delaying replies by 250 ms (ADR-011) | `pnpm test:e2e`: the suite runs against two builds, the second with `WXT_LATENCY_MS=250`. Until skeleton slice 3 wires the authority into the game, it only checks that the build carries the delay; slice 3 adds a real grab round trip |
 | Telemetry | A metric outside the closed list, or any page identifier, enters the telemetry pipe | `pnpm test`: the closed list and sample schemas in `protocol`; the service worker's telemetry module joins when it exists |
@@ -1156,7 +1160,7 @@ Tiers keep the promise ("everything responds") while spending effort where it pa
 
 ## ADR-016: Re-injection after link travel: a relay registered only during play
 
-**Status:** Accepted by the architect (2026-12-01), amends ADR-005 · **Date:** 2026-12-01 · **Deciders:** Project owner, lead engineer
+**Status:** Accepted by the architect (2026-12-01), amends ADR-005; amendments 5–7 ratified on the week 2 report (2026-12-02), amendment 5 revised since (see its text) · **Date:** 2026-12-01 · **Deciders:** Project owner, lead engineer
 
 ### Context
 
@@ -1189,7 +1193,7 @@ browser restart ─▶ registration gone (persistAcrossSessions: false); storage
 
 **Amendments (F0 week 2 code review):**
 
-5. **The page a game starts in gets the relay too.** A registration only reaches pages loaded after it, so the summon page had no `pageshow` listener, and coming back to it from the back/forward cache didn't bring the game back. When `game.ready` arrives from a tab the game wasn't in, the worker injects `relay.js` into that page with `executeScript`. On a page that already runs a game, or whose game just ended, the relay doesn't report the load; it only listens for later restores. Pages earlier in the tab's history than the summon page still have no relay: the game comes back at the next page load there. Playwright turns the back/forward cache off by default, so the end-to-end tests of restores turn it back on.
+5. **The page a game starts in gets the relay too.** A registration only reaches pages loaded after it, so the summon page had no `pageshow` listener, and coming back to it from the back/forward cache didn't bring the game back. The worker injects `relay.js` into that page with `executeScript` **at the summon, right behind `game.js`** (revised in week 3: it first did so after `game.ready`, and #23's CI showed a link followed within ~350 ms beating it; a test now holds the worker busy while a link is followed). On a page that already runs a game, or whose game just ended, the relay doesn't report the load; it only listens for later restores. On an ineligible page it reports once, hears `stale` and removes itself. **Pages earlier in the tab's history than the summon page** have no relay (accepted for F0, week 2 ruling 5): the game returns at the next page load in that tab, or on a toolbar press. Playwright turns the back/forward cache off by default, so the end-to-end tests of restores turn it back on.
 6. **A relay stops once the game is over.** Pages loaded during play keep the relay's listener after the registration is gone. The worker answers `relay.pageLoaded` with `stale` when no game is active, and the relay removes its listener: each page from a finished game wakes the worker once at most, on its first restore.
 7. **No lock against interleaving.** The worker keeps no state in variables, so its handlers can interleave at every `await`: a second toolbar click during start-up could leave a game recorded with nothing on screen, or the relay registered with no game. Instead, `game.ready` records first and checks second: it asks the tab whether the game runs, has ended, or is absent (a page still loading). A game that ends (Escape, the toolbar, a crash) leaves a mark in its page's isolated world (`__webwizGameEnded`) and sends `game.toggle`; a page hide or a move doesn't. If the check finds the mark, the worker ends the game, unless another tab holds it by then. A dismissal after the check finds the record and ends the game itself. An end-to-end test clicks twice at gaps from 0 to 250 ms and requires the game, the record and the relay to be all on or all off; the 2–4 ms gaps caught a version that left the relay behind.
 
@@ -1224,6 +1228,7 @@ The relay accepts small costs during play: a few hundred bytes of script in each
 
 ## 15. Open questions
 
+- **Pinned (2026-12-02): the scan's 2× cap during play.** Ruling 4's "no frame over twice the budget" fails rarely in CI: 1 play frame in 1,694 at 4.4 ms (cap 4 ms), from a pause that traces don't attribute to forced layout (minor collections measure up to 2.7 ms; the machine may also stall the renderer). Every other budget passes with margin. The test stays as written and #25 stays red on it until this is settled. Candidates: plan play frames to end near 1.0 ms (a 3 ms pause allowance); cut allocation (normalization without generators); or the architect's view on a single-frame cap measured over thousands of frames on a shared CI machine.
 - Default keyboard shortcut.
 - Healing timer length.
 - HUD and placeholder style (recommendation: skeuomorphic HUD; the placeholder as 8-bit glitch, matching the bible's front-end vs. back-end look).
@@ -1282,6 +1287,15 @@ The relay accepts small costs during play: a few hundred bytes of script in each
 ---
 
 ## 17. Change log
+
+**v0.6 (2026-12-02): rulings on the F0 week 2 report.**
+
+1. **Ratified:** ADR-016 amendments 5–7; normalization spans as extra output, with round-trip invariant tests (ADR doc, ADR-001); preset B's first-line edge and clipping by solids; the outermost `figure`, `table` and `pre` as solids until the classifier; commands in `protocol/commands.ts` with the 1,024 cap.
+2. **Ratified with a constraint:** after a content change the wizard may keep its pixel position locally, but every stored or sent position resolves by `fp` + `occ`, never by block number (Section 5.5).
+3. **Changed:** the sim starts once the viewport plus one screen above and below is scanned, not the whole page; the scanner keeps its frontier ahead of the wizard, and a wizard that reaches unscanned space is held until the scan catches up (Section 5.5; built in week 3, ahead of plan, because ruling 4's slices put summon → playable at 560 ms in CI, over the 500 ms budget).
+4. **Scan budget:** the unit of work is a line; up to 8 ms a frame before playable, 2 ms during play; checked at the 95th percentile of frames on the longest fixture, no frame over 2× the budget (Sections 5.5, 9, 11.1). **Proposed clarification, approved by the owner, for the architect to confirm:** the test pools the frames of 8 summons, because one summon of the longest fixture is playable after only 6–7 frames (with ruling 3), where a 95th percentile is just the slowest frame. The numbers are unchanged.
+5. **Back past the summon page:** accepted for F0; the game returns at the next page load in that tab or on a toolbar press (ADR-016, amendment 5).
+6. **Owner decisions (week 3 plan):** the relay is injected at the summon, not after `game.ready` (amendment 5 revised); `tools/tuning-panel` and `tools/level-inspector` may import `render`, `sim` and `content`, bundled only in the playtest build; `expectedRev` writes may serialize through an in-memory queue in the worker (it holds no durable state); Parsoid fixtures come from page views with `?useparsoid=1`; playtest tuning values stay in memory, with "copy values".
 
 **v0.5 (2026-12-01): rulings on the F0 week 1 report.**
 

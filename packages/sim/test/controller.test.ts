@@ -376,3 +376,25 @@ describe("spatial index (Section 5.5)", () => {
     }
   });
 });
+
+describe("a level that grows as the scan goes (ruling 3 on the week 2 report)", () => {
+  const base = { solids: [], width: 2000, height: 3000, contentEmPx: 16 };
+  const plat = (y: number, blockId: number) => ({ x0: 100, x1: 900, y, blockId, charStart: 0, charEnd: 50, kind: "line" as const });
+
+  it("adds platforms with new ids, found by the grid like the first ones", () => {
+    const level = buildLevel({ ...base, platforms: [plat(500, 0)] });
+    level.addPlatforms([plat(1200, 1), plat(2600, 2)]);
+    expect(level.platforms.map((p) => [p.id, p.y])).toEqual([[0, 500], [1, 1200], [2, 2600]]);
+    expect(level.platformsIn(0, 1100, 2000, 1300).map((p) => p.id)).toEqual([1]);
+    expect(level.platformsIn(0, 0, 2000, 3000).map((p) => p.id)).toEqual([0, 1, 2]);
+  });
+
+  it("lets a falling wizard land on a platform added after it started", () => {
+    const level = buildLevel({ ...base, platforms: [] });
+    const world = createWorld(level, TUNING, { x: 400, y: 100 });
+    level.addPlatforms([plat(400, 0)]);
+    for (let i = 0; i < 60 && !world.wizard.onGround; i++) step(world, [], FIXED_DT);
+    expect(world.wizard.ground).toEqual({ kind: "platform", id: 0 });
+    expect(world.wizard.y + world.wizard.h).toBeCloseTo(400, 6);
+  });
+});

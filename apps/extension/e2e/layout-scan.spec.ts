@@ -1,6 +1,6 @@
 // The layout scan (extension doc, Section 5.5) on captured Wikipedia pages, in
 // real Chromium with Wikipedia's stylesheets.
-import { manifest } from "@webwiz/test-fixtures";
+import { manifest, pageHtml } from "@webwiz/test-fixtures";
 import { articleUrl, expect, gameCall, gameStatus, test, toggleGame } from "./fixtures";
 
 type Platform = { x0: number; x1: number; y: number; blockId: number; charStart: number; charEnd: number; kind: string };
@@ -11,7 +11,7 @@ const scanned = async (sw: Parameters<typeof gameStatus>[0], url: string) => {
   await expect.poll(async () => {
     const s = (await gameStatus(sw, url))?.scan;
     return s !== undefined && s.total > 0 && s.scanned === s.total;
-  }, { timeout: 15_000 }).toBe(true);
+  }, { timeout: 20_000 }).toBe(true); // the whole page: seconds at the play budget on a slow machine
   return (await gameCall<Level>(sw, url, "level")) as Level;
 };
 
@@ -109,15 +109,67 @@ for (const page of manifest().pages) {
   });
 }
 
-test("the scan stays near its per-frame budget on the longest page", async ({ context, serviceWorker }) => {
-  const url = articleUrl("Photosynthesis");
+// Ruling 4 on the week 2 report: the unit of work is a line; up to 8 ms a frame
+// before the game is playable, 2 ms during play. Checked as written: the 95th
+// percentile of scan frames within the budget, and no frame over twice it. The
+// frames of 8 summons are pooled: one summon of the longest fixture is playable
+// after 6–7 frames (ruling 3), where a 95th percentile is just the slowest frame
+// (clarification proposed with the week 2 rulings; the numbers are unchanged).
+const LONGEST = [...manifest().pages].sort((a, b) => pageHtml(b).length - pageHtml(a).length)[0]!.pageName;
+const SUMMONS = 8;
+
+const p95 = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.ceil(xs.length * 0.95) - 1)] as number;
+
+test(`scan frames stay within budget on the longest fixture (${LONGEST}), over ${SUMMONS} summons`, async ({ context, serviceWorker }) => {
+  test.setTimeout(300_000);
+  const url = articleUrl(LONGEST);
+  const loading: number[] = [];
+  const playing: number[] = [];
+  for (let i = 0; i < SUMMONS; i++) {
+    const tab = await context.newPage();
+    await tab.setViewportSize({ width: 1280, height: 800 });
+    await tab.goto(url);
+    await toggleGame(serviceWorker, url);
+    await expect.poll(async () => (await gameStatus(serviceWorker, url))?.playing, { timeout: 15_000 }).toBe(true);
+    await scanned(serviceWorker, url);
+    // Scanning during play: switch to the costliest preset, then reflow the page.
+    await gameCall(serviceWorker, url, "setDensity", "A");
+    await scanned(serviceWorker, url);
+    await tab.setViewportSize({ width: 1000, height: 800 });
+    await tab.waitForTimeout(400);
+    await scanned(serviceWorker, url);
+    const frames = (await gameStatus(serviceWorker, url))!.perf.scanFrames;
+    loading.push(...frames.loading);
+    playing.push(...frames.playing);
+    await toggleGame(serviceWorker, url); // dismiss
+    await tab.close();
+  }
+
+  const summary = (xs: number[]) => `${xs.length} frames, p95 ${p95(xs).toFixed(2)} ms, max ${Math.max(...xs).toFixed(2)} ms`;
+  console.log(`${LONGEST} scan over ${SUMMONS} summons: before playable ${summary(loading)}; during play ${summary(playing)}`);
+  expect(loading.length).toBeGreaterThanOrEqual(40);
+  expect(playing.length).toBeGreaterThanOrEqual(100);
+  expect(p95(loading)).toBeLessThanOrEqual(8);
+  expect(Math.max(...loading)).toBeLessThanOrEqual(16);
+  expect(p95(playing)).toBeLessThanOrEqual(2);
+  expect(Math.max(...playing)).toBeLessThanOrEqual(4);
+});
+
+// Ruling 3 on the week 2 report: play starts once the viewport and one screen
+// above and below are measured; the rest of the page joins while the wizard plays.
+test(`play starts before the whole page is scanned, and the level grows (${LONGEST})`, async ({ context, serviceWorker }) => {
+  const url = articleUrl(LONGEST);
   const tab = await context.newPage();
   await tab.setViewportSize({ width: 1280, height: 800 });
   await tab.goto(url);
   await toggleGame(serviceWorker, url);
-  await gameCall(serviceWorker, url, "setDensity", "A"); // the costliest preset
-  await scanned(serviceWorker, url);
-  const { maxStepMs } = (await gameStatus(serviceWorker, url))!.scan;
-  console.log(`longest scan step on Photosynthesis, preset A: ${maxStepMs.toFixed(2)} ms`);
-  expect(maxStepMs).toBeLessThan(8); // 2 ms budget, plus at most one block finishing
+  await expect.poll(async () => (await gameStatus(serviceWorker, url))?.playing, { timeout: 15_000 }).toBe(true);
+  const first = (await gameStatus(serviceWorker, url))!;
+  expect(first.growing).toBe(true);
+  expect(first.scan.scanned).toBeLessThan(first.scan.total);
+  await expect.poll(async () => (await gameStatus(serviceWorker, url))?.growing, { timeout: 15_000 }).toBe(false);
+  const done = (await gameStatus(serviceWorker, url))!;
+  expect(done.scan.scanned).toBe(done.scan.total);
+  expect(done.held).toBe(false);
+  console.log(`${LONGEST}: playable after ${done.perf.playableAfterMs?.toFixed(0)} ms with ${first.scan.scanned} of ${first.scan.total} blocks measured`);
 });

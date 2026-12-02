@@ -42,6 +42,12 @@ export type Level = {
   platformsIn(x0: number, y0: number, x1: number, y1: number): Platform[];
   /** Solids touching the rectangle (edges inclusive), in id order. */
   solidsIn(x0: number, y0: number, x1: number, y1: number): Solid[];
+  /**
+   * Adds platforms as the scan measures them, with the next ids (ruling 3 on the
+   * week 2 report: play starts before the whole page is scanned). Existing ids
+   * never change, so the wizard's ground stays valid.
+   */
+  addPlatforms(inputs: readonly PlatformInput[]): void;
 };
 
 /** Uniform grid cells of about 256 px (Section 5.5). */
@@ -77,6 +83,11 @@ export const buildLevel = (input: LevelInput): Level => {
   const solids: Solid[] = input.solids.map((s, id) => ({ ...s, id }));
   const platformGrid = makeGrid();
   const solidGrid = makeGrid();
+  const addPlatform = (input: PlatformInput) => {
+    const p: Platform = { ...input, id: platforms.length };
+    platforms.push(p);
+    platformGrid.add(p.id, p.x0, p.y, p.x1, p.y);
+  };
   for (const p of platforms) platformGrid.add(p.id, p.x0, p.y, p.x1, p.y);
   for (const s of solids) solidGrid.add(s.id, s.x, s.y, s.x + s.w, s.y + s.h);
   return {
@@ -95,5 +106,6 @@ export const buildLevel = (input: LevelInput): Level => {
         .candidates(x0, y0, x1, y1)
         .map((id) => solids[id] as Solid)
         .filter((s) => s.x + s.w >= x0 && s.x <= x1 && s.y + s.h >= y0 && s.y <= y1),
+    addPlatforms: (inputs) => inputs.forEach(addPlatform),
   };
 };
