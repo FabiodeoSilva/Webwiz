@@ -1291,6 +1291,7 @@ Every gate runs offline in CI; clones grow by about 10 MB; the gate forces a dec
 
 ## 15. Open questions
 
+- **Pinned (2026-12-02): the long article for 3a/3b.** The plan asks for a fixture over 1,500 blocks. Of 24 long articles counted (legacy engine), none reaches it: United States 1,440, Russian invasion of Ukraine 1,385, Israel 1,361, India 1,206 (the rest under 1,300; most of their blocks are reference-list items). Wikipedia's API then answered 429 (rate limit) to anonymous requests, so the search stopped. Options: after the limit clears, one "long pages" ranking request and 3–4 fetches; lower the bar to ~1,400 (United States); or run the search with `WIKIMEDIA_TOKEN` (an environment variable for the capture tool, never a network secret for a Wikipedia host). Until then, the longest captured fixture stands in for the long article in the budget tests.
 - Default keyboard shortcut.
 - Healing timer length.
 - HUD and placeholder style (recommendation: skeuomorphic HUD; the placeholder as 8-bit glitch, matching the bible's front-end vs. back-end look).

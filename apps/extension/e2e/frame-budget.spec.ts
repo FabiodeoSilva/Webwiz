@@ -3,9 +3,11 @@
 // 500 ms, and the game's own frame work (engine, drawing, camera) within 5 ms
 // (engine 3 ms + drawing 2 ms; physics joins with slice 3). Scanning has its
 // own 2 ms budget, checked in layout-scan.spec.ts.
+import { manifest, pageHtml } from "@webwiz/test-fixtures";
 import { articleUrl, expect, gameStatus, test, toggleGame } from "./fixtures";
 
-const LONGEST_FIXTURE = "Photosynthesis";
+// The longest captured page (legacy engine): United States while the long article is pinned (Section 15).
+const LONGEST_FIXTURE = [...manifest().pages.filter((p) => p.engine === "legacy")].sort((a, b) => pageHtml(b).length - pageHtml(a).length)[0]!.pageName;
 
 test("the longest fixture runs at 50 fps or more while playing, within the frame budgets", async ({ context, serviceWorker }) => {
   const url = articleUrl(LONGEST_FIXTURE);

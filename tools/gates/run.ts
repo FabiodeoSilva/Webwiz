@@ -5,18 +5,21 @@
 import { requireBuild } from "./build-output.ts";
 import { checkBundleSize } from "./bundle-size.ts";
 import { checkCodegen } from "./codegen.ts";
+import { checkFixtureSize } from "./fixture-size.ts";
 import { checkPermissions } from "./permissions.ts";
 import { checkPlaytestTools } from "./playtest-tools.ts";
 import { checkRemoteCode } from "./remote-code.ts";
 
 requireBuild();
 const size = checkBundleSize();
+const fixtures = checkFixtureSize();
 const results: [string, string[]][] = [
   ["Permissions", checkPermissions()],
   ["Bundle budget", size.problems],
   ["No WebAssembly or remote code", checkRemoteCode()],
   ["No code generation in the game", checkCodegen()],
   ["No playtest tools in production", checkPlaytestTools()],
+  ["Fixture size", fixtures.problems],
 ];
 
 let failed = false;
@@ -25,5 +28,5 @@ for (const [gate, problems] of results) {
   for (const p of problems) console.log(`      ${p}`);
   failed ||= problems.length > 0;
 }
-console.log(`      (${size.report})`);
+console.log(`      (${size.report}; ${fixtures.report})`);
 if (failed) process.exit(1);

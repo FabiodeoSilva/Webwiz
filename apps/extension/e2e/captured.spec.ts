@@ -4,8 +4,8 @@ import { manifest } from "@webwiz/test-fixtures";
 import { articleUrl, expect, gameStatus, htmlChildren, WITH_GAME, serialize, test, toggleGame } from "./fixtures";
 
 for (const page of manifest().pages) {
-  test(`${page.pageName}: summon reads the identity, dismiss leaves the page byte-identical`, async ({ context, serviceWorker }) => {
-    const url = articleUrl(page.pageName);
+  test(`${page.pageName} (${page.engine}): summon reads the identity, dismiss leaves the page byte-identical`, async ({ context, serviceWorker }) => {
+    const url = articleUrl(page.pageName, page.engine);
     const tab = await context.newPage();
     await tab.goto(url);
     // Wikipedia's own stylesheets applied: Vector's layout is there.

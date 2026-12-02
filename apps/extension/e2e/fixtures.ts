@@ -34,7 +34,9 @@ export const serveWikipedia = async (context: BrowserContext): Promise<void> => 
       await route.fulfill({ contentType: "text/html; charset=utf-8", body: readFileSync(synthetic, "utf8") });
       return;
     }
-    const captured = name ? findPage(name) : undefined;
+    // Like Wikipedia: ?useparsoid=1 asks for the Parsoid rendering, anything else gets the legacy one.
+    const engine = new URL(url).searchParams.get("useparsoid") === "1" ? "parsoid" : "legacy";
+    const captured = name ? findPage(name, engine) : undefined;
     if (captured) {
       await route.fulfill({ contentType: "text/html; charset=utf-8", body: pageHtml(captured) });
       return;
@@ -50,7 +52,9 @@ export const serveWikipedia = async (context: BrowserContext): Promise<void> => 
   });
 };
 
-export const articleUrl = (title: string) => `https://en.wikipedia.org/wiki/${title}`;
+/** An article's URL; a Parsoid capture is asked for the way Wikipedia is, with ?useparsoid=1. */
+export const articleUrl = (title: string, engine: "legacy" | "parsoid" = "legacy") =>
+  `https://en.wikipedia.org/wiki/${title}${engine === "parsoid" ? "?useparsoid=1" : ""}`;
 
 /** A page off Wikipedia, for leaving it in the game tab. */
 export const OUTSIDE_URL = "https://example.org/";

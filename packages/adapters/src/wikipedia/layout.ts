@@ -26,7 +26,8 @@ export type TextLayout<N = Node> = {
 };
 
 /** Part of a line: a box and the normalized characters in it. */
-export type Fragment = { box: Box; start: number; end: number };
+/** Part of a line: a box and the normalized characters in it; `math` marks text inside a MathML formula. */
+export type Fragment = { box: Box; start: number; end: number; math?: boolean };
 export type Line = { x0: number; x1: number; top: number; bottom: number; start: number; end: number };
 
 const hasArea = (b: Box) => b.right > b.left && b.bottom > b.top;
@@ -102,20 +103,39 @@ export const nodeFragments = <N>(layout: TextLayout<N>, span: TextSpan<N>): Frag
 
 /**
  * Groups fragments into lines, in reading order. Walking the characters in order,
- * a fragment starts a new line when it wraps: it begins left of the line's right
- * end and sits below the line (its vertical middle past the line's bottom).
- * Subscripts and stacked super/subscripts (HCO₃⁻) stick out above or below their
- * line but don't wrap, so they stay on it. A line's top is the top of its widest
- * fragment: the text, not a script poking above it.
+ * a fragment starts a new line when:
+ * - it wraps: it begins left of the line's right end and its middle is below the
+ *   line. Subscripts and stacked super/subscripts (HCO₃⁻) stick out of their line
+ *   but don't wrap;
+ * - or it moved far: its middle is more than one text height above or below the
+ *   line, as when text continues at the head of the next column of a reference
+ *   list, to the right of where it was.
+ * Text inside MathML never starts a line: Chrome lays formulas out in two
+ * dimensions (a denominator below and left of its numerator, an exponent raised
+ * well above the line), so a formula joins the line it's on.
+ * A line's top is the top of its widest fragment: the text, not a script poking
+ * above it.
  */
 export const groupLines = (fragments: readonly Fragment[]): Line[] => {
-  const lines: (Line & { widest: number })[] = [];
+  const lines: (Line & { widest: number; textTop: number; textBottom: number })[] = [];
   for (const f of [...fragments].sort((a, b) => a.start - b.start || a.box.top - b.box.top)) {
     const line = lines.at(-1);
     const width = f.box.right - f.box.left;
-    const wraps = !line || ((f.box.top + f.box.bottom) / 2 > line.bottom && f.box.left < line.x1 - 1);
+    const mid = (f.box.top + f.box.bottom) / 2;
+    const h = line ? line.textBottom - line.textTop : 0;
+    const wraps = !line || (!f.math && ((mid > line.bottom && f.box.left < line.x1 - 1) || mid > line.textBottom + h || mid < line.textTop - h));
     if (wraps) {
-      lines.push({ x0: f.box.left, x1: f.box.right, top: f.box.top, bottom: f.box.bottom, start: f.start, end: f.end, widest: width });
+      lines.push({
+        x0: f.box.left,
+        x1: f.box.right,
+        top: f.box.top,
+        bottom: f.box.bottom,
+        start: f.start,
+        end: f.end,
+        widest: width,
+        textTop: f.box.top,
+        textBottom: f.box.bottom,
+      });
       continue;
     }
     line.x0 = Math.min(line.x0, f.box.left);
@@ -125,9 +145,11 @@ export const groupLines = (fragments: readonly Fragment[]): Line[] => {
     if (width > line.widest) {
       line.widest = width;
       line.top = f.box.top;
+      line.textTop = f.box.top;
+      line.textBottom = f.box.bottom;
     }
   }
-  return lines.map(({ widest: _, ...line }) => line);
+  return lines.map(({ widest: _w, textTop: _t, textBottom: _b, ...line }) => line);
 };
 
 export type BlockPlatformOptions = {
@@ -429,7 +451,9 @@ export const createScanner = (o: ScannerOptions): Scanner => {
       return true;
     }
     if (job.fragmenter.step()) {
-      job.fragments.push(...job.fragmenter.fragments());
+      const node = (spans[job.span] as TextSpan<Node>).node;
+      const inMath = node.parentElement?.closest("math") != null;
+      for (const f of job.fragmenter.fragments()) job.fragments.push(inMath ? { ...f, math: true } : f);
       job.fragmenter = null;
       job.span++;
     }

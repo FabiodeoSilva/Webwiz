@@ -125,6 +125,36 @@ describe("groupLines", () => {
   });
 });
 
+describe("groupLines on real-page shapes (week 4 fixtures)", () => {
+  it("doesn't split a line at MathML: a denominator below and to the left, an exponent far above", () => {
+    const lines = groupLines([
+      { box: { left: 0, top: 100, right: 200, bottom: 117 }, start: 0, end: 20 },
+      { box: { left: 200, top: 94, right: 220, bottom: 108 }, start: 20, end: 21, math: true }, // numerator
+      { box: { left: 198, top: 115, right: 222, bottom: 130 }, start: 21, end: 22, math: true }, // denominator: its middle below the line
+      { box: { left: 222, top: 72, right: 230, bottom: 86 }, start: 22, end: 23, math: true }, // an exponent raised far above
+      { box: { left: 232, top: 100, right: 500, bottom: 117 }, start: 23, end: 50 },
+      { box: { left: 0, top: 126, right: 300, bottom: 143 }, start: 50, end: 80 },
+    ]);
+    expect(lines.map((l) => [l.top, l.start, l.end])).toEqual([
+      [100, 0, 50],
+      [126, 50, 80],
+    ]);
+  });
+
+  it("starts a new line when the text continues in the next column, up or down", () => {
+    const lines = groupLines([
+      { box: { left: 0, top: 900, right: 380, bottom: 917 }, start: 0, end: 40 }, // the foot of column 1
+      { box: { left: 420, top: 100, right: 800, bottom: 117 }, start: 40, end: 80 }, // the head of column 2
+      { box: { left: 420, top: 126, right: 600, bottom: 143 }, start: 80, end: 99 },
+    ]);
+    expect(lines.map((l) => [l.x0, l.top, l.start, l.end])).toEqual([
+      [0, 900, 0, 40],
+      [420, 100, 40, 80],
+      [420, 126, 80, 99],
+    ]);
+  });
+});
+
 describe("blockPlatforms", () => {
   const lines = [
     { x0: 0, x1: 500, top: 100, bottom: 116, start: 3, end: 40 },

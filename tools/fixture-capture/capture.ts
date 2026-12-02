@@ -1,8 +1,13 @@
 // tools/fixture-capture: saves Wikipedia pages as test fixtures
 // (CLAUDE.md "Testing notes"; extension doc, Sections 11 and 12).
 //
-//   pnpm capture Toaster Kettle Photosynthesis
+//   pnpm capture Toaster Kettle Photosynthesis              (both engines)
+//   pnpm capture --engine parsoid Toaster                    (one engine)
 //
+// - Each page is captured from its normal page view with the engine named
+//   explicitly (owner decision D4, ratified with week 3 ruling 4): `?useparsoid=0`
+//   for the legacy parser, `?useparsoid=1` for Parsoid. Fetches are spaced out:
+//   requests to Wikipedia stay rare (CLAUDE.md).
 // - Page views are fetched anonymously: Wikipedia refuses OAuth on anything but
 //   the API ("OAuth can only be used with the API"). Requests carry a descriptive
 //   User-Agent, plus WIKIMEDIA_CONTACT when set (never added by default, so no
@@ -27,6 +32,8 @@ type Element = DefaultTreeAdapterMap["element"];
 
 export const FIXTURES_DIR = fileURLToPath(new URL("../../packages/test-fixtures/", import.meta.url));
 const ORIGIN = "https://en.wikipedia.org";
+/** Pause between page captures: requests to Wikipedia stay rare (CLAUDE.md). */
+const FETCH_GAP_MS = 2_000;
 const USER_AGENT = `WebWizard-fixture-capture/0.1 (test fixtures for a browser game; read-only${process.env["WIKIMEDIA_CONTACT"] ? `; ${process.env["WIKIMEDIA_CONTACT"]}` : ""})`;
 
 export type PageEntry = {
@@ -35,12 +42,13 @@ export type PageEntry = {
   pageName: string;
   pageId: number;
   rev: number;
-  engine: "legacy";
+  engine: Engine;
   url: string;
   file: string;
   stylesheets: string[];
   capturedAt: string;
 };
+export type Engine = "legacy" | "parsoid";
 export type Manifest = { pages: PageEntry[]; resources: Record<string, string> };
 
 const isElement = (n: Node): n is Element => "tagName" in n;
@@ -111,8 +119,8 @@ export const attribution = (m: Manifest): string =>
     "",
   ].join("\n");
 
-export const capture = async (title: string, manifest: Manifest): Promise<PageEntry> => {
-  const url = `${ORIGIN}/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}`;
+export const capture = async (title: string, manifest: Manifest, engine: Engine = "legacy"): Promise<PageEntry> => {
+  const url = `${ORIGIN}/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}?useparsoid=${engine === "parsoid" ? 1 : 0}`;
   const doc = parse(await fetchText(url));
   const config = stripScripts(doc);
   if (!config) throw new Error(`${title}: no inline MediaWiki config script (is this an article page?)`);
@@ -136,7 +144,7 @@ export const capture = async (title: string, manifest: Manifest): Promise<PageEn
   // Page names that need sanitizing get a short hash, so two names can't share a file ("C++" and "C__").
   const safeName = pageName.replace(/[^A-Za-z0-9_().-]/g, "_");
   const fileName = safeName === pageName ? safeName : `${safeName}-${createHash("sha1").update(pageName).digest("hex").slice(0, 8)}`;
-  const file = `pages/en/${fileName}.html.gz`;
+  const file = `pages/en/${fileName}${engine === "parsoid" ? ".parsoid" : ""}.html.gz`;
   writeGz(file, serialize(doc));
   const entry: PageEntry = {
     lang: "en",
@@ -144,7 +152,7 @@ export const capture = async (title: string, manifest: Manifest): Promise<PageEn
     pageName,
     pageId,
     rev,
-    engine: "legacy",
+    engine,
     url,
     file,
     stylesheets,
@@ -155,12 +163,18 @@ export const capture = async (title: string, manifest: Manifest): Promise<PageEn
 };
 
 const main = async () => {
-  const titles = process.argv.slice(2);
-  if (titles.length === 0) throw new Error("Usage: pnpm capture <Title> [<Title>...]");
+  const args = process.argv.slice(2);
+  const at = args.indexOf("--engine");
+  const choice = at >= 0 ? args.splice(at, 2)[1] : "both";
+  const engines: Engine[] = choice === "both" ? ["legacy", "parsoid"] : choice === "legacy" || choice === "parsoid" ? [choice] : [];
+  if (args.length === 0 || engines.length === 0) throw new Error("Usage: pnpm capture [--engine legacy|parsoid|both] <Title> [<Title>...]");
   const manifest = loadManifest();
-  for (const title of titles) {
-    const entry = await capture(title, manifest);
-    console.log(`captured ${entry.pageName}: page ${entry.pageId}, revision ${entry.rev}, ${entry.stylesheets.length} stylesheets`);
+  for (const title of args) {
+    for (const engine of engines) {
+      const entry = await capture(title, manifest, engine);
+      console.log(`captured ${entry.pageName} (${engine}): page ${entry.pageId}, revision ${entry.rev}, ${entry.stylesheets.length} stylesheets`);
+      await new Promise((r) => setTimeout(r, FETCH_GAP_MS));
+    }
   }
   manifest.pages.sort((a, b) => a.pageName.localeCompare(b.pageName));
   writeFileSync(join(FIXTURES_DIR, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
