@@ -5,20 +5,23 @@ import type { NormNode } from "../../src/index.js";
 type P5Node = DefaultTreeAdapterMap["childNode"] | DefaultTreeAdapterMap["document"];
 
 let textCounter = 0;
-const toNorm = (node: P5Node): NormNode<string> | null => {
+/** Elements inside a reference list get the ref "references>tag" (S5 compares those lists as sets). */
+const toNorm = (node: P5Node, inReferences = false): NormNode<string> | null => {
   // Text nodes get a ref too ("#text-N"), for testing spans.
   if (node.nodeName === "#text") return { type: "text", text: (node as { value: string }).value, ref: `#text-${textCounter++}` };
   if (!("tagName" in node)) return null; // comments, doctype
   const attrs: Record<string, string> = {};
   for (const a of node.attrs) attrs[a.name] = a.value;
-  const children = node.childNodes.map(toNorm).filter((c): c is NormNode<string> => c !== null);
+  const classes = (attrs["class"] ?? "").split(/\s+/).filter(Boolean);
+  const inside = inReferences || (node.tagName === "ol" && classes.includes("references"));
+  const children = node.childNodes.map((c) => toNorm(c, inside)).filter((c): c is NormNode<string> => c !== null);
   return {
     type: "element",
     tag: node.tagName,
-    classes: (attrs["class"] ?? "").split(/\s+/).filter(Boolean),
+    classes,
     attrs,
     children,
-    ref: node.tagName, // tests only need to see which element a block came from
+    ref: inReferences ? `references>${node.tagName}` : node.tagName, // tests only need to see which element a block came from
   };
 };
 

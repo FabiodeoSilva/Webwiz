@@ -5,11 +5,11 @@
 | | |
 |---|---|
 | **Status** | ADR-001 to ADR-004, ADR-012 and ADR-014: Proposed. ADR-011, ADR-013 and ADR-015: the owner's decisions are accepted (2026-12-01); their design details are Proposed |
-| **Version** | 1.5: the architect's rulings on the F0 week 1 report (fingerprint finalizer, air re-anchoring, ratified codec, `ObjectId` and Wikimedia access for tools); see Appendix D |
-| **Date** | 2026-12-01 |
+| **Version** | 1.6: normalization draft version 3 and the owner's ruling on reference-list order in the cross-engine test (spike S5); see Appendix D |
+| **Date** | 2026-12-02 |
 | **Deciders** | Project owner, lead engineer |
 | **Scope** | The Web Wizard browser game ("The Overweb", Season 0: *The Great Library*) |
-| **Related** | `docs/architecture/WebWizard_Extension_Architecture.md` (v0.4): ADR-005 to ADR-010, and the Foundations phase (F0) that comes before milestone M1 |
+| **Related** | `docs/architecture/WebWizard_Extension_Architecture.md` (v0.8): ADR-005 to ADR-010, and the Foundations phase (F0) that comes before milestone M1 |
 
 ---
 
@@ -163,18 +163,18 @@ Air positions are measured in **content em**: the computed font size of the arti
 
 #### Normalization draft (until S5 and S11 freeze a version)
 
-The exact rules `protocol/normalize` runs today (`normVersion` 2: version 2 added the fingerprint finalizer). They are a draft: spikes S5 and S11 test them on captured pages, and whichever version passes is frozen at the F0 exit gate as "normalization v1" (the extension doc's exit gate). `normVersion` counts every change to the output, so it keeps rising until then.
+The exact rules `protocol/normalize` runs today (`normVersion` 3: version 2 added the fingerprint finalizer; version 3 drops citation backlinks and keys figures by the stored file, both found by S5 on captured pages). They are a draft: spikes S5 and S11 test them on captured pages, and whichever version passes is frozen at the F0 exit gate as "normalization v1" (the extension doc's exit gate). `normVersion` counts every change to the output, so it keeps rising until then.
 
 - **Input:** a DOM-free tree of the content root (elements with tag, classes and attributes; text nodes). The extension's adapter builds it from the live page; tests and, later, the server build it from HTML. Only markup is read.
 - **Dropped with everything inside:**
   - tags: `script`, `style`, `link`, `meta`, `noscript`, `template`
-  - classes: `reference` (citation markers), `mw-editsection` ("[edit]"), `navbox`, `vertical-navbox`, `ambox` (maintenance boxes), `metadata`, `mw-collapsed` and `collapsed` (collapsed by default)
+  - classes: `reference` (citation markers), `mw-editsection` ("[edit]"), `mw-cite-backlink` (a note's links back to its citations: "^ a b" in one engine, "↑ 1 2" in the other), `navbox`, `vertical-navbox`, `ambox` (maintenance boxes), `metadata`, `mw-collapsed` and `collapsed` (collapsed by default)
 - **Block tags:** `p`; `h2`–`h6` (heading); `li`; `figcaption` and table `caption` (caption); `td` and `th` (cell); `blockquote` (quote); `figure`. Inside a `table` with the `infobox` class, each `tr` is one infobox-row block and its cells aren't blocks of their own; the infobox's `caption` (its title) is a caption block.
 - **A block's text is its own text:** descendant text, minus dropped subtrees and minus nested blocks, which become blocks of their own in source order. Text outside every block isn't indexed.
 - **Spacing:** inline elements (`a`, `b`, `i`, `span`, `sup` and the other phrasing tags) join their text directly. Every other element inside a block, `br` included, adds a space before and after, so engines that space tags differently still agree.
 - **Cleanup:** Unicode NFC, then every run of whitespace (ECMAScript `\s`, which includes no-break spaces) becomes one space, then trim.
 - **Empty blocks are dropped,** except figures, which stay as anchors for images.
-- **Stable keys:** `heading:<text>`; `file:<name>` from a figure's first link to `File:` (either engine's link format, percent-decoded, underscores as spaces); `infobox:<label>` from a row's `th` with the `infobox-label` class, read as plain text (block markup inside a label never becomes a block of its own).
+- **Stable keys:** `heading:<text>`; `file:<name>` from the stored file an `img` in the figure shows (the path segment after the two hash directories of its `src`, as in `…/e/e9/Name.jpg/250px-Name.jpg`), else from the figure's first link to `File:` (either engine's link format); percent-decoded, underscores as spaces. The image comes first because the engines' links disagree: one links the stored file, the other the name as written, which can be a redirect or differ in case; `infobox:<label>` from a row's `th` with the `infobox-label` class, read as plain text (block markup inside a label never becomes a block of its own).
 - **Sections:** a heading closes every open heading at its level or deeper; a block's section path is the texts of the open headings, outermost first, and a heading belongs to its own section. Before the first heading, the path is empty.
 - **BlockRef fields:**
   - `fp`: FNV-1a 64-bit over the block text's UTF-8 bytes (lone surrogates as U+FFFD), **then MurmurHash3's 64-bit finalizer (`fmix64`), keeping the low 53 bits**: `h ^= h >> 33; h *= 0xff51afd7ed558ccd; h ^= h >> 33; h *= 0xc4ceb9fe1a85ec53; h ^= h >> 33` (mod 2^64), then `h & (2^53 − 1)`. Ratified 2026-12-01; permanent once anchors are saved. Why the finalizer: in FNV, the low bits of the hash depend only on the low bits of the input bytes, so plain truncation keeps the weakest bits. Two texts that differ only in one byte's top bit always shared the low 7 bits of the old `fp` (20,000 of 20,000 random 40-byte pairs; ideal is about 156). Xor-folding the top 11 bits down helps but not enough (607). With the finalizer: 163, and a one-bit change in the input flips 26.5 of the 53 output bits on average. It runs once per block, not per byte, so its cost is negligible. It's simple to reproduce on the server in any language. It isn't collision-resistant against a deliberate attacker, and doesn't need to be: `occ`, `sec`, `ord` and `quote` back it up.
@@ -184,6 +184,7 @@ The exact rules `protocol/normalize` runs today (`normVersion` 2: version 2 adde
   - `occ`: how many earlier blocks in the article have identical text.
   - `quote`: the first 24 UTF-16 code units, one fewer if the 24th would split a surrogate pair.
 - **Golden tests:** each case pairs the same page in the old parser's markup and in Parsoid's markup; both must produce identical blocks and hashes, and match a golden file stamped with `normVersion`. Changed output without a bump fails CI.
+- **Reference lists are compared as a set** (owner ruling, 2026-12-02): inside `ol.references` the engines can list the same notes in another order, because they number citations inside templates (an infobox) differently. There, every block must still match in every field but `ord` (a backup clue); anchors resolve by `fp` + `occ`. Everywhere else the order is exact.
 
 **Known gaps in the draft, for S5 and S11 to settle:** definition-list text (`dd`, `dt`, the common indented lines) isn't a block; infobox images have no block of their own; `File:` is matched only by its English name.
 
@@ -973,7 +974,7 @@ Cosmetics-only usually earns less per player than pay-to-win, and direct prices 
 
 ## Appendix A: Supporting MVP engineering decisions
 
-> **How the extension is built is governed by `docs/architecture/WebWizard_Extension_Architecture.md` (v0.4), including the Foundations phase (F0) that comes before M1.** Rows marked *Superseded* below point to it. Where the two docs differ on implementation detail, the extension doc wins. ADR-001 to ADR-004 and ADR-011 to ADR-015 still govern the cross-cutting decisions.
+> **How the extension is built is governed by `docs/architecture/WebWizard_Extension_Architecture.md` (v0.8), including the Foundations phase (F0) that comes before M1.** Rows marked *Superseded* below point to it. Where the two docs differ on implementation detail, the extension doc wins. ADR-001 to ADR-004 and ADR-011 to ADR-015 still govern the cross-cutting decisions.
 
 | Area | Decision | Why / rejected alternatives |
 |---|---|---|
@@ -1072,6 +1073,8 @@ tools/
 ---
 
 ## Appendix D: Revision history
+
+**v1.6 (2026-12-02): spike S5 on captured pages.** ADR-001's normalization draft is version 3: `mw-cite-backlink` is dropped and figures are keyed by the stored file their image shows (both differed between the engines on captured pages). The owner ruled that the cross-engine test compares reference lists as a set, every field but `ord` still matching; the order is exact everywhere else.
 
 **v1.5 (2026-12-01): rulings on the F0 week 1 report.** ADR-001: `fp` and `sec` are FNV-1a 64-bit plus MurmurHash3's `fmix64` finalizer, low 53 bits (truncation alone kept FNV's weakest bits), with published test vectors; the update codec is ratified, with re-anchoring before 64 em in the air and a speed cap; `ObjectId` is ratified. ADR-014: tools authenticate to Wikimedia from F0; the extension never carries a token. The extension doc v0.5 adds ADR-016 (re-injection through a relay registered only during play).
 

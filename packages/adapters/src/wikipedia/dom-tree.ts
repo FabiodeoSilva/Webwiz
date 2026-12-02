@@ -28,8 +28,12 @@ class LazyElement {
   get attrs(): Record<string, string> {
     if (this.#attrs === null) {
       this.#attrs = {};
+      // The only attributes normalization reads, for figure keys: a link's href and
+      // an image's src (the stored file's name). Read as written, like the HTML parse.
       const href = this.ref.getAttribute("href");
-      if (href !== null) this.#attrs["href"] = href; // the only attribute normalization reads (figure keys)
+      if (href !== null) this.#attrs["href"] = href;
+      const src = this.tag === "img" ? this.ref.getAttribute("src") : null;
+      if (src !== null) this.#attrs["src"] = src;
     }
     return this.#attrs;
   }
