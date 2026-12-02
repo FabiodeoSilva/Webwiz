@@ -1290,7 +1290,9 @@ Section 9's "engine ≤ 3 ms, drawing ≤ 2 ms" was checked as the worst wall-cl
 
 ### What the check found at once
 
-A Chrome trace of play on United States showed one layout per run forced from `game.js`: the camera read the scroll position after drawing, and then (moved to the frame's start) still paid for layout that something else had left pending. The viewport now comes from the `scroll` and `resize` events, so the frame reads no layout at all: forced layouts while playing went to 0, and the game frame's worst case from 5–15 ms to 1–3.4 ms (p99 0.3 ms). The spikes blamed on garbage collection were mostly these.
+A Chrome trace of play on United States showed one layout per run forced from `game.js`: the camera read the scroll position after drawing, and then (moved to the frame's start) still paid for layout that something else had left pending. The viewport is now read in the task right after the frame, once the browser has laid the page out (where the scan's reads run too), and only after a `scroll` or `resize` event marked it stale; the camera's own instant scrolls update it at once. Reading it in the `scroll` event itself still forced a layout later in play (the trace found it once its window moved past the start of play). Forced layouts while playing went to 0, and the game frame's worst case from 5–15 ms to 1–3.4 ms (p99 0.3 ms). The spikes blamed on garbage collection were mostly these.
+
+The check's phases never overlap: frames per second are counted first, untraced, as before ADR-019; then play continues to 1,000 game frames; then the trace runs. On CI, the one count that overlapped a trace read 47.6 fps (untraced counts on the same page read 60.3 and 60.4).
 
 ### Consequences
 

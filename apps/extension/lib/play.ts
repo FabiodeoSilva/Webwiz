@@ -130,12 +130,19 @@ export const startPlay = (o: PlayOptions) => {
   const gameWork = { steps: 0, draws: 0 };
   let drawsThisFrame = 0;
   const scanFrames = { loading: [scannerBuildMs] as number[], playing: [] as number[] }; // building the scanner is scan work too
-  // ADR-019: the draw path reads no layout. Reading the scroll position needs an
-  // up-to-date layout, and in the frame it forced one whenever the page had one
-  // pending (a trace found it after drawing, and then at the frame's start). The
-  // viewport is kept from the scroll and resize events instead, outside the frame.
+  // ADR-019: nothing of ours forces a layout while playing. Reading the scroll
+  // position needs an up-to-date layout, so wherever the page has one pending, the
+  // read forces it: in the frame (found by trace, after drawing and at the frame's
+  // start) and in the scroll event (found by trace later in play). The scroll and
+  // resize events only mark the viewport stale; it's read in the task right after
+  // the frame, once the browser has laid the page out, where a read costs nothing.
   const viewport = { scrollX: win.scrollX, scrollY: win.scrollY, width: win.innerWidth, height: win.innerHeight };
+  let viewportStale = false;
+  const markViewportStale = () => {
+    viewportStale = true;
+  };
   const readViewport = () => {
+    viewportStale = false;
     viewport.scrollX = win.scrollX;
     viewport.scrollY = win.scrollY;
     viewport.width = win.innerWidth;
@@ -247,6 +254,10 @@ export const startPlay = (o: PlayOptions) => {
 
   const cameraWork = (view: { scrollX: number; scrollY: number; width: number; height: number }) => {
     if (!world) return;
+    // The player scrolled and the viewport hasn't been read since (it's read after the
+    // frame): planning now would see the wizard where it was, still in view, and take the
+    // page back. Wait a frame, keeping the player's scroll.
+    if (userScrolled && viewportStale) return;
     const now = win.performance.now();
     const w = world.wizard;
     const result = planCamera(camera, {
@@ -261,7 +272,16 @@ export const startPlay = (o: PlayOptions) => {
     camera = result.state;
     recenter = false;
     userScrolled = false;
-    if (result.scrollTo) win.scrollTo(result.scrollTo);
+    if (result.scrollTo) {
+      win.scrollTo(result.scrollTo);
+      // An instant scroll lands where we asked, until the read after the frame confirms
+      // it (the page clamps); a smooth one moves over frames, read after each.
+      if (result.scrollTo.behavior === "instant") {
+        viewport.scrollX = result.scrollTo.left;
+        viewport.scrollY = result.scrollTo.top;
+      }
+      viewportStale = true;
+    }
     o.screen.pointTo(result.arrow);
   };
 
@@ -270,7 +290,11 @@ export const startPlay = (o: PlayOptions) => {
   // the first read after any change (an image loaded, the window resized) would
   // pay for laying out the whole article.
   const afterFrame = new MessageChannel();
-  afterFrame.port1.onmessage = () => o.guard(scanWork);
+  afterFrame.port1.onmessage = () =>
+    o.guard(() => {
+      if (viewportStale) readViewport();
+      if (scanning) scanWork();
+    });
   disposables.add(() => {
     afterFrame.port1.onmessage = null;
     afterFrame.port1.close();
@@ -280,7 +304,7 @@ export const startPlay = (o: PlayOptions) => {
     o.guard(() => {
       const elapsed = last === null ? 0 : (t - last) / 1000;
       last = t;
-      if (scanning) afterFrame.port2.postMessage(0);
+      if (scanning || viewportStale) afterFrame.port2.postMessage(0);
       const t0 = win.performance.now();
       drawsThisFrame = 0;
       simWork(elapsed);
@@ -337,8 +361,8 @@ export const startPlay = (o: PlayOptions) => {
   disposables.listen(win, "pointerdown", (e) => {
     if ((e as PointerEvent).clientX >= doc.documentElement.clientWidth) userInput(); // the scrollbar
   }, { passive: true, capture: true });
-  disposables.listen(win, "scroll", readViewport, { passive: true });
-  disposables.listen(win, "resize", readViewport);
+  disposables.listen(win, "scroll", markViewportStale, { passive: true });
+  disposables.listen(win, "resize", markViewportStale);
   disposables.listen(win, "scroll", () => {
     if (win.performance.now() - userInputAt < USER_SCROLL_MS) userScrolled = true;
   }, { passive: true });
