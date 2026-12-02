@@ -12,6 +12,8 @@ import type { NormNode } from "@webwiz/protocol";
 const ELEMENT_NODE = 1;
 const TEXT_NODE = 3;
 
+const NO_CLASSES: string[] = [];
+
 class LazyElement {
   readonly type = "element" as const;
   #tag: string | null = null;
@@ -23,7 +25,13 @@ class LazyElement {
     return (this.#tag ??= this.ref.tagName.toLowerCase());
   }
   get classes(): string[] {
-    return (this.#classes ??= Array.from(this.ref.classList));
+    // From the attribute, split like the HTML parse: most elements have none, and they
+    // share one empty list (the normalizer reads classes on every element).
+    if (this.#classes === null) {
+      const value = this.ref.getAttribute("class");
+      this.#classes = value ? value.split(/\s+/).filter(Boolean) : NO_CLASSES;
+    }
+    return this.#classes;
   }
   get attrs(): Record<string, string> {
     if (this.#attrs === null) {
