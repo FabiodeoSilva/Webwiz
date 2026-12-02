@@ -1,0 +1,13 @@
+// The player's commands: the sim's input (step(world, commands, dt)) and the
+// command log's vocabulary (extension doc, Sections 5.6 and 10.3). Discrete
+// input changes, so a log stays small and replays exactly. Commands carry no
+// text and no anchors: an object, when commands name one later (grab#3), is a
+// local index, never a block's text or hash.
+
+export type Command = { t: "move"; x: -1 | 0 | 1 } | { t: "jump"; down: boolean } | { t: "crouch"; down: boolean };
+
+/** One logged command and the fixed-step frame it applied on. */
+export type CommandLogEntry = { f: number; c: Command };
+
+/** The largest frame number a log holds: about 414 days at 60 Hz. */
+export const MAX_LOG_FRAME = 0x7fffffff;

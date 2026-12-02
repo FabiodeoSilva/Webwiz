@@ -25,6 +25,10 @@ export const handleMessage = async (raw: unknown, sender: Sender, runtimeId: str
       case "relay.pageLoaded":
         await coordinator.relayPageLoaded(sender);
         return { ok: true, data: null };
+      case "crash.report":
+        // Sent only with consent (Section 10.3). Consent is stored with the Store
+        // (slice 4) and nothing sends reports anywhere yet, so every report is dropped.
+        return { ok: true, data: null };
       default:
         // Inventory, progress, telemetry and consent arrive with the Store (slice 4) and telemetry (M1).
         return { ok: false, error: "internal" };

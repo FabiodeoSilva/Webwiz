@@ -75,6 +75,26 @@ const CASES: Case[] = [
     ],
   ],
   [
+    "isScrubbedReport",
+    G.isScrubbedReport,
+    S.ScrubbedReportSchema,
+    [
+      {
+        v: 1,
+        where: "game",
+        errorClass: "TypeError",
+        frames: [{ file: "game.js", line: 1, col: 4821 }],
+        commands: [
+          { f: 0, c: { t: "move", x: -1 } },
+          { f: 3, c: { t: "jump", down: false } },
+          { f: 9, c: { t: "crouch", down: true } },
+        ],
+        env: { ext: "0.1.0", browser: { family: "edge", major: 142 }, os: "win", skin: "vector", density: "C" },
+      },
+      { v: 1, where: "worker", errorClass: "Other", frames: [], commands: [], env: { ext: "1", browser: { family: "other", major: 0 }, os: "other", skin: "other", density: "A" } },
+    ],
+  ],
+  [
     "isRes(isPageRef)",
     (x) => G.isRes(x, G.isPageRef),
     S.resSchema(S.PageRefSchema),

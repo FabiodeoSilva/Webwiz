@@ -9,15 +9,15 @@
 // (ADR-001 ruling).
 
 import type { Tuning } from "@webwiz/content";
-import { SPEED_CAP_EM_S } from "@webwiz/protocol";
+import { SPEED_CAP_EM_S, type Command } from "@webwiz/protocol";
 import { anchorOn, type GroundAnchor } from "./anchor.js";
 import type { Level, Platform } from "./level.js";
 
 /** The fixed simulation step: 60 Hz (Section 5.6). */
 export const FIXED_DT = 1 / 60;
 
-/** Player input, as discrete changes (so the command log stays small and replayable). */
-export type Command = { t: "move"; x: -1 | 0 | 1 } | { t: "jump"; down: boolean } | { t: "crouch"; down: boolean };
+/** Player input, as discrete changes (so the command log stays small and replayable); the vocabulary is protocol's. */
+export type { Command };
 
 export type StepEvent = { t: "jumped" } | { t: "landed" };
 
