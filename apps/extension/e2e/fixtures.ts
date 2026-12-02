@@ -1,21 +1,44 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium, test as base, type BrowserContext, type Page, type Worker } from "@playwright/test";
+import { findPage, pageHtml, resource } from "@webwiz/test-fixtures";
 
 export type ExtensionOptions = { extensionPath: string; expectedLatencyMs: number };
 
 const PAGES = new URL("./pages/", import.meta.url).pathname;
 
-/** Serve our script-free pages in place of Wikipedia, so tests never touch the network. */
+// A transparent 1×1 GIF: images keep their width/height attributes, so layout holds.
+const BLANK_GIF = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
+
+/**
+ * Serve pages in place of Wikipedia, so tests never touch the network: our
+ * synthetic pages (e2e/pages) first, then pages captured by tools/fixture-capture,
+ * with their saved stylesheets. Wikipedia's images become blank images.
+ */
 export const serveWikipedia = async (context: BrowserContext): Promise<void> => {
+  await context.route(/^https:\/\/upload\.wikimedia\.org\//, (route) => route.fulfill({ contentType: "image/gif", body: BLANK_GIF }));
   await context.route(/^https:\/\/[a-z-]+\.wikipedia\.org\//, async (route) => {
-    const title = new URL(route.request().url()).pathname.match(/^\/wiki\/([^/?#]+)$/)?.[1];
-    const file = title ? join(PAGES, `${decodeURIComponent(title).replace(/:/g, "_")}.html`) : null;
-    if (file && existsSync(file)) {
-      await route.fulfill({ contentType: "text/html; charset=utf-8", body: readFileSync(file, "utf8") });
-    } else {
-      await route.fulfill({ status: 404, body: "" });
+    const url = route.request().url();
+    const title = new URL(url).pathname.match(/^\/wiki\/([^/?#]+)$/)?.[1];
+    const name = title ? decodeURIComponent(title) : null;
+    const synthetic = name ? join(PAGES, `${name.replace(/:/g, "_")}.html`) : null;
+    if (synthetic && existsSync(synthetic)) {
+      await route.fulfill({ contentType: "text/html; charset=utf-8", body: readFileSync(synthetic, "utf8") });
+      return;
     }
+    const captured = name ? findPage(name) : undefined;
+    if (captured) {
+      await route.fulfill({ contentType: "text/html; charset=utf-8", body: pageHtml(captured) });
+      return;
+    }
+    const css = resource(url);
+    if (css !== null) {
+      await route.fulfill({ contentType: "text/css; charset=utf-8", body: css });
+      return;
+    }
+    // Anything else: blank images (logos, icons), nothing for the rest.
+    if (route.request().resourceType() === "image") await route.fulfill({ contentType: "image/gif", body: BLANK_GIF });
+    else await route.fulfill({ status: 404, body: "" });
   });
 };
 

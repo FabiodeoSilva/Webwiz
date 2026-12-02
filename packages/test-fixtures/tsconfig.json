@@ -3,7 +3,7 @@
   "compilerOptions": {
     // No DOM library: this package must not touch the browser (extension doc, Section 4.2)
     "lib": ["ES2022"],
-    "types": []
+    "types": ["node"]
   },
-  "include": ["src"]
+  "include": ["src", "test"]
 }

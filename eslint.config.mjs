@@ -44,10 +44,18 @@ const SERVICE_WORKER_FILES = ["apps/extension/entrypoints/background.ts", "apps/
 
 const restrict = (patterns) => ({ "@typescript-eslint/no-restricted-imports": ["error", { patterns }] });
 
+// Test code (test/ and e2e/) may also read @webwiz/test-fixtures (Section 4.2).
+const TEST_FILES = (dir) => [`${dir}/test/**/*.ts`, `${dir}/e2e/**/*.ts`];
+const withoutFixtures = (patterns) => patterns.filter((p) => !p.group.includes("@webwiz/test-fixtures"));
+
 const boundaryRules = [
   ...Object.keys(BOUNDARIES).map((dir) => ({
     files: [`${dir}/**/*.{ts,tsx,mts,js,mjs}`],
     rules: restrict([...boundaryPatterns(dir), SCHEMAS_ONLY_IN_THE_WORKER]),
+  })),
+  ...Object.keys(BOUNDARIES).map((dir) => ({
+    files: TEST_FILES(dir),
+    rules: restrict([...withoutFixtures(boundaryPatterns(dir)), SCHEMAS_ONLY_IN_THE_WORKER]),
   })),
   { files: SERVICE_WORKER_FILES, rules: restrict(boundaryPatterns("apps/extension")) },
   {

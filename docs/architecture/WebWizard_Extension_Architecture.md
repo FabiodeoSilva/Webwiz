@@ -237,6 +237,8 @@ protocol ───────▶ (nothing)                   ✗ DOM ✗ chrome
 content ────────▶ (nothing)                   data + schemas only
 ```
 
+**Test code** (`test/` and `e2e/` in any package or app) may also read `@webwiz/test-fixtures`.
+
 **Enforcement:** a dependency-boundary lint rule plus `tsconfig` settings. `sim` and `protocol` compile without the DOM library. `sim` takes time only as `dt` and randomness only from a seeded generator passed in, so replays are exact on the same runtime.
 
 ### 4.3 Tooling
@@ -825,7 +827,7 @@ These checks fail the build. They're cheap to set up while the codebase is small
 | No WebAssembly or remote code | A bundle contains WebAssembly or loads code from a URL (Section 10.1) | `pnpm gates` (`tools/gates/remote-code.ts`) |
 | No code generation in the game | `game.js` or `relay.js` contains a call to `Function` (with or without `new`), an alias of `Function` or `eval`, `eval(`, or a string-argument `setTimeout`/`setInterval`; or `background.js` contains more such sites than the count recorded for the pinned Zod version (Section 4.3). Minified Zod spells it `Function(``)` and `let e=Function … new e(…)`, which a literal `new Function(` pattern misses; the gate's own tests cover those forms | `pnpm gates` (`tools/gates/codegen.ts`; the count and Zod version are in `tools/gates/codegen-baseline.json`, re-recorded in review whenever either changes) |
 
-The gates run on synthetic, script-free pages until `tools/fixture-capture` saves real ones; end-to-end tests serve them in place of `*.wikipedia.org`, so CI never touches the network.
+End-to-end tests serve pages in place of `*.wikipedia.org`, so CI never touches the network: synthetic pages (`apps/extension/e2e/pages`) and pages captured by `tools/fixture-capture` (`packages/test-fixtures`: gzip-compressed, with their saved stylesheets, a manifest and `ATTRIBUTION.md` for CC BY-SA 4.0). Images are served as blank images of the same size. The first three captures (Toaster, Kettle, Photosynthesis) run the skeleton and the restore gate on real markup; the gates move onto the full fixture set in 3b.
 
 ---
 
@@ -843,7 +845,7 @@ The gates run on synthetic, script-free pages until `tools/fixture-capture` save
   - required permissions unchanged; any new access only as optional permissions (ADR-014)
   - privacy disclosures match the metric list
 - **Remote config (post-MVP):** declarative feature flags and per-skin off switches.
-- **Wikimedia access for tools:** `tools/fixture-capture` (and later the server) authenticates with an OAuth 2 owner-only consumer token, sent as `Authorization: Bearer`, plus a `User-Agent` with contact details. The token lives only in the cloud environment's variables and GitHub's Actions secrets (`WIKIMEDIA_TOKEN`). **The extension never carries a token:** anything shipped in the package can be read by anyone who unzips it, and players' rare API fallback requests come from their own addresses (ADR doc, ADR-014).
+- **Wikimedia access for tools:** `tools/fixture-capture` (and later the server) authenticates **API** requests with an OAuth 2 owner-only consumer token, sent as `Authorization: Bearer`, plus a descriptive `User-Agent` (contact details only from `WIKIMEDIA_CONTACT`, set by the owner). **Page views can't use OAuth:** Wikipedia answers "OAuth can only be used with the API" with a 400, so full pages are captured anonymously, which is allowed and rare. Never save the token as a proxy-injected network secret for a Wikipedia host: it would be added to page views too and break them (found in F0 week 2). The token lives only in an environment variable read by the capture tool, and GitHub's Actions secrets (`WIKIMEDIA_TOKEN`). **The extension never carries a token:** anything shipped in the package can be read by anyone who unzips it, and players' rare API fallback requests come from their own addresses (ADR doc, ADR-014).
 
 ---
 
