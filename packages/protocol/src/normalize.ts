@@ -17,9 +17,10 @@ import type { BlockRef } from "./types.js";
  * labels never emit blocks of their own. 2: fp and sec use the fmix64 finalizer. 3: from spike S5's
  * page pairs, where the HTML engines differed: a note's links back to its citations,
  * bare links' numbers and maintenance tags are dropped; a quote's paragraphs are its
- * text; figures are keyed by the stored file their image shows.
+ * text; figures are keyed by the stored file their image shows. 4: from spike S11's
+ * captures by skin: the table of contents and content marked `nomobile` are dropped.
  */
-export const NORM_VERSION = 3;
+export const NORM_VERSION = 4;
 
 /**
  * A node of the article content tree. `R` is an opaque reference the caller
@@ -105,6 +106,8 @@ const SKIP_CLASSES = new Set([
   "metadata",
   "mw-collapsed", // collapsed by default
   "collapsed",
+  "nomobile", // marked by the encyclopedia as not for the mobile skin, which removes it (sidebars, timelines)
+  "toc", // the table of contents: inside the article on legacy Vector, in the sidebar on Vector 2022, absent on mobile
 ]);
 
 const HEADING_LEVEL: Readonly<Record<string, number>> = {
