@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.6: rulings on the F0 week 2 report (ADR-016 amendments ratified, the scan budget per line, a partial scan before play); see Section 17 |
+| **Status** | Draft v0.7: rulings on the F0 week 3 report (the scan's hard check counts work, not time; owner decisions D1 to D5 ratified; ADR-017, ADR-018); see Section 17 |
 | **Date** | 2026-12-01 |
 | **Deciders** | Project owner, lead engineer |
 | **Scope** | Desktop Chrome and Edge extension. Wikipedia only ("the Great Library"). Single-player core, built with the hooks multiplayer needs later |
@@ -412,7 +412,10 @@ Inspect never changes anything, so it's safe on every element, including interfa
 - **Platforms:** presets A and C give one `line` platform per line; the character ranges are contiguous, from 0 to the block's length. Preset B gives one `block-top` platform spanning the **first line**, because text beside a float wraps short and a wider edge would run under the float. A block whose text NFC changes has no spans, and gets a top-edge platform from its content's line boxes. As a last guard, every platform is cut where a solid crosses it, keeping the widest piece.
 - **Solids** (until the classifier of Section 5.4.1 lands in slice 3): the outermost `figure`, `table` and `pre` elements in the content root. Text inside them and figure blocks get no platforms.
 - **Incremental (ruling 4 on the week 2 report):** the scan is one queue of small units: reading the text a block at a time (`createNormalizer` in `protocol`, resumable, pausing every 32 elements, over a tree converted lazily from the DOM); finding the solids, one element at a time; placing the text blocks, one at a time, then sorting them nearest the viewport first; then measuring, **one line at a time**. Budgets: **8 ms a frame before the game is playable, 2 ms during play.** The scan runs in a task posted right after each frame, once the browser has laid the page out, so its reads never pay for a pending layout. Every read is turned into document coordinates when taken, so a scroll between frames can't shift half a block.
-- **How a frame plans:** it ends when the next unit wouldn't fit before the earlier of two limits: the budget minus a reserve (the largest recent spike, at most half the budget), and twice the budget minus a pause allowance (the largest spike this session, at least 2.5 ms), so one more pause still keeps it under the 2× cap. Minor garbage collections land in about one loading frame in two (Chrome trace: 14 per summon on Photosynthesis, up to 2.3 ms). During play this works out to about 1.5 ms of scanning per frame. The first unit of a frame always runs, so a slow unit never stalls the scan.
+- **How a frame plans:** it ends when the next unit wouldn't fit before its plan. During play the plan is a fixed 1.5 ms of the 2 ms budget. Before playable it's the budget minus a reserve for pauses (the largest recent one, at most half the budget), because minor garbage collections land in about one loading frame in two (Chrome trace: 14 per summon on Photosynthesis, up to 2.7 ms). The first unit of a frame always runs, so the scan always moves.
+- **The ruling 3 stall (found in week 4):** the play plan used to be "twice the budget minus the largest pause seen", to keep single frames under the old 2× cap. On a slow machine a pause over 4 ms made that negative, every frame ran one unit, and the first scan of Photosynthesis took 18–44 s at a 4× CPU slowdown (about 1 s normally); CI's slower machine sometimes crossed that line. It had nothing to do with restarts: the new restart counter read 0 in every run. With the fixed play plan, the same scan takes 4–6 s at 4× and 0.8 s normally.
+- **Liveness:** rescan triggers settle for 150 ms; restarts are at least 500 ms apart, and a trigger never postpones a restart already pending, so a stream of triggers can delay a scan but not starve it. A layout rescan keeps every block whose box didn't move: its platforms are reused, not measured again (a preset switch measures everything). The game status counts rescan requests by trigger and restarts, and the e2e tests bound them.
+- **Work counters (ADR-017):** each frame reports the units it ran and its layout reads; the hard per-frame check counts these, not time.
 - **Measured** (8 pooled summons of Photosynthesis, 1280 × 800, locally, with the partial scan): before playable, p95 6.4–7.0 ms over 52–62 frames; during play, p95 1.5–1.6 ms over 830–1,400 frames; worst frames 7.2–8.8 ms and 2.8–3.7 ms; 8 of 8 runs passed. Before the partial scan, 1 run in 10 had a play frame of 5.7 ms (a pause over 4 ms): the residual risk. Photosynthesis has 285 text blocks and 1,034 line platforms in preset A. `contentEmPx` is the first paragraph's font size. Changing the preset rescans every block.
 - **Partial scan before play (ruling 3, built in week 3):** blocks are measured nearest a focus first: the viewport's middle at the summon, then the wizard (re-aimed when it moves a quarter screen). The scanner reports the band around the focus where every block is measured. The sim starts once that band covers the viewport plus one screen above and below; until the first scan is complete, newly measured platforms join the level in play each frame (`Level.addPlatforms`, existing ids unchanged), and a wizard whose box leaves the band waits until the scan catches up. Rescans (resize, preset, content) work the same way: they measure around the wizard first, and the new level replaces the old one once it covers the viewport and a screen around it, then grows; until then the wizard plays on the old level. (Keeping the old level until the whole page was re-measured left the wizard on stale platforms for seconds at the play budget.) Measured: Photosynthesis playable after ~90 ms with 42 of 285 blocks measured (305 ms when the whole page came first; 560 ms in CI under ruling 4's slices, over the 500 ms budget).
 - **Image loads:** an image that loads restarts the scan only if its size isn't fixed in the markup; Wikipedia's images carry `width` and `height`, and in CI, real image loads kept restarting a rescan that never finished.
@@ -678,6 +681,7 @@ type Item = {
 ### 7.2 Writes
 
 - **Optimistic concurrency:** `inventory.add { item, expectedRev }` → the service worker checks `rev`, writes, awaits the write, and replies with the new `rev`. A stale `expectedRev` is rejected and the game re-reads.
+- **Write queue (owner decision D3, ratified with conditions on the week 3 report):** `chrome.storage` has no transactions, so the worker passes each record's writes through a small in-memory queue, one at a time, to keep read-check-write from interleaving. The queue only orders; `expectedRev` stays the correctness mechanism. A conflict retries (re-read, re-apply) at most 3 times, then the caller gets `stale`. Nothing is confirmed to the game before `storage.set` has resolved, so a worker that stops with writes still queued loses only writes nobody was told about. The queue lives in the coordinator's instance, never in a module-level variable. `activeGame` is the first record written this way (slice 3).
 - **The HUD updates optimistically** and rolls back on `stale`.
 - **Migrations** run in `onInstalled` and on startup.
 - **Corrupt data** is copied to `quarantine:<timestamp>` and reset to defaults.
@@ -770,7 +774,7 @@ type Push =                                                   // service worker 
 | Cost while a game is active, per Wikipedia page load in any tab | The relay (under 1 KB, no work beyond one message) and one service-worker wake-up |
 | `game.js` including assets | ≤ 400 KB gzipped (Planck is reported at about 70 KB gzipped; the asset atlas is kept ≤ 150 KB) |
 | Summon → playable | ≤ 500 ms on a typical article |
-| Per frame | Engine ≤ 3 ms, physics ≤ 2 ms, drawing ≤ 2 ms, scanning ≤ 8 ms before the game is playable and ≤ 2 ms during play, at the 95th percentile, no frame over twice that (week 2 ruling 4; the unit of work is a line) |
+| Per frame | Engine ≤ 3 ms, physics ≤ 2 ms, drawing ≤ 2 ms. Scanning (week 2 ruling 4, week 3 rulings 1 and 2; the unit of work is a line): before playable, wall clock p95 ≤ 8 ms and no frame over 16 ms; during play, wall clock p95 ≤ 2 ms and p99 ≤ 4 ms; in every frame, the scan's own work within its caps (ADR-017: before playable ≤ 2,000 units and ≤ 2,000 layout reads, during play ≤ 1,200 units and ≤ 800 layout reads). Pooled over at least 60 loading frames and 1,000 play frames on the longest fixture |
 | Elements in the document layer | ≤ 100 (pooled) |
 | Dynamic props / active static bodies | ≤ 30 / ≤ 300 |
 | Extra memory while playing | ≤ 100 MB |
@@ -860,7 +864,7 @@ These checks fail the build. They're cheap to set up while the codebase is small
 | Import rules | A package imports across a forbidden boundary (Section 4.2) | `pnpm lint`: the boundary table in `eslint.config.mjs` mirrors Section 4.2 (type-only edges included), plus no relative imports between packages, no clocks or `Math.random` in `sim` and `protocol`, no `eval`, no `innerHTML`, no page storage |
 | Bundle budget | `game.js` exceeds 400 KB gzipped, or `relay.js` exceeds 1 KB (ADR-016) | `pnpm gates` (`tools/gates/bundle-size.ts`) |
 | No playtest tools in production | The production build contains the S1 tuning panel or level inspector | `pnpm gates` (`tools/gates/playtest-tools.ts`) |
-| Frame budget | The longest fixture runs below 50 fps, or a per-frame budget in Section 9 is exceeded | `pnpm test:e2e` (`e2e/frame-budget.spec.ts`): on Photosynthesis, the longest captured page, while the wizard runs: ≥ 50 fps, summon → playable ≤ 500 ms, the game's frame work (engine, drawing, camera) ≤ 5 ms; scanning ≤ 8 ms per frame before playable and ≤ 2 ms during play at the 95th percentile, no frame over twice that, over the frames of 8 pooled summons of the longest fixture (`e2e/layout-scan.spec.ts`). Physics joins the frame budget with slice 3 |
+| Frame budget | The longest fixture runs below 50 fps, or a per-frame budget in Section 9 is exceeded | `pnpm test:e2e` (`e2e/frame-budget.spec.ts`): on Photosynthesis, the longest captured page, while the wizard runs: ≥ 50 fps, summon → playable ≤ 500 ms, the game's frame work (engine, drawing, camera) ≤ 5 ms; the scan budgets of Section 9 over at least 60 loading frames and 1,000 play frames pooled from summons of the longest fixture, with the work caps of ADR-017 in every frame, rescan restarts bounded, and the first scan finishing at a 4× CPU slowdown (`e2e/layout-scan.spec.ts`); the scanner's yield after every unit and its frame plans proven on a fake clock (`packages/adapters/test/scanner.test.ts`). Physics joins the frame budget with slice 3 |
 | Page-action safety | Any action outside the allowlist fires (Section 5.13) | `pnpm test` (`packages/adapters/test/pageActions.test.ts`): every element of a page holding every kind of Wikipedia control |
 | Latency | The end-to-end suite fails with the local authority delaying replies by 250 ms (ADR-011) | `pnpm test:e2e`: the suite runs against two builds, the second with `WXT_LATENCY_MS=250`. Until skeleton slice 3 wires the authority into the game, it only checks that the build carries the delay; slice 3 adds a real grab round trip |
 | Telemetry | A metric outside the closed list, or any page identifier, enters the telemetry pipe | `pnpm test`: the closed list and sample schemas in `protocol`; the service worker's telemetry module joins when it exists |
@@ -869,7 +873,7 @@ These checks fail the build. They're cheap to set up while the codebase is small
 | No WebAssembly or remote code | A bundle contains WebAssembly or loads code from a URL (Section 10.1) | `pnpm gates` (`tools/gates/remote-code.ts`) |
 | No code generation in the game | `game.js` or `relay.js` contains a call to `Function` (with or without `new`), an alias of `Function` or `eval`, `eval(`, either one reached through the global object (`window.eval(`), by name (`["eval"]`) or as `(0, eval)`, or a string-argument `setTimeout`/`setInterval`; or `background.js` contains more such sites than the count recorded for the pinned Zod version (Section 4.3). Minified Zod spells it `Function(``)` and `let e=Function … new e(…)`, which a literal `new Function(` pattern misses; the gate's own tests cover those forms | `pnpm gates` (`tools/gates/codegen.ts`; the count and Zod version are in `tools/gates/codegen-baseline.json`, re-recorded in review whenever either changes) |
 
-End-to-end tests serve pages in place of `*.wikipedia.org`, so CI never touches the network: synthetic pages (`apps/extension/e2e/pages`) and pages captured by `tools/fixture-capture` (`packages/test-fixtures`: gzip-compressed, with their saved stylesheets, a manifest and `ATTRIBUTION.md` for CC BY-SA 4.0). Images are served as blank images of the same size. The first three captures (Toaster, Kettle, Photosynthesis) run the skeleton and the restore gate on real markup; the gates move onto the full fixture set in 3b.
+End-to-end tests serve pages in place of `*.wikipedia.org`, so CI never touches the network: synthetic pages (`apps/extension/e2e/pages`) and pages captured by `tools/fixture-capture` (`packages/test-fixtures`: gzip-compressed, with their saved stylesheets, a manifest and `ATTRIBUTION.md` for CC BY-SA 4.0). Images are served as blank images of the same size. The first three captures (Toaster, Kettle, Photosynthesis) run the skeleton and the restore gate on real markup; the gates move onto the full fixture set in 3b. **Engines (owner decision D4, ratified on the week 3 report):** every page is captured from its normal page view with the engine named explicitly, `?useparsoid=0` for the legacy parser and `?useparsoid=1` for Parsoid, and the manifest records which; nothing relies on a wiki's default. Fixtures stay in the repository under a 30 MB gate (ADR-018).
 
 ---
 
@@ -1234,9 +1238,59 @@ The relay accepts small costs during play: a few hundred bytes of script in each
 
 ---
 
+## ADR-017: The scan's own work per frame is counted, not timed
+
+**Status:** Accepted by the owner on the architect's recommendation (2026-12-02) · **Date:** 2026-12-02 · **Deciders:** architect, project owner, lead engineer
+
+### Context
+
+Ruling 2 on the week 3 report separates what the game controls (the scanner's work in a frame) from what it doesn't (garbage collection, a shared CI machine stalling the renderer), and asks for a hard check on the first. No browser clock can subtract a collection that lands inside a unit, so a hard limit on "our time" measured by the clock would really measure the machine: the single-frame cap it replaces failed for exactly that reason.
+
+### Decision
+
+Count the scan's own work per frame in units that are the same on every machine: the units of work it ran (a line, 32 elements of text, one block's or solid's box) and its layout reads (`getClientRects`, character boxes, element boxes). Bound both in every frame, as the hard check. Time is checked only as percentiles: wall clock p95 ≤ 2 ms and p99 ≤ 4 ms during play. A fake-clock unit test proves the scanner checks the clock after every unit, so a frame never runs past its plan plus the unit in hand.
+
+### Options considered
+
+| Option | Machine-independent | Covers real pages | Flakiness | Verdict |
+|---|---|---|---|---|
+| Fake-clock unit test only | Yes | No | None | Kept, as the yield proof |
+| Subtract collections using a Chrome trace | Partly | Yes | High: timestamp alignment, and stalls the trace doesn't show | ✗ |
+| **Work counters, capped per frame** | **Yes** | **Yes** | **None** | **✓** |
+
+### Consequences
+
+- The caps are calibrated on the longest fixture with a 2× margin (Section 9); raising one needs a ruling, like any budget.
+- The largest frame time the scanner measured itself is recorded for information, never asserted.
+- Collections per summon are tracked on the long article (step 3), so allocation work can be judged by numbers.
+
+## ADR-018: Test fixtures stay in the repository
+
+**Status:** Accepted by the owner on the architect's recommendation (2026-12-02) · **Date:** 2026-12-02 · **Deciders:** architect, project owner
+
+### Context
+
+The gates must be hermetic and reproducible, and fixtures are never edited by hand. S5's page pairs and the long article add about 6–10 MB gzipped; S11's skins and mobile captures will add more.
+
+### Decision
+
+Fixtures stay in the repository, gzipped. S5's pairs store only the article content, in both engines. A fixture-size gate holds them to 30 MB in total; past that, the move to pinned release assets is a new ADR, not a raised limit.
+
+### Options considered
+
+| Option | Hermetic | Durable | New tooling | Verdict |
+|---|---|---|---|---|
+| **In the repository, gzipped, with a size gate** | **Yes** | **Yes** | **None** | **✓** |
+| Git LFS | Yes | Yes | LFS in CI; 1 GB of free bandwidth a month | Later, if the gate is reached |
+| CI cache, refilled by the capture tool | No: a miss needs Wikipedia from CI | No: evicted after 7 days | A token in CI | ✗ |
+| A fixtures repository or release asset, pinned by hash | Yes | Yes | A download step | Later, if needed |
+
+### Consequences
+
+Every gate runs offline in CI; clones grow by about 10 MB; the gate forces a decision before fixtures sprawl.
+
 ## 15. Open questions
 
-- **Pinned (2026-12-02): the scan's 2× cap during play.** Ruling 4's "no frame over twice the budget" fails rarely in CI: 1 play frame in 1,694 at 4.4 ms (cap 4 ms), from a pause that traces don't attribute to forced layout (minor collections measure up to 2.7 ms; the machine may also stall the renderer). Every other budget passes with margin. The test stays as written and #25 stays red on it until this is settled. Candidates: plan play frames to end near 1.0 ms (a 3 ms pause allowance); cut allocation (normalization without generators); or the architect's view on a single-frame cap measured over thousands of frames on a shared CI machine.
 - Default keyboard shortcut.
 - Healing timer length.
 - HUD and placeholder style (recommendation: skeuomorphic HUD; the placeholder as 8-bit glitch, matching the bible's front-end vs. back-end look).
@@ -1295,6 +1349,15 @@ The relay accepts small costs during play: a few hundred bytes of script in each
 ---
 
 ## 17. Change log
+
+**v0.7 (2026-12-02): rulings on the F0 week 3 report.**
+
+1. **Ruling 4's percentile:** pooled frames confirmed, with at least 60 loading frames and 1,000 play frames.
+2. **The single-frame cap during play is replaced:** the scan's own work per frame within hard caps (ADR-017: counted in units and layout reads, because no browser clock can separate our time from a garbage collection inside it), a fake-clock unit test proving the scanner yields after every unit, wall-clock p95 ≤ 2 ms and p99 ≤ 4 ms during play, and minor collections per summon tracked on the long article. The play-frame plan stays at 1.5 ms. The pinned open question is closed.
+3. **D1, D2 and D5 ratified. D3 ratified with conditions:** `expectedRev` stays the correctness mechanism and conflicts retry (at most 3 times, then `stale` reaches the game); nothing is confirmed to the game before it's in storage; a lost queue loses only unconfirmed writes (Section 6).
+4. **D4 ratified,** and the legacy engine is captured explicitly with `?useparsoid=0`.
+5. **ADR-017 and ADR-018 accepted** (the owner, on the architect's recommendation): work counters as ruling 2's hard check; fixtures stay in the repository under a 30 MB gate.
+6. **Process:** PRs target `main` and are merged before the next is opened, at most two deep; a PR is ready when CI on GitHub is green.
 
 **v0.6 (2026-12-02): rulings on the F0 week 2 report.**
 

@@ -116,43 +116,84 @@ for (const page of manifest().pages) {
 // after 6–7 frames (ruling 3), where a 95th percentile is just the slowest frame
 // (clarification proposed with the week 2 rulings; the numbers are unchanged).
 const LONGEST = [...manifest().pages].sort((a, b) => pageHtml(b).length - pageHtml(a).length)[0]!.pageName;
-const SUMMONS = 8;
+// Ruling 1 on the week 3 report: at least 60 loading frames and 1,000 play frames.
+const MIN_LOADING_FRAMES = 60;
+const MIN_PLAYING_FRAMES = 1_000;
+const MAX_SUMMONS = 20;
+// ADR-017: the scan's own work per frame, counted the same on every machine (the
+// hard check of ruling 2). Calibrated on Photosynthesis with a 2x margin; raising
+// one needs a ruling, like any budget.
+// Most seen in 3 local runs of 9-10 summons: before playable 982 units and 953 reads, during play 609 and 388.
+const WORK_CAP = { loading: { units: 2_000, layoutReads: 2_000 }, playing: { units: 1_200, layoutReads: 800 } };
 
-const p95 = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.ceil(xs.length * 0.95) - 1)] as number;
+const pct = (xs: number[], q: number) => [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.ceil(xs.length * q) - 1)] as number;
 
-test(`scan frames stay within budget on the longest fixture (${LONGEST}), over ${SUMMONS} summons`, async ({ context, serviceWorker }) => {
-  test.setTimeout(300_000);
+test(`scan frames stay within budget on the longest fixture (${LONGEST}), pooled over summons`, async ({ context, serviceWorker }) => {
+  test.setTimeout(600_000);
   const url = articleUrl(LONGEST);
   const loading: number[] = [];
   const playing: number[] = [];
-  for (let i = 0; i < SUMMONS; i++) {
+  const work = { loading: { units: 0, layoutReads: 0 }, playing: { units: 0, layoutReads: 0 } };
+  let summons = 0;
+  while ((loading.length < MIN_LOADING_FRAMES || playing.length < MIN_PLAYING_FRAMES) && summons < MAX_SUMMONS) {
+    summons++;
     const tab = await context.newPage();
     await tab.setViewportSize({ width: 1280, height: 800 });
     await tab.goto(url);
     await toggleGame(serviceWorker, url);
     await expect.poll(async () => (await gameStatus(serviceWorker, url))?.playing, { timeout: 15_000 }).toBe(true);
     await scanned(serviceWorker, url);
+    // No deliberate trigger so far: the first scan restarted at most twice (the ruling 3 stall watch).
+    expect((await gameStatus(serviceWorker, url))!.rescans.restarts).toBeLessThanOrEqual(2);
     // Scanning during play: switch to the costliest preset, then reflow the page.
     await gameCall(serviceWorker, url, "setDensity", "A");
     await scanned(serviceWorker, url);
     await tab.setViewportSize({ width: 1000, height: 800 });
     await tab.waitForTimeout(400);
     await scanned(serviceWorker, url);
-    const frames = (await gameStatus(serviceWorker, url))!.perf.scanFrames;
-    loading.push(...frames.loading);
-    playing.push(...frames.playing);
+    const st = (await gameStatus(serviceWorker, url))!;
+    expect(st.rescans.restarts).toBeLessThanOrEqual(3); // the resize: one more
+    loading.push(...st.perf.scanFrames.loading);
+    playing.push(...st.perf.scanFrames.playing);
+    for (const phase of ["loading", "playing"] as const) {
+      work[phase].units = Math.max(work[phase].units, st.perf.maxScanWork[phase].units);
+      work[phase].layoutReads = Math.max(work[phase].layoutReads, st.perf.maxScanWork[phase].layoutReads);
+    }
     await toggleGame(serviceWorker, url); // dismiss
     await tab.close();
   }
 
-  const summary = (xs: number[]) => `${xs.length} frames, p95 ${p95(xs).toFixed(2)} ms, max ${Math.max(...xs).toFixed(2)} ms`;
-  console.log(`${LONGEST} scan over ${SUMMONS} summons: before playable ${summary(loading)}; during play ${summary(playing)}`);
-  expect(loading.length).toBeGreaterThanOrEqual(40);
-  expect(playing.length).toBeGreaterThanOrEqual(100);
-  expect(p95(loading)).toBeLessThanOrEqual(8);
+  const summary = (xs: number[]) => `${xs.length} frames, p95 ${pct(xs, 0.95).toFixed(2)} ms, p99 ${pct(xs, 0.99).toFixed(2)} ms, max ${Math.max(...xs).toFixed(2)} ms`;
+  console.log(`${LONGEST} scan over ${summons} summons: before playable ${summary(loading)}; during play ${summary(playing)}; most work in a frame ${JSON.stringify(work)}`);
+  expect(loading.length).toBeGreaterThanOrEqual(MIN_LOADING_FRAMES);
+  expect(playing.length).toBeGreaterThanOrEqual(MIN_PLAYING_FRAMES);
+  // Wall clock (ruling 4; ruling 2 on the week 3 report).
+  expect(pct(loading, 0.95)).toBeLessThanOrEqual(8);
   expect(Math.max(...loading)).toBeLessThanOrEqual(16);
-  expect(p95(playing)).toBeLessThanOrEqual(2);
-  expect(Math.max(...playing)).toBeLessThanOrEqual(4);
+  expect(pct(playing, 0.95)).toBeLessThanOrEqual(2);
+  expect(pct(playing, 0.99)).toBeLessThanOrEqual(4);
+  // The scan's own work, every frame (ADR-017).
+  for (const phase of ["loading", "playing"] as const) {
+    expect(work[phase].units, `${phase} units`).toBeLessThanOrEqual(WORK_CAP[phase].units);
+    expect(work[phase].layoutReads, `${phase} layout reads`).toBeLessThanOrEqual(WORK_CAP[phase].layoutReads);
+  }
+});
+
+// The ruling 3 stall (week 3): on a slow machine the play-frame plan once shrank below
+// zero and the first scan of Photosynthesis took 18-44 s at a 4x CPU slowdown.
+test(`the first scan finishes on a 4x slower CPU (${LONGEST})`, async ({ context, serviceWorker }) => {
+  test.setTimeout(60_000);
+  const url = articleUrl(LONGEST);
+  const tab = await context.newPage();
+  await (await context.newCDPSession(tab)).send("Emulation.setCPUThrottlingRate", { rate: 4 });
+  await tab.setViewportSize({ width: 1280, height: 800 });
+  await tab.goto(url);
+  const t0 = Date.now();
+  await toggleGame(serviceWorker, url);
+  await expect.poll(async () => (await gameStatus(serviceWorker, url))?.growing, { timeout: 15_000 }).toBe(false);
+  const st = (await gameStatus(serviceWorker, url))!;
+  console.log(`${LONGEST} at 4x slower: first scan complete after ${Date.now() - t0} ms, ${st.rescans.restarts} restarts`);
+  expect(st.rescans.restarts).toBeLessThanOrEqual(2);
 });
 
 // Ruling 3 on the week 2 report: play starts once the viewport and one screen

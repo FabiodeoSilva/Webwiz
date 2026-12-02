@@ -125,3 +125,75 @@ describe("scanning around a focus (ruling 3 on the week 2 report)", () => {
     expect(next.slice(0, 2)).toContain(39); // the block already in hand may finish first
   });
 });
+
+describe("frame plans (ruling 2 on the week 3 report)", () => {
+  /** Runs a whole scan with every unit costing `cost(call)` ms of the fake clock; returns each frame's own time. */
+  const scanWith = (phase: "loading" | "playing", budget: number, cost: (call: number) => number) => {
+    const { win, doc, root } = page(40);
+    const clock = { t: 0 };
+    const scanner = createScanner({ doc, win, root, density: "A", now: () => clock.t, layout: fakeLayout(clock, cost) });
+    const frames: { ms: number; units: number }[] = [];
+    for (let f = 0; f < 20_000; f++) {
+      const start = clock.t;
+      const done = scanner.step(budget, phase);
+      frames.push({ ms: clock.t - start, units: scanner.lastWork.units });
+      clock.t += 16;
+      if (done) return { frames, scanner };
+    }
+    throw new Error("the scan never finished");
+  };
+
+  it("yields after every unit: a play frame ends within its 1.5 ms plan plus the unit in hand, so never over 4 ms", () => {
+    const unitMax = 2.5; // the largest unit allowed for: one character-box read here costs up to this
+    const { frames } = scanWith("playing", 2, (call) => (call % 97 === 0 ? unitMax : 0.05));
+    for (const f of frames) expect(f.ms).toBeLessThanOrEqual(1.5 + unitMax + 1e-9);
+    expect(Math.max(...frames.map((f) => f.ms))).toBeLessThanOrEqual(4);
+  });
+
+  it("keeps doing real work per frame on a slow machine with long pauses (no collapse to one unit a frame)", () => {
+    // A 4x slower machine with a 10 ms pause now and then: the old plan (2 x budget - largest pause)
+    // went below zero and ran one unit a frame for the rest of the scan.
+    const { frames } = scanWith("playing", 2, (call) => (call % 400 === 0 ? 10 : 0.02)); // a unit: ~0.25 ms
+    const later = frames.slice(frames.length / 2);
+    const mean = later.reduce((s, f) => s + f.units, 0) / later.length;
+    expect(mean).toBeGreaterThan(2);
+  });
+
+  it("before playable, keeps a reserve when pauses are frequent", () => {
+    const { frames } = scanWith("loading", 8, (call) => (call % 30 === 0 ? 2 : 0.05));
+    const ends = frames.map((f) => f.ms).sort((a, b) => a - b);
+    expect(ends[Math.floor(ends.length * 0.95)]).toBeLessThanOrEqual(8);
+  });
+});
+
+describe("rescans keep what didn't move (liveness, week 3 review)", () => {
+  it("a rescan with nothing moved measures no lines again", () => {
+    const { win, doc, root } = page(20);
+    const clock = { t: 0 };
+    let charReads = 0;
+    const layout = fakeLayout(clock, () => {
+      charReads++;
+      return 0.01;
+    });
+    const scanner = createScanner({ doc, win, root, density: "A", now: () => clock.t, layout });
+    while (!scanner.step(8)) clock.t += 16;
+    const platforms = scanner.levelInput().platforms.length;
+    charReads = 0;
+    scanner.rescan();
+    while (!scanner.step(2, "playing")) clock.t += 16;
+    expect(charReads).toBe(0); // every block's box was where it was
+    expect(scanner.levelInput().platforms.length).toBe(platforms);
+  });
+
+  it("a preset switch measures everything again", () => {
+    const { win, doc, root } = page(5);
+    const clock = { t: 0 };
+    let charReads = 0;
+    const scanner = createScanner({ doc, win, root, density: "A", now: () => clock.t, layout: fakeLayout(clock, () => (charReads++, 0.01)) });
+    while (!scanner.step(8)) clock.t += 16;
+    charReads = 0;
+    scanner.setDensity("C");
+    while (!scanner.step(2, "playing")) clock.t += 16;
+    expect(charReads).toBeGreaterThan(0);
+  });
+});
