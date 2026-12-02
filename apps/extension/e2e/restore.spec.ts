@@ -1,6 +1,6 @@
 // CI gate "restore" (extension doc, Sections 11 and 11.1): after a session and a
 // dismiss, the fixture's DOM is byte-identical to before the summon.
-import { articleUrl, expect, gameStatus, htmlChildren, serialize, test, toggleGame } from "./fixtures";
+import { articleUrl, expect, gameStatus, htmlChildren, WITH_GAME, serialize, test, toggleGame } from "./fixtures";
 
 for (const how of ["Escape", "toolbar"] as const) {
   test(`summon, play, dismiss with ${how}: the page is byte-identical`, async ({ context, serviceWorker }) => {
@@ -10,8 +10,13 @@ for (const how of ["Escape", "toolbar"] as const) {
     const before = await serialize(page);
 
     await toggleGame(serviceWorker, url);
-    expect(await htmlChildren(page)).toBe(3); // the session really happened
-    await page.mouse.wheel(0, 600); // play: scroll the page with the layer up
+    expect(await htmlChildren(page)).toBe(WITH_GAME); // the session really happened
+    await page.keyboard.down("ArrowRight"); // play: run, jump, crouch
+    await page.keyboard.press("Space");
+    await page.keyboard.press("ArrowDown");
+    await page.waitForTimeout(300);
+    await page.keyboard.up("ArrowRight");
+    await page.mouse.wheel(0, 600); // scroll the page with the layer up
     await page.setViewportSize({ width: 900, height: 700 }); // and resize it
     await page.waitForTimeout(200);
 

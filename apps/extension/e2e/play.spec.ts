@@ -1,0 +1,150 @@
+// Slice 2, 2c: the game loop on a captured page (extension doc, Sections 5.6,
+// 5.10 and 5.11): keys move the wizard on the scanned platforms, bound keys don't
+// scroll the page, typing still works, and the camera nudges instead of controlling.
+import type { Page, Worker } from "@playwright/test";
+import { articleUrl, expect, gameCall, gameStatus, test, toggleGame } from "./fixtures";
+
+const TOASTER = articleUrl("Toaster");
+
+const status = async (sw: Worker) => (await gameStatus(sw, TOASTER))!;
+
+/** Summons on Toaster and waits until the wizard stands on a platform. */
+const playing = async (page: Page, sw: Worker, viewport = { width: 1280, height: 800 }, before?: (page: Page) => Promise<unknown>) => {
+  await page.setViewportSize(viewport);
+  await page.goto(TOASTER);
+  await before?.(page);
+  await toggleGame(sw, TOASTER);
+  await expect.poll(async () => (await gameStatus(sw, TOASTER))?.wizard.ground, { timeout: 10_000 }).toBe("platform");
+  await page.waitForTimeout(800); // let any camera nudge finish
+};
+
+const hold = async (page: Page, key: string, ms: number) => {
+  await page.keyboard.down(key);
+  await page.waitForTimeout(ms);
+  await page.keyboard.up(key);
+};
+
+const pageScrollY = (page: Page) => page.evaluate(() => window.scrollY);
+
+test("arrow keys run the wizard along the text, without scrolling the page", async ({ context, serviceWorker }) => {
+  const page = await context.newPage();
+  await playing(page, serviceWorker);
+  const start = (await status(serviceWorker)).wizard;
+  const y0 = await pageScrollY(page);
+
+  await hold(page, "ArrowRight", 400);
+  const right = (await status(serviceWorker)).wizard;
+  expect(right.x - start.x).toBeGreaterThan(40);
+  await hold(page, "KeyA", 300);
+  expect((await status(serviceWorker)).wizard.x).toBeLessThan(right.x - 30);
+  expect(await pageScrollY(page)).toBe(y0);
+});
+
+test("Space jumps: the wizard rises and lands again, and the page doesn't scroll", async ({ context, serviceWorker }) => {
+  const page = await context.newPage();
+  await playing(page, serviceWorker);
+  const y0 = await pageScrollY(page);
+  const ground = (await status(serviceWorker)).wizard.y;
+
+  await page.keyboard.down("Space");
+  await page.waitForTimeout(150);
+  expect((await status(serviceWorker)).wizard.y).toBeLessThan(ground - 20);
+  await page.keyboard.up("Space");
+  await expect.poll(async () => (await status(serviceWorker)).wizard.ground).toBe("platform");
+  expect(await pageScrollY(page)).toBe(y0);
+});
+
+test("keys typed in the search box stay there", async ({ context, serviceWorker }) => {
+  const page = await context.newPage();
+  await playing(page, serviceWorker);
+  const x = (await status(serviceWorker)).wizard.x;
+  await page.locator("#searchInput").focus();
+  await page.keyboard.type("dad ws");
+  expect(await page.locator("#searchInput").inputValue()).toBe("dad ws");
+  expect((await status(serviceWorker)).wizard.x).toBe(x);
+});
+
+test("browser shortcuts with Ctrl, Alt or Meta aren't taken", async ({ context, serviceWorker }) => {
+  const page = await context.newPage();
+  await playing(page, serviceWorker);
+  const prevented = await page.evaluate(() => {
+    const e = new KeyboardEvent("keydown", { code: "KeyD", key: "d", ctrlKey: true, bubbles: true, cancelable: true });
+    window.dispatchEvent(e);
+    return e.defaultPrevented;
+  });
+  expect(prevented).toBe(false);
+});
+
+test("the camera nudges a wizard back into view, lets the player scroll away, and recentres on C", async ({ context, serviceWorker }) => {
+  const page = await context.newPage();
+  // A short window, scrolled so the wizard's first paragraph sits near the bottom edge.
+  await playing(page, serviceWorker, { width: 1280, height: 400 }, (p) =>
+    p.evaluate(() => {
+      const first = [...document.querySelectorAll(".mw-parser-output p")].find((el) => el.textContent!.trim() !== "")!;
+      scrollTo(0, first.getBoundingClientRect().top + window.scrollY - 380);
+    }),
+  );
+  const inBox = async () => {
+    const { wizard } = await status(serviceWorker);
+    const y = await pageScrollY(page);
+    const centre = wizard.y + 22 - y;
+    return centre >= 400 * 0.2 && centre <= 400 * 0.8;
+  };
+  await expect.poll(inBox).toBe(true); // nudged back into the middle 60%
+  expect((await status(serviceWorker)).camera).toBe("attached");
+
+  await page.mouse.move(640, 200);
+  await page.mouse.wheel(0, 3000);
+  await expect.poll(async () => (await status(serviceWorker)).camera).toBe("detached");
+  const away = await pageScrollY(page);
+  await page.waitForTimeout(800);
+  expect(await pageScrollY(page)).toBe(away); // no fight over the scroll position
+
+  await page.keyboard.press("KeyC");
+  await expect.poll(inBox).toBe(true);
+  expect((await status(serviceWorker)).camera).toBe("attached");
+});
+
+test("after a resize reflows the text, the wizard stands on the same paragraph again", async ({ context, serviceWorker }) => {
+  const page = await context.newPage();
+  await playing(page, serviceWorker);
+  const firstTop = () =>
+    page.evaluate(() => {
+      const first = [...document.querySelectorAll(".mw-parser-output p")].find((el) => el.textContent!.trim() !== "")!;
+      return first.getBoundingClientRect().top + window.scrollY;
+    });
+  const before = await firstTop();
+  await page.setViewportSize({ width: 760, height: 800 }); // narrower: the infobox moves, the paragraph moves down
+  const after = await firstTop();
+  expect(Math.abs(after - before)).toBeGreaterThan(20); // the layout really changed
+  await expect.poll(async () => {
+    const { wizard } = await status(serviceWorker);
+    return wizard.ground === "platform" && Math.abs(wizard.y + 44 - after) < 10;
+  }).toBe(true);
+});
+
+test("a page script changing the article doesn't trip the game: it re-reads the text and lands again", async ({ context, serviceWorker }) => {
+  const page = await context.newPage();
+  await playing(page, serviceWorker);
+  const blocks = async () => new Set((await gameCall<{ platforms: { blockId: number }[] }>(serviceWorker, TOASTER, "level")).platforms.map((p) => p.blockId)).size;
+  const before = await blocks();
+  await page.evaluate(() => {
+    // What a gadget or translation tool might do: rewrite text the scan has read, and add a paragraph.
+    const first = [...document.querySelectorAll(".mw-parser-output p")].find((el) => el.textContent!.trim() !== "")!;
+    const walker = document.createTreeWalker(document.querySelector("#mw-content-text .mw-parser-output")!, NodeFilter.SHOW_TEXT);
+    let longest: Node | null = null;
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) if (!longest || n.textContent!.length > longest.textContent!.length) longest = n;
+    const old = longest!.textContent!;
+    longest!.textContent = old.slice(0, Math.floor(old.length * 0.6)); // still wraps, but offsets read before now overrun it
+    const p = document.createElement("p");
+    p.textContent = "A new paragraph inserted by a page script, long enough to wrap onto a second line of text in the article.";
+    first.before(p);
+  });
+  // The text is read again, not just re-measured: the new paragraph is a block of its own.
+  await expect.poll(blocks).toBe(before + 1);
+  await hold(page, "ArrowRight", 200); // the loop still runs
+  const s = await status(serviceWorker);
+  expect(s).not.toBeNull();
+  expect(s.playing).toBe(true);
+  await expect.poll(async () => (await status(serviceWorker)).wizard.ground).toBe("platform");
+});

@@ -1,16 +1,21 @@
-// CI gate "frame budget" (extension doc, Sections 9 and 11.1): at least 50 fps
-// on the longest fixture while the game is summoned. Per-frame trace budgets
-// join this gate once the engine loop exists (skeleton slice 2).
-import { articleUrl, expect, test, toggleGame } from "./fixtures";
+// CI gate "frame budget" (extension doc, Sections 9 and 11.1), on the longest
+// captured fixture while playing: at least 50 fps, summon → playable within
+// 500 ms, and the game's own frame work (engine, drawing, camera) within 5 ms
+// (engine 3 ms + drawing 2 ms; physics joins with slice 3). Scanning has its
+// own 2 ms budget, checked in layout-scan.spec.ts.
+import { articleUrl, expect, gameStatus, test, toggleGame } from "./fixtures";
 
-const LONGEST_FIXTURE = "Clockwork_kettle";
+const LONGEST_FIXTURE = "Photosynthesis";
 
-test("the longest fixture runs at 50 fps or more while playing", async ({ context, serviceWorker }) => {
+test("the longest fixture runs at 50 fps or more while playing, within the frame budgets", async ({ context, serviceWorker }) => {
   const url = articleUrl(LONGEST_FIXTURE);
   const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(url);
   await toggleGame(serviceWorker, url);
+  await expect.poll(async () => (await gameStatus(serviceWorker, url))?.playing, { timeout: 10_000 }).toBe(true);
 
+  await page.keyboard.down("ArrowRight"); // play while measuring
   const fps = await page.evaluate(
     () =>
       new Promise<number>((resolve) => {
@@ -25,5 +30,10 @@ test("the longest fixture runs at 50 fps or more while playing", async ({ contex
         requestAnimationFrame(tick);
       }),
   );
+  await page.keyboard.up("ArrowRight");
+  const { perf } = (await gameStatus(serviceWorker, url))!;
+  console.log(`${LONGEST_FIXTURE}: ${fps.toFixed(1)} fps, playable after ${perf.playableAfterMs?.toFixed(0)} ms, longest frame ${perf.maxFrameMs.toFixed(2)} ms`);
   expect(fps).toBeGreaterThanOrEqual(50);
+  expect(perf.playableAfterMs).toBeLessThanOrEqual(500);
+  expect(perf.maxFrameMs).toBeLessThanOrEqual(5);
 });

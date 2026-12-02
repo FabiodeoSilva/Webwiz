@@ -1,7 +1,7 @@
 // Captured Wikipedia pages (tools/fixture-capture), served with their real
 // stylesheets: the slice 1 skeleton and the restore gate on real markup.
 import { manifest } from "@webwiz/test-fixtures";
-import { articleUrl, expect, gameStatus, htmlChildren, serialize, test, toggleGame } from "./fixtures";
+import { articleUrl, expect, gameStatus, htmlChildren, WITH_GAME, serialize, test, toggleGame } from "./fixtures";
 
 for (const page of manifest().pages) {
   test(`${page.pageName}: summon reads the identity, dismiss leaves the page byte-identical`, async ({ context, serviceWorker }) => {
@@ -16,7 +16,7 @@ for (const page of manifest().pages) {
     const status = await gameStatus(serviceWorker, url);
     expect(status?.page).toEqual({ lang: "en", pageId: page.pageId, rev: page.rev });
     expect(status?.wizard.y).toBeGreaterThan(0); // stood on a real paragraph, not the empty first <p>
-    expect(await htmlChildren(tab)).toBe(3);
+    expect(await htmlChildren(tab)).toBe(WITH_GAME);
 
     await tab.keyboard.press("Escape");
     expect(await htmlChildren(tab)).toBe(2);

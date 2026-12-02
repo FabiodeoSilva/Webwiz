@@ -1,3 +1,5 @@
 // Document layer, screen layer, prop snapshot renderer, HUD (extension doc, Section 5.10).
+export * from "./camera.js";
 export * from "./document-layer.js";
+export * from "./screen-layer.js";
 export * from "./wizard.js";

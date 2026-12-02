@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium, test as base, type BrowserContext, type Page, type Worker } from "@playwright/test";
 import { findPage, pageHtml, resource } from "@webwiz/test-fixtures";
+import type { GameStatus } from "../lib/game-instance";
 
 export type ExtensionOptions = {
   extensionPath: string;
@@ -58,11 +59,6 @@ export const serveOutside = (context: BrowserContext) =>
 export const serialize = (page: Page): Promise<string> =>
   page.evaluate(() => new XMLSerializer().serializeToString(document));
 
-type GameStatus = {
-  page: { lang: string; pageId: number; rev: number };
-  wizard: { x: number; y: number };
-  scan: { density: string; scanned: number; total: number; maxStepMs: number };
-};
 type Hook = { toggleGame(tabId: number): Promise<string>; gameStatus(tabId: number): Promise<GameStatus | null>; inject(tabId: number): Promise<void> };
 
 /** Runs one of the e2e hook's coordinator calls for the tab showing `url` (e2e builds only). */
@@ -129,7 +125,10 @@ export const gameCall = <R>(sw: Worker, url: string, method: string, arg?: unkno
     [url, method, arg ?? null] as const,
   ) as Promise<R>;
 
-/** How many elements <html> holds: 2 for the page alone, 3 with our document layer. */
+/** How many elements <html> holds while a game runs: <head>, <body>, the document layer and the screen layer. */
+export const WITH_GAME = 4;
+
+/** How many elements <html> holds: 2 for the page alone, WITH_GAME with our layers. */
 export const htmlChildren = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.children.length);
 
 export const test = base.extend<ExtensionOptions & { context: BrowserContext; serviceWorker: Worker }>({

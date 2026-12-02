@@ -7,6 +7,7 @@ import {
   expect,
   gameStatus,
   htmlChildren,
+  WITH_GAME,
   serveOutside,
   test,
   toggleGame,
@@ -43,7 +44,7 @@ test.describe("the relay (ADR-016)", () => {
     await page.goto(WHISTLE);
     await expect.poll(async () => (await gameStatus(serviceWorker, WHISTLE))?.page.pageId).toBe(4212346);
     await expect.poll(async () => (await workerState(serviceWorker)).activeGame?.lastPage.pageId).toBe(4212346);
-    expect(await htmlChildren(page)).toBe(3);
+    expect(await htmlChildren(page)).toBe(WITH_GAME);
   });
 
   test("other tabs get no game, and each page load sends exactly one relay message", async ({ context, serviceWorker }) => {
@@ -102,7 +103,7 @@ test.describe("the relay (ADR-016)", () => {
     await expect.poll(async () => (await workerState(serviceWorker)).activeGame?.lastPage.pageId).toBe(4212346);
     await expect.poll(() => htmlChildren(first)).toBe(2); // game.stop reached the first tab
     expect(await gameStatus(serviceWorker, KETTLE)).toBeNull();
-    expect(await htmlChildren(second)).toBe(3);
+    expect(await htmlChildren(second)).toBe(WITH_GAME);
     expect((await workerState(serviceWorker)).registered).toEqual(["relay"]);
   });
 
