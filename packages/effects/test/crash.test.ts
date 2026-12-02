@@ -66,6 +66,13 @@ describe("scrubCrash", () => {
     expect(isScrubbedReport(report)).toBe(true);
   });
 
+  it("copies the environment field by field", () => {
+    const wider = { ...env, url: `https://en.wikipedia.org/wiki/${PAGE_TEXT}`, browser: { ...env.browser, title: PAGE_TEXT } } as typeof env;
+    const report = scrubCrash({ error: new Error(PAGE_TEXT), extensionId: ID, where: "game", commands: [], env: wider });
+    expect(report.env).toEqual(env);
+    expect(isScrubbedReport(report)).toBe(true);
+  });
+
   it("caps the frames and survives a stack that isn't a string", () => {
     const deep = errorWith("RangeError", "", Array.from({ length: 100 }, (_, i) => `    at chrome-extension://${ID}/game.js:1:${i}`).join("\n"));
     expect(scrubCrash({ error: deep, extensionId: ID, where: "game", commands: [], env }).frames).toHaveLength(32);

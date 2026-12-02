@@ -71,13 +71,22 @@ const copyCommand = (c: Command): Command => {
   }
 };
 
+/** The environment rebuilt from its known fields only: a caller's object may carry more. */
+const copyEnv = (env: CrashEnv): CrashEnv => ({
+  ext: env.ext,
+  browser: { family: env.browser.family, major: env.browser.major },
+  os: env.os,
+  skin: env.skin,
+  density: env.density,
+});
+
 export const scrubCrash = (input: CrashInput): ScrubbedReport => ({
   v: CRASH_VERSION,
   where: input.where,
   errorClass: errorClassOf(input.error),
   frames: framesOf(input.error, input.extensionId),
   commands: input.commands.slice(-MAX_REPORT_COMMANDS).map((e) => ({ f: e.f, c: copyCommand(e.c) })),
-  env: input.env,
+  env: copyEnv(input.env),
 });
 
 /** The browser from navigator.userAgentData.brands (Chromium only reports brands; others are "other"). */

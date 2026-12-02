@@ -17,6 +17,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
 import { parse, serialize } from "parse5";
 import type { DefaultTreeAdapterMap } from "parse5";
@@ -24,7 +25,7 @@ import type { DefaultTreeAdapterMap } from "parse5";
 type Node = DefaultTreeAdapterMap["childNode"] | DefaultTreeAdapterMap["document"] | DefaultTreeAdapterMap["parentNode"];
 type Element = DefaultTreeAdapterMap["element"];
 
-export const FIXTURES_DIR = new URL("../../packages/test-fixtures/", import.meta.url).pathname;
+export const FIXTURES_DIR = fileURLToPath(new URL("../../packages/test-fixtures/", import.meta.url));
 const ORIGIN = "https://en.wikipedia.org";
 const USER_AGENT = `WebWizard-fixture-capture/0.1 (test fixtures for a browser game; read-only${process.env["WIKIMEDIA_CONTACT"] ? `; ${process.env["WIKIMEDIA_CONTACT"]}` : ""})`;
 
@@ -132,7 +133,10 @@ export const capture = async (title: string, manifest: Manifest): Promise<PageEn
     manifest.resources[css] = file;
   }
 
-  const file = `pages/en/${pageName.replace(/[^A-Za-z0-9_().-]/g, "_")}.html.gz`;
+  // Page names that need sanitizing get a short hash, so two names can't share a file ("C++" and "C__").
+  const safeName = pageName.replace(/[^A-Za-z0-9_().-]/g, "_");
+  const fileName = safeName === pageName ? safeName : `${safeName}-${createHash("sha1").update(pageName).digest("hex").slice(0, 8)}`;
+  const file = `pages/en/${fileName}.html.gz`;
   writeGz(file, serialize(doc));
   const entry: PageEntry = {
     lang: "en",
@@ -163,7 +167,8 @@ const main = async () => {
   writeFileSync(join(FIXTURES_DIR, "ATTRIBUTION.md"), attribution(manifest));
 };
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// pathToFileURL, not `file://${path}`: a path with spaces or other escaped characters must still match.
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : error);
     process.exit(1);

@@ -10,6 +10,10 @@ describe("code-generation gate patterns", () => {
     ["an alias of eval", "const run=eval;run(code)"],
     ["a string setTimeout", 'setTimeout("alert(1)",0)'],
     ["a string setInterval", "setInterval(`tick()`,10)"],
+    ["eval through the global object", 'window.eval("1")'],
+    ["Function through globalThis", 'new globalThis.Function("return 1")'],
+    ["eval looked up by name", 'globalThis["eval"]("1")'],
+    ["an indirect eval", '(0,eval)("this")'],
   ])("flags %s", (_name, code) => {
     expect(codegenSites(code).length).toBeGreaterThan(0);
   });

@@ -80,10 +80,18 @@ export const encodeUpdate = (pos: WirePos): Uint8Array => {
     at += 2;
   }
   if (air) {
-    view.setInt16(at, i16("dx", pos.dx, AIR_OFFSET_STEPS_PER_EM));
-    view.setInt16(at + 2, i16("dy", pos.dy, AIR_OFFSET_STEPS_PER_EM));
-    view.setInt16(at + 4, i16("vx", pos.vx, AIR_VELOCITY_STEPS_PER_EM_S));
-    view.setInt16(at + 6, i16("vy", pos.vy, AIR_VELOCITY_STEPS_PER_EM_S));
+    const dx = i16("dx", pos.dx, AIR_OFFSET_STEPS_PER_EM);
+    const dy = i16("dy", pos.dy, AIR_OFFSET_STEPS_PER_EM);
+    const vx = i16("vx", pos.vx, AIR_VELOCITY_STEPS_PER_EM_S);
+    const vy = i16("vy", pos.vy, AIR_VELOCITY_STEPS_PER_EM_S);
+    // Rounding can carry a value just inside the rules onto the limit (63.999 em → 64 em),
+    // which decodeUpdate refuses: check the quantized values too, so every encoded update decodes.
+    const broken = withinRules(dx / AIR_OFFSET_STEPS_PER_EM, dy / AIR_OFFSET_STEPS_PER_EM, vx / AIR_VELOCITY_STEPS_PER_EM_S, vy / AIR_VELOCITY_STEPS_PER_EM_S);
+    if (broken) throw new RangeError(broken);
+    view.setInt16(at, dx);
+    view.setInt16(at + 2, dy);
+    view.setInt16(at + 4, vx);
+    view.setInt16(at + 6, vy);
   }
   return bytes;
 };

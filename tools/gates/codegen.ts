@@ -17,6 +17,10 @@ const PATTERNS: [RegExp, string][] = [
   [/(?<![\w$.])eval\s*\(/g, "eval("],
   [/=\s*eval\b/g, "an alias of eval"],
   [/(?<![\w$.])set(?:Timeout|Interval)\s*\(\s*["'`]/g, "string-argument setTimeout/setInterval"],
+  // The forms above skip member calls (so parser.eval(x) passes); these reach the real globals anyway.
+  [/(?<![\w$.])(?:globalThis|window|self)\s*\.\s*(?:eval|Function)\s*\(/g, "eval or Function called through the global object"],
+  [/\[\s*["'`](?:eval|Function)["'`]\s*\]/g, "eval or Function looked up by name"],
+  [/\(\s*0\s*,\s*eval\s*\)/g, "an indirect eval, (0, eval)"],
 ];
 
 export const codegenSites = (code: string): string[] =>

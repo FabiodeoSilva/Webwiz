@@ -50,6 +50,23 @@ describe("nodeFragments", () => {
     ]);
   });
 
+  it("keeps every offset inside the span when the boxes outnumber the line starts", () => {
+    const node = {};
+    const box = (top: number): Box => ({ left: 0, top, right: 10, bottom: top + 16 });
+    // Two characters on one line, but four boxes, the last two below every character.
+    const layout: TextLayout<object> = {
+      fragments: () => [box(0), box(0), box(40), box(60)],
+      charBox: (_n, k) => (k < 2 ? box(0) : null),
+      contentBoxes: () => [],
+    };
+    const fragments = nodeFragments(layout, identitySpan(node, 2));
+    expect(fragments).toHaveLength(4);
+    for (const f of fragments) {
+      expect(Number.isInteger(f.start) && f.start >= 0 && f.start <= 2).toBe(true);
+      expect(Number.isInteger(f.end) && f.end >= f.start && f.end <= 2).toBe(true);
+    }
+  });
+
   it("maps fragment boundaries through the span into normalized offsets", () => {
     const node = {};
     const layout = fakeLayout(new Map([[node, { text: "aaaa bbbb", x: 0, y: 0, breaks: [5] }]]));

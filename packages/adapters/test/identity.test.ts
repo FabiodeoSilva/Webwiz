@@ -53,6 +53,14 @@ describe("readPageIdentity: from the page's inline config (Section 5.3)", () => 
     expect(readPageIdentity(doc, new URL("https://en.wikipedia.org/w/index.php?title=Clockwork_kettle&oldid=1100000000"))?.rev).toBe(1100000000);
   });
 
+  it.each([
+    ["a diff, which shows the diff revision", "diff=1100000005&oldid=1100000000"],
+    ["direction=next, which shows the revision after oldid", "oldid=1100000000&direction=next"],
+  ])("fails safely on %s when wgRevisionId is 0", (_name, query) => {
+    const doc = parse(`<html><head>${zeroRev}</head><body></body></html>`);
+    expect(readPageIdentity(doc, new URL(`https://en.wikipedia.org/w/index.php?title=Clockwork_kettle&${query}`))).toBeNull();
+  });
+
   it("fails safely when neither revision field is usable", () => {
     const none = zeroRev.replace('"wgCurRevisionId":1190000001,', "");
     const doc = parse(`<html><head>${none}</head><body></body></html>`);

@@ -61,7 +61,8 @@ export const nodeFragments = <N>(layout: TextLayout<N>, span: TextSpan<N>): Frag
   const starts = [0];
   for (let i = 1; i < boxes.length; i++) {
     const lineTop = (boxes[i] as Box).top;
-    let lo = (starts[i - 1] as number) + 1;
+    // Clamped: more boxes than line starts left (bidi runs, a failed search) must not index past the span.
+    let lo = Math.min(length, (starts[i - 1] as number) + 1);
     let hi = length;
     while (lo < hi) {
       const mid = (lo + hi) >> 1;

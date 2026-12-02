@@ -87,6 +87,8 @@ describe("encodeUpdate rejects what the wire can't carry", () => {
     ["dx out of range", { mode: "air", block: 0, ref: { kind: "text", offset: 0 }, dx: 128, dy: 0, vx: 0, vy: 0 }],
     ["dx at the re-anchor limit", { mode: "air", block: 0, ref: { kind: "text", offset: 0 }, dx: 64, dy: 0, vx: 0, vy: 0 }],
     ["dy at the re-anchor limit", { mode: "air", block: 0, ref: { kind: "text", offset: 0 }, dx: 0, dy: -64, vx: 0, vy: 0 }],
+    // Inside the rules, but it rounds onto the limit, which decodeUpdate would refuse.
+    ["dx that rounds onto the re-anchor limit", { mode: "air", block: 0, ref: { kind: "text", offset: 0 }, dx: 63.999, dy: 0, vx: 0, vy: 0 }],
     ["vy out of range", { mode: "air", block: 0, ref: { kind: "text", offset: 0 }, dx: 0, dy: 0, vx: 0, vy: -513 }],
     ["vx above the speed cap", { mode: "air", block: 0, ref: { kind: "text", offset: 0 }, dx: 0, dy: 0, vx: 511.5, vy: 0 }],
     ["NaN velocity", { mode: "air", block: 0, ref: { kind: "text", offset: 0 }, dx: 0, dy: 0, vx: Number.NaN, vy: 0 }],

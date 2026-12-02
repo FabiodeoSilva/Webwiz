@@ -20,11 +20,15 @@ const field = (text: string, name: string): number | null => {
  * The revision on screen. wgRevisionId is it, except that since 2026-12-02
  * anonymous views carry 0 there (found by the F0 week 2 live check): then an old
  * revision is the URL's oldid, and otherwise it's the current one, wgCurRevisionId.
+ * With `diff` or `direction` beside oldid, the page shows another revision than
+ * oldid names, which only the API can tell: then the identity is unreadable (null).
  */
 const displayedRevision = (config: string, location: URL): number | null => {
   const shown = field(config, "wgRevisionId");
   if (shown) return shown;
-  const oldid = location.searchParams.get("oldid");
+  const params = location.searchParams;
+  if (params.has("diff") || params.has("direction")) return null;
+  const oldid = params.get("oldid");
   if (oldid && /^\d+$/.test(oldid)) return Number(oldid);
   return field(config, "wgCurRevisionId");
 };
