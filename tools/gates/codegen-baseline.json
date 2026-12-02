@@ -1,4 +1,5 @@
 {
   "zodVersion": "4.6.7",
-  "backgroundSites": 0
+  "backgroundSites": 2,
+  "note": "Zod 4.6.7's unused code-generation path in background.js (it runs jitless): its eval probe, Function(``), and its compiler, `let e=Function ... new e(...)`. Re-record in review whenever Zod or this count changes."
 }

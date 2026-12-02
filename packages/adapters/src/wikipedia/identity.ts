@@ -16,6 +16,19 @@ const field = (text: string, name: string): number | null => {
   return match?.[1] ? Number(match[1]) : null;
 };
 
+/**
+ * The revision on screen. wgRevisionId is it, except that since 2026-12-02
+ * anonymous views carry 0 there (found by the F0 week 2 live check): then an old
+ * revision is the URL's oldid, and otherwise it's the current one, wgCurRevisionId.
+ */
+const displayedRevision = (config: string, location: URL): number | null => {
+  const shown = field(config, "wgRevisionId");
+  if (shown) return shown;
+  const oldid = location.searchParams.get("oldid");
+  if (oldid && /^\d+$/.test(oldid)) return Number(oldid);
+  return field(config, "wgCurRevisionId");
+};
+
 export const readPageIdentity = (doc: Document, location: URL): PageRef | null => {
   const lang = langFromHost(location.host);
   if (!lang) return null;
@@ -24,6 +37,6 @@ export const readPageIdentity = (doc: Document, location: URL): PageRef | null =
     .map((s) => s.textContent ?? "")
     .find((t) => t.includes('"wgArticleId"'));
   if (!config) return null;
-  const candidate = { lang, pageId: field(config, "wgArticleId"), rev: field(config, "wgRevisionId") };
+  const candidate = { lang, pageId: field(config, "wgArticleId"), rev: displayedRevision(config, location) };
   return isPageRef(candidate) ? candidate : null;
 };

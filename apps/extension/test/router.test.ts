@@ -1,0 +1,59 @@
+import { describe, expect, it, vi } from "vitest";
+import type { Coordinator } from "../lib/sw/coordinator";
+import { handleMessage } from "../lib/sw/router";
+
+const RUNTIME = "ext-id";
+const sender = { id: RUNTIME, url: "https://en.wikipedia.org/wiki/Toaster", frameId: 0, tab: { id: 4, url: "https://en.wikipedia.org/wiki/Toaster" } };
+const page = { lang: "en", pageId: 242672, rev: 1387199350 };
+
+const fakeCoordinator = () =>
+  ({
+    gameReady: vi.fn(async () => undefined),
+    gameDismissed: vi.fn(async () => undefined),
+    relayPageLoaded: vi.fn(async () => undefined),
+  }) as unknown as Coordinator & Record<"gameReady" | "gameDismissed" | "relayPageLoaded", ReturnType<typeof vi.fn>>;
+
+describe("message router: every message is checked first (Section 10.1)", () => {
+  it.each([
+    ["another extension", { ...sender, id: "someone-else" }],
+    ["a page that isn't Wikipedia", { ...sender, url: "https://example.org/", tab: { id: 4, url: "https://example.org/" } }],
+    ["no tab (an extension page)", { id: RUNTIME, url: "chrome-extension://ext-id/options.html" }],
+  ])("refuses a message from %s", async (_name, from) => {
+    const c = fakeCoordinator();
+    expect(await handleMessage({ v: 1, t: "game.ready", page }, from, RUNTIME, c)).toEqual({ ok: false, error: "invalid" });
+    expect(c.gameReady).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["an unknown type", { v: 1, t: "game.explode" }],
+    ["another version", { v: 2, t: "game.toggle" }],
+    ["game.ready without a page", { v: 1, t: "game.ready" }],
+    ["text", "game.ready"],
+  ])("refuses %s", async (_name, msg) => {
+    expect(await handleMessage(msg, sender, RUNTIME, fakeCoordinator())).toEqual({ ok: false, error: "invalid" });
+  });
+
+  it("dispatches game.ready with the sender's tab and the page", async () => {
+    const c = fakeCoordinator();
+    expect(await handleMessage({ v: 1, t: "game.ready", page }, sender, RUNTIME, c)).toEqual({ ok: true, data: null });
+    expect(c.gameReady).toHaveBeenCalledWith(4, page);
+  });
+
+  it("dispatches game.toggle and relay.pageLoaded", async () => {
+    const c = fakeCoordinator();
+    await handleMessage({ v: 1, t: "game.toggle" }, sender, RUNTIME, c);
+    await handleMessage({ v: 1, t: "relay.pageLoaded" }, sender, RUNTIME, c);
+    expect(c.gameDismissed).toHaveBeenCalledWith(4);
+    expect(c.relayPageLoaded).toHaveBeenCalledWith(sender);
+  });
+
+  it("answers internal for valid messages not handled yet", async () => {
+    expect(await handleMessage({ v: 1, t: "inventory.get" }, sender, RUNTIME, fakeCoordinator())).toEqual({ ok: false, error: "internal" });
+  });
+
+  it("answers internal when handling fails", async () => {
+    const c = fakeCoordinator();
+    c.relayPageLoaded.mockRejectedValueOnce(new Error("storage unavailable"));
+    expect(await handleMessage({ v: 1, t: "relay.pageLoaded" }, sender, RUNTIME, c)).toEqual({ ok: false, error: "internal" });
+  });
+});

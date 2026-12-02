@@ -3,11 +3,11 @@
 // to the same page in a browser without the extension.
 // (The service-worker half is test/zero-idle-listeners.test.ts.)
 import { chromium } from "@playwright/test";
-import { articleUrl, expect, serialize, serveWikipedia, test } from "./fixtures";
+import { articleUrl, expect, serialize, serveWikipedia, test, toggleGame, workerState } from "./fixtures";
 
 const TITLES = ["Clockwork_kettle", "Steam_whistle", "Clockwork_kettle"];
 
-test("browsing without a summon leaves every page untouched", async ({ context }) => {
+test("browsing without a summon leaves every page untouched", async ({ context, serviceWorker }) => {
   const control = await chromium.launch();
   const controlContext = await control.newContext();
   await serveWikipedia(controlContext);
@@ -21,7 +21,19 @@ test("browsing without a summon leaves every page untouched", async ({ context }
       expect(await serialize(page)).toBe(await serialize(plain));
       expect(await page.evaluate(() => document.documentElement.children.length)).toBe(2); // <head> and <body> only
     }
+    // Nothing registered, so nothing ran and nothing messaged the worker (ADR-016).
+    expect(await workerState(serviceWorker)).toMatchObject({ registered: [], relayMessages: 0 });
   } finally {
     await control.close();
   }
+});
+
+test("after a summon and a dismiss, no content scripts remain registered", async ({ context, serviceWorker }) => {
+  const url = articleUrl("Clockwork_kettle");
+  const page = await context.newPage();
+  await page.goto(url);
+  await toggleGame(serviceWorker, url);
+  await expect.poll(async () => (await workerState(serviceWorker)).registered).toEqual(["relay"]);
+  await toggleGame(serviceWorker, url);
+  await expect.poll(async () => workerState(serviceWorker)).toMatchObject({ registered: [], activeGame: null });
 });

@@ -35,7 +35,7 @@ const sourceFiles = (dir: string): string[] =>
 describe("zero idle cost: service-worker listeners", () => {
   it("registers only listeners for player actions, install and start-up", () => {
     const { api, registered } = recorder();
-    registerListeners(api as Parameters<typeof registerListeners>[0], () => {});
+    registerListeners(api as Parameters<typeof registerListeners>[0], { toggleGame: () => {}, installed: async () => {}, message: async () => null });
     expect(registered.length).toBeGreaterThan(0);
     expect(registered.filter((e) => !ALLOWED_EVENTS.has(e))).toEqual([]);
   });

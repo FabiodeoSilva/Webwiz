@@ -1,9 +1,9 @@
 // Every service-worker listener is registered here, synchronously, at start-up
 // (extension doc, Section 6.1). The zero-idle-cost gate checks this list: an
 // event with a listener wakes the worker, so only events a player causes (or
-// install and browser start) may have one. Nothing that fires while someone is
-// just reading Wikipedia.
-import { isWikipediaUrl } from "./coordinator";
+// install and browser start), and messages from our own scripts, may have one.
+// Never a browsing event such as tabs.onUpdated (ADR-016).
+import { isWikipediaUrl, type Sender } from "./coordinator";
 
 type Tab = { id?: number; url?: string };
 
@@ -11,13 +11,22 @@ type Tab = { id?: number; url?: string };
 export type ListenerApi = {
   action: { onClicked: { addListener(cb: (tab: Tab) => void): void } };
   commands: { onCommand: { addListener(cb: (command: string, tab?: Tab) => void): void } };
-  runtime: { onInstalled: { addListener(cb: () => void): void } };
+  runtime: {
+    onInstalled: { addListener(cb: () => void): void };
+    onMessage: { addListener(cb: (message: unknown, sender: Sender, sendResponse: (response: unknown) => void) => boolean): void };
+  };
 };
 
-export const registerListeners = (api: ListenerApi, toggleGame: (tabId: number) => unknown): void => {
+export type ListenerHandlers = {
+  toggleGame(tabId: number): unknown;
+  installed(): Promise<void>;
+  message(message: unknown, sender: Sender): Promise<unknown>;
+};
+
+export const registerListeners = (api: ListenerApi, handlers: ListenerHandlers): void => {
   // A tab's URL is only visible on hosts we have access to, so this also skips every other site.
   const toggle = (tab: Tab | undefined) => {
-    if (tab?.id !== undefined && isWikipediaUrl(tab.url)) void toggleGame(tab.id);
+    if (tab?.id !== undefined && isWikipediaUrl(tab.url)) void handlers.toggleGame(tab.id);
   };
   api.action.onClicked.addListener(toggle);
   api.commands.onCommand.addListener((command, tab) => {
@@ -25,5 +34,10 @@ export const registerListeners = (api: ListenerApi, toggleGame: (tabId: number) 
   });
   api.runtime.onInstalled.addListener(() => {
     // Defaults, migrations and the first-run consent screen arrive with the Store (M1/M2).
+    void handlers.installed();
+  });
+  api.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    void handlers.message(message, sender).then(sendResponse);
+    return true; // the reply is asynchronous
   });
 };

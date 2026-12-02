@@ -1,0 +1,35 @@
+// Message router (extension doc, Sections 6.2 and 10.1). Every message is checked
+// before anything else: it must come from this extension, from a tab showing a
+// Wikipedia page, and match the schema. Zod is fine here: this is the service
+// worker, never game.js (CLAUDE.md rule 7).
+import type { Res } from "@webwiz/protocol";
+import { ReqSchema } from "@webwiz/protocol/schemas";
+import { isWikipediaUrl, type Coordinator, type Sender } from "./coordinator";
+
+export const handleMessage = async (raw: unknown, sender: Sender, runtimeId: string, coordinator: Coordinator): Promise<Res<null>> => {
+  const tabId = sender.tab?.id;
+  if (sender.id !== runtimeId || tabId === undefined || !isWikipediaUrl(sender.url ?? sender.tab?.url)) {
+    return { ok: false, error: "invalid" };
+  }
+  const parsed = ReqSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: "invalid" };
+  const msg = parsed.data;
+  try {
+    switch (msg.t) {
+      case "game.ready":
+        await coordinator.gameReady(tabId, msg.page);
+        return { ok: true, data: null };
+      case "game.toggle":
+        await coordinator.gameDismissed(tabId);
+        return { ok: true, data: null };
+      case "relay.pageLoaded":
+        await coordinator.relayPageLoaded(sender);
+        return { ok: true, data: null };
+      default:
+        // Inventory, progress, telemetry and consent arrive with the Store (slice 4) and telemetry (M1).
+        return { ok: false, error: "internal" };
+    }
+  } catch {
+    return { ok: false, error: "internal" };
+  }
+};

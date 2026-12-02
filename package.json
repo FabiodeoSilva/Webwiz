@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "pnpm --filter @webwiz/extension dev",
     "build": "turbo run build",
-    "test": "turbo run test",
+    "test": "turbo run test && vitest run --config tools/gates/vitest.config.ts",
     "typecheck": "turbo run typecheck",
     "lint": "eslint .",
     "test:e2e": "pnpm --filter @webwiz/extension test:e2e",
