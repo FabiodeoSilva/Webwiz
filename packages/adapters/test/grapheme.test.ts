@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { graphemeStarts, snapToGrapheme } from "../src/index.js";
+import { graphemeAt, graphemeStarts, snapToGrapheme } from "../src/index.js";
 
 // Where anchors are made (ADR-020): on whole characters, in UTF-16 code units.
 describe("grapheme boundaries", () => {
@@ -21,5 +21,11 @@ describe("grapheme boundaries", () => {
     expect(snapToGrapheme("abc", 0)).toBe(0);
     expect(snapToGrapheme("abc", 3)).toBe(3); // the end of the text stays the end
     expect(snapToGrapheme("", 0)).toBe(0);
+  });
+
+  it("give the whole grapheme an offset is in", () => {
+    expect(graphemeAt("a\u{1F600}b", 2)).toEqual({ start: 1, end: 3 });
+    expect(graphemeAt("e\u0301x", 0)).toEqual({ start: 0, end: 2 });
+    expect(graphemeAt("abc", 3)).toEqual({ start: 3, end: 3 });
   });
 });
