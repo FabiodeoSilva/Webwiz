@@ -427,23 +427,32 @@ export const createScanner = (o: ScannerOptions): Scanner => {
   const PAUSE_FLOOR_MS = 2.5;
   let pauseMs = PAUSE_FLOOR_MS;
   let typicalMs = TICK_MS;
+  // How often a frame holds a pause (a unit over 0.8 ms and 5× the typical one),
+  // as a moving share. While the text is read, about every other frame does: a
+  // 95th percentile can't absorb that, so frames keep a whole pause in reserve.
+  // During play it's far under 5%: the percentile absorbs those, and the 2× limit
+  // below covers them.
+  let pausedShare = 0.5;
   let spikeMs = 2.5; // until measured: about the largest minor collection seen while reading the text
 
   return {
     step: (budgetMs) => {
       const start = o.now();
-      const reserve = Math.min(spikeMs, budgetMs / 2) + TICK_MS;
+      const reserve = Math.min(pausedShare > 0.05 ? pauseMs : spikeMs, budgetMs / 2) + TICK_MS;
+      let slowest = 0;
       const limit = Math.min(budgetMs - reserve, 2 * budgetMs - pauseMs);
       for (let first = true; ; first = false) {
         const t = o.now();
         if (!first && t - start + typicalMs > limit) break;
         const more = unit();
         const d = o.now() - t;
+        slowest = Math.max(slowest, d);
         typicalMs = Math.max(TICK_MS, typicalMs * 0.9 + d * 0.1);
         spikeMs = Math.max(spikeMs, d);
         pauseMs = Math.max(pauseMs, d);
         if (!more) break;
       }
+      pausedShare = pausedShare * 0.95 + (slowest >= Math.max(0.8, 5 * typicalMs) ? 0.05 : 0);
       spikeMs *= 0.9; // a spike fades over a few dozen frames
       pauseMs = Math.max(PAUSE_FLOOR_MS, pauseMs * 0.999); // over a few thousand
       maxStepMs = Math.max(maxStepMs, o.now() - start);

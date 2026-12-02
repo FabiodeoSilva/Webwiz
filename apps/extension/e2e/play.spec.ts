@@ -127,7 +127,9 @@ test("a page script changing the article doesn't trip the game: it re-reads the 
   const page = await context.newPage();
   await playing(page, serviceWorker);
   const blocks = async () => new Set((await gameCall<{ platforms: { blockId: number }[] }>(serviceWorker, TOASTER, "level")).platforms.map((p) => p.blockId)).size;
-  await expect.poll(async () => (await status(serviceWorker)).growing).toBe(false); // the first scan is complete
+  // The first scan is complete: after play starts, the rest of the page is scanned at
+  // the play budget, which takes seconds on a slow machine.
+  await expect.poll(async () => (await status(serviceWorker)).growing, { timeout: 20_000 }).toBe(false);
   const before = await blocks();
   await page.evaluate(() => {
     // What a gadget or translation tool might do: rewrite text the scan has read, and add a paragraph.
