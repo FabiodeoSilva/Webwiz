@@ -112,16 +112,16 @@ for (const page of manifest().pages) {
 // Ruling 4 on the week 2 report: the unit of work is a line; up to 8 ms a frame
 // before the game is playable, 2 ms during play. Checked as written: the 95th
 // percentile of scan frames within the budget, and no frame over twice it. The
-// frames of 5 summons are pooled: one summon of the longest fixture is playable
-// after 13–17 frames, where a 95th percentile is just the slowest frame
+// frames of 8 summons are pooled: one summon of the longest fixture is playable
+// after 6–7 frames (ruling 3), where a 95th percentile is just the slowest frame
 // (clarification proposed with the week 2 rulings; the numbers are unchanged).
 const LONGEST = [...manifest().pages].sort((a, b) => pageHtml(b).length - pageHtml(a).length)[0]!.pageName;
-const SUMMONS = 5;
+const SUMMONS = 8;
 
 const p95 = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.ceil(xs.length * 0.95) - 1)] as number;
 
 test(`scan frames stay within budget on the longest fixture (${LONGEST}), over ${SUMMONS} summons`, async ({ context, serviceWorker }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   const url = articleUrl(LONGEST);
   const loading: number[] = [];
   const playing: number[] = [];
@@ -153,4 +153,23 @@ test(`scan frames stay within budget on the longest fixture (${LONGEST}), over $
   expect(Math.max(...loading)).toBeLessThanOrEqual(16);
   expect(p95(playing)).toBeLessThanOrEqual(2);
   expect(Math.max(...playing)).toBeLessThanOrEqual(4);
+});
+
+// Ruling 3 on the week 2 report: play starts once the viewport and one screen
+// above and below are measured; the rest of the page joins while the wizard plays.
+test(`play starts before the whole page is scanned, and the level grows (${LONGEST})`, async ({ context, serviceWorker }) => {
+  const url = articleUrl(LONGEST);
+  const tab = await context.newPage();
+  await tab.setViewportSize({ width: 1280, height: 800 });
+  await tab.goto(url);
+  await toggleGame(serviceWorker, url);
+  await expect.poll(async () => (await gameStatus(serviceWorker, url))?.playing, { timeout: 15_000 }).toBe(true);
+  const first = (await gameStatus(serviceWorker, url))!;
+  expect(first.growing).toBe(true);
+  expect(first.scan.scanned).toBeLessThan(first.scan.total);
+  await expect.poll(async () => (await gameStatus(serviceWorker, url))?.growing, { timeout: 15_000 }).toBe(false);
+  const done = (await gameStatus(serviceWorker, url))!;
+  expect(done.scan.scanned).toBe(done.scan.total);
+  expect(done.held).toBe(false);
+  console.log(`${LONGEST}: playable after ${done.perf.playableAfterMs?.toFixed(0)} ms with ${first.scan.scanned} of ${first.scan.total} blocks measured`);
 });

@@ -239,6 +239,19 @@ export type Scanner = {
   setDensity(density: PlatformDensity): void;
   /** Re-measures everything, nearest the viewport first (layout changed); the text is kept. */
   rescan(): void;
+  /**
+   * Where to scan next: blocks nearest this height (document px) go first
+   * (ruling 3 on the week 2 report: the frontier stays ahead of the wizard).
+   * Before any call, the viewport's middle.
+   */
+  setFocus(y: number): void;
+  /**
+   * The span around the focus where every block is measured, in document px
+   * (open ends: -Infinity, Infinity); null until the blocks are placed.
+   */
+  band(): { top: number; bottom: number } | null;
+  /** Platforms of the blocks finished since the last call, for a level that grows. */
+  takeNew(): PlatformInput[];
   readonly density: PlatformDensity;
   /** Blocks scanned of all (0 of 0 while the text is still being read), and the longest step so far. */
   readonly progress: { scanned: number; total: number; maxStepMs: number };
@@ -288,7 +301,19 @@ export const createScanner = (o: ScannerOptions): Scanner => {
   let solids: SolidInput[] = [];
   let solidCursor = 0;
   let placeCursor = 0;
-  const tops = new Map<NormBlock<Node>, number>();
+  const rects = new Map<NormBlock<Node>, { top: number; bottom: number }>();
+  let focusY: number | null = null;
+  let fresh: PlatformInput[] = [];
+  /** How far a block is from the focus: 0 if it spans it. */
+  const distance = (b: NormBlock<Node>, f: number) => {
+    const r = rects.get(b) as { top: number; bottom: number };
+    return r.bottom < f ? f - r.bottom : r.top > f ? r.top - f : 0;
+  };
+  const sortQueue = () => {
+    if (queue === null) return;
+    const f = focusY ?? o.win.scrollY + o.win.innerHeight / 2;
+    queue.sort((a, b) => distance(a, f) - distance(b, f));
+  };
   let queue: NormBlock<Node>[] | null = null; // blocks left to measure, nearest the viewport first
   let job: Job | null = null;
   const platforms = new Map<number, PlatformInput[]>();
@@ -300,7 +325,8 @@ export const createScanner = (o: ScannerOptions): Scanner => {
     solidCursor = 0;
     placeCursor = 0;
     kept = [];
-    tops.clear();
+    rects.clear();
+    fresh = [];
     queue = null;
     job = null;
     platforms.clear();
@@ -318,10 +344,9 @@ export const createScanner = (o: ScannerOptions): Scanner => {
       useDensity = "B";
     }
     const found = blockPlatforms(groupLines(parts), { blockId: b.index, textLength: b.text.length, density: useDensity, scrollX: 0, scrollY: 0 });
-    platforms.set(
-      b.index,
-      found.flatMap((p) => clipToSolids(p, solids) ?? []),
-    );
+    const clipped = found.flatMap((p) => clipToSolids(p, solids) ?? []);
+    platforms.set(b.index, clipped);
+    fresh.push(...clipped);
   };
 
   /** One unit of work; false once there's none left. */
@@ -344,15 +369,15 @@ export const createScanner = (o: ScannerOptions): Scanner => {
     if (placeCursor < textBlocks.length) {
       const b = textBlocks[placeCursor++] as NormBlock<Node>;
       if (inSolid(elementOf(b))) return true; // text inside figures, tables and code gets no platforms
-      tops.set(b, elementOf(b).getBoundingClientRect().top + o.win.scrollY);
+      const r = elementOf(b).getBoundingClientRect();
+      rects.set(b, { top: r.top + o.win.scrollY, bottom: r.bottom + o.win.scrollY });
       kept.push(b);
       return true;
     }
     if (queue === null) {
       candidates = kept;
-      const mid = o.win.scrollY + o.win.innerHeight / 2;
-      const distance = (b: NormBlock<Node>) => Math.abs((tops.get(b) as number) - mid);
-      queue = [...kept].sort((a, b) => distance(a) - distance(b));
+      queue = [...kept];
+      sortQueue();
       return true;
     }
     if (job === null) {
@@ -436,6 +461,29 @@ export const createScanner = (o: ScannerOptions): Scanner => {
       startMeasuring();
     },
     rescan: startMeasuring,
+    setFocus: (y) => {
+      focusY = y;
+      sortQueue();
+    },
+    band: () => {
+      if (queue === null) return null;
+      const f = focusY ?? o.win.scrollY + o.win.innerHeight / 2;
+      let top = Number.NEGATIVE_INFINITY;
+      let bottom = Number.POSITIVE_INFINITY;
+      const unmeasured = job ? [job.block, ...queue] : queue;
+      for (const b of unmeasured) {
+        const r = rects.get(b) as { top: number; bottom: number };
+        if (r.bottom <= f) top = Math.max(top, r.bottom);
+        else if (r.top >= f) bottom = Math.min(bottom, r.top);
+        else return { top: f, bottom: f }; // the block at the focus itself isn't measured yet
+      }
+      return { top, bottom };
+    },
+    takeNew: () => {
+      const out = fresh;
+      fresh = [];
+      return out;
+    },
     get density() {
       return density;
     },

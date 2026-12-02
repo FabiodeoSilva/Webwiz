@@ -65,3 +65,63 @@ describe("scanner slicing", () => {
     expect(frames.filter((f) => f > 2).length).toBe(1); // only the frame holding the slow unit
   });
 });
+
+describe("scanning around a focus (ruling 3 on the week 2 report)", () => {
+  /** 40 paragraphs, each 100 px tall, stacked from the top of the page. */
+  const placed = () => {
+    const p = page(40);
+    [...p.root.querySelectorAll("p")].forEach((el, i) => {
+      (el as unknown as { getBoundingClientRect: () => DOMRect }).getBoundingClientRect = () =>
+        ({ top: i * 100, bottom: i * 100 + 90, left: 0, right: 800, width: 800, height: 90, x: 0, y: i * 100 }) as DOMRect;
+    });
+    const clock = { t: 0 };
+    const scanner = createScanner({ doc: p.doc, win: p.win, root: p.root, density: "A", now: () => clock.t, layout: fakeLayout(clock, () => 0.03) });
+    return { scanner, clock };
+  };
+  const frames = (s: ReturnType<typeof placed>, n: number) => {
+    for (let i = 0; i < n; i++) {
+      s.scanner.step(2);
+      s.clock.t += 16;
+    }
+  };
+
+  it("measures outward from the focus, and the band says how far it got", () => {
+    const s = placed();
+    s.scanner.setFocus(2050); // paragraph 20
+    expect(s.scanner.band()).toBeNull(); // nothing placed yet
+    let band = { top: 0, bottom: 0 };
+    for (let i = 0; i < 400 && band.bottom - band.top < 1000; i++) {
+      frames(s, 1);
+      band = s.scanner.band() ?? band;
+    }
+    expect(band.top).toBeLessThanOrEqual(2050);
+    expect(band.bottom).toBeGreaterThanOrEqual(2050);
+    expect(band.bottom - band.top).toBeGreaterThanOrEqual(1000);
+    expect(s.scanner.progress.scanned).toBeLessThan(40); // the rest of the page is still to come
+  });
+
+  it("hands out each finished block's platforms once, nearest the focus first", () => {
+    const s = placed();
+    s.scanner.setFocus(2050);
+    const seen: number[] = [];
+    for (let i = 0; i < 3000 && seen.length < 40; i++) {
+      frames(s, 1);
+      for (const p of s.scanner.takeNew()) if (!seen.includes(p.blockId)) seen.push(p.blockId);
+    }
+    expect(seen).toHaveLength(40);
+    expect(seen[0]).toBe(20);
+    expect(new Set(seen.slice(0, 5))).toEqual(new Set([18, 19, 20, 21, 22]));
+    expect(s.scanner.band()).toEqual({ top: Number.NEGATIVE_INFINITY, bottom: Number.POSITIVE_INFINITY });
+  });
+
+  it("turns toward a new focus", () => {
+    const s = placed();
+    s.scanner.setFocus(50);
+    frames(s, 5);
+    s.scanner.setFocus(3950); // paragraph 39: the wizard ran far down
+    const before = new Set(s.scanner.takeNew().map((p) => p.blockId));
+    frames(s, 40);
+    const next = [...new Set(s.scanner.takeNew().map((p) => p.blockId))].filter((id) => !before.has(id)); // blocks, in finishing order
+    expect(next.slice(0, 2)).toContain(39); // the block already in hand may finish first
+  });
+});

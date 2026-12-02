@@ -55,6 +55,10 @@ export type PlayStatus = {
   camera: "attached" | "detached";
   scan: { density: PlatformDensity; scanned: number; total: number; maxStepMs: number };
   playing: boolean;
+  /** Waiting at the edge of the scanned part of the page (ruling 3). */
+  held: boolean;
+  /** The first scan is still adding to the level in play. */
+  growing: boolean;
   /** Section 9 checks: summon → playable, and the longest frame of engine plus drawing plus camera. */
   perf: {
     playableAfterMs: number | null;
@@ -75,6 +79,15 @@ export const startPlay = (o: PlayOptions) => {
   let scanner = makeScanner(tuning.density);
   const scannerBuildMs = win.performance.now() - ctorStart;
   let scanning = true;
+  /**
+   * The first scan grows the level in play (ruling 3 on the week 2 report): play
+   * starts once the viewport and one screen above and below are measured, and the
+   * rest joins block by block, nearest the wizard first. Later rescans keep the old
+   * level in play until the new one is complete.
+   */
+  let growing = true;
+  let focusY: number | null = null;
+  let held = false;
   /** What the rescan in progress was for: a content change re-reads the text, so anchors don't carry over. */
   let renormalized = false;
   let world: World | null = null;
@@ -114,12 +127,33 @@ export const startPlay = (o: PlayOptions) => {
     }
   };
 
+  /** The viewport plus one screen above and below is measured: enough to play. */
+  const enoughToPlay = (): boolean => {
+    const band = scanner.band();
+    const h = win.innerHeight;
+    return band !== null && band.top <= win.scrollY - h && band.bottom >= win.scrollY + 2 * h;
+  };
+
   const scanWork = () => {
     if (!scanning) return;
     const phase = world ? "playing" : "loading";
     const t0 = win.performance.now();
     const done = scanner.step(SCAN_BUDGET_MS[phase]);
     if (scanFrames[phase].length < MAX_FRAME_RECORDS) scanFrames[phase].push(win.performance.now() - t0);
+    if (growing) {
+      if (!world && (done || enoughToPlay())) {
+        scanner.takeNew(); // already in the level built now
+        swapIn(buildLevel(scanner.levelInput()));
+      } else if (world) {
+        const fresh = scanner.takeNew();
+        if (fresh.length > 0) world.level.addPlatforms(fresh);
+      }
+      if (!done) return;
+      growing = false;
+      scanning = false;
+      levelInPlay = scanner.levelInput();
+      return;
+    }
     if (!done) return;
     scanning = false;
     levelInPlay = scanner.levelInput();
@@ -129,6 +163,24 @@ export const startPlay = (o: PlayOptions) => {
 
   const simWork = (elapsed: number) => {
     if (!world) return;
+    if (growing) {
+      // The frontier stays ahead of the wizard; a wizard that reaches unscanned
+      // space waits there until the scan catches up.
+      const w = world.wizard;
+      const cy = w.y + w.h / 2;
+      if (focusY === null || Math.abs(cy - focusY) > win.innerHeight / 4) {
+        focusY = cy;
+        scanner.setFocus(cy);
+      }
+      const band = scanner.band();
+      held = band !== null && (w.y < band.top || w.y + w.h > band.bottom);
+      if (held) {
+        accumulator = 0;
+        return;
+      }
+    } else {
+      held = false;
+    }
     const plan = fixedSteps(accumulator, elapsed);
     accumulator = plan.accumulator;
     for (let i = 0; i < plan.steps; i++) {
@@ -244,6 +296,8 @@ export const startPlay = (o: PlayOptions) => {
       } else {
         scanner.rescan();
       }
+      growing = world === null; // with a game in play, the old level stays until the new one is complete
+      focusY = null;
       pending = null;
       scanning = true;
     }, RESCAN_DEBOUNCE_MS);
@@ -288,6 +342,8 @@ export const startPlay = (o: PlayOptions) => {
       camera: camera.mode,
       scan: { density: scanner.density, ...scanner.progress },
       playing: world !== null,
+      held,
+      growing,
       perf: { playableAfterMs, maxFrameMs, scannerBuildMs, scanFrames },
     }),
     level: () => levelInPlay ?? scanner.levelInput(),
@@ -296,6 +352,8 @@ export const startPlay = (o: PlayOptions) => {
       if (world) world.tuning = tuning;
       scanner.setDensity(density);
       scanning = true;
+      growing = world === null;
+      focusY = null;
     },
     commandLog: () => log.entries(),
   };
