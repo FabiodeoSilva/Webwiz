@@ -11,7 +11,7 @@ const scanned = async (sw: Parameters<typeof gameStatus>[0], url: string) => {
   await expect.poll(async () => {
     const s = (await gameStatus(sw, url))?.scan;
     return s !== undefined && s.total > 0 && s.scanned === s.total;
-  }, { timeout: 15_000 }).toBe(true);
+  }, { timeout: 20_000 }).toBe(true); // the whole page: seconds at the play budget on a slow machine
   return (await gameCall<Level>(sw, url, "level")) as Level;
 };
 

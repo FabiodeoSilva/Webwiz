@@ -86,6 +86,8 @@ export const startPlay = (o: PlayOptions) => {
    * level in play until the new one is complete.
    */
   let growing = true;
+  /** A rescan's level waits to replace the one in play until it covers enough to play on. */
+  let swapPending = false;
   let focusY: number | null = null;
   let held = false;
   /** What the rescan in progress was for: a content change re-reads the text, so anchors don't carry over. */
@@ -141,10 +143,12 @@ export const startPlay = (o: PlayOptions) => {
     const done = scanner.step(SCAN_BUDGET_MS[phase]);
     if (scanFrames[phase].length < MAX_FRAME_RECORDS) scanFrames[phase].push(win.performance.now() - t0);
     if (growing) {
-      if (!world && (done || enoughToPlay())) {
+      if ((!world || swapPending) && (done || enoughToPlay())) {
         scanner.takeNew(); // already in the level built now
         swapIn(buildLevel(scanner.levelInput()));
-      } else if (world) {
+        swapPending = false;
+        renormalized = false;
+      } else if (world && !swapPending) {
         const fresh = scanner.takeNew();
         if (fresh.length > 0) world.level.addPlatforms(fresh);
       }
@@ -163,9 +167,14 @@ export const startPlay = (o: PlayOptions) => {
 
   const simWork = (elapsed: number) => {
     if (!world) return;
-    if (growing) {
+    if (swapPending && focusY === null) {
+      focusY = world.wizard.y + world.wizard.h / 2; // a rescan measures around the wizard first
+      scanner.setFocus(focusY);
+    }
+    if (growing && !swapPending) {
       // The frontier stays ahead of the wizard; a wizard that reaches unscanned
-      // space waits there until the scan catches up.
+      // space waits there until the scan catches up. (Before a rescan's level
+      // replaces the old one, the wizard plays on the old one.)
       const w = world.wizard;
       const cy = w.y + w.h / 2;
       if (focusY === null || Math.abs(cy - focusY) > win.innerHeight / 4) {
@@ -296,7 +305,10 @@ export const startPlay = (o: PlayOptions) => {
       } else {
         scanner.rescan();
       }
-      growing = world === null; // with a game in play, the old level stays until the new one is complete
+      // Like the first scan (ruling 3): nearest the wizard first; the new level
+      // replaces the old once it covers the viewport and a screen around it, then grows.
+      growing = true;
+      swapPending = world !== null;
       focusY = null;
       pending = null;
       scanning = true;
@@ -346,13 +358,15 @@ export const startPlay = (o: PlayOptions) => {
       growing,
       perf: { playableAfterMs, maxFrameMs, scannerBuildMs, scanFrames },
     }),
-    level: () => levelInPlay ?? scanner.levelInput(),
+    // The level in play: the growing one, or the last complete one.
+    level: () => (growing && !swapPending ? scanner.levelInput() : (levelInPlay ?? scanner.levelInput())),
     setDensity: (density: PlatformDensity) => {
       tuning = { ...tuning, density };
       if (world) world.tuning = tuning;
       scanner.setDensity(density);
       scanning = true;
-      growing = world === null;
+      growing = true;
+      swapPending = world !== null;
       focusY = null;
     },
     commandLog: () => log.entries(),

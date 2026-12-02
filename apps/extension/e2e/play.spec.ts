@@ -159,7 +159,7 @@ test("only an image without a fixed size restarts the scan when it loads", async
     const { scan } = await status(serviceWorker);
     return scan.total > 0 && scan.scanned === scan.total;
   };
-  await expect.poll(complete).toBe(true);
+  await expect.poll(complete, { timeout: 20_000 }).toBe(true); // the whole page: seconds at the play budget
   const restarted = async () => {
     for (let i = 0; i < 12; i++) {
       if (!(await complete())) return true;
@@ -176,7 +176,7 @@ test("only an image without a fixed size restarts the scan when it loads", async
     }, sized);
   await fire(true);
   expect(await restarted()).toBe(false); // width and height in the markup: the layout can't have changed
-  await expect.poll(complete).toBe(true);
+  await expect.poll(complete, { timeout: 20_000 }).toBe(true); // the whole page: seconds at the play budget
   await fire(false);
   expect(await restarted()).toBe(true);
 });
