@@ -40,8 +40,8 @@ jobs:
 
       - name: Install Chromium for Playwright
         run: pnpm --filter @webwiz/extension exec playwright install --with-deps chromium
-      - name: Zero idle cost (page), restore, frame budget, latency (build setting only until slice 3)
-        run: pnpm test:e2e
+      - name: DIAGNOSTICS ONLY (branch never merged)
+        run: pnpm --filter @webwiz/extension build:e2e && cd apps/extension && npx playwright test e2e/zz-diag.spec.ts --project=e2e --repeat-each=5
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
