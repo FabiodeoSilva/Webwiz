@@ -15,7 +15,7 @@ const page = (paragraphs: number) => {
     root.appendChild(p);
   }
   doc.body.appendChild(root);
-  return { win: win as unknown as Window, doc, root };
+  return { win: win as unknown as globalThis.Window, doc, root };
 };
 
 /** Lines of 40 characters, 20 px apart; every character read costs `cost(n)` ms on the fake clock. */
