@@ -15,7 +15,11 @@ for (const page of [...manifest().pages, ...(manifest().skins ?? [])]) {
     await tab.goto(url);
     // The capture asked for, in its own skin, with Wikipedia's own stylesheets applied.
     expect(await tab.evaluate((c) => document.documentElement.classList.contains(c) || document.body.classList.contains(c), SKIN_CLASS[skin])).toBe(true);
-    expect(await tab.evaluate(() => [...document.styleSheets].reduce((n, s) => n + s.cssRules.length, 0))).toBeGreaterThan(500);
+    // Every stylesheet the capture links is served and has rules (legacy Vector has far
+    // fewer than Vector 2022, so a total says less than this does).
+    const linked = await tab.evaluate(() => [...document.styleSheets].filter((s) => s.href !== null).map((s) => s.cssRules.length));
+    expect(linked).toHaveLength(page.stylesheets.length);
+    expect(linked.every((n) => n > 50)).toBe(true);
     const before = await serialize(tab);
 
     await toggleGame(serviceWorker, url);

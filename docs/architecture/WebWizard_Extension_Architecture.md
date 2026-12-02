@@ -1310,7 +1310,7 @@ S11 asks whether a random anchor lands on the same character in every layout. Fo
 |---|---|---|
 | Width, text size, zoom | Line breaks, glyph positions | Only through the pixel ↔ character mapping: normalization reads markup only, so the text is identical |
 | Desktop skin (Vector 2022, legacy Vector) | The page around the content | Unlikely; checked cheaply |
-| Mobile (Minerva, `en.m.wikipedia.org`) | MobileFrontend rewrites the HTML: wrapped sections, lazy-image placeholders without `src`, collapsed references | Yes, at the text level, like S5 between desktop and mobile |
+| Mobile (Minerva: `?useformat=mobile`; Wikipedia retired the `en.m.` host, which now redirects) | MobileFrontend rewrites the HTML: wrapped sections, lazy-image placeholders without `src`, collapsed references | Yes, at the text level, like S5 between desktop and mobile |
 | Our mapping | `sim/anchor.ts` maps a pixel to a character by linear interpolation along the line | Yes: off by several characters mid-line in a proportional font, yet self-consistent in one layout, so a round trip alone can't catch it |
 
 `sim` is pure, the frame reads no layout (ADR-017, ADR-019), and durable anchors are computed lazily (Section 5.4).
@@ -1332,12 +1332,12 @@ S11 asks whether a random anchor lands on the same character in every layout. Fo
 ### Consequences
 
 - Saved items and later messages get one exact boundary; S11 answers "the same character on screen", not "the same number".
-- Three skins of full pages add about 3–4 MB of fixtures; the capture tool and the e2e server learn `en.m.wikipedia.org`.
+- Three skins of full pages add about 3–4 MB of fixtures (3c-3 added about 2 MB: 16 MB of 30 in all); the capture tool and the e2e server learn the skins (`?useskin=vector`, `?useformat=mobile`).
 - **Revisit:** if the reported linear error is visible (p95 over 2 characters), give `sim` exact x for the standing wizard. Normalization freezes after the revision test and the MathML spacing question.
 
 ### Build order
 
-3c-1 resolver, code point rule, graphemes in adapters · 3c-2 `anchorAt` and `pointOf` · 3c-3 captures by skin, mobile host · 3c-4 text invariance across skins · 3c-5 the layout test, results into Section 14.
+3c-1 resolver, code point rule, graphemes in adapters · 3c-2 `anchorAt` and `pointOf` · 3c-3 captures by skin (`pnpm capture --skin`, the manifest's `skins`) · 3c-4 text invariance across skins · 3c-5 the layout test, results into Section 14.
 
 ## ADR-018: Test fixtures stay in the repository
 
@@ -1434,6 +1434,7 @@ Every gate runs offline in CI; clones grow by about 10 MB; the gate forces a dec
 4. **Spike S5, known engine differences** (owner ruling, option A): two notes where the engines show different content (Water, Python) are listed in the cross-engine test by page and block, and must still occur; anything else fails (ADR doc, ADR-001).
 5. **ADR-020 accepted** (the owner): anchor resolution in the page (exact, on demand, in `adapters`; a pure resolver in `protocol`) and the S11 layout test (text invariance across skins; geometry checked against the browser's own hit test; pairwise matrix on pull requests, full on `main`).
 6. **ADR-020, 3c-2 built:** `adapters/wikipedia/anchors.ts` (`readPage`, `anchorAt`, `pointOf`, `boxOf`, `anchorOfCaret`). Proposed for the owner's review: the geometry test also excludes characters nobody can see at their own box (covered by other content or clipped out of view), counted in its output; the browser's hit test probes a grapheme's two halves along its line, so vertical text is checked down the line.
+7. **ADR-020, 3c-3 built:** `pnpm capture --skin vector|minerva|all`; other skins are listed in the manifest's `skins`, each at its Vector 2022 page's revision. Wikipedia retired the mobile host `en.m.wikipedia.org` (it redirects to `en.wikipedia.org`); the main host serves the mobile skin, with MobileFrontend's rewrites, on `?useformat=mobile`, so the capture tool and the e2e server use that. Captured: legacy Vector and mobile for the six matrix pages, and Vector 2022 pages for Hebrew alphabet, Chinese characters and Emoji (15 page views). The skeleton and restore test runs on every skin.
 
 **v0.7 (2026-12-02): rulings on the F0 week 3 report.**
 

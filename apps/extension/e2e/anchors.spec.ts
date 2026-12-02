@@ -35,7 +35,7 @@ for (const page of manifest().pages) {
       await tab.addScriptTag({ content: await probeScript() });
       const result = await tab.evaluate(
         ([count, seed]) => {
-          type Probe = { sample(n: number, s: number): { anchors: unknown[]; excluded: Record<string, number> }; check(a: unknown[]): { checked: number; failures: Failure[] } };
+          type Probe = { sample(n: number, s: number): { anchors: unknown[]; excluded: Record<string, number> }; check(a: unknown[]): { checked: number; failures: Failure[]; runEdges: number } };
           const p = (globalThis as unknown as { __anchorProbe: Probe }).__anchorProbe;
           const { anchors, excluded } = p.sample(count, seed);
           return { ...p.check(anchors), excluded };
@@ -43,7 +43,7 @@ for (const page of manifest().pages) {
         [ANCHORS, width] as const,
       );
       // Reported, not gated: how many sampled characters were excluded, and why.
-      console.log(`${page.pageName} (${page.engine}) ${width} px: excluded ${JSON.stringify(result.excluded)}`);
+      console.log(`${page.pageName} (${page.engine}) ${width} px: excluded ${JSON.stringify(result.excluded)}, bidi run edges ${result.runEdges}`);
       const summary = result.failures.slice(0, 10).map((f) => `${f.check}: "${f.text}" ${JSON.stringify(f.got)} at ${JSON.stringify(f.where)}`);
       expect(result.checked).toBe(ANCHORS);
       expect(summary, `${result.failures.length} of ${result.checked} anchors failed`).toEqual([]);

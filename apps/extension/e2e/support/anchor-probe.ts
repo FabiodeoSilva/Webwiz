@@ -82,8 +82,9 @@ const probe = {
   },
 
   /** ADR-020's three checks for each anchor; the failures, with what went wrong. */
-  check(anchors: Anchor[]): { checked: number; failures: Failure[] } {
+  check(anchors: Anchor[]): { checked: number; failures: Failure[]; runEdges: number } {
     const r = now();
+    let runEdges = 0;
     const failures: Failure[] = [];
     const textOf = (a: Anchor) => {
       const i = r.table.resolve(a.block).index;
@@ -122,18 +123,50 @@ const probe = {
       if (back?.kind !== "text" || back.offset !== a.offset || back.block.fp !== a.block.fp || back.block.occ !== a.block.occ) fail("round trip", back);
       // (b) the browser's own hit test: carets at the grapheme's two halves are its
       // two edges (which is which depends on the text's direction).
-      const edges = PROBES.map((f) => {
+      const want = [a.offset, graphemeAt(text, a.offset).end];
+      const carets = PROBES.map((f) => {
         const [px, py] = probePoint(parent, box, f);
-        const c = caretAt(px - scrollX, py - scrollY);
+        return caretAt(px - scrollX, py - scrollY);
+      });
+      const edges = carets.map((c) => {
         const at = c ? anchorOfCaret(r, c.node, c.offset) : null;
         return at?.kind === "text" && at.block.fp === a.block.fp && at.block.occ === a.block.occ ? at.offset : null;
       });
-      const want = [a.offset, graphemeAt(text, a.offset).end];
       const sorted = [...edges].sort((x, y) => (x ?? -1) - (y ?? -1));
-      if (sorted[0] !== want[0] || sorted[1] !== want[1]) fail("browser hit test", { edges, want });
+      if (sorted[0] !== want[0] || sorted[1] !== want[1]) {
+        // Where a right-to-left run meets a left-to-right line (or the reverse), the
+        // run's start and its end share one visual spot, and the browser reports
+        // either, or the position just outside the run. So a grapheme edge on a run
+        // boundary can't be checked; its other edge still must be, and nothing else
+        // may come back. Graphemes away from run boundaries stay strict.
+        const run = parent ? bidiRun(parent) : null;
+        const ends = run ? runEnds(r, i, run) : null;
+        const onBoundary = ends ? want.filter((w) => ends.includes(w)) : [];
+        const required = want.filter((w) => !onBoundary.includes(w));
+        const allowed = (e: number | null, c: { node: Node } | null) =>
+          (e !== null && (want.includes(e) || ends!.includes(e))) || (c !== null && !run!.contains(c.node));
+        const ok = onBoundary.length > 0 && required.every((w) => edges.includes(w)) && edges.every((e, k) => allowed(e, carets[k] ?? null));
+        if (ok) runEdges++;
+        else fail("browser hit test", { edges, want, ends });
+      }
     }
-    return { checked: anchors.length, failures };
+    return { checked: anchors.length, failures, runEdges };
   },
+};
+
+/** The nearest element whose text runs in the other direction from its parent's: a bidi run. */
+const bidiRun = (el: Element): Element | null => {
+  for (let e: Element | null = el; e?.parentElement; e = e.parentElement) {
+    if (getComputedStyle(e).direction !== getComputedStyle(e.parentElement).direction) return e;
+  }
+  return null;
+};
+
+/** A bidi run's logical start and end, as normalized offsets in the block. */
+const runEnds = (r: Reading, index: number, run: Element): number[] | null => {
+  const inside = (r.blocks[index]?.spans ?? []).filter((sp) => run.contains(sp.node));
+  if (inside.length === 0) return null;
+  return [inside[0]!.norm[0]!, inside[inside.length - 1]!.norm[inside[inside.length - 1]!.norm.length - 1]!];
 };
 
 /** The element holding the raw character of a block's normalized offset. */
