@@ -13,14 +13,17 @@ export type FixturePage = {
   rev: number;
   /** Which parser rendered it, named explicitly at capture (`?useparsoid=0` or `=1`; owner decision D4). */
   engine: Engine;
+  /** Absent for the default skin, Vector 2022; other skins are listed in `skins` (spike S11, ADR-020). */
+  skin?: Exclude<Skin, "vector-2022">;
   url: string;
   file: string;
   stylesheets: string[];
   capturedAt: string;
 };
+export type Skin = "vector-2022" | "vector" | "minerva";
 /** Spike S5's page pairs: the article content only (`#mw-content-text`) of one engine's rendering (ADR-018). */
-export type FixturePair = Omit<FixturePage, "stylesheets">;
-export type FixtureManifest = { pages: FixturePage[]; pairs?: FixturePair[]; resources: Record<string, string> };
+export type FixturePair = Omit<FixturePage, "stylesheets" | "skin">;
+export type FixtureManifest = { pages: FixturePage[]; pairs?: FixturePair[]; skins?: FixturePage[]; resources: Record<string, string> };
 
 const root = new URL("../", import.meta.url);
 const readGz = (relative: string): string => gunzipSync(readFileSync(new URL(relative, root))).toString("utf8");
@@ -53,8 +56,10 @@ export const enginePairs = (): { pageName: string; legacy: FixturePair; parsoid:
   });
 };
 
-export const findPage = (pageName: string, engine: Engine = "legacy"): FixturePage | undefined =>
-  manifest().pages.find((p) => p.pageName === pageName && p.engine === engine);
+export const findPage = (pageName: string, engine: Engine = "legacy", skin: Skin = "vector-2022"): FixturePage | undefined =>
+  skin === "vector-2022"
+    ? manifest().pages.find((p) => p.pageName === pageName && p.engine === engine)
+    : manifest().skins?.find((p) => p.pageName === pageName && p.engine === engine && p.skin === skin);
 
 /** A saved stylesheet, by the absolute URL the page links to, or null. */
 export const resource = (url: string): string | null => {

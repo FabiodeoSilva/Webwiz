@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium, test as base, type BrowserContext, type Page, type Worker } from "@playwright/test";
-import { findPage, pageHtml, resource } from "@webwiz/test-fixtures";
+import { findPage, pageHtml, resource, type Skin } from "@webwiz/test-fixtures";
 import type { GameStatus } from "../lib/game-instance";
 
 export type ExtensionOptions = {
@@ -34,9 +34,13 @@ export const serveWikipedia = async (context: BrowserContext): Promise<void> => 
       await route.fulfill({ contentType: "text/html; charset=utf-8", body: readFileSync(synthetic, "utf8") });
       return;
     }
-    // Like Wikipedia: ?useparsoid=1 asks for the Parsoid rendering, anything else gets the legacy one.
-    const engine = new URL(url).searchParams.get("useparsoid") === "1" ? "parsoid" : "legacy";
-    const captured = name ? findPage(name, engine) : undefined;
+    // Like Wikipedia: ?useparsoid=1 asks for the Parsoid rendering, anything else gets
+    // the legacy one; ?useformat=mobile gets the mobile skin, ?useskin=vector legacy
+    // Vector, anything else Vector 2022.
+    const parsed = new URL(url);
+    const engine = parsed.searchParams.get("useparsoid") === "1" ? "parsoid" : "legacy";
+    const skin = parsed.searchParams.get("useformat") === "mobile" ? "minerva" : parsed.searchParams.get("useskin") === "vector" ? "vector" : "vector-2022";
+    const captured = name ? findPage(name, engine, skin) : undefined;
     if (captured) {
       await route.fulfill({ contentType: "text/html; charset=utf-8", body: pageHtml(captured) });
       return;
@@ -52,9 +56,14 @@ export const serveWikipedia = async (context: BrowserContext): Promise<void> => 
   });
 };
 
-/** An article's URL; a Parsoid capture is asked for the way Wikipedia is, with ?useparsoid=1. */
-export const articleUrl = (title: string, engine: "legacy" | "parsoid" = "legacy") =>
-  `https://en.wikipedia.org/wiki/${title}${engine === "parsoid" ? "?useparsoid=1" : ""}`;
+/**
+ * An article's URL, asked for the way a reader does: Parsoid with ?useparsoid=1,
+ * legacy Vector with ?useskin=vector, the mobile skin with ?useformat=mobile.
+ */
+export const articleUrl = (title: string, engine: "legacy" | "parsoid" = "legacy", skin: Skin = "vector-2022") => {
+  const query = [skin === "vector" ? "useskin=vector" : skin === "minerva" ? "useformat=mobile" : "", engine === "parsoid" ? "useparsoid=1" : ""].filter(Boolean).join("&");
+  return `https://en.wikipedia.org/wiki/${title}${query ? `?${query}` : ""}`;
+};
 
 /** A page off Wikipedia, for leaving it in the game tab. */
 export const OUTSIDE_URL = "https://example.org/";

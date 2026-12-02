@@ -2,7 +2,7 @@
 
 The pages in `pages/` are copies of Wikipedia articles, saved by `tools/fixture-capture` as test fixtures.
 Their text is by Wikipedia's contributors and licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/);
-the history of each revision lists its authors. Scripts were removed; images were not saved. The pages in `pairs/` keep only the article content. Wikipedia is a trademark of the Wikimedia Foundation.
+the history of each revision lists its authors. Scripts were removed; images were not saved. The pages in `pairs/` keep only the article content; those in `skins/` are other skins of the same revisions (legacy Vector, and the mobile site). Wikipedia is a trademark of the Wikimedia Foundation.
 
 | Article | Revision | Engines | Captured |
 | --- | --- | --- | --- |
