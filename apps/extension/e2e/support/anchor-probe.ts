@@ -37,6 +37,27 @@ const caretAt = (x: number, y: number): { node: Node; offset: number } | null =>
   return r ? { node: r.startContainer, offset: r.startOffset } : null;
 };
 
+/** Whether a raw character gives normalized offset `offset`: not a space only element boundaries made. */
+const hasRawChar = (block: Reading["blocks"][number], offset: number): boolean =>
+  (block.spans ?? []).some((span) => {
+    for (let k = 0; k < span.norm.length - 1; k++) if (span.norm[k] === offset) return true;
+    return false;
+  });
+
+/**
+ * Whether the whitespace at `anchor` sits where CSS collapses it: at a line wrap (the
+ * graphemes on either side are on different lines) or at a block's edge.
+ */
+const atWrap = (r: Reading, anchor: Anchor & { kind: "text" }, text: string, el: Element): boolean => {
+  if (!/\s/.test(text[anchor.offset] ?? "")) return false;
+  const before = anchor.offset > 0 ? boxOf(r, { ...anchor, offset: graphemeAt(text, anchor.offset - 1).start }) : null;
+  const after = anchor.offset + 1 < text.length ? boxOf(r, { ...anchor, offset: anchor.offset + 1 }) : null;
+  if (!before || !after) return true;
+  const vertical = getComputedStyle(el).writingMode.startsWith("vertical");
+  const [a, b, size] = vertical ? [before.x, after.x, Math.min(before.w, after.w)] : [before.y, after.y, Math.min(before.h, after.h)];
+  return Math.abs(a - b) > size / 2;
+};
+
 const probe = {
   /** Each block's normalized text, by block number (the layout scan's blockId). */
   blockTexts(): string[] {
@@ -45,17 +66,26 @@ const probe = {
 
   /**
    * `count` anchors on grapheme boundaries in text blocks. Excluded by definition
-   * (ADR-020), and counted: blocks that aren't laid out, characters with no box of
-   * their own (whitespace collapsed at a line wrap), and characters nobody can see
-   * at their own box (covered by other content, or clipped out of view), which
-   * neither the browser's hit test nor a player can point at.
+   * (ADR-020), and counted:
+   * - hidden: blocks, or text inside a block, that aren't laid out (display: none);
+   * - boundary: a space that only element boundaries made (no raw character);
+   * - invisible: default-ignorable characters such as a word joiner (no glyph);
+   * - collapsed: whitespace collapsed at a line wrap or a block's edge;
+   * - covered: characters nobody can see at their own box (covered by other content,
+   *   or clipped out of view).
+   * Neither the browser's hit test nor a player can point at those. Any other
+   * character without a box is returned in `unboxed`, a failure.
    */
-  sample(count: number, seed: number): { anchors: Anchor[]; excluded: Record<string, number> } {
+  sample(count: number, seed: number): { anchors: Anchor[]; excluded: Record<string, number>; noSpans: number; unboxed: { char: string; around: string; offset: number; box: unknown }[] } {
     const r = now();
     const random = seeded(seed);
+    // A text block without spans (NFC would change its raw text) can't be anchored at a
+    // character: anchorAt gives it a box anchor. None may be on the captured pages.
+    const noSpans = r.blocks.filter((b) => b.text.length > 0 && !b.spans?.length).length;
     const text = r.blocks.filter((b) => b.text.length > 0 && b.spans?.length);
     const anchors: Anchor[] = [];
-    const excluded = { hidden: 0, collapsed: 0, covered: 0 };
+    const excluded = { hidden: 0, boundary: 0, invisible: 0, collapsed: 0, covered: 0 };
+    const unboxed: { char: string; around: string; offset: number; box: unknown }[] = [];
     for (let tries = 0; anchors.length < count && tries < count * 50; tries++) {
       const block = text[Math.floor(random() * text.length)]!;
       const offset = graphemeAt(block.text, Math.floor(random() * block.text.length)).start;
@@ -68,7 +98,13 @@ const probe = {
       parent?.scrollIntoView({ block: "center", inline: "center" });
       const box = boxOf(r, anchor);
       if (!parent || !box || box.w < 0.5 || box.h < 0.5) {
-        excluded.collapsed++;
+        // Excluded only as whitespace collapsed at a line wrap (or a block's edge); any
+        // other character with no box of its own is a failure, not an exclusion.
+        if (!hasRawChar(block, offset)) excluded.boundary++;
+        else if (parent && parent.getClientRects().length === 0) excluded.hidden++; // inside an element that isn't laid out (display: none)
+        else if (/\p{Default_Ignorable_Code_Point}/u.test(block.text[offset]!)) excluded.invisible++; // a word joiner and the like: no glyph by design
+        else if (parent && atWrap(r, anchor, block.text, parent)) excluded.collapsed++;
+        else unboxed.push({ char: block.text[offset]!, around: block.text.slice(Math.max(0, offset - 10), offset + 10), offset, box });
         continue;
       }
       // Visible where the hit test probes it (PROBES), not just in the middle.
@@ -83,7 +119,7 @@ const probe = {
       }
       anchors.push(anchor);
     }
-    return { anchors, excluded };
+    return { anchors, excluded, noSpans, unboxed };
   },
 
   /** ADR-020's three checks for each anchor; the failures, with what went wrong. */

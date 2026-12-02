@@ -12,7 +12,7 @@ const toNorm = (node: P5Node, inReferences = false): NormNode<string> | null => 
   if (!("tagName" in node)) return null; // comments, doctype
   const attrs: Record<string, string> = {};
   for (const a of node.attrs) attrs[a.name] = a.value;
-  const classes = (attrs["class"] ?? "").split(/\s+/).filter(Boolean);
+  const classes = (attrs["class"] ?? "").split(/[\t\n\f\r ]+/).filter(Boolean); // ASCII whitespace, like classList
   const inside = inReferences || (node.tagName === "ol" && classes.includes("references"));
   const children = node.childNodes.map((c) => toNorm(c, inside)).filter((c): c is NormNode<string> => c !== null);
   return {
@@ -26,7 +26,7 @@ const toNorm = (node: P5Node, inReferences = false): NormNode<string> | null => 
 };
 
 const findContentRoot = (node: P5Node): P5Node | null => {
-  if ("attrs" in node && node.attrs.some((a) => a.name === "class" && a.value.split(/\s+/).includes("mw-parser-output"))) {
+  if ("attrs" in node && node.attrs.some((a) => a.name === "class" && a.value.split(/[\t\n\f\r ]+/).includes("mw-parser-output"))) {
     return node;
   }
   for (const child of "childNodes" in node ? node.childNodes : []) {
