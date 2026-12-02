@@ -774,7 +774,7 @@ type Push =                                                   // service worker 
 | Cost while a game is active, per Wikipedia page load in any tab | The relay (under 1 KB, no work beyond one message) and one service-worker wake-up |
 | `game.js` including assets | ≤ 400 KB gzipped (Planck is reported at about 70 KB gzipped; the asset atlas is kept ≤ 150 KB) |
 | Summon → playable | ≤ 500 ms on a typical article |
-| Per frame | Engine ≤ 3 ms, physics ≤ 2 ms, drawing ≤ 2 ms. Scanning (week 2 ruling 4, week 3 rulings 1 and 2; the unit of work is a line): before playable, wall clock p95 ≤ 8 ms and no frame over 16 ms; during play, wall clock p95 ≤ 2 ms and p99 ≤ 4 ms; in every frame, the scan's own work within its caps (ADR-017: before playable ≤ 2,000 units and ≤ 2,000 layout reads, during play ≤ 1,200 units and ≤ 800 layout reads). Pooled over at least 60 loading frames and 1,000 play frames on the longest fixture |
+| Per frame | Engine ≤ 3 ms, physics ≤ 2 ms, drawing ≤ 2 ms. Engine + drawing + camera (ADR-019): wall clock p95 ≤ 5 ms and p99 ≤ 8 ms over at least 1,000 play frames; in every frame at most 5 sim steps and one document-layer write per drawn entity; no layout read in the frame. Scanning (week 2 ruling 4, week 3 rulings 1 and 2; the unit of work is a line): before playable, wall clock p95 ≤ 8 ms and no frame over 16 ms; during play, wall clock p95 ≤ 2 ms and p99 ≤ 4 ms; in every frame, the scan's own work within its caps (ADR-017, amendment 1: before playable ≤ 2,200 layout reads and ≤ 4,000 elements walked, during play ≤ 800 and ≤ 1,000). Pooled over at least 60 loading frames and 1,000 play frames on the longest fixture (United States while the long article is pinned) |
 | Elements in the document layer | ≤ 100 (pooled) |
 | Dynamic props / active static bodies | ≤ 30 / ≤ 300 |
 | Extra memory while playing | ≤ 100 MB |
@@ -864,7 +864,7 @@ These checks fail the build. They're cheap to set up while the codebase is small
 | Import rules | A package imports across a forbidden boundary (Section 4.2) | `pnpm lint`: the boundary table in `eslint.config.mjs` mirrors Section 4.2 (type-only edges included), plus no relative imports between packages, no clocks or `Math.random` in `sim` and `protocol`, no `eval`, no `innerHTML`, no page storage |
 | Bundle budget | `game.js` exceeds 400 KB gzipped, or `relay.js` exceeds 1 KB (ADR-016) | `pnpm gates` (`tools/gates/bundle-size.ts`) |
 | No playtest tools in production | The production build contains the S1 tuning panel or level inspector | `pnpm gates` (`tools/gates/playtest-tools.ts`) |
-| Frame budget | The longest fixture runs below 50 fps, or a per-frame budget in Section 9 is exceeded | `pnpm test:e2e` (`e2e/frame-budget.spec.ts`): on Photosynthesis, the longest captured page, while the wizard runs: ≥ 50 fps, summon → playable ≤ 500 ms, the game's frame work (engine, drawing, camera) ≤ 5 ms; the scan budgets of Section 9 over at least 60 loading frames and 1,000 play frames pooled from summons of the longest fixture, with the work caps of ADR-017 in every frame, rescan restarts bounded, and the first scan finishing at a 4× CPU slowdown (`e2e/layout-scan.spec.ts`); the scanner's yield after every unit and its frame plans proven on a fake clock (`packages/adapters/test/scanner.test.ts`). Physics joins the frame budget with slice 3 |
+| Frame budget | The longest fixture runs below 50 fps, or a per-frame budget in Section 9 is exceeded | `pnpm test:e2e` (`e2e/frame-budget.spec.ts`): on the longest captured page while the wizard runs and jumps for at least 1,000 frames: ≥ 50 fps, summon → playable ≤ 500 ms, ADR-019's checks (game frame p95 and p99, steps and draws per frame, and no layout forced from `game.js` while playing, by Chrome trace); minor collections logged; the scan budgets of Section 9 over at least 60 loading frames and 1,000 play frames pooled from summons of the longest fixture, with the work caps of ADR-017 in every frame, rescan restarts bounded, and the first scan finishing at a 4× CPU slowdown (`e2e/layout-scan.spec.ts`); the scanner's yield after every unit and its frame plans proven on a fake clock (`packages/adapters/test/scanner.test.ts`). Physics joins the frame budget with slice 3 |
 | Page-action safety | Any action outside the allowlist fires (Section 5.13) | `pnpm test` (`packages/adapters/test/pageActions.test.ts`): every element of a page holding every kind of Wikipedia control |
 | Latency | The end-to-end suite fails with the local authority delaying replies by 250 ms (ADR-011) | `pnpm test:e2e`: the suite runs against two builds, the second with `WXT_LATENCY_MS=250`. Until skeleton slice 3 wires the authority into the game, it only checks that the build carries the delay; slice 3 adds a real grab round trip |
 | Telemetry | A metric outside the closed list, or any page identifier, enters the telemetry pipe | `pnpm test`: the closed list and sample schemas in `protocol`; the service worker's telemetry module joins when it exists |
@@ -1263,6 +1263,38 @@ Count the scan's own work per frame in units that are the same on every machine:
 - The caps are calibrated on the longest fixture with a 2× margin (Section 9); raising one needs a ruling, like any budget.
 - The largest frame time the scanner measured itself is recorded for information, never asserted.
 - Collections per summon are tracked on the long article (step 3), so allocation work can be judged by numbers.
+
+### Amendment 1 (2026-12-02, accepted by the owner on the architect's recommendation): count costly work, not units
+
+Units differ about 100× in cost: placing a block is one element-box read (~2 µs), measuring a line a binary search over character boxes (~200 µs). On United States, with 4× Photosynthesis's blocks, "units" reached 2,070 against a cap of 2,000 while every time budget passed: the count measured the page's shape, not the scanner. The hard caps are now **layout reads** (element boxes, text-node line boxes, character boxes) and **elements walked** by normalization (counted by `createNormalizer`, which pauses at least every 32). Units stay in the status for information. Caps are calibrated on the longest fixture at 2× the most seen; a new longest fixture recalibrates them in its own PR, with the old and new numbers stated, and the owner's approval of that PR is the ruling.
+
+## ADR-019: The game's frame: hard limits on work, time as percentiles
+
+**Status:** Accepted by the owner on the architect's recommendation (2026-12-02) · **Date:** 2026-12-02 · **Deciders:** architect, project owner, lead engineer
+
+### Context
+
+Section 9's "engine ≤ 3 ms, drawing ≤ 2 ms" was checked as the worst wall-clock frame (≤ 5 ms). On United States the game's own work is under a millisecond, yet one frame in three runs reached 6.1 ms: the same failure ruling 2 removed from the scan.
+
+### Decision
+
+- **Hard, every frame:** at most 5 sim steps (`MAX_SUBSTEPS`); at most one document-layer write per drawn entity; no layout read in the frame (counted like the scan's: none at all).
+- **Wall clock:** engine + drawing + camera p95 ≤ 5 ms and p99 ≤ 8 ms over at least 1,000 play frames on the longest fixture.
+- **Unchanged:** at least 50 fps, summon → playable ≤ 500 ms. Minor collections per summon are logged.
+
+| Option | Catches real regressions | Flaky on a shared CI machine | Verdict |
+|---|---|---|---|
+| Single-frame wall-clock maximum | Yes | Yes | ✗ |
+| A higher maximum | Weakly | Less | ✗ |
+| **Work limits + percentiles** | **Yes** | **No** | **✓** |
+
+### What the check found at once
+
+A Chrome trace of play on United States showed one layout per run forced from `game.js`: the camera read the scroll position after drawing, and then (moved to the frame's start) still paid for layout that something else had left pending. The viewport now comes from the `scroll` and `resize` events, so the frame reads no layout at all: forced layouts while playing went to 0, and the game frame's worst case from 5–15 ms to 1–3.4 ms (p99 0.3 ms). The spikes blamed on garbage collection were mostly these.
+
+### Consequences
+
+One principle for every per-frame budget: count work, measure time as percentiles. The physics budget (slice 3) follows it from the start.
 
 ## ADR-018: Test fixtures stay in the repository
 

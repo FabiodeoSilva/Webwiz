@@ -255,8 +255,8 @@ export type Scanner = {
    * True once every block is scanned.
    */
   step(budgetMs: number, phase?: "loading" | "playing"): boolean;
-  /** What the last step did (ADR-017): units of work and layout reads. */
-  readonly lastWork: { units: number; layoutReads: number };
+  /** What the last step did (ADR-017 and its amendment 1): units (for information), layout reads and elements walked. */
+  readonly lastWork: { units: number; layoutReads: number; elementsWalked: number };
   /** The level as scanned so far. */
   levelInput(): LevelInput;
   /** Switches preset and rescans every block (the S1 tuning panel). */
@@ -487,7 +487,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
   let pauseMs = 2.5; // the largest pause this session, fading slowly
   // Work counters (ADR-017): what the scan itself did in the last frame, the same on
   // every machine; the hard per-frame check counts these, not time.
-  let lastWork = { units: 0, layoutReads: 0 };
+  let lastWork = { units: 0, layoutReads: 0, elementsWalked: 0 };
 
   return {
     step: (budgetMs, phase = "loading") => {
@@ -497,6 +497,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
       let slowest = 0;
       let units = 0;
       const readsBefore = layoutReads;
+      const walkedBefore = normalizer.walked;
       for (let first = true; ; first = false) {
         const t = o.now();
         if (!first && t - start + typicalMs > limit) break;
@@ -509,7 +510,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
         pauseMs = Math.max(pauseMs, d);
         if (!more) break;
       }
-      lastWork = { units, layoutReads: layoutReads - readsBefore };
+      lastWork = { units, layoutReads: layoutReads - readsBefore, elementsWalked: normalizer.walked - walkedBefore };
       pausedShare = pausedShare * 0.95 + (slowest >= Math.max(0.8, 5 * typicalMs) ? 0.05 : 0);
       spikeMs *= 0.9; // a spike fades over a few dozen frames
       pauseMs = Math.max(2.5, pauseMs * 0.999); // over a few thousand

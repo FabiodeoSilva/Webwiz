@@ -44,3 +44,15 @@ describe("createNormalizer", () => {
     expect(() => n.blocks()).toThrow();
   });
 });
+
+describe("the normalizer's work counter (ADR-017, amendment 1)", () => {
+  it("counts elements walked, at most 32 between pauses", () => {
+    const n = createNormalizer(parseHtml(PAGE));
+    let last = 0;
+    while (!n.step(() => true)) {
+      expect(n.walked - last).toBeLessThanOrEqual(32);
+      last = n.walked;
+    }
+    expect(n.walked).toBeGreaterThan(20);
+  });
+});

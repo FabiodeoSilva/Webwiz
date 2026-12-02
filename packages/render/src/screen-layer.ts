@@ -56,8 +56,14 @@ export const createScreenLayer = (doc: Document, id: string): ScreenLayer => {
     host,
     root,
     pointTo: (to) => {
-      arrow.hidden = to === null;
-      if (to) arrow.style.transform = `translate3d(${to.x - 9}px, ${to.y - 10}px, 0px) rotate(${to.angle}rad)`;
+      // Written only when it changes: the camera calls this every frame, and every
+      // attribute or style write invalidates style for the next layout read.
+      const hidden = to === null;
+      if (arrow.hidden !== hidden) arrow.hidden = hidden;
+      if (to) {
+        const transform = `translate3d(${to.x - 9}px, ${to.y - 10}px, 0px) rotate(${to.angle}rad)`;
+        if (arrow.style.transform !== transform) arrow.style.transform = transform;
+      }
     },
     destroy: () => host.remove(),
   };

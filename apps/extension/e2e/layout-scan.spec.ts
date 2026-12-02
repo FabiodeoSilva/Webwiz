@@ -126,11 +126,14 @@ const LONGEST = [...manifest().pages.filter((p) => p.engine === "legacy")].sort(
 const MIN_LOADING_FRAMES = 60;
 const MIN_PLAYING_FRAMES = 1_000;
 const MAX_SUMMONS = 20;
-// ADR-017: the scan's own work per frame, counted the same on every machine (the
-// hard check of ruling 2). Calibrated on Photosynthesis with a 2x margin; raising
-// one needs a ruling, like any budget.
-// Most seen in 3 local runs of 9-10 summons: before playable 982 units and 953 reads, during play 609 and 388.
-const WORK_CAP = { loading: { units: 2_000, layoutReads: 2_000 }, playing: { units: 1_200, layoutReads: 800 } };
+// ADR-017 and its amendment 1: the scan's own work per frame, counted the same on every
+// machine (the hard check of ruling 2): layout reads and elements walked, not "units"
+// (a block placement and a line measurement differ ~100x in cost). Calibrated on the
+// longest fixture with a 2x margin; a new longest fixture recalibrates in its own PR.
+// Most seen on United States (4 summons x 2 runs): before playable 1,066 reads and 1,994 elements;
+// during play 395 reads and 0 elements (text is read during play only after a content change,
+// which this test doesn't make: that cap is the loading one scaled to the 1.5 ms play plan).
+const WORK_CAP = { loading: { layoutReads: 2_200, elementsWalked: 4_000 }, playing: { layoutReads: 800, elementsWalked: 1_000 } };
 
 const pct = (xs: number[], q: number) => [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.ceil(xs.length * q) - 1)] as number;
 
@@ -139,7 +142,7 @@ test(`scan frames stay within budget on the longest fixture (${LONGEST}), pooled
   const url = articleUrl(LONGEST);
   const loading: number[] = [];
   const playing: number[] = [];
-  const work = { loading: { units: 0, layoutReads: 0 }, playing: { units: 0, layoutReads: 0 } };
+  const work = { loading: { units: 0, layoutReads: 0, elementsWalked: 0 }, playing: { units: 0, layoutReads: 0, elementsWalked: 0 } };
   let summons = 0;
   while ((loading.length < MIN_LOADING_FRAMES || playing.length < MIN_PLAYING_FRAMES) && summons < MAX_SUMMONS) {
     summons++;
@@ -164,6 +167,7 @@ test(`scan frames stay within budget on the longest fixture (${LONGEST}), pooled
     for (const phase of ["loading", "playing"] as const) {
       work[phase].units = Math.max(work[phase].units, st.perf.maxScanWork[phase].units);
       work[phase].layoutReads = Math.max(work[phase].layoutReads, st.perf.maxScanWork[phase].layoutReads);
+      work[phase].elementsWalked = Math.max(work[phase].elementsWalked, st.perf.maxScanWork[phase].elementsWalked);
     }
     await toggleGame(serviceWorker, url); // dismiss
     await tab.close();
@@ -180,8 +184,8 @@ test(`scan frames stay within budget on the longest fixture (${LONGEST}), pooled
   expect(pct(playing, 0.99)).toBeLessThanOrEqual(4);
   // The scan's own work, every frame (ADR-017).
   for (const phase of ["loading", "playing"] as const) {
-    expect(work[phase].units, `${phase} units`).toBeLessThanOrEqual(WORK_CAP[phase].units);
     expect(work[phase].layoutReads, `${phase} layout reads`).toBeLessThanOrEqual(WORK_CAP[phase].layoutReads);
+    expect(work[phase].elementsWalked, `${phase} elements walked`).toBeLessThanOrEqual(WORK_CAP[phase].elementsWalked);
   }
 });
 
