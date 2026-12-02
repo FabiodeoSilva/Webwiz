@@ -31,19 +31,25 @@ export const manifest = (): FixtureManifest => JSON.parse(readFileSync(new URL("
 export const pageHtml = (page: FixturePage | FixturePair): string => readGz(page.file);
 
 /**
- * Every article captured in both engines at one revision, full page or content only:
- * spike S5's pairs.
+ * Every article captured in both engines, full page or content only: spike S5's
+ * pairs. Both sides come from the same list (full pages first); a full page and a
+ * content-only capture are paired only at the same revision. A pair at two
+ * revisions is still returned, so the fixture test catches it.
  */
 export const enginePairs = (): { pageName: string; legacy: FixturePair; parsoid: FixturePair }[] => {
   const m = manifest();
-  const all: FixturePair[] = [...m.pages, ...(m.pairs ?? [])];
-  const names = [...new Set(all.map((p) => p.pageName))].sort();
+  const pairs = m.pairs ?? [];
+  const names = [...new Set([...m.pages, ...pairs].map((p) => p.pageName))].sort();
   return names.flatMap((pageName) => {
-    // A full page wins over a content-only capture of the same article.
-    const pick = (engine: Engine) => m.pages.find((p) => p.pageName === pageName && p.engine === engine) ?? m.pairs?.find((p) => p.pageName === pageName && p.engine === engine);
-    const legacy = pick("legacy");
-    const parsoid = pick("parsoid");
-    return legacy && parsoid ? [{ pageName, legacy, parsoid }] : [];
+    const of = (list: readonly FixturePair[], engine: Engine) => list.find((p) => p.pageName === pageName && p.engine === engine);
+    const options = [
+      [of(m.pages, "legacy"), of(m.pages, "parsoid")],
+      [of(pairs, "legacy"), of(pairs, "parsoid")],
+      [of(m.pages, "legacy"), of(pairs, "parsoid")],
+      [of(pairs, "legacy"), of(m.pages, "parsoid")],
+    ].flatMap(([legacy, parsoid], i) => (legacy && parsoid && (i < 2 || legacy.rev === parsoid.rev) ? [{ pageName, legacy, parsoid }] : []));
+    const chosen = options.find((o) => o.legacy.rev === o.parsoid.rev) ?? options[0];
+    return chosen ? [chosen] : [];
   });
 };
 

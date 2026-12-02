@@ -200,15 +200,20 @@ const decoded = (raw: string): string => {
 /**
  * A figure's key is its file's name. The image's own URL names the stored file in
  * both engines; the link doesn't: one engine links the stored file, the other the
- * name as written, which can be a redirect or differ in case.
+ * name as written, which can be a redirect or differ in case. A lazy image (the
+ * mobile skin) has no src until it loads: its placeholder carries the same URL in
+ * data-src, so the key is the same before and after. The caption is never read: an
+ * icon or a link in it names some other file.
  */
 const fileKey = <R>(el: NormElement<R>): string | undefined => {
   const stack: NormNode<R>[] = [...el.children];
   let linked: string | undefined;
   while (stack.length > 0) {
     const node = stack.shift();
-    if (!node || node.type !== "element") continue;
-    const stored = node.tag === "img" ? STORED_FILE.exec(node.attrs["src"] ?? "")?.[1] : undefined;
+    if (!node || node.type !== "element" || node.tag === "figcaption") continue;
+    const lazy = node.tag === "img" || node.tag === "span" ? node.attrs["data-src"] : undefined;
+    const url = (node.tag === "img" ? node.attrs["src"] : undefined) ?? lazy ?? "";
+    const stored = STORED_FILE.exec(url)?.[1];
     if (stored) return `file:${decoded(stored).replace(/_/g, " ")}`;
     const href = node.attrs["href"];
     const at = href?.lastIndexOf("File:") ?? -1;
@@ -433,6 +438,14 @@ export const createNormalizer = <R>(
     const blocks: NormBlock<R>[] = [];
     const headings: { level: number; text: string }[] = [];
     const copies = new Map<string, number>();
+    // A key two blocks share isn't a stable name: an anchor saved on it could
+    // resolve to either. It's left off both, and they're found by their text.
+    const keyCount = new Map<string, number>();
+    for (const draft of drafts) {
+      if (draft.key !== undefined && (draft.text || draft.kind === "figure")) {
+        keyCount.set(draft.key, (keyCount.get(draft.key) ?? 0) + 1);
+      }
+    }
     let ord = 0;
     for (const draft of drafts) {
       if (!draft.text && draft.kind !== "figure") continue; // empty blocks carry nothing to anchor
@@ -456,7 +469,7 @@ export const createNormalizer = <R>(
         ord: ord++,
         occ,
       };
-      if (draft.key !== undefined) block.key = draft.key;
+      if (draft.key !== undefined && keyCount.get(draft.key) === 1) block.key = draft.key;
       if (draft.el !== undefined) block.el = draft.el;
       if (draft.spans !== undefined) block.spans = draft.spans;
       blocks.push(block);
