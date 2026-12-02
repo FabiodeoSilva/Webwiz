@@ -1228,6 +1228,7 @@ The relay accepts small costs during play: a few hundred bytes of script in each
 
 ## 15. Open questions
 
+- **Pinned (2026-12-02): the scan's 2× cap during play.** Ruling 4's "no frame over twice the budget" fails rarely in CI: 1 play frame in 1,694 at 4.4 ms (cap 4 ms), from a pause that traces don't attribute to forced layout (minor collections measure up to 2.7 ms; the machine may also stall the renderer). Every other budget passes with margin. The test stays as written and #25 stays red on it until this is settled. Candidates: plan play frames to end near 1.0 ms (a 3 ms pause allowance); cut allocation (normalization without generators); or the architect's view on a single-frame cap measured over thousands of frames on a shared CI machine.
 - Default keyboard shortcut.
 - Healing timer length.
 - HUD and placeholder style (recommendation: skeuomorphic HUD; the placeholder as 8-bit glitch, matching the bible's front-end vs. back-end look).
