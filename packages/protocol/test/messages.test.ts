@@ -33,8 +33,9 @@ describe("requests: game → service worker", () => {
   });
 
   it.each([
-    { v: 1, t: "game.ready" },
+    { v: 1, t: "game.ready", page: { lang: "en", pageId: 242672, rev: 1387199350 } },
     { v: 1, t: "game.toggle" },
+    { v: 1, t: "relay.pageLoaded" },
     { v: 1, t: "game.claim", confirm: true },
     { v: 1, t: "game.linkUsed", linkText: "Steam whistle" },
     { v: 1, t: "game.state", hp: 80 },
@@ -53,8 +54,11 @@ describe("requests: game → service worker", () => {
   });
 
   it.each([
-    ["another version", { v: 2, t: "game.ready" }],
-    ["no version", { t: "game.ready" }],
+    ["another version", { v: 2, t: "game.toggle" }],
+    ["no version", { t: "game.toggle" }],
+    ["game.ready without the page identity", { v: 1, t: "game.ready" }],
+    ["game.ready with a bad page identity", { v: 1, t: "game.ready", page: { lang: "en", pageId: 0, rev: 1 } }],
+    ["relay.pageLoaded carrying data", { v: 1, t: "relay.pageLoaded", url: "https://en.wikipedia.org/wiki/X" }],
     ["an unknown type", { v: 1, t: "game.explode" }],
     ["messages the docs don't define yet", { v: 1, t: "progress.update", patch: {} }],
     ["an extra field", { v: 1, t: "game.toggle", url: "https://en.wikipedia.org/wiki/Toaster" }],

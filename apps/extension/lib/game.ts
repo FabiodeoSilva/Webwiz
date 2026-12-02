@@ -1,9 +1,16 @@
-// The game's start-up, slice 1 (extension doc, Section 5.2): idempotency check,
+// The game's start-up (extension doc, Section 5.2): idempotency check,
 // eligibility, page identity, the document layer with a placeholder wizard, and
-// teardown on Escape, dismiss, page hide or crash. Every element and listener goes
-// through one Disposables registry, so the page is left exactly as it was.
+// teardown on Escape, dismiss, page hide, a move to another tab, or a crash. Every
+// element and listener goes through one Disposables registry, so the page is left
+// exactly as it was.
+//
+// The game tells the service worker it started (game.ready, with its page), and
+// that the player dismissed it (game.toggle); the worker then registers or
+// unregisters the relay (ADR-016). Page hide tears our layers down but never ends
+// the game: the relay brings it back on the next article or a back/forward restore.
 import { contentRoot, isEligibleArticle, readPageIdentity } from "@webwiz/adapters";
-import { createDisposables } from "@webwiz/platform";
+import { createBridge, createDisposables, type Bridge, type RuntimeLike } from "@webwiz/platform";
+import { isPush, isRes, type PageRef } from "@webwiz/protocol";
 import { WIZARD_SIZE, createDocumentLayer, createPlaceholderWizard } from "@webwiz/render";
 import { GAME_INSTANCE_KEY, type GameInstance } from "./game-instance";
 import { isDismissKey } from "./input";
@@ -27,7 +34,12 @@ const spawnPoint = (doc: Document, win: Window): { x: number; y: number } => {
   return { x: Math.round(rect.left + win.scrollX), y: Math.max(0, Math.round(rect.top + win.scrollY - WIZARD_SIZE.h)) };
 };
 
-export const startGame = (win: Window = window): StartResult => {
+const defaultBridge = (): Bridge =>
+  createBridge(() => (globalThis as unknown as { chrome?: { runtime?: RuntimeLike } }).chrome?.runtime);
+
+const isNull = (x: unknown): x is null => x === null;
+
+export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()): StartResult => {
   const registry = globalThis as unknown as Record<string, GameInstance | undefined>;
   // Injection is idempotent: a second game.js finds the running instance and stops (Section 2.3).
   if (registry[GAME_INSTANCE_KEY]) return "already-running";
@@ -40,6 +52,20 @@ export const startGame = (win: Window = window): StartResult => {
 
   const disposables = createDisposables();
   const teardown = () => disposables.disposeAll();
+  /** Requests to the worker; an orphaned game (extension updated) tears down instead (Section 7.4). */
+  const tell = (message: unknown): void => {
+    if (!bridge.alive()) {
+      teardown();
+      return;
+    }
+    void bridge.send(message).then(
+      (reply) => {
+        if (!isRes(reply, isNull) || !reply.ok) console.warn("[web wizard] the service worker refused", message, reply);
+      },
+      () => teardown(),
+    );
+  };
+  const announce = (page: PageRef) => tell({ v: 1, t: "game.ready", page });
   return startOrTeardown(() => {
     const layer = createDocumentLayer(doc, randomId());
     disposables.add(() => layer.destroy());
@@ -63,14 +89,23 @@ export const startGame = (win: Window = window): StartResult => {
         e.preventDefault();
         e.stopPropagation();
         teardown();
+        tell({ v: 1, t: "game.toggle" }); // the player ended the game: the worker unregisters the relay
       },
       { capture: true },
+    );
+
+    // The worker stops this game when the wizard moves to another tab.
+    disposables.add(
+      bridge.listen((message) => {
+        if (isPush(message) && message.t === "game.stop") teardown();
+      }),
     );
 
     registry[GAME_INSTANCE_KEY] = { dismiss: teardown, status: () => ({ page, wizard: wizard.position() }) };
     disposables.add(() => {
       delete registry[GAME_INSTANCE_KEY];
     });
+    announce(page);
     return "started" as const;
   }, teardown);
 };

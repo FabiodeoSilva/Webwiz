@@ -1,12 +1,25 @@
-// Game coordinator, slice 1 (extension doc, Section 6.2): summon and dismiss.
-// The service worker keeps no state: it asks the tab's isolated world whether a
-// game is running, dismisses it if so, and otherwise injects game.js.
-// The activeGame record and re-injection on link travel come with slice 4.
+// Game coordinator (extension doc, Section 6.2; ADR-016). The service worker keeps
+// no state in variables: the active game lives in storage.session, the relay's
+// registration in the browser.
+//
+// - Summon: a toolbar click probes the tab's isolated world; a running game is
+//   dismissed (and the game ends), otherwise game.js is injected.
+// - The game sends game.ready with its page identity once it has started on an
+//   eligible article: the worker records the active game and registers the relay.
+//   game.ready from another tab moves the game there (the minimal form of "Move
+//   the wizard here?", Section 6.3): the old tab gets game.stop.
+// - The relay reports page loads while a game is active: the game tab's top frame
+//   gets game.js again; a load anywhere else checks that the game tab still exists
+//   and is still on Wikipedia, and ends the game if not.
+// - Every path that ends the game clears activeGame and unregisters the relay.
+import type { ActiveGame, PageRef } from "@webwiz/protocol";
 import { GAME_INSTANCE_KEY, type GameStatus } from "../game-instance";
+import { clearActiveGame, readActiveGame, writeActiveGame, type SessionArea } from "./active-game";
+import { ensureRelay, removeRelay, type ScriptingRegistry } from "./relay-registration";
 
 type ScriptResult = { result?: unknown };
 export type CoordinatorApi = {
-  scripting: {
+  scripting: ScriptingRegistry & {
     executeScript(injection: {
       target: { tabId: number };
       files?: string[];
@@ -14,7 +27,18 @@ export type CoordinatorApi = {
       args?: unknown[];
     }): Promise<ScriptResult[]>;
   };
+  storage: { session: SessionArea };
+  tabs: {
+    get(tabId: number): Promise<{ id?: number; url?: string }>;
+    sendMessage(tabId: number, message: unknown): Promise<unknown>;
+  };
 };
+
+/** Who sent a message, as chrome.runtime.onMessage reports it. */
+export type Sender = { id?: string; url?: string; frameId?: number; tab?: { id?: number; url?: string } };
+
+/** Health a new game starts with, until tuning lives in content (M3). */
+const STARTING_HP = 100;
 
 // Runs inside the tab, so it must be self-contained.
 function dismissIfRunning(key: string): "dismissed" | "absent" {
@@ -39,25 +63,89 @@ export const isWikipediaUrl = (url: string | undefined): boolean => {
   }
 };
 
-export const createCoordinator = (api: CoordinatorApi) => {
-  /** Summon in the tab, or dismiss the game running there. */
+export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.now) => {
+  const session = api.storage.session;
+  /** Counters for the end-to-end suite (ADR-016 action item 3: one wake per page load at most). */
+  const stats = { relayMessages: 0 };
+
+  const inject = async (tabId: number): Promise<void> => {
+    await api.scripting.executeScript({ target: { tabId }, files: ["/game.js"] });
+  };
+
+  /** Ends the active game: no record, no relay. Safe to call when nothing is active. */
+  const endGame = async (): Promise<void> => {
+    await clearActiveGame(session);
+    await removeRelay(api.scripting);
+  };
+
+  /** Summon in the tab, or dismiss the game running there (which ends it). */
   const toggleGame = async (tabId: number): Promise<"summoned" | "dismissed" | "unavailable"> => {
+    let probe: ScriptResult | undefined;
     try {
-      const [probe] = await api.scripting.executeScript({
+      [probe] = await api.scripting.executeScript({
         target: { tabId },
         func: dismissIfRunning as (...args: never[]) => unknown,
         args: [GAME_INSTANCE_KEY],
       });
-      if (probe?.result === "dismissed") return "dismissed";
-      await api.scripting.executeScript({ target: { tabId }, files: ["/game.js"] });
-      return "summoned";
     } catch {
-      // A tab we can't script (not Wikipedia, a browser page, closed meanwhile).
+      return "unavailable"; // a tab we can't script (not Wikipedia, a browser page, closed meanwhile)
+    }
+    if (probe?.result === "dismissed") {
+      const current = await readActiveGame(session);
+      if (!current || current.tabId === tabId) await endGame();
+      return "dismissed";
+    }
+    try {
+      await inject(tabId);
+    } catch {
       return "unavailable";
     }
+    return "summoned";
   };
 
-  /** The running game's status, or null (end-to-end tests). */
+  /** The game started on an eligible article in the sender's tab. */
+  const gameReady = async (tabId: number, page: PageRef): Promise<void> => {
+    const current = await readActiveGame(session);
+    if (current && current.tabId !== tabId) {
+      // The wizard moves here: the old tab's game stops. A closed old tab is fine.
+      await api.tabs.sendMessage(current.tabId, { v: 1, t: "game.stop", reason: "moved" }).catch(() => undefined);
+    }
+    const game: ActiveGame = current
+      ? { ...current, tabId, lastPage: page }
+      : { tabId, startedAt: now(), hp: STARTING_HP, spawn: { kind: "top" }, lastPage: page };
+    await writeActiveGame(session, game);
+    await ensureRelay(api.scripting);
+  };
+
+  /** The player dismissed the game from inside it (Escape). */
+  const gameDismissed = async (tabId: number): Promise<void> => {
+    const current = await readActiveGame(session);
+    if (current?.tabId === tabId) await endGame();
+  };
+
+  /** The relay saw a Wikipedia page load while a game is active. */
+  const relayPageLoaded = async (sender: Sender): Promise<void> => {
+    stats.relayMessages++;
+    const tabId = sender.tab?.id;
+    const current = await readActiveGame(session);
+    if (!current) {
+      await removeRelay(api.scripting); // a stale registration: nothing is active
+      return;
+    }
+    if (tabId === current.tabId) {
+      if (sender.frameId === 0) await inject(tabId); // idempotent: a running game just stays
+      return;
+    }
+    // Another tab: does the game tab still exist, still on Wikipedia? (Off our
+    // hosts, its URL isn't visible to us, so it reads as not Wikipedia.)
+    const gameTab = await api.tabs.get(current.tabId).catch(() => undefined);
+    if (!gameTab || !isWikipediaUrl(gameTab.url)) await endGame();
+  };
+
+  /** The extension was installed or updated: a running game is orphaned anyway (Section 7.4). */
+  const installed = (): Promise<void> => endGame();
+
+  /** The running game's status in a tab, or null (end-to-end tests). */
   const gameStatus = async (tabId: number): Promise<GameStatus | null> => {
     const [res] = await api.scripting.executeScript({
       target: { tabId },
@@ -67,10 +155,7 @@ export const createCoordinator = (api: CoordinatorApi) => {
     return (res?.result as GameStatus | null | undefined) ?? null;
   };
 
-  /** Inject game.js without the toggle (end-to-end tests of idempotent injection). */
-  const inject = async (tabId: number): Promise<void> => {
-    await api.scripting.executeScript({ target: { tabId }, files: ["/game.js"] });
-  };
-
-  return { toggleGame, gameStatus, inject };
+  return { toggleGame, gameReady, gameDismissed, relayPageLoaded, installed, endGame, inject, gameStatus, stats };
 };
+
+export type Coordinator = ReturnType<typeof createCoordinator>;

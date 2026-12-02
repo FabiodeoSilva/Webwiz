@@ -1,46 +1,262 @@
 import { describe, expect, it, vi } from "vitest";
 import { createCoordinator, isWikipediaUrl, type CoordinatorApi } from "../lib/sw/coordinator";
+import { RELAY_ID } from "../lib/sw/relay-registration";
 import { GAME_INSTANCE_KEY } from "../lib/game-instance";
 
-const fakeApi = (probeResult: unknown, fail = false) => {
-  const executeScript = vi.fn(async (injection: Parameters<CoordinatorApi["scripting"]["executeScript"]>[0]) => {
-    if (fail) throw new Error("Cannot access contents of the page");
-    return injection.func ? [{ result: probeResult }] : [{}];
-  });
-  return { api: { scripting: { executeScript } } as CoordinatorApi, executeScript };
+const page = (pageId: number) => ({ lang: "en", pageId, rev: 1000 + pageId });
+const WIKI = "https://en.wikipedia.org/wiki/";
+
+/** An in-memory browser: session storage, a content-script registry, tabs, and which tabs run a game. */
+const fakeBrowser = () => {
+  const session = new Map<string, unknown>();
+  let registered: { id: string }[] = [];
+  const tabs = new Map<number, { id: number; url?: string }>();
+  const running = new Set<number>();
+  const unscriptable = new Set<number>();
+  const injected: number[] = [];
+  const sent: [number, unknown][] = [];
+
+  const api: CoordinatorApi = {
+    scripting: {
+      executeScript: async (injection) => {
+        const tabId = injection.target.tabId;
+        if (unscriptable.has(tabId)) throw new Error("Cannot access contents of the page");
+        if (injection.func) {
+          // The probe: dismiss a running game.
+          if (!running.has(tabId)) return [{ result: "absent" }];
+          running.delete(tabId);
+          return [{ result: "dismissed" }];
+        }
+        injected.push(tabId);
+        running.add(tabId);
+        return [{}];
+      },
+      registerContentScripts: async (scripts) => {
+        for (const s of scripts) {
+          if (registered.some((r) => r.id === s.id)) throw new Error(`Duplicate script ID '${s.id}'`);
+          registered.push({ id: s.id });
+        }
+      },
+      unregisterContentScripts: async ({ ids }) => {
+        if (!registered.some((r) => ids.includes(r.id))) throw new Error("Nonexistent script ID");
+        registered = registered.filter((r) => !ids.includes(r.id));
+      },
+      getRegisteredContentScripts: async (filter) => registered.filter((r) => !filter || filter.ids.includes(r.id)),
+    },
+    storage: {
+      session: {
+        get: async (key) => (session.has(key) ? { [key]: session.get(key) } : {}),
+        set: async (items) => {
+          for (const [k, v] of Object.entries(items)) session.set(k, structuredClone(v));
+        },
+        remove: async (key) => {
+          session.delete(key);
+        },
+      },
+    },
+    tabs: {
+      get: async (tabId) => {
+        const tab = tabs.get(tabId);
+        if (!tab) throw new Error(`No tab with id: ${tabId}`);
+        return tab;
+      },
+      sendMessage: async (tabId, message) => {
+        if (!tabs.has(tabId)) throw new Error("Could not establish connection");
+        sent.push([tabId, message]);
+        if ((message as { t?: string }).t === "game.stop") running.delete(tabId);
+      },
+    },
+  };
+  const openTab = (id: number, url = WIKI + "Toaster") => tabs.set(id, { id, url });
+  return { api, session, tabs, running, unscriptable, injected, sent, openTab, relayRegistered: () => registered.some((r) => r.id === RELAY_ID) };
 };
 
-describe("coordinator: summon and dismiss without state in the worker", () => {
-  it("injects game.js when no game is running", async () => {
-    const { api, executeScript } = fakeApi("absent");
-    expect(await createCoordinator(api).toggleGame(7)).toBe("summoned");
-    expect(executeScript).toHaveBeenCalledTimes(2);
-    expect(executeScript.mock.calls[0]?.[0]).toMatchObject({ target: { tabId: 7 }, args: [GAME_INSTANCE_KEY] });
-    expect(executeScript.mock.calls[1]?.[0]).toEqual({ target: { tabId: 7 }, files: ["/game.js"] });
-  });
+const setup = () => {
+  const b = fakeBrowser();
+  let clock = 1_000;
+  const c = createCoordinator(b.api, () => clock);
+  return { b, c, tick: (ms: number) => (clock += ms) };
+};
 
-  it("doesn't inject again when the probe dismissed a running game", async () => {
-    const { api, executeScript } = fakeApi("dismissed");
-    expect(await createCoordinator(api).toggleGame(7)).toBe("dismissed");
-    expect(executeScript).toHaveBeenCalledTimes(1);
+describe("summon and dismiss", () => {
+  it("injects game.js when no game is running; the relay waits for game.ready", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    expect(await c.toggleGame(1)).toBe("summoned");
+    expect(b.injected).toEqual([1]);
+    expect(b.relayRegistered()).toBe(false);
   });
 
   it("does nothing on tabs it can't script", async () => {
-    const { api } = fakeApi(undefined, true);
-    expect(await createCoordinator(api).toggleGame(7)).toBe("unavailable");
+    const { b, c } = setup();
+    b.unscriptable.add(9);
+    expect(await c.toggleGame(9)).toBe("unavailable");
   });
 
-  it("runs a self-contained probe that dismisses a running instance", () => {
-    const { api, executeScript } = fakeApi("absent");
-    void createCoordinator(api).toggleGame(1);
-    const probe = executeScript.mock.calls[0]?.[0].func as unknown as (key: string) => string;
+  it("ends the game on a second click: no record, no relay", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    await c.toggleGame(1);
+    await c.gameReady(1, page(1));
+    expect(await c.toggleGame(1)).toBe("dismissed");
+    expect(b.session.has("activeGame")).toBe(false);
+    expect(b.relayRegistered()).toBe(false);
+  });
+
+  it("ends the game when the player dismisses it from inside (Escape), but only from the game tab", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    b.openTab(2);
+    await c.gameReady(1, page(1));
+    await c.gameDismissed(2);
+    expect(b.relayRegistered()).toBe(true);
+    await c.gameDismissed(1);
+    expect(b.session.has("activeGame")).toBe(false);
+    expect(b.relayRegistered()).toBe(false);
+  });
+});
+
+describe("game.ready", () => {
+  it("records the active game and registers the relay", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    await c.gameReady(1, page(7));
+    expect(b.session.get("activeGame")).toEqual({ tabId: 1, startedAt: 1_000, hp: 100, spawn: { kind: "top" }, lastPage: page(7) });
+    expect(b.relayRegistered()).toBe(true);
+  });
+
+  it("on the next article in the same tab, updates the page and keeps the game", async () => {
+    const { b, c, tick } = setup();
+    b.openTab(1);
+    await c.gameReady(1, page(7));
+    tick(5_000);
+    await c.gameReady(1, page(8));
+    expect(b.session.get("activeGame")).toMatchObject({ tabId: 1, startedAt: 1_000, lastPage: page(8) });
+  });
+
+  it("tolerates a relay still registered from an earlier worker life", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    await b.api.scripting.registerContentScripts([{ id: RELAY_ID } as never]);
+    await expect(c.gameReady(1, page(1))).resolves.toBeUndefined();
+    expect(b.relayRegistered()).toBe(true);
+  });
+
+  it("from another tab, moves the game there: the old tab gets game.stop", async () => {
+    const { b, c, tick } = setup();
+    b.openTab(1);
+    b.openTab(2);
+    await c.toggleGame(1);
+    await c.gameReady(1, page(1));
+    tick(1_000);
+    await c.toggleGame(2);
+    await c.gameReady(2, page(2));
+    expect(b.sent).toEqual([[1, { v: 1, t: "game.stop", reason: "moved" }]]);
+    expect(b.running.has(1)).toBe(false);
+    expect(b.session.get("activeGame")).toMatchObject({ tabId: 2, startedAt: 1_000, lastPage: page(2) });
+    expect(b.relayRegistered()).toBe(true);
+  });
+
+  it("moves the game even when the old tab is already gone", async () => {
+    const { b, c } = setup();
+    b.openTab(2);
+    await c.gameReady(1, page(1)); // tab 1 never existed as far as tabs.get knows
+    await expect(c.gameReady(2, page(2))).resolves.toBeUndefined();
+    expect(b.session.get("activeGame")).toMatchObject({ tabId: 2 });
+  });
+});
+
+describe("relay.pageLoaded (ADR-016)", () => {
+  const playing = async () => {
+    const s = setup();
+    s.b.openTab(1);
+    s.b.openTab(2);
+    await s.c.toggleGame(1);
+    await s.c.gameReady(1, page(1));
+    s.b.injected.length = 0;
+    return s;
+  };
+
+  it("re-injects the game in the game tab's top frame", async () => {
+    const { b, c } = await playing();
+    await c.relayPageLoaded({ tab: { id: 1 }, frameId: 0 });
+    expect(b.injected).toEqual([1]);
+  });
+
+  it("ignores frames inside the game tab", async () => {
+    const { b, c } = await playing();
+    await c.relayPageLoaded({ tab: { id: 1 }, frameId: 3 });
+    expect(b.injected).toEqual([]);
+  });
+
+  it("ignores other tabs while the game tab is still on Wikipedia", async () => {
+    const { b, c } = await playing();
+    await c.relayPageLoaded({ tab: { id: 2 }, frameId: 0 });
+    expect(b.injected).toEqual([]);
+    expect(b.relayRegistered()).toBe(true);
+  });
+
+  it("ends the game when the game tab has closed", async () => {
+    const { b, c } = await playing();
+    b.tabs.delete(1);
+    await c.relayPageLoaded({ tab: { id: 2 }, frameId: 0 });
+    expect(b.session.has("activeGame")).toBe(false);
+    expect(b.relayRegistered()).toBe(false);
+  });
+
+  it("ends the game when the game tab has left Wikipedia (its URL is no longer visible to us)", async () => {
+    const { b, c } = await playing();
+    b.tabs.set(1, { id: 1 });
+    await c.relayPageLoaded({ tab: { id: 2 }, frameId: 0 });
+    expect(b.session.has("activeGame")).toBe(false);
+    expect(b.relayRegistered()).toBe(false);
+  });
+
+  it("removes a stale registration when no game is active", async () => {
+    const { b, c } = setup();
+    await b.api.scripting.registerContentScripts([{ id: RELAY_ID } as never]);
+    await c.relayPageLoaded({ tab: { id: 5 }, frameId: 0 });
+    expect(b.relayRegistered()).toBe(false);
+  });
+
+  it("counts every relay message, for the one-wake-per-load check", async () => {
+    const { c } = await playing();
+    await c.relayPageLoaded({ tab: { id: 2 }, frameId: 0 });
+    await c.relayPageLoaded({ tab: { id: 1 }, frameId: 0 });
+    expect(c.stats.relayMessages).toBe(2);
+  });
+});
+
+describe("robustness", () => {
+  it("cleans up on install or update: no record, no relay", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    await c.gameReady(1, page(1));
+    await c.installed();
+    expect(b.session.has("activeGame")).toBe(false);
+    expect(b.relayRegistered()).toBe(false);
+  });
+
+  it("treats a corrupt activeGame record as none, and removes it", async () => {
+    const { b, c } = setup();
+    b.session.set("activeGame", { tabId: "one" });
+    await c.relayPageLoaded({ tab: { id: 1 }, frameId: 0 });
+    expect(b.session.has("activeGame")).toBe(false);
+  });
+
+  it("runs a self-contained probe that dismisses a running instance", async () => {
+    const executeScript = vi.fn(async () => [{ result: "absent" }]);
+    const c = createCoordinator({ ...fakeBrowser().api, scripting: { ...fakeBrowser().api.scripting, executeScript } });
+    await c.toggleGame(1);
+    const probe = (executeScript.mock.calls[0] as unknown as [{ func: (key: string) => string; args: string[] }])[0];
+    expect(probe.args).toEqual([GAME_INSTANCE_KEY]);
     const g = globalThis as unknown as Record<string, unknown>;
     const dismiss = vi.fn();
     g["__probeTest"] = { dismiss };
-    expect(probe("__probeTest")).toBe("dismissed");
+    expect(probe.func("__probeTest")).toBe("dismissed");
     expect(dismiss).toHaveBeenCalledOnce();
     delete g["__probeTest"];
-    expect(probe("__probeTest")).toBe("absent");
+    expect(probe.func("__probeTest")).toBe("absent");
   });
 });
 

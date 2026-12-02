@@ -1,13 +1,14 @@
 // Messages between the game (content script) and the service worker
 // (extension doc, Section 8). Every message is validated on arrival.
 // Not defined yet, because the docs don't define their payloads:
-// progress.update (ProgressPatch), crash.report (ScrubbedReport) and the
-// game.ready reply (it carries settings, whose shape isn't specified).
+// progress.update (ProgressPatch) and crash.report (ScrubbedReport). The
+// game.ready reply is `null` until the Store lands (slice 4), when it carries
+// activeGame, settings and consent.
 
 import { RES_ERRORS, MESSAGES_VERSION } from "../messages.js";
 import { METRIC_NAMES } from "../metrics.js";
 import { MetricSampleSchema } from "./metrics.js";
-import { ItemSchema } from "./saved.js";
+import { ItemSchema, PageRefSchema } from "./saved.js";
 import { token, utf16Max } from "./strings.js";
 import { z } from "./zod.js";
 
@@ -26,8 +27,8 @@ const TelemetryCountSchema = z
 
 /** Game → service worker. */
 export const ReqSchema = z.discriminatedUnion("t", [
-  /** Reply: activeGame, settings and consent. */
-  z.strictObject({ v, t: z.literal("game.ready") }),
+  /** The game started on an eligible article: the worker records it as the active game (ADR-016). */
+  z.strictObject({ v, t: z.literal("game.ready"), page: PageRefSchema }),
   z.strictObject({ v, t: z.literal("game.toggle") }),
   /** "Move the wizard here?" */
   z.strictObject({ v, t: z.literal("game.claim"), confirm: z.boolean() }),
@@ -40,6 +41,8 @@ export const ReqSchema = z.discriminatedUnion("t", [
   /** Dropped by the service worker without consent. */
   TelemetryCountSchema,
   z.strictObject({ v, t: z.literal("consent.set"), telemetry: z.boolean(), crashReports: z.boolean() }),
+  /** From the relay, not the game: a Wikipedia page loaded while a game is active (ADR-016). */
+  z.strictObject({ v, t: z.literal("relay.pageLoaded") }),
 ]);
 export type Req = z.infer<typeof ReqSchema>;
 

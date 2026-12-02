@@ -21,6 +21,11 @@ export const serveWikipedia = async (context: BrowserContext): Promise<void> => 
 
 export const articleUrl = (title: string) => `https://en.wikipedia.org/wiki/${title}`;
 
+/** A page off Wikipedia, for leaving it in the game tab. */
+export const OUTSIDE_URL = "https://example.org/";
+export const serveOutside = (context: BrowserContext) =>
+  context.route(OUTSIDE_URL, (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Elsewhere</title><p>Not the Great Library.</p>" }));
+
 /** The whole document as the browser holds it now. */
 export const serialize = (page: Page): Promise<string> =>
   page.evaluate(() => new XMLSerializer().serializeToString(document));
@@ -47,6 +52,21 @@ export const toggleGame = (sw: Worker, url: string) => callHook<string>(sw, url,
 export const gameStatus = (sw: Worker, url: string) => callHook<GameStatus | null>(sw, url, "gameStatus");
 /** Injects game.js directly, bypassing the toggle. */
 export const injectGame = (sw: Worker, url: string) => callHook<void>(sw, url, "inject");
+
+type ActiveGameRecord = { tabId: number; lastPage: { lang: string; pageId: number; rev: number } } | null;
+
+/** The worker's view: registered content-script IDs, the active game, and relay messages handled. */
+export const workerState = (sw: Worker): Promise<{ registered: string[]; activeGame: ActiveGameRecord; relayMessages: number }> =>
+  sw.evaluate(async () => {
+    const hook = (globalThis as unknown as {
+      __webwizE2E: { registeredScripts(): Promise<{ id: string }[]>; activeGame(): Promise<unknown>; stats: { relayMessages: number } };
+    }).__webwizE2E;
+    return {
+      registered: (await hook.registeredScripts()).map((s) => s.id),
+      activeGame: (await hook.activeGame()) as ActiveGameRecord,
+      relayMessages: hook.stats.relayMessages,
+    };
+  });
 
 /** How many elements <html> holds: 2 for the page alone, 3 with our document layer. */
 export const htmlChildren = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.children.length);

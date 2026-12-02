@@ -295,7 +295,7 @@ The key is **language + page ID + revision** (ADR-001 layer 1).
 
 | Source | How | Notes |
 |---|---|---|
-| **Primary:** the page's inline config | MediaWiki writes a config object into an inline `<script>` in the page head, including the article ID and revision ID. The isolated world can read the script element's *text* (it can't read the page's JavaScript variables) and parse those fields | Fast, no network. The format is undocumented, so the parser must fail safely. Verify in S4. |
+| **Primary:** the page's inline config | MediaWiki writes a config object into an inline `<script>` in the page head, including the article ID and revision ID. The isolated world can read the script element's *text* (it can't read the page's JavaScript variables) and parse those fields | Fast, no network. The format is undocumented, so the parser must fail safely. Verify in S4. **Found 2026-12-02:** anonymous views now carry `"wgRevisionId":0`; the displayed revision is then the URL's `oldid` if present, otherwise `wgCurRevisionId`. |
 | **Fallback:** Wikipedia's API | Same-site `fetch` to `/w/api.php` (`action=query`, `prop=info`, redirects resolved), sending an `Api-User-Agent` header that identifies the extension, as Wikimedia's User-Agent policy asks of browser scripts | Documented. Returns the page ID of the redirect *target* (ADR-001). |
 
 ### 5.4 Block model
@@ -597,8 +597,9 @@ type ActiveGame = {
 ```
 
 - **Stored in `storage.session`,** written only by the service worker. That area isn't exposed to content scripts by default.
+- **Written when the game sends `game.ready`** (with its page), not at the summon itself: only a game that actually started on an eligible article becomes active, and registers the relay (ADR-016).
 - **Kept up to date** from the game's events (health change, quest step, link used), so it's always current. There's no "use exactly once" logic.
-- **One game at a time is enforced by its existence.** Summoning in another tab asks "Move the wizard here?" On confirm, the old tab gets `game.stop` and the record moves.
+- **One game at a time is enforced by its existence.** Summoning in another tab asks "Move the wizard here?" On confirm, the old tab gets `game.stop` and the record moves. **F0 implements the minimal form:** the move happens without asking (the confirm dialog needs the screen layer's UI).
 
 ---
 
@@ -689,7 +690,8 @@ location.assign(link.href)  (only after the ok)
 
 ```ts
 type Req =                                                    // game → service worker
-  | { v: 1; t: "game.ready" }                                 // returns activeGame, settings, consent
+  | { v: 1; t: "game.ready"; page: PageRef }                 // the game started on an eligible article; reply null until
+                                                              // the Store (slice 4) returns activeGame, settings, consent
   | { v: 1; t: "game.toggle" }
   | { v: 1; t: "game.claim"; confirm: boolean }               // "move the wizard here?"
   | { v: 1; t: "game.linkUsed"; linkText: string }
@@ -813,7 +815,7 @@ These checks fail the build. They're cheap to set up while the codebase is small
 | Zero idle cost | Browsing fixture pages without summoning injects anything or wakes the service worker | `pnpm test`: the worker may only register listeners for player actions, install and start-up (`apps/extension/test/zero-idle-listeners.test.ts`), because any event with a listener wakes it. `pnpm test:e2e`: pages browsed without a summon are byte-identical to the same pages in a browser without the extension, and after a summon and a dismiss `scripting.getRegisteredContentScripts()` is empty (ADR-016) |
 | Restore | A fixture's DOM after a session and dismiss differs from before summon | `pnpm test:e2e` (`e2e/restore.spec.ts`) |
 | Import rules | A package imports across a forbidden boundary (Section 4.2) | `pnpm lint`: the boundary table in `eslint.config.mjs` mirrors Section 4.2 (type-only edges included), plus no relative imports between packages, no clocks or `Math.random` in `sim` and `protocol`, no `eval`, no `innerHTML`, no page storage |
-| Bundle budget | `game.js` exceeds 400 KB gzipped | `pnpm gates` (`tools/gates/bundle-size.ts`) |
+| Bundle budget | `game.js` exceeds 400 KB gzipped, or `relay.js` exceeds 1 KB (ADR-016) | `pnpm gates` (`tools/gates/bundle-size.ts`) |
 | Frame budget | The longest fixture runs below 50 fps, or a per-frame budget in Section 9 is exceeded in traces | `pnpm test:e2e` (`e2e/frame-budget.spec.ts`); trace budgets join when the engine loop exists |
 | Page-action safety | Any action outside the allowlist fires (Section 5.13) | `pnpm test` (`packages/adapters/test/pageActions.test.ts`): every element of a page holding every kind of Wikipedia control |
 | Latency | The end-to-end suite fails with the local authority delaying replies by 250 ms (ADR-011) | `pnpm test:e2e`: the suite runs against two builds, the second with `WXT_LATENCY_MS=250`. Until skeleton slice 3 wires the authority into the game, it only checks that the build carries the delay; slice 3 adds a real grab round trip |
@@ -821,7 +823,7 @@ These checks fail the build. They're cheap to set up while the codebase is small
 | Permissions | The manifest's required permissions change (ADR-014) | `pnpm gates` (`tools/gates/permissions.ts`), which also fails on `content_scripts`, `web_accessible_resources` or a popup |
 | Normalization | Golden outputs change without a `normVersion` bump (ADR-001) | `pnpm test` (`packages/protocol/test/normalize.golden.test.ts`) |
 | No WebAssembly or remote code | A bundle contains WebAssembly or loads code from a URL (Section 10.1) | `pnpm gates` (`tools/gates/remote-code.ts`) |
-| No code generation in the game | `game.js` contains `new Function`, `eval(` or a string-argument `setTimeout`, or `background.js` contains more such sites than the count recorded for the pinned Zod version (Section 4.3) | `pnpm gates` (`tools/gates/codegen.ts`; the count and Zod version are in `tools/gates/codegen-baseline.json`, re-recorded in review whenever either changes) |
+| No code generation in the game | `game.js` or `relay.js` contains a call to `Function` (with or without `new`), an alias of `Function` or `eval`, `eval(`, or a string-argument `setTimeout`/`setInterval`; or `background.js` contains more such sites than the count recorded for the pinned Zod version (Section 4.3). Minified Zod spells it `Function(``)` and `let e=Function … new e(…)`, which a literal `new Function(` pattern misses; the gate's own tests cover those forms | `pnpm gates` (`tools/gates/codegen.ts`; the count and Zod version are in `tools/gates/codegen-baseline.json`, re-recorded in review whenever either changes) |
 
 The gates run on synthetic, script-free pages until `tools/fixture-capture` saves real ones; end-to-end tests serve them in place of `*.wikipedia.org`, so CI never touches the network.
 
@@ -1171,9 +1173,9 @@ The relay accepts small costs during play: a few hundred bytes of script in each
 
 ### Action items
 
-1. [ ] `relay.ts` entry point; the `relay.pageLoaded` message in `protocol/messages`.
-2. [ ] Game coordinator: register on summon, unregister on every path that ends the game; `onInstalled` cleanup on update.
-3. [ ] Zero-idle-cost gate: no registered content scripts after a dismiss; worker event tracing during play shows one wake per page load at most.
+1. [x] `relay.ts` entry point (610 bytes); the `relay.pageLoaded` message in `protocol/messages`.
+2. [x] Game coordinator: register on `game.ready`, unregister on every path that ends the game (dismiss by toolbar or Escape, the game tab closed or off Wikipedia, `onInstalled`); a stale registration with no active game is removed on its first message; summoning in a second tab moves the game.
+3. [x] Zero-idle-cost gate: no registered content scripts after a dismiss. One wake per page load at most is checked by counting relay messages in the end-to-end build: three page loads in another tab produce exactly three.
 4. [ ] `CLAUDE.md` Rule 2 sentence (done with this ADR).
 
 ---

@@ -1,5 +1,6 @@
 // Gate: no code generation in the game (extension doc, Sections 4.3 and 11.1;
-// CLAUDE.md rule 7). game.js may contain none at all. background.js may contain
+// CLAUDE.md rule 7). game.js and relay.js, which run in Wikipedia pages, may
+// contain none at all. background.js may contain
 // no more sites than the baseline recorded for the pinned Zod version: Zod's
 // unused code-generation path ships there as text (it runs jitless). Changing Zod,
 // or adding a site, means re-recording the baseline deliberately, in review.
@@ -7,10 +8,15 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { OUTPUT_DIR } from "./build-output.ts";
 
+// Minified code rarely spells "new Function(" literally: Zod 4.6.7's bundle has
+// Function(``) (a call, without new) and `let e=Function` followed by `new e(...)`.
+// So any call to the global Function, and any aliasing of Function or eval, counts.
 const PATTERNS: [RegExp, string][] = [
-  [/\bnew\s+Function\s*\(/g, "new Function"],
-  [/\beval\s*\(/g, "eval("],
-  [/\bset(?:Timeout|Interval)\s*\(\s*["'`]/g, "string-argument setTimeout/setInterval"],
+  [/(?<![\w$.])Function\s*\(/g, "Function( or new Function("],
+  [/=\s*Function\b(?!\s*\.)/g, "an alias of Function"],
+  [/(?<![\w$.])eval\s*\(/g, "eval("],
+  [/=\s*eval\b/g, "an alias of eval"],
+  [/(?<![\w$.])set(?:Timeout|Interval)\s*\(\s*["'`]/g, "string-argument setTimeout/setInterval"],
 ];
 
 export const codegenSites = (code: string): string[] =>
@@ -21,8 +27,11 @@ const BASELINE_FILE = new URL("./codegen-baseline.json", import.meta.url);
 
 export const checkCodegen = (): string[] => {
   const problems: string[] = [];
-  const game = codegenSites(readFileSync(join(OUTPUT_DIR, "game.js"), "utf8"));
-  if (game.length > 0) problems.push(`game.js contains code generation: ${game.join(", ")}. Zod or another generator reached the game.`);
+  // Scripts that run in Wikipedia pages: none at all.
+  for (const file of ["game.js", "relay.js"]) {
+    const sites = codegenSites(readFileSync(join(OUTPUT_DIR, file), "utf8"));
+    if (sites.length > 0) problems.push(`${file} contains code generation: ${sites.join(", ")}. Zod or another generator reached a page script.`);
+  }
 
   const baseline = JSON.parse(readFileSync(BASELINE_FILE, "utf8")) as Baseline;
   const protocolPkg = JSON.parse(readFileSync(new URL("../../packages/protocol/package.json", import.meta.url), "utf8")) as {
