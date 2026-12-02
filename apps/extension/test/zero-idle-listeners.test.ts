@@ -6,7 +6,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { registerListeners } from "../lib/listeners";
+import { registerListeners } from "../lib/sw/listeners";
 
 const ALLOWED_EVENTS = new Set([
   "action.onClicked", // the toolbar button
@@ -44,7 +44,7 @@ describe("zero idle cost: service-worker listeners", () => {
     const root = new URL("..", import.meta.url).pathname;
     const offenders = ["entrypoints", "lib"]
       .flatMap((d) => sourceFiles(join(root, d)))
-      .filter((f) => !f.endsWith(join("lib", "listeners.ts")))
+      .filter((f) => !f.endsWith(join("lib", "sw", "listeners.ts")))
       .filter((f) => /\.addListener\s*\(/.test(readFileSync(f, "utf8")));
     expect(offenders).toEqual([]);
   });

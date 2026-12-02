@@ -1,16 +1,18 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
-  AnchorSchema,
-  BlockRefSchema,
   MAX_BLOCKS_PER_ARTICLE,
   MAX_BLOCK_UTF16_UNITS,
   MAX_HASH53,
-  PosSchema,
   QUOTE_MAX_UTF16_UNITS,
   type Anchor,
   type BlockRef,
   type Pos,
 } from "../src/index.js";
+import {
+  AnchorSchema,
+  BlockRefSchema,
+  PosSchema,
+} from "../src/schemas/index.js";
 
 // The shapes below are copied from ADR-001 (ADR doc v1.4). The inferred types
 // must match them exactly, so the schemas can't drift from the docs.

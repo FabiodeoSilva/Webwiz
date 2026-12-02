@@ -4,7 +4,7 @@ import {
   MAX_BLOCK_UTF16_UNITS,
   MAX_HASH53,
   QUOTE_MAX_UTF16_UNITS,
-} from "./limits.js";
+} from "../limits.js";
 import { utf16Max } from "./strings.js";
 import { z } from "./zod.js";
 

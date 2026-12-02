@@ -19,9 +19,10 @@ const BOUNDARIES = {
   "packages/test-fixtures": { runtime: [], types: [] },
 };
 
-const boundaryRules = Object.entries(BOUNDARIES).map(([dir, { runtime, types }]) => {
+const boundaryPatterns = (dir) => {
+  const { runtime, types } = BOUNDARIES[dir];
   const self = dir.startsWith("packages/") ? dir.slice("packages/".length) : null;
-  const patterns = PACKAGES.filter((p) => p !== self && !runtime.includes(p)).map((p) => {
+  return PACKAGES.filter((p) => p !== self && !runtime.includes(p)).map((p) => {
     const typesOnly = types.includes(p);
     return {
       group: [`@webwiz/${p}`, `@webwiz/${p}/*`],
@@ -31,11 +32,37 @@ const boundaryRules = Object.entries(BOUNDARIES).map(([dir, { runtime, types }])
         : `${dir} may not import @webwiz/${p} (extension doc, Section 4.2).`,
     };
   });
-  return {
+};
+
+// Rule 7: Zod stays out of game.js. Only the service worker imports the schemas entry.
+const SCHEMAS_ONLY_IN_THE_WORKER = {
+  group: ["@webwiz/protocol/schemas", "@webwiz/protocol/schemas/*"],
+  allowTypeImports: true,
+  message: "Only the service worker (background.ts, lib/sw/) may import @webwiz/protocol/schemas: Zod stays out of game.js (CLAUDE.md rule 7). Use the guards from @webwiz/protocol.",
+};
+const SERVICE_WORKER_FILES = ["apps/extension/entrypoints/background.ts", "apps/extension/lib/sw/**/*.ts"];
+
+const restrict = (patterns) => ({ "@typescript-eslint/no-restricted-imports": ["error", { patterns }] });
+
+const boundaryRules = [
+  ...Object.keys(BOUNDARIES).map((dir) => ({
     files: [`${dir}/**/*.{ts,tsx,mts,js,mjs}`],
-    rules: { "@typescript-eslint/no-restricted-imports": ["error", { patterns }] },
-  };
-});
+    rules: restrict([...boundaryPatterns(dir), SCHEMAS_ONLY_IN_THE_WORKER]),
+  })),
+  { files: SERVICE_WORKER_FILES, rules: restrict(boundaryPatterns("apps/extension")) },
+  {
+    // protocol's default entry: Zod only through type imports (the schemas entry is separate).
+    files: ["packages/protocol/src/*.ts"],
+    rules: restrict([
+      ...boundaryPatterns("packages/protocol"),
+      {
+        group: ["./schemas/*", "zod", "zod/*"],
+        allowTypeImports: true,
+        message: "protocol's default entry has no Zod: import schemas only as types, or use the guards (CLAUDE.md rule 7).",
+      },
+    ]),
+  },
+];
 
 export default tseslint.config(
   { ignores: ["**/node_modules/**", "**/.output/**", "**/.wxt/**", "**/dist/**", "**/coverage/**", "**/test-results/**", "**/playwright-report/**"] },

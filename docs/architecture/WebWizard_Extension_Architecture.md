@@ -249,7 +249,7 @@ content ────────▶ (nothing)                   data + schemas o
 | Workspace | pnpm workspaces + Turborepo | |
 | Unit and replay tests | Vitest | Runs `sim`, `protocol` and recorded replays in Node |
 | Browser tests | Playwright (Chromium with the unpacked extension) | |
-| Schemas | Zod (or similar) | Messages, saved data, content JSON, remote config. Zod 4 runs with `jitless: true`, set once in `protocol`: otherwise it compiles parsers with `new Function`, which the no-eval rule forbids (Section 10.1). **Zod stays out of `game.js`:** the service worker validates every message, and page-derived values in the game (identity) use small hand-written guards exported by `protocol`. Zod's unused code-generation path still ships as text in `background.js`; the unlisted store submission in week 4 tests whether review objects (Section 15) |
+| Schemas | Zod (or similar) | Messages, saved data, content JSON, remote config. Zod 4 runs with `jitless: true`, set once in `protocol`: otherwise it compiles parsers with `new Function`, which the no-eval rule forbids (Section 10.1). **Zod stays out of `game.js`:** the service worker validates every message, and page-derived values in the game (identity) use small hand-written guards exported by `protocol`. `protocol`'s default entry has no Zod at all (types, guards, normalization, hashing, the codec, the authority); the schemas live in a separate `@webwiz/protocol/schemas` entry that only the service worker imports (`background.ts` and `lib/sw/`), enforced by the lint boundary. A test runs every guard against its schema on systematic mutants and requires them to agree. Zod's unused code-generation path still ships as text in `background.js`; the unlisted store submission in week 4 tests whether review objects (Section 15) |
 | HUD | Preact, or vanilla TypeScript | Small; works inside a shadow root |
 
 **Lock-in note:** WXT only touches `apps/extension`. Every package is framework-free, so switching build tools would mean rewriting a thin shell, not the game.
@@ -821,7 +821,7 @@ These checks fail the build. They're cheap to set up while the codebase is small
 | Permissions | The manifest's required permissions change (ADR-014) | `pnpm gates` (`tools/gates/permissions.ts`), which also fails on `content_scripts`, `web_accessible_resources` or a popup |
 | Normalization | Golden outputs change without a `normVersion` bump (ADR-001) | `pnpm test` (`packages/protocol/test/normalize.golden.test.ts`) |
 | No WebAssembly or remote code | A bundle contains WebAssembly or loads code from a URL (Section 10.1) | `pnpm gates` (`tools/gates/remote-code.ts`) |
-| No code generation in the game | `game.js` contains `new Function`, `eval(` or a string-argument `setTimeout`, or `background.js` contains more such sites than the count recorded for the pinned Zod version (Section 4.3) | `pnpm gates` (`tools/gates/remote-code.ts`) |
+| No code generation in the game | `game.js` contains `new Function`, `eval(` or a string-argument `setTimeout`, or `background.js` contains more such sites than the count recorded for the pinned Zod version (Section 4.3) | `pnpm gates` (`tools/gates/codegen.ts`; the count and Zod version are in `tools/gates/codegen-baseline.json`, re-recorded in review whenever either changes) |
 
 The gates run on synthetic, script-free pages until `tools/fixture-capture` saves real ones; end-to-end tests serve them in place of `*.wikipedia.org`, so CI never touches the network.
 

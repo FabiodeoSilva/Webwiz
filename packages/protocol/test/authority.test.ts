@@ -1,18 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  CarrySchema,
-  CorrectSchema,
-  GrabRequestSchema,
-  HealSchema,
   LATENCY_PRESETS_MS,
   LocalRoomAuthority,
-  SettleSchema,
-  ThrowSchema,
   withLatency,
   type Anchor,
   type Rest,
   type RoomAuthority,
 } from "../src/index.js";
+import {
+  CarrySchema,
+  CorrectSchema,
+  GrabRequestSchema,
+  HealSchema,
+  SettleSchema,
+  ThrowSchema,
+} from "../src/schemas/index.js";
 
 const block = { fp: 1, occ: 0, sec: 2, ord: 0, quote: "Lead" };
 const at: Anchor = { kind: "text", block, offset: 4 };

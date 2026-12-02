@@ -3,22 +3,12 @@
 // runs against local authorities; multiplayer swaps in remote ones without
 // changing gameplay code. Every method is async, even locally.
 
-import type { Inventory, Res } from "./messages.js";
-import {
-  GrabRequestSchema,
-  HealSchema,
-  PlayerIdSchema,
-  SettleSchema,
-  ThrowSchema,
-  type GrabGranted,
-  type GrabRequest,
-  type Heal,
-  type PlayerId,
-  type Settle,
-  type Throw,
-} from "./room.js";
-import type { ObjectId, Rest } from "./rest.js";
-import type { Item } from "./saved.js";
+// Validation uses the hand-written guards, not Zod: LocalRoomAuthority runs
+// inside the page, and Zod stays out of game.js (CLAUDE.md rule 7).
+
+import { isGrabRequest, isHeal, isObjectId, isSettle, isThrow } from "./guards.js";
+import type { Res } from "./messages.js";
+import type { GrabGranted, GrabRequest, Heal, Inventory, Item, ObjectId, PlayerId, Rest, Settle, Throw } from "./types.js";
 
 /** Room state (ADR-002): the in-page LocalRoomAuthority now, the room server later. */
 export type RoomAuthority = {
@@ -63,7 +53,7 @@ export class LocalRoomAuthority {
 
   /** A client handle that acts as `player`. */
   as(player: PlayerId): RoomAuthority {
-    PlayerIdSchema.parse(player);
+    if (!isObjectId(player)) throw new Error("LocalRoomAuthority: a player ID is a token of 1 to 64 letters, digits, ':', '_' or '-'");
     return {
       grab: async (req) => this.#grab(player, req),
       throw: async (msg) => this.#throw(player, msg),
@@ -90,7 +80,7 @@ export class LocalRoomAuthority {
   }
 
   #grab(player: PlayerId, req: GrabRequest): Res<GrabGranted> {
-    if (!GrabRequestSchema.safeParse(req).success) return { ok: false, error: "invalid" };
+    if (!isGrabRequest(req)) return { ok: false, error: "invalid" };
     const e = this.#entry(req.obj);
     const busy = e.state === "held" || e.state === "flying";
     if (busy && e.owner !== player) return { ok: false, error: "locked" };
@@ -105,7 +95,7 @@ export class LocalRoomAuthority {
   }
 
   #throw(player: PlayerId, msg: Throw): Res<{ ownership: number }> {
-    if (!ThrowSchema.safeParse(msg).success) return { ok: false, error: "invalid" };
+    if (!isThrow(msg)) return { ok: false, error: "invalid" };
     const e = this.#holds(player, msg.obj, msg.ownership, ["held"]);
     if (!e) return { ok: false, error: "stale" };
     this.#objects.set(msg.obj, { state: "flying", owner: player, ownership: e.ownership, rest: msg.rest });
@@ -113,7 +103,7 @@ export class LocalRoomAuthority {
   }
 
   #settle(player: PlayerId, msg: Settle): Res<{ ownership: number }> {
-    if (!SettleSchema.safeParse(msg).success) return { ok: false, error: "invalid" };
+    if (!isSettle(msg)) return { ok: false, error: "invalid" };
     const e = this.#holds(player, msg.obj, msg.ownership, ["held", "flying"]);
     if (!e) return { ok: false, error: "stale" };
     this.#objects.set(msg.obj, { state: "resting", ownership: e.ownership, rest: msg.rest });
@@ -121,7 +111,7 @@ export class LocalRoomAuthority {
   }
 
   #heal(msg: Heal): Res<{ ownership: number }> {
-    if (!HealSchema.safeParse(msg).success) return { ok: false, error: "invalid" };
+    if (!isHeal(msg)) return { ok: false, error: "invalid" };
     const e = this.#entry(msg.obj);
     if (e.state === "home") return { ok: true, data: { ownership: e.ownership } };
     if (e.state !== "resting") return { ok: false, error: "locked" };

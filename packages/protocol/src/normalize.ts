@@ -9,7 +9,7 @@
 
 import { hash53 } from "./hash.js";
 import { QUOTE_MAX_UTF16_UNITS } from "./limits.js";
-import type { BlockRef } from "./positions.js";
+import type { BlockRef } from "./types.js";
 
 /**
  * A draft until spikes S5 and S11 pass and a version is frozen (ADR-001,

@@ -1,7 +1,7 @@
 import { browser } from "wxt/browser";
 import { defineBackground } from "wxt/utils/define-background";
-import { createCoordinator, type CoordinatorApi } from "../lib/coordinator";
-import { registerListeners } from "../lib/listeners";
+import { createCoordinator, type CoordinatorApi } from "../lib/sw/coordinator";
+import { registerListeners } from "../lib/sw/listeners";
 
 export default defineBackground({
   type: "module",
