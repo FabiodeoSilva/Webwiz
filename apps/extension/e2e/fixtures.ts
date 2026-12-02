@@ -53,7 +53,11 @@ export const serveOutside = (context: BrowserContext) =>
 export const serialize = (page: Page): Promise<string> =>
   page.evaluate(() => new XMLSerializer().serializeToString(document));
 
-type GameStatus = { page: { lang: string; pageId: number; rev: number }; wizard: { x: number; y: number } };
+type GameStatus = {
+  page: { lang: string; pageId: number; rev: number };
+  wizard: { x: number; y: number };
+  scan: { density: string; scanned: number; total: number; maxStepMs: number };
+};
 type Hook = { toggleGame(tabId: number): Promise<string>; gameStatus(tabId: number): Promise<GameStatus | null>; inject(tabId: number): Promise<void> };
 
 /** Runs one of the e2e hook's coordinator calls for the tab showing `url` (e2e builds only). */
@@ -90,6 +94,20 @@ export const workerState = (sw: Worker): Promise<{ registered: string[]; activeG
       relayMessages: hook.stats.relayMessages,
     };
   });
+
+/** Calls a method on the game instance in the tab showing `url`, through the e2e hook. */
+export const gameCall = <R>(sw: Worker, url: string, method: string, arg?: unknown): Promise<R> =>
+  sw.evaluate(
+    async ([pageUrl, name, value]) => {
+      const api = (globalThis as unknown as { chrome: { tabs: { query(q: { url: string }): Promise<{ id?: number; url?: string }[]> } } }).chrome;
+      const hook = (globalThis as unknown as { __webwizE2E: { gameCall(tabId: number, m: string, a: unknown): Promise<unknown> } }).__webwizE2E;
+      const tabs = await api.tabs.query({ url: "https://*.wikipedia.org/*" });
+      const tab = tabs.find((t) => t.url?.startsWith(pageUrl as string));
+      if (tab?.id === undefined) throw new Error(`no tab at ${pageUrl as string}`);
+      return hook.gameCall(tab.id, name as string, value);
+    },
+    [url, method, arg ?? null] as const,
+  ) as Promise<R>;
 
 /** How many elements <html> holds: 2 for the page alone, 3 with our document layer. */
 export const htmlChildren = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.children.length);

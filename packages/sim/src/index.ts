@@ -4,3 +4,6 @@
 export * from "./anchor.js";
 export * from "./level.js";
 export * from "./world.js";
+
+// Types the adapters and the game share with content (types only).
+export type { PlatformDensity, Tuning } from "@webwiz/content";

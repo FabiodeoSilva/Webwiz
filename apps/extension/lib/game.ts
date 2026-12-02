@@ -8,7 +8,8 @@
 // that the player dismissed it (game.toggle); the worker then registers or
 // unregisters the relay (ADR-016). Page hide tears our layers down but never ends
 // the game: the relay brings it back on the next article or a back/forward restore.
-import { contentRoot, isEligibleArticle, readPageIdentity } from "@webwiz/adapters";
+import { contentRoot, createScanner, isEligibleArticle, readPageIdentity } from "@webwiz/adapters";
+import { DEFAULT_TUNING } from "@webwiz/content";
 import { createBridge, createDisposables, type Bridge, type RuntimeLike } from "@webwiz/platform";
 import { isPush, isRes, type PageRef } from "@webwiz/protocol";
 import { WIZARD_SIZE, createDocumentLayer, createPlaceholderWizard } from "@webwiz/render";
@@ -33,6 +34,9 @@ const spawnPoint = (doc: Document, win: Window): { x: number; y: number } => {
   const rect = first.getBoundingClientRect();
   return { x: Math.round(rect.left + win.scrollX), y: Math.max(0, Math.round(rect.top + win.scrollY - WIZARD_SIZE.h)) };
 };
+
+/** Layout scanning per frame (Section 9: scanning ≤ 2 ms). */
+const SCAN_BUDGET_MS = 2;
 
 const defaultBridge = (): Bridge =>
   createBridge(() => (globalThis as unknown as { chrome?: { runtime?: RuntimeLike } }).chrome?.runtime);
@@ -101,7 +105,27 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       }),
     );
 
-    registry[GAME_INSTANCE_KEY] = { dismiss: teardown, status: () => ({ page, wizard: wizard.position() }) };
+    // The layout scan: incremental, nearest the viewport first, within 2 ms per
+    // frame (Sections 5.5 and 9). The game loop (slice 2, 2c) takes this over.
+    const root = contentRoot(doc) as Element;
+    const scanner = createScanner({ doc, win, root, density: DEFAULT_TUNING.density, now: () => win.performance.now() });
+    let frame = 0;
+    const scanFrame = () => {
+      frame = scanner.step(SCAN_BUDGET_MS) ? 0 : win.requestAnimationFrame(scanFrame);
+    };
+    scanFrame();
+    disposables.add(() => win.cancelAnimationFrame(frame));
+
+    registry[GAME_INSTANCE_KEY] = {
+      dismiss: teardown,
+      status: () => ({ page, wizard: wizard.position(), scan: { density: scanner.density, ...scanner.progress } }),
+      level: () => scanner.levelInput(),
+      setDensity: (density) => {
+        scanner.setDensity(density);
+        win.cancelAnimationFrame(frame);
+        scanFrame();
+      },
+    };
     disposables.add(() => {
       delete registry[GAME_INSTANCE_KEY];
     });
