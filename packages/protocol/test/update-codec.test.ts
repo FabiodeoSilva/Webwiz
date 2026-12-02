@@ -63,15 +63,15 @@ describe("air updates", () => {
     expect(Math.abs(decoded.vy - 41.01)).toBeLessThanOrEqual(0.5 / 64);
   });
 
-  it("accept the edges of the i16 range", () => {
+  it("accept the largest offsets and speeds the rules allow", () => {
     const pos: WirePos = {
       mode: "air",
       block: 0,
       ref: { kind: "text", offset: 0 },
-      dx: -32_768 / 256,
-      dy: 32_767 / 256,
-      vx: -32_768 / 64,
-      vy: 32_767 / 64,
+      dx: -16_383 / 256, // just inside -64 em
+      dy: 16_383 / 256,
+      vx: -511,
+      vy: 511,
     };
     expect(decodeUpdate(encodeUpdate(pos))).toEqual(pos);
   });
@@ -85,7 +85,10 @@ describe("encodeUpdate rejects what the wire can't carry", () => {
     ["offset above 65535", { mode: "ground", block: 0, at: { kind: "text", offset: 65_536 }, facing: 1 }],
     ["u above 1", { mode: "ground", block: 0, at: { kind: "box", u: 1.1, v: 0 }, facing: 1 }],
     ["dx out of range", { mode: "air", block: 0, ref: { kind: "text", offset: 0 }, dx: 128, dy: 0, vx: 0, vy: 0 }],
+    ["dx at the re-anchor limit", { mode: "air", block: 0, ref: { kind: "text", offset: 0 }, dx: 64, dy: 0, vx: 0, vy: 0 }],
+    ["dy at the re-anchor limit", { mode: "air", block: 0, ref: { kind: "text", offset: 0 }, dx: 0, dy: -64, vx: 0, vy: 0 }],
     ["vy out of range", { mode: "air", block: 0, ref: { kind: "text", offset: 0 }, dx: 0, dy: 0, vx: 0, vy: -513 }],
+    ["vx above the speed cap", { mode: "air", block: 0, ref: { kind: "text", offset: 0 }, dx: 0, dy: 0, vx: 511.5, vy: 0 }],
     ["NaN velocity", { mode: "air", block: 0, ref: { kind: "text", offset: 0 }, dx: 0, dy: 0, vx: Number.NaN, vy: 0 }],
   ])("%s", (_name, pos) => {
     expect(() => encodeUpdate(pos as WirePos)).toThrow(RangeError);
@@ -101,6 +104,9 @@ describe("decodeUpdate rejects malformed bytes", () => {
     ["reserved bits set", [0, 1, 0, 2, 8]],
     ["facing bit set while in the air", [0, 1, 0, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0]],
     ["trailing byte", [0, 1, 0, 2, 0, 0]],
+    // Well-formed bytes that break the rules: dx = 64 em (0x4000), vy = 512 em/s (0x8000 as -512).
+    ["dx at the re-anchor limit", [0, 1, 0, 2, 1, 0x40, 0x00, 0, 0, 0, 0, 0, 0]],
+    ["vy beyond the speed cap", [0, 1, 0, 2, 1, 0, 0, 0, 0, 0, 0, 0x80, 0x00]],
   ])("%s", (_name, bytes) => {
     expect(() => decodeUpdate(Uint8Array.from(bytes))).toThrow(RangeError);
   });

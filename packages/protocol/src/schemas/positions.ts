@@ -1,9 +1,11 @@
 // ADR-001 layers 2 to 4: which block, where in it, and off the ground.
 import {
+  AIR_REANCHOR_LIMIT_EM,
   MAX_BLOCKS_PER_ARTICLE,
   MAX_BLOCK_UTF16_UNITS,
   MAX_HASH53,
   QUOTE_MAX_UTF16_UNITS,
+  SPEED_CAP_EM_S,
 } from "../limits.js";
 import { utf16Max } from "./strings.js";
 import { z } from "./zod.js";
@@ -11,7 +13,9 @@ import { z } from "./zod.js";
 const hash53 = z.int().min(0).max(MAX_HASH53);
 const blockCount = z.int().min(0).max(MAX_BLOCKS_PER_ARTICLE);
 const unitInterval = z.number().min(0).max(1);
-const em = z.number(); // content em; Zod rejects NaN and ±Infinity
+// Content em and em/s; Zod rejects NaN and ±Infinity.
+const airOffset = z.number().gt(-AIR_REANCHOR_LIMIT_EM).lt(AIR_REANCHOR_LIMIT_EM);
+const airSpeed = z.number().min(-SPEED_CAP_EM_S).max(SPEED_CAP_EM_S);
 
 /** Layer 2: a block, identified by content with backup clues. */
 export const BlockRefSchema = z.strictObject({
@@ -58,10 +62,10 @@ export const PosSchema = z.discriminatedUnion("mode", [
   z.strictObject({
     mode: z.literal("air"),
     ref: AnchorSchema,
-    dx: em,
-    dy: em,
-    vx: em,
-    vy: em,
+    dx: airOffset,
+    dy: airOffset,
+    vx: airSpeed,
+    vy: airSpeed,
   }),
 ]);
 export type Pos = z.infer<typeof PosSchema>;

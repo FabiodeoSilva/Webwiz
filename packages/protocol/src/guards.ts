@@ -4,7 +4,14 @@
 // schemas/ accepts; test/guards.test.ts checks that on systematic mutants.
 
 import { FRAME_MS_BUCKETS, MAX_COUNT, MAX_SESSION_S } from "./metrics.js";
-import { MAX_BLOCKS_PER_ARTICLE, MAX_BLOCK_UTF16_UNITS, MAX_HASH53, QUOTE_MAX_UTF16_UNITS } from "./limits.js";
+import {
+  AIR_REANCHOR_LIMIT_EM,
+  MAX_BLOCKS_PER_ARTICLE,
+  MAX_BLOCK_UTF16_UNITS,
+  MAX_HASH53,
+  QUOTE_MAX_UTF16_UNITS,
+  SPEED_CAP_EM_S,
+} from "./limits.js";
 import { MESSAGES_VERSION, RES_ERRORS, type Res } from "./messages.js";
 import type {
   Anchor,
@@ -69,14 +76,17 @@ export const isAnchor = (x: unknown): x is Anchor => {
   return false;
 };
 
+const isAirOffset = (x: unknown): boolean => isFiniteNumber(x) && x > -AIR_REANCHOR_LIMIT_EM && x < AIR_REANCHOR_LIMIT_EM;
+const isAirSpeed = (x: unknown): boolean => inRange(x, -SPEED_CAP_EM_S, SPEED_CAP_EM_S);
+
 const isAirPos = (x: unknown): boolean =>
   hasShape(x, ["mode", "ref", "dx", "dy", "vx", "vy"]) &&
   x["mode"] === "air" &&
   isAnchor(x["ref"]) &&
-  isFiniteNumber(x["dx"]) &&
-  isFiniteNumber(x["dy"]) &&
-  isFiniteNumber(x["vx"]) &&
-  isFiniteNumber(x["vy"]);
+  isAirOffset(x["dx"]) &&
+  isAirOffset(x["dy"]) &&
+  isAirSpeed(x["vx"]) &&
+  isAirSpeed(x["vy"]);
 
 export const isPos = (x: unknown): x is Pos => {
   if (!isObj(x)) return false;
