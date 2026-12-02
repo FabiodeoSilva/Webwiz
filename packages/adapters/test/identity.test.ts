@@ -39,6 +39,26 @@ describe("readPageIdentity: from the page's inline config (Section 5.3)", () => 
     expect(readPageIdentity(doc, new URL("https://en.wikipedia.org/w/index.php?oldid=1100000000"))?.rev).toBe(1100000000);
   });
 
+  // Since 2026-12-02 anonymous page views carry "wgRevisionId":0, with the real
+  // revision only in wgCurRevisionId (found by the live check in F0 week 2).
+  const zeroRev = RLCONF.replace('"wgRevisionId":1190000001', '"wgRevisionId":0');
+
+  it("falls back to the current revision when wgRevisionId is 0", () => {
+    const doc = parse(`<html><head>${zeroRev}</head><body></body></html>`);
+    expect(readPageIdentity(doc, new URL("https://en.wikipedia.org/wiki/Clockwork_kettle"))?.rev).toBe(1190000001);
+  });
+
+  it("takes an old revision from the URL's oldid when wgRevisionId is 0", () => {
+    const doc = parse(`<html><head>${zeroRev}</head><body></body></html>`);
+    expect(readPageIdentity(doc, new URL("https://en.wikipedia.org/w/index.php?title=Clockwork_kettle&oldid=1100000000"))?.rev).toBe(1100000000);
+  });
+
+  it("fails safely when neither revision field is usable", () => {
+    const none = zeroRev.replace('"wgCurRevisionId":1190000001,', "");
+    const doc = parse(`<html><head>${none}</head><body></body></html>`);
+    expect(readPageIdentity(doc, new URL("https://en.wikipedia.org/wiki/Clockwork_kettle"))).toBeNull();
+  });
+
   it("reads the older mw.config.set format", () => {
     const doc = parse(
       `<html><head><script>(RLQ=window.RLQ||[]).push(function(){mw.config.set({"wgArticleId":77,"wgRevisionId":88,"wgNamespaceNumber":0});});</script></head><body></body></html>`,
@@ -49,7 +69,7 @@ describe("readPageIdentity: from the page's inline config (Section 5.3)", () => 
   it.each([
     ["no config at all", `<html><head></head><body></body></html>`],
     ["a page that doesn't exist (article ID 0)", RLCONF.replace('"wgArticleId":4212345', '"wgArticleId":0')],
-    ["a missing revision", RLCONF.replace('"wgRevisionId":1190000001,', "")],
+    ["a missing revision", RLCONF.replace('"wgRevisionId":1190000001,', "").replace('"wgCurRevisionId":1190000001,', "")],
     ["a config only in the body text", `<html><body><p>"wgArticleId":5,"wgRevisionId":6</p></body></html>`],
   ])("fails safely with %s", (_name, html) => {
     const doc = parse(html.startsWith("<html") ? html : `<html><head>${html}</head><body></body></html>`);
