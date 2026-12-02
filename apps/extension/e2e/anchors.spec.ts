@@ -35,16 +35,18 @@ for (const page of manifest().pages) {
       await tab.addScriptTag({ content: await probeScript() });
       const result = await tab.evaluate(
         ([count, seed]) => {
-          type Probe = { sample(n: number, s: number): { anchors: unknown[]; excluded: Record<string, number> }; check(a: unknown[]): { checked: number; failures: Failure[] } };
+          type Probe = { sample(n: number, s: number): { anchors: unknown[]; excluded: Record<string, number>; noSpans: number; unboxed: unknown[] }; check(a: unknown[]): { checked: number; failures: Failure[] } };
           const p = (globalThis as unknown as { __anchorProbe: Probe }).__anchorProbe;
-          const { anchors, excluded } = p.sample(count, seed);
-          return { ...p.check(anchors), excluded };
+          const { anchors, excluded, noSpans, unboxed } = p.sample(count, seed);
+          return { ...p.check(anchors), excluded, noSpans, unboxed };
         },
         [ANCHORS, width] as const,
       );
       // Reported, not gated: how many sampled characters were excluded, and why.
       console.log(`${page.pageName} (${page.engine}) ${width} px: excluded ${JSON.stringify(result.excluded)}`);
       const summary = result.failures.slice(0, 10).map((f) => `${f.check}: "${f.text}" ${JSON.stringify(f.got)} at ${JSON.stringify(f.where)}`);
+      expect(result.unboxed, "characters with no box that aren't whitespace collapsed at a line wrap").toEqual([]);
+      expect(result.noSpans, "text blocks without spans (anchored by box, not by character)").toBe(0);
       expect(result.checked).toBe(ANCHORS);
       expect(summary, `${result.failures.length} of ${result.checked} anchors failed`).toEqual([]);
     });

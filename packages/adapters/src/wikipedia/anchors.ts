@@ -102,44 +102,68 @@ const charNear = (range: Range, block: NormBlock<Node>, cx: number, cy: number):
   if (!best) return undefined;
   const { span, rect: line } = best;
   const n = nodeLength(span);
-  // The vertical centre of the first character at or after k with a box (collapsed
-  // whitespace has none), or +Infinity past the end.
+  // Lines follow one another along the block axis: down in horizontal text, leftward
+  // in vertical-rl, rightward in vertical-lr. `along` gives a box's position on that
+  // axis, growing from line to line; `[lo, hi]` is the chosen line's extent on it.
+  const host = (span.node.parentElement ?? block.el) as Element;
+  const mode = host.ownerDocument.defaultView?.getComputedStyle(host).writingMode ?? "horizontal-tb";
+  const along = (r: Rect) =>
+    mode.startsWith("vertical") ? (mode === "vertical-lr" ? (r.left + r.right) / 2 : -(r.left + r.right) / 2) : (r.top + r.bottom) / 2;
+  const [lo, hi] = mode.startsWith("vertical") ? (mode === "vertical-lr" ? [line.left, line.right] : [-line.right, -line.left]) : [line.top, line.bottom];
+  // The position on that axis of the first character at or after k with a box
+  // (collapsed whitespace has none), or +Infinity past the end.
   const centreFrom = (k: number): number => {
     for (let j = k; j < n; j++) {
       const r = charRect(range, span.node, j);
-      if (r && hasArea(r)) return (r.top + r.bottom) / 2;
+      if (r && hasArea(r)) return along(r);
     }
     return Number.POSITIVE_INFINITY;
   };
   const firstWhere = (test: (centre: number) => boolean) => {
-    let lo = 0;
-    let hi = n;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (test(centreFrom(mid))) hi = mid;
-      else lo = mid + 1;
+    let a = 0;
+    let b = n;
+    while (a < b) {
+      const mid = (a + b) >> 1;
+      if (test(centreFrom(mid))) b = mid;
+      else a = mid + 1;
     }
-    return lo;
+    return a;
   };
-  const start = firstWhere((c) => c >= line.top);
-  const end = Math.max(start + 1, firstWhere((c) => c > line.bottom));
-  let found: { k: number; d: number } | undefined;
-  for (let k = start; k < Math.min(end, n); k++) {
-    const r = charRect(range, span.node, k);
-    if (!r || !hasArea(r)) continue;
-    const d = distance(r, cx, cy);
-    if (!found || d < found.d) found = { k, d };
-    if (d === 0) break;
-  }
+  const onLine = (r: Rect) => along(r) >= lo && along(r) <= hi;
+  const nearest = (from: number, to: number) => {
+    let found: { k: number; d: number } | undefined;
+    for (let k = from; k < to; k++) {
+      const r = charRect(range, span.node, k);
+      if (!r || !hasArea(r) || !onLine(r)) continue;
+      const d = distance(r, cx, cy);
+      if (!found || d < found.d) found = { k, d };
+      if (d === 0) break;
+    }
+    return found;
+  };
+  // The binary search assumes positions only grow along the node, which a text node
+  // broken across columns (a multi-column list) breaks: then scan the whole node.
+  const start = firstWhere((c) => c >= lo);
+  const end = Math.max(start + 1, firstWhere((c) => c > hi));
+  const found = nearest(start, Math.min(end, n)) ?? nearest(0, n);
   return found ? { span, k: found.k } : undefined;
 };
 
-/** The raw character that gives normalized offset `offset`, if one does (not a collapsed space). */
+const SPACE = /\s/;
+
+/**
+ * The raw character drawn for normalized offset `offset`, if one is: for a letter, the
+ * one raw character that maps to it; for a space, the first raw whitespace of its run
+ * (CSS draws the first and collapses the rest; trimmed whitespace maps to a letter, so
+ * it never matches). None for a space that only element boundaries made.
+ */
 const rawAt = (block: NormBlock<Node>, offset: number): CharAt | undefined => {
+  const space = SPACE.test(block.text[offset] ?? "");
   for (const span of block.spans ?? []) {
+    const raw = span.node.nodeValue ?? "";
     const n = nodeLength(span);
     for (let k = 0; k < n; k++) {
-      if (span.norm[k] === offset && (span.norm[k + 1] ?? 0) > offset) return { span, k };
+      if (span.norm[k] === offset && SPACE.test(raw[k]!) === space) return { span, k };
     }
   }
   return undefined;
@@ -161,8 +185,15 @@ export const boxOf = (reading: Reading, anchor: Anchor): PageBox | null => {
     if (!hasArea(r)) return null;
     return { x: r.left + sx + anchor.u * r.width, y: r.top + sy + anchor.v * r.height, w: 0, h: 0 };
   }
+  if (anchor.offset >= block.text.length && block.text.length > 0) {
+    // After the last character (a caret there): a zero-width box at its trailing edge.
+    const last = boxOf(reading, { ...anchor, offset: snapToGrapheme(block.text, block.text.length - 1) });
+    if (!last) return null;
+    const rtl = el.ownerDocument.defaultView?.getComputedStyle(el).direction === "rtl";
+    return { x: rtl ? last.x : last.x + last.w, y: last.y, w: 0, h: last.h };
+  }
   const range = reading.doc.createRange();
-  const offset = Math.min(anchor.offset, Math.max(0, block.text.length - 1));
+  const offset = Math.max(0, anchor.offset);
   const at = rawAt(block, offset);
   if (!at) {
     // A space that only element boundaries made (no character of its own): the end of
@@ -174,7 +205,8 @@ export const boxOf = (reading: Reading, anchor: Anchor): PageBox | null => {
   const next = graphemeAt(block.text, offset).end;
   const n = nodeLength(at.span);
   let end = at.k + 1;
-  while (end < n && (at.span.norm[end] ?? 0) < next) end++;
+  // (Raw units that repeat an offset are collapsed whitespace: not part of it.)
+  while (end < n && (at.span.norm[end] ?? 0) < next && (at.span.norm[end] ?? 0) > (at.span.norm[end - 1] ?? 0)) end++;
   const r = charRect(range, at.span.node, at.k, end);
   if (!r) return null;
   return { x: r.left + sx, y: r.top + sy, w: r.width, h: r.height };
