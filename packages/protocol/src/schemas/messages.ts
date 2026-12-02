@@ -1,12 +1,13 @@
 // Messages between the game (content script) and the service worker
 // (extension doc, Section 8). Every message is validated on arrival.
-// Not defined yet, because the docs don't define their payloads:
-// progress.update (ProgressPatch) and crash.report (ScrubbedReport). The
+// Not defined yet, because the docs don't define its payload: progress.update
+// (ProgressPatch). The
 // game.ready reply is `null` until the Store lands (slice 4), when it carries
 // activeGame, settings and consent.
 
 import { RES_ERRORS, MESSAGES_VERSION } from "../messages.js";
 import { METRIC_NAMES } from "../metrics.js";
+import { ScrubbedReportSchema } from "./crash.js";
 import { MetricSampleSchema } from "./metrics.js";
 import { ItemSchema, PageRefSchema } from "./saved.js";
 import { token, utf16Max } from "./strings.js";
@@ -41,6 +42,8 @@ export const ReqSchema = z.discriminatedUnion("t", [
   /** Dropped by the service worker without consent. */
   TelemetryCountSchema,
   z.strictObject({ v, t: z.literal("consent.set"), telemetry: z.boolean(), crashReports: z.boolean() }),
+  /** Dropped by the service worker without consent to crash reports (Section 10.3). */
+  z.strictObject({ v, t: z.literal("crash.report"), report: ScrubbedReportSchema }),
   /** From the relay, not the game: a Wikipedia page loaded while a game is active (ADR-016). */
   z.strictObject({ v, t: z.literal("relay.pageLoaded") }),
 ]);

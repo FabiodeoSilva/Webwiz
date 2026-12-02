@@ -740,7 +740,7 @@ type Push =                                                   // service worker 
 
   Ratified as metric list v1 (2026-12-01). Adding a metric bumps `METRICS_VERSION` and updates the privacy disclosures in the same PR (ADR-014).
 - **No long-lived ports.**
-- **Implemented in `protocol/messages`** (`MESSAGES_VERSION` 1), with every request, reply and push schema-validated. Still missing because their payloads aren't specified yet: `progress.update` (`ProgressPatch`), `crash.report` (`ScrubbedReport`, Section 10.3) and the `game.ready` reply (its settings shape, Section 7.1). They're added together with those definitions.
+- **Implemented in `protocol/messages`** (`MESSAGES_VERSION` 1), with every request, reply and push schema-validated. Still missing because their payloads aren't specified yet: `progress.update` (`ProgressPatch`) and the `game.ready` reply (its settings shape, Section 7.1). They're added together with those definitions. `crash.report` landed in F0 week 2 (Section 10.3).
 
 ---
 
@@ -791,6 +791,15 @@ type Push =                                                   // service worker 
 - **Error messages are never sent,** because they can quote page text or URLs. Only the error's class name (`TypeError`) travels, and `ScrubbedReport` is a closed schema like the metric list.
 - **Command logs** contain commands only (`move`, `jump`, `grab#3`…), with block IDs replaced by local indexes. No text, no anchors.
 - **Environment:** extension version, browser version, OS family, skin name, and the platform density setting.
+
+**As built (F0 week 2):** `ScrubbedReport` is in `protocol` (vocabulary in `crash.ts`, Zod schema in `schemas/crash.ts`, guard `isScrubbedReport`), and travels as the `crash.report` message. Every field is a closed list, a bounded number or a pattern that can't hold words:
+- `where`: `game`, `worker` or `relay`.
+- `errorClass`: the built-in error classes and the DOMException names the game can meet (`QuotaExceededError`…), else `Other`. Only real `Error` and `DOMException` objects count; a thrown object posing as one is `Other`.
+- `frames`: at most 32 `{ file, line, col }`, from our own extension URLs only; `file` is `game.js`, `background.js`, `relay.js` or `chunk`. No function names.
+- `commands`: at most 1,024 `{ f, c }` (fixed-step frame, command), enough for the last 60 s of input changes, each command rebuilt from its known fields. The command vocabulary (`move`, `jump`, `crouch`) now lives in `protocol/commands.ts`; the sim uses it from there.
+- `env`: `ext` (one to four dot-separated numbers), `browser` (`chrome`, `edge` or `other`, and a major version, from `userAgentData.brands`), `os` (from `userAgentData.platform`), `skin` (from the body's `skin-*` class; Vector 2022 wins over the `skin-vector` class its body also has), `density`.
+
+The scrubber is `scrubCrash` in `effects`. Until consent is stored (slice 4), the service worker accepts valid reports and drops them; nothing is sent anywhere.
 
 **Store listing permission justifications:**
 - `storage`: save progress and settings

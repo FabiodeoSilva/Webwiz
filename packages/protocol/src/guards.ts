@@ -3,6 +3,21 @@
 // extension doc, Section 4.3). Each guard accepts exactly what its Zod schema in
 // schemas/ accepts; test/guards.test.ts checks that on systematic mutants.
 
+import { MAX_LOG_FRAME, type Command, type CommandLogEntry } from "./commands.js";
+import {
+  BROWSER_FAMILIES,
+  CRASH_SOURCES,
+  CRASH_VERSION,
+  ERROR_CLASSES,
+  EXTENSION_VERSION,
+  MAX_BROWSER_MAJOR,
+  MAX_REPORT_COMMANDS,
+  MAX_REPORT_FRAMES,
+  MAX_STACK_LINE,
+  OS_FAMILIES,
+  SKINS,
+  STACK_FILES,
+} from "./crash.js";
 import { FRAME_MS_BUCKETS, MAX_COUNT, MAX_SESSION_S } from "./metrics.js";
 import {
   AIR_REANCHOR_LIMIT_EM,
@@ -27,6 +42,7 @@ import type {
   Pos,
   Push,
   Rest,
+  ScrubbedReport,
   Settle,
   Throw,
 } from "./types.js";
@@ -188,3 +204,44 @@ export const isMetricSample = (x: unknown): x is MetricSample => {
       return false;
   }
 };
+
+const oneOf = <T extends string>(list: readonly T[]) => (x: unknown): x is T => isString(x) && (list as readonly string[]).includes(x);
+const isArrayOf = <T>(x: unknown, max: number, check: (v: unknown) => v is T): x is T[] => Array.isArray(x) && x.length <= max && x.every(check);
+
+export const isCommand = (x: unknown): x is Command => {
+  if (!isObj(x)) return false;
+  switch (x["t"]) {
+    case "move":
+      return hasShape(x, ["t", "x"]) && (x["x"] === -1 || x["x"] === 0 || x["x"] === 1);
+    case "jump":
+    case "crouch":
+      return hasShape(x, ["t", "down"]) && typeof x["down"] === "boolean";
+    default:
+      return false;
+  }
+};
+
+export const isCommandLogEntry = (x: unknown): x is CommandLogEntry => hasShape(x, ["f", "c"]) && isInt(x["f"], 0, MAX_LOG_FRAME) && isCommand(x["c"]);
+
+const isFrame = (x: unknown): boolean =>
+  hasShape(x, ["file", "line", "col"]) && oneOf(STACK_FILES)(x["file"]) && isInt(x["line"], 1, MAX_STACK_LINE) && isInt(x["col"], 0, MAX_STACK_LINE);
+
+const isCrashEnv = (x: unknown): boolean =>
+  hasShape(x, ["ext", "browser", "os", "skin", "density"]) &&
+  isString(x["ext"]) &&
+  EXTENSION_VERSION.test(x["ext"]) &&
+  hasShape(x["browser"], ["family", "major"]) &&
+  oneOf(BROWSER_FAMILIES)(x["browser"]["family"]) &&
+  isInt(x["browser"]["major"], 0, MAX_BROWSER_MAJOR) &&
+  oneOf(OS_FAMILIES)(x["os"]) &&
+  oneOf(SKINS)(x["skin"]) &&
+  oneOf(["A", "B", "C"])(x["density"]);
+
+export const isScrubbedReport = (x: unknown): x is ScrubbedReport =>
+  hasShape(x, ["v", "where", "errorClass", "frames", "commands", "env"]) &&
+  x["v"] === CRASH_VERSION &&
+  oneOf(CRASH_SOURCES)(x["where"]) &&
+  oneOf(ERROR_CLASSES)(x["errorClass"]) &&
+  isArrayOf(x["frames"], MAX_REPORT_FRAMES, (f): f is unknown => isFrame(f)) &&
+  isArrayOf(x["commands"], MAX_REPORT_COMMANDS, isCommandLogEntry) &&
+  isCrashEnv(x["env"]);

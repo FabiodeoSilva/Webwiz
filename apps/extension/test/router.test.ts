@@ -47,6 +47,21 @@ describe("message router: every message is checked first (Section 10.1)", () => 
     expect(c.relayPageLoaded).toHaveBeenCalledWith(sender);
   });
 
+  it("accepts a valid crash report and drops it: no consent can exist before the Store (slice 4)", async () => {
+    const report = {
+      v: 1,
+      where: "game",
+      errorClass: "TypeError",
+      frames: [{ file: "game.js", line: 1, col: 2 }],
+      commands: [],
+      env: { ext: "0.1.0", browser: { family: "chrome", major: 142 }, os: "linux", skin: "vector-2022", density: "B" },
+    };
+    const c = fakeCoordinator();
+    expect(await handleMessage({ v: 1, t: "crash.report", report }, sender, RUNTIME, c)).toEqual({ ok: true, data: null });
+    expect(await handleMessage({ v: 1, t: "crash.report", report: { ...report, message: "Toaster" } }, sender, RUNTIME, c)).toEqual({ ok: false, error: "invalid" });
+    expect([c.gameReady, c.gameDismissed, c.relayPageLoaded].every((f) => f.mock.calls.length === 0)).toBe(true);
+  });
+
   it("answers internal for valid messages not handled yet", async () => {
     expect(await handleMessage({ v: 1, t: "inventory.get" }, sender, RUNTIME, fakeCoordinator())).toEqual({ ok: false, error: "internal" });
   });
