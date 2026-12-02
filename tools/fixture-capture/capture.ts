@@ -24,7 +24,7 @@
 // Fixtures are never edited by hand: recapture instead.
 
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
@@ -129,7 +129,7 @@ export const attribution = (m: Manifest): string =>
         }, new Map<string, PairEntry[]>())
         .values(),
     ]
-      .map((group) => ({ p: group[0] as PairEntry, engines: group.map((g) => g.engine).sort().join(", ") }))
+      .map((group) => ({ p: group[0] as PairEntry, engines: [...new Set(group.map((g) => g.engine))].sort().join(", ") }))
       .sort((a, b) => a.p.pageName.localeCompare(b.p.pageName))
       .map(
         ({ p, engines }) =>
@@ -178,6 +178,9 @@ export const capture = async (title: string, manifest: Manifest, engine: Engine 
     capturedAt: new Date().toISOString(),
   };
   manifest.pages = [...manifest.pages.filter((p) => !(p.pageName === pageName && p.engine === entry.engine)), entry];
+  // A full page replaces a content-only capture of the same article and engine.
+  for (const stale of (manifest.pairs ?? []).filter((p) => p.pageName === pageName && p.engine === engine)) rmSync(join(FIXTURES_DIR, stale.file), { force: true });
+  manifest.pairs = (manifest.pairs ?? []).filter((p) => !(p.pageName === pageName && p.engine === engine));
   return entry;
 };
 
@@ -202,6 +205,8 @@ export const captureContent = async (title: string, manifest: Manifest, engine: 
   const displayTitle = JSON.parse(configField(config, "wgTitle") ?? '""') as string;
   const namespace = Number(configField(config, "wgNamespaceNumber"));
   if (!pageId || !rev || !pageName || namespace !== 0) throw new Error(`${title}: not a main-namespace article (page ${pageId}, revision ${rev}, namespace ${namespace})`);
+  // A full page already holds the content; two copies could drift to different revisions.
+  if (manifest.pages.some((p) => p.pageName === pageName && p.engine === engine)) throw new Error(`${title}: already a full page in ${engine}; recapture it with pnpm capture --engine ${engine}`);
   const content = findById(doc, "mw-content-text");
   if (!content) throw new Error(`${title}: no #mw-content-text`);
   // The content alone, in a document of its own: the same elements, attributes and text.

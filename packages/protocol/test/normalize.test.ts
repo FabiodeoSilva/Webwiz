@@ -202,8 +202,35 @@ describe("stable keys", () => {
     );
   });
 
+  it("never takes the file from the caption: an icon there names another file", () => {
+    const icon = "//upload.wikimedia.org/wikipedia/commons/7/7e/Speaker_Icon.svg";
+    expect(blocks(`<figure><a href="/wiki/File:Toaster.jpg"><img></a><figcaption><img src="${icon}"> A toaster.</figcaption></figure>`)[0]?.key).toBe(
+      "file:Toaster.jpg",
+    );
+    expect(blocks(`<figure><img><figcaption><a href="/wiki/File:Other.ogg">listen</a></figcaption></figure>`)[0]?.key).toBeUndefined();
+  });
+
+  it("keys a lazy image (the mobile skin) the same before and after it loads", () => {
+    const url = "//upload.wikimedia.org/wikipedia/commons/thumb/e/e9/Toaster.jpg/250px-Toaster.jpg";
+    const before = `<figure><a href="/wiki/File:Toaster.JPG"><span class="lazy-image-placeholder" data-src="${url}"></span></a></figure>`;
+    const after = `<figure><a href="/wiki/File:Toaster.JPG"><img class="lazy-image-loaded" src="${url}"></a></figure>`;
+    expect(blocks(before)[0]?.key).toBe("file:Toaster.jpg");
+    expect(blocks(after)[0]?.key).toBe("file:Toaster.jpg");
+  });
+
   it("leaves the key out when there's no stable name", () => {
     expect(blocks(`<p>x</p><figure><img></figure>`).map((b) => b.key)).toEqual([undefined, undefined]);
+  });
+
+  it("leaves a key two blocks share off both: it names neither", () => {
+    expect(blocks(`<h2>Notes</h2><p>a</p><h2>Notes</h2><h2>Other</h2>`).map((b) => b.key)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      "heading:Other",
+    ]);
+    const twice = `<figure><a href="/wiki/File:A.jpg"><img></a></figure>`;
+    expect(blocks(twice + twice).map((b) => b.key)).toEqual([undefined, undefined]);
   });
 
   it("survives a malformed percent-encoding", () => {

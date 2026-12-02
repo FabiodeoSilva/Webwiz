@@ -1,6 +1,6 @@
 // Fixture integrity: every page is what tools/fixture-capture wrote, with no
 // scripts but MediaWiki's config, its stylesheets saved, and its attribution listed.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { parse } from "parse5";
 import type { DefaultTreeAdapterMap } from "parse5";
 import { describe, expect, it } from "vitest";
@@ -29,6 +29,18 @@ describe("fixture manifest", () => {
     const attribution = readFileSync(new URL("../ATTRIBUTION.md", import.meta.url), "utf8");
     expect(attribution).toContain("CC BY-SA 4.0");
     for (const p of [...m.pages, ...(m.pairs ?? [])]) expect(attribution).toContain(`oldid=${p.rev}`);
+  });
+
+  it("lists every saved page once, and saves no page it doesn't list", () => {
+    const listed = [...m.pages, ...(m.pairs ?? [])].map((p) => p.file);
+    expect(new Set(listed).size).toBe(listed.length);
+    const saved = ["pages/en", "pairs/en"].flatMap((dir) =>
+      existsSync(new URL(`../${dir}/`, import.meta.url)) ? readdirSync(new URL(`../${dir}/`, import.meta.url)).map((f) => `${dir}/${f}`) : [],
+    );
+    expect(saved.sort()).toEqual([...listed].sort());
+    // An article and engine is a full page or a content-only capture, never both.
+    const pageKeys = new Set(m.pages.map((p) => `${p.pageName} ${p.engine}`));
+    expect((m.pairs ?? []).filter((p) => pageKeys.has(`${p.pageName} ${p.engine}`))).toEqual([]);
   });
 
   it("has spike S5's pairs: articles in both engines, each at one revision", () => {
