@@ -52,12 +52,25 @@ export const createScreenLayer = (doc: Document, id: string): ScreenLayer => {
   root.appendChild(arrow);
   doc.documentElement.appendChild(host);
 
+  // The last transform written, compared as written: the browser reads it back
+  // rounded (rotate(0.463648rad)), so comparing with the style would always differ.
+  let transform = "";
+
   return {
     host,
     root,
     pointTo: (to) => {
-      arrow.hidden = to === null;
-      if (to) arrow.style.transform = `translate3d(${to.x - 9}px, ${to.y - 10}px, 0px) rotate(${to.angle}rad)`;
+      // Written only when it changes: the camera calls this every frame, and every
+      // attribute or style write invalidates style for the next layout read.
+      const hidden = to === null;
+      if (arrow.hidden !== hidden) arrow.hidden = hidden;
+      if (to) {
+        const next = `translate3d(${to.x - 9}px, ${to.y - 10}px, 0px) rotate(${to.angle}rad)`;
+        if (next !== transform) {
+          transform = next;
+          arrow.style.transform = next;
+        }
+      }
     },
     destroy: () => host.remove(),
   };

@@ -26,7 +26,8 @@ export type TextLayout<N = Node> = {
 };
 
 /** Part of a line: a box and the normalized characters in it. */
-export type Fragment = { box: Box; start: number; end: number };
+/** Part of a line: a box and the normalized characters in it; `math` marks text inside a MathML formula. */
+export type Fragment = { box: Box; start: number; end: number; math?: boolean };
 export type Line = { x0: number; x1: number; top: number; bottom: number; start: number; end: number };
 
 const hasArea = (b: Box) => b.right > b.left && b.bottom > b.top;
@@ -102,32 +103,63 @@ export const nodeFragments = <N>(layout: TextLayout<N>, span: TextSpan<N>): Frag
 
 /**
  * Groups fragments into lines, in reading order. Walking the characters in order,
- * a fragment starts a new line when it wraps: it begins left of the line's right
- * end and sits below the line (its vertical middle past the line's bottom).
- * Subscripts and stacked super/subscripts (HCO₃⁻) stick out above or below their
- * line but don't wrap, so they stay on it. A line's top is the top of its widest
- * fragment: the text, not a script poking above it.
+ * a fragment starts a new line when:
+ * - it wraps: it begins left of the line's right end and its middle is below the
+ *   line. Subscripts and stacked super/subscripts (HCO₃⁻) stick out of their line
+ *   but don't wrap;
+ * - or it moved far: its middle is more than one text height above or below the
+ *   line, as when text continues at the head of the next column of a reference
+ *   list, to the right of where it was.
+ * A formula (text inside MathML) is laid out in two dimensions: a denominator
+ * below and left of its numerator, an exponent raised well above the line. So a
+ * formula only starts a line where wrapped text would: its middle below the
+ * line's text and its left edge back at the block's start (a formula that begins
+ * a wrapped line). Formulas never set the line's text height or top; a line that
+ * so far holds only a formula takes them from its first text.
+ * A line's top is the top of its widest text fragment: the text, not a script
+ * poking above it.
  */
 export const groupLines = (fragments: readonly Fragment[]): Line[] => {
-  const lines: (Line & { widest: number })[] = [];
+  const lines: (Line & { widest: number; textTop: number; textBottom: number; hasText: boolean })[] = [];
   for (const f of [...fragments].sort((a, b) => a.start - b.start || a.box.top - b.box.top)) {
     const line = lines.at(-1);
     const width = f.box.right - f.box.left;
-    const wraps = !line || ((f.box.top + f.box.bottom) / 2 > line.bottom && f.box.left < line.x1 - 1);
+    const mid = (f.box.top + f.box.bottom) / 2;
+    const h = line ? line.textBottom - line.textTop : 0;
+    let wraps: boolean;
+    if (!line) wraps = true;
+    else if (f.math) wraps = line.hasText && mid > line.textBottom && f.box.left < line.x1 - 1 && f.box.left < (lines[0] as Line).x0 + h;
+    else if (!line.hasText) wraps = mid > line.bottom && f.box.left < line.x1 - 1;
+    else wraps = (mid > line.bottom && f.box.left < line.x1 - 1) || mid > line.textBottom + h || mid < line.textTop - h;
     if (wraps) {
-      lines.push({ x0: f.box.left, x1: f.box.right, top: f.box.top, bottom: f.box.bottom, start: f.start, end: f.end, widest: width });
+      lines.push({
+        x0: f.box.left,
+        x1: f.box.right,
+        top: f.box.top,
+        bottom: f.box.bottom,
+        start: f.start,
+        end: f.end,
+        widest: f.math ? 0 : width,
+        textTop: f.box.top,
+        textBottom: f.box.bottom,
+        hasText: !f.math,
+      });
       continue;
     }
-    line.x0 = Math.min(line.x0, f.box.left);
-    line.x1 = Math.max(line.x1, f.box.right);
-    line.bottom = Math.max(line.bottom, f.box.bottom);
-    line.end = Math.max(line.end, f.end);
-    if (width > line.widest) {
-      line.widest = width;
-      line.top = f.box.top;
+    const open = line as NonNullable<typeof line>;
+    open.x0 = Math.min(open.x0, f.box.left);
+    open.x1 = Math.max(open.x1, f.box.right);
+    open.bottom = Math.max(open.bottom, f.box.bottom);
+    open.end = Math.max(open.end, f.end);
+    if (!f.math && (!open.hasText || width > open.widest)) {
+      open.widest = width;
+      open.top = f.box.top;
+      open.textTop = f.box.top;
+      open.textBottom = f.box.bottom;
+      open.hasText = true;
     }
   }
-  return lines.map(({ widest: _, ...line }) => line);
+  return lines.map(({ widest: _w, textTop: _t, textBottom: _b, hasText: _h, ...line }) => line);
 };
 
 export type BlockPlatformOptions = {
@@ -233,8 +265,8 @@ export type Scanner = {
    * True once every block is scanned.
    */
   step(budgetMs: number, phase?: "loading" | "playing"): boolean;
-  /** What the last step did (ADR-017): units of work and layout reads. */
-  readonly lastWork: { units: number; layoutReads: number };
+  /** What the last step did (ADR-017 and its amendment 1): units (for information), layout reads and elements walked. */
+  readonly lastWork: { units: number; layoutReads: number; elementsWalked: number };
   /** The level as scanned so far. */
   levelInput(): LevelInput;
   /** Switches preset and rescans every block (the S1 tuning panel). */
@@ -429,7 +461,9 @@ export const createScanner = (o: ScannerOptions): Scanner => {
       return true;
     }
     if (job.fragmenter.step()) {
-      job.fragments.push(...job.fragmenter.fragments());
+      const node = (spans[job.span] as TextSpan<Node>).node;
+      const inMath = node.parentElement?.closest("math") != null;
+      for (const f of job.fragmenter.fragments()) job.fragments.push(inMath ? { ...f, math: true } : f);
       job.fragmenter = null;
       job.span++;
     }
@@ -463,7 +497,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
   let pauseMs = 2.5; // the largest pause this session, fading slowly
   // Work counters (ADR-017): what the scan itself did in the last frame, the same on
   // every machine; the hard per-frame check counts these, not time.
-  let lastWork = { units: 0, layoutReads: 0 };
+  let lastWork = { units: 0, layoutReads: 0, elementsWalked: 0 };
 
   return {
     step: (budgetMs, phase = "loading") => {
@@ -473,6 +507,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
       let slowest = 0;
       let units = 0;
       const readsBefore = layoutReads;
+      const walkedBefore = normalizer.walked;
       for (let first = true; ; first = false) {
         const t = o.now();
         if (!first && t - start + typicalMs > limit) break;
@@ -485,7 +520,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
         pauseMs = Math.max(pauseMs, d);
         if (!more) break;
       }
-      lastWork = { units, layoutReads: layoutReads - readsBefore };
+      lastWork = { units, layoutReads: layoutReads - readsBefore, elementsWalked: normalizer.walked - walkedBefore };
       pausedShare = pausedShare * 0.95 + (slowest >= Math.max(0.8, 5 * typicalMs) ? 0.05 : 0);
       spikeMs *= 0.9; // a spike fades over a few dozen frames
       pauseMs = Math.max(2.5, pauseMs * 0.999); // over a few thousand

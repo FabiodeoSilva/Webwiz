@@ -3,13 +3,16 @@
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 
+export type Engine = "legacy" | "parsoid";
+
 export type FixturePage = {
   lang: string;
   title: string;
   pageName: string;
   pageId: number;
   rev: number;
-  engine: "legacy";
+  /** Which parser rendered it, named explicitly at capture (`?useparsoid=0` or `=1`; owner decision D4). */
+  engine: Engine;
   url: string;
   file: string;
   stylesheets: string[];
@@ -25,7 +28,8 @@ export const manifest = (): FixtureManifest => JSON.parse(readFileSync(new URL("
 /** A page's HTML, by its page name ("Toaster"). */
 export const pageHtml = (page: FixturePage): string => readGz(page.file);
 
-export const findPage = (pageName: string): FixturePage | undefined => manifest().pages.find((p) => p.pageName === pageName);
+export const findPage = (pageName: string, engine: Engine = "legacy"): FixturePage | undefined =>
+  manifest().pages.find((p) => p.pageName === pageName && p.engine === engine);
 
 /** A saved stylesheet, by the absolute URL the page links to, or null. */
 export const resource = (url: string): string | null => {

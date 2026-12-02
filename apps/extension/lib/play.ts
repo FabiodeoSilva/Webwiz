@@ -75,7 +75,13 @@ export type PlayStatus = {
     /** How long each frame's scan took, in ms, before playable and during play (the ruling 4 budget check). */
     scanFrames: { loading: number[]; playing: number[] };
     /** The most work the scan did in one frame, per phase: units and layout reads (ADR-017). */
-    maxScanWork: { loading: { units: number; layoutReads: number }; playing: { units: number; layoutReads: number } };
+    maxScanWork: {
+      loading: { units: number; layoutReads: number; elementsWalked: number };
+      playing: { units: number; layoutReads: number; elementsWalked: number };
+    };
+    /** ADR-019: engine + drawing + camera time of each play frame, and the most sim steps and document-layer writes in one frame. */
+    gameFrames: number[];
+    maxGameWork: { steps: number; draws: number };
   };
 };
 
@@ -118,8 +124,30 @@ export const startPlay = (o: PlayOptions) => {
   let playableAfterMs: number | null = null;
   let maxFrameMs = 0;
   /** The most work the scan did in one frame, per phase (ADR-017's hard check). */
-  const scanWork_ = { loading: { units: 0, layoutReads: 0 }, playing: { units: 0, layoutReads: 0 } };
+  const scanWork_ = { loading: { units: 0, layoutReads: 0, elementsWalked: 0 }, playing: { units: 0, layoutReads: 0, elementsWalked: 0 } };
+  /** ADR-019: each play frame's engine + drawing + camera time, and the most sim steps and draws in one frame. */
+  const gameFrames: number[] = [];
+  const gameWork = { steps: 0, draws: 0 };
+  let drawsThisFrame = 0;
   const scanFrames = { loading: [scannerBuildMs] as number[], playing: [] as number[] }; // building the scanner is scan work too
+  // ADR-019: nothing of ours forces a layout while playing. Reading the scroll
+  // position needs an up-to-date layout, so wherever the page has one pending, the
+  // read forces it: in the frame (found by trace, after drawing and at the frame's
+  // start) and in the scroll event (found by trace later in play). The scroll and
+  // resize events only mark the viewport stale; it's read in the task right after
+  // the frame, once the browser has laid the page out, where a read costs nothing.
+  const viewport = { scrollX: win.scrollX, scrollY: win.scrollY, width: win.innerWidth, height: win.innerHeight };
+  let viewportStale = false;
+  const markViewportStale = () => {
+    viewportStale = true;
+  };
+  const readViewport = () => {
+    viewportStale = false;
+    viewport.scrollX = win.scrollX;
+    viewport.scrollY = win.scrollY;
+    viewport.width = win.innerWidth;
+    viewport.height = win.innerHeight;
+  };
   const reducedMotion = win.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
   /** The level in play: the last complete scan (a rescan in progress has only part of one). */
@@ -144,8 +172,8 @@ export const startPlay = (o: PlayOptions) => {
   /** The viewport plus one screen above and below is measured: enough to play. */
   const enoughToPlay = (): boolean => {
     const band = scanner.band();
-    const h = win.innerHeight;
-    return band !== null && band.top <= win.scrollY - h && band.bottom >= win.scrollY + 2 * h;
+    const h = viewport.height;
+    return band !== null && band.top <= viewport.scrollY - h && band.bottom >= viewport.scrollY + 2 * h;
   };
 
   const scanWork = () => {
@@ -154,7 +182,12 @@ export const startPlay = (o: PlayOptions) => {
     const t0 = win.performance.now();
     const done = scanner.step(SCAN_BUDGET_MS[phase], phase);
     const work = scanner.lastWork;
-    scanWork_[phase] = { units: Math.max(scanWork_[phase].units, work.units), layoutReads: Math.max(scanWork_[phase].layoutReads, work.layoutReads) };
+    const most = scanWork_[phase];
+    scanWork_[phase] = {
+      units: Math.max(most.units, work.units),
+      layoutReads: Math.max(most.layoutReads, work.layoutReads),
+      elementsWalked: Math.max(most.elementsWalked, work.elementsWalked),
+    };
     if (scanFrames[phase].length < MAX_FRAME_RECORDS) scanFrames[phase].push(win.performance.now() - t0);
     if (growing) {
       if ((!world || swapPending) && (done || enoughToPlay())) {
@@ -191,7 +224,7 @@ export const startPlay = (o: PlayOptions) => {
       // replaces the old one, the wizard plays on the old one.)
       const w = world.wizard;
       const cy = w.y + w.h / 2;
-      if (focusY === null || Math.abs(cy - focusY) > win.innerHeight / 4) {
+      if (focusY === null || Math.abs(cy - focusY) > viewport.height / 4) {
         focusY = cy;
         scanner.setFocus(cy);
       }
@@ -206,6 +239,7 @@ export const startPlay = (o: PlayOptions) => {
     }
     const plan = fixedSteps(accumulator, elapsed);
     accumulator = plan.accumulator;
+    gameWork.steps = Math.max(gameWork.steps, plan.steps);
     for (let i = 0; i < plan.steps; i++) {
       const commands = i === 0 ? input.drain() : [];
       for (const c of commands) log.push(frameNo, c);
@@ -215,15 +249,20 @@ export const startPlay = (o: PlayOptions) => {
     }
     const w = world.wizard;
     o.draw(prev.x + (w.x - prev.x) * plan.alpha, prev.y + (w.y - prev.y) * plan.alpha);
+    drawsThisFrame++;
   };
 
-  const cameraWork = () => {
+  const cameraWork = (view: { scrollX: number; scrollY: number; width: number; height: number }) => {
     if (!world) return;
+    // The player scrolled and the viewport hasn't been read since (it's read after the
+    // frame): planning now would see the wizard where it was, still in view, and take the
+    // page back. Wait a frame, keeping the player's scroll.
+    if (userScrolled && viewportStale) return;
     const now = win.performance.now();
     const w = world.wizard;
     const result = planCamera(camera, {
       wizard: { x: w.x, y: w.y, w: w.w, h: w.h },
-      view: { scrollX: win.scrollX, scrollY: win.scrollY, width: win.innerWidth, height: win.innerHeight },
+      view,
       doc: { width: world.level.width, height: world.level.height },
       now,
       userScrolled,
@@ -233,7 +272,16 @@ export const startPlay = (o: PlayOptions) => {
     camera = result.state;
     recenter = false;
     userScrolled = false;
-    if (result.scrollTo) win.scrollTo(result.scrollTo);
+    if (result.scrollTo) {
+      win.scrollTo(result.scrollTo);
+      // An instant scroll lands where we asked, until the read after the frame confirms
+      // it (the page clamps); a smooth one moves over frames, read after each.
+      if (result.scrollTo.behavior === "instant") {
+        viewport.scrollX = result.scrollTo.left;
+        viewport.scrollY = result.scrollTo.top;
+      }
+      viewportStale = true;
+    }
     o.screen.pointTo(result.arrow);
   };
 
@@ -242,7 +290,11 @@ export const startPlay = (o: PlayOptions) => {
   // the first read after any change (an image loaded, the window resized) would
   // pay for laying out the whole article.
   const afterFrame = new MessageChannel();
-  afterFrame.port1.onmessage = () => o.guard(scanWork);
+  afterFrame.port1.onmessage = () =>
+    o.guard(() => {
+      if (viewportStale) readViewport();
+      if (scanning) scanWork();
+    });
   disposables.add(() => {
     afterFrame.port1.onmessage = null;
     afterFrame.port1.close();
@@ -252,11 +304,17 @@ export const startPlay = (o: PlayOptions) => {
     o.guard(() => {
       const elapsed = last === null ? 0 : (t - last) / 1000;
       last = t;
-      if (scanning) afterFrame.port2.postMessage(0);
+      if (scanning || viewportStale) afterFrame.port2.postMessage(0);
       const t0 = win.performance.now();
+      drawsThisFrame = 0;
       simWork(elapsed);
-      cameraWork();
-      if (world) maxFrameMs = Math.max(maxFrameMs, win.performance.now() - t0);
+      cameraWork(viewport);
+      if (world) {
+        const ms = win.performance.now() - t0;
+        maxFrameMs = Math.max(maxFrameMs, ms);
+        if (gameFrames.length < MAX_FRAME_RECORDS) gameFrames.push(ms);
+        gameWork.draws = Math.max(gameWork.draws, drawsThisFrame);
+      }
       raf = win.requestAnimationFrame(frame);
     });
   };
@@ -303,6 +361,8 @@ export const startPlay = (o: PlayOptions) => {
   disposables.listen(win, "pointerdown", (e) => {
     if ((e as PointerEvent).clientX >= doc.documentElement.clientWidth) userInput(); // the scrollbar
   }, { passive: true, capture: true });
+  disposables.listen(win, "scroll", markViewportStale, { passive: true });
+  disposables.listen(win, "resize", markViewportStale);
   disposables.listen(win, "scroll", () => {
     if (win.performance.now() - userInputAt < USER_SCROLL_MS) userScrolled = true;
   }, { passive: true });
@@ -385,7 +445,15 @@ export const startPlay = (o: PlayOptions) => {
       growing,
       tuning: { ...tuning },
       rescans: { requested: { ...rescans.requested }, restarts: rescans.restarts },
-      perf: { playableAfterMs, maxFrameMs, scannerBuildMs, scanFrames, maxScanWork: { loading: { ...scanWork_.loading }, playing: { ...scanWork_.playing } } },
+      perf: {
+        playableAfterMs,
+        maxFrameMs,
+        scannerBuildMs,
+        scanFrames,
+        maxScanWork: { loading: { ...scanWork_.loading }, playing: { ...scanWork_.playing } },
+        gameFrames,
+        maxGameWork: { ...gameWork },
+      },
     }),
     // The level in play: the growing one, or the last complete one.
     level: () => (growing && !swapPending ? scanner.levelInput() : (levelInPlay ?? scanner.levelInput())),

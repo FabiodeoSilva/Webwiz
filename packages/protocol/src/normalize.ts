@@ -288,6 +288,8 @@ export type Normalizer<R> = {
    */
   step(shouldPause: () => boolean): boolean;
   readonly done: boolean;
+  /** Elements walked so far: the scan's measure of its own normalization work (ADR-017, amendment 1). */
+  readonly walked: number;
   /** The blocks, once done (throws before). */
   blocks(): NormBlock<R>[];
 };
@@ -456,6 +458,9 @@ export const createNormalizer = <R>(
     },
     get done() {
       return result !== null;
+    },
+    get walked() {
+      return walked;
     },
     blocks() {
       if (result === null) throw new Error("Normalization isn't done yet");

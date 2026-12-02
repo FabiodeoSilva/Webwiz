@@ -7,13 +7,88 @@
       "pageId": 953864,
       "rev": 1388540512,
       "engine": "legacy",
-      "url": "https://en.wikipedia.org/wiki/Kettle",
+      "url": "https://en.wikipedia.org/wiki/Electric_kettle?useparsoid=0",
       "file": "pages/en/Kettle.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.page.gallery.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-02T16:10:28.290Z"
+    },
+    {
+      "lang": "en",
+      "title": "Kettle",
+      "pageName": "Kettle",
+      "pageId": 953864,
+      "rev": 1388540512,
+      "engine": "parsoid",
+      "url": "https://en.wikipedia.org/wiki/Electric_kettle?useparsoid=1",
+      "file": "pages/en/Kettle.parsoid.html.gz",
       "stylesheets": [
         "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.parsoid.styles%7Cext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.page.gallery.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
         "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
       ],
-      "capturedAt": "2026-12-02T03:22:58.941Z"
+      "capturedAt": "2026-12-02T16:10:30.428Z"
+    },
+    {
+      "lang": "en",
+      "title": "List of tea companies",
+      "pageName": "List_of_tea_companies",
+      "pageId": 1026489,
+      "rev": 1376310418,
+      "engine": "legacy",
+      "url": "https://en.wikipedia.org/wiki/List_of_tea_companies?useparsoid=0",
+      "file": "pages/en/List_of_tea_companies.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-02T16:10:23.894Z"
+    },
+    {
+      "lang": "en",
+      "title": "List of tea companies",
+      "pageName": "List_of_tea_companies",
+      "pageId": 1026489,
+      "rev": 1376310418,
+      "engine": "parsoid",
+      "url": "https://en.wikipedia.org/wiki/List_of_tea_companies?useparsoid=1",
+      "file": "pages/en/List_of_tea_companies.parsoid.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.parsoid.styles%7Cext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-02T16:10:26.114Z"
+    },
+    {
+      "lang": "en",
+      "title": "Mount Everest",
+      "pageName": "Mount_Everest",
+      "pageId": 42179,
+      "rev": 1389143913,
+      "engine": "legacy",
+      "url": "https://en.wikipedia.org/wiki/Mount_Everest?useparsoid=0",
+      "file": "pages/en/Mount_Everest.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.imagemap.styles%7Cext.kartographer.style%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cjquery.tablesorter.styles%7Cmediawiki.skins.legacy%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-02T16:10:18.470Z"
+    },
+    {
+      "lang": "en",
+      "title": "Mount Everest",
+      "pageName": "Mount_Everest",
+      "pageId": 42179,
+      "rev": 1389143913,
+      "engine": "parsoid",
+      "url": "https://en.wikipedia.org/wiki/Mount_Everest?useparsoid=1",
+      "file": "pages/en/Mount_Everest.parsoid.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.parsoid.styles%7Cext.cite.styles%7Cext.imagemap.styles%7Cext.kartographer.style%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cjquery.tablesorter.styles%7Cmediawiki.skins.legacy%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-02T16:10:21.026Z"
     },
     {
       "lang": "en",
@@ -22,13 +97,58 @@
       "pageId": 24544,
       "rev": 1389142709,
       "engine": "legacy",
-      "url": "https://en.wikipedia.org/wiki/Photosynthesis",
+      "url": "https://en.wikipedia.org/wiki/Photosynthesis?useparsoid=0",
       "file": "pages/en/Photosynthesis.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.skins.legacy%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-02T16:10:03.494Z"
+    },
+    {
+      "lang": "en",
+      "title": "Photosynthesis",
+      "pageName": "Photosynthesis",
+      "pageId": 24544,
+      "rev": 1389142709,
+      "engine": "parsoid",
+      "url": "https://en.wikipedia.org/wiki/Photosynthesis?useparsoid=1",
+      "file": "pages/en/Photosynthesis.parsoid.html.gz",
       "stylesheets": [
         "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.parsoid.styles%7Cext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.skins.legacy%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
         "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
       ],
-      "capturedAt": "2026-12-02T03:22:59.140Z"
+      "capturedAt": "2026-12-02T16:10:05.801Z"
+    },
+    {
+      "lang": "en",
+      "title": "Pythagorean theorem",
+      "pageName": "Pythagorean_theorem",
+      "pageId": 26513034,
+      "rev": 1386629982,
+      "engine": "legacy",
+      "url": "https://en.wikipedia.org/wiki/Pythagorean_theorem?useparsoid=0",
+      "file": "pages/en/Pythagorean_theorem.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.math.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-02T16:10:13.678Z"
+    },
+    {
+      "lang": "en",
+      "title": "Pythagorean theorem",
+      "pageName": "Pythagorean_theorem",
+      "pageId": 26513034,
+      "rev": 1386629982,
+      "engine": "parsoid",
+      "url": "https://en.wikipedia.org/wiki/Pythagorean_theorem?useparsoid=1",
+      "file": "pages/en/Pythagorean_theorem.parsoid.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.parsoid.styles%7Cext.cite.styles%7Cext.math.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-02T16:10:16.049Z"
     },
     {
       "lang": "en",
@@ -37,19 +157,75 @@
       "pageId": 242672,
       "rev": 1387199350,
       "engine": "legacy",
-      "url": "https://en.wikipedia.org/wiki/Toaster",
+      "url": "https://en.wikipedia.org/wiki/Toaster?useparsoid=0",
       "file": "pages/en/Toaster.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.page.gallery.styles%7Cmediawiki.skins.legacy%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-02T16:09:54.366Z"
+    },
+    {
+      "lang": "en",
+      "title": "Toaster",
+      "pageName": "Toaster",
+      "pageId": 242672,
+      "rev": 1387199350,
+      "engine": "parsoid",
+      "url": "https://en.wikipedia.org/wiki/Toaster?useparsoid=1",
+      "file": "pages/en/Toaster.parsoid.html.gz",
       "stylesheets": [
         "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.parsoid.styles%7Cext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.page.gallery.styles%7Cmediawiki.skins.legacy%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
         "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
       ],
-      "capturedAt": "2026-12-02T03:22:58.840Z"
+      "capturedAt": "2026-12-02T16:09:56.594Z"
+    },
+    {
+      "lang": "en",
+      "title": "United States",
+      "pageName": "United_States",
+      "pageId": 3434750,
+      "rev": 1389235790,
+      "engine": "legacy",
+      "url": "https://en.wikipedia.org/wiki/United_States?useparsoid=0",
+      "file": "pages/en/United_States.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.imagemap.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.skins.legacy%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-02T16:10:08.477Z"
+    },
+    {
+      "lang": "en",
+      "title": "United States",
+      "pageName": "United_States",
+      "pageId": 3434750,
+      "rev": 1389235790,
+      "engine": "parsoid",
+      "url": "https://en.wikipedia.org/wiki/United_States?useparsoid=1",
+      "file": "pages/en/United_States.parsoid.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.parsoid.styles%7Cext.cite.styles%7Cext.imagemap.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.skins.legacy%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-02T16:10:11.252Z"
     }
   ],
   "resources": {
     "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.parsoid.styles%7Cext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.page.gallery.styles%7Cmediawiki.skins.legacy%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/419b84cd597acb30.css.gz",
     "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022": "resources/38f9d9d981ee7e0c.css.gz",
     "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.parsoid.styles%7Cext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.page.gallery.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/893bf607210502d8.css.gz",
-    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.parsoid.styles%7Cext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.skins.legacy%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/b6700b978708bd8c.css.gz"
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.parsoid.styles%7Cext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.skins.legacy%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/b6700b978708bd8c.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.page.gallery.styles%7Cmediawiki.skins.legacy%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/e164b066455adf07.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.page.gallery.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/03997c3e14d4a30b.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.skins.legacy%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/f194de732991477a.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.imagemap.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.skins.legacy%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/ea0eb45387ed0f11.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.parsoid.styles%7Cext.cite.styles%7Cext.imagemap.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.skins.legacy%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/ff2111541d589d33.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.math.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/b211d2ded9d85ca7.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.parsoid.styles%7Cext.cite.styles%7Cext.math.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/1d41ebcbabeec717.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.imagemap.styles%7Cext.kartographer.style%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cjquery.tablesorter.styles%7Cmediawiki.skins.legacy%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/16bfadd1344ba281.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.parsoid.styles%7Cext.cite.styles%7Cext.imagemap.styles%7Cext.kartographer.style%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cjquery.tablesorter.styles%7Cmediawiki.skins.legacy%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/4fc0a96a82398bc3.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/d467fc141966db73.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.parsoid.styles%7Cext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/94c044d95d3cf77b.css.gz"
   }
 }
