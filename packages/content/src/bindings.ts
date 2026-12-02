@@ -16,3 +16,9 @@ export const DEFAULT_BINDINGS: Readonly<Record<string, Action>> = {
   KeyS: "crouch",
   KeyC: "recenter",
 };
+
+/** Playtest build only (S1): the tuning panel and the level inspector. */
+export const PLAYTEST_BINDINGS: Readonly<Record<string, "tuningPanel" | "levelInspector">> = {
+  Backquote: "tuningPanel",
+  Backslash: "levelInspector",
+};

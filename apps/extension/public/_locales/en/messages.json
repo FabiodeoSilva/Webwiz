@@ -1,6 +1,102 @@
 {
-  "extName": { "message": "Web Wizard" },
-  "extDescription": { "message": "Play as a wizard on the pages of the Great Library." },
-  "actionSummon": { "message": "Summon or dismiss the wizard" },
-  "cmdToggle": { "message": "Summon or dismiss the wizard" }
+  "extName": {
+    "message": "Web Wizard"
+  },
+  "extDescription": {
+    "message": "Play as a wizard on the pages of the Great Library."
+  },
+  "actionSummon": {
+    "message": "Summon or dismiss the wizard"
+  },
+  "cmdToggle": {
+    "message": "Summon or dismiss the wizard"
+  },
+  "tuningTitle": {
+    "message": "Tuning (S1 playtest)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuningDensity": {
+    "message": "Platform density",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuningDensityA": {
+    "message": "A: every line",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuningDensityB": {
+    "message": "B: block tops",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuningDensityC": {
+    "message": "C: lines, fall-through at speed",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuningReset": {
+    "message": "Reset",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuningCopy": {
+    "message": "Copy values",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuningCopied": {
+    "message": "Copied. Paste these values into your playtest notes.",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuningClose": {
+    "message": "Close",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_runSpeed": {
+    "message": "Run speed (px/s)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_groundAccel": {
+    "message": "Ground acceleration (px/s²)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_airAccel": {
+    "message": "Air acceleration (px/s²)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_groundFriction": {
+    "message": "Ground friction (px/s²)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_gravity": {
+    "message": "Gravity (px/s²)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_jumpSpeed": {
+    "message": "Jump speed (px/s)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_jumpCut": {
+    "message": "Jump cut (early release)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_maxFallSpeed": {
+    "message": "Maximum fall speed (px/s)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_coyoteTime": {
+    "message": "Coyote time (s)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_jumpBuffer": {
+    "message": "Jump buffer (s)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_fallThroughSpeed": {
+    "message": "Fall-through speed, preset C (px/s)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_wizardWidth": {
+    "message": "Wizard width (px)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_wizardHeight": {
+    "message": "Wizard height (px)",
+    "description": "S1 playtest build only: the tuning panel."
+  }
 }

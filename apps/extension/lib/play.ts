@@ -59,6 +59,8 @@ export type PlayStatus = {
   held: boolean;
   /** The first scan is still adding to the level in play. */
   growing: boolean;
+  /** The movement values in use (the S1 tuning panel changes them). */
+  tuning: Tuning;
   /** Section 9 checks: summon → playable, and the longest frame of engine plus drawing plus camera. */
   perf: {
     playableAfterMs: number | null;
@@ -259,7 +261,9 @@ export const startPlay = (o: PlayOptions) => {
   // browser shortcut is meant (Ctrl, Alt, Meta). Key-ups always count, so nothing sticks.
   const onKey = (down: boolean) => (event: Event) => {
     const e = event as KeyboardEvent;
-    if (down && (e.ctrlKey || e.altKey || e.metaKey || e.isComposing || isTyping(doc.activeElement))) return;
+    // Focus inside our own screen layer (the playtest tuning panel's sliders) counts as typing too.
+    const typing = isTyping(doc.activeElement) || doc.activeElement === o.screen.host;
+    if (down && (e.ctrlKey || e.altKey || e.metaKey || e.isComposing || typing)) return;
     const action = input.key(e.code, down);
     if (!action) return;
     e.preventDefault();
@@ -345,7 +349,7 @@ export const startPlay = (o: PlayOptions) => {
   content.observe(o.root, { childList: true, subtree: true, characterData: true });
   disposables.add(() => content.disconnect());
 
-  return {
+  const api = {
     status: (): PlayStatus => ({
       wizard: world
         ? { x: world.wizard.x, y: world.wizard.y, onGround: world.wizard.onGround, ground: world.wizard.ground?.kind ?? null }
@@ -356,10 +360,22 @@ export const startPlay = (o: PlayOptions) => {
       playing: world !== null,
       held,
       growing,
+      tuning: { ...tuning },
       perf: { playableAfterMs, maxFrameMs, scannerBuildMs, scanFrames },
     }),
     // The level in play: the growing one, or the last complete one.
     level: () => (growing && !swapPending ? scanner.levelInput() : (levelInPlay ?? scanner.levelInput())),
+    /** New movement values, live (the S1 tuning panel); a new preset rescans. */
+    setTuning: (next: Tuning) => {
+      const densityChanged = next.density !== tuning.density;
+      tuning = { ...next };
+      if (world) {
+        world.tuning = tuning;
+        world.wizard.w = tuning.wizardWidth;
+        world.wizard.h = tuning.wizardHeight;
+      }
+      if (densityChanged) api.setDensity(tuning.density);
+    },
     setDensity: (density: PlatformDensity) => {
       tuning = { ...tuning, density };
       if (world) world.tuning = tuning;
@@ -371,6 +387,7 @@ export const startPlay = (o: PlayOptions) => {
     },
     commandLog: () => log.entries(),
   };
+  return api;
 };
 
 export type Play = ReturnType<typeof startPlay>;

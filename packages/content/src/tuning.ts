@@ -42,3 +42,39 @@ export const DEFAULT_TUNING: Tuning = {
   jumpBuffer: 0.12,
   fallThroughSpeed: 650,
 };
+
+/** The numeric tuning values, in the order the S1 tuning panel lists them. */
+export const TUNING_FIELDS = [
+  "runSpeed",
+  "groundAccel",
+  "airAccel",
+  "groundFriction",
+  "gravity",
+  "jumpSpeed",
+  "jumpCut",
+  "maxFallSpeed",
+  "coyoteTime",
+  "jumpBuffer",
+  "fallThroughSpeed",
+  "wizardWidth",
+  "wizardHeight",
+] as const satisfies readonly (keyof Tuning)[];
+
+export type TuningField = (typeof TUNING_FIELDS)[number];
+
+/** Slider ranges for the S1 tuning panel: wide enough to explore, narrow enough to stay playable. */
+export const TUNING_RANGES: Readonly<Record<TuningField, { min: number; max: number; step: number }>> = {
+  runSpeed: { min: 60, max: 600, step: 10 },
+  groundAccel: { min: 200, max: 8000, step: 100 },
+  airAccel: { min: 200, max: 8000, step: 100 },
+  groundFriction: { min: 200, max: 8000, step: 100 },
+  gravity: { min: 400, max: 6000, step: 50 },
+  jumpSpeed: { min: 200, max: 1600, step: 10 },
+  jumpCut: { min: 0.1, max: 1, step: 0.05 },
+  maxFallSpeed: { min: 200, max: 3000, step: 50 },
+  coyoteTime: { min: 0, max: 0.3, step: 0.01 },
+  jumpBuffer: { min: 0, max: 0.3, step: 0.01 },
+  fallThroughSpeed: { min: 100, max: 2000, step: 25 },
+  wizardWidth: { min: 10, max: 40, step: 1 },
+  wizardHeight: { min: 24, max: 80, step: 1 },
+};

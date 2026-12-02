@@ -5,12 +5,14 @@
   "type": "module",
   "scripts": {
     "build": "wxt build",
-    "build:e2e": "wxt build --mode e2e && WXT_LATENCY_MS=250 WEBWIZ_OUT_DIR=.output/latency-250 wxt build --mode e2e",
+    "build:e2e": "wxt build --mode e2e && WXT_LATENCY_MS=250 WEBWIZ_OUT_DIR=.output/latency-250 wxt build --mode e2e && WXT_E2E_HOOKS=1 WEBWIZ_OUT_DIR=.output/playtest-hooks wxt build --mode playtest",
     "dev": "wxt",
     "postinstall": "wxt prepare",
     "test": "vitest run",
     "test:e2e": "pnpm build:e2e && playwright test",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "build:playtest": "wxt build --mode playtest",
+    "zip:playtest": "pnpm build:playtest && ! grep -q __webwizE2E .output/chrome-mv3-playtest/background.js && cd .output/chrome-mv3-playtest && zip -qr ../webwiz-s1-playtest.zip ."
   },
   "dependencies": {
     "@webwiz/adapters": "workspace:*",
@@ -19,7 +21,9 @@
     "@webwiz/platform": "workspace:*",
     "@webwiz/protocol": "workspace:*",
     "@webwiz/render": "workspace:*",
-    "@webwiz/sim": "workspace:*"
+    "@webwiz/sim": "workspace:*",
+    "@webwiz/tuning-panel": "workspace:*",
+    "@webwiz/level-inspector": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
