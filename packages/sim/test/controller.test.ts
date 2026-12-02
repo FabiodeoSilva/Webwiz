@@ -64,6 +64,17 @@ describe("landing and standing", () => {
     expect(events.filter((e) => e.t === "landed")).toHaveLength(1);
   });
 
+  it.each([
+    ["a fractional height above the wizard's", 10.7, 44],
+    ["a fractional wizard height (the tuning panel)", 171.71, 43.7],
+  ])("keeps standing where y − h + h isn't exactly y: %s", (_name, y, h) => {
+    const world = createWorld(level({ platforms: [line(0, 1000, y)] }), { ...TUNING, wizardHeight: h }, { x: 100, y: y - h - 20 });
+    const events = run(world, 2);
+    expect(world.wizard.onGround).toBe(true);
+    expect(world.wizard.ground).toEqual({ kind: "platform", id: 0 });
+    expect(events.filter((e) => e.t === "landed")).toHaveLength(1);
+  });
+
   it("stands on the page bottom when there is nothing else", () => {
     const world = createWorld(level({ height: 800 }), TUNING, { x: 100, y: 600 });
     run(world, 1);

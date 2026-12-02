@@ -16,7 +16,7 @@ import { WIZARD_SIZE, createDocumentLayer, createPlaceholderWizard } from "@webw
 import { GAME_INSTANCE_KEY, type GameInstance } from "./game-instance";
 import { isDismissKey } from "./input";
 
-export type StartResult = "started" | "already-running" | "ineligible" | "no-identity";
+export type StartResult = "started" | "already-running" | "ineligible" | "no-identity" | "orphaned";
 
 const randomId = (): string => {
   const bytes = crypto.getRandomValues(new Uint8Array(6));
@@ -53,6 +53,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
   if (!isEligibleArticle(doc)) return "ineligible";
   const page = readPageIdentity(doc, new URL(win.location.href));
   if (!page) return "no-identity";
+  // No extension context (updated or removed since injection, Section 7.4): nothing to report to.
+  if (!bridge.alive()) return "orphaned";
 
   const disposables = createDisposables();
   const teardown = () => disposables.disposeAll();
@@ -110,9 +112,11 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     const root = contentRoot(doc) as Element;
     const scanner = createScanner({ doc, win, root, density: DEFAULT_TUNING.density, now: () => win.performance.now() });
     let frame = 0;
-    const scanFrame = () => {
-      frame = scanner.step(SCAN_BUDGET_MS) ? 0 : win.requestAnimationFrame(scanFrame);
-    };
+    // Later frames run outside this start-up's try, so each one tears down on a crash itself.
+    const scanFrame = () =>
+      startOrTeardown(() => {
+        frame = scanner.step(SCAN_BUDGET_MS) ? 0 : win.requestAnimationFrame(scanFrame);
+      }, teardown);
     scanFrame();
     disposables.add(() => win.cancelAnimationFrame(frame));
 

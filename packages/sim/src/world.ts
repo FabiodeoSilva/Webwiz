@@ -84,14 +84,24 @@ const landable = (world: World, p: Platform): boolean => {
   return !(tuning.density === "C" && p.kind === "line" && w.vy > tuning.fallThroughSpeed);
 };
 
+/**
+ * How far apart feet and a surface may be and still touch. Landing sets y = surface − h,
+ * and (surface − h) + h doesn't always give the surface back exactly in floating point
+ * (10.7 − 44 + 44 ≠ 10.7), so exact comparisons would drop the wizard through.
+ */
+const TOUCH_PX = 1e-6;
+
 /** What the wizard is standing on right now, if anything. */
 const supportAt = (world: World): Ground | null => {
   const { wizard: w, level } = world;
   const feet = w.y + w.h;
   if (feet >= level.height) return { kind: "floor" };
-  const p = level.platformsIn(w.x, feet, w.x + w.w, feet).find((q) => q.y === feet && feetOver(w, q.x0, q.x1) && q.id !== w.droppingThrough);
+  const touches = (y: number) => Math.abs(y - feet) <= TOUCH_PX;
+  const p = level
+    .platformsIn(w.x, feet - TOUCH_PX, w.x + w.w, feet + TOUCH_PX)
+    .find((q) => touches(q.y) && feetOver(w, q.x0, q.x1) && q.id !== w.droppingThrough);
   if (p) return { kind: "platform", id: p.id };
-  const s = level.solidsIn(w.x, feet, w.x + w.w, feet).find((q) => q.y === feet && feetOver(w, q.x, q.x + q.w));
+  const s = level.solidsIn(w.x, feet - TOUCH_PX, w.x + w.w, feet + TOUCH_PX).find((q) => touches(q.y) && feetOver(w, q.x, q.x + q.w));
   return s ? { kind: "solid", id: s.id } : null;
 };
 
@@ -148,7 +158,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
   // 4. Move horizontally; solids and the page edges stop the wizard.
   let nx = w.x + w.vx * dt;
   for (const s of level.solidsIn(Math.min(w.x, nx), w.y, Math.max(w.x, nx) + w.w, w.y + w.h)) {
-    if (!(w.y < s.y + s.h && w.y + w.h > s.y)) continue;
+    if (!(w.y < s.y + s.h - TOUCH_PX && w.y + w.h > s.y + TOUCH_PX)) continue; // standing on it, or under it, isn't a side hit
     if (w.vx > 0 && w.x + w.w <= s.x && nx + w.w > s.x) nx = s.x - w.w;
     else if (w.vx < 0 && w.x >= s.x + s.w && nx < s.x + s.w) nx = s.x + s.w;
   }
@@ -180,13 +190,13 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
     } else {
       const newFeet = ny + w.h;
       let land: { y: number; ground: Ground } | null = newFeet >= level.height ? { y: level.height, ground: { kind: "floor" } } : null;
-      for (const p of level.platformsIn(w.x, feet, w.x + w.w, newFeet)) {
-        if (feet <= p.y && newFeet >= p.y && feetOver(w, p.x0, p.x1) && landable(world, p) && (!land || p.y < land.y)) {
+      for (const p of level.platformsIn(w.x, feet - TOUCH_PX, w.x + w.w, newFeet)) {
+        if (feet <= p.y + TOUCH_PX && newFeet >= p.y && feetOver(w, p.x0, p.x1) && landable(world, p) && (!land || p.y < land.y)) {
           land = { y: p.y, ground: { kind: "platform", id: p.id } };
         }
       }
-      for (const s of level.solidsIn(w.x, feet, w.x + w.w, newFeet)) {
-        if (feet <= s.y && newFeet >= s.y && feetOver(w, s.x, s.x + s.w) && (!land || s.y < land.y)) {
+      for (const s of level.solidsIn(w.x, feet - TOUCH_PX, w.x + w.w, newFeet)) {
+        if (feet <= s.y + TOUCH_PX && newFeet >= s.y && feetOver(w, s.x, s.x + s.w) && (!land || s.y < land.y)) {
           land = { y: s.y, ground: { kind: "solid", id: s.id } };
         }
       }
