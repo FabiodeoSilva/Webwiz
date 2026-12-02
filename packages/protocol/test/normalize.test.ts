@@ -53,10 +53,11 @@ describe("block extraction", () => {
       ["li", "Outer tail"],
       ["li", "Inner"],
     ]);
-    expect(texts(`<blockquote><p>First</p><p>Second</p></blockquote>`)).toEqual([
-      ["p", "First"],
-      ["p", "Second"],
+    expect(texts(`<blockquote><ul><li>First</li></ul>Second</blockquote>`)).toEqual([
+      ["quote", "Second"],
+      ["li", "First"],
     ]);
+    // Except a quote's own paragraphs, which are its text (normVersion 3, spike S5).
   });
 
   it("drops empty blocks, except figures", () => {
@@ -216,6 +217,31 @@ describe("citation lists", () => {
     const parsoid = `<ol class="mw-references references"><li id="cite_note-a-2"><span rel="mw:referencedBy" class="mw-cite-backlink"><a href="#r1"><span class="mw-linkback-text">1</span></a> <a href="#r2"><span class="mw-linkback-text">2</span></a></span> <span class="mw-reference-text reference-text">Hoad, p. 252.</span></li></ol>`;
     expect(texts(legacy)).toEqual([["li", "Hoad, p. 252."]]);
     expect(blocks(parsoid).map(blockRef)).toEqual(blocks(legacy).map(blockRef));
+  });
+});
+
+describe("engine differences found by spike S5", () => {
+  it("drops a bare link's number, text in one engine and CSS in the other", () => {
+    const legacy = `<p>Plot 1677, p. <a class="external autonumber" href="https://example.org/">[1]</a></p>`;
+    const parsoid = `<p>Plot 1677, p. <a rel="mw:ExtLink nofollow" class="external autonumber" href="https://example.org/"></a></p>`;
+    expect(texts(legacy)).toEqual([["p", "Plot 1677, p."]]);
+    expect(blocks(parsoid).map(blockRef)).toEqual(blocks(legacy).map(blockRef));
+  });
+
+  it("drops maintenance tags, which one engine follows a line break into", () => {
+    const tag = `<sup class="noprint Inline-Template Template-Fact">[<i><a href="/wiki/Wikipedia:Citation_needed"><span>citation needed</span></a></i>]</sup>`;
+    const legacy = `<p>In Mauritania.${tag} More.</p>`;
+    const parsoid = `<p>In Mauritania.\n<link rel="mw:PageProp/Category" href="./Category:X">${tag} More.</p>`;
+    expect(texts(legacy)).toEqual([["p", "In Mauritania. More."]]);
+    expect(blocks(parsoid).map(blockRef)).toEqual(blocks(legacy).map(blockRef));
+  });
+
+  it("makes a quote's paragraphs its text, wrapped in <p> or not", () => {
+    const legacy = `<blockquote class="templatequote"><p>Caffeine-induced increases.</p></blockquote>`;
+    const parsoid = `<blockquote class="templatequote ">Caffeine-induced increases.</blockquote>`;
+    expect(texts(legacy)).toEqual([["quote", "Caffeine-induced increases."]]);
+    expect(blocks(parsoid).map(blockRef)).toEqual(blocks(legacy).map(blockRef));
+    expect(texts(`<blockquote><p>One.</p><p>Two.</p></blockquote>`)).toEqual([["quote", "One. Two."]]);
   });
 });
 

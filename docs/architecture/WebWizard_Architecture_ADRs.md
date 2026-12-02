@@ -163,14 +163,14 @@ Air positions are measured in **content em**: the computed font size of the arti
 
 #### Normalization draft (until S5 and S11 freeze a version)
 
-The exact rules `protocol/normalize` runs today (`normVersion` 3: version 2 added the fingerprint finalizer; version 3 drops citation backlinks and keys figures by the stored file, both found by S5 on captured pages). They are a draft: spikes S5 and S11 test them on captured pages, and whichever version passes is frozen at the F0 exit gate as "normalization v1" (the extension doc's exit gate). `normVersion` counts every change to the output, so it keeps rising until then.
+The exact rules `protocol/normalize` runs today (`normVersion` 3: version 2 added the fingerprint finalizer; version 3 drops citation backlinks, bare links' numbers and maintenance tags, makes a quote's paragraphs its text, and keys figures by the stored file, all found by S5 on captured pages). They are a draft: spikes S5 and S11 test them on captured pages, and whichever version passes is frozen at the F0 exit gate as "normalization v1" (the extension doc's exit gate). `normVersion` counts every change to the output, so it keeps rising until then.
 
 - **Input:** a DOM-free tree of the content root (elements with tag, classes and attributes; text nodes). The extension's adapter builds it from the live page; tests and, later, the server build it from HTML. Only markup is read.
 - **Dropped with everything inside:**
   - tags: `script`, `style`, `link`, `meta`, `noscript`, `template`
-  - classes: `reference` (citation markers), `mw-editsection` ("[edit]"), `mw-cite-backlink` (a note's links back to its citations: "^ a b" in one engine, "↑ 1 2" in the other), `navbox`, `vertical-navbox`, `ambox` (maintenance boxes), `metadata`, `mw-collapsed` and `collapsed` (collapsed by default)
+  - classes: `reference` (citation markers), `mw-editsection` ("[edit]"), `mw-cite-backlink` (a note's links back to its citations: "^ a b" in one engine, "↑ 1 2" in the other), `autonumber` (a bare link's number: "[1]" as text in one engine, drawn by CSS in the other), `Inline-Template` (maintenance tags such as "[citation needed]", which one engine follows a line break into), `navbox`, `vertical-navbox`, `ambox` (maintenance boxes), `metadata`, `mw-collapsed` and `collapsed` (collapsed by default)
 - **Block tags:** `p`; `h2`–`h6` (heading); `li`; `figcaption` and table `caption` (caption); `td` and `th` (cell); `blockquote` (quote); `figure`. Inside a `table` with the `infobox` class, each `tr` is one infobox-row block and its cells aren't blocks of their own; the infobox's `caption` (its title) is a caption block.
-- **A block's text is its own text:** descendant text, minus dropped subtrees and minus nested blocks, which become blocks of their own in source order. Text outside every block isn't indexed.
+- **A block's text is its own text:** descendant text, minus dropped subtrees and minus nested blocks, which become blocks of their own in source order. A `p` directly inside a `blockquote` isn't a block of its own: a quote's paragraphs are its text (one engine wraps a quote's text in `<p>`, the other doesn't). Text outside every block isn't indexed.
 - **Spacing:** inline elements (`a`, `b`, `i`, `span`, `sup` and the other phrasing tags) join their text directly. Every other element inside a block, `br` included, adds a space before and after, so engines that space tags differently still agree.
 - **Cleanup:** Unicode NFC, then every run of whitespace (ECMAScript `\s`, which includes no-break spaces) becomes one space, then trim.
 - **Empty blocks are dropped,** except figures, which stay as anchors for images.
@@ -1074,7 +1074,7 @@ tools/
 
 ## Appendix D: Revision history
 
-**v1.6 (2026-12-02): spike S5 on captured pages.** ADR-001's normalization draft is version 3: `mw-cite-backlink` is dropped and figures are keyed by the stored file their image shows (both differed between the engines on captured pages). The owner ruled that the cross-engine test compares reference lists as a set, every field but `ord` still matching; the order is exact everywhere else.
+**v1.6 (2026-12-02): spike S5 on captured pages.** ADR-001's normalization draft is version 3: `mw-cite-backlink`, `autonumber` and `Inline-Template` are dropped, a quote's paragraphs are its text, and figures are keyed by the stored file their image shows (all differed between the engines on S5's 50 page pairs). The owner ruled that the cross-engine test compares reference lists as a set, every field but `ord` still matching; the order is exact everywhere else.
 
 **v1.5 (2026-12-01): rulings on the F0 week 1 report.** ADR-001: `fp` and `sec` are FNV-1a 64-bit plus MurmurHash3's `fmix64` finalizer, low 53 bits (truncation alone kept FNV's weakest bits), with published test vectors; the update codec is ratified, with re-anchoring before 64 em in the air and a speed cap; `ObjectId` is ratified. ADR-014: tools authenticate to Wikimedia from F0; the extension never carries a token. The extension doc v0.5 adds ADR-016 (re-injection through a relay registered only during play).
 

@@ -3,6 +3,7 @@
 //
 //   pnpm capture Toaster Kettle Photosynthesis              (both engines)
 //   pnpm capture --engine parsoid Toaster                    (one engine)
+//   pnpm capture --content-only Water Benzene                (spike S5's page pairs)
 //
 // - Each page is captured from its normal page view with the engine named
 //   explicitly (owner decision D4, ratified with week 3 ruling 4): `?useparsoid=0`
@@ -15,6 +16,9 @@
 // - MediaWiki's inline config script is kept (the game's page identity comes from
 //   it) and every other script is dropped, so the DOM can't change by itself.
 // - Stylesheets are saved, so tests serve the page with Wikipedia's real CSS.
+// - `--content-only` saves just the article content (`#mw-content-text`), for spike
+//   S5's page pairs (ADR-018): normalization reads nothing else, and the pairs stay
+//   small. They're listed apart (`pairs` in the manifest), never served as pages.
 // - Everything is gzip-compressed under packages/test-fixtures, with a manifest
 //   and ATTRIBUTION.md (Wikipedia text is CC BY-SA 4.0). Images are never saved.
 // Fixtures are never edited by hand: recapture instead.
@@ -24,7 +28,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
-import { parse, serialize } from "parse5";
+import { parse, serialize, serializeOuter } from "parse5";
 import type { DefaultTreeAdapterMap } from "parse5";
 
 type Node = DefaultTreeAdapterMap["childNode"] | DefaultTreeAdapterMap["document"] | DefaultTreeAdapterMap["parentNode"];
@@ -49,7 +53,9 @@ export type PageEntry = {
   capturedAt: string;
 };
 export type Engine = "legacy" | "parsoid";
-export type Manifest = { pages: PageEntry[]; resources: Record<string, string> };
+/** A content-only capture for S5: the article content of one engine's rendering. */
+export type PairEntry = Omit<PageEntry, "stylesheets">;
+export type Manifest = { pages: PageEntry[]; pairs?: PairEntry[]; resources: Record<string, string> };
 
 const isElement = (n: Node): n is Element => "tagName" in n;
 const children = (n: Node): Node[] => ("childNodes" in n ? (n.childNodes as Node[]) : []);
@@ -109,21 +115,21 @@ export const attribution = (m: Manifest): string =>
     "",
     "The pages in `pages/` are copies of Wikipedia articles, saved by `tools/fixture-capture` as test fixtures.",
     "Their text is by Wikipedia's contributors and licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/);",
-    "the history of each revision lists its authors. Scripts were removed; images were not saved. Wikipedia is a trademark of the Wikimedia Foundation.",
+    "the history of each revision lists its authors. Scripts were removed; images were not saved. The pages in `pairs/` keep only the article content. Wikipedia is a trademark of the Wikimedia Foundation.",
     "",
     "| Article | Revision | Engines | Captured |",
     "| --- | --- | --- | --- |",
     // One row per article and revision; both engines' captures share it.
     ...[
-      ...m.pages
+      ...[...m.pages, ...(m.pairs ?? [])]
         .reduce((rows, p) => {
           const key = `${p.pageName}\u0000${p.rev}`;
           rows.set(key, [...(rows.get(key) ?? []), p]);
           return rows;
-        }, new Map<string, PageEntry[]>())
+        }, new Map<string, PairEntry[]>())
         .values(),
     ]
-      .map((group) => ({ p: group[0] as PageEntry, engines: group.map((g) => g.engine).sort().join(", ") }))
+      .map((group) => ({ p: group[0] as PairEntry, engines: group.map((g) => g.engine).sort().join(", ") }))
       .sort((a, b) => a.p.pageName.localeCompare(b.p.pageName))
       .map(
         ({ p, engines }) =>
@@ -175,23 +181,59 @@ export const capture = async (title: string, manifest: Manifest, engine: Engine 
   return entry;
 };
 
+const findById = (n: Node, id: string): Element | null => {
+  if (isElement(n) && attr(n, "id") === id) return n;
+  for (const c of children(n)) {
+    const found = findById(c, id);
+    if (found) return found;
+  }
+  return null;
+};
+
+/** The article content only (`#mw-content-text`, scripts dropped), for S5's page pairs. */
+export const captureContent = async (title: string, manifest: Manifest, engine: Engine): Promise<PairEntry> => {
+  const url = `${ORIGIN}/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}?useparsoid=${engine === "parsoid" ? 1 : 0}`;
+  const doc = parse(await fetchText(url));
+  const config = stripScripts(doc);
+  if (!config) throw new Error(`${title}: no inline MediaWiki config script (is this an article page?)`);
+  const pageId = Number(configField(config, "wgArticleId"));
+  const rev = Number(configField(config, "wgCurRevisionId"));
+  const pageName = JSON.parse(configField(config, "wgPageName") ?? '""') as string;
+  const displayTitle = JSON.parse(configField(config, "wgTitle") ?? '""') as string;
+  const namespace = Number(configField(config, "wgNamespaceNumber"));
+  if (!pageId || !rev || !pageName || namespace !== 0) throw new Error(`${title}: not a main-namespace article (page ${pageId}, revision ${rev}, namespace ${namespace})`);
+  const content = findById(doc, "mw-content-text");
+  if (!content) throw new Error(`${title}: no #mw-content-text`);
+  // The content alone, in a document of its own: the same elements, attributes and text.
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${displayTitle.replace(/[<&]/g, "")}</title></head><body>${serializeOuter(content)}</body></html>`;
+  const safeName = pageName.replace(/[^A-Za-z0-9_().-]/g, "_");
+  const fileName = safeName === pageName ? safeName : `${safeName}-${createHash("sha1").update(pageName).digest("hex").slice(0, 8)}`;
+  const file = `pairs/en/${fileName}${engine === "parsoid" ? ".parsoid" : ""}.html.gz`;
+  writeGz(file, html);
+  const entry: PairEntry = { lang: "en", title: displayTitle, pageName, pageId, rev, engine, url, file, capturedAt: new Date().toISOString() };
+  manifest.pairs = [...(manifest.pairs ?? []).filter((p) => !(p.pageName === pageName && p.engine === engine)), entry];
+  return entry;
+};
+
 const main = async () => {
   const args = process.argv.slice(2);
   const at = args.indexOf("--engine");
   const choice = at >= 0 ? args.splice(at, 2)[1] : "both";
+  const contentOnly = args.includes("--content-only");
+  if (contentOnly) args.splice(args.indexOf("--content-only"), 1);
   const engines: Engine[] = choice === "both" ? ["legacy", "parsoid"] : choice === "legacy" || choice === "parsoid" ? [choice] : [];
-  if (args.length === 0 || engines.length === 0) throw new Error("Usage: pnpm capture [--engine legacy|parsoid|both] <Title> [<Title>...]");
+  if (args.length === 0 || engines.length === 0) throw new Error("Usage: pnpm capture [--content-only] [--engine legacy|parsoid|both] <Title> [<Title>...]");
   const manifest = loadManifest();
   const pause = () => new Promise((r) => setTimeout(r, FETCH_GAP_MS));
   for (const title of args) {
     // Both engines must show the same revision (spike S5 compares them): an edit
     // between the two fetches means capturing both again, once.
     for (let attempt = 1; ; attempt++) {
-      const entries: PageEntry[] = [];
+      const entries: PairEntry[] = [];
       for (const engine of engines) {
-        const entry = await capture(title, manifest, engine);
+        const entry = contentOnly ? await captureContent(title, manifest, engine) : await capture(title, manifest, engine);
         entries.push(entry);
-        console.log(`captured ${entry.pageName} (${engine}): page ${entry.pageId}, revision ${entry.rev}, ${entry.stylesheets.length} stylesheets`);
+        console.log(`captured ${entry.pageName} (${engine}${contentOnly ? ", content only" : ""}): page ${entry.pageId}, revision ${entry.rev}`);
         await pause();
       }
       if (new Set(entries.map((e) => e.rev)).size <= 1) break;
@@ -200,6 +242,7 @@ const main = async () => {
     }
   }
   manifest.pages.sort((a, b) => a.pageName.localeCompare(b.pageName));
+  manifest.pairs?.sort((a, b) => a.pageName.localeCompare(b.pageName) || a.engine.localeCompare(b.engine));
   writeFileSync(join(FIXTURES_DIR, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
   writeFileSync(join(FIXTURES_DIR, "ATTRIBUTION.md"), attribution(manifest));
 };

@@ -1389,7 +1389,7 @@ Every gate runs offline in CI; clones grow by about 10 MB; the gate forces a dec
 
 1. **ADR-017 amendment 1 and ADR-019 accepted** (the owner, on the architect's recommendation): scan caps count layout reads and elements walked; the game's frame has hard work limits and percentile time budgets (Sections 9 and 11.1).
 2. **Spike S5, reference lists:** the cross-engine test compares the blocks inside `ol.references` as a set, every field but `ord` still matching (the engines number citations in templates in different orders); the order is exact everywhere else (ADR doc, ADR-001).
-3. **Normalization draft version 3:** citation backlinks dropped, figures keyed by the stored file (ADR doc, ADR-001).
+3. **Normalization draft version 3:** citation backlinks, bare links' numbers and maintenance tags dropped; a quote's paragraphs are its text; figures keyed by the stored file (ADR doc, ADR-001). Found on S5's 50 page pairs: 7 full pages and 43 content-only captures (`pairs/` in `test-fixtures`, `pnpm capture --content-only`).
 
 **v0.7 (2026-12-02): rulings on the F0 week 3 report.**
 

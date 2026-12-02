@@ -14,9 +14,10 @@ import type { BlockRef } from "./types.js";
 /**
  * A draft until spikes S5 and S11 pass and a version is frozen (ADR-001,
  * "Normalization draft"). 1: infobox captions become caption blocks; infobox
- * labels never emit blocks of their own. 2: fp and sec use the fmix64 finalizer. 3: a note's links
- * back to its citations are dropped; figures are keyed by the stored file their image
- * shows (both differed between the HTML engines on captured pages, spike S5).
+ * labels never emit blocks of their own. 2: fp and sec use the fmix64 finalizer. 3: from spike S5's
+ * page pairs, where the HTML engines differed: a note's links back to its citations,
+ * bare links' numbers and maintenance tags are dropped; a quote's paragraphs are its
+ * text; figures are keyed by the stored file their image shows.
  */
 export const NORM_VERSION = 3;
 
@@ -94,6 +95,8 @@ const SKIP_TAGS = new Set([
 const SKIP_CLASSES = new Set([
   "reference", // citation markers like [12]
   "mw-cite-backlink", // a note's links back to its citations: "^ a b" in one engine, "↑ 1 2" in the other
+  "autonumber", // a bare link's number: "[1]" as text in one engine, drawn by CSS in the other
+  "Inline-Template", // maintenance tags like [citation needed]; one engine keeps a line break before them
   "mw-editsection", // "[edit]" links
   "navbox",
   "vertical-navbox",
@@ -381,7 +384,14 @@ export const createNormalizer = <R>(
     drafts.push(draft);
 
     const parts: Part<R>[] = [];
-    for (const child of node.children) yield* collect(child, parts, inInfobox);
+    for (const child of node.children) {
+      // A quote's paragraphs are its text: one engine wraps a quote's text in <p>, the other doesn't.
+      if (kind === "quote" && child.type === "element" && child.tag === "p" && !isSkipped(child)) {
+        parts.push(SPACE);
+        for (const c of child.children) yield* collect(c, parts, inInfobox);
+        parts.push(SPACE);
+      } else yield* collect(child, parts, inInfobox);
+    }
     const raw = parts.map((p) => p.text).join("");
     draft.text = cleanText(raw);
     if (options.spans) {

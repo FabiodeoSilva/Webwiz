@@ -1,4 +1,4 @@
-import { manifest, pageHtml, type FixturePage } from "@webwiz/test-fixtures";
+import { enginePairs, pageHtml, type FixturePair } from "@webwiz/test-fixtures";
 import { describe, expect, it } from "vitest";
 import { blockRef, normalize } from "../src/index.js";
 import { contentTree } from "./support/html.js";
@@ -17,7 +17,7 @@ import { contentTree } from "./support/html.js";
 
 type Row = { kind: string; text: string; section: string; ref: ReturnType<typeof blockRef>; inReferences: boolean };
 
-const render = (page: FixturePage): Row[] =>
+const render = (page: FixturePair): Row[] =>
   normalize(contentTree(pageHtml(page))).map((b) => ({
     kind: b.kind,
     text: b.text,
@@ -41,10 +41,7 @@ const firstDifference = <T>(a: T[], b: T[]) => {
   return at === -1 && a.length === b.length ? null : { at, legacy: a[at], parsoid: b[at], lengths: [a.length, b.length] };
 };
 
-const pages = manifest().pages;
-const pairs = [...new Set(pages.map((p) => p.pageName))]
-  .map((name) => [name, pages.find((p) => p.pageName === name && p.engine === "legacy"), pages.find((p) => p.pageName === name && p.engine === "parsoid")] as const)
-  .filter((pair): pair is readonly [string, FixturePage, FixturePage] => pair[1] !== undefined && pair[2] !== undefined);
+const pairs = enginePairs().map((p) => [p.pageName, p.legacy, p.parsoid] as const);
 
 describe("normalization across HTML engines, on captured pages (S5)", () => {
   it("has page pairs", () => {

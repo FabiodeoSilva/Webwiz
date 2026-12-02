@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { parse } from "parse5";
 import type { DefaultTreeAdapterMap } from "parse5";
 import { describe, expect, it } from "vitest";
-import { manifest, pageHtml, resource } from "../src/index.js";
+import { enginePairs, manifest, pageHtml, resource } from "../src/index.js";
 
 type Node = DefaultTreeAdapterMap["childNode"] | DefaultTreeAdapterMap["document"];
 const scripts = (n: Node, out: { src?: string; text: string }[] = []) => {
@@ -28,7 +28,24 @@ describe("fixture manifest", () => {
   it("names every page in ATTRIBUTION.md with its revision (CC BY-SA 4.0)", () => {
     const attribution = readFileSync(new URL("../ATTRIBUTION.md", import.meta.url), "utf8");
     expect(attribution).toContain("CC BY-SA 4.0");
-    for (const p of m.pages) expect(attribution).toContain(`oldid=${p.rev}`);
+    for (const p of [...m.pages, ...(m.pairs ?? [])]) expect(attribution).toContain(`oldid=${p.rev}`);
+  });
+
+  it("has spike S5's pairs: articles in both engines, each at one revision", () => {
+    const pairs = enginePairs();
+    expect(pairs.length).toBeGreaterThanOrEqual(50);
+    for (const p of pairs) expect(p.parsoid.rev, p.pageName).toBe(p.legacy.rev);
+  });
+});
+
+describe.each((m.pairs ?? []).map((p) => [`${p.pageName} (${p.engine}, content only)`, p] as const))("%s", (_name, pair) => {
+  const html = pageHtml(pair);
+
+  it("is the article content alone, with no scripts", () => {
+    expect(scripts(parse(html))).toHaveLength(0);
+    expect(html).toContain('id="mw-content-text"');
+    expect(html).toContain("mw-parser-output");
+    expect(html).not.toContain('id="mw-head"'); // none of the page around it
   });
 });
 
