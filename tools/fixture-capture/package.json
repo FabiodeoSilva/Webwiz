@@ -1,0 +1,12 @@
+{
+  "name": "@webwiz/fixture-capture",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "capture": "node capture.ts"
+  },
+  "dependencies": {
+    "parse5": "8.1.1"
+  }
+}

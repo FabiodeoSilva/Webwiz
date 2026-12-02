@@ -1,0 +1,171 @@
+// tools/fixture-capture: saves Wikipedia pages as test fixtures
+// (CLAUDE.md "Testing notes"; extension doc, Sections 11 and 12).
+//
+//   pnpm capture Toaster Kettle Photosynthesis
+//
+// - Page views are fetched anonymously: Wikipedia refuses OAuth on anything but
+//   the API ("OAuth can only be used with the API"). Requests carry a descriptive
+//   User-Agent, plus WIKIMEDIA_CONTACT when set (never added by default, so no
+//   personal details leave without the owner choosing to).
+// - MediaWiki's inline config script is kept (the game's page identity comes from
+//   it) and every other script is dropped, so the DOM can't change by itself.
+// - Stylesheets are saved, so tests serve the page with Wikipedia's real CSS.
+// - Everything is gzip-compressed under packages/test-fixtures, with a manifest
+//   and ATTRIBUTION.md (Wikipedia text is CC BY-SA 4.0). Images are never saved.
+// Fixtures are never edited by hand: recapture instead.
+
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { gzipSync } from "node:zlib";
+import { parse, serialize } from "parse5";
+import type { DefaultTreeAdapterMap } from "parse5";
+
+type Node = DefaultTreeAdapterMap["childNode"] | DefaultTreeAdapterMap["document"] | DefaultTreeAdapterMap["parentNode"];
+type Element = DefaultTreeAdapterMap["element"];
+
+export const FIXTURES_DIR = new URL("../../packages/test-fixtures/", import.meta.url).pathname;
+const ORIGIN = "https://en.wikipedia.org";
+const USER_AGENT = `WebWizard-fixture-capture/0.1 (test fixtures for a browser game; read-only${process.env["WIKIMEDIA_CONTACT"] ? `; ${process.env["WIKIMEDIA_CONTACT"]}` : ""})`;
+
+export type PageEntry = {
+  lang: string;
+  title: string;
+  pageName: string;
+  pageId: number;
+  rev: number;
+  engine: "legacy";
+  url: string;
+  file: string;
+  stylesheets: string[];
+  capturedAt: string;
+};
+export type Manifest = { pages: PageEntry[]; resources: Record<string, string> };
+
+const isElement = (n: Node): n is Element => "tagName" in n;
+const children = (n: Node): Node[] => ("childNodes" in n ? (n.childNodes as Node[]) : []);
+const attr = (el: Element, name: string) => el.attrs.find((a) => a.name === name)?.value;
+const textOf = (el: Element) => children(el).map((c) => ("value" in c ? String((c as { value: string }).value) : "")).join("");
+
+const walk = (n: Node, visit: (el: Element, parent: Node) => void): void => {
+  for (const c of [...children(n)]) {
+    if (isElement(c)) visit(c, n);
+    walk(c, visit);
+  }
+};
+
+const remove = (el: Element, parent: Node) => {
+  const list = children(parent);
+  list.splice(list.indexOf(el), 1);
+};
+
+const fetchText = async (url: string): Promise<string> => {
+  const res = await fetch(url, { headers: { "User-Agent": USER_AGENT, "Api-User-Agent": USER_AGENT } });
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  return res.text();
+};
+
+const configField = (config: string, name: string): string | null =>
+  new RegExp(`"${name}"\\s*:\\s*("(?:[^"\\\\]|\\\\.)*"|\\d+)`).exec(config)?.[1] ?? null;
+
+/** Keeps MediaWiki's inline config script, drops every other script; returns the config text. */
+export const stripScripts = (doc: Node): string | null => {
+  let config: string | null = null;
+  walk(doc, (el, parent) => {
+    if (el.tagName !== "script") return;
+    const text = textOf(el);
+    if (!attr(el, "src") && config === null && text.includes('"wgArticleId"')) {
+      config = text;
+      return;
+    }
+    remove(el, parent);
+  });
+  return config;
+};
+
+const loadManifest = (): Manifest => {
+  const path = join(FIXTURES_DIR, "manifest.json");
+  return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as Manifest) : { pages: [], resources: {} };
+};
+
+const writeGz = (relative: string, text: string) => {
+  const path = join(FIXTURES_DIR, relative);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, gzipSync(text, { level: 9, mtime: 0 } as never));
+};
+
+export const attribution = (m: Manifest): string =>
+  [
+    "# Fixture attribution",
+    "",
+    "The pages in `pages/` are copies of Wikipedia articles, saved by `tools/fixture-capture` as test fixtures.",
+    "Their text is by Wikipedia's contributors and licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/);",
+    "the history of each revision lists its authors. Scripts were removed; images were not saved. Wikipedia is a trademark of the Wikimedia Foundation.",
+    "",
+    "| Article | Revision | Captured |",
+    "| --- | --- | --- |",
+    ...[...m.pages]
+      .sort((a, b) => a.pageName.localeCompare(b.pageName))
+      .map((p) => `| [${p.title}](${ORIGIN}/wiki/${encodeURIComponent(p.pageName)}) | [${p.rev}](${ORIGIN}/w/index.php?oldid=${p.rev}) (page ${p.pageId}) | ${p.capturedAt.slice(0, 10)} |`),
+    "",
+  ].join("\n");
+
+export const capture = async (title: string, manifest: Manifest): Promise<PageEntry> => {
+  const url = `${ORIGIN}/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}`;
+  const doc = parse(await fetchText(url));
+  const config = stripScripts(doc);
+  if (!config) throw new Error(`${title}: no inline MediaWiki config script (is this an article page?)`);
+  const pageId = Number(configField(config, "wgArticleId"));
+  const rev = Number(configField(config, "wgCurRevisionId"));
+  const pageName = JSON.parse(configField(config, "wgPageName") ?? '""') as string;
+  const displayTitle = JSON.parse(configField(config, "wgTitle") ?? '""') as string;
+  if (!pageId || !rev || !pageName) throw new Error(`${title}: incomplete config (page ${pageId}, revision ${rev})`);
+
+  const stylesheets: string[] = [];
+  walk(doc, (el) => {
+    if (el.tagName === "link" && attr(el, "rel") === "stylesheet" && attr(el, "href")) stylesheets.push(new URL(attr(el, "href")!, ORIGIN).href);
+  });
+  for (const css of stylesheets) {
+    if (manifest.resources[css]) continue;
+    const file = `resources/${createHash("sha1").update(css).digest("hex").slice(0, 16)}.css.gz`;
+    writeGz(file, await fetchText(css));
+    manifest.resources[css] = file;
+  }
+
+  const file = `pages/en/${pageName.replace(/[^A-Za-z0-9_().-]/g, "_")}.html.gz`;
+  writeGz(file, serialize(doc));
+  const entry: PageEntry = {
+    lang: "en",
+    title: displayTitle,
+    pageName,
+    pageId,
+    rev,
+    engine: "legacy",
+    url,
+    file,
+    stylesheets,
+    capturedAt: new Date().toISOString(),
+  };
+  manifest.pages = [...manifest.pages.filter((p) => !(p.pageName === pageName && p.engine === entry.engine)), entry];
+  return entry;
+};
+
+const main = async () => {
+  const titles = process.argv.slice(2);
+  if (titles.length === 0) throw new Error("Usage: pnpm capture <Title> [<Title>...]");
+  const manifest = loadManifest();
+  for (const title of titles) {
+    const entry = await capture(title, manifest);
+    console.log(`captured ${entry.pageName}: page ${entry.pageId}, revision ${entry.rev}, ${entry.stylesheets.length} stylesheets`);
+  }
+  manifest.pages.sort((a, b) => a.pageName.localeCompare(b.pageName));
+  writeFileSync(join(FIXTURES_DIR, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
+  writeFileSync(join(FIXTURES_DIR, "ATTRIBUTION.md"), attribution(manifest));
+};
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main().catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  });
+}

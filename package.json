@@ -14,7 +14,8 @@
     "lint": "eslint .",
     "test:e2e": "pnpm --filter @webwiz/extension test:e2e",
     "gates": "node tools/gates/run.ts",
-    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm gates"
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm gates",
+    "capture": "pnpm --filter @webwiz/fixture-capture capture"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",

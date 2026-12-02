@@ -84,6 +84,7 @@ Fill these in as the scripts land, and keep them current:
 - `pnpm typecheck`: TypeScript in every package (`sim` and `protocol` compile without the DOM library)
 - `pnpm gates`: permissions, bundle budget, no WebAssembly or remote code (needs `pnpm build` first)
 - `pnpm check`: lint, typecheck, test, build and gates; `pnpm test:e2e` covers the rest of the CI gates
+- `pnpm capture <Title> [<Title>...]`: save Wikipedia pages as fixtures in `packages/test-fixtures` (page views anonymous; contact details only from `WIKIMEDIA_CONTACT`)
 - `pnpm --filter @webwiz/protocol golden:update`: regenerate normalization goldens, only after bumping `NORM_VERSION`
 
 ## Testing notes
