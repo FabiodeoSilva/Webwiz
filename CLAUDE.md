@@ -46,7 +46,7 @@ Then slice 4 (saving and link travel, through the relay) and S12 (ghost runs).
 
 ## CI gates (must stay green)
 
-Zero idle cost · restore (fixture DOM byte-identical after dismiss) · import rules · `game.js` ≤ 400 KB gzipped · frame budget (≥ 50 fps on the longest fixture) · page-action safety · latency (end-to-end at 250 ms) · telemetry (closed list, no page identifiers) · required permissions unchanged · normalization goldens match `normVersion`.
+Zero idle cost · restore (fixture DOM byte-identical after dismiss) · import rules · `game.js` ≤ 400 KB gzipped · frame budget (≥ 50 fps on the longest fixture) · page-action safety · latency (end-to-end at 250 ms) · telemetry (closed list, no page identifiers) · required permissions unchanged · normalization goldens match `normVersion` · S11 anchor invariance (text across skins; the layout matrix: pairwise on PRs, full on `main`).
 
 Never skip, disable or loosen a gate to get a build through. Fix the cause, or ask.
 
@@ -83,6 +83,7 @@ Fill these in as the scripts land, and keep them current:
 - `pnpm lint`: ESLint, including the import rules
 - `pnpm typecheck`: TypeScript in every package (`sim` and `protocol` compile without the DOM library)
 - `pnpm gates`: permissions, bundle budget, no WebAssembly or remote code (needs `pnpm build` first)
+- `pnpm test:matrix`: S11's layout matrix (Playwright); pairwise by default, the full matrix with `S11_MATRIX=full`
 - `pnpm check`: lint, typecheck, test, build and gates; `pnpm test:e2e` covers the rest of the CI gates
 - `pnpm capture [--engine legacy|parsoid|both] [--content-only] [--skin ...] <Title> [<Title>...]`: save Wikipedia pages as fixtures in `packages/test-fixtures`, both HTML engines by default; `--content-only` keeps only the article content, for S5 pairs; `--skin vector|minerva|all` adds legacy Vector and the mobile skin, for S11 (page views anonymous; contact details only from `WIKIMEDIA_CONTACT`)
 - `pnpm --filter @webwiz/protocol golden:update`: regenerate normalization goldens, only after bumping `NORM_VERSION`

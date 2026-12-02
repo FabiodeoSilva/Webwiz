@@ -1,6 +1,6 @@
-// Loaded into a captured page by anchors.spec.ts (bundled there, never shipped):
-// the adapters' exact anchors (ADR-020), checked in real Chromium against the
-// browser's own hit test.
+// Loaded into a captured page by anchors.spec.ts and anchors-matrix.spec.ts (bundled
+// there, never shipped): the adapters' exact anchors (ADR-020), checked in real
+// Chromium against the browser's own hit test.
 import { anchorAt, anchorOfCaret, boxOf, contentRoot, graphemeAt, pointOf, readPage, type Reading } from "@webwiz/adapters";
 import { blockRef, type Anchor } from "@webwiz/protocol";
 
@@ -53,7 +53,13 @@ const probe = {
   sample(count: number, seed: number): { anchors: Anchor[]; excluded: Record<string, number> } {
     const r = now();
     const random = seeded(seed);
-    const text = r.blocks.filter((b) => b.text.length > 0 && b.spans?.length);
+    // In a fixed order that doesn't depend on the layout (the mobile skin moves the lead
+    // paragraph): the same seed draws the same anchors in every layout of a page.
+    const text = r.blocks
+      .filter((b) => b.text.length > 0 && b.spans?.length)
+      .map((b) => ({ b, ref: blockRef(b) }))
+      .sort((x, y) => x.ref.fp - y.ref.fp || x.ref.occ - y.ref.occ)
+      .map((x) => x.b);
     const anchors: Anchor[] = [];
     const excluded = { hidden: 0, collapsed: 0, covered: 0 };
     for (let tries = 0; anchors.length < count && tries < count * 50; tries++) {
