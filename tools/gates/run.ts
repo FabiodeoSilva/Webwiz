@@ -6,6 +6,7 @@ import { requireBuild } from "./build-output.ts";
 import { checkBundleSize } from "./bundle-size.ts";
 import { checkCodegen } from "./codegen.ts";
 import { checkPermissions } from "./permissions.ts";
+import { checkPlaytestTools } from "./playtest-tools.ts";
 import { checkRemoteCode } from "./remote-code.ts";
 
 requireBuild();
@@ -15,6 +16,7 @@ const results: [string, string[]][] = [
   ["Bundle budget", size.problems],
   ["No WebAssembly or remote code", checkRemoteCode()],
   ["No code generation in the game", checkCodegen()],
+  ["No playtest tools in production", checkPlaytestTools()],
 ];
 
 let failed = false;

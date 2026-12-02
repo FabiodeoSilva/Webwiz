@@ -4,11 +4,11 @@ import { createTypeScriptImportResolver } from "eslint-import-resolver-typescrip
 import importX from "eslint-plugin-import-x";
 import tseslint from "typescript-eslint";
 
-const PACKAGES = ["protocol", "sim", "content", "adapters", "render", "effects", "platform", "test-fixtures"];
+const PACKAGES = ["protocol", "sim", "content", "adapters", "render", "effects", "platform", "test-fixtures", "tuning-panel", "level-inspector"];
 
 // Section 4.2: which workspace packages each one may import, at runtime or for types only.
 const BOUNDARIES = {
-  "apps/extension": { runtime: ["adapters", "render", "effects", "platform", "sim", "content", "protocol"], types: [] },
+  "apps/extension": { runtime: ["adapters", "render", "effects", "platform", "sim", "content", "protocol", "tuning-panel", "level-inspector"], types: [] },
   "packages/effects": { runtime: ["platform", "protocol"], types: ["sim"] },
   "packages/adapters": { runtime: ["protocol"], types: ["sim"] },
   "packages/render": { runtime: [], types: ["sim"] },
@@ -17,11 +17,14 @@ const BOUNDARIES = {
   "packages/protocol": { runtime: [], types: [] },
   "packages/content": { runtime: [], types: [] },
   "packages/test-fixtures": { runtime: [], types: [] },
+  // S1 playtest tools (owner decision D2): bundled only in the playtest build.
+  "tools/tuning-panel": { runtime: ["content"], types: [] },
+  "tools/level-inspector": { runtime: [], types: ["sim"] },
 };
 
 const boundaryPatterns = (dir) => {
   const { runtime, types } = BOUNDARIES[dir];
-  const self = dir.startsWith("packages/") ? dir.slice("packages/".length) : null;
+  const self = dir.startsWith("packages/") || dir.startsWith("tools/") ? dir.slice(dir.indexOf("/") + 1) : null;
   return PACKAGES.filter((p) => p !== self && !runtime.includes(p)).map((p) => {
     const typesOnly = types.includes(p);
     return {

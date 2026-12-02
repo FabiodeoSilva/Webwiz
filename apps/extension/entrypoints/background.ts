@@ -23,7 +23,8 @@ export default defineBackground({
     // toolbar, so the tests call the same toggle the button does, and read the
     // worker's state. The latency build also reports the delay the local
     // authority will inject (ADR-011).
-    if (import.meta.env.MODE === "e2e") {
+    // A direct read, so the build replaces it and drops the hooks from every other build.
+    if (import.meta.env.MODE === "e2e" || (import.meta.env.MODE === "playtest" && import.meta.env.WXT_E2E_HOOKS === "1")) {
       const latencyMs = Number((import.meta.env as Record<string, string | undefined>)["WXT_LATENCY_MS"] ?? 0);
       (globalThis as { __webwizE2E?: unknown }).__webwizE2E = {
         ...coordinator,

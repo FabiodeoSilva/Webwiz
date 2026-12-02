@@ -16,6 +16,7 @@ import { WIZARD_SIZE, createDocumentLayer, createPlaceholderWizard, createScreen
 import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type GameInstance } from "./game-instance";
 import { isDismissKey } from "./input";
 import { startPlay } from "./play";
+import { mountPlaytestTools } from "./playtest";
 
 export type StartResult = "started" | "already-running" | "ineligible" | "no-identity" | "orphaned";
 
@@ -130,6 +131,11 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       // Frames run outside this start-up's try, so each one ends the game on a crash itself.
       guard: (work) => startOrTeardown(work, end),
     });
+
+    // S1 playtest build only: the tuning panel and the level inspector.
+    if (import.meta.env.MODE === "playtest") {
+      mountPlaytestTools({ doc, win, screenRoot: screen.root, screenHost: screen.host, documentRoot: layer.root, play, disposables });
+    }
 
     registry[GAME_INSTANCE_KEY] = {
       dismiss: end,

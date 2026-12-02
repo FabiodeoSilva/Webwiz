@@ -38,6 +38,17 @@ jobs:
       - name: Permissions, bundle budget, no WebAssembly or remote code
         run: pnpm gates
 
+      # S1 playtest build (docs/playtest/S1.md): the zip to unpack and load in Chrome
+      # or Edge. Uploaded on every run, before the end-to-end suite, so a red test
+      # never holds back a playtest.
+      - name: S1 playtest build
+        run: pnpm --filter @webwiz/extension zip:playtest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webwiz-s1-playtest
+          path: apps/extension/.output/chrome-mv3-playtest
+          retention-days: 30
+
       - name: Install Chromium for Playwright
         run: pnpm --filter @webwiz/extension exec playwright install --with-deps chromium
       - name: Zero idle cost (page), restore, frame budget, latency (build setting only until slice 3)

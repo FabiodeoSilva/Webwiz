@@ -47,6 +47,9 @@ importers:
       '@webwiz/effects':
         specifier: workspace:*
         version: link:../../packages/effects
+      '@webwiz/level-inspector':
+        specifier: workspace:*
+        version: link:../../tools/level-inspector
       '@webwiz/platform':
         specifier: workspace:*
         version: link:../../packages/platform
@@ -59,6 +62,9 @@ importers:
       '@webwiz/sim':
         specifier: workspace:*
         version: link:../../packages/sim
+      '@webwiz/tuning-panel':
+        specifier: workspace:*
+        version: link:../../tools/tuning-panel
     devDependencies:
       '@types/node':
         specifier: 26.6.11
@@ -155,6 +161,26 @@ importers:
       parse5:
         specifier: 8.1.1
         version: 8.1.1
+
+  tools/level-inspector:
+    dependencies:
+      '@webwiz/sim':
+        specifier: workspace:*
+        version: link:../../packages/sim
+    devDependencies:
+      happy-dom:
+        specifier: 21.0.4
+        version: 21.0.4
+
+  tools/tuning-panel:
+    dependencies:
+      '@webwiz/content':
+        specifier: workspace:*
+        version: link:../../packages/content
+    devDependencies:
+      happy-dom:
+        specifier: 21.0.4
+        version: 21.0.4
 
 packages:
 

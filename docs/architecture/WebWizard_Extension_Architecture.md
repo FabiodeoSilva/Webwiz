@@ -227,7 +227,8 @@ web-wizard/
 ### 4.2 Dependency rules (enforced in CI)
 
 ```
-apps/extension ──▶ adapters, render, effects, platform, sim, content, protocol
+apps/extension ──▶ adapters, render, effects, platform, sim, content, protocol,
+                   tuning-panel, level-inspector (playtest build only)
 effects ────────▶ platform, sim (event types), protocol
 adapters ───────▶ protocol, sim (types only)
 render ─────────▶ sim (types only)
@@ -235,7 +236,11 @@ platform ───────▶ protocol
 sim ────────────▶ protocol, content (types)   ✗ DOM ✗ chrome.* ✗ clocks ✗ Math.random
 protocol ───────▶ (nothing)                   ✗ DOM ✗ chrome.*
 content ────────▶ (nothing)                   data + schemas only
+tools/tuning-panel ─▶ content                 S1 playtest build only (owner decision D2)
+tools/level-inspector ─▶ sim (types only)     S1 playtest build only
 ```
+
+**The S1 playtest tools** are mounted by `apps/extension/lib/playtest.ts` only when the extension is built with `--mode playtest`; the production build drops them, and the gate "No playtest tools in production" (`pnpm gates`) checks that neither tool's marker appears anywhere in it.
 
 **Test code** (`test/` and `e2e/` in any package or app) may also read `@webwiz/test-fixtures`.
 
@@ -854,6 +859,7 @@ These checks fail the build. They're cheap to set up while the codebase is small
 | Restore | A fixture's DOM after a session and dismiss differs from before summon | `pnpm test:e2e` (`e2e/restore.spec.ts`) |
 | Import rules | A package imports across a forbidden boundary (Section 4.2) | `pnpm lint`: the boundary table in `eslint.config.mjs` mirrors Section 4.2 (type-only edges included), plus no relative imports between packages, no clocks or `Math.random` in `sim` and `protocol`, no `eval`, no `innerHTML`, no page storage |
 | Bundle budget | `game.js` exceeds 400 KB gzipped, or `relay.js` exceeds 1 KB (ADR-016) | `pnpm gates` (`tools/gates/bundle-size.ts`) |
+| No playtest tools in production | The production build contains the S1 tuning panel or level inspector | `pnpm gates` (`tools/gates/playtest-tools.ts`) |
 | Frame budget | The longest fixture runs below 50 fps, or a per-frame budget in Section 9 is exceeded | `pnpm test:e2e` (`e2e/frame-budget.spec.ts`): on Photosynthesis, the longest captured page, while the wizard runs: ≥ 50 fps, summon → playable ≤ 500 ms, the game's frame work (engine, drawing, camera) ≤ 5 ms; scanning ≤ 8 ms per frame before playable and ≤ 2 ms during play at the 95th percentile, no frame over twice that, over the frames of 8 pooled summons of the longest fixture (`e2e/layout-scan.spec.ts`). Physics joins the frame budget with slice 3 |
 | Page-action safety | Any action outside the allowlist fires (Section 5.13) | `pnpm test` (`packages/adapters/test/pageActions.test.ts`): every element of a page holding every kind of Wikipedia control |
 | Latency | The end-to-end suite fails with the local authority delaying replies by 250 ms (ADR-011) | `pnpm test:e2e`: the suite runs against two builds, the second with `WXT_LATENCY_MS=250`. Until skeleton slice 3 wires the authority into the game, it only checks that the build carries the delay; slice 3 adds a real grab round trip |
@@ -917,6 +923,8 @@ End-to-end tests serve pages in place of `*.wikipedia.org`, so CI never touches 
 | **S10** | Can the classifier handle everything on real pages, quickly? Do touch-based links feel natural with each density preset? | Every element on 50 fixtures classified (unknowns become crates), ≤ 0.2 ms each; testers use links without confusion in presets A, B and C |
 | **S11** | Do anchors land on the same character in every layout, and survive edits? (ADR-001 action items 3 and 4) | Random anchors resolved at widths 360–2560 px, every text size, both skins, desktop and mobile land on the same character; consecutive revision pairs from 50 article histories re-anchor at high confidence, and the measured rate becomes the target; normalization v1 frozen |
 | **S12** | Ghost runs: record a run in the multiplayer format (ADR-001 positions, ADR-002 keyframes) and replay it at another width, zoom, theme and a later revision. Do remote wizards look right? | Testers judge replays at three widths as plausible (hops at line breaks, jumps that fit, objects landing on the same words); the remote-wizard renderer is reusable for multiplayer and for ADR-003's skirmish prototype |
+
+**S1 as built (F0 week 3):** the playtest build (`pnpm --filter @webwiz/extension zip:playtest`; CI uploads it as `webwiz-s1-playtest` on every run) adds the tuning panel (backquote: every movement value and the three presets, live; "Copy values" as JSON; values in memory only, owner decision D5) and the level inspector (backslash: the level in play drawn over the page, one svg). The guide for testers is `docs/playtest/S1.md`. The numbers S1 settles on go into `content/tuning.ts`.
 
 *S3 runs inside the walking skeleton (Section 16.1). S11 and S12 are new in v0.4.*
 
