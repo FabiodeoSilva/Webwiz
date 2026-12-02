@@ -276,27 +276,28 @@ describe("game.ready racing a dismissal (no lock: the worker checks after record
 });
 
 describe("the relay in the summon page (back/forward cache, ADR-016)", () => {
-  it("is injected into the game tab's page when a game starts or moves, not on every page", async () => {
+  it("is injected right behind game.js at the summon, before game.ready can arrive", async () => {
     const { b, c } = setup();
     b.openTab(1);
     b.openTab(2);
     await c.toggleGame(1);
+    expect(b.injected).toEqual([1]);
+    expect(b.relayInjected).toEqual([1]); // already there if the player follows a link at once
     await c.gameReady(1, page(1));
-    expect(b.relayInjected).toEqual([1]); // the summon page loaded before the relay was registered
     await c.gameReady(1, page(2));
-    expect(b.relayInjected).toEqual([1]); // pages loaded during play already have it
+    expect(b.relayInjected).toEqual([1]); // game.ready never injects it; later pages have the registered relay
     await c.toggleGame(2);
-    await c.gameReady(2, page(3));
-    expect(b.relayInjected).toEqual([1, 2]); // the game moved to a page loaded before
+    expect(b.relayInjected).toEqual([1, 2]); // a summon in another tab gives that page its relay too
   });
 
-  it("isn't injected into a page whose game was dismissed meanwhile", async () => {
+  it("isn't injected when the summon finds a game to dismiss, or a page it can't script", async () => {
     const { b, c } = setup();
     b.openTab(1);
     await c.toggleGame(1);
-    b.hooks.beforeStateCheck = (tabId) => b.dismiss(tabId);
-    await c.gameReady(1, page(1));
-    expect(b.relayInjected).toEqual([]);
+    await c.toggleGame(1); // dismissed
+    b.unscriptable.add(9);
+    await c.toggleGame(9);
+    expect(b.relayInjected).toEqual([1]);
   });
 
   it("a page the worker can no longer script doesn't fail game.ready", async () => {

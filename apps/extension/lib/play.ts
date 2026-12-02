@@ -20,8 +20,14 @@ import { initialCamera, planCamera, type ScreenLayer } from "@webwiz/render";
 import { FIXED_DT, buildLevel, createWorld, fixedSteps, reanchor, step, type Level, type World } from "@webwiz/sim";
 import { createKeyInput, isTyping } from "./input";
 
-/** Layout scanning per frame (Section 9: scanning ≤ 2 ms). */
-export const SCAN_BUDGET_MS = 2;
+/**
+ * Scanning per frame (Section 9; ruling 4 on the week 2 report): up to 8 ms a
+ * frame before the game is playable, 2 ms during play. The unit of work is a
+ * line, so a frame overruns its budget by one line at most.
+ */
+export const SCAN_BUDGET_MS = { loading: 8, playing: 2 } as const;
+/** Scan frame times kept for the budget check, per phase. */
+const MAX_FRAME_RECORDS = 20_000;
 /** Rescan triggers settle for this long before a rescan starts. */
 const RESCAN_DEBOUNCE_MS = 150;
 /** A scroll this soon after the player's own scroll input (wheel, touch, keys, scrollbar) is theirs. */
@@ -50,7 +56,13 @@ export type PlayStatus = {
   scan: { density: PlatformDensity; scanned: number; total: number; maxStepMs: number };
   playing: boolean;
   /** Section 9 checks: summon → playable, and the longest frame of engine plus drawing plus camera. */
-  perf: { playableAfterMs: number | null; maxFrameMs: number };
+  perf: {
+    playableAfterMs: number | null;
+    maxFrameMs: number;
+    scannerBuildMs: number;
+    /** How long each frame's scan took, in ms, before playable and during play (the ruling 4 budget check). */
+    scanFrames: { loading: number[]; playing: number[] };
+  };
 };
 
 export const startPlay = (o: PlayOptions) => {
@@ -59,7 +71,9 @@ export const startPlay = (o: PlayOptions) => {
   const makeScanner = (density: PlatformDensity): Scanner =>
     createScanner({ doc, win, root: o.root, density, now: () => win.performance.now() });
 
+  const ctorStart = win.performance.now();
   let scanner = makeScanner(tuning.density);
+  const scannerBuildMs = win.performance.now() - ctorStart;
   let scanning = true;
   /** What the rescan in progress was for: a content change re-reads the text, so anchors don't carry over. */
   let renormalized = false;
@@ -78,6 +92,7 @@ export const startPlay = (o: PlayOptions) => {
   const startedAt = win.performance.now();
   let playableAfterMs: number | null = null;
   let maxFrameMs = 0;
+  const scanFrames = { loading: [scannerBuildMs] as number[], playing: [] as number[] }; // building the scanner is scan work too
   const reducedMotion = win.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
   const swapIn = (level: Level) => {
@@ -98,7 +113,11 @@ export const startPlay = (o: PlayOptions) => {
 
   const scanWork = () => {
     if (!scanning) return;
-    if (!scanner.step(SCAN_BUDGET_MS)) return;
+    const phase = world ? "playing" : "loading";
+    const t0 = win.performance.now();
+    const done = scanner.step(SCAN_BUDGET_MS[phase]);
+    if (scanFrames[phase].length < MAX_FRAME_RECORDS) scanFrames[phase].push(win.performance.now() - t0);
+    if (!done) return;
     scanning = false;
     swapIn(buildLevel(scanner.levelInput()));
     renormalized = false;
@@ -139,11 +158,22 @@ export const startPlay = (o: PlayOptions) => {
     o.screen.pointTo(result.arrow);
   };
 
+  // The scan runs in a task posted right after each frame, once the browser has
+  // laid the page out: its reads then cost nothing extra. From inside the frame,
+  // the first read after any change (an image loaded, the window resized) would
+  // pay for laying out the whole article.
+  const afterFrame = new MessageChannel();
+  afterFrame.port1.onmessage = () => o.guard(scanWork);
+  disposables.add(() => {
+    afterFrame.port1.onmessage = null;
+    afterFrame.port1.close();
+  });
+
   const frame = (t: number) => {
     o.guard(() => {
       const elapsed = last === null ? 0 : (t - last) / 1000;
       last = t;
-      scanWork();
+      if (scanning) afterFrame.port2.postMessage(0);
       const t0 = win.performance.now();
       simWork(elapsed);
       cameraWork();
@@ -241,7 +271,7 @@ export const startPlay = (o: PlayOptions) => {
       camera: camera.mode,
       scan: { density: scanner.density, ...scanner.progress },
       playing: world !== null,
-      perf: { playableAfterMs, maxFrameMs },
+      perf: { playableAfterMs, maxFrameMs, scannerBuildMs, scanFrames },
     }),
     level: () => scanner.levelInput(),
     setDensity: (density: PlatformDensity) => {

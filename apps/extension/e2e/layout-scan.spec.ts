@@ -1,6 +1,6 @@
 // The layout scan (extension doc, Section 5.5) on captured Wikipedia pages, in
 // real Chromium with Wikipedia's stylesheets.
-import { manifest } from "@webwiz/test-fixtures";
+import { manifest, pageHtml } from "@webwiz/test-fixtures";
 import { articleUrl, expect, gameCall, gameStatus, test, toggleGame } from "./fixtures";
 
 type Platform = { x0: number; x1: number; y: number; blockId: number; charStart: number; charEnd: number; kind: string };
@@ -109,15 +109,36 @@ for (const page of manifest().pages) {
   });
 }
 
-test("the scan stays near its per-frame budget on the longest page", async ({ context, serviceWorker }) => {
-  const url = articleUrl("Photosynthesis");
+// Ruling 4 on the week 2 report: the unit of work is a line; up to 8 ms a frame
+// before the game is playable, 2 ms during play. Checked as written: the 95th
+// percentile of scan frames within the budget, and no frame over twice it.
+const LONGEST = [...manifest().pages].sort((a, b) => pageHtml(b).length - pageHtml(a).length)[0]!.pageName;
+
+const p95 = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.ceil(xs.length * 0.95) - 1)] as number;
+
+test(`scan frames stay within budget on the longest fixture (${LONGEST})`, async ({ context, serviceWorker }) => {
+  const url = articleUrl(LONGEST);
   const tab = await context.newPage();
   await tab.setViewportSize({ width: 1280, height: 800 });
   await tab.goto(url);
   await toggleGame(serviceWorker, url);
-  await gameCall(serviceWorker, url, "setDensity", "A"); // the costliest preset
+  await expect.poll(async () => (await gameStatus(serviceWorker, url))?.playing, { timeout: 15_000 }).toBe(true);
   await scanned(serviceWorker, url);
-  const { maxStepMs } = (await gameStatus(serviceWorker, url))!.scan;
-  console.log(`longest scan step on Photosynthesis, preset A: ${maxStepMs.toFixed(2)} ms`);
-  expect(maxStepMs).toBeLessThan(8); // 2 ms budget, plus at most one block finishing
+  // Scanning during play: switch to the costliest preset, then reflow the page.
+  await gameCall(serviceWorker, url, "setDensity", "A");
+  await scanned(serviceWorker, url);
+  await tab.setViewportSize({ width: 1000, height: 800 });
+  await tab.waitForTimeout(400);
+  await scanned(serviceWorker, url);
+
+  const { loading, playing } = (await gameStatus(serviceWorker, url))!.perf.scanFrames;
+  const summary = (xs: number[]) => `${xs.length} frames, p95 ${p95(xs).toFixed(2)} ms, max ${Math.max(...xs).toFixed(2)} ms`;
+  console.log(`${LONGEST} scan: before playable ${summary(loading)}; during play ${summary(playing)}`);
+  console.log("LOADING", loading.map((x) => x.toFixed(1)).join(" "));
+  expect(loading.length).toBeGreaterThanOrEqual(5);
+  expect(playing.length).toBeGreaterThanOrEqual(20);
+  expect(p95(loading)).toBeLessThanOrEqual(8);
+  expect(Math.max(...loading)).toBeLessThanOrEqual(16);
+  expect(p95(playing)).toBeLessThanOrEqual(2);
+  expect(Math.max(...playing)).toBeLessThanOrEqual(4);
 });

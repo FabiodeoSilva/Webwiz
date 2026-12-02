@@ -8,7 +8,7 @@
 // - The scan is incremental: blocks near the viewport first, within a time budget
 //   per frame (≤ 2 ms, Section 9). Layout reads are grouped per block.
 
-import { normalize, type NormBlock, type TextSpan } from "@webwiz/protocol";
+import { createNormalizer, type NormBlock, type TextSpan } from "@webwiz/protocol";
 import type { LevelInput, PlatformDensity, PlatformInput, SolidInput } from "@webwiz/sim";
 import { toNormTree } from "./dom-tree.js";
 
@@ -31,16 +31,24 @@ export type Line = { x0: number; x1: number; top: number; bottom: number; start:
 
 const hasArea = (b: Box) => b.right > b.left && b.bottom > b.top;
 
+export type Fragmenter = {
+  /** Finds where the next line starts (one unit of the scan's work); true when every line is found. */
+  step(): boolean;
+  fragments(): Fragment[];
+};
+
 /**
- * Splits one text node into per-line fragments. getClientRects() gives a box per
- * line; the offset where each line starts is found by binary search over
- * character boxes. Collapsed whitespace has an empty box: like the browser, it
- * hangs on the line of the visible character before it.
+ * Splits one text node into per-line fragments, one line per step, so a long
+ * text node spreads over frames (ruling 4 on the week 2 report).
+ * getClientRects() gives a box per line; the offset where each line starts is
+ * found by binary search over character boxes. Collapsed whitespace has an empty
+ * box: like the browser, it hangs on the line of the visible character before it.
  */
-export const nodeFragments = <N>(layout: TextLayout<N>, span: TextSpan<N>): Fragment[] => {
+export const createFragmenter = <N>(layout: TextLayout<N>, span: TextSpan<N>): Fragmenter => {
   const boxes = layout.fragments(span.node).filter(hasArea);
   const length = span.norm.length - 1;
-  if (boxes.length === 0 || length <= 0) return [];
+  const starts = [0];
+  if (boxes.length === 0 || length <= 0) return { step: () => true, fragments: () => [] };
   const visibleTop = (j: number): number | null => {
     const b = layout.charBox(span.node, j);
     return b && hasArea(b) ? b.top : null;
@@ -58,24 +66,38 @@ export const nodeFragments = <N>(layout: TextLayout<N>, span: TextSpan<N>): Frag
     }
     return Number.NEGATIVE_INFINITY;
   };
-  const starts = [0];
-  for (let i = 1; i < boxes.length; i++) {
-    const lineTop = (boxes[i] as Box).top;
-    // Clamped: more boxes than line starts left (bidi runs, a failed search) must not index past the span.
-    let lo = Math.min(length, (starts[i - 1] as number) + 1);
-    let hi = length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (topAt(mid) >= lineTop - 1) hi = mid;
-      else lo = mid + 1;
-    }
-    starts.push(lo);
-  }
-  return boxes.map((box, i) => ({
-    box,
-    start: span.norm[starts[i] as number] as number,
-    end: span.norm[i + 1 < boxes.length ? (starts[i + 1] as number) : length] as number,
-  }));
+  return {
+    step() {
+      const i = starts.length;
+      if (i >= boxes.length) return true;
+      const lineTop = (boxes[i] as Box).top;
+      // Clamped: more boxes than line starts left (bidi runs, a failed search) must not index past the span.
+      let lo = Math.min(length, (starts[i - 1] as number) + 1);
+      let hi = length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (topAt(mid) >= lineTop - 1) hi = mid;
+        else lo = mid + 1;
+      }
+      starts.push(lo);
+      return starts.length >= boxes.length;
+    },
+    fragments: () =>
+      starts.length < boxes.length
+        ? []
+        : boxes.map((box, i) => ({
+            box,
+            start: span.norm[starts[i] as number] as number,
+            end: span.norm[i + 1 < boxes.length ? (starts[i + 1] as number) : length] as number,
+          })),
+  };
+};
+
+/** All of a text node's line fragments at once. */
+export const nodeFragments = <N>(layout: TextLayout<N>, span: TextSpan<N>): Fragment[] => {
+  const f = createFragmenter(layout, span);
+  while (!f.step());
+  return f.fragments();
 };
 
 /**
@@ -167,10 +189,14 @@ export const clipToSolids = (p: PlatformInput, solids: readonly SolidInput[]): P
   return widest ? { ...p, x0: widest[0], x1: widest[1] } : null;
 };
 
-/** The real layout reads, through one reused Range. */
-export const domTextLayout = (doc: Document): TextLayout<Node> => {
+/** The real layout reads, through one reused Range: viewport coordinates, or document ones given the window. */
+export const domTextLayout = (doc: Document, win?: Window): TextLayout<Node> => {
   const range = doc.createRange();
-  const toBox = (r: DOMRect): Box => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+  const toBox = (r: DOMRect): Box => {
+    const x = win ? win.scrollX : 0;
+    const y = win ? win.scrollY : 0;
+    return { left: r.left + x, top: r.top + y, right: r.right + x, bottom: r.bottom + y };
+  };
   return {
     fragments: (node) => {
       range.selectNodeContents(node);
@@ -201,61 +227,155 @@ export type ScannerOptions = {
 };
 
 export type Scanner = {
-  /** Scans until the budget runs out; true once every block is scanned. */
+  /**
+   * Scans until the budget runs out, in units of one line (or one block's text,
+   * one solid, one block's position); a unit started in time may finish past it.
+   * True once every block is scanned.
+   */
   step(budgetMs: number): boolean;
   /** The level as scanned so far. */
   levelInput(): LevelInput;
   /** Switches preset and rescans every block (the S1 tuning panel). */
   setDensity(density: PlatformDensity): void;
-  /** Rescans everything, nearest the viewport first (layout changed). */
+  /** Re-measures everything, nearest the viewport first (layout changed); the text is kept. */
   rescan(): void;
   readonly density: PlatformDensity;
-  /** Blocks scanned of all, and the longest single step so far (the per-frame budget check). */
+  /** Blocks scanned of all (0 of 0 while the text is still being read), and the longest step so far. */
   readonly progress: { scanned: number; total: number; maxStepMs: number };
 };
 
+type Job = { block: NormBlock<Node>; span: number; fragmenter: Fragmenter | null; fragments: Fragment[] };
+
+/**
+ * The scan, as one queue of small units of work (extension doc, Section 5.5;
+ * ruling 4 on the week 2 report): read the text a block at a time (resumable
+ * normalization over a lazily converted tree); find the solids, one element at a
+ * time; place the text blocks, one at a time, then sort them nearest the
+ * viewport first; then measure, one line at a time. Every read is turned into
+ * document coordinates when it's taken, so a scroll between frames can't shift
+ * half a block.
+ */
 export const createScanner = (o: ScannerOptions): Scanner => {
-  const layout = o.layout ?? domTextLayout(o.doc);
-  const blocks = normalize(toNormTree(o.root), { spans: true }) as NormBlock<Node>[];
+  const toDoc = (b: Box): Box => ({
+    left: b.left + o.win.scrollX,
+    right: b.right + o.win.scrollX,
+    top: b.top + o.win.scrollY,
+    bottom: b.bottom + o.win.scrollY,
+  });
+  const given = o.layout;
+  const layout: TextLayout<Node> = given
+    ? {
+        fragments: (node) => given.fragments(node).map(toDoc),
+        charBox: (node, offset) => {
+          const b = given.charBox(node, offset);
+          return b && toDoc(b);
+        },
+        contentBoxes: (el) => given.contentBoxes(el).map(toDoc),
+      }
+    : domTextLayout(o.doc, o.win); // document coordinates straight from each read
+  const normalizer = createNormalizer(toNormTree(o.root), { spans: true });
   const elementOf = (b: NormBlock<Node>) => b.el as Element;
-  const inSolid = (el: Element) => el.closest(SOLID_SELECTOR) !== null && o.root.contains(el.closest(SOLID_SELECTOR));
-  // Text blocks that can carry platforms; figures and text inside solids can't.
-  const candidates = blocks.filter((b) => b.kind !== "figure" && b.text !== "" && !inSolid(elementOf(b)));
-  const solidElements = Array.from(o.root.querySelectorAll(SOLID_SELECTOR)).filter((el) => !el.parentElement?.closest(SOLID_SELECTOR));
-
-  let density = o.density;
-  let solids: SolidInput[] | null = null;
-  const platforms = new Map<number, PlatformInput[]>();
-  let queue: NormBlock<Node>[] = [];
-  let maxStepMs = 0;
-
-  const enqueueAll = () => {
-    const mid = o.win.scrollY + o.win.innerHeight / 2;
-    const tops = new Map(candidates.map((b) => [b, elementOf(b).getBoundingClientRect().top + o.win.scrollY]));
-    queue = [...candidates].sort((a, b) => Math.abs((tops.get(a) as number) - mid) - Math.abs((tops.get(b) as number) - mid));
+  const inSolid = (el: Element) => {
+    const solid = el.closest(SOLID_SELECTOR);
+    return solid !== null && o.root.contains(solid);
   };
 
-  const scanSolids = (): SolidInput[] =>
-    solidElements.flatMap((el) => {
-      const r = el.getBoundingClientRect();
-      if (r.width <= 0 || r.height <= 0) return [];
-      return [{ x: r.left + o.win.scrollX, y: r.top + o.win.scrollY, w: r.width, h: r.height, blockId: -1 }];
-    });
+  let density = o.density;
+  let textBlocks: NormBlock<Node>[] = []; // blocks with text, once it's read
+  let candidates: NormBlock<Node>[] | null = null; // of those, the ones outside solids, once placed
+  let kept: NormBlock<Node>[] = [];
+  let solidElements: Element[] | null = null;
+  let solids: SolidInput[] = [];
+  let solidCursor = 0;
+  let placeCursor = 0;
+  const tops = new Map<NormBlock<Node>, number>();
+  let queue: NormBlock<Node>[] | null = null; // blocks left to measure, nearest the viewport first
+  let job: Job | null = null;
+  const platforms = new Map<number, PlatformInput[]>();
+  let maxStepMs = 0;
 
-  const scanBlock = (b: NormBlock<Node>) => {
-    const scrollX = o.win.scrollX;
-    const scrollY = o.win.scrollY;
-    let lines: Line[];
+  const startMeasuring = () => {
+    solidElements = null;
+    solids = [];
+    solidCursor = 0;
+    placeCursor = 0;
+    kept = [];
+    tops.clear();
+    queue = null;
+    job = null;
+    platforms.clear();
+  };
+
+  const finishBlock = (b: NormBlock<Node>, fragments: Fragment[]) => {
     let useDensity = density;
-    if (b.spans) {
-      lines = groupLines(b.spans.flatMap((s) => nodeFragments(layout, s)));
-    } else {
+    let parts = fragments;
+    if (!b.spans) {
       // No exact character map (NFC would change the text): a top-edge platform only.
-      lines = groupLines(layout.contentBoxes(elementOf(b)).filter(hasArea).map((box) => ({ box, start: 0, end: b.text.length })));
+      parts = layout
+        .contentBoxes(elementOf(b))
+        .filter(hasArea)
+        .map((box) => ({ box, start: 0, end: b.text.length }));
       useDensity = "B";
     }
-    const found = blockPlatforms(lines, { blockId: b.index, textLength: b.text.length, density: useDensity, scrollX, scrollY });
-    platforms.set(b.index, found.flatMap((p) => clipToSolids(p, solids ?? []) ?? []));
+    const found = blockPlatforms(groupLines(parts), { blockId: b.index, textLength: b.text.length, density: useDensity, scrollX: 0, scrollY: 0 });
+    platforms.set(
+      b.index,
+      found.flatMap((p) => clipToSolids(p, solids) ?? []),
+    );
+  };
+
+  /** One unit of work; false once there's none left. */
+  const unit = (): boolean => {
+    if (!normalizer.done) {
+      if (normalizer.step(() => true)) {
+        textBlocks = (normalizer.blocks() as NormBlock<Node>[]).filter((b) => b.kind !== "figure" && b.text !== "");
+      }
+      return true;
+    }
+    if (solidElements === null) {
+      solidElements = Array.from(o.root.querySelectorAll(SOLID_SELECTOR)).filter((el) => !el.parentElement?.closest(SOLID_SELECTOR));
+      return true;
+    }
+    if (solidCursor < solidElements.length) {
+      const r = toDoc((solidElements[solidCursor++] as Element).getBoundingClientRect());
+      if (r.right > r.left && r.bottom > r.top) solids.push({ x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top, blockId: -1 });
+      return true;
+    }
+    if (placeCursor < textBlocks.length) {
+      const b = textBlocks[placeCursor++] as NormBlock<Node>;
+      if (inSolid(elementOf(b))) return true; // text inside figures, tables and code gets no platforms
+      tops.set(b, elementOf(b).getBoundingClientRect().top + o.win.scrollY);
+      kept.push(b);
+      return true;
+    }
+    if (queue === null) {
+      candidates = kept;
+      const mid = o.win.scrollY + o.win.innerHeight / 2;
+      const distance = (b: NormBlock<Node>) => Math.abs((tops.get(b) as number) - mid);
+      queue = [...kept].sort((a, b) => distance(a) - distance(b));
+      return true;
+    }
+    if (job === null) {
+      const next = queue.shift();
+      if (!next) return false;
+      job = { block: next, span: 0, fragmenter: null, fragments: [] };
+    }
+    const spans = job.block.spans ?? [];
+    if (job.span >= spans.length) {
+      finishBlock(job.block, job.fragments);
+      job = null;
+      return true;
+    }
+    if (job.fragmenter === null) {
+      job.fragmenter = createFragmenter(layout, spans[job.span] as TextSpan<Node>); // reads the node's line boxes
+      return true;
+    }
+    if (job.fragmenter.step()) {
+      job.fragments.push(...job.fragmenter.fragments());
+      job.fragmenter = null;
+      job.span++;
+    }
+    return true;
   };
 
   const contentEmPx = () => {
@@ -264,38 +384,55 @@ export const createScanner = (o: ScannerOptions): Scanner => {
     return Number.isFinite(size) && size > 0 ? size : 14;
   };
 
-  enqueueAll();
+  const finished = () => normalizer.done && queue !== null && queue.length === 0 && job === null;
+
+  // Planning each frame (ruling 4 on the week 2 report). A frame ends when the
+  // next unit wouldn't fit: elapsed + a typical unit + a reserve > budget. The
+  // reserve is the largest recent spike (a minor garbage collection lands in about
+  // one frame in two while the text is read, 1–2.5 ms; a layout recomputed on our
+  // first read), at most half the budget, plus one clock tick: the page's clock
+  // ticks in 0.1 ms steps. The first unit of a frame always runs, so a slow unit
+  // can never stall the scan.
+  const TICK_MS = 0.1;
+  let typicalMs = TICK_MS;
+  let spikeMs = 2.5; // until measured: about the largest minor collection seen while reading the text
 
   return {
     step: (budgetMs) => {
       const start = o.now();
-      solids ??= scanSolids();
-      while (queue.length > 0 && o.now() - start < budgetMs) scanBlock(queue.shift() as NormBlock<Node>);
+      const reserve = Math.min(spikeMs, budgetMs / 2) + TICK_MS;
+      for (let first = true; ; first = false) {
+        const t = o.now();
+        if (!first && t - start + typicalMs + reserve > budgetMs) break;
+        const more = unit();
+        const d = o.now() - t;
+        typicalMs = Math.max(TICK_MS, typicalMs * 0.9 + d * 0.1);
+        spikeMs = Math.max(spikeMs, d);
+        if (!more) break;
+      }
+      spikeMs *= 0.9; // a spike fades over a few dozen frames
       maxStepMs = Math.max(maxStepMs, o.now() - start);
-      return queue.length === 0;
+      return finished();
     },
     levelInput: () => ({
-      platforms: candidates.flatMap((b) => platforms.get(b.index) ?? []),
-      solids: solids ?? [],
+      platforms: (candidates ?? []).flatMap((b) => platforms.get(b.index) ?? []),
+      solids,
       width: o.doc.documentElement.scrollWidth,
       height: o.doc.documentElement.scrollHeight,
       contentEmPx: contentEmPx(),
     }),
     setDensity: (d) => {
       density = d;
-      platforms.clear();
-      enqueueAll();
+      startMeasuring();
     },
-    rescan: () => {
-      solids = null;
-      platforms.clear();
-      enqueueAll();
-    },
+    rescan: startMeasuring,
     get density() {
       return density;
     },
     get progress() {
-      return { scanned: candidates.length - queue.length, total: candidates.length, maxStepMs };
+      const total = candidates?.length ?? 0;
+      const left = queue === null ? total : queue.length + (job ? 1 : 0);
+      return { scanned: total - left, total, maxStepMs };
     },
   };
 };

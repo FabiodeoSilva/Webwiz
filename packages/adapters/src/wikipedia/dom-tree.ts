@@ -1,25 +1,55 @@
 // The live page → protocol's DOM-free tree (ADR-001: normalization reads markup
 // only). Elements and text nodes carry references to the real DOM nodes, so
 // blocks point back to their elements and spans to their text nodes.
+//
+// The tree is lazy: each field is read from the DOM when normalization first
+// looks at it, and children are converted then too, so a scan's slices spread
+// the walk over the DOM (ruling 4 on the week 2 report). One small object per
+// node, getters on the prototype: the scan allocates little, so garbage
+// collection doesn't land in its frames.
 import type { NormNode } from "@webwiz/protocol";
 
 const ELEMENT_NODE = 1;
 const TEXT_NODE = 3;
 
-export const toNormTree = (root: Element): NormNode<Node> => {
-  const convert = (node: Node): NormNode<Node> | null => {
-    if (node.nodeType === TEXT_NODE) return { type: "text", text: node.nodeValue ?? "", ref: node };
-    if (node.nodeType !== ELEMENT_NODE) return null; // comments and the like carry no text
-    const el = node as Element;
-    const attrs: Record<string, string> = {};
-    const href = el.getAttribute("href");
-    if (href !== null) attrs["href"] = href; // the only attribute normalization reads (figure keys)
-    const children: NormNode<Node>[] = [];
-    for (const child of Array.from(el.childNodes)) {
-      const c = convert(child);
-      if (c) children.push(c);
+class LazyElement {
+  readonly type = "element" as const;
+  #tag: string | null = null;
+  #classes: string[] | null = null;
+  #attrs: Record<string, string> | null = null;
+  #children: NormNode<Node>[] | null = null;
+  constructor(readonly ref: Element) {}
+  get tag(): string {
+    return (this.#tag ??= this.ref.tagName.toLowerCase());
+  }
+  get classes(): string[] {
+    return (this.#classes ??= Array.from(this.ref.classList));
+  }
+  get attrs(): Record<string, string> {
+    if (this.#attrs === null) {
+      this.#attrs = {};
+      const href = this.ref.getAttribute("href");
+      if (href !== null) this.#attrs["href"] = href; // the only attribute normalization reads (figure keys)
     }
-    return { type: "element", tag: el.tagName.toLowerCase(), classes: Array.from(el.classList), attrs, children, ref: el };
-  };
-  return convert(root) as NormNode<Node>;
+    return this.#attrs;
+  }
+  get children(): NormNode<Node>[] {
+    if (this.#children === null) {
+      const children: NormNode<Node>[] = [];
+      for (let child = this.ref.firstChild; child; child = child.nextSibling) {
+        const c = convert(child);
+        if (c) children.push(c);
+      }
+      this.#children = children;
+    }
+    return this.#children;
+  }
+}
+
+const convert = (node: Node): NormNode<Node> | null => {
+  if (node.nodeType === TEXT_NODE) return { type: "text", text: node.nodeValue ?? "", ref: node };
+  if (node.nodeType !== ELEMENT_NODE) return null; // comments and the like carry no text
+  return new LazyElement(node as Element);
 };
+
+export const toNormTree = (root: Element): NormNode<Node> => new LazyElement(root);

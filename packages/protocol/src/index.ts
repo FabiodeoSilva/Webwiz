@@ -10,5 +10,6 @@ export * from "./limits.js";
 export * from "./messages.js";
 export * from "./metrics.js";
 export * from "./normalize.js";
+export * from "./span-check.js";
 export * from "./update-codec.js";
 export type * from "./types.js";

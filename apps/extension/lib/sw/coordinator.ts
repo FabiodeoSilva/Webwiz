@@ -113,6 +113,13 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     } catch {
       return "unavailable";
     }
+    // The summon page loaded before any relay registration, so it gets the relay
+    // now, right behind game.js: without it, coming back to this page from the
+    // back/forward cache wouldn't bring the game back (ADR-016, amendment 5).
+    // Injected here and not after game.ready, so a link followed at once can't
+    // beat it. Where the game started, the relay only listens for restores; on an
+    // ineligible page it reports once, hears "stale" and removes itself.
+    await api.scripting.executeScript({ target: { tabId }, files: ["/relay.js"] }).catch(() => undefined);
     return "summoned";
   };
 
@@ -133,7 +140,6 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
   /** The game started on an eligible article in the sender's tab. */
   const gameReady = async (tabId: number, page: PageRef): Promise<void> => {
     const current = await readActiveGame(session);
-    const newHere = !current || current.tabId !== tabId;
     if (current && current.tabId !== tabId) {
       // The wizard moves here: the old tab's game stops. A closed old tab is fine.
       await api.tabs.sendMessage(current.tabId, { v: 1, t: "game.stop", reason: "moved" }).catch(() => undefined);
@@ -153,12 +159,6 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
       const holder = (await readActiveGame(session))?.tabId;
       if (holder === undefined || holder === tabId) await endGame();
       return;
-    }
-    // The page the game started in loaded before the relay was registered, so it
-    // has no relay: without one, coming back to it from the back/forward cache
-    // wouldn't bring the game back. Pages loaded during play already have it.
-    if (newHere && state === "running") {
-      await api.scripting.executeScript({ target: { tabId }, files: ["/relay.js"] }).catch(() => undefined);
     }
   };
 

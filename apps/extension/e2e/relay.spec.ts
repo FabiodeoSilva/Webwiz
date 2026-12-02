@@ -159,6 +159,27 @@ test.describe("the relay with the back/forward cache (ADR-016)", () => {
     await expect.poll(async () => (await gameStatus(serviceWorker, KETTLE))?.page.pageId).toBe(4212345);
   });
 
+  test("a link followed before the worker has handled game.ready still leaves the summon page its relay", async ({ context, serviceWorker }) => {
+    // The cause of #23's CI failure: the relay reached the summon page only after
+    // game.ready and the worker's check, so a link followed sooner (CI's slower
+    // machine: 335–393 ms after the toolbar) could win, and Back never brought the
+    // game back. Here the worker is held busy for 500 ms while the link is followed.
+    const page = await context.newPage();
+    await page.goto(KETTLE);
+    await keep(page);
+    await toggleGame(serviceWorker, KETTLE);
+    const busy = serviceWorker.evaluate(() => {
+      const until = Date.now() + 500;
+      while (Date.now() < until);
+    });
+    await page.goto(WHISTLE);
+    await busy;
+    await expect.poll(async () => (await gameStatus(serviceWorker, WHISTLE))?.page.pageId).toBe(4212346);
+    await page.goBack({ waitUntil: "commit" });
+    expect(await restored(page)).toBe(true);
+    await expect.poll(async () => (await gameStatus(serviceWorker, KETTLE))?.page.pageId).toBe(4212345);
+  });
+
   test("after the game ends, each page from it wakes the worker once at most", async ({ context, serviceWorker }) => {
     const page = await context.newPage();
     await page.goto(KETTLE);

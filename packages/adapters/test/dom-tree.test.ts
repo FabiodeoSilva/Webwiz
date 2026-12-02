@@ -1,6 +1,6 @@
 // The adapter's DOM → tree conversion must give exactly the blocks a parse of the
 // same HTML gives (what tests and, later, the server use), on real captured pages.
-import { normalize, type NormNode } from "@webwiz/protocol";
+import { createNormalizer, normalize, spanViolations, type NormNode } from "@webwiz/protocol";
 import { manifest, pageHtml } from "@webwiz/test-fixtures";
 import { Window } from "happy-dom";
 import { parse } from "parse5";
@@ -57,5 +57,23 @@ describe.each(manifest().pages.map((p) => [p.pageName, p] as const))("toNormTree
     }
     const withSpans = blocks.filter((b) => b.spans !== undefined).length;
     expect(withSpans / blocks.length).toBeGreaterThan(0.98); // Wikipedia's text is NFC almost everywhere
+  });
+
+  it("keeps every span's round-trip invariants (ADR-001 offset map)", () => {
+    const failures = normalize(tree, { spans: true }).flatMap((b) =>
+      spanViolations(b, (node) => (node as Node).nodeValue ?? "").map((v) => `block ${b.index} (${b.text.slice(0, 30)}…): ${v}`),
+    );
+    expect(failures.slice(0, 5)).toEqual([]);
+  });
+
+  it("gives the same blocks when normalized in slices, on a tree converted lazily", () => {
+    const sliced = createNormalizer(toNormTree(root as Element), { spans: true });
+    let pauses = 0;
+    while (!sliced.step(() => true)) pauses++;
+    const whole = normalize(toNormTree(root as Element), { spans: true });
+    expect(pauses).toBeGreaterThan(20);
+    expect(sliced.blocks().map((b) => [b.kind, b.text, b.key, b.occ, b.ord, b.sectionPath, b.el, b.spans?.length])).toEqual(
+      whole.map((b) => [b.kind, b.text, b.key, b.occ, b.ord, b.sectionPath, b.el, b.spans?.length]),
+    );
   });
 });

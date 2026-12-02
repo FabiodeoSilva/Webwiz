@@ -1,6 +1,6 @@
 import { browser } from "wxt/browser";
 import { defineBackground } from "wxt/utils/define-background";
-import { GAME_INSTANCE_KEY } from "../lib/game-instance";
+import { GAME_ENDED_KEY, GAME_INSTANCE_KEY } from "../lib/game-instance";
 import { readActiveGame } from "../lib/sw/active-game";
 import { createCoordinator, type CoordinatorApi } from "../lib/sw/coordinator";
 import { registerListeners, type ListenerApi } from "../lib/sw/listeners";
@@ -30,6 +30,18 @@ export default defineBackground({
         latencyMs,
         registeredScripts: () => api.scripting.getRegisteredContentScripts(),
         activeGame: () => readActiveGame(api.storage.session),
+        // What the extension's isolated world in a tab holds: the relay, a game, the ended mark.
+        worldFlags: async (tabId: number) => {
+          const [res] = await api.scripting.executeScript({
+            target: { tabId },
+            func: ((keys: string[]) => {
+              const world = globalThis as unknown as Record<string, unknown>;
+              return Object.fromEntries(keys.map((k) => [k, Boolean(world[k])]));
+            }) as (...args: never[]) => unknown,
+            args: [["__webwizRelay", GAME_INSTANCE_KEY, GAME_ENDED_KEY]],
+          });
+          return res?.result ?? null;
+        },
         // Calls a method on the game instance in a tab (level(), setDensity()).
         gameCall: async (tabId: number, method: string, arg?: unknown) => {
           const [res] = await api.scripting.executeScript({
