@@ -31,19 +31,22 @@ test("the tuning panel switches the preset live, and the game leaves its keys al
   const before = await settle();
   expect(before.tuning.density).toBe("B");
 
+  // Each arrow goes to the panel and never to the game: the game counts the key presses
+  // it takes (the wizard's position can't tell: a new preset's level re-anchors it).
   await page.keyboard.press("Backquote"); // open the panel: focus goes to the checked preset, B
-  await page.keyboard.press("ArrowDown"); // the next preset, C
+  await page.keyboard.press("ArrowDown"); // the next preset, C (to the game: crouch)
   await expect.poll(async () => (await gameStatus(serviceWorker, TOASTER))?.tuning.density).toBe("C");
   await expect.poll(async () => (await gameStatus(serviceWorker, TOASTER))?.scan.density).toBe("C");
-  const onC = await settle(); // the new preset's level can re-anchor the wizard
+  expect((await gameStatus(serviceWorker, TOASTER))!.keysTaken).toBe(before.keysTaken);
 
   await page.keyboard.press("Tab"); // the first slider: run speed
-  await page.keyboard.press("ArrowRight"); // the run key, if the game took it
+  await page.keyboard.press("ArrowRight"); // (to the game: run right)
   await expect.poll(async () => (await gameStatus(serviceWorker, TOASTER))?.tuning.runSpeed).toBe(before.tuning.runSpeed + 10);
-  await page.waitForTimeout(300); // long enough to run some way at any speed
-  expect((await gameStatus(serviceWorker, TOASTER))!.wizard.x).toBe(onC.wizard.x); // the arrow went to the panel, not the wizard
+  expect((await gameStatus(serviceWorker, TOASTER))!.keysTaken).toBe(before.keysTaken);
 
   await page.keyboard.press("Backquote"); // close the panel
+  await page.keyboard.press("ArrowRight"); // now the game's: the count does move
+  await expect.poll(async () => (await gameStatus(serviceWorker, TOASTER))?.keysTaken).toBe(before.keysTaken + 1);
   await page.keyboard.press("Backslash"); // the level inspector
   await page.waitForTimeout(700);
   await page.screenshot({ path: "test-results/playtest-tools.png" });

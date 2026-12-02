@@ -33,4 +33,37 @@ describe("exact anchors", () => {
     expect(boxOf(r, lost)).toBeNull();
     expect(pointOf(r, lost)).toBeNull();
   });
+
+  // Fake geometry (happy-dom lays nothing out): every raw character is 10 px wide at
+  // x = its offset × 10 in its text node, the second space of a run collapsed (0 px).
+  const withBoxes = (html: string) => {
+    const doc = new new Window().DOMParser().parseFromString(`<!doctype html><html><body><div class="mw-parser-output">${html}</div></body></html>`, "text/html") as unknown as Document;
+    const range = doc.createRange();
+    Object.getPrototypeOf(range).getClientRects = function (this: Range) {
+      // happy-dom's setEnd moves the start too: read the character before the end
+      // (these ranges are one character long).
+      const node = this.endContainer;
+      const k = this.endOffset - 1;
+      const text = node.nodeValue ?? "";
+      const collapsed = /\s/.test(text[k] ?? "") && /\s/.test(text[k - 1] ?? "");
+      return [{ left: k * 10, right: k * 10 + (collapsed ? 0 : 10), top: 0, bottom: 16, width: collapsed ? 0 : 10, height: 16, x: k * 10, y: 0 }];
+    };
+    return readPage(doc.querySelector(".mw-parser-output") as Element);
+  };
+  const text = (r: ReturnType<typeof readPage>, offset: number) => ({ kind: "text" as const, block: blockRef(r.blocks[0]!), offset });
+
+  it("put a space on the raw space that's drawn: the first of its run, not the collapsed ones", () => {
+    const r = withBoxes(`<p>Some  <b>bold</b></p>`);
+    expect(r.blocks[0]!.text).toBe("Some bold");
+    expect(boxOf(r, text(r, 4))).toMatchObject({ x: 40, w: 10 });
+    const br = withBoxes(`<p>foo <br>bar</p>`);
+    expect(br.blocks[0]!.text).toBe("foo bar");
+    expect(boxOf(br, text(br, 3))).toMatchObject({ x: 30, w: 10 });
+  });
+
+  it("put the end of the text after its last character, as a caret there", () => {
+    const r = withBoxes(`<p>abc</p>`);
+    expect(boxOf(r, text(r, 2))).toMatchObject({ x: 20, w: 10 });
+    expect(boxOf(r, text(r, 3))).toMatchObject({ x: 30, w: 0 });
+  });
 });

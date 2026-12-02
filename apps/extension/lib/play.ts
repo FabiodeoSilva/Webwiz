@@ -63,6 +63,8 @@ export type PlayStatus = {
   held: boolean;
   /** The first scan is still adding to the level in play. */
   growing: boolean;
+  /** Key presses the game took as its own (a bound key, not typing): tests check keys meant for something else never land here. */
+  keysTaken: number;
   /** The movement values in use (the S1 tuning panel changes them). */
   tuning: Tuning;
   /** Rescan requests by trigger, and how many times a scan was restarted (ruling 3 stall watch). */
@@ -106,6 +108,7 @@ export const startPlay = (o: PlayOptions) => {
   let swapPending = false;
   let focusY: number | null = null;
   let held = false;
+  let keysTaken = 0;
   /** What the rescan in progress was for: a content change re-reads the text, so anchors don't carry over. */
   let renormalized = false;
   let world: World | null = null;
@@ -338,6 +341,7 @@ export const startPlay = (o: PlayOptions) => {
     if (!action) return;
     e.preventDefault();
     e.stopPropagation();
+    if (down) keysTaken++;
     if (down && action === "recenter") recenter = true;
   };
   disposables.listen(win, "keydown", onKey(true), { capture: true });
@@ -443,6 +447,7 @@ export const startPlay = (o: PlayOptions) => {
       playing: world !== null,
       held,
       growing,
+      keysTaken,
       tuning: { ...tuning },
       rescans: { requested: { ...rescans.requested }, restarts: rescans.restarts },
       perf: {

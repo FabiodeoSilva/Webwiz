@@ -14,7 +14,8 @@ export default defineConfig<ExtensionOptions>({
     { name: "e2e", testIgnore: [/playtest\.spec\.ts/, /anchors-matrix\.spec\.ts/], use: { extensionPath: ".output/chrome-mv3-e2e", expectedLatencyMs: 0 } },
     { name: "latency-250", testIgnore: [/playtest\.spec\.ts/, /anchors-matrix\.spec\.ts/], use: { extensionPath: ".output/latency-250/chrome-mv3-e2e", expectedLatencyMs: 250 } },
     // S11's layout matrix (ADR-020): its own CI job, beside this suite (`pnpm test:matrix`).
-    { name: "s11-matrix", testMatch: /anchors-matrix\.spec\.ts/, use: { extensionPath: ".output/chrome-mv3-e2e", expectedLatencyMs: 0 } },
+    // fullyParallel so --shard splits its tests, not files (it's one file); still one worker.
+    { name: "s11-matrix", testMatch: /anchors-matrix\.spec\.ts/, fullyParallel: true, use: { extensionPath: ".output/chrome-mv3-e2e", expectedLatencyMs: 0 } },
     // The S1 playtest build, with the test hooks switched on (the zip players get has none).
     { name: "playtest", testMatch: /playtest\.spec\.ts/, use: { extensionPath: ".output/playtest-hooks/chrome-mv3-playtest", expectedLatencyMs: 0 } },
   ],

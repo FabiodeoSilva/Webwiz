@@ -65,6 +65,11 @@ jobs:
   s11-matrix:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The full matrix (360 layouts, about 6.5 minutes on a laptop) in four parts on main.
+        shard: ${{ fromJSON(github.event_name == 'push' && '["1/4","2/4","3/4","4/4"]' || '["1/1"]') }}
     env:
       S11_MATRIX: ${{ github.event_name == 'push' && 'full' || 'pairwise' }}
     steps:
@@ -77,11 +82,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Install Chromium for Playwright
         run: pnpm --filter @webwiz/extension exec playwright install --with-deps chromium
-      - name: S11 layout matrix (${{ env.S11_MATRIX }})
-        run: pnpm test:matrix
+      - name: S11 layout matrix (${{ env.S11_MATRIX }}, part ${{ matrix.shard }})
+        run: pnpm test:matrix --shard=${{ matrix.shard }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: s11-matrix-results
+          name: s11-matrix-results-${{ strategy.job-index }}
           path: apps/extension/test-results
           retention-days: 7

@@ -16,14 +16,14 @@ const fromParse5 = (n: P5): NormNode<never> | null => {
   return {
     type: "element",
     tag: n.tagName,
-    classes: (attrs["class"] ?? "").split(/\s+/).filter(Boolean),
+    classes: (attrs["class"] ?? "").split(/[\t\n\f\r ]+/).filter(Boolean),
     attrs,
     children: n.childNodes.map((c) => fromParse5(c as P5)).filter((c): c is NormNode<never> => c !== null),
   };
 };
 const findRoot = (n: P5): P5 | null => {
   if ("attrs" in n && n.attrs.some((a) => a.name === "id" && a.value === "mw-content-text")) {
-    const inner = n.childNodes.find((c) => "attrs" in c && c.attrs.some((a) => a.name === "class" && a.value.split(/\s+/).includes("mw-parser-output")));
+    const inner = n.childNodes.find((c) => "attrs" in c && c.attrs.some((a) => a.name === "class" && a.value.split(/[\t\n\f\r ]+/).includes("mw-parser-output")));
     if (inner) return inner as P5;
   }
   for (const c of "childNodes" in n ? n.childNodes : []) {
