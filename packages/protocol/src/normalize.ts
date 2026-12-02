@@ -14,9 +14,9 @@ import type { BlockRef } from "./positions.js";
 /**
  * A draft until spikes S5 and S11 pass and a version is frozen (ADR-001,
  * "Normalization draft"). 1: infobox captions become caption blocks; infobox
- * labels never emit blocks of their own.
+ * labels never emit blocks of their own. 2: fp and sec use the fmix64 finalizer.
  */
-export const NORM_VERSION = 1;
+export const NORM_VERSION = 2;
 
 /**
  * A node of the article content tree. `R` is an opaque reference the caller

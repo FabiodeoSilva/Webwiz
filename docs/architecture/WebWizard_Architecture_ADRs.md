@@ -163,7 +163,7 @@ Air positions are measured in **content em**: the computed font size of the arti
 
 #### Normalization draft (until S5 and S11 freeze a version)
 
-The exact rules `protocol/normalize` runs today (`normVersion` 1). They are a draft: spikes S5 and S11 test them on captured pages, and whichever version passes is frozen at the F0 exit gate as "normalization v1" (the extension doc's exit gate). `normVersion` counts every change to the output, so it keeps rising until then.
+The exact rules `protocol/normalize` runs today (`normVersion` 2: version 2 added the fingerprint finalizer). They are a draft: spikes S5 and S11 test them on captured pages, and whichever version passes is frozen at the F0 exit gate as "normalization v1" (the extension doc's exit gate). `normVersion` counts every change to the output, so it keeps rising until then.
 
 - **Input:** a DOM-free tree of the content root (elements with tag, classes and attributes; text nodes). The extension's adapter builds it from the live page; tests and, later, the server build it from HTML. Only markup is read.
 - **Dropped with everything inside:**
@@ -178,7 +178,7 @@ The exact rules `protocol/normalize` runs today (`normVersion` 1). They are a dr
 - **Sections:** a heading closes every open heading at its level or deeper; a block's section path is the texts of the open headings, outermost first, and a heading belongs to its own section. Before the first heading, the path is empty.
 - **BlockRef fields:**
   - `fp`: FNV-1a 64-bit over the block text's UTF-8 bytes (lone surrogates as U+FFFD), **then MurmurHash3's 64-bit finalizer (`fmix64`), keeping the low 53 bits**: `h ^= h >> 33; h *= 0xff51afd7ed558ccd; h ^= h >> 33; h *= 0xc4ceb9fe1a85ec53; h ^= h >> 33` (mod 2^64), then `h & (2^53 − 1)`. Ratified 2026-12-01; permanent once anchors are saved. Why the finalizer: in FNV, the low bits of the hash depend only on the low bits of the input bytes, so plain truncation keeps the weakest bits. Two texts that differ only in one byte's top bit always shared the low 7 bits of the old `fp` (20,000 of 20,000 random 40-byte pairs; ideal is about 156). Xor-folding the top 11 bits down helps but not enough (607). With the finalizer: 163, and a one-bit change in the input flips 26.5 of the 53 output bits on average. It runs once per block, not per byte, so its cost is negligible. It's simple to reproduce on the server in any language. It isn't collision-resistant against a deliberate attacker, and doesn't need to be: `occ`, `sec`, `ord` and `quote` back it up.
-  - **Test vectors** in `packages/protocol/test/vectors/hash.json` (empty text, ASCII, accented Latin, Greek, CJK, Arabic, an emoji outside the Basic Multilingual Plane, a lone surrogate) pin the FNV-1a 64-bit value, the finalized value and `fp`, so a server in another language can prove it matches.
+  - **Test vectors** in `packages/protocol/test/vectors/hash.json` (empty text, ASCII, accented Latin, Greek, CJK, Arabic, an emoji outside the Basic Multilingual Plane, a lone surrogate) pin the FNV-1a 64-bit value, the finalized value and `fp`, so a server in another language can prove it matches. Each vector also gives the exact input bytes, so a language that can't hold a lone surrogate can hash the bytes (`hash53Bytes` in `protocol`).
   - `sec`: the same hash over the section path joined with `" > "`.
   - `ord`: position within the section, the heading being 0.
   - `occ`: how many earlier blocks in the article have identical text.

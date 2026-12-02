@@ -1,14 +1,14 @@
 {
-  "normVersion": 1,
+  "normVersion": 2,
   "blocks": [
     {
       "kind": "caption",
       "text": "Clockwork kettle",
       "section": "",
       "ref": {
-        "fp": 3933335604325935,
+        "fp": 6652775702671626,
         "occ": 0,
-        "sec": 5239054864098085,
+        "sec": 4538099935291686,
         "ord": 0,
         "quote": "Clockwork kettle"
       }
@@ -18,9 +18,9 @@
       "text": "Clockwork kettle",
       "section": "",
       "ref": {
-        "fp": 3933335604325935,
+        "fp": 6652775702671626,
         "occ": 1,
-        "sec": 5239054864098085,
+        "sec": 4538099935291686,
         "ord": 1,
         "quote": "Clockwork kettle"
       }
@@ -30,9 +30,9 @@
       "text": "Inventor Odile Marchetti",
       "section": "",
       "ref": {
-        "fp": 6632029664129680,
+        "fp": 7795478407867023,
         "occ": 0,
-        "sec": 5239054864098085,
+        "sec": 4538099935291686,
         "ord": 2,
         "quote": "Inventor Odile Marchetti",
         "key": "infobox:Inventor"
@@ -43,9 +43,9 @@
       "text": "Power Wound spring",
       "section": "",
       "ref": {
-        "fp": 7916067051660214,
+        "fp": 2754700029006594,
         "occ": 0,
-        "sec": 5239054864098085,
+        "sec": 4538099935291686,
         "ord": 3,
         "quote": "Power Wound spring",
         "key": "infobox:Power"
@@ -56,9 +56,9 @@
       "text": "A clockwork kettle is an imaginary appliance that boils water with a wound spring instead of electricity. It appears in several invented catalogues.",
       "section": "",
       "ref": {
-        "fp": 2238794464536248,
+        "fp": 580360693138863,
         "occ": 0,
-        "sec": 5239054864098085,
+        "sec": 4538099935291686,
         "ord": 4,
         "quote": "A clockwork kettle is an"
       }
@@ -68,9 +68,9 @@
       "text": "History",
       "section": "History",
       "ref": {
-        "fp": 2062690503916383,
+        "fp": 471531661375392,
         "occ": 0,
-        "sec": 2062690503916383,
+        "sec": 471531661375392,
         "ord": 0,
         "quote": "History",
         "key": "heading:History"
@@ -81,9 +81,9 @@
       "text": "",
       "section": "History",
       "ref": {
-        "fp": 5239054864098085,
+        "fp": 4538099935291686,
         "occ": 0,
-        "sec": 2062690503916383,
+        "sec": 471531661375392,
         "ord": 1,
         "quote": "",
         "key": "file:Clockwork kettle patent.jpg"
@@ -94,9 +94,9 @@
       "text": "Drawing from the 1902 Spring Appliances catalogue",
       "section": "History",
       "ref": {
-        "fp": 4739813367654050,
+        "fp": 7864720142739577,
         "occ": 0,
-        "sec": 2062690503916383,
+        "sec": 471531661375392,
         "ord": 2,
         "quote": "Drawing from the 1902 Sp"
       }
@@ -106,9 +106,9 @@
       "text": "The first design used a key on the base. Winding it forty times gave about 1.5 litres of boiling water.",
       "section": "History",
       "ref": {
-        "fp": 4165055701330144,
+        "fp": 5927944961819358,
         "occ": 0,
-        "sec": 2062690503916383,
+        "sec": 471531661375392,
         "ord": 3,
         "quote": "The first design used a "
       }
@@ -118,9 +118,9 @@
       "text": "Later models",
       "section": "History > Later models",
       "ref": {
-        "fp": 7506612488257057,
+        "fp": 2946004667795960,
         "occ": 0,
-        "sec": 4370427663030179,
+        "sec": 1688755515313821,
         "ord": 0,
         "quote": "Later models",
         "key": "heading:Later models"
@@ -131,9 +131,9 @@
       "text": "The Marchetti II, with a second spring",
       "section": "History > Later models",
       "ref": {
-        "fp": 6436991751437063,
+        "fp": 1687176188283740,
         "occ": 0,
-        "sec": 4370427663030179,
+        "sec": 1688755515313821,
         "ord": 1,
         "quote": "The Marchetti II, with a"
       }
@@ -143,9 +143,9 @@
       "text": "A travel version",
       "section": "History > Later models",
       "ref": {
-        "fp": 7532699175236308,
+        "fp": 1339541769061181,
         "occ": 0,
-        "sec": 4370427663030179,
+        "sec": 1688755515313821,
         "ord": 2,
         "quote": "A travel version"
       }
@@ -155,9 +155,9 @@
       "text": "The silent model",
       "section": "History > Later models",
       "ref": {
-        "fp": 281532552975668,
+        "fp": 8214014641292420,
         "occ": 0,
-        "sec": 4370427663030179,
+        "sec": 1688755515313821,
         "ord": 3,
         "quote": "The silent model"
       }
@@ -167,9 +167,9 @@
       "text": "It whistles twice, and then it rests.",
       "section": "History > Later models",
       "ref": {
-        "fp": 5024692329161031,
+        "fp": 3449080804349587,
         "occ": 0,
-        "sec": 4370427663030179,
+        "sec": 1688755515313821,
         "ord": 4,
         "quote": "It whistles twice, and t"
       }
@@ -179,9 +179,9 @@
       "text": "The first design used a key on the base.",
       "section": "History > Later models",
       "ref": {
-        "fp": 6219820486235972,
+        "fp": 1324833147329284,
         "occ": 0,
-        "sec": 4370427663030179,
+        "sec": 1688755515313821,
         "ord": 5,
         "quote": "The first design used a "
       }
@@ -191,9 +191,9 @@
       "text": "See also",
       "section": "See also",
       "ref": {
-        "fp": 805478618265039,
+        "fp": 3489264370925298,
         "occ": 0,
-        "sec": 805478618265039,
+        "sec": 3489264370925298,
         "ord": 0,
         "quote": "See also",
         "key": "heading:See also"
@@ -204,9 +204,9 @@
       "text": "Steam whistle",
       "section": "See also",
       "ref": {
-        "fp": 740180289934965,
+        "fp": 1704190552380584,
         "occ": 0,
-        "sec": 805478618265039,
+        "sec": 3489264370925298,
         "ord": 1,
         "quote": "Steam whistle"
       }

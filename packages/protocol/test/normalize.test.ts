@@ -7,8 +7,8 @@ const blocks = (body: string) => normalize(contentTree(page(body)));
 const texts = (body: string) => blocks(body).map((b) => [b.kind, b.text]);
 
 describe("normVersion", () => {
-  it("is draft version 1 until spikes S5 and S11 freeze a version", () => {
-    expect(NORM_VERSION).toBe(1);
+  it("is draft version 2 until spikes S5 and S11 freeze a version", () => {
+    expect(NORM_VERSION).toBe(2);
   });
 });
 
