@@ -12,3 +12,14 @@ export const MAX_BLOCK_UTF16_UNITS = 0xffff;
 
 /** A BlockRef's quote: the first ~24 normalized characters, measured in UTF-16 code units. */
 export const QUOTE_MAX_UTF16_UNITS = 24;
+
+/**
+ * Air offsets stay strictly inside ±64 em, half the wire's ±128: the sender picks
+ * the nearest block as the air reference and switches before reaching this
+ * (ADR-001 ruling, 2026-12-01). The re-anchoring itself needs the live layout; its
+ * first producer is the ghost-run recorder (spike S12).
+ */
+export const AIR_REANCHOR_LIMIT_EM = 64;
+
+/** The simulation clamps velocity to ±511 em/s, so it always fits the wire's ±512 (ADR-001 ruling). */
+export const SPEED_CAP_EM_S = 511;

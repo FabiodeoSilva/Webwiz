@@ -8,7 +8,7 @@ import * as S from "../src/schemas/index.js";
 
 const AWKWARD: unknown[] = [
   undefined, null, true, false, {}, [], [1],
-  -1, 0, 1, -0.5, 0.25, 1.5, 64, 65_535, 65_536, 2 ** 53 - 1, 2 ** 53, NaN, Infinity, -Infinity,
+  -1, 0, 1, -0.5, 0.25, 1.5, 63.99, 64, -64, 511, 511.5, 512, 65_535, 65_536, 2 ** 53 - 1, 2 ** 53, NaN, Infinity, -Infinity,
   "", "x", "en", "obj-1", "has space", "x".repeat(24), "x".repeat(25), "🧙".repeat(12), "🧙".repeat(12) + "a",
   "text", "box", "ground", "air", "left", "top", "bounce", "game.stop", "dismiss",
 ];

@@ -1,9 +1,11 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
+  AIR_REANCHOR_LIMIT_EM,
   MAX_BLOCKS_PER_ARTICLE,
   MAX_BLOCK_UTF16_UNITS,
   MAX_HASH53,
   QUOTE_MAX_UTF16_UNITS,
+  SPEED_CAP_EM_S,
   type Anchor,
   type BlockRef,
   type Pos,
@@ -151,6 +153,24 @@ describe("Pos", () => {
       expect(
         PosSchema.safeParse({ mode: "air", ref: at, dx: bad, dy: 0, vx: 0, vy: 0 }).success,
       ).toBe(false);
+    }
+  });
+
+  it("keeps air offsets strictly inside ±64 em: the sender re-anchors before then (ADR-001 ruling)", () => {
+    expect(AIR_REANCHOR_LIMIT_EM).toBe(64);
+    const airAt = (dx: number, dy: number) => ({ mode: "air", ref: at, dx, dy, vx: 0, vy: 0 });
+    expect(PosSchema.safeParse(airAt(63.99, -63.99)).success).toBe(true);
+    for (const [dx, dy] of [[64, 0], [0, -64], [100, 0]] as const) {
+      expect(PosSchema.safeParse(airAt(dx, dy)).success).toBe(false);
+    }
+  });
+
+  it("caps air velocity at ±511 em/s, just inside the wire's ±512 (ADR-001 ruling)", () => {
+    expect(SPEED_CAP_EM_S).toBe(511);
+    const airV = (vx: number, vy: number) => ({ mode: "air", ref: at, dx: 0, dy: 0, vx, vy });
+    expect(PosSchema.safeParse(airV(511, -511)).success).toBe(true);
+    for (const [vx, vy] of [[511.5, 0], [0, -512], [600, 0]] as const) {
+      expect(PosSchema.safeParse(airV(vx, vy)).success).toBe(false);
     }
   });
 

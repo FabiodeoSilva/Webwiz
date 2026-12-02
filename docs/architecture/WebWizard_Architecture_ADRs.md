@@ -148,7 +148,7 @@ Air positions are measured in **content em**: the computed font size of the arti
 - `occ` and `ord`: integers from 0 to 65,535, the block limit below.
 - `quote`: at most 24 UTF-16 code units; `key`, when present, is not empty.
 - Text `offset`: an integer from 0 to 65,535 UTF-16 code units; box `u` and `v`: from 0 to 1.
-- Air `dx`, `dy`, `vx`, `vy`: finite numbers in content em and em/s.
+- Air `dx` and `dy`: strictly between −64 and 64 content em (the re-anchoring rule below); `vx` and `vy`: from −511 to 511 em/s (the speed cap). The codec refuses the same in both directions. The constants are `AIR_REANCHOR_LIMIT_EM` and `SPEED_CAP_EM_S` in `protocol`; picking the nearest block to re-anchor to needs the live layout, and arrives with its first producer, the ghost-run recorder (S12).
 
 #### The normalization rules *are* the protocol
 

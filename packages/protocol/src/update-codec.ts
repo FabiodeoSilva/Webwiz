@@ -7,9 +7,12 @@
 //   u8  flags: bit 0 air, bit 1 facing left (ground only), bit 2 box anchor; bits 3-7 must be 0
 //   u16 v × 65535                         (box anchors only)
 //   i16 dx, dy in 1/256 em; i16 vx, vy in 1/64 em/s   (air only)
+// The rules are tighter than the fields (ADR-001 ruling): |dx|, |dy| stay below
+// 64 em (re-anchor first) and |vx|, |vy| at most 511 em/s (the speed cap). Both
+// directions refuse anything outside them.
 // Sizes: ground 5 bytes (7 with a box anchor), air 13 bytes (15 with a box anchor).
 
-import { MAX_BLOCKS_PER_ARTICLE, MAX_BLOCK_UTF16_UNITS } from "./limits.js";
+import { AIR_REANCHOR_LIMIT_EM, MAX_BLOCKS_PER_ARTICLE, MAX_BLOCK_UTF16_UNITS, SPEED_CAP_EM_S } from "./limits.js";
 
 export const AIR_OFFSET_STEPS_PER_EM = 256; // ±128 em
 export const AIR_VELOCITY_STEPS_PER_EM_S = 64; // ±512 em/s
@@ -44,7 +47,19 @@ const i16 = (name: string, value: number, steps: number): number => {
   return q;
 };
 
+const withinRules = (dx: number, dy: number, vx: number, vy: number): string | null => {
+  if (!(Math.abs(dx) < AIR_REANCHOR_LIMIT_EM && Math.abs(dy) < AIR_REANCHOR_LIMIT_EM)) {
+    return `air offsets must stay below ${AIR_REANCHOR_LIMIT_EM} em: re-anchor to a nearer block`;
+  }
+  if (!(Math.abs(vx) <= SPEED_CAP_EM_S && Math.abs(vy) <= SPEED_CAP_EM_S)) return `air speed is capped at ${SPEED_CAP_EM_S} em/s`;
+  return null;
+};
+
 export const encodeUpdate = (pos: WirePos): Uint8Array => {
+  if (pos.mode === "air") {
+    const broken = withinRules(pos.dx, pos.dy, pos.vx, pos.vy);
+    if (broken) throw new RangeError(broken);
+  }
   const anchor = pos.mode === "ground" ? pos.at : pos.ref;
   const box = anchor.kind === "box";
   const air = pos.mode === "air";
@@ -98,13 +113,11 @@ export const decodeUpdate = (bytes: Uint8Array): WirePos => {
   if (!air) return { mode: "ground", block, at: anchor, facing: flags & FLAG_FACING_LEFT ? -1 : 1 };
 
   // `+ 0` turns -0 into 0, so a decoded position compares equal to its source.
-  return {
-    mode: "air",
-    block,
-    ref: anchor,
-    dx: view.getInt16(at) / AIR_OFFSET_STEPS_PER_EM + 0,
-    dy: view.getInt16(at + 2) / AIR_OFFSET_STEPS_PER_EM + 0,
-    vx: view.getInt16(at + 4) / AIR_VELOCITY_STEPS_PER_EM_S + 0,
-    vy: view.getInt16(at + 6) / AIR_VELOCITY_STEPS_PER_EM_S + 0,
-  };
+  const dx = view.getInt16(at) / AIR_OFFSET_STEPS_PER_EM + 0;
+  const dy = view.getInt16(at + 2) / AIR_OFFSET_STEPS_PER_EM + 0;
+  const vx = view.getInt16(at + 4) / AIR_VELOCITY_STEPS_PER_EM_S + 0;
+  const vy = view.getInt16(at + 6) / AIR_VELOCITY_STEPS_PER_EM_S + 0;
+  const broken = withinRules(dx, dy, vx, vy);
+  if (broken) throw new RangeError(broken);
+  return { mode: "air", block, ref: anchor, dx, dy, vx, vy };
 };
