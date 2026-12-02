@@ -437,6 +437,12 @@ The rules are unchanged from v0.1:
 
 **Addition:** in **preset C**, a falling wizard ignores line platforms while its fall speed is above `fallThroughSpeed` (tunable).
 
+**As built (F0 week 2, `packages/sim`):**
+- **Commands** are discrete input changes, so the command log stays small and replayable: `{ t: "move", x: -1 | 0 | 1 }`, `{ t: "jump", down }`, `{ t: "crouch", down }`. Events so far: `jumped`, `landed`.
+- **The Level** (`buildLevel`) holds platforms (`line` or `block-top`, each with `blockId`, `charStart`, `charEnd`), solids, the page's size and `contentEmPx`, behind a 256 px grid index. Down + jump on a solid or the page bottom does nothing.
+- **Tuning** (`content/tuning.ts`): the density preset, the wizard's size, run speed and accelerations, gravity, jump speed and cut, maximum fall speed, coyote time, jump buffer and `fallThroughSpeed`. The starting values are placeholders for S1 to settle.
+- **`reanchor(world, level)`** swaps in a rescanned level and puts a standing wizard back on the same character; if the block is gone, the wizard keeps its position and falls.
+
 ### 5.8 Props: grab, carry, throw
 
 **Physics (Planck.js):**
