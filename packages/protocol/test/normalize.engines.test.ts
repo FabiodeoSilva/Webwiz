@@ -15,6 +15,33 @@ import { contentTree } from "./support/html.js";
 // position in the section) must still match, and anchors resolve by fp + occ.
 // Everywhere else the order is exact.
 
+// Owner ruling on the 50 page pairs (2026-12-02, option A): known engine differences,
+// where the two engines show different content and normalization can't agree without
+// reading markup it otherwise ignores. Each is listed by page and block (its text in
+// each engine; absent where one engine has no such block), is removed before the
+// comparison, and must still occur, so the list can't go stale. Anything else fails.
+// Anchors on these blocks don't carry across engines.
+const KNOWN_DIFFERENCES: { pageName: string; why: string; legacy?: string; parsoid?: string }[] = [
+  {
+    pageName: "Water",
+    why: "a note nothing cites: its citation sits in an infobox part the other engine doesn't render",
+    legacy: "GHS: PubChem 962 Archived 2023-07-28 at the Wayback Machine",
+  },
+  {
+    pageName: "Python_(programming_language)",
+    why: "a footnote starting with '* ': text in one engine, a bulleted list in the other",
+    legacy: "* Tier 1: 64-bit Linux, macOS; 64- and 32-bit Windows",
+    parsoid: "Tier 1: 64-bit Linux, macOS; 64- and 32-bit Windows",
+  },
+];
+
+/** The rows without one block of this text; throws if there's none (a known difference that no longer occurs). */
+const withoutBlock = (rows: Row[], text: string, where: string): Row[] => {
+  const at = rows.findIndex((r) => r.text === text);
+  if (at === -1) throw new Error(`known difference no longer found (${where}): "${text}": remove it from KNOWN_DIFFERENCES`);
+  return [...rows.slice(0, at), ...rows.slice(at + 1)];
+};
+
 type Row = { kind: string; text: string; section: string; ref: ReturnType<typeof blockRef>; inReferences: boolean };
 
 const render = (page: FixturePair): Row[] =>
@@ -50,12 +77,23 @@ describe("normalization across HTML engines, on captured pages (S5)", () => {
 
   it.each(pairs)("%s: identical blocks and hashes", (_name, legacy, parsoid) => {
     expect(legacy.rev, "both engines must be captured at the same revision").toBe(parsoid.rev);
-    const a = render(legacy);
-    const b = render(parsoid);
+    let a = render(legacy);
+    let b = render(parsoid);
+    for (const known of KNOWN_DIFFERENCES.filter((k) => k.pageName === _name)) {
+      if (known.legacy !== undefined) a = withoutBlock(a, known.legacy, `${_name}, legacy`);
+      if (known.parsoid !== undefined) b = withoutBlock(b, known.parsoid, `${_name}, parsoid`);
+    }
     expect(a.length).toBeGreaterThan(0);
     // The first difference, not a 1,000-block diff.
     expect(firstDifference(ordered(a), ordered(b)), "outside reference lists, in order").toBeNull();
     expect(firstDifference(referenceSet(a), referenceSet(b)), "inside reference lists, as a set").toBeNull();
+  });
+});
+
+describe("known engine differences", () => {
+  it("are each on a captured pair", () => {
+    const names = new Set(pairs.map(([name]) => name));
+    for (const k of KNOWN_DIFFERENCES) expect(names.has(k.pageName), k.pageName).toBe(true);
   });
 });
 

@@ -919,7 +919,7 @@ End-to-end tests serve pages in place of `*.wikipedia.org`, so CI never touches 
 | **S2** | Do snapshot-styled props (our stylesheet + sampled font and colors) look good next to the real text, in light and dark mode? | Testers find them readable and fitting; the art lead signs off |
 | **S3** | Do the document layer and screen layer stay above Vector 2022's sticky header and page previews? Does wheel scrolling pass through the input catcher? Do bytes-bundled images, fonts and sounds load with no CSP errors? | All visible; page scrolls normally while playing; no console errors |
 | **S4** | Page ID and revision from the inline config, with the API fallback; eligibility selectors | 100% correct on 50 fixtures, redirects included |
-| **S5** | Normalization identical across both HTML engines | Identical blocks and hashes on 50 page pairs (inside reference lists, compared as a set: ADR doc, ADR-001) |
+| **S5** | Normalization identical across both HTML engines | Identical blocks and hashes on 50 page pairs (inside reference lists, compared as a set; known engine differences listed by block: ADR doc, ADR-001). **Result:** 48 of 50 identical; 2 known differences, one note each (Water, Python) |
 | **S6** | Cross-document View Transitions with dynamically registered opt-in CSS; side effects on the player's other tabs | Works, or side effects documented and judged acceptable |
 | **S7** | Planck with 300 static and 30 dynamic bodies on the longest article | Physics ≤ 2 ms per frame |
 | **S8** | Audio resumes on the first in-page gesture | No warnings; sound on first key press |
@@ -1390,6 +1390,7 @@ Every gate runs offline in CI; clones grow by about 10 MB; the gate forces a dec
 1. **ADR-017 amendment 1 and ADR-019 accepted** (the owner, on the architect's recommendation): scan caps count layout reads and elements walked; the game's frame has hard work limits and percentile time budgets (Sections 9 and 11.1).
 2. **Spike S5, reference lists:** the cross-engine test compares the blocks inside `ol.references` as a set, every field but `ord` still matching (the engines number citations in templates in different orders); the order is exact everywhere else (ADR doc, ADR-001).
 3. **Normalization draft version 3:** citation backlinks, bare links' numbers and maintenance tags dropped; a quote's paragraphs are its text; figures keyed by the stored file (ADR doc, ADR-001). Found on S5's 50 page pairs: 7 full pages and 43 content-only captures (`pairs/` in `test-fixtures`, `pnpm capture --content-only`).
+4. **Spike S5, known engine differences** (owner ruling, option A): two notes where the engines show different content (Water, Python) are listed in the cross-engine test by page and block, and must still occur; anything else fails (ADR doc, ADR-001).
 
 **v0.7 (2026-12-02): rulings on the F0 week 3 report.**
 

@@ -185,6 +185,7 @@ The exact rules `protocol/normalize` runs today (`normVersion` 3: version 2 adde
   - `quote`: the first 24 UTF-16 code units, one fewer if the 24th would split a surrogate pair.
 - **Golden tests:** each case pairs the same page in the old parser's markup and in Parsoid's markup; both must produce identical blocks and hashes, and match a golden file stamped with `normVersion`. Changed output without a bump fails CI.
 - **Reference lists are compared as a set** (owner ruling, 2026-12-02): inside `ol.references` the engines can list the same notes in another order, because they number citations inside templates (an infobox) differently. There, every block must still match in every field but `ord` (a backup clue); anchors resolve by `fp` + `occ`. Everywhere else the order is exact.
+- **Known engine differences** (owner ruling, 2026-12-02): where the engines show different content and normalization can't agree without reading markup it otherwise ignores, the block is listed in the cross-engine test by page and its text in each engine, and must still occur there. Anchors on those blocks don't carry across engines. From S5's 50 pairs, two notes: on Water, a note nothing cites (its citation is in an infobox part Parsoid doesn't render); on Python (programming language), a footnote starting with "* " (text in the old parser, a bulleted list in Parsoid).
 
 **Known gaps in the draft, for S5 and S11 to settle:** definition-list text (`dd`, `dt`, the common indented lines) isn't a block; infobox images have no block of their own; `File:` is matched only by its English name.
 
@@ -1074,7 +1075,7 @@ tools/
 
 ## Appendix D: Revision history
 
-**v1.6 (2026-12-02): spike S5 on captured pages.** ADR-001's normalization draft is version 3: `mw-cite-backlink`, `autonumber` and `Inline-Template` are dropped, a quote's paragraphs are its text, and figures are keyed by the stored file their image shows (all differed between the engines on S5's 50 page pairs). The owner ruled that the cross-engine test compares reference lists as a set, every field but `ord` still matching; the order is exact everywhere else.
+**v1.6 (2026-12-02): spike S5 on captured pages.** ADR-001's normalization draft is version 3: `mw-cite-backlink`, `autonumber` and `Inline-Template` are dropped, a quote's paragraphs are its text, and figures are keyed by the stored file their image shows (all differed between the engines on S5's 50 page pairs). The owner ruled that the cross-engine test compares reference lists as a set, every field but `ord` still matching; the order is exact everywhere else. S5 on 50 pairs: 48 identical; the other two differ in one note each, recorded as known engine differences (owner ruling).
 
 **v1.5 (2026-12-01): rulings on the F0 week 1 report.** ADR-001: `fp` and `sec` are FNV-1a 64-bit plus MurmurHash3's `fmix64` finalizer, low 53 bits (truncation alone kept FNV's weakest bits), with published test vectors; the update codec is ratified, with re-anchoring before 64 em in the air and a speed cap; `ObjectId` is ratified. ADR-014: tools authenticate to Wikimedia from F0; the extension never carries a token. The extension doc v0.5 adds ADR-016 (re-injection through a relay registered only during play).
 
