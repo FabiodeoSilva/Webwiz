@@ -1,0 +1,25 @@
+import { describe, expect, it } from "vitest";
+import { graphemeStarts, snapToGrapheme } from "../src/index.js";
+
+// Where anchors are made (ADR-020): on whole characters, in UTF-16 code units.
+describe("grapheme boundaries", () => {
+  it("are every code unit for plain text", () => {
+    expect(graphemeStarts("abc")).toEqual([0, 1, 2]);
+  });
+
+  it("keep surrogate pairs, combining marks and emoji sequences whole", () => {
+    expect(graphemeStarts("a\u{1F600}b")).toEqual([0, 1, 3]); // an emoji: two code units
+    expect(graphemeStarts("e\u0301x")).toEqual([0, 2]); // e + combining acute
+    expect(graphemeStarts("\u{1F469}\u200D\u{1F52C}!")).toEqual([0, 5]); // woman scientist: a ZWJ sequence of 5 units
+    expect(graphemeStarts("\u{1F1EF}\u{1F1F5}")).toEqual([0]); // a flag: two regional indicators
+  });
+
+  it("snap an offset back to the start of the grapheme it's in", () => {
+    expect(snapToGrapheme("a\u{1F600}b", 2)).toBe(1);
+    expect(snapToGrapheme("a\u{1F600}b", 3)).toBe(3);
+    expect(snapToGrapheme("e\u0301x", 1)).toBe(0);
+    expect(snapToGrapheme("abc", 0)).toBe(0);
+    expect(snapToGrapheme("abc", 3)).toBe(3); // the end of the text stays the end
+    expect(snapToGrapheme("", 0)).toBe(0);
+  });
+});

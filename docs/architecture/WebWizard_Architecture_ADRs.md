@@ -278,7 +278,7 @@ Anchors based on meaning cost more upfront: a strict normalization package, a re
 ### Action items
 
 1. [ ] Build `protocol/normalize`, shared by the extension, the browser version and the server, with golden tests on saved pages.
-2. [ ] Build the resolver with the confidence ladder.
+2. [ ] Build the resolver with the confidence ladder. *(Steps 1, 2 and 6 built: `protocol/resolve.ts`, extension doc ADR-020; steps 3–5 come with the revision test.)*
 3. [ ] **Layout test:** render saved pages at widths from 360 to 2560 px, at every text size, in every skin, desktop and mobile. A random anchor resolved in one layout must land on the same character in every other.
 4. [ ] **Revision test:** pull pairs of consecutive revisions from article histories, measure the rate of high-confidence re-anchoring, and set a target.
 5. [ ] **Cross-engine test:** for the same revision, normalize both the old-engine HTML and the new-engine (Parsoid) HTML, and require identical block lists and hashes. The whole design assumes this holds, and it is not yet proven.
