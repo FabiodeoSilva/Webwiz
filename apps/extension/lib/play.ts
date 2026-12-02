@@ -30,6 +30,8 @@ export const SCAN_BUDGET_MS = { loading: 8, playing: 2 } as const;
 const MAX_FRAME_RECORDS = 20_000;
 /** Rescan triggers settle for this long before a rescan starts. */
 const RESCAN_DEBOUNCE_MS = 150;
+/** Restarts of the scan are at least this far apart (liveness: a trigger storm can't starve it). */
+const MIN_RESTART_GAP_MS = 500;
 /** A scroll this soon after the player's own scroll input (wheel, touch, keys, scrollbar) is theirs. */
 const USER_SCROLL_MS = 1000;
 /** Keys that scroll the page and that the game doesn't bind. */
@@ -49,6 +51,8 @@ export type PlayOptions = {
   guard(work: () => void): void;
 };
 
+export type RescanTrigger = "resize" | "rootResize" | "image" | "fonts" | "appearance" | "content";
+
 export type PlayStatus = {
   wizard: { x: number; y: number; onGround: boolean; ground: string | null };
   steps: number;
@@ -61,6 +65,8 @@ export type PlayStatus = {
   growing: boolean;
   /** The movement values in use (the S1 tuning panel changes them). */
   tuning: Tuning;
+  /** Rescan requests by trigger, and how many times a scan was restarted (ruling 3 stall watch). */
+  rescans: { requested: Partial<Record<RescanTrigger, number>>; restarts: number };
   /** Section 9 checks: summon → playable, and the longest frame of engine plus drawing plus camera. */
   perf: {
     playableAfterMs: number | null;
@@ -68,6 +74,8 @@ export type PlayStatus = {
     scannerBuildMs: number;
     /** How long each frame's scan took, in ms, before playable and during play (the ruling 4 budget check). */
     scanFrames: { loading: number[]; playing: number[] };
+    /** The most work the scan did in one frame, per phase: units and layout reads (ADR-017). */
+    maxScanWork: { loading: { units: number; layoutReads: number }; playing: { units: number; layoutReads: number } };
   };
 };
 
@@ -109,6 +117,8 @@ export const startPlay = (o: PlayOptions) => {
   const startedAt = win.performance.now();
   let playableAfterMs: number | null = null;
   let maxFrameMs = 0;
+  /** The most work the scan did in one frame, per phase (ADR-017's hard check). */
+  const scanWork_ = { loading: { units: 0, layoutReads: 0 }, playing: { units: 0, layoutReads: 0 } };
   const scanFrames = { loading: [scannerBuildMs] as number[], playing: [] as number[] }; // building the scanner is scan work too
   const reducedMotion = win.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
@@ -142,7 +152,9 @@ export const startPlay = (o: PlayOptions) => {
     if (!scanning) return;
     const phase = world ? "playing" : "loading";
     const t0 = win.performance.now();
-    const done = scanner.step(SCAN_BUDGET_MS[phase]);
+    const done = scanner.step(SCAN_BUDGET_MS[phase], phase);
+    const work = scanner.lastWork;
+    scanWork_[phase] = { units: Math.max(scanWork_[phase].units, work.units), layoutReads: Math.max(scanWork_[phase].layoutReads, work.layoutReads) };
     if (scanFrames[phase].length < MAX_FRAME_RECORDS) scanFrames[phase].push(win.performance.now() - t0);
     if (growing) {
       if ((!world || swapPending) && (done || enoughToPlay())) {
@@ -295,14 +307,25 @@ export const startPlay = (o: PlayOptions) => {
     if (win.performance.now() - userInputAt < USER_SCROLL_MS) userScrolled = true;
   }, { passive: true });
 
-  // Rescans (Section 5.5).
+  // Rescans (Section 5.5). Every request is counted by its trigger, and every
+  // restart: a scan that keeps restarting never finishes (the ruling 3 stall).
   let pending: "layout" | "content" | null = null;
   let timer = 0;
-  const requestRescan = (kind: "layout" | "content") => {
+  let lastRestartAt = Number.NEGATIVE_INFINITY;
+  const rescans = { requested: {} as Partial<Record<RescanTrigger, number>>, restarts: 0 };
+  const requestRescan = (kind: "layout" | "content", trigger: RescanTrigger) => {
+    rescans.requested[trigger] = (rescans.requested[trigger] ?? 0) + 1;
     pending = pending === "content" ? "content" : kind;
     if (kind === "content") scanning = false; // the scan's text nodes may be stale: stop reading them now
-    win.clearTimeout(timer);
+    // Liveness (week 3 review): triggers settle for 150 ms, restarts are at least
+    // 500 ms apart, and a new trigger never postpones a restart already pending, so a
+    // stream of triggers can delay the scan but not starve it.
+    if (timer !== 0) return;
+    const wait = Math.max(RESCAN_DEBOUNCE_MS, lastRestartAt + MIN_RESTART_GAP_MS - win.performance.now());
     timer = win.setTimeout(() => {
+      timer = 0;
+      lastRestartAt = win.performance.now();
+      rescans.restarts++;
       if (pending === "content") {
         scanner = makeScanner(tuning.density);
         renormalized = true;
@@ -316,10 +339,10 @@ export const startPlay = (o: PlayOptions) => {
       focusY = null;
       pending = null;
       scanning = true;
-    }, RESCAN_DEBOUNCE_MS);
+    }, wait);
   };
   disposables.add(() => win.clearTimeout(timer));
-  disposables.listen(win, "resize", () => requestRescan("layout"));
+  disposables.listen(win, "resize", () => requestRescan("layout", "resize"));
   // An image that finishes loading changes the layout only if its size wasn't
   // fixed in the markup. Wikipedia's images carry width and height, and on a slow
   // network they load over seconds: rescanning for each would keep restarting the
@@ -330,22 +353,22 @@ export const startPlay = (o: PlayOptions) => {
     (e) => {
       const img = e.target as Element;
       if (img.tagName === "IMG" && img.hasAttribute("width") && img.hasAttribute("height")) return;
-      requestRescan("layout");
+      requestRescan("layout", "image");
     },
     { capture: true },
   );
-  if (doc.fonts) disposables.listen(doc.fonts, "loadingdone", () => requestRescan("layout"));
+  if (doc.fonts) disposables.listen(doc.fonts, "loadingdone", () => requestRescan("layout", "fonts"));
   let firstResize = true;
   const resizes = new ResizeObserver(() => {
     if (firstResize) firstResize = false; // fires once on observe
-    else requestRescan("layout");
+    else requestRescan("layout", "rootResize");
   });
   resizes.observe(o.root);
   disposables.add(() => resizes.disconnect());
-  const appearance = new MutationObserver(() => requestRescan("layout"));
+  const appearance = new MutationObserver(() => requestRescan("layout", "appearance"));
   appearance.observe(doc.documentElement, { attributes: true, attributeFilter: ["class"] });
   disposables.add(() => appearance.disconnect());
-  const content = new MutationObserver(() => requestRescan("content"));
+  const content = new MutationObserver(() => requestRescan("content", "content"));
   content.observe(o.root, { childList: true, subtree: true, characterData: true });
   disposables.add(() => content.disconnect());
 
@@ -361,7 +384,8 @@ export const startPlay = (o: PlayOptions) => {
       held,
       growing,
       tuning: { ...tuning },
-      perf: { playableAfterMs, maxFrameMs, scannerBuildMs, scanFrames },
+      rescans: { requested: { ...rescans.requested }, restarts: rescans.restarts },
+      perf: { playableAfterMs, maxFrameMs, scannerBuildMs, scanFrames, maxScanWork: { loading: { ...scanWork_.loading }, playing: { ...scanWork_.playing } } },
     }),
     // The level in play: the growing one, or the last complete one.
     level: () => (growing && !swapPending ? scanner.levelInput() : (levelInPlay ?? scanner.levelInput())),

@@ -232,7 +232,9 @@ export type Scanner = {
    * one solid, one block's position); a unit started in time may finish past it.
    * True once every block is scanned.
    */
-  step(budgetMs: number): boolean;
+  step(budgetMs: number, phase?: "loading" | "playing"): boolean;
+  /** What the last step did (ADR-017): units of work and layout reads. */
+  readonly lastWork: { units: number; layoutReads: number };
   /** The level as scanned so far. */
   levelInput(): LevelInput;
   /** Switches preset and rescans every block (the S1 tuning panel). */
@@ -276,7 +278,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
     bottom: b.bottom + o.win.scrollY,
   });
   const given = o.layout;
-  const layout: TextLayout<Node> = given
+  const raw: TextLayout<Node> = given
     ? {
         fragments: (node) => given.fragments(node).map(toDoc),
         charBox: (node, offset) => {
@@ -286,6 +288,21 @@ export const createScanner = (o: ScannerOptions): Scanner => {
         contentBoxes: (el) => given.contentBoxes(el).map(toDoc),
       }
     : domTextLayout(o.doc, o.win); // document coordinates straight from each read
+  let layoutReads = 0; // ADR-017's work counter: every read of the page's layout
+  const layout: TextLayout<Node> = {
+    fragments: (node) => {
+      layoutReads++;
+      return raw.fragments(node);
+    },
+    charBox: (node, offset) => {
+      layoutReads++;
+      return raw.charBox(node, offset);
+    },
+    contentBoxes: (el) => {
+      layoutReads++;
+      return raw.contentBoxes(el);
+    },
+  };
   const normalizer = createNormalizer(toNormTree(o.root), { spans: true });
   const elementOf = (b: NormBlock<Node>) => b.el as Element;
   const inSolid = (el: Element) => {
@@ -301,7 +318,12 @@ export const createScanner = (o: ScannerOptions): Scanner => {
   let solids: SolidInput[] = [];
   let solidCursor = 0;
   let placeCursor = 0;
-  const rects = new Map<NormBlock<Node>, { top: number; bottom: number }>();
+  const rects = new Map<NormBlock<Node>, { top: number; bottom: number; left: number; right: number }>();
+  /** A layout rescan keeps what it measured before: a block whose box hasn't moved keeps its platforms. */
+  let previous = new Map<number, { rect: { top: number; bottom: number; left: number; right: number }; platforms: PlatformInput[] }>();
+  const reused = new Set<NormBlock<Node>>();
+  const same = (a: { top: number; bottom: number; left: number; right: number }, b: typeof a) =>
+    Math.abs(a.top - b.top) < 0.5 && Math.abs(a.bottom - b.bottom) < 0.5 && Math.abs(a.left - b.left) < 0.5 && Math.abs(a.right - b.right) < 0.5;
   let focusY: number | null = null;
   let fresh: PlatformInput[] = [];
   /** How far a block is from the focus: 0 if it spans it. */
@@ -325,6 +347,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
     solidCursor = 0;
     placeCursor = 0;
     kept = [];
+    reused.clear();
     rects.clear();
     fresh = [];
     queue = null;
@@ -362,6 +385,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
       return true;
     }
     if (solidCursor < solidElements.length) {
+      layoutReads++;
       const r = toDoc((solidElements[solidCursor++] as Element).getBoundingClientRect());
       if (r.right > r.left && r.bottom > r.top) solids.push({ x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top, blockId: -1 });
       return true;
@@ -369,14 +393,23 @@ export const createScanner = (o: ScannerOptions): Scanner => {
     if (placeCursor < textBlocks.length) {
       const b = textBlocks[placeCursor++] as NormBlock<Node>;
       if (inSolid(elementOf(b))) return true; // text inside figures, tables and code gets no platforms
+      layoutReads++;
       const r = elementOf(b).getBoundingClientRect();
-      rects.set(b, { top: r.top + o.win.scrollY, bottom: r.bottom + o.win.scrollY });
+      const rect = { top: r.top + o.win.scrollY, bottom: r.bottom + o.win.scrollY, left: r.left + o.win.scrollX, right: r.right + o.win.scrollX };
+      rects.set(b, rect);
+      const before = previous.get(b.index);
+      if (before && same(before.rect, rect)) {
+        platforms.set(b.index, before.platforms); // unchanged: no need to measure its lines again
+        fresh.push(...before.platforms);
+        reused.add(b);
+      }
       kept.push(b);
       return true;
     }
     if (queue === null) {
       candidates = kept;
-      queue = [...kept];
+      queue = kept.filter((b) => !reused.has(b));
+      previous = new Map();
       sortQueue();
       return true;
     }
@@ -411,40 +444,40 @@ export const createScanner = (o: ScannerOptions): Scanner => {
 
   const finished = () => normalizer.done && queue !== null && queue.length === 0 && job === null;
 
-  // Planning each frame (ruling 4 on the week 2 report). A frame ends when the
-  // next unit wouldn't fit: elapsed + a typical unit + a reserve > budget. The
-  // reserve is the largest recent spike (a minor garbage collection lands in about
-  // one frame in two while the text is read, 1–2.5 ms; a layout recomputed on our
-  // first read), at most half the budget, plus one clock tick: the page's clock
-  // ticks in 0.1 ms steps. The first unit of a frame always runs, so a slow unit
-  // can never stall the scan.
+  // Planning each frame (ruling 4 on the week 2 report; ruling 2 on the week 3
+  // report). A frame ends when the next unit wouldn't fit before its plan:
+  // - during play, a fixed 1.5 ms of the 2 ms budget. (It used to shrink by the
+  //   largest pause seen, to keep a single frame under 2x the budget; on a slow
+  //   machine that went below zero, every frame ran one unit, and the first scan of
+  //   Photosynthesis took 18-44 s instead of ~1 s at a 4x CPU slowdown.)
+  // - before playable, the budget minus a reserve for pauses: while the text is
+  //   read, a minor garbage collection lands in about every other frame, so frames
+  //   keep the largest recent one in reserve (at most half the budget).
+  // The page's clock ticks in 0.1 ms steps. The first unit of a frame always runs,
+  // so the scan always moves.
   const TICK_MS = 0.1;
-  // A frame also plans to end early enough that one more pause (a minor
-  // collection, up to 2.3 ms in a Chrome trace on Photosynthesis) still leaves it
-  // within twice its budget, the cap of ruling 4: during play, 2 × 2 − 2.5 = 1.5 ms
-  // of scanning. The allowance is the largest spike seen this session, fading
-  // slowly, never below 2.5 ms: slower machines pause longer.
-  const PAUSE_FLOOR_MS = 2.5;
-  let pauseMs = PAUSE_FLOOR_MS;
+  const PLAY_PLAN_MS = 1.5;
   let typicalMs = TICK_MS;
-  // How often a frame holds a pause (a unit over 0.8 ms and 5× the typical one),
-  // as a moving share. While the text is read, about every other frame does: a
-  // 95th percentile can't absorb that, so frames keep a whole pause in reserve.
-  // During play it's far under 5%: the percentile absorbs those, and the 2× limit
-  // below covers them.
-  let pausedShare = 0.5;
+  let pausedShare = 0.5; // how often a frame holds a pause (a unit over 0.8 ms and 5x the typical one)
   let spikeMs = 2.5; // until measured: about the largest minor collection seen while reading the text
+  let pauseMs = 2.5; // the largest pause this session, fading slowly
+  // Work counters (ADR-017): what the scan itself did in the last frame, the same on
+  // every machine; the hard per-frame check counts these, not time.
+  let lastWork = { units: 0, layoutReads: 0 };
 
   return {
-    step: (budgetMs) => {
+    step: (budgetMs, phase = "loading") => {
       const start = o.now();
       const reserve = Math.min(pausedShare > 0.05 ? pauseMs : spikeMs, budgetMs / 2) + TICK_MS;
+      const limit = phase === "playing" ? Math.min(PLAY_PLAN_MS, budgetMs) : budgetMs - reserve;
       let slowest = 0;
-      const limit = Math.min(budgetMs - reserve, 2 * budgetMs - pauseMs);
+      let units = 0;
+      const readsBefore = layoutReads;
       for (let first = true; ; first = false) {
         const t = o.now();
         if (!first && t - start + typicalMs > limit) break;
         const more = unit();
+        units++;
         const d = o.now() - t;
         slowest = Math.max(slowest, d);
         typicalMs = Math.max(TICK_MS, typicalMs * 0.9 + d * 0.1);
@@ -452,9 +485,10 @@ export const createScanner = (o: ScannerOptions): Scanner => {
         pauseMs = Math.max(pauseMs, d);
         if (!more) break;
       }
+      lastWork = { units, layoutReads: layoutReads - readsBefore };
       pausedShare = pausedShare * 0.95 + (slowest >= Math.max(0.8, 5 * typicalMs) ? 0.05 : 0);
       spikeMs *= 0.9; // a spike fades over a few dozen frames
-      pauseMs = Math.max(PAUSE_FLOOR_MS, pauseMs * 0.999); // over a few thousand
+      pauseMs = Math.max(2.5, pauseMs * 0.999); // over a few thousand
       maxStepMs = Math.max(maxStepMs, o.now() - start);
       return finished();
     },
@@ -467,9 +501,17 @@ export const createScanner = (o: ScannerOptions): Scanner => {
     }),
     setDensity: (d) => {
       density = d;
+      previous = new Map(); // platform shapes change with the preset: nothing to reuse
       startMeasuring();
     },
-    rescan: startMeasuring,
+    rescan: () => {
+      // Keep each measured block's box and platforms, to reuse where nothing moved.
+      previous = new Map([...rects].flatMap(([b, rect]) => {
+        const p = platforms.get(b.index);
+        return p ? [[b.index, { rect, platforms: p }] as const] : [];
+      }));
+      startMeasuring();
+    },
     setFocus: (y) => {
       focusY = y;
       sortQueue();
@@ -495,6 +537,9 @@ export const createScanner = (o: ScannerOptions): Scanner => {
     },
     get density() {
       return density;
+    },
+    get lastWork() {
+      return lastWork;
     },
     get progress() {
       const total = candidates?.length ?? 0;
