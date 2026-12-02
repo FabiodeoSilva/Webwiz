@@ -395,6 +395,7 @@ Inspect never changes anything, so it's safe on every element, including interfa
 - Wikipedia appearance classes changing on `<html>`
 
 **Rescan rules:**
+- **As built (slice 2):** triggers settle for 150 ms. A layout change (resize, zoom, `ResizeObserver` on the content root, image `load`, `document.fonts` finishing, a `class` change on `<html>`) re-measures the same blocks. A content change (a `MutationObserver` on the content root: nodes or text) re-reads the text first: the scan stops reading at once, since its text nodes may be stale, and a new scan starts once things settle. Either way the old level stays in play until the new one is complete. After a re-measure the wizard goes back on the same character (`reanchor`); after a re-read it keeps its position and lands again, since block numbers may have shifted.
 - Layout reads are grouped together.
 - ≤ 2 ms of scanning per frame.
 - Anchored entities re-place themselves onto the same word afterward.
@@ -432,6 +433,12 @@ function step(state: World, commands: Command[], dt: number): StepEvent[];
 **Events out:** for example `ItemPickedUp`, `ItemDropped`, `Damaged`, `Died`, `LinkUsed`, `SpellCast`, `PropHealed`. The **effects layer** turns them into saves, sounds, HUD updates and telemetry counters. The engine itself never touches the outside world.
 
 **Command log:** the effects layer keeps a ring buffer of the last ~60 s of commands, plus periodic engine snapshots. It's cheap from day one, and it's the base for clips and replays later. It also makes crash reports reproducible.
+
+**As built (F0 week 2, slice 2):**
+- **`fixedSteps(accumulator, elapsed)`** in `sim/loop.ts` does the loop's arithmetic: the caller owns the clock. After a stall beyond 5 steps, the backlog is dropped (keeping the phase), so a hidden tab or long task never comes back as a burst.
+- **`apps/extension/lib/play.ts`** runs the loop: each animation frame scans within its budget, runs the steps (commands go to the first step of a frame), draws the wizard interpolated between the last two steps, and lets the camera nudge. Every frame runs inside the crash teardown. The loop stops while the tab is hidden and resumes with a fresh clock.
+- **The sim starts once the first scan is complete,** so the wizard never falls through platforms not scanned yet. Measured summon → playable: 248–305 ms on Photosynthesis (285 blocks), 8–46 ms on the others; the budget is 500 ms. Until then the wizard waits where it appeared.
+- **The command log** is `createCommandLog()` in `effects`: 1,024 entries `{ f, c }`, enough for 60 s of input changes and the crash report's cap. Engine snapshots come with replays.
 
 ### 5.7 Wizard movement controller
 
@@ -518,6 +525,7 @@ PvP is not in the MVP; when it comes, it follows ADR-003.
 - **Comfort box:** when the wizard leaves the middle ~60% of the viewport, the camera calls `scrollBy()` with smooth behavior to bring it back.
 - **Detached mode:** if the player scrolls away on purpose, the camera detaches. An arrow at the screen edge points to the wizard, and a key re-centers. The camera re-attaches when the wizard re-enters the comfort box.
 - **Reduced motion:** with `prefers-reduced-motion`, camera moves are instant and screen shake is off.
+- **As built (slice 2):** `planCamera` in `render/camera.ts` is pure: the game passes in the wizard, the viewport and what happened, and applies the plan. A nudge centres the wizard on the axis it left by, and another can't start for 700 ms while a smooth scroll runs. **Only the player's own scroll input detaches the camera:** the wheel, touch, Page Up/Down, Home, End, or a press on the scrollbar, followed by a scroll within a second. A scroll by the browser itself doesn't count: Chrome's scroll anchoring moves the page when content above changes size, and the first version detached on it. The recenter key is C. The screen layer (`render/screen-layer.ts`, `position: fixed`, closed shadow root, click-through) holds the arrow for now.
 
 **Assets ship inside `game.js`:**
 - **How:** sprites, fonts and sounds are imported at build time as bytes (Vite asset inlining or a small build plugin):
@@ -543,6 +551,7 @@ PvP is not in the MVP; when it comes, it follows ADR-003.
 - **Interact uses touch, not standing.** The wizard can use a link (or any element with an allowlisted page action) when its box **overlaps** the element's on-screen box, from `Range.getClientRects()` for inline links. That works with every platform-density preset; preset B never puts the wizard on an individual link, so standing-based use would quietly break there. When several elements overlap, the nearest to the wizard's hands wins, and the HUD shows which one is selected.
 - **Affordance hints:** elements within reach get a subtle outline in the document layer, with small icons for the verbs available (inspect, grab, interact). At most 10 hints at a time, nearest first. Players can't learn "everything is interactable" without seeing what's possible.
 - **Bindings:** stored in `storage.sync`.
+- **As built (slice 2):** the default bindings are data in `content/bindings.ts`, by `KeyboardEvent.code` so they follow key positions on any layout: arrows or A/D to move, Up, W or Space to jump, Down or S to crouch, C to recenter. Keys with Ctrl, Alt or Meta are left to the browser, and key-ups always count, so nothing sticks. `createKeyInput` turns key changes into commands at once, so a tap within one frame still jumps; the direction pressed last wins; every key is released when the window loses focus or the tab is hidden.
 
 ### 5.12 Audio
 
@@ -841,7 +850,7 @@ These checks fail the build. They're cheap to set up while the codebase is small
 | Restore | A fixture's DOM after a session and dismiss differs from before summon | `pnpm test:e2e` (`e2e/restore.spec.ts`) |
 | Import rules | A package imports across a forbidden boundary (Section 4.2) | `pnpm lint`: the boundary table in `eslint.config.mjs` mirrors Section 4.2 (type-only edges included), plus no relative imports between packages, no clocks or `Math.random` in `sim` and `protocol`, no `eval`, no `innerHTML`, no page storage |
 | Bundle budget | `game.js` exceeds 400 KB gzipped, or `relay.js` exceeds 1 KB (ADR-016) | `pnpm gates` (`tools/gates/bundle-size.ts`) |
-| Frame budget | The longest fixture runs below 50 fps, or a per-frame budget in Section 9 is exceeded in traces | `pnpm test:e2e` (`e2e/frame-budget.spec.ts`); trace budgets join when the engine loop exists |
+| Frame budget | The longest fixture runs below 50 fps, or a per-frame budget in Section 9 is exceeded | `pnpm test:e2e` (`e2e/frame-budget.spec.ts`): on Photosynthesis, the longest captured page, while the wizard runs: ≥ 50 fps, summon → playable ≤ 500 ms, the game's frame work (engine, drawing, camera) ≤ 5 ms; scanning ≤ 2 ms per frame plus the block in hand (`e2e/layout-scan.spec.ts`). Physics joins the frame budget with slice 3 |
 | Page-action safety | Any action outside the allowlist fires (Section 5.13) | `pnpm test` (`packages/adapters/test/pageActions.test.ts`): every element of a page holding every kind of Wikipedia control |
 | Latency | The end-to-end suite fails with the local authority delaying replies by 250 ms (ADR-011) | `pnpm test:e2e`: the suite runs against two builds, the second with `WXT_LATENCY_MS=250`. Until skeleton slice 3 wires the authority into the game, it only checks that the build carries the delay; slice 3 adds a real grab round trip |
 | Telemetry | A metric outside the closed list, or any page identifier, enters the telemetry pipe | `pnpm test`: the closed list and sample schemas in `protocol`; the service worker's telemetry module joins when it exists |

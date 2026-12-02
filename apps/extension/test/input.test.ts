@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isDismissKey } from "../lib/input";
+import { DEFAULT_BINDINGS } from "@webwiz/content";
+import { createKeyInput, isDismissKey } from "../lib/input";
 
 const el = (tag: string, attrs: Record<string, string> = {}) => ({
   tagName: tag.toUpperCase(),
@@ -25,5 +26,73 @@ describe("Esc dismisses the skeleton game (CLAUDE.md, F0 slice 1)", () => {
     ["an editable region", el("div", { contenteditable: "true" })],
   ])("leaves Escape to %s while it has focus (Section 5.11)", (_name, active) => {
     expect(isDismissKey({ key: "Escape" }, active as unknown as Element)).toBe(false);
+  });
+});
+
+describe("keys → commands (Section 5.11)", () => {
+  const press = (input: ReturnType<typeof createKeyInput>, code: string) => input.key(code, true);
+  const release = (input: ReturnType<typeof createKeyInput>, code: string) => input.key(code, false);
+
+  it("turns key changes into commands, and nothing else", () => {
+    const input = createKeyInput(DEFAULT_BINDINGS);
+    expect(press(input, "ArrowRight")).toBe("right");
+    press(input, "ArrowRight"); // auto-repeat
+    expect(press(input, "KeyQ")).toBeNull(); // unbound: the page keeps it
+    expect(input.drain()).toEqual([{ t: "move", x: 1 }]);
+    expect(input.drain()).toEqual([]);
+    release(input, "ArrowRight");
+    expect(input.drain()).toEqual([{ t: "move", x: 0 }]);
+  });
+
+  it("keeps a tap that starts and ends within one frame", () => {
+    const input = createKeyInput(DEFAULT_BINDINGS);
+    press(input, "Space");
+    release(input, "Space");
+    expect(input.drain()).toEqual([
+      { t: "jump", down: true },
+      { t: "jump", down: false },
+    ]);
+  });
+
+  it("lets the direction pressed last win, and falls back to the one still held", () => {
+    const input = createKeyInput(DEFAULT_BINDINGS);
+    press(input, "ArrowLeft");
+    press(input, "KeyD");
+    release(input, "KeyD");
+    release(input, "ArrowLeft");
+    expect(input.drain()).toEqual([
+      { t: "move", x: -1 },
+      { t: "move", x: 1 },
+      { t: "move", x: -1 },
+      { t: "move", x: 0 },
+    ]);
+  });
+
+  it("holds an action while any of its keys is down", () => {
+    const input = createKeyInput(DEFAULT_BINDINGS);
+    press(input, "ArrowDown");
+    press(input, "KeyS");
+    release(input, "ArrowDown");
+    expect(input.drain()).toEqual([{ t: "crouch", down: true }]);
+    release(input, "KeyS");
+    expect(input.drain()).toEqual([{ t: "crouch", down: false }]);
+  });
+
+  it("releases everything when the window loses focus, so no key sticks", () => {
+    const input = createKeyInput(DEFAULT_BINDINGS);
+    press(input, "ArrowRight");
+    press(input, "Space");
+    input.drain();
+    input.releaseAll();
+    expect(input.drain()).toEqual([
+      { t: "move", x: 0 },
+      { t: "jump", down: false },
+    ]);
+  });
+
+  it("reports recenter without making a command", () => {
+    const input = createKeyInput(DEFAULT_BINDINGS);
+    expect(press(input, "KeyC")).toBe("recenter");
+    expect(input.drain()).toEqual([]);
   });
 });

@@ -8,13 +8,14 @@
 // that the player dismissed it (game.toggle); the worker then registers or
 // unregisters the relay (ADR-016). Page hide tears our layers down but never ends
 // the game: the relay brings it back on the next article or a back/forward restore.
-import { contentRoot, createScanner, isEligibleArticle, readPageIdentity } from "@webwiz/adapters";
+import { contentRoot, isEligibleArticle, readPageIdentity } from "@webwiz/adapters";
 import { DEFAULT_TUNING } from "@webwiz/content";
 import { createBridge, createDisposables, type Bridge, type RuntimeLike } from "@webwiz/platform";
 import { isPush, isRes, type PageRef } from "@webwiz/protocol";
-import { WIZARD_SIZE, createDocumentLayer, createPlaceholderWizard } from "@webwiz/render";
+import { WIZARD_SIZE, createDocumentLayer, createPlaceholderWizard, createScreenLayer } from "@webwiz/render";
 import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type GameInstance } from "./game-instance";
 import { isDismissKey } from "./input";
+import { startPlay } from "./play";
 
 export type StartResult = "started" | "already-running" | "ineligible" | "no-identity" | "orphaned";
 
@@ -35,8 +36,6 @@ const spawnPoint = (doc: Document, win: Window): { x: number; y: number } => {
   return { x: Math.round(rect.left + win.scrollX), y: Math.max(0, Math.round(rect.top + win.scrollY - WIZARD_SIZE.h)) };
 };
 
-/** Layout scanning per frame (Section 9: scanning ≤ 2 ms). */
-const SCAN_BUDGET_MS = 2;
 
 const defaultBridge = (): Bridge =>
   createBridge(() => (globalThis as unknown as { chrome?: { runtime?: RuntimeLike } }).chrome?.runtime);
@@ -88,7 +87,6 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     disposables.add(() => layer.destroy());
     const wizard = createPlaceholderWizard(layer);
     const spawn = spawnPoint(doc, win);
-    wizard.moveTo(spawn.x, spawn.y);
 
     // Keep the layer the size of the page (Section 5.5's rescan triggers): window
     // size and zoom, and the body changing size when sections collapse or images load.
@@ -117,28 +115,27 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       }),
     );
 
-    // The layout scan: incremental, nearest the viewport first, within 2 ms per
-    // frame (Sections 5.5 and 9). The game loop (slice 2, 2c) takes this over.
-    const root = contentRoot(doc) as Element;
-    const scanner = createScanner({ doc, win, root, density: DEFAULT_TUNING.density, now: () => win.performance.now() });
-    let frame = 0;
-    // Later frames run outside this start-up's try, so each one tears down on a crash itself.
-    const scanFrame = () =>
-      startOrTeardown(() => {
-        frame = scanner.step(SCAN_BUDGET_MS) ? 0 : win.requestAnimationFrame(scanFrame);
-      }, end);
-    scanFrame();
-    disposables.add(() => win.cancelAnimationFrame(frame));
+    // Play: the layout scan, the sim, input, drawing and the camera (Sections 5.5–5.11).
+    const screen = createScreenLayer(doc, randomId());
+    disposables.add(() => screen.destroy());
+    const play = startPlay({
+      doc,
+      win,
+      root: contentRoot(doc) as Element,
+      tuning: DEFAULT_TUNING,
+      spawn,
+      disposables,
+      screen,
+      draw: (x, y) => wizard.moveTo(x, y),
+      // Frames run outside this start-up's try, so each one ends the game on a crash itself.
+      guard: (work) => startOrTeardown(work, end),
+    });
 
     registry[GAME_INSTANCE_KEY] = {
       dismiss: end,
-      status: () => ({ page, wizard: wizard.position(), scan: { density: scanner.density, ...scanner.progress } }),
-      level: () => scanner.levelInput(),
-      setDensity: (density) => {
-        scanner.setDensity(density);
-        win.cancelAnimationFrame(frame);
-        scanFrame();
-      },
+      status: () => ({ page, ...play.status() }),
+      level: () => play.level(),
+      setDensity: (density) => play.setDensity(density),
     };
     disposables.add(() => {
       delete registry[GAME_INSTANCE_KEY];

@@ -3,6 +3,7 @@
 // Sections 4.2 and 5.6).
 export * from "./anchor.js";
 export * from "./level.js";
+export * from "./loop.js";
 export * from "./world.js";
 
 // Types the adapters and the game share with content (types only).

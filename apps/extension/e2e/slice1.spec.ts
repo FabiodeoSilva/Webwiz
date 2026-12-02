@@ -1,7 +1,7 @@
 // Skeleton slice 1 (CLAUDE.md, F0 week 1): toolbar click → inject → read the page
 // ID from the page → draw a placeholder wizard in the document layer → Esc
 // dismisses → page byte-identical (that last step is restore.spec.ts).
-import { articleUrl, expect, gameStatus, htmlChildren, injectGame, test, toggleGame } from "./fixtures";
+import { articleUrl, expect, gameStatus, htmlChildren, WITH_GAME, injectGame, test, toggleGame } from "./fixtures";
 
 test("a toolbar click summons the wizard, with the page's identity", async ({ context, serviceWorker }) => {
   const url = articleUrl("Clockwork_kettle");
@@ -13,14 +13,17 @@ test("a toolbar click summons the wizard, with the page's identity", async ({ co
   const status = await gameStatus(serviceWorker, url);
   expect(status?.page).toEqual({ lang: "en", pageId: 4212345, rev: 1190000001 });
 
-  // The wizard stands on the first paragraph with text, in document coordinates
-  // (live pages start with an empty <p class="mw-empty-elt">).
+  // The wizard appears above the first paragraph with text (live pages start with
+  // an empty <p class="mw-empty-elt">) and lands on it once the scan is done.
   const para = await page.evaluate(() => {
     const first = [...document.querySelectorAll(".mw-parser-output p")].find((p) => p.textContent!.trim() !== "")!;
     const r = first.getBoundingClientRect();
     return { x: Math.round(r.left + scrollX), y: Math.round(r.top + scrollY) };
   });
-  expect(status?.wizard).toEqual({ x: para.x, y: para.y - 44 });
+  await expect.poll(async () => (await gameStatus(serviceWorker, url))?.wizard.ground).toBe("platform");
+  const wizard = (await gameStatus(serviceWorker, url))!.wizard;
+  expect(wizard.x).toBe(para.x);
+  expect(Math.abs(wizard.y + 44 - para.y)).toBeLessThan(10); // feet on the paragraph's first line
 });
 
 test("the document layer is one closed, click-through host on <html>", async ({ context, serviceWorker }) => {
@@ -29,9 +32,9 @@ test("the document layer is one closed, click-through host on <html>", async ({ 
   await page.goto(url);
   await toggleGame(serviceWorker, url);
 
-  expect(await htmlChildren(page)).toBe(3);
+  expect(await htmlChildren(page)).toBe(WITH_GAME);
   const host = await page.evaluate(() => {
-    const el = document.documentElement.lastElementChild as HTMLElement;
+    const el = document.documentElement.children[2] as HTMLElement; // after <head> and <body>
     const cs = getComputedStyle(el);
     return {
       id: el.id,
@@ -53,7 +56,15 @@ test("the document layer is one closed, click-through host on <html>", async ({ 
     coversDocument: true,
   });
 
-  // Clicks still reach the page through the layer.
+  // The screen layer: pinned to the screen, closed, click-through too.
+  const screen = await page.evaluate(() => {
+    const el = document.documentElement.children[3] as HTMLElement;
+    const cs = getComputedStyle(el);
+    return { shadowRoot: el.shadowRoot, pointerEvents: cs.pointerEvents, position: cs.position, zIndex: cs.zIndex };
+  });
+  expect(screen).toEqual({ shadowRoot: null, pointerEvents: "none", position: "fixed", zIndex: "2147483647" });
+
+  // Clicks still reach the page through both layers.
   const link = page.locator(".mw-parser-output p a").first();
   expect(await link.evaluate((a) => document.elementFromPoint(a.getBoundingClientRect().x + 2, a.getBoundingClientRect().y + 2) === a)).toBe(true);
 });
@@ -89,7 +100,7 @@ test("injecting game.js twice keeps one game", async ({ context, serviceWorker }
   await page.goto(url);
   await injectGame(serviceWorker, url);
   await injectGame(serviceWorker, url);
-  expect(await htmlChildren(page)).toBe(3);
+  expect(await htmlChildren(page)).toBe(WITH_GAME);
   expect(await toggleGame(serviceWorker, url)).toBe("dismissed");
   expect(await htmlChildren(page)).toBe(2);
 });
