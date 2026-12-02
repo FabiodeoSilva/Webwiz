@@ -167,7 +167,14 @@ test(`play starts before the whole page is scanned, and the level grows (${LONGE
   const first = (await gameStatus(serviceWorker, url))!;
   expect(first.growing).toBe(true);
   expect(first.scan.scanned).toBeLessThan(first.scan.total);
-  await expect.poll(async () => (await gameStatus(serviceWorker, url))?.growing, { timeout: 15_000 }).toBe(false);
+  try {
+    await expect.poll(async () => (await gameStatus(serviceWorker, url))?.growing, { timeout: 15_000 }).toBe(false);
+  } catch (e) {
+    // Say why: still scanning, held, or restarting (the scan's progress and frame counts).
+    const st = await gameStatus(serviceWorker, url);
+    console.log("FIRST SCAN NOT DONE", JSON.stringify(st && { scan: st.scan, held: st.held, growing: st.growing, steps: st.steps, loadingFrames: st.perf.scanFrames.loading.length, playingFrames: st.perf.scanFrames.playing.length }));
+    throw e;
+  }
   const done = (await gameStatus(serviceWorker, url))!;
   expect(done.scan.scanned).toBe(done.scan.total);
   expect(done.held).toBe(false);
