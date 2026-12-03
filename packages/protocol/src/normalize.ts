@@ -37,6 +37,7 @@ export type NormNode<R = unknown> =
     };
 
 type NormElement<R> = Extract<NormNode<R>, { type: "element" }>;
+type NormText<R> = Extract<NormNode<R>, { type: "text" }>;
 
 export type BlockKind =
   | "p"
@@ -333,34 +334,6 @@ export const createNormalizer = <R>(
   let walked = 0;
   const PAUSE_EVERY = 32;
 
-  // Collects a block's own text: descendants, minus skipped subtrees and nested blocks
-  // (which are emitted as blocks of their own, in source order).
-  function* collect(
-    node: NormNode<R>,
-    parts: Part<R>[],
-    inInfobox: boolean,
-  ): Generator<void, void, void> {
-    if (node.type === "text") {
-      parts.push(
-        node.ref === undefined
-          ? { text: node.text }
-          : { text: node.text, node: node.ref },
-      );
-      return;
-    }
-    if (isSkipped(node)) return;
-    if (startsBlock(node, inInfobox)) {
-      yield* visit(node, inInfobox);
-      return;
-    }
-    if (++walked % PAUSE_EVERY === 0) yield;
-    const spaced = !INLINE_TAGS.has(node.tag);
-    if (spaced) parts.push(SPACE);
-    for (const child of node.children)
-      yield* collect(child, parts, inInfobox || isInfobox(node));
-    if (spaced) parts.push(SPACE);
-  }
-
   const isInfobox = (el: NormElement<R>): boolean =>
     el.tag === "table" && el.classes.includes("infobox");
 
@@ -368,49 +341,64 @@ export const createNormalizer = <R>(
   const startsBlock = (el: NormElement<R>, inInfobox: boolean): boolean =>
     inInfobox ? el.tag === "tr" || el.tag === "caption" : el.tag in BLOCK_TAGS;
 
-  // Emits a block for `el` (reserving its place before nested blocks), or walks a wrapper.
-  function* visit(
-    node: NormNode<R>,
-    inInfobox: boolean,
-  ): Generator<void, void, void> {
-    if (node.type === "text" || isSkipped(node)) return;
-    if (++walked % PAUSE_EVERY === 0) yield;
-    if (!startsBlock(node, inInfobox)) {
-      for (const child of node.children)
-        yield* visit(child, inInfobox || isInfobox(node));
-      return;
-    }
-    const kind: BlockKind =
-      inInfobox && node.tag === "tr"
-        ? "infobox-row"
-        : (BLOCK_TAGS[node.tag] as BlockKind);
-    const draft: Draft<R> = { kind, text: "" };
-    if (node.ref !== undefined) draft.el = node.ref;
-    drafts.push(draft);
+  const textPart = (node: NormText<R>): Part<R> =>
+    node.ref === undefined ? { text: node.text } : { text: node.text, node: node.ref };
 
-    const parts: Part<R>[] = [];
-    for (const child of node.children) {
-      // A quote's paragraphs are its text: one engine wraps a quote's text in <p>, the other doesn't.
-      if (kind === "quote" && child.type === "element" && child.tag === "p" && !isSkipped(child)) {
-        parts.push(SPACE);
-        for (const c of child.children) yield* collect(c, parts, inInfobox);
-        parts.push(SPACE);
-      } else yield* collect(child, parts, inInfobox);
+  // The walk, in source order, as one loop over a stack of open elements (a
+  // generator per node cost more than the walk itself on a long article: the
+  // summon → playable budget, Section 9). An open element is either:
+  // - outside any block (`into` is null): its text is ignored, its child elements
+  //   are walked for blocks;
+  // - a block, or an element inside one: its text joins the block's `parts`, minus
+  //   skipped subtrees and nested blocks, which are emitted as blocks of their own
+  //   (their place reserved before their own nested blocks).
+  // Elements that aren't inline add a space before and after their text.
+  type Open = {
+    node: NormElement<R>;
+    /** Whether the children are inside an infobox. */
+    childInInfobox: boolean;
+    into: Part<R>[] | null;
+    next: number;
+    spaced: boolean;
+    /** Set on a block's own element: finished when it closes. */
+    draft?: Draft<R>;
+  };
+  const stack: Open[] = [];
+
+  /** Opens an element met in the walk; true when it's time to pause. */
+  const open = (node: NormElement<R>, inInfobox: boolean, into: Part<R>[] | null): boolean => {
+    const pause = ++walked % PAUSE_EVERY === 0;
+    if (startsBlock(node, inInfobox)) {
+      const kind: BlockKind = inInfobox && node.tag === "tr" ? "infobox-row" : (BLOCK_TAGS[node.tag] as BlockKind);
+      const draft: Draft<R> = { kind, text: "" };
+      if (node.ref !== undefined) draft.el = node.ref;
+      drafts.push(draft);
+      stack.push({ node, childInInfobox: inInfobox, into: [], next: 0, spaced: false, draft });
+    } else if (into === null) {
+      stack.push({ node, childInInfobox: inInfobox || isInfobox(node), into: null, next: 0, spaced: false });
+    } else {
+      const spaced = !INLINE_TAGS.has(node.tag);
+      if (spaced) into.push(SPACE);
+      stack.push({ node, childInInfobox: inInfobox || isInfobox(node), into, next: 0, spaced });
     }
+    return pause;
+  };
+
+  /** A block's element has closed: its text, spans and stable key. */
+  const finishBlock = (draft: Draft<R>, node: NormElement<R>, parts: Part<R>[]) => {
     const raw = parts.map((p) => p.text).join("");
     draft.text = cleanText(raw);
     if (options.spans) {
       const spans = mapParts(parts, raw, draft.text);
       if (spans) draft.spans = spans;
     }
-
-    if (kind === "heading") {
+    if (draft.kind === "heading") {
       draft.level = HEADING_LEVEL[node.tag];
       if (draft.text) draft.key = `heading:${draft.text}`;
-    } else if (kind === "figure") {
+    } else if (draft.kind === "figure") {
       const key = fileKey(node);
       if (key) draft.key = key;
-    } else if (kind === "infobox-row") {
+    } else if (draft.kind === "infobox-row") {
       const label = node.children.find(
         (c): c is NormElement<R> => c.type === "element" && c.tag === "th",
       );
@@ -420,7 +408,37 @@ export const createNormalizer = <R>(
           : "";
       if (labelText) draft.key = `infobox:${labelText}`;
     }
-    yield; // a block is out: a place to pause
+  };
+
+  function* walk(): Generator<void, void, void> {
+    if (root.type === "text" || isSkipped(root)) return;
+    if (open(root, false, null)) yield;
+    while (stack.length > 0) {
+      const top = stack[stack.length - 1] as Open;
+      const children = top.node.children;
+      if (top.next < children.length) {
+        const child = children[top.next++] as NormNode<R>;
+        if (child.type === "text") {
+          top.into?.push(textPart(child));
+          continue;
+        }
+        if (isSkipped(child)) continue;
+        // A quote's paragraphs are its text: one engine wraps a quote's text in <p>, the other doesn't.
+        if (top.draft?.kind === "quote" && child.tag === "p" && top.into !== null) {
+          top.into.push(SPACE);
+          stack.push({ node: child, childInInfobox: top.childInInfobox, into: top.into, next: 0, spaced: true });
+          continue;
+        }
+        if (open(child, top.childInInfobox, top.into)) yield;
+        continue;
+      }
+      stack.pop();
+      if (top.spaced) top.into?.push(SPACE);
+      if (top.draft) {
+        finishBlock(top.draft, top.node, top.into as Part<R>[]);
+        yield; // a block is out: a place to pause
+      }
+    }
   }
 
   // All text under a node, with the same spacing and exclusions as block text,
@@ -479,7 +497,7 @@ export const createNormalizer = <R>(
   }
 
   function* all(): Generator<void, NormBlock<R>[], void> {
-    yield* visit(root, false);
+    yield* walk();
     return yield* finish();
   }
 

@@ -1,0 +1,183 @@
+// Loaded into a captured page by anchors.spec.ts (bundled there, never shipped):
+// the adapters' exact anchors (ADR-020), checked in real Chromium against the
+// browser's own hit test.
+import { anchorAt, anchorOfCaret, boxOf, contentRoot, graphemeAt, pointOf, readPage, type Reading } from "@webwiz/adapters";
+import { blockRef, type Anchor } from "@webwiz/protocol";
+
+type Failure = { anchor: Anchor; text: string; check: string; got: unknown; where?: unknown };
+
+// A small seeded generator (mulberry32): the same anchors on every run.
+const seeded = (seed: number) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+
+/** Where across a character the browser hit test probes: its two halves. */
+const PROBES = [0.2, 0.8];
+
+/** A point `f` of the way across a character along its line: across in horizontal text, down in vertical text. */
+const probePoint = (el: Element | null, box: { x: number; y: number; w: number; h: number }, f: number): [number, number] =>
+  el && getComputedStyle(el).writingMode.startsWith("vertical")
+    ? [box.x + box.w / 2, box.y + box.h * f]
+    : [box.x + box.w * f, box.y + box.h / 2];
+
+let reading: Reading | undefined;
+const now = (): Reading => (reading ??= readPage(contentRoot(document) as Element));
+
+/** Where the browser puts the caret at a client point, as a text node and offset. */
+const caretAt = (x: number, y: number): { node: Node; offset: number } | null => {
+  const d = document as Document & { caretPositionFromPoint?(x: number, y: number): { offsetNode: Node; offset: number } | null };
+  if (d.caretPositionFromPoint) {
+    const c = d.caretPositionFromPoint(x, y);
+    return c ? { node: c.offsetNode, offset: c.offset } : null;
+  }
+  const r = document.caretRangeFromPoint(x, y);
+  return r ? { node: r.startContainer, offset: r.startOffset } : null;
+};
+
+/** Whether a raw character gives normalized offset `offset`: not a space only element boundaries made. */
+const hasRawChar = (block: Reading["blocks"][number], offset: number): boolean =>
+  (block.spans ?? []).some((span) => {
+    for (let k = 0; k < span.norm.length - 1; k++) if (span.norm[k] === offset) return true;
+    return false;
+  });
+
+/**
+ * Whether the whitespace at `anchor` sits where CSS collapses it: at a line wrap (the
+ * graphemes on either side are on different lines) or at a block's edge.
+ */
+const atWrap = (r: Reading, anchor: Anchor & { kind: "text" }, text: string, el: Element): boolean => {
+  if (!/\s/.test(text[anchor.offset] ?? "")) return false;
+  const before = anchor.offset > 0 ? boxOf(r, { ...anchor, offset: graphemeAt(text, anchor.offset - 1).start }) : null;
+  const after = anchor.offset + 1 < text.length ? boxOf(r, { ...anchor, offset: anchor.offset + 1 }) : null;
+  if (!before || !after) return true;
+  const vertical = getComputedStyle(el).writingMode.startsWith("vertical");
+  const [a, b, size] = vertical ? [before.x, after.x, Math.min(before.w, after.w)] : [before.y, after.y, Math.min(before.h, after.h)];
+  return Math.abs(a - b) > size / 2;
+};
+
+const probe = {
+  /**
+   * `count` anchors on grapheme boundaries in text blocks. Excluded by definition
+   * (ADR-020), and counted:
+   * - hidden: blocks, or text inside a block, that aren't laid out (display: none);
+   * - boundary: a space that only element boundaries made (no raw character);
+   * - invisible: default-ignorable characters such as a word joiner (no glyph);
+   * - collapsed: whitespace collapsed at a line wrap or a block's edge;
+   * - covered: characters nobody can see at their own box (covered by other content,
+   *   or clipped out of view).
+   * Neither the browser's hit test nor a player can point at those. Any other
+   * character without a box is returned in `unboxed`, a failure.
+   */
+  sample(count: number, seed: number): { anchors: Anchor[]; excluded: Record<string, number>; noSpans: number; unboxed: { char: string; around: string; offset: number; box: unknown }[] } {
+    const r = now();
+    const random = seeded(seed);
+    // A text block without spans (NFC would change its raw text) can't be anchored at a
+    // character: anchorAt gives it a box anchor. None may be on the captured pages.
+    const noSpans = r.blocks.filter((b) => b.text.length > 0 && !b.spans?.length).length;
+    const text = r.blocks.filter((b) => b.text.length > 0 && b.spans?.length);
+    const anchors: Anchor[] = [];
+    const excluded = { hidden: 0, boundary: 0, invisible: 0, collapsed: 0, covered: 0 };
+    const unboxed: { char: string; around: string; offset: number; box: unknown }[] = [];
+    for (let tries = 0; anchors.length < count && tries < count * 50; tries++) {
+      const block = text[Math.floor(random() * text.length)]!;
+      const offset = graphemeAt(block.text, Math.floor(random() * block.text.length)).start;
+      const anchor: Anchor = { kind: "text", block: blockRef(block), offset };
+      if ((block.el as Element).getBoundingClientRect().height === 0) {
+        excluded.hidden++;
+        continue;
+      }
+      const parent = rawParent(r, block.index, offset);
+      parent?.scrollIntoView({ block: "center", inline: "center" });
+      const box = boxOf(r, anchor);
+      if (!parent || !box || box.w < 0.5 || box.h < 0.5) {
+        // Excluded only as whitespace collapsed at a line wrap (or a block's edge); any
+        // other character with no box of its own is a failure, not an exclusion.
+        if (!hasRawChar(block, offset)) excluded.boundary++;
+        else if (parent && parent.getClientRects().length === 0) excluded.hidden++; // inside an element that isn't laid out (display: none)
+        else if (/\p{Default_Ignorable_Code_Point}/u.test(block.text[offset]!)) excluded.invisible++; // a word joiner and the like: no glyph by design
+        else if (parent && atWrap(r, anchor, block.text, parent)) excluded.collapsed++;
+        else unboxed.push({ char: block.text[offset]!, around: block.text.slice(Math.max(0, offset - 10), offset + 10), offset, box });
+        continue;
+      }
+      // Visible where the hit test probes it (PROBES), not just in the middle.
+      const seen = PROBES.every((f) => {
+        const [px, py] = probePoint(parent, box, f);
+        const hit = document.elementFromPoint(px - scrollX, py - scrollY);
+        return hit !== null && (hit === parent || parent.contains(hit));
+      });
+      if (!seen) {
+        excluded.covered++;
+        continue;
+      }
+      anchors.push(anchor);
+    }
+    return { anchors, excluded, noSpans, unboxed };
+  },
+
+  /** ADR-020's three checks for each anchor; the failures, with what went wrong. */
+  check(anchors: Anchor[]): { checked: number; failures: Failure[] } {
+    const r = now();
+    const failures: Failure[] = [];
+    const textOf = (a: Anchor) => {
+      const i = r.table.resolve(a.block).index;
+      return i === null ? "" : r.blocks[i]!.text;
+    };
+    for (const a of anchors) {
+      if (a.kind !== "text") continue;
+      const text = textOf(a);
+      const fail = (check: string, got: unknown) => {
+        const box = boxOf(r, a);
+        const el = rawParent(r, r.table.resolve(a.block).index ?? 0, a.offset);
+        const hit = box ? document.elementFromPoint(box.x + box.w / 2 - scrollX, box.y + box.h / 2 - scrollY) : null;
+        const chain: string[] = [];
+        for (let e = el; e && chain.length < 5; e = e.parentElement) chain.push(`${e.tagName.toLowerCase()}.${[...e.classList].join(".")}`);
+        failures.push({ anchor: a, text: text.slice(Math.max(0, a.offset - 12), a.offset + 12), check, got, where: { chain, hit: hit ? `${hit.tagName.toLowerCase()}.${[...hit.classList].join(".")}` : null, box } });
+      };
+      // (c) the block resolves at high confidence in this layout.
+      const found = r.table.resolve(a.block);
+      if (found.confidence !== "high") {
+        fail("resolve", found);
+        continue;
+      }
+      // Bring the character on screen first, scroll boxes (wide tables) included: the
+      // browser only hit-tests what's visible.
+      const i = found.index;
+      const parent = rawParent(r, i, a.offset);
+      parent?.scrollIntoView({ block: "center", inline: "center" });
+      // (a) our round trip.
+      const box = boxOf(r, a);
+      const p = pointOf(r, a);
+      if (!box || !p) {
+        fail("pointOf", null);
+        continue;
+      }
+      const back = anchorAt(r, p);
+      if (back?.kind !== "text" || back.offset !== a.offset || back.block.fp !== a.block.fp || back.block.occ !== a.block.occ) fail("round trip", back);
+      // (b) the browser's own hit test: carets at the grapheme's two halves are its
+      // two edges (which is which depends on the text's direction).
+      const edges = PROBES.map((f) => {
+        const [px, py] = probePoint(parent, box, f);
+        const c = caretAt(px - scrollX, py - scrollY);
+        const at = c ? anchorOfCaret(r, c.node, c.offset) : null;
+        return at?.kind === "text" && at.block.fp === a.block.fp && at.block.occ === a.block.occ ? at.offset : null;
+      });
+      const want = [a.offset, graphemeAt(text, a.offset).end];
+      const sorted = [...edges].sort((x, y) => (x ?? -1) - (y ?? -1));
+      if (sorted[0] !== want[0] || sorted[1] !== want[1]) fail("browser hit test", { edges, want });
+    }
+    return { checked: anchors.length, failures };
+  },
+};
+
+/** The element holding the raw character of a block's normalized offset. */
+const rawParent = (r: Reading, index: number, offset: number): Element | null => {
+  for (const span of r.blocks[index]?.spans ?? []) {
+    for (let k = 0; k < span.norm.length - 1; k++) if (span.norm[k] === offset) return span.node.parentElement;
+  }
+  return null;
+};
+
+(globalThis as { __anchorProbe?: typeof probe }).__anchorProbe = probe;

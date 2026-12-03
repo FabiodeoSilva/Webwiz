@@ -9,13 +9,12 @@ const segmenter = new Intl.Segmenter("und", { granularity: "grapheme" });
 /** Where each grapheme starts, in UTF-16 code units. */
 export const graphemeStarts = (text: string): number[] => Array.from(segmenter.segment(text), (s) => s.index);
 
-/** The start of the grapheme `offset` is in; the end of the text stays the end. */
-export const snapToGrapheme = (text: string, offset: number): number => {
-  if (offset >= text.length) return text.length;
-  let start = 0;
-  for (const s of segmenter.segment(text)) {
-    if (s.index > offset) break;
-    start = s.index;
-  }
-  return start;
+/** The grapheme `offset` is in, as [start, end) in UTF-16 code units; at or past the end, an empty one there. */
+export const graphemeAt = (text: string, offset: number): { start: number; end: number } => {
+  if (offset >= text.length) return { start: text.length, end: text.length };
+  const s = segmenter.segment(text).containing(Math.max(0, offset));
+  return s ? { start: s.index, end: s.index + s.segment.length } : { start: offset, end: offset + 1 };
 };
+
+/** The start of the grapheme `offset` is in; the end of the text stays the end. */
+export const snapToGrapheme = (text: string, offset: number): number => graphemeAt(text, offset).start;

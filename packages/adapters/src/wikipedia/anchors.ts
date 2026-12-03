@@ -1,0 +1,234 @@
+// Exact anchors for everything stored or sent (ADR-020, decision 1): a point on the
+// page to a character of a block, and back. Unlike sim's linear GroundAnchor (local,
+// per frame), this reads the browser's own character boxes, so it runs on demand
+// only (a save, later a message), never in the frame.
+//
+// Points are document coordinates in CSS pixels (client position plus scroll).
+import { blockRef, blockTable, normalize, type Anchor, type BlockTable, type NormBlock, type TextSpan } from "@webwiz/protocol";
+import { toNormTree } from "./dom-tree.js";
+import { graphemeAt, snapToGrapheme } from "./grapheme.js";
+
+export type PagePoint = { x: number; y: number };
+export type PageBox = { x: number; y: number; w: number; h: number };
+
+/** One reading of the article: its blocks, mapped to the live DOM, and a resolver over them. */
+export type Reading = { readonly blocks: readonly NormBlock<Node>[]; readonly table: BlockTable; readonly doc: Document };
+
+export const readPage = (root: Element): Reading => {
+  const blocks = normalize(toNormTree(root), { spans: true });
+  return { blocks, table: blockTable(blocks), doc: root.ownerDocument };
+};
+
+type Rect = { left: number; top: number; right: number; bottom: number };
+type CharAt = { span: TextSpan<Node>; k: number };
+
+const scroll = (doc: Document) => ({ x: doc.defaultView?.scrollX ?? 0, y: doc.defaultView?.scrollY ?? 0 });
+const contains = (r: Rect, x: number, y: number, slack = 0.5) =>
+  x >= r.left - slack && x <= r.right + slack && y >= r.top - slack && y <= r.bottom + slack;
+const area = (r: Rect) => (r.right - r.left) * (r.bottom - r.top);
+const hasArea = (r: Rect) => r.right - r.left > 0 && r.bottom - r.top > 0;
+/** How far a point is from a box: lines first (vertical distance), then along the line. */
+const distance = (r: Rect, x: number, y: number) => {
+  const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+  const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+  return dy * 1e4 + dx;
+};
+
+const rangeRects = (range: Range, node: Node, start: number, end: number): DOMRect[] => {
+  range.setStart(node, start);
+  range.setEnd(node, end);
+  return [...range.getClientRects()];
+};
+
+/** The box of raw characters [k, end) of a span's text node: the first with any width. */
+const charRect = (range: Range, node: Node, k: number, end = k + 1): DOMRect | undefined =>
+  rangeRects(range, node, k, end).find((r) => r.width > 0) ?? rangeRects(range, node, k, end)[0];
+
+const nodeLength = (span: TextSpan<Node>) => span.norm.length - 1;
+
+/**
+ * The block character under a document point, snapped to a whole grapheme; a box
+ * anchor for a block without text (a figure); null outside every block.
+ */
+export const anchorAt = (reading: Reading, point: PagePoint): Anchor | null => {
+  const { x: sx, y: sy } = scroll(reading.doc);
+  const cx = point.x - sx;
+  const cy = point.y - sy;
+  const range = reading.doc.createRange();
+
+  // Which block: the smallest with a line at the point, else the smallest whose box
+  // holds it. Lines are looked for in every block whose box spans the point's height:
+  // text can overflow its box sideways (a hanging indent in a citation list).
+  let textHit: { block: NormBlock<Node>; area: number } | undefined;
+  let boxHit: { block: NormBlock<Node>; area: number; rect: DOMRect } | undefined;
+  for (const block of reading.blocks) {
+    const el = block.el as Element | undefined;
+    if (!el) continue;
+    const rect = el.getBoundingClientRect();
+    if (!hasArea(rect) || cy < rect.top - 0.5 || cy > rect.bottom + 0.5) continue;
+    const a = area(rect);
+    const lines = (block.spans ?? []).some((s) => rangeRects(range, s.node, 0, nodeLength(s)).some((r) => contains(r, cx, cy)));
+    if (lines && block.text && (!textHit || a < textHit.area)) textHit = { block, area: a };
+    if (contains(rect, cx, cy) && (!boxHit || a < boxHit.area)) boxHit = { block, area: a, rect };
+  }
+  const block = textHit?.block ?? (boxHit && boxHit.block.text && boxHit.block.spans?.length ? boxHit.block : undefined);
+  if (block) {
+    const at = charNear(range, block, cx, cy);
+    if (at) {
+      const offset = Math.min(at.span.norm[at.k] ?? 0, block.text.length - 1);
+      return { kind: "text", block: blockRef(block), offset: snapToGrapheme(block.text, offset) };
+    }
+  }
+  if (!boxHit) return null;
+  const r = boxHit.rect;
+  const unit = (v: number) => Math.min(1, Math.max(0, v));
+  return { kind: "box", block: blockRef(boxHit.block), u: unit((cx - r.left) / r.width), v: unit((cy - r.top) / r.height) };
+};
+
+/**
+ * The raw character nearest a client point in a block: the line fragment nearest
+ * the point, then a binary search to that line's characters (lines follow the text's
+ * order, whatever its direction), then the character box holding or nearest the point.
+ */
+const charNear = (range: Range, block: NormBlock<Node>, cx: number, cy: number): CharAt | undefined => {
+  let best: { span: TextSpan<Node>; rect: DOMRect; d: number } | undefined;
+  for (const span of block.spans ?? []) {
+    for (const rect of rangeRects(range, span.node, 0, nodeLength(span))) {
+      if (!hasArea(rect)) continue;
+      const d = distance(rect, cx, cy);
+      if (!best || d < best.d) best = { span, rect, d };
+    }
+  }
+  if (!best) return undefined;
+  const { span, rect: line } = best;
+  const n = nodeLength(span);
+  // Lines follow one another along the block axis: down in horizontal text, leftward
+  // in vertical-rl, rightward in vertical-lr. `along` gives a box's position on that
+  // axis, growing from line to line; `[lo, hi]` is the chosen line's extent on it.
+  const host = (span.node.parentElement ?? block.el) as Element;
+  const mode = host.ownerDocument.defaultView?.getComputedStyle(host).writingMode ?? "horizontal-tb";
+  const along = (r: Rect) =>
+    mode.startsWith("vertical") ? (mode === "vertical-lr" ? (r.left + r.right) / 2 : -(r.left + r.right) / 2) : (r.top + r.bottom) / 2;
+  const [lo, hi] = mode.startsWith("vertical") ? (mode === "vertical-lr" ? [line.left, line.right] : [-line.right, -line.left]) : [line.top, line.bottom];
+  // The position on that axis of the first character at or after k with a box
+  // (collapsed whitespace has none), or +Infinity past the end.
+  const centreFrom = (k: number): number => {
+    for (let j = k; j < n; j++) {
+      const r = charRect(range, span.node, j);
+      if (r && hasArea(r)) return along(r);
+    }
+    return Number.POSITIVE_INFINITY;
+  };
+  const firstWhere = (test: (centre: number) => boolean) => {
+    let a = 0;
+    let b = n;
+    while (a < b) {
+      const mid = (a + b) >> 1;
+      if (test(centreFrom(mid))) b = mid;
+      else a = mid + 1;
+    }
+    return a;
+  };
+  const onLine = (r: Rect) => along(r) >= lo && along(r) <= hi;
+  const nearest = (from: number, to: number) => {
+    let found: { k: number; d: number } | undefined;
+    for (let k = from; k < to; k++) {
+      const r = charRect(range, span.node, k);
+      if (!r || !hasArea(r) || !onLine(r)) continue;
+      const d = distance(r, cx, cy);
+      if (!found || d < found.d) found = { k, d };
+      if (d === 0) break;
+    }
+    return found;
+  };
+  // The binary search assumes positions only grow along the node, which a text node
+  // broken across columns (a multi-column list) breaks: then scan the whole node.
+  const start = firstWhere((c) => c >= lo);
+  const end = Math.max(start + 1, firstWhere((c) => c > hi));
+  const found = nearest(start, Math.min(end, n)) ?? nearest(0, n);
+  return found ? { span, k: found.k } : undefined;
+};
+
+const SPACE = /\s/;
+
+/**
+ * The raw character drawn for normalized offset `offset`, if one is: for a letter, the
+ * one raw character that maps to it; for a space, the first raw whitespace of its run
+ * (CSS draws the first and collapses the rest; trimmed whitespace maps to a letter, so
+ * it never matches). None for a space that only element boundaries made.
+ */
+const rawAt = (block: NormBlock<Node>, offset: number): CharAt | undefined => {
+  const space = SPACE.test(block.text[offset] ?? "");
+  for (const span of block.spans ?? []) {
+    const raw = span.node.nodeValue ?? "";
+    const n = nodeLength(span);
+    for (let k = 0; k < n; k++) {
+      if (span.norm[k] === offset && SPACE.test(raw[k]!) === space) return { span, k };
+    }
+  }
+  return undefined;
+};
+
+/**
+ * The box of the grapheme an anchor names, in document pixels; a box anchor's point
+ * as a zero-size box. Null when the block is lost in this reading, or isn't laid out.
+ */
+export const boxOf = (reading: Reading, anchor: Anchor): PageBox | null => {
+  const found = reading.table.resolve(anchor.block);
+  if (found.index === null) return null;
+  const block = reading.blocks[found.index];
+  const el = block?.el as Element | undefined;
+  if (!block || !el) return null;
+  const { x: sx, y: sy } = scroll(reading.doc);
+  if (anchor.kind === "box") {
+    const r = el.getBoundingClientRect();
+    if (!hasArea(r)) return null;
+    return { x: r.left + sx + anchor.u * r.width, y: r.top + sy + anchor.v * r.height, w: 0, h: 0 };
+  }
+  if (anchor.offset >= block.text.length && block.text.length > 0) {
+    // After the last character (a caret there): a zero-width box at its trailing edge.
+    const last = boxOf(reading, { ...anchor, offset: snapToGrapheme(block.text, block.text.length - 1) });
+    if (!last) return null;
+    const rtl = el.ownerDocument.defaultView?.getComputedStyle(el).direction === "rtl";
+    return { x: rtl ? last.x : last.x + last.w, y: last.y, w: 0, h: last.h };
+  }
+  const range = reading.doc.createRange();
+  const offset = Math.max(0, anchor.offset);
+  const at = rawAt(block, offset);
+  if (!at) {
+    // A space that only element boundaries made (no character of its own): the end of
+    // the character before it.
+    const before = offset > 0 ? boxOf(reading, { ...anchor, offset: offset - 1 }) : null;
+    return before ? { x: before.x + before.w, y: before.y, w: 0, h: before.h } : null;
+  }
+  // The whole grapheme: up to where the next one starts, within this text node.
+  const next = graphemeAt(block.text, offset).end;
+  const n = nodeLength(at.span);
+  let end = at.k + 1;
+  // (Raw units that repeat an offset are collapsed whitespace: not part of it.)
+  while (end < n && (at.span.norm[end] ?? 0) < next && (at.span.norm[end] ?? 0) > (at.span.norm[end - 1] ?? 0)) end++;
+  const r = charRect(range, at.span.node, at.k, end);
+  if (!r) return null;
+  return { x: r.left + sx, y: r.top + sy, w: r.width, h: r.height };
+};
+
+/** Where an anchor is on the page now: the middle of its grapheme's box. */
+export const pointOf = (reading: Reading, anchor: Anchor): PagePoint | null => {
+  const b = boxOf(reading, anchor);
+  return b ? { x: b.x + b.w / 2, y: b.y + b.h / 2 } : null;
+};
+
+/**
+ * The anchor of a raw DOM caret position (a text node and an offset in it), through
+ * the spans: for checking our hit test against the browser's own.
+ */
+export const anchorOfCaret = (reading: Reading, node: Node, offset: number): Anchor | null => {
+  for (const block of reading.blocks) {
+    for (const span of block.spans ?? []) {
+      if (span.node !== node) continue;
+      const norm = span.norm[Math.min(offset, nodeLength(span))] ?? 0;
+      return { kind: "text", block: blockRef(block), offset: Math.min(norm, block.text.length) };
+    }
+  }
+  return null;
+};
