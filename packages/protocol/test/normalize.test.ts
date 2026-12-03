@@ -7,8 +7,8 @@ const blocks = (body: string) => normalize(contentTree(page(body)));
 const texts = (body: string) => blocks(body).map((b) => [b.kind, b.text]);
 
 describe("normVersion", () => {
-  it("is draft version 3 until spikes S5 and S11 freeze a version", () => {
-    expect(NORM_VERSION).toBe(3);
+  it("is draft version 4 until spikes S5 and S11 freeze a version", () => {
+    expect(NORM_VERSION).toBe(4);
   });
 });
 
@@ -120,6 +120,16 @@ describe("exclusions (markup only, never computed visibility)", () => {
         <div class="metadata"><p>Meta</p></div>
         <table class="mw-collapsible mw-collapsed"><tr><td>Hidden</td></tr></table>
         <div class="collapsed"><p>Hidden too</p></div>`),
+    ).toEqual([["p", "Keep"]]);
+  });
+
+  it("drops the table of contents and content marked for desktop only (S11: the same blocks on every skin)", () => {
+    expect(
+      texts(`
+        <p>Keep</p>
+        <div id="toc" class="toc" role="navigation"><h2>Contents</h2><ul><li class="toclevel-1">1 History</li></ul></div>
+        <table class="sidebar nomobile"><tr><td>Sidebar</td></tr></table>
+        <div class="shortdescription nomobile noexcerpt">Short</div>`),
     ).toEqual([["p", "Keep"]]);
   });
 
