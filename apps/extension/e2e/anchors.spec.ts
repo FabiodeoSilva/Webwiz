@@ -1,9 +1,9 @@
 // Spike S11, geometry (ADR-020, decision 4): the adapters' exact anchors on captured
 // pages in real Chromium, with Wikipedia's stylesheets. 200 seeded anchors per
 // layout must pass all three checks: our round trip, the browser's own hit test,
-// and resolving at high confidence. Pass bar: 100%. The full matrix (pages, widths,
-// text sizes, skins, pixel ratios) arrives with 3c-5; this runs every full page at
-// a desktop and a phone width.
+// and resolving at high confidence. Pass bar: 100%. This runs every full page at a
+// desktop and a phone width in the main suite; the matrix of pages, widths, text
+// sizes, skins and pixel ratios is anchors-matrix.spec.ts, in its own CI job.
 import { manifest } from "@webwiz/test-fixtures";
 import { articleUrl, expect, test } from "./fixtures";
 import { probeScript } from "./support/probe";

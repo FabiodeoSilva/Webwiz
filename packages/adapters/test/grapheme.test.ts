@@ -29,3 +29,17 @@ describe("grapheme boundaries", () => {
     expect(graphemeAt("abc", 3)).toEqual({ start: 3, end: 3 });
   });
 });
+
+describe("a skin-tone modifier, as the browser's caret sees it", () => {
+  it("joins an emoji that takes one", () => {
+    expect(graphemeAt("a👋🏼b", 1)).toEqual({ start: 1, end: 5 });
+    expect(graphemeStarts("👋🏼")).toEqual([0]);
+  });
+
+  it("is a character of its own after anything else (a space, a letter)", () => {
+    expect(graphemeStarts("x 🏼 y")).toEqual([0, 1, 2, 4, 5]);
+    expect(graphemeAt("x 🏼 y", 1)).toEqual({ start: 1, end: 2 });
+    expect(graphemeAt("x 🏼 y", 3)).toEqual({ start: 2, end: 4 });
+    expect(snapToGrapheme("a🏼", 2)).toBe(1);
+  });
+});

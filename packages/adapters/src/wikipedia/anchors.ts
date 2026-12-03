@@ -220,9 +220,27 @@ export const pointOf = (reading: Reading, anchor: Anchor): PagePoint | null => {
 
 /**
  * The anchor of a raw DOM caret position (a text node and an offset in it), through
- * the spans: for checking our hit test against the browser's own.
+ * the spans: for checking our hit test against the browser's own. A caret at the
+ * start of text normalization skips (a citation marker after a full stop) is the
+ * same position as the end of the text node just before it, and one at its end the
+ * start of the text node just after it.
  */
 export const anchorOfCaret = (reading: Reading, node: Node, offset: number): Anchor | null => {
+  const direct = mappedCaret(reading, node, offset);
+  if (direct || node.nodeType !== 3) return direct;
+  const walker = reading.doc.createTreeWalker(reading.doc.body, 4 /* NodeFilter.SHOW_TEXT */);
+  walker.currentNode = node;
+  if (offset === 0) {
+    const before = walker.previousNode();
+    if (before) return mappedCaret(reading, before, before.nodeValue?.length ?? 0);
+  } else if (offset === (node.nodeValue?.length ?? 0)) {
+    const after = walker.nextNode();
+    if (after) return mappedCaret(reading, after, 0);
+  }
+  return null;
+};
+
+const mappedCaret = (reading: Reading, node: Node, offset: number): Anchor | null => {
   for (const block of reading.blocks) {
     for (const span of block.spans ?? []) {
       if (span.node !== node) continue;
