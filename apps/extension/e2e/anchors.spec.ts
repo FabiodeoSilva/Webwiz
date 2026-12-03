@@ -5,22 +5,11 @@
 // text sizes, skins, pixel ratios) arrives with 3c-5; this runs every full page at
 // a desktop and a phone width.
 import { manifest } from "@webwiz/test-fixtures";
-import { rolldown } from "rolldown";
-import { fileURLToPath } from "node:url";
 import { articleUrl, expect, test } from "./fixtures";
+import { probeScript } from "./support/probe";
 
 const ANCHORS = 200;
 const WIDTHS = [1280, 360];
-
-let probe: string | undefined;
-const probeScript = async () => {
-  if (probe) return probe;
-  const bundle = await rolldown({ input: fileURLToPath(new URL("./support/anchor-probe.ts", import.meta.url)), platform: "browser", logLevel: "silent" });
-  const { output } = await bundle.generate({ format: "iife" });
-  await bundle.close();
-  probe = output[0].code;
-  return probe;
-};
 
 type Failure = { check: string; text: string; got: unknown; where?: unknown };
 
@@ -35,7 +24,7 @@ for (const page of manifest().pages) {
       await tab.addScriptTag({ content: await probeScript() });
       const result = await tab.evaluate(
         ([count, seed]) => {
-          type Probe = { sample(n: number, s: number): { anchors: unknown[]; excluded: Record<string, number>; noSpans: number; unboxed: unknown[] }; check(a: unknown[]): { checked: number; failures: Failure[] } };
+          type Probe = { sample(n: number, s: number): { anchors: unknown[]; excluded: Record<string, number>; noSpans: number; unboxed: unknown[] }; check(a: unknown[]): { checked: number; failures: Failure[]; runEdges: number } };
           const p = (globalThis as unknown as { __anchorProbe: Probe }).__anchorProbe;
           const { anchors, excluded, noSpans, unboxed } = p.sample(count, seed);
           return { ...p.check(anchors), excluded, noSpans, unboxed };
@@ -43,8 +32,8 @@ for (const page of manifest().pages) {
         [ANCHORS, width] as const,
       );
       // Reported, not gated: how many sampled characters were excluded, and why.
-      console.log(`${page.pageName} (${page.engine}) ${width} px: excluded ${JSON.stringify(result.excluded)}`);
-      const summary = result.failures.slice(0, 10).map((f) => `${f.check}: "${f.text}" ${JSON.stringify(f.got)} at ${JSON.stringify(f.where)}`);
+      console.log(`${page.pageName} (${page.engine}) ${width} px: excluded ${JSON.stringify(result.excluded)}, bidi run edges ${result.runEdges}`);
+      const summary = result.failures.slice(0, 10).map((f) => `${f.check}: "${f.text}" ${JSON.stringify(f.got)} at ${JSON.stringify(f.where)} wanted ${JSON.stringify((f as unknown as { anchor: unknown }).anchor)}`);
       expect(result.unboxed, "characters with no box that aren't whitespace collapsed at a line wrap").toEqual([]);
       expect(result.noSpans, "text blocks without spans (anchored by box, not by character)").toBe(0);
       expect(result.checked).toBe(ANCHORS);

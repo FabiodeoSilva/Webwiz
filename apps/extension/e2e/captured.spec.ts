@@ -3,13 +3,23 @@
 import { manifest } from "@webwiz/test-fixtures";
 import { articleUrl, expect, gameStatus, htmlChildren, WITH_GAME, serialize, test, toggleGame } from "./fixtures";
 
-for (const page of manifest().pages) {
-  test(`${page.pageName} (${page.engine}): summon reads the identity, dismiss leaves the page byte-identical`, async ({ context, serviceWorker }) => {
-    const url = articleUrl(page.pageName, page.engine);
+const SKIN_CLASS = { "vector-2022": "skin-vector-2022", vector: "skin-vector-legacy", minerva: "skin-minerva" } as const;
+
+// Every capture: the default skin (Vector 2022), and S11's other skins (legacy
+// Vector, the mobile site) of the same revisions.
+for (const page of [...manifest().pages, ...(manifest().skins ?? [])]) {
+  const skin = page.skin ?? "vector-2022";
+  test(`${page.pageName} (${page.engine}, ${skin}): summon reads the identity, dismiss leaves the page byte-identical`, async ({ context, serviceWorker }) => {
+    const url = articleUrl(page.pageName, page.engine, skin);
     const tab = await context.newPage();
     await tab.goto(url);
-    // Wikipedia's own stylesheets applied: Vector's layout is there.
-    expect(await tab.evaluate(() => [...document.styleSheets].reduce((n, s) => n + s.cssRules.length, 0))).toBeGreaterThan(500);
+    // The capture asked for, in its own skin, with Wikipedia's own stylesheets applied.
+    expect(await tab.evaluate((c) => document.documentElement.classList.contains(c) || document.body.classList.contains(c), SKIN_CLASS[skin])).toBe(true);
+    // Every stylesheet the capture links is served and has rules (legacy Vector has far
+    // fewer than Vector 2022, so a total says less than this does).
+    const linked = await tab.evaluate(() => [...document.styleSheets].filter((s) => s.href !== null).map((s) => s.cssRules.length));
+    expect(linked).toHaveLength(page.stylesheets.length);
+    expect(linked.every((n) => n > 50)).toBe(true);
     const before = await serialize(tab);
 
     await toggleGame(serviceWorker, url);

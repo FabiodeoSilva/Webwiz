@@ -59,12 +59,19 @@ const atWrap = (r: Reading, anchor: Anchor & { kind: "text" }, text: string, el:
 };
 
 const probe = {
+  /** Each block's normalized text, by block number (the layout scan's blockId). */
+  blockTexts(): string[] {
+    return now().blocks.map((b) => b.text);
+  },
+
   /**
    * `count` anchors on grapheme boundaries in text blocks. Excluded by definition
    * (ADR-020), and counted:
    * - hidden: blocks, or text inside a block, that aren't laid out (display: none);
    * - boundary: a space that only element boundaries made (no raw character);
    * - invisible: default-ignorable characters such as a word joiner (no glyph);
+   * - unspaced: a nonspacing mark with no base, such as a vowel point shown alone
+   *   (drawn, but with no width: no point lies between its edges);
    * - collapsed: whitespace collapsed at a line wrap or a block's edge;
    * - covered: characters nobody can see at their own box (covered by other content,
    *   or clipped out of view).
@@ -79,7 +86,7 @@ const probe = {
     const noSpans = r.blocks.filter((b) => b.text.length > 0 && !b.spans?.length).length;
     const text = r.blocks.filter((b) => b.text.length > 0 && b.spans?.length);
     const anchors: Anchor[] = [];
-    const excluded = { hidden: 0, boundary: 0, invisible: 0, collapsed: 0, covered: 0 };
+    const excluded = { hidden: 0, boundary: 0, invisible: 0, unspaced: 0, collapsed: 0, covered: 0 };
     const unboxed: { char: string; around: string; offset: number; box: unknown }[] = [];
     for (let tries = 0; anchors.length < count && tries < count * 50; tries++) {
       const block = text[Math.floor(random() * text.length)]!;
@@ -98,6 +105,7 @@ const probe = {
         if (!hasRawChar(block, offset)) excluded.boundary++;
         else if (parent && parent.getClientRects().length === 0) excluded.hidden++; // inside an element that isn't laid out (display: none)
         else if (/\p{Default_Ignorable_Code_Point}/u.test(block.text[offset]!)) excluded.invisible++; // a word joiner and the like: no glyph by design
+        else if (/\p{Mn}/u.test(block.text[offset]!)) excluded.unspaced++; // a nonspacing mark with no base (a vowel point shown alone): drawn, but no width
         else if (parent && atWrap(r, anchor, block.text, parent)) excluded.collapsed++;
         else unboxed.push({ char: block.text[offset]!, around: block.text.slice(Math.max(0, offset - 10), offset + 10), offset, box });
         continue;
@@ -118,8 +126,9 @@ const probe = {
   },
 
   /** ADR-020's three checks for each anchor; the failures, with what went wrong. */
-  check(anchors: Anchor[]): { checked: number; failures: Failure[] } {
+  check(anchors: Anchor[]): { checked: number; failures: Failure[]; runEdges: number } {
     const r = now();
+    let runEdges = 0;
     const failures: Failure[] = [];
     const textOf = (a: Anchor) => {
       const i = r.table.resolve(a.block).index;
@@ -158,18 +167,93 @@ const probe = {
       if (back?.kind !== "text" || back.offset !== a.offset || back.block.fp !== a.block.fp || back.block.occ !== a.block.occ) fail("round trip", back);
       // (b) the browser's own hit test: carets at the grapheme's two halves are its
       // two edges (which is which depends on the text's direction).
-      const edges = PROBES.map((f) => {
+      const want = [a.offset, graphemeAt(text, a.offset).end];
+      const carets = PROBES.map((f) => {
         const [px, py] = probePoint(parent, box, f);
-        const c = caretAt(px - scrollX, py - scrollY);
+        return caretAt(px - scrollX, py - scrollY);
+      });
+      const edges = carets.map((c) => {
         const at = c ? anchorOfCaret(r, c.node, c.offset) : null;
         return at?.kind === "text" && at.block.fp === a.block.fp && at.block.occ === a.block.occ ? at.offset : null;
       });
-      const want = [a.offset, graphemeAt(text, a.offset).end];
       const sorted = [...edges].sort((x, y) => (x ?? -1) - (y ?? -1));
-      if (sorted[0] !== want[0] || sorted[1] !== want[1]) fail("browser hit test", { edges, want });
+      if (sorted[0] !== want[0] || sorted[1] !== want[1]) {
+        // Where a right-to-left run meets a left-to-right line (or the reverse), the
+        // run's start and its end share one visual spot, and the browser reports
+        // either, or the position just outside the run; Chromium does the same at the
+        // word spaces inside a run (owner ruling, week 4). So a grapheme edge on a run
+        // boundary or a word space can't be checked; its other edge still must be,
+        // and nothing else may come back. Graphemes away from those stay strict.
+        const run = parent ? bidiRun(parent) : null;
+        const implicit = implicitBoundaries(text);
+        const all = [...((run && runBoundaries(r, i, run)) ?? []), ...implicit];
+        const ends = all.length > 0 ? all : null;
+        const onBoundary = ends ? want.filter((w) => ends.includes(w)) : [];
+        const required = want.filter((w) => !onBoundary.includes(w));
+        const allowed = (e: number | null, c: { node: Node } | null) =>
+          (e !== null && (want.includes(e) || ends!.includes(e))) || (c !== null && run !== null && !run.contains(c.node));
+        const ok = onBoundary.length > 0 && required.every((w) => edges.includes(w)) && edges.every((e, k) => allowed(e, carets[k] ?? null));
+        if (ok) runEdges++;
+        else fail("browser hit test", { edges, want });
+      }
     }
-    return { checked: anchors.length, failures };
+    return { checked: anchors.length, failures, runEdges };
   },
+};
+
+/** The nearest element whose text runs in the other direction from its parent's: a bidi run. */
+const bidiRun = (el: Element): Element | null => {
+  for (let e: Element | null = el; e?.parentElement; e = e.parentElement) {
+    if (getComputedStyle(e).direction !== getComputedStyle(e.parentElement).direction) return e;
+  }
+  return null;
+};
+
+/**
+ * A bidi run's ambiguous caret positions, as normalized offsets in the block: its
+ * logical start and end, and both sides of each word space inside it.
+ */
+const runBoundaries = (r: Reading, index: number, run: Element): number[] | null => {
+  const block = r.blocks[index];
+  const inside = (block?.spans ?? []).filter((sp) => run.contains(sp.node));
+  if (!block || inside.length === 0) return null;
+  const last = inside[inside.length - 1]!;
+  const [start, end] = [inside[0]!.norm[0]!, last.norm[last.norm.length - 1]!];
+  const boundaries = [start, end];
+  for (let o = start; o < end; o++) if (block.text[o] === " ") boundaries.push(o, o + 1);
+  return boundaries;
+};
+
+const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]|[\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
+
+/**
+ * Right-to-left runs that no element marks (Hebrew words in an English paragraph):
+ * maximal stretches of right-to-left letters, with their marks and the spaces and
+ * punctuation between them. Their ambiguous caret positions, as offsets: each run's
+ * start and end, and both sides of each word space inside it.
+ */
+const implicitBoundaries = (text: string): number[] => {
+  const out: number[] = [];
+  let start = -1;
+  let lastR = -1;
+  const close = () => {
+    if (start < 0) return;
+    out.push(start, lastR);
+    for (let o = start; o < lastR; o++) if (text[o] === " ") out.push(o, o + 1);
+    start = -1;
+  };
+  for (let o = 0; o < text.length; ) {
+    const cp = text.codePointAt(o)!;
+    const c = String.fromCodePoint(cp);
+    const width = cp > 0xffff ? 2 : 1;
+    if (RTL.test(c)) {
+      if (start < 0) start = o;
+      lastR = o + width;
+    } else if (/[\p{L}\p{Nd}]/u.test(c)) close(); // a left-to-right letter or a digit ends the run
+    o += width;
+  }
+  close();
+  return out;
 };
 
 /** The element holding the raw character of a block's normalized offset. */

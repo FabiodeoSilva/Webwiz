@@ -2,6 +2,7 @@
 // real Chromium with Wikipedia's stylesheets.
 import { manifest, pageHtml } from "@webwiz/test-fixtures";
 import { articleUrl, expect, gameCall, gameStatus, test, toggleGame } from "./fixtures";
+import { probeScript } from "./support/probe";
 
 type Platform = { x0: number; x1: number; y: number; blockId: number; charStart: number; charEnd: number; kind: string };
 type Solid = { x: number; y: number; w: number; h: number };
@@ -20,6 +21,11 @@ const byBlock = (platforms: Platform[]) => {
   for (const p of platforms) map.set(p.blockId, [...(map.get(p.blockId) ?? []), p]);
   return map;
 };
+
+/** East Asian wide and fullwidth characters (Unicode's East_Asian_Width W and F), the common ranges. */
+const WIDE = /[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]|[\u{20000}-\u{3fffd}]/u;
+/** A string's display width: wide characters count 2, others 1 (per code point). */
+const displayWidth = (text: string) => [...text].reduce((w, c) => w + (WIDE.test(c) ? 2 : 1), 0);
 
 const insideSolid = (p: Platform, solids: Solid[]) =>
   solids.some((s) => (p.x0 + p.x1) / 2 > s.x + 1 && (p.x0 + p.x1) / 2 < s.x + s.w - 1 && p.y > s.y + 1 && p.y < s.y + s.h - 1);
@@ -85,11 +91,17 @@ for (const page of manifest().pages) {
       // Characters per pixel are consistent across a block's full lines: boundaries are where the text
       // breaks. A prose check: on pages with MathML it doesn't hold (each MathML element adds a space
       // under ADR-001's spacing rule), so those pages skip it.
-      if (!pageHtml(page).includes("<math")) for (const lines of byBlock(level.platforms).values()) {
+      // Line length is in display-width units, where an East Asian wide character (a
+      // Chinese character, say) counts as 2 (owner ruling, week 4): it's about twice
+      // as wide as a Latin letter.
+      await tab.addScriptTag({ content: await probeScript() });
+      const texts = await tab.evaluate(() => (globalThis as unknown as { __anchorProbe: { blockTexts(): string[] } }).__anchorProbe.blockTexts());
+      if (!pageHtml(page).includes("<math")) for (const [blockId, lines] of byBlock(level.platforms)) {
         const widest = Math.max(...lines.map((l) => l.x1 - l.x0));
         const full = lines.slice(0, -1).filter((l) => l.x1 - l.x0 > widest * 0.9);
         if (full.length < 3) continue;
-        const ratios = full.map((l) => (l.charEnd - l.charStart) / (l.x1 - l.x0)).sort((a, b) => a - b);
+        const text = texts[blockId] ?? "";
+        const ratios = full.map((l) => displayWidth(text.slice(l.charStart, l.charEnd)) / (l.x1 - l.x0)).sort((a, b) => a - b);
         const median = ratios[Math.floor(ratios.length / 2)] as number;
         for (const r of ratios) expect(Math.abs(r - median) / median).toBeLessThan(0.35);
       }

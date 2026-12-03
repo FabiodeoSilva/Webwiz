@@ -28,19 +28,27 @@ describe("fixture manifest", () => {
   it("names every page in ATTRIBUTION.md with its revision (CC BY-SA 4.0)", () => {
     const attribution = readFileSync(new URL("../ATTRIBUTION.md", import.meta.url), "utf8");
     expect(attribution).toContain("CC BY-SA 4.0");
-    for (const p of [...m.pages, ...(m.pairs ?? [])]) expect(attribution).toContain(`oldid=${p.rev}`);
+    for (const p of [...m.pages, ...(m.pairs ?? []), ...(m.skins ?? [])]) expect(attribution).toContain(`oldid=${p.rev}`);
   });
 
   it("lists every saved page once, and saves no page it doesn't list", () => {
-    const listed = [...m.pages, ...(m.pairs ?? [])].map((p) => p.file);
+    const listed = [...m.pages, ...(m.pairs ?? []), ...(m.skins ?? [])].map((p) => p.file);
     expect(new Set(listed).size).toBe(listed.length);
-    const saved = ["pages/en", "pairs/en"].flatMap((dir) =>
+    const saved = ["pages/en", "pairs/en", "skins/en"].flatMap((dir) =>
       existsSync(new URL(`../${dir}/`, import.meta.url)) ? readdirSync(new URL(`../${dir}/`, import.meta.url)).map((f) => `${dir}/${f}`) : [],
     );
     expect(saved.sort()).toEqual([...listed].sort());
     // An article and engine is a full page or a content-only capture, never both.
     const pageKeys = new Set(m.pages.map((p) => `${p.pageName} ${p.engine}`));
     expect((m.pairs ?? []).filter((p) => pageKeys.has(`${p.pageName} ${p.engine}`))).toEqual([]);
+  });
+
+  it("has spike S11's skins: each at its Vector 2022 page's revision", () => {
+    for (const s of m.skins ?? []) {
+      expect(s.skin, s.file).toMatch(/^(vector|minerva)$/);
+      const base = m.pages.find((p) => p.pageName === s.pageName && p.engine === s.engine);
+      expect(base?.rev, `${s.pageName} (${s.skin})`).toBe(s.rev);
+    }
   });
 
   it("has spike S5's pairs: articles in both engines, each at one revision", () => {
@@ -61,7 +69,7 @@ describe.each((m.pairs ?? []).map((p) => [`${p.pageName} (${p.engine}, content o
   });
 });
 
-describe.each(m.pages.map((p) => [p.pageName, p] as const))("%s", (_name, page) => {
+describe.each([...m.pages, ...(m.skins ?? [])].map((p) => [`${p.pageName}${p.skin ? ` (${p.skin})` : ""}`, p] as const))("%s", (_name, page) => {
   const html = pageHtml(page);
   const found = scripts(parse(html));
 

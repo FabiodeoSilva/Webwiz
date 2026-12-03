@@ -2,6 +2,51 @@
   "pages": [
     {
       "lang": "en",
+      "title": "Chinese characters",
+      "pageName": "Chinese_characters",
+      "pageId": 91231,
+      "rev": 1386170335,
+      "engine": "legacy",
+      "url": "https://en.wikipedia.org/wiki/Chinese_characters?useparsoid=0",
+      "file": "pages/en/Chinese_characters.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.pygments%2CwikimediaBadges%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.skins.legacy%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-02T20:45:13.337Z"
+    },
+    {
+      "lang": "en",
+      "title": "Emoji",
+      "pageName": "Emoji",
+      "pageId": 513844,
+      "rev": 1388870547,
+      "engine": "legacy",
+      "url": "https://en.wikipedia.org/wiki/Emoji?useparsoid=0",
+      "file": "pages/en/Emoji.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.skins.legacy%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-02T20:45:21.419Z"
+    },
+    {
+      "lang": "en",
+      "title": "Hebrew alphabet",
+      "pageName": "Hebrew_alphabet",
+      "pageId": 13446,
+      "rev": 1386026809,
+      "engine": "legacy",
+      "url": "https://en.wikipedia.org/wiki/Hebrew_alphabet?useparsoid=0",
+      "file": "pages/en/Hebrew_alphabet.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.math.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-02T20:45:05.431Z"
+    },
+    {
+      "lang": "en",
       "title": "Kettle",
       "pageName": "Kettle",
       "pageId": 953864,
@@ -226,7 +271,24 @@
     "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.imagemap.styles%7Cext.kartographer.style%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cjquery.tablesorter.styles%7Cmediawiki.skins.legacy%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/16bfadd1344ba281.css.gz",
     "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.parsoid.styles%7Cext.cite.styles%7Cext.imagemap.styles%7Cext.kartographer.style%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cjquery.tablesorter.styles%7Cmediawiki.skins.legacy%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/4fc0a96a82398bc3.css.gz",
     "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/d467fc141966db73.css.gz",
-    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.parsoid.styles%7Cext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/94c044d95d3cf77b.css.gz"
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.parsoid.styles%7Cext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/94c044d95d3cf77b.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cjquery.makeCollapsible.styles%7Cmediawiki.skins.legacy%7Cskins.vector.styles.legacy%7Cwikibase.client.init&only=styles&skin=vector": "resources/591c5db1208edfb8.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector": "resources/6e22d829bd7f7580.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.math.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cjquery.makeCollapsible.styles%7Cskins.vector.styles.legacy%7Cwikibase.client.init&only=styles&skin=vector": "resources/631d5f5eafb8c3a1.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.imagemap.styles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cjquery.makeCollapsible.styles%7Cmediawiki.skins.legacy%7Cskins.vector.styles.legacy%7Cwikibase.client.init&only=styles&skin=vector": "resources/6f827a1dfdbc05d5.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.relatedArticles.styles%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cmediawiki.hlist%7Cmobile.init.styles%7Cskins.minerva.codex.styles%7Cskins.minerva.content.styles.images%7Cskins.minerva.icons%2Cstyles%7Cwikibase.client.init&only=styles&skin=minerva": "resources/cd9d634919be5493.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=minerva": "resources/dfda7f139c4969c0.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.math.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.relatedArticles.styles%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cmediawiki.hlist%7Cmobile.init.styles%7Cskins.minerva.codex.styles%7Cskins.minerva.content.styles.images%7Cskins.minerva.icons%2Cstyles%7Cwikibase.client.init&only=styles&skin=minerva": "resources/7a31ed6bb5ea1b93.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.imagemap.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.relatedArticles.styles%7Cext.tmh.player.styles%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cmediawiki.hlist%7Cmediawiki.skins.legacy%7Cmobile.init.styles%7Cskins.minerva.codex.styles%7Cskins.minerva.content.styles.images%7Cskins.minerva.icons%2Cstyles%7Cwikibase.client.init&only=styles&skin=minerva": "resources/3db480725a07ce53.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.math.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/58d14af54d11a40c.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.math.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cjquery.makeCollapsible.styles%7Cskins.vector.styles.legacy%7Cwikibase.client.init&only=styles&skin=vector": "resources/c4dab758d786a911.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.math.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.relatedArticles.styles%7Cext.wikimediamessages.styles%7Cmediawiki.hlist%7Cmobile.init.styles%7Cskins.minerva.codex.styles%7Cskins.minerva.content.styles.images%7Cskins.minerva.icons%2Cstyles%7Cwikibase.client.init&only=styles&skin=minerva": "resources/f1d617acd10cd389.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.pygments%2CwikimediaBadges%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.skins.legacy%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/e0354aad596a5c3d.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.pygments%2CwikimediaBadges%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges.ulsV2%7Cjquery.makeCollapsible.styles%7Cmediawiki.skins.legacy%7Cskins.vector.styles.legacy%7Cwikibase.client.init&only=styles&skin=vector": "resources/3b768332f913104e.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.pygments%2CwikimediaBadges%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.relatedArticles.styles%7Cext.tmh.player.styles%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cmediawiki.hlist%7Cmediawiki.skins.legacy%7Cmobile.init.styles%7Cskins.minerva.codex.styles%7Cskins.minerva.content.styles.images%7Cskins.minerva.icons%2Cstyles%7Cwikibase.client.init&only=styles&skin=minerva": "resources/293b9329c2357fdd.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.skins.legacy%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/7c866aed7ba14811.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cjquery.makeCollapsible.styles%7Cmediawiki.skins.legacy%7Cskins.vector.styles.legacy%7Cwikibase.client.init&only=styles&skin=vector": "resources/98d52235b2bccfd5.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.relatedArticles.styles%7Cext.wikimediamessages.styles%7Cmediawiki.hlist%7Cmediawiki.skins.legacy%7Cmobile.init.styles%7Cskins.minerva.codex.styles%7Cskins.minerva.content.styles.images%7Cskins.minerva.icons%2Cstyles%7Cwikibase.client.init&only=styles&skin=minerva": "resources/9e8cb77263710b32.css.gz"
   },
   "pairs": [
     {
@@ -433,17 +495,6 @@
       "pageName": "Chinese_characters",
       "pageId": 91231,
       "rev": 1386170335,
-      "engine": "legacy",
-      "url": "https://en.wikipedia.org/wiki/Chinese_characters?useparsoid=0",
-      "file": "pairs/en/Chinese_characters.html.gz",
-      "capturedAt": "2026-12-02T19:11:27.858Z"
-    },
-    {
-      "lang": "en",
-      "title": "Chinese characters",
-      "pageName": "Chinese_characters",
-      "pageId": 91231,
-      "rev": 1386170335,
       "engine": "parsoid",
       "url": "https://en.wikipedia.org/wiki/Chinese_characters?useparsoid=1",
       "file": "pairs/en/Chinese_characters.parsoid.html.gz",
@@ -558,17 +609,6 @@
       "url": "https://en.wikipedia.org/wiki/Dinosaur?useparsoid=1",
       "file": "pairs/en/Dinosaur.parsoid.html.gz",
       "capturedAt": "2026-12-02T19:12:02.250Z"
-    },
-    {
-      "lang": "en",
-      "title": "Emoji",
-      "pageName": "Emoji",
-      "pageId": 513844,
-      "rev": 1388870547,
-      "engine": "legacy",
-      "url": "https://en.wikipedia.org/wiki/Emoji?useparsoid=0",
-      "file": "pairs/en/Emoji.html.gz",
-      "capturedAt": "2026-12-02T19:11:32.429Z"
     },
     {
       "lang": "en",
@@ -712,17 +752,6 @@
       "url": "https://en.wikipedia.org/wiki/Hamlet?useparsoid=1",
       "file": "pairs/en/Hamlet.parsoid.html.gz",
       "capturedAt": "2026-12-02T19:10:44.207Z"
-    },
-    {
-      "lang": "en",
-      "title": "Hebrew alphabet",
-      "pageName": "Hebrew_alphabet",
-      "pageId": 13446,
-      "rev": 1386026809,
-      "engine": "legacy",
-      "url": "https://en.wikipedia.org/wiki/Hebrew_alphabet?useparsoid=0",
-      "file": "pairs/en/Hebrew_alphabet.html.gz",
-      "capturedAt": "2026-12-02T19:11:18.680Z"
     },
     {
       "lang": "en",
@@ -1174,6 +1203,200 @@
       "url": "https://en.wikipedia.org/wiki/Water?useparsoid=1",
       "file": "pairs/en/Water.parsoid.html.gz",
       "capturedAt": "2026-12-02T19:09:21.794Z"
+    }
+  ],
+  "skins": [
+    {
+      "lang": "en",
+      "title": "Chinese characters",
+      "pageName": "Chinese_characters",
+      "pageId": 91231,
+      "rev": 1386170335,
+      "engine": "legacy",
+      "skin": "minerva",
+      "url": "https://en.wikipedia.org/wiki/Chinese_characters?useformat=mobile&useparsoid=0",
+      "file": "skins/en/Chinese_characters.minerva.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.pygments%2CwikimediaBadges%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.relatedArticles.styles%7Cext.tmh.player.styles%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cmediawiki.hlist%7Cmediawiki.skins.legacy%7Cmobile.init.styles%7Cskins.minerva.codex.styles%7Cskins.minerva.content.styles.images%7Cskins.minerva.icons%2Cstyles%7Cwikibase.client.init&only=styles&skin=minerva",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=minerva"
+      ],
+      "capturedAt": "2026-12-02T20:45:18.950Z"
+    },
+    {
+      "lang": "en",
+      "title": "Chinese characters",
+      "pageName": "Chinese_characters",
+      "pageId": 91231,
+      "rev": 1386170335,
+      "engine": "legacy",
+      "skin": "vector",
+      "url": "https://en.wikipedia.org/wiki/Chinese_characters?useskin=vector&useparsoid=0",
+      "file": "skins/en/Chinese_characters.vector.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.pygments%2CwikimediaBadges%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges.ulsV2%7Cjquery.makeCollapsible.styles%7Cmediawiki.skins.legacy%7Cskins.vector.styles.legacy%7Cwikibase.client.init&only=styles&skin=vector",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector"
+      ],
+      "capturedAt": "2026-12-02T20:45:16.083Z"
+    },
+    {
+      "lang": "en",
+      "title": "Emoji",
+      "pageName": "Emoji",
+      "pageId": 513844,
+      "rev": 1388870547,
+      "engine": "legacy",
+      "skin": "minerva",
+      "url": "https://en.wikipedia.org/wiki/Emoji?useformat=mobile&useparsoid=0",
+      "file": "skins/en/Emoji.minerva.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.relatedArticles.styles%7Cext.wikimediamessages.styles%7Cmediawiki.hlist%7Cmediawiki.skins.legacy%7Cmobile.init.styles%7Cskins.minerva.codex.styles%7Cskins.minerva.content.styles.images%7Cskins.minerva.icons%2Cstyles%7Cwikibase.client.init&only=styles&skin=minerva",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=minerva"
+      ],
+      "capturedAt": "2026-12-02T20:45:26.519Z"
+    },
+    {
+      "lang": "en",
+      "title": "Emoji",
+      "pageName": "Emoji",
+      "pageId": 513844,
+      "rev": 1388870547,
+      "engine": "legacy",
+      "skin": "vector",
+      "url": "https://en.wikipedia.org/wiki/Emoji?useskin=vector&useparsoid=0",
+      "file": "skins/en/Emoji.vector.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cjquery.makeCollapsible.styles%7Cmediawiki.skins.legacy%7Cskins.vector.styles.legacy%7Cwikibase.client.init&only=styles&skin=vector",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector"
+      ],
+      "capturedAt": "2026-12-02T20:45:23.943Z"
+    },
+    {
+      "lang": "en",
+      "title": "Hebrew alphabet",
+      "pageName": "Hebrew_alphabet",
+      "pageId": 13446,
+      "rev": 1386026809,
+      "engine": "legacy",
+      "skin": "minerva",
+      "url": "https://en.wikipedia.org/wiki/Hebrew_alphabet?useformat=mobile&useparsoid=0",
+      "file": "skins/en/Hebrew_alphabet.minerva.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.math.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.relatedArticles.styles%7Cext.wikimediamessages.styles%7Cmediawiki.hlist%7Cmobile.init.styles%7Cskins.minerva.codex.styles%7Cskins.minerva.content.styles.images%7Cskins.minerva.icons%2Cstyles%7Cwikibase.client.init&only=styles&skin=minerva",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=minerva"
+      ],
+      "capturedAt": "2026-12-02T20:45:10.955Z"
+    },
+    {
+      "lang": "en",
+      "title": "Hebrew alphabet",
+      "pageName": "Hebrew_alphabet",
+      "pageId": 13446,
+      "rev": 1386026809,
+      "engine": "legacy",
+      "skin": "vector",
+      "url": "https://en.wikipedia.org/wiki/Hebrew_alphabet?useskin=vector&useparsoid=0",
+      "file": "skins/en/Hebrew_alphabet.vector.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.math.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cjquery.makeCollapsible.styles%7Cskins.vector.styles.legacy%7Cwikibase.client.init&only=styles&skin=vector",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector"
+      ],
+      "capturedAt": "2026-12-02T20:45:07.961Z"
+    },
+    {
+      "lang": "en",
+      "title": "Photosynthesis",
+      "pageName": "Photosynthesis",
+      "pageId": 24544,
+      "rev": 1389142709,
+      "engine": "legacy",
+      "skin": "minerva",
+      "url": "https://en.wikipedia.org/wiki/Photosynthesis?useformat=mobile&useparsoid=0",
+      "file": "skins/en/Photosynthesis.minerva.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.relatedArticles.styles%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cmediawiki.hlist%7Cmobile.init.styles%7Cskins.minerva.codex.styles%7Cskins.minerva.content.styles.images%7Cskins.minerva.icons%2Cstyles%7Cwikibase.client.init&only=styles&skin=minerva",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=minerva"
+      ],
+      "capturedAt": "2026-12-02T20:44:53.578Z"
+    },
+    {
+      "lang": "en",
+      "title": "Photosynthesis",
+      "pageName": "Photosynthesis",
+      "pageId": 24544,
+      "rev": 1389142709,
+      "engine": "legacy",
+      "skin": "vector",
+      "url": "https://en.wikipedia.org/wiki/Photosynthesis?useskin=vector&useparsoid=0",
+      "file": "skins/en/Photosynthesis.vector.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cjquery.makeCollapsible.styles%7Cmediawiki.skins.legacy%7Cskins.vector.styles.legacy%7Cwikibase.client.init&only=styles&skin=vector",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector"
+      ],
+      "capturedAt": "2026-12-02T20:43:33.358Z"
+    },
+    {
+      "lang": "en",
+      "title": "Pythagorean theorem",
+      "pageName": "Pythagorean_theorem",
+      "pageId": 26513034,
+      "rev": 1386629982,
+      "engine": "legacy",
+      "skin": "minerva",
+      "url": "https://en.wikipedia.org/wiki/Pythagorean_theorem?useformat=mobile&useparsoid=0",
+      "file": "skins/en/Pythagorean_theorem.minerva.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.math.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.relatedArticles.styles%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cmediawiki.hlist%7Cmobile.init.styles%7Cskins.minerva.codex.styles%7Cskins.minerva.content.styles.images%7Cskins.minerva.icons%2Cstyles%7Cwikibase.client.init&only=styles&skin=minerva",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=minerva"
+      ],
+      "capturedAt": "2026-12-02T20:44:56.145Z"
+    },
+    {
+      "lang": "en",
+      "title": "Pythagorean theorem",
+      "pageName": "Pythagorean_theorem",
+      "pageId": 26513034,
+      "rev": 1386629982,
+      "engine": "legacy",
+      "skin": "vector",
+      "url": "https://en.wikipedia.org/wiki/Pythagorean_theorem?useskin=vector&useparsoid=0",
+      "file": "skins/en/Pythagorean_theorem.vector.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.math.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cjquery.makeCollapsible.styles%7Cskins.vector.styles.legacy%7Cwikibase.client.init&only=styles&skin=vector",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector"
+      ],
+      "capturedAt": "2026-12-02T20:43:35.882Z"
+    },
+    {
+      "lang": "en",
+      "title": "United States",
+      "pageName": "United_States",
+      "pageId": 3434750,
+      "rev": 1389235790,
+      "engine": "legacy",
+      "skin": "minerva",
+      "url": "https://en.wikipedia.org/wiki/United_States?useformat=mobile&useparsoid=0",
+      "file": "skins/en/United_States.minerva.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.imagemap.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.relatedArticles.styles%7Cext.tmh.player.styles%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cmediawiki.hlist%7Cmediawiki.skins.legacy%7Cmobile.init.styles%7Cskins.minerva.codex.styles%7Cskins.minerva.content.styles.images%7Cskins.minerva.icons%2Cstyles%7Cwikibase.client.init&only=styles&skin=minerva",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=minerva"
+      ],
+      "capturedAt": "2026-12-02T20:44:59.336Z"
+    },
+    {
+      "lang": "en",
+      "title": "United States",
+      "pageName": "United_States",
+      "pageId": 3434750,
+      "rev": 1389235790,
+      "engine": "legacy",
+      "skin": "vector",
+      "url": "https://en.wikipedia.org/wiki/United_States?useskin=vector&useparsoid=0",
+      "file": "skins/en/United_States.vector.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.imagemap.styles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cjquery.makeCollapsible.styles%7Cmediawiki.skins.legacy%7Cskins.vector.styles.legacy%7Cwikibase.client.init&only=styles&skin=vector",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector"
+      ],
+      "capturedAt": "2026-12-02T20:43:39.441Z"
     }
   ]
 }
