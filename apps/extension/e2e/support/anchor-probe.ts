@@ -70,6 +70,8 @@ const probe = {
    * - hidden: blocks, or text inside a block, that aren't laid out (display: none);
    * - boundary: a space that only element boundaries made (no raw character);
    * - invisible: default-ignorable characters such as a word joiner (no glyph);
+   * - unspaced: a nonspacing mark with no base, such as a vowel point shown alone
+   *   (drawn, but with no width: no point lies between its edges);
    * - collapsed: whitespace collapsed at a line wrap or a block's edge;
    * - covered: characters nobody can see at their own box (covered by other content,
    *   or clipped out of view).
@@ -84,7 +86,7 @@ const probe = {
     const noSpans = r.blocks.filter((b) => b.text.length > 0 && !b.spans?.length).length;
     const text = r.blocks.filter((b) => b.text.length > 0 && b.spans?.length);
     const anchors: Anchor[] = [];
-    const excluded = { hidden: 0, boundary: 0, invisible: 0, collapsed: 0, covered: 0 };
+    const excluded = { hidden: 0, boundary: 0, invisible: 0, unspaced: 0, collapsed: 0, covered: 0 };
     const unboxed: { char: string; around: string; offset: number; box: unknown }[] = [];
     for (let tries = 0; anchors.length < count && tries < count * 50; tries++) {
       const block = text[Math.floor(random() * text.length)]!;
@@ -103,6 +105,7 @@ const probe = {
         if (!hasRawChar(block, offset)) excluded.boundary++;
         else if (parent && parent.getClientRects().length === 0) excluded.hidden++; // inside an element that isn't laid out (display: none)
         else if (/\p{Default_Ignorable_Code_Point}/u.test(block.text[offset]!)) excluded.invisible++; // a word joiner and the like: no glyph by design
+        else if (/\p{Mn}/u.test(block.text[offset]!)) excluded.unspaced++; // a nonspacing mark with no base (a vowel point shown alone): drawn, but no width
         else if (parent && atWrap(r, anchor, block.text, parent)) excluded.collapsed++;
         else unboxed.push({ char: block.text[offset]!, around: block.text.slice(Math.max(0, offset - 10), offset + 10), offset, box });
         continue;
@@ -182,11 +185,13 @@ const probe = {
         // boundary or a word space can't be checked; its other edge still must be,
         // and nothing else may come back. Graphemes away from those stay strict.
         const run = parent ? bidiRun(parent) : null;
-        const ends = run ? runBoundaries(r, i, run) : null;
+        const implicit = implicitBoundaries(text);
+        const all = [...((run && runBoundaries(r, i, run)) ?? []), ...implicit];
+        const ends = all.length > 0 ? all : null;
         const onBoundary = ends ? want.filter((w) => ends.includes(w)) : [];
         const required = want.filter((w) => !onBoundary.includes(w));
         const allowed = (e: number | null, c: { node: Node } | null) =>
-          (e !== null && (want.includes(e) || ends!.includes(e))) || (c !== null && !run!.contains(c.node));
+          (e !== null && (want.includes(e) || ends!.includes(e))) || (c !== null && run !== null && !run.contains(c.node));
         const ok = onBoundary.length > 0 && required.every((w) => edges.includes(w)) && edges.every((e, k) => allowed(e, carets[k] ?? null));
         if (ok) runEdges++;
         else fail("browser hit test", { edges, want });
@@ -217,6 +222,38 @@ const runBoundaries = (r: Reading, index: number, run: Element): number[] | null
   const boundaries = [start, end];
   for (let o = start; o < end; o++) if (block.text[o] === " ") boundaries.push(o, o + 1);
   return boundaries;
+};
+
+const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]|[\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
+
+/**
+ * Right-to-left runs that no element marks (Hebrew words in an English paragraph):
+ * maximal stretches of right-to-left letters, with their marks and the spaces and
+ * punctuation between them. Their ambiguous caret positions, as offsets: each run's
+ * start and end, and both sides of each word space inside it.
+ */
+const implicitBoundaries = (text: string): number[] => {
+  const out: number[] = [];
+  let start = -1;
+  let lastR = -1;
+  const close = () => {
+    if (start < 0) return;
+    out.push(start, lastR);
+    for (let o = start; o < lastR; o++) if (text[o] === " ") out.push(o, o + 1);
+    start = -1;
+  };
+  for (let o = 0; o < text.length; ) {
+    const cp = text.codePointAt(o)!;
+    const c = String.fromCodePoint(cp);
+    const width = cp > 0xffff ? 2 : 1;
+    if (RTL.test(c)) {
+      if (start < 0) start = o;
+      lastR = o + width;
+    } else if (/[\p{L}\p{Nd}]/u.test(c)) close(); // a left-to-right letter or a digit ends the run
+    o += width;
+  }
+  close();
+  return out;
 };
 
 /** The element holding the raw character of a block's normalized offset. */
