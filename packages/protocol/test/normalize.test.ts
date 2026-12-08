@@ -7,7 +7,7 @@ const blocks = (body: string) => normalize(contentTree(page(body)));
 const texts = (body: string) => blocks(body).map((b) => [b.kind, b.text]);
 
 describe("normVersion", () => {
-  it("is draft version 5 until spikes S5 and S11 freeze a version", () => {
+  it("is normalization v1: version 5, frozen for English (ADR-001, freeze note; changing it needs an amendment)", () => {
     expect(NORM_VERSION).toBe(5);
   });
 });

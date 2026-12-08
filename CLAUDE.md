@@ -8,8 +8,8 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 
 ## Source of truth
 
-- `docs/architecture/WebWizard_Extension_Architecture.md` (v0.5): how the extension is built, ADR-005 to ADR-010 and ADR-016, spikes, CI gates, build order.
-- `docs/architecture/WebWizard_Architecture_ADRs.md` (v1.5): cross-cutting decisions, ADR-001 to ADR-004 and ADR-011 to ADR-015.
+- `docs/architecture/WebWizard_Extension_Architecture.md` (v0.9): how the extension is built, ADR-005 to ADR-010 and ADR-016, spikes, CI gates, build order.
+- `docs/architecture/WebWizard_Architecture_ADRs.md` (v1.8): cross-cutting decisions, ADR-001 to ADR-004 and ADR-011 to ADR-015.
 - The extension doc wins on implementation detail; the ADR doc wins on cross-cutting decisions.
 - If the work needs something the docs don't cover, or would contradict them, stop and ask, or propose the doc or ADR change in the same PR. Don't invent architecture in code.
 - When code changes behavior the docs describe, update the docs in the same PR.
@@ -24,7 +24,7 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 6. **The service worker is the only writer of `chrome.storage`**, using `expectedRev`. It keeps no state in variables and registers every listener synchronously at the top level. Never use the content script's `localStorage` or IndexedDB: they belong to Wikipedia's origin.
 7. **Content is data; behavior is code.** Remote config is declarative JSON only. No `eval`, no remote code, no interpreter for fetched data (Chrome Web Store policy for Manifest V3). Zod stays out of `game.js`: the service worker validates messages, and the game uses hand-written guards from `protocol`.
 8. **Real page actions only through the allowlist** in `adapters/wikipedia/pageActions.ts`, which denies by default. Never trigger forms, submits, edit or account actions, or links that leave the wiki.
-9. **Text extraction is the protocol** (ADR-001). Any change to the output of `protocol/normalize` needs a `normVersion` bump and regenerated golden files. Offsets count UTF-16 code units.
+9. **Text extraction is the protocol** (ADR-001). Normalization v1 is frozen at `normVersion` 5 (English): any change to the output of `protocol/normalize` needs an ADR-001 amendment, a `normVersion` bump, regenerated golden files and a migration of stored anchors. Offsets count UTF-16 code units.
 10. **Required permissions are frozen:** `storage`, `scripting` and `https://*.wikipedia.org/*` (ADR-014). New access goes in optional permissions, requested in game on a player's click.
 11. **Telemetry is opt-in and closed:** only metrics on the closed list, never URLs, titles, page or revision IDs, or any text.
 12. **Assets ship inside `game.js` as bytes.** Nothing of ours is fetched by URL; only Wikipedia's own images load from `upload.wikimedia.org`.
