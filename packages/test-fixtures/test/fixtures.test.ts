@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { parse } from "parse5";
 import type { DefaultTreeAdapterMap } from "parse5";
 import { describe, expect, it } from "vitest";
-import { enginePairs, manifest, pageHtml, resource } from "../src/index.js";
+import { enginePairs, manifest, pageHtml, resource, revisionPairs } from "../src/index.js";
 
 type Node = DefaultTreeAdapterMap["childNode"] | DefaultTreeAdapterMap["document"];
 const scripts = (n: Node, out: { src?: string; text: string }[] = []) => {
@@ -28,13 +28,13 @@ describe("fixture manifest", () => {
   it("names every page in ATTRIBUTION.md with its revision (CC BY-SA 4.0)", () => {
     const attribution = readFileSync(new URL("../ATTRIBUTION.md", import.meta.url), "utf8");
     expect(attribution).toContain("CC BY-SA 4.0");
-    for (const p of [...m.pages, ...(m.pairs ?? []), ...(m.skins ?? [])]) expect(attribution).toContain(`oldid=${p.rev}`);
+    for (const p of [...m.pages, ...(m.pairs ?? []), ...(m.skins ?? []), ...(m.revisions ?? [])]) expect(attribution).toContain(`oldid=${p.rev}`);
   });
 
   it("lists every saved page once, and saves no page it doesn't list", () => {
-    const listed = [...m.pages, ...(m.pairs ?? []), ...(m.skins ?? [])].map((p) => p.file);
+    const listed = [...m.pages, ...(m.pairs ?? []), ...(m.skins ?? []), ...(m.revisions ?? [])].map((p) => p.file);
     expect(new Set(listed).size).toBe(listed.length);
-    const saved = ["pages/en", "pairs/en", "skins/en"].flatMap((dir) =>
+    const saved = ["pages/en", "pairs/en", "skins/en", "revisions/en"].flatMap((dir) =>
       existsSync(new URL(`../${dir}/`, import.meta.url)) ? readdirSync(new URL(`../${dir}/`, import.meta.url)).map((f) => `${dir}/${f}`) : [],
     );
     expect(saved.sort()).toEqual([...listed].sort());
@@ -49,6 +49,11 @@ describe("fixture manifest", () => {
       const base = m.pages.find((p) => p.pageName === s.pageName && p.engine === s.engine);
       expect(base?.rev, `${s.pageName} (${s.skin})`).toBe(s.rev);
     }
+  });
+
+  it("has S11's revision pairs: each before a captured legacy revision of its article", () => {
+    for (const r of m.revisions ?? []) expect(r.rev, r.pageName).toBeLessThan(r.newRev);
+    expect(revisionPairs()).toHaveLength((m.revisions ?? []).length);
   });
 
   it("has spike S5's pairs: articles in both engines, each at one revision", () => {

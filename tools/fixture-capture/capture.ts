@@ -5,6 +5,7 @@
 //   pnpm capture --engine parsoid Toaster                    (one engine)
 //   pnpm capture --content-only Water Benzene                (spike S5's page pairs)
 //   pnpm capture --engine legacy --skin vector Photosynthesis (another skin, for S11)
+//   pnpm capture --revisions Water Benzene                    (S11's revision pairs)
 //
 // - Each page is captured from its normal page view with the engine named
 //   explicitly (owner decision D4, ratified with week 3 ruling 4): `?useparsoid=0`
@@ -26,6 +27,12 @@
 //   the manifest); `pages` keeps the default skin, Vector 2022. Every skin of an
 //   article must show the revision its Vector 2022 page shows, captured in the same
 //   run or already saved.
+// - `--revisions` saves, for an article already captured in the legacy engine (full
+//   page or content only), the article content of the revision before it, for S11's
+//   revision test (ADR-020): a page view of `?oldid=<rev>&direction=prev`, anonymous
+//   like every other capture. If that revision's text is the same (a change to
+//   templates or markup only), it steps back again, up to 3 revisions. Listed apart
+//   (`revisions` in the manifest), each with the newer revision it pairs with.
 // - Nothing of an article is saved (pages, stylesheets, manifest) until all its
 //   engines and skins show one revision; an edit between the fetches means reading
 //   them all again, once. The manifest is saved after each article.
@@ -37,7 +44,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { parse, serialize, serializeOuter } from "parse5";
 import type { DefaultTreeAdapterMap } from "parse5";
 
@@ -68,7 +75,9 @@ export type Engine = "legacy" | "parsoid";
 export type Skin = "vector-2022" | "vector" | "minerva";
 /** A content-only capture for S5: the article content of one engine's rendering. */
 export type PairEntry = Omit<PageEntry, "stylesheets">;
-export type Manifest = { pages: PageEntry[]; pairs?: PairEntry[]; skins?: PageEntry[]; resources: Record<string, string> };
+/** The revision before a captured one, content only, for S11's revision test: `newRev` is the captured revision it pairs with. */
+export type RevisionEntry = PairEntry & { newRev: number };
+export type Manifest = { pages: PageEntry[]; pairs?: PairEntry[]; skins?: PageEntry[]; revisions?: RevisionEntry[]; resources: Record<string, string> };
 
 /** The page view of an article in one engine and skin, the way a reader asks for it. */
 export const pageUrl = (title: string, engine: Engine, skin: Skin = "vector-2022"): string => {
@@ -139,13 +148,13 @@ export const attribution = (m: Manifest): string =>
     "",
     "The pages in `pages/` are copies of Wikipedia articles, saved by `tools/fixture-capture` as test fixtures.",
     "Their text is by Wikipedia's contributors and licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/);",
-    "the history of each revision lists its authors. Scripts were removed; images were not saved. The pages in `pairs/` keep only the article content; those in `skins/` are other skins of the same revisions (legacy Vector, and the mobile site). Wikipedia is a trademark of the Wikimedia Foundation.",
+    "the history of each revision lists its authors. Scripts were removed; images were not saved. The pages in `pairs/` keep only the article content; those in `skins/` are other skins of the same revisions (legacy Vector, and the mobile site); those in `revisions/` are the article content of an earlier revision. Wikipedia is a trademark of the Wikimedia Foundation.",
     "",
     "| Article | Revision | Engines | Captured |",
     "| --- | --- | --- | --- |",
     // One row per article and revision; both engines' captures share it.
     ...[
-      ...[...m.pages, ...(m.pairs ?? []), ...(m.skins ?? [])]
+      ...[...m.pages, ...(m.pairs ?? []), ...(m.skins ?? []), ...(m.revisions ?? [])]
         .reduce((rows, p) => {
           const key = `${p.pageName}\u0000${p.rev}`;
           rows.set(key, [...(rows.get(key) ?? []), p]);
@@ -279,6 +288,61 @@ export const captureContent = async (title: string, manifest: Manifest, engine: 
   };
 };
 
+/** The article content of an HTML page, and its plain text with whitespace dropped (to tell whether two revisions' text differs). */
+const contentOf = (doc: Node): { content: Element; text: string } | null => {
+  const content = findById(doc, "mw-content-text");
+  if (!content) return null;
+  const parts: string[] = [];
+  const collect = (n: Node) => {
+    if ("value" in n && !isElement(n)) parts.push(String((n as { value: string }).value));
+    for (const c of children(n)) collect(c);
+  };
+  collect(content);
+  return { content, text: parts.join("").replace(/\s+/g, "") };
+};
+
+/**
+ * The revision before an article's captured legacy revision, content only, for S11's
+ * revision test. Steps back past revisions whose text is unchanged, up to `MAX_BACK`.
+ */
+const MAX_BACK = 3;
+export const captureRevision = async (title: string, manifest: Manifest, pause: () => Promise<unknown>): Promise<Staged<RevisionEntry>> => {
+  const base = [...manifest.pages, ...(manifest.pairs ?? [])].find((p) => (p.pageName === title || p.title === title) && p.engine === "legacy");
+  if (!base) throw new Error(`${title}: no legacy capture to pair with; capture it first (pnpm capture --content-only --engine both ${title})`);
+  const baseText = contentOf(parse(gunzipSync(readFileSync(join(FIXTURES_DIR, base.file))).toString("utf8")));
+  if (!baseText) throw new Error(`${title}: the saved capture has no #mw-content-text`);
+  let from = base.rev;
+  for (let back = 1; back <= MAX_BACK; back++) {
+    const url = `${ORIGIN}/w/index.php?title=${encodeURIComponent(base.pageName)}&oldid=${from}&direction=prev&useparsoid=0`;
+    const doc = parse(await fetchText(url));
+    await pause();
+    const config = stripScripts(doc);
+    if (!config) throw new Error(`${title}: no inline MediaWiki config script at ${url}`);
+    const rev = Number(configField(config, "wgRevisionId"));
+    const pageId = Number(configField(config, "wgArticleId"));
+    if (!rev || rev >= from || pageId !== base.pageId) throw new Error(`${title}: ${url} showed revision ${rev} of page ${pageId}, not one before ${from} of page ${base.pageId}`);
+    const old = contentOf(doc);
+    if (!old) throw new Error(`${title}: revision ${rev} has no #mw-content-text`);
+    if (old.text === baseText.text) {
+      console.log(`${title}: revision ${rev} has the same text as ${base.rev}, stepping back`);
+      from = rev;
+      continue;
+    }
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${base.title.replace(/[<&]/g, "")}</title></head><body>${serializeOuter(old.content)}</body></html>`;
+    const file = `revisions/en/${base.file.split("/").pop()!.replace(/(\.parsoid)?\.html\.gz$/, "")}.${rev}.html.gz`;
+    const entry: RevisionEntry = { lang: "en", title: base.title, pageName: base.pageName, pageId, rev, newRev: base.rev, engine: "legacy", url, file, capturedAt: new Date().toISOString() };
+    return {
+      entry,
+      commit: () => {
+        for (const stale of (manifest.revisions ?? []).filter((r) => r.pageName === base.pageName)) rmSync(join(FIXTURES_DIR, stale.file), { force: true });
+        writeGz(file, html);
+        manifest.revisions = [...(manifest.revisions ?? []).filter((r) => r.pageName !== base.pageName), entry];
+      },
+    };
+  }
+  throw new Error(`${title}: the ${MAX_BACK} revisions before ${base.rev} have its text; nothing saved`);
+};
+
 const main = async () => {
   const args = process.argv.slice(2);
   const at = args.indexOf("--engine");
@@ -287,21 +351,33 @@ const main = async () => {
   const skinChoice = skinAt >= 0 ? args.splice(skinAt, 2)[1] : "vector-2022";
   const contentOnly = args.includes("--content-only");
   if (contentOnly) args.splice(args.indexOf("--content-only"), 1);
+  const revisions = args.includes("--revisions");
+  if (revisions) args.splice(args.indexOf("--revisions"), 1);
   const engines: Engine[] = choice === "both" ? ["legacy", "parsoid"] : choice === "legacy" || choice === "parsoid" ? [choice] : [];
   const skins: Skin[] =
     skinChoice === "all" ? ["vector-2022", "vector", "minerva"] : skinChoice === "vector-2022" || skinChoice === "vector" || skinChoice === "minerva" ? [skinChoice] : [];
   if (args.length === 0 || engines.length === 0 || skins.length === 0 || (contentOnly && skinChoice !== "vector-2022")) {
-    throw new Error("Usage: pnpm capture [--content-only] [--engine legacy|parsoid|both] [--skin vector-2022|vector|minerva|all] <Title> [<Title>...]");
+    throw new Error("Usage: pnpm capture [--content-only | --revisions] [--engine legacy|parsoid|both] [--skin vector-2022|vector|minerva|all] <Title> [<Title>...]");
   }
   const manifest = loadManifest();
   const pause = () => new Promise((r) => setTimeout(r, FETCH_GAP_MS));
   const save = () => {
+    manifest.revisions?.sort((a, b) => a.pageName.localeCompare(b.pageName));
     manifest.pages.sort((a, b) => a.pageName.localeCompare(b.pageName));
     manifest.pairs?.sort((a, b) => a.pageName.localeCompare(b.pageName) || a.engine.localeCompare(b.engine));
     manifest.skins?.sort((a, b) => a.pageName.localeCompare(b.pageName) || (a.skin ?? "").localeCompare(b.skin ?? "") || a.engine.localeCompare(b.engine));
     writeFileSync(join(FIXTURES_DIR, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
     writeFileSync(join(FIXTURES_DIR, "ATTRIBUTION.md"), attribution(manifest));
   };
+  if (revisions) {
+    for (const title of args) {
+      const item = await captureRevision(title, manifest, pause);
+      item.commit();
+      save();
+      console.log(`saved ${item.entry.pageName}: revision ${item.entry.rev}, before ${item.entry.newRev}`);
+    }
+    return;
+  }
   for (const title of args) {
     // Every engine and skin must show the same revision (spikes S5 and S11 compare
     // them): an edit between the fetches means capturing them all again, once.

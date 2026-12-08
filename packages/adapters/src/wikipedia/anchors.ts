@@ -4,7 +4,7 @@
 // only (a save, later a message), never in the frame.
 //
 // Points are document coordinates in CSS pixels (client position plus scroll).
-import { blockRef, blockTable, normalize, type Anchor, type BlockTable, type NormBlock, type TextSpan } from "@webwiz/protocol";
+import { blockRef, blockTable, hash53, normalize, quoteOf, relocate, type Anchor, type BlockTable, type NormBlock, type TextSpan } from "@webwiz/protocol";
 import { toNormTree } from "./dom-tree.js";
 import { graphemeAt, snapToGrapheme } from "./grapheme.js";
 
@@ -195,30 +195,39 @@ export const boxOf = (reading: Reading, anchor: Anchor): PageBox | null => {
   const block = reading.blocks[found.index];
   const el = block?.el as Element | undefined;
   if (!block || !el) return null;
-  const { x: sx, y: sy } = scroll(reading.doc);
   if (anchor.kind === "box") {
+    const { x: sx, y: sy } = scroll(reading.doc);
     const r = el.getBoundingClientRect();
     if (!hasArea(r)) return null;
     return { x: r.left + sx + anchor.u * r.width, y: r.top + sy + anchor.v * r.height, w: 0, h: 0 };
   }
-  if (anchor.offset >= block.text.length && block.text.length > 0) {
+  // The text may have changed since the anchor was made (steps 3 to 5, or a stable
+  // name over edited text): follow the quote, then snap to a whole grapheme here.
+  const unchanged = hash53(block.text) === anchor.block.fp && quoteOf(block.text) === anchor.block.quote;
+  const offset = unchanged ? anchor.offset : snapToGrapheme(block.text, relocate(anchor.block, anchor.offset, block.text), textBreaks(block));
+  return textBox(reading, block, el, offset);
+};
+
+/** The box of the grapheme at `offset` in a resolved block's normalized text. */
+const textBox = (reading: Reading, block: NormBlock<Node>, el: Element, offset: number): PageBox | null => {
+  const { x: sx, y: sy } = scroll(reading.doc);
+  if (offset >= block.text.length && block.text.length > 0) {
     // After the last character (a caret there): a zero-width box at its trailing edge.
-    const last = boxOf(reading, { ...anchor, offset: snapToGrapheme(block.text, block.text.length - 1, textBreaks(block)) });
+    const last = textBox(reading, block, el, snapToGrapheme(block.text, block.text.length - 1, textBreaks(block)));
     if (!last) return null;
     const rtl = el.ownerDocument.defaultView?.getComputedStyle(el).direction === "rtl";
     return { x: rtl ? last.x : last.x + last.w, y: last.y, w: 0, h: last.h };
   }
   const range = reading.doc.createRange();
-  const offset = Math.max(0, anchor.offset);
-  const at = rawAt(block, offset);
+  const at = rawAt(block, Math.max(0, offset));
   if (!at) {
     // A space that only element boundaries made (no character of its own): the end of
     // the character before it.
-    const before = offset > 0 ? boxOf(reading, { ...anchor, offset: offset - 1 }) : null;
+    const before = offset > 0 ? textBox(reading, block, el, offset - 1) : null;
     return before ? { x: before.x + before.w, y: before.y, w: 0, h: before.h } : null;
   }
   // The whole grapheme: up to where the next one starts, within this text node.
-  const next = graphemeAt(block.text, offset, textBreaks(block)).end;
+  const next = graphemeAt(block.text, Math.max(0, offset), textBreaks(block)).end;
   const n = nodeLength(at.span);
   let end = at.k + 1;
   // (Raw units that repeat an offset are collapsed whitespace: not part of it.)

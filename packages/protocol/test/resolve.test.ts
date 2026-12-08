@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { blockRef, blockTable, codePointStart, normalize } from "../src/index.js";
+import { blockRef, blockTable, codePointStart, fuzzyFind, normalize, quoteSimilarity, relocate } from "../src/index.js";
 import { contentTree } from "./support/html.js";
 
-// ADR-001's backup ladder (ADR-020): steps 1, 2 and 6 now; 3–5 with S11's revision test.
+// ADR-001's backup ladder (ADR-020), steps 1 to 6; S11's revision test measures it on real edits.
 const page = (body: string) => `<!doctype html><html><body><div class="mw-parser-output">${body}</div></body></html>`;
 const read = (body: string) => normalize(contentTree(page(body)));
 
@@ -38,7 +38,8 @@ describe("resolving a BlockRef in this reading of the page (ADR-001 ladder)", ()
 
   it("step 2 needs the quote too: a matching hash alone isn't proof", () => {
     const copy = blocks.find((b) => b.text === "Bread.")!;
-    expect(table.resolve({ ...blockRef(copy), quote: "Something else" })).toEqual({ index: null, confidence: "lost", step: 6 });
+    const found = table.resolve({ ...blockRef(copy), quote: "Something else" });
+    expect(found.confidence).not.toBe("high"); // later steps may still place it, never at high confidence
   });
 
   it("a name two blocks share isn't stable: it falls to step 2", () => {
@@ -56,15 +57,107 @@ describe("resolving a BlockRef in this reading of the page (ADR-001 ladder)", ()
     expect(shared.resolve(ref)).toEqual({ index: 1, confidence: "high", step: 2 });
   });
 
-  it("step 6: anything else is lost until steps 3–5 land (S11's revision test)", () => {
-    const gone = { ...blockRef(blocks[0]!), fp: 42, occ: 0 };
-    expect(table.resolve(gone)).toEqual({ index: null, confidence: "lost", step: 6 });
-    expect(table.resolve({ ...blockRef(blocks[2]!), occ: 9 })).toEqual({ index: null, confidence: "lost", step: 6 });
+  it("step 6: nothing to go on is lost", () => {
+    const nowhere = blockTable(read(`<p>Lead.</p>`));
+    expect(nowhere.resolve({ ...blockRef(blocks[0]!), fp: 42, occ: 0, sec: 7, quote: "Nothing like it at all" })).toEqual({ index: null, confidence: "lost", step: 6 });
   });
 
   it("resolves the same block in another reading of the same page (another engine, another layout)", () => {
     const again = blockTable(read(doc));
     for (const b of blocks) expect(again.resolve(blockRef(b)).index).toBe(b.index);
+  });
+});
+
+describe("after an edit: steps 3 to 5 (ADR-001 ladder)", () => {
+  const before = read(`
+    <p>Lead paragraph.</p>
+    <h2>History</h2>
+    <p>The first toasters were made of iron.</p>
+    <p>Electric toasters came in 1893 from Crompton.</p>
+    <p>Pop-up toasters followed in 1919.</p>
+    <h2>Uses</h2>
+    <p>Bread is toasted for breakfast.</p>`);
+  const ref = (text: string) => blockRef(before.find((b) => b.text === text)!);
+
+  it("step 3: the same section and place, starting much the same, is medium", () => {
+    const after = read(`
+      <p>Lead paragraph.</p>
+      <h2>History</h2>
+      <p>The first toasters were made of cast iron.</p>
+      <p>Electric toasters came in 1893 from Crompton and Company.</p>
+      <p>Pop-up toasters followed in 1919.</p>
+      <h2>Uses</h2>
+      <p>Bread is toasted for breakfast.</p>`);
+    const target = after.find((b) => b.text.startsWith("Electric"))!;
+    expect(blockTable(after).resolve(ref("Electric toasters came in 1893 from Crompton."))).toEqual({ index: target.index, confidence: "medium", step: 3 });
+  });
+
+  it("step 4: the quote found elsewhere in the section is medium, on another section low", () => {
+    const moved = read(`
+      <p>Lead paragraph.</p>
+      <h2>History</h2>
+      <p>New first paragraph.</p>
+      <p>Another one.</p>
+      <p>And another.</p>
+      <p>A fourth.</p>
+      <p>A fifth one here.</p>
+      <p>A sixth.</p>
+      <p>A seventh.</p>
+      <p>As noted, Pop-up toasters followed in 1919, by Strite.</p>
+      <h2>Uses</h2>
+      <p>Bread is toasted for breakfast.</p>`);
+    const inSection = moved.find((b) => b.text.startsWith("As noted"))!;
+    expect(blockTable(moved).resolve(ref("Pop-up toasters followed in 1919."))).toEqual({ index: inSection.index, confidence: "medium", step: 4 });
+    const elsewhere = read(`
+      <p>Lead paragraph.</p>
+      <h2>Background</h2>
+      <p>As noted, Pop-up toasters followed in 1919, by Strite.</p>`);
+    const found = elsewhere.find((b) => b.text.startsWith("As noted"))!;
+    expect(blockTable(elsewhere).resolve(ref("Pop-up toasters followed in 1919."))).toEqual({ index: found.index, confidence: "low", step: 4 });
+  });
+
+  it("step 4, fuzzy: a quote with a small edit is low; a tie is no answer", () => {
+    const edited = read(`<p>Lead.</p><h2>Other</h2><p>Earlier, Pop-up toasters folowed in 1919.</p>`);
+    const found = edited.find((b) => b.text.startsWith("Earlier"))!;
+    expect(blockTable(edited).resolve(ref("Pop-up toasters followed in 1919."))).toEqual({ index: found.index, confidence: "low", step: 4 });
+    const tie = read(`<p>Lead.</p><h2>Other</h2><p>Pop-up toasters folowed in 1919.</p><p>Pop-up toasters fallowed in 1919.</p>`);
+    expect(blockTable(tie).resolve(ref("Pop-up toasters followed in 1919.")).step).not.toBe(4);
+  });
+
+  it("step 5: the section's heading alone is low", () => {
+    const rewritten = read(`
+      <p>Lead paragraph.</p>
+      <h2>History</h2>
+      <p>Something entirely different now.</p>`);
+    const heading = rewritten.find((b) => b.kind === "heading")!;
+    expect(blockTable(rewritten).resolve(ref("Pop-up toasters followed in 1919."))).toEqual({ index: heading.index, confidence: "low", step: 5 });
+  });
+});
+
+describe("quote helpers", () => {
+  it("quote similarity is 1 − edits / length", () => {
+    expect(quoteSimilarity("abcd", "abcd")).toBe(1);
+    expect(quoteSimilarity("abcd", "abce")).toBe(0.75);
+    expect(quoteSimilarity("", "")).toBe(1);
+  });
+
+  it("fuzzy find gives the fewest edits to any substring, and where it starts", () => {
+    expect(fuzzyFind("toaster", "a toaster here")).toEqual({ edits: 0, at: 2 });
+    expect(fuzzyFind("toaster", "a toastr here")).toEqual({ edits: 1, at: 2 });
+  });
+});
+
+describe("relocating an offset in the block found", () => {
+  const ref = blockRef(read(`<p>Pop-up toasters followed in 1919.</p>`)[0]!);
+  it("keeps it in unchanged text", () => {
+    expect(relocate(ref, 7, "Pop-up toasters followed in 1919.")).toBe(7);
+  });
+  it("moves it by an insertion before the quote", () => {
+    expect(relocate(ref, 7, "As noted, Pop-up toasters followed in 1919.")).toBe(17);
+  });
+  it("keeps it within the text, on a code point", () => {
+    expect(relocate(ref, 30, "Short 😀")).toBe(8); // the end
+    expect(relocate(ref, 2, "x😀y")).toBe(1); // never between a surrogate pair's halves
   });
 });
 
