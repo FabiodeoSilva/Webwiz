@@ -60,6 +60,30 @@ jobs:
           path: apps/extension/test-results
           retention-days: 7
 
+  # The start-up gate (ADR-019 amendment 1), beside the gates (week 5, ruling 4):
+  # every full-page fixture, median of 5 summons, scan units counted.
+  startup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install Chromium for Playwright
+        run: pnpm --filter @webwiz/extension exec playwright install --with-deps chromium
+      - name: Start-up (summon → playable, scan units before playable)
+        run: pnpm test:startup
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: startup-results
+          path: apps/extension/test-results
+          retention-days: 7
+
   # S11's layout matrix (ADR-020, decision 5), beside the gates: exact anchors in
   # every layout. A pairwise cover on pull requests; the full matrix on main.
   s11-matrix:

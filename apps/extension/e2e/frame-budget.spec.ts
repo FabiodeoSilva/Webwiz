@@ -1,6 +1,6 @@
 // CI gate "frame budget" (extension doc, Sections 9 and 11.1; ADR-019), on the longest
 // captured fixture while playing:
-// - at least 50 fps, and summon → playable within 500 ms;
+// - at least 50 fps (summon → playable: startup.spec.ts, ADR-019 amendment 1);
 // - the game's frame (engine, drawing, camera) by wall clock: p95 ≤ 5 ms, p99 ≤ 8 ms,
 //   over at least 1,000 play frames;
 // - hard, every frame: at most 5 sim steps, one document-layer write per drawn entity
@@ -103,7 +103,7 @@ test("the longest fixture runs at 50 fps or more while playing, within the frame
       `most in a frame: ${perf.maxGameWork.steps} steps, ${perf.maxGameWork.draws} draws; forced layouts from game.js: ${forced.length}; minor collections in 3 s of traced play: ${collections}`,
   );
   expect(framesPerSecond).toBeGreaterThanOrEqual(50);
-  expect(perf.playableAfterMs).toBeLessThanOrEqual(500);
+  // Summon → playable is gated in startup.spec.ts (ADR-019 amendment 1: a median of 5 summons).
   expect(g.length).toBeGreaterThanOrEqual(MIN_GAME_FRAMES);
   expect(pct(g, 0.95)).toBeLessThanOrEqual(5);
   expect(pct(g, 0.99)).toBeLessThanOrEqual(8);
