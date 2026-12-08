@@ -8,6 +8,7 @@
 // main (S11_MATRIX=full), split over four CI jobs (Playwright's --shard). Run with
 // `pnpm test:matrix`.
 import { articleUrl, expect, test } from "./fixtures";
+import { MATRIX_MOST, overCeilings } from "./support/exclusion-ceilings";
 import { fullMatrix, layoutName, pairwiseMatrix, PAGES, textSizeClass } from "./support/matrix";
 import { probeScript } from "./support/probe";
 
@@ -62,6 +63,7 @@ for (const layout of matrix) {
     );
     console.log(`${layoutName(layout)}: excluded ${JSON.stringify(result.excluded)}, bidi run edges ${result.runEdges}, formulas ${result.formulas}`);
     const summary = result.failures.slice(0, 10).map((f) => `${f.check}: "${f.text}" ${JSON.stringify(f.got)} at ${JSON.stringify(f.where)} wanted ${JSON.stringify(f.anchor)}`);
+    expect(overCeilings(result.excluded, MATRIX_MOST[`${layout.page}/${layout.engine}/${layout.skin}`]), "excluded characters over their ceilings (ruling 6)").toEqual([]);
     expect(result.unboxed, "characters with no box that aren't a defined exclusion").toEqual([]);
     expect(result.noSpans, "text blocks without spans (anchored by box, not by character)").toBe(0);
     expect(result.checked).toBe(ANCHORS);

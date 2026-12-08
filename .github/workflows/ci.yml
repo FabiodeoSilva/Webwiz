@@ -51,12 +51,37 @@ jobs:
 
       - name: Install Chromium for Playwright
         run: pnpm --filter @webwiz/extension exec playwright install --with-deps chromium
-      - name: Zero idle cost (page), restore, frame budget, latency (build setting only until slice 3)
-        run: pnpm test:e2e
+      - name: Zero idle cost (page), restore, frame budget (the end-to-end suite at 0 ms)
+        run: pnpm --filter @webwiz/extension test:e2e:zero
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: playwright-results
+          path: apps/extension/test-results
+          retention-days: 7
+
+  # The latency gate (ADR-011), beside the gates: the whole end-to-end suite again,
+  # against the build whose local authority delays every reply by 250 ms. Its own job
+  # since week 6: both builds in one job no longer fit the gates job's 20 minutes.
+  latency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install Chromium for Playwright
+        run: pnpm --filter @webwiz/extension exec playwright install --with-deps chromium
+      - name: Latency (the end-to-end suite at 250 ms)
+        run: pnpm test:latency
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: latency-results
           path: apps/extension/test-results
           retention-days: 7
 
