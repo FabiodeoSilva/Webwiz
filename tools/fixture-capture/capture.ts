@@ -356,8 +356,10 @@ const main = async () => {
   const engines: Engine[] = choice === "both" ? ["legacy", "parsoid"] : choice === "legacy" || choice === "parsoid" ? [choice] : [];
   const skins: Skin[] =
     skinChoice === "all" ? ["vector-2022", "vector", "minerva"] : skinChoice === "vector-2022" || skinChoice === "vector" || skinChoice === "minerva" ? [skinChoice] : [];
-  if (args.length === 0 || engines.length === 0 || skins.length === 0 || (contentOnly && skinChoice !== "vector-2022")) {
-    throw new Error("Usage: pnpm capture [--content-only | --revisions] [--engine legacy|parsoid|both] [--skin vector-2022|vector|minerva|all] <Title> [<Title>...]");
+  // `--revisions` pairs with the saved legacy capture: an engine, a skin or `--content-only` beside it would be ignored.
+  const revisionsAlone = !revisions || (at < 0 && skinAt < 0 && !contentOnly);
+  if (args.length === 0 || engines.length === 0 || skins.length === 0 || (contentOnly && skinChoice !== "vector-2022") || !revisionsAlone) {
+    throw new Error("Usage: pnpm capture [--content-only] [--engine legacy|parsoid|both] [--skin vector-2022|vector|minerva|all] <Title> [<Title>...], or pnpm capture --revisions <Title> [<Title>...]");
   }
   const manifest = loadManifest();
   const pause = () => new Promise((r) => setTimeout(r, FETCH_GAP_MS));

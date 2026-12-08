@@ -124,6 +124,14 @@ describe("after an edit: steps 3 to 5 (ADR-001 ladder)", () => {
     expect(blockTable(tie).resolve(ref("Pop-up toasters followed in 1919.")).step).not.toBe(4);
   });
 
+  it("a deleted figure (no text, an empty quote) never lands on a paragraph near it", () => {
+    const withFigure = read(`<p>Lead.</p><h2>History</h2><p>Alpha beta gamma.</p><figure typeof="mw:File"><a href="./File:A.jpg"><img src="a.jpg"></a></figure><p>Delta epsilon.</p>`);
+    const figure = withFigure.find((b) => b.kind === "figure")!;
+    const without = read(`<p>Lead.</p><h2>History</h2><p>Alpha beta gamma.</p><p>Delta epsilon.</p>`);
+    const heading = without.find((b) => b.kind === "heading")!;
+    expect(blockTable(without).resolve(blockRef(figure))).toEqual({ index: heading.index, confidence: "low", step: 5 });
+  });
+
   it("step 5: the section's heading alone is low", () => {
     const rewritten = read(`
       <p>Lead paragraph.</p>
@@ -154,6 +162,9 @@ describe("relocating an offset in the block found", () => {
   });
   it("moves it by an insertion before the quote", () => {
     expect(relocate(ref, 7, "As noted, Pop-up toasters followed in 1919.")).toBe(17);
+  });
+  it("moves it by where step 4 finds the quote approximately", () => {
+    expect(relocate(ref, 7, "Earlier, Pop-up toasters folowed in 1919.")).toBe(16);
   });
   it("keeps it within the text, on a code point", () => {
     expect(relocate(ref, 30, "Short 😀")).toBe(8); // the end

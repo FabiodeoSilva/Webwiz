@@ -58,12 +58,16 @@ export const quoteSimilarity = (a: string, b: string): number => {
  */
 export const fuzzyFind = (pattern: string, text: string): { edits: number; at: number } => {
   const m = pattern.length;
-  let col = Array.from({ length: m + 1 }, (_, i) => i);
-  let start = Array.from({ length: m + 1 }, () => 0);
+  // Two columns of each, swapped per text unit: no allocation inside the loop (a
+  // full-page search runs over every block's text).
+  let col = Int32Array.from({ length: m + 1 }, (_, i) => i);
+  let start = new Int32Array(m + 1);
+  let next = new Int32Array(m + 1);
+  let nextStart = new Int32Array(m + 1);
   let best = { edits: m, at: 0 };
   for (let j = 1; j <= text.length; j++) {
-    const next = [0];
-    const nextStart = [j];
+    next[0] = 0;
+    nextStart[0] = j;
     for (let i = 1; i <= m; i++) {
       const sub = col[i - 1]! + (pattern[i - 1] === text[j - 1] ? 0 : 1);
       const del = col[i]! + 1;
@@ -80,8 +84,8 @@ export const fuzzyFind = (pattern: string, text: string): { edits: number; at: n
       }
     }
     if (next[m]! < best.edits) best = { edits: next[m]!, at: nextStart[m]! };
-    col = next;
-    start = nextStart;
+    [col, next] = [next, col];
+    [start, nextStart] = [nextStart, start];
   }
   return best;
 };
@@ -97,12 +101,16 @@ export const blockTable = (blocks: readonly Readable[]): BlockTable => {
   const byText = new Map<string, Readable[]>(); // a bucket: two texts can share a hash
   const bySection = new Map<number, Readable[]>();
   const headingOf = new Map<number, Readable>();
+  const addTo = <K>(map: Map<K, Readable[]>, k: K, b: Readable) => {
+    const list = map.get(k);
+    if (list) list.push(b);
+    else map.set(k, [b]);
+  };
   for (const b of blocks) {
     if (b.key !== undefined) byKey.set(b.key, byKey.has(b.key) ? null : b.index);
-    const bucket = `${hash53(b.text)}:${b.occ}`;
-    byText.set(bucket, [...(byText.get(bucket) ?? []), b]);
+    addTo(byText, `${hash53(b.text)}:${b.occ}`, b);
     const sec = hash53((b.sectionPath ?? []).join(" > "));
-    bySection.set(sec, [...(bySection.get(sec) ?? []), b]);
+    addTo(bySection, sec, b);
     if (b.kind === "heading" && !headingOf.has(sec)) headingOf.set(sec, b);
   }
   const ordOf = (b: Readable) => b.ord ?? b.index;
@@ -119,8 +127,10 @@ export const blockTable = (blocks: readonly Readable[]): BlockTable => {
       if (exact !== undefined) return { index: exact.index, confidence: "high", step: 2 };
       const section = bySection.get(ref.sec) ?? [];
       // Step 3: the same section and about the same place, starting much the same.
+      // A block without text (a figure) has an empty quote, which every text holds:
+      // it has no text to compare, so it skips to step 5.
       const near = section
-        .filter((b) => Math.abs(ordOf(b) - ref.ord) <= NEAR_ORD && b.text.length > 0)
+        .filter((b) => ref.quote.length > 0 && Math.abs(ordOf(b) - ref.ord) <= NEAR_ORD && b.text.length > 0)
         .map((b) => ({ b, score: b.text.includes(ref.quote) ? 1 : quoteSimilarity(ref.quote, quoteOf(b.text)) }))
         .filter((c) => c.score >= SIMILAR_QUOTE)
         .sort((x, y) => y.score - x.score || Math.abs(ordOf(x.b) - ref.ord) - Math.abs(ordOf(y.b) - ref.ord))[0];
@@ -148,15 +158,24 @@ export const blockTable = (blocks: readonly Readable[]): BlockTable => {
   };
 };
 
+/** Where a quote starts in a text: exactly, else within step 4's fuzzy limit; -1 when neither (or too short to search). */
+const quoteStart = (quote: string, text: string): number => {
+  if (quote.length < MIN_QUOTE_SEARCH) return -1;
+  const exact = text.indexOf(quote);
+  if (exact >= 0) return exact;
+  const close = fuzzyFind(quote, text);
+  return close.edits <= Math.floor(quote.length * FUZZY_QUOTE_EDITS) ? close.at : -1;
+};
+
 /**
  * An anchor's offset in the block it resolved to. Unchanged text keeps it; changed
- * text moves it by where the quote now starts (an insertion before it), else keeps
- * it within the text. Snapped to a code point, never to a grapheme (that is the
- * adapter's, at creation).
+ * text moves it by where the quote now starts (an insertion before it), found exactly
+ * or as step 4 finds it approximately, else keeps it within the text. Snapped to a
+ * code point, never to a grapheme (that is the adapter's, at creation).
  */
 export const relocate = (ref: BlockRef, offset: number, text: string): number => {
   if (hash53(text) === ref.fp && quoteOf(text) === ref.quote) return codePointStart(text, offset);
-  const at = ref.quote.length >= MIN_QUOTE_SEARCH ? text.indexOf(ref.quote) : -1;
+  const at = quoteStart(ref.quote, text);
   return codePointStart(text, Math.min(text.length, Math.max(0, (at >= 0 ? at : 0) + offset)));
 };
 

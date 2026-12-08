@@ -251,27 +251,39 @@ const report = (label: string, total: Tally) => {
   return placed;
 };
 
-describe("anchors across revisions, on captured article histories (S11)", () => {
-  const anywhere = emptyTally();
-  const touched = emptyTally();
+/** One pair's measurements, computed once: the per-page tests and the totals share them, whichever run. */
+const measured = new Map<string, { anywhere: ReturnType<typeof measure>; touched: ReturnType<typeof measure> }>();
+const measurePair = (name: string, pair: (typeof pairs)[number][1]) => {
+  let out = measured.get(name);
+  if (!out) {
+    const old = blocksOf(pageHtml(pair.old));
+    const neu = blocksOf(pageHtml(pair.new));
+    const truth = truthBlocks(old, neu);
+    const anchors = anchorsOf(old, neu, truth, name);
+    out = { anywhere: measure(old, neu, truth, anchors.anywhere), touched: measure(old, neu, truth, anchors.touched) };
+    measured.set(name, out);
+  }
+  return out;
+};
 
+describe("anchors across revisions, on captured article histories (S11)", () => {
   it("has 50 revision pairs", () => {
     expect(pairs).toHaveLength(50);
   });
 
   it.each(pairs)("%s: nothing wrong at high confidence", (name, pair) => {
-    const old = blocksOf(pageHtml(pair.old));
-    const neu = blocksOf(pageHtml(pair.new));
-    const truth = truthBlocks(old, neu);
-    const anchors = anchorsOf(old, neu, truth, name);
-    const a = measure(old, neu, truth, anchors.anywhere);
-    const t = measure(old, neu, truth, anchors.touched);
-    add(anywhere, a.tally);
-    add(touched, t.tally);
+    const { anywhere: a, touched: t } = measurePair(name, pair);
     expect([...a.wrongAtHigh, ...t.wrongAtHigh]).toEqual([]);
   });
 
   it("stays above the right-at-high floors, with no offset wrong at high, and reports the rates by confidence", () => {
+    const anywhere = emptyTally();
+    const touched = emptyTally();
+    for (const [name, pair] of pairs) {
+      const m = measurePair(name, pair);
+      add(anywhere, m.anywhere.tally);
+      add(touched, m.touched.tally);
+    }
     const placed = report(`anchors anywhere (${pairs.length} pairs × ${ANCHORS_PER_PAGE})`, anywhere);
     const placedTouched = report(`anchors on touched blocks (${ANCHORS_PER_TOUCHED_BLOCK} each)`, touched);
     for (const t of [anywhere, touched]) {
@@ -281,5 +293,5 @@ describe("anchors across revisions, on captured article histories (S11)", () => 
     }
     expect(anywhere.high.right / placed).toBeGreaterThanOrEqual(RIGHT_AT_HIGH_FLOOR.anywhere);
     expect(touched.high.right / placedTouched).toBeGreaterThanOrEqual(RIGHT_AT_HIGH_FLOOR.touched);
-  });
+  }, 60_000); // run alone, it measures all 50 pairs itself
 });
