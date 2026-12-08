@@ -4,7 +4,7 @@
 // only (a save, later a message), never in the frame.
 //
 // Points are document coordinates in CSS pixels (client position plus scroll).
-import { blockRef, blockTable, hash53, normalize, quoteOf, relocate, type Anchor, type BlockTable, type NormBlock, type TextSpan } from "@webwiz/protocol";
+import { blockRef, blockTable, normalize, resolveOffset, type Anchor, type BlockTable, type Confidence, type NormBlock, type TextSpan } from "@webwiz/protocol";
 import { toNormTree } from "./dom-tree.js";
 import { graphemeAt, snapToGrapheme } from "./grapheme.js";
 
@@ -201,11 +201,16 @@ const rawAt = (block: NormBlock<Node>, offset: number): CharAt | undefined => {
   return undefined;
 };
 
+/** Where an anchor is in this reading: its box, and how sure that is (ADR-001; week 5, ruling 1). */
+export type Located = { box: PageBox | null; confidence: Exclude<Confidence, "lost">; relocated: boolean };
+
 /**
- * The box of the grapheme an anchor names, in document pixels; a box anchor's point
- * as a zero-size box. Null when the block is lost in this reading, or isn't laid out.
+ * Resolves an anchor in this reading: null when its block is lost. A text anchor
+ * whose block's text changed follows the quote (`resolveOffset`), snapped to a whole
+ * grapheme here, and is at most medium confidence. The box is null when the block
+ * isn't laid out.
  */
-export const boxOf = (reading: Reading, anchor: Anchor): PageBox | null => {
+export const locateAnchor = (reading: Reading, anchor: Anchor): Located | null => {
   const found = reading.table.resolve(anchor.block);
   if (found.index === null) return null;
   const block = reading.blocks[found.index];
@@ -214,15 +219,19 @@ export const boxOf = (reading: Reading, anchor: Anchor): PageBox | null => {
   if (anchor.kind === "box") {
     const { x: sx, y: sy } = scroll(reading.doc);
     const r = el.getBoundingClientRect();
-    if (!hasArea(r)) return null;
-    return { x: r.left + sx + anchor.u * r.width, y: r.top + sy + anchor.v * r.height, w: 0, h: 0 };
+    const box = hasArea(r) ? { x: r.left + sx + anchor.u * r.width, y: r.top + sy + anchor.v * r.height, w: 0, h: 0 } : null;
+    return { box, confidence: found.confidence, relocated: false };
   }
-  // The text may have changed since the anchor was made (steps 3 to 5, or a stable
-  // name over edited text): follow the quote, then snap to a whole grapheme here.
-  const unchanged = hash53(block.text) === anchor.block.fp && quoteOf(block.text) === anchor.block.quote;
-  const offset = unchanged ? anchor.offset : snapToGrapheme(block.text, relocate(anchor.block, anchor.offset, block.text), textBreaks(block));
-  return textBox(reading, block, el, offset);
+  const at = resolveOffset(anchor.block, anchor.offset, block.text, found.confidence);
+  const offset = at.relocated ? snapToGrapheme(block.text, at.offset, textBreaks(block)) : anchor.offset;
+  return { box: textBox(reading, block, el, offset), confidence: at.confidence as Located["confidence"], relocated: at.relocated };
 };
+
+/**
+ * The box of the grapheme an anchor names, in document pixels; a box anchor's point
+ * as a zero-size box. Null when the block is lost in this reading, or isn't laid out.
+ */
+export const boxOf = (reading: Reading, anchor: Anchor): PageBox | null => locateAnchor(reading, anchor)?.box ?? null;
 
 /** The box of the grapheme at `offset` in a resolved block's normalized text. */
 const textBox = (reading: Reading, block: NormBlock<Node>, el: Element, offset: number): PageBox | null => {

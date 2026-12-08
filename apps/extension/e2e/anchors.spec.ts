@@ -6,6 +6,7 @@
 // sizes, skins and pixel ratios is anchors-matrix.spec.ts, in its own CI job.
 import { manifest } from "@webwiz/test-fixtures";
 import { articleUrl, expect, test } from "./fixtures";
+import { MAIN_SUITE_MOST, overCeilings } from "./support/exclusion-ceilings";
 import { probeScript } from "./support/probe";
 
 const ANCHORS = 200;
@@ -31,9 +32,10 @@ for (const page of manifest().pages) {
         },
         [ANCHORS, width] as const,
       );
-      // Reported, not gated: how many sampled characters were excluded, and why.
+      // How many sampled characters were excluded, and why: reported, and held under ceilings (ruling 6).
       console.log(`${page.pageName} (${page.engine}) ${width} px: excluded ${JSON.stringify(result.excluded)}, bidi run edges ${result.runEdges}, formulas ${result.formulas}`);
       const summary = result.failures.slice(0, 10).map((f) => `${f.check}: "${f.text}" ${JSON.stringify(f.got)} at ${JSON.stringify(f.where)} wanted ${JSON.stringify((f as unknown as { anchor: unknown }).anchor)}`);
+      expect(overCeilings(result.excluded, MAIN_SUITE_MOST[`${page.pageName}/${page.engine}`]), "excluded characters over their ceilings (ruling 6)").toEqual([]);
       expect(result.unboxed, "characters with no box that aren't whitespace collapsed at a line wrap").toEqual([]);
       expect(result.noSpans, "text blocks without spans (anchored by box, not by character)").toBe(0);
       expect(result.checked).toBe(ANCHORS);

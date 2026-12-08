@@ -160,6 +160,22 @@ export const relocate = (ref: BlockRef, offset: number, text: string): number =>
   return codePointStart(text, Math.min(text.length, Math.max(0, (at >= 0 ? at : 0) + offset)));
 };
 
+/** Where an anchor's offset lands in the block it resolved to, and how sure that is. */
+export type OffsetResolution = { offset: number; confidence: Confidence; relocated: boolean };
+
+/**
+ * `relocate`, with the offset's confidence (week 5, ruling 1): when the block's text
+ * changed, `relocate` had to move the offset by the quote, and drift is possible
+ * (an edit inside the block, before the offset, that the quote doesn't see). Such an
+ * offset is at most medium confidence, whatever found the block, until saved items
+ * carry context and `normVersion` (slice 4, now M1). Unchanged text keeps the
+ * block's confidence.
+ */
+export const resolveOffset = (ref: BlockRef, offset: number, text: string, block: Confidence): OffsetResolution => {
+  const relocated = !(hash53(text) === ref.fp && quoteOf(text) === ref.quote);
+  return { offset: relocate(ref, offset, text), confidence: relocated && block === "high" ? "medium" : block, relocated };
+};
+
 /**
  * The start of the code point `offset` is in, in UTF-16 code units: an offset never
  * lands between the halves of a surrogate pair. This is the only boundary rule the

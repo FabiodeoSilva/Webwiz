@@ -3,7 +3,7 @@
 import { blockRef } from "@webwiz/protocol";
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
-import { anchorOfCaret, boxOf, pointOf, readPage, textBreaks } from "../src/index.js";
+import { anchorOfCaret, boxOf, locateAnchor, pointOf, readPage, textBreaks } from "../src/index.js";
 
 const page = () => {
   const html = `<!doctype html><html><body><div class="mw-parser-output"><h2>History</h2><p>Some  <b>bold</b> text.</p></div></body></html>`;
@@ -75,6 +75,18 @@ describe("exact anchors", () => {
     const after = withBoxes(`<h2>Animals</h2><p>The Lazy dogs and a fox jump!</p>`);
     expect(after.table.resolve(made.block)).toMatchObject({ index: 1, confidence: "medium" });
     expect(boxOf(after, made)).toMatchObject({ x: 60, w: 10 }); // "z", 4 + 2 units in
+    // Week 5, ruling 1: an offset relocate moved is at most medium.
+    expect(locateAnchor(after, made)).toMatchObject({ confidence: "medium", relocated: true });
+    expect(locateAnchor(before, made)).toMatchObject({ confidence: "high", relocated: false });
+  });
+
+  it("cap a relocated offset at medium even when a stable name finds the block (ruling 1)", () => {
+    const before = withBoxes(`<h2>Animals</h2><p>Lazy dogs and a fox jump.</p>`);
+    const made = { kind: "text" as const, block: { ...blockRef(before.blocks[1]!), key: "infobox:Animals" }, offset: 2 };
+    const after = withBoxes(`<h2>Animals</h2><p>The Lazy dogs and a fox jump!</p>`);
+    // Step 1 finds the block by its name at high; its text changed, so the offset is medium.
+    const named = { ...after, table: { size: after.table.size, resolve: () => ({ index: 1, confidence: "high" as const, step: 1 as const }) } };
+    expect(locateAnchor(named, made)).toMatchObject({ confidence: "medium", relocated: true });
   });
 });
 
