@@ -12,7 +12,7 @@ import { contentRoot, isEligibleArticle, isSupportedEdition, readPageIdentity } 
 import { CLASSIFIER_RULES, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING } from "@webwiz/content";
 import { createBridge, createDisposables, type Bridge, type RuntimeLike } from "@webwiz/platform";
 import { LocalRoomAuthority, isPush, isRes, withLatency, type LatencyMs, type PageRef } from "@webwiz/protocol";
-import { WIZARD_SIZE, createDocumentLayer, createPlaceholderWizard, createScreenLayer, showToast } from "@webwiz/render";
+import { WIZARD_SIZE, createDocumentLayer, createPlaceholderWizard, createScreenLayer, showToast, type Toast } from "@webwiz/render";
 import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type GameInstance } from "./game-instance";
 import { isDismissKey } from "./input";
 import { startPlay } from "./play";
@@ -23,6 +23,8 @@ export type StartResult = "started" | "already-running" | "ineligible" | "other-
 
 /** How long a toast stays (Section 5.2, step 3). */
 export const TOAST_MS = 4000;
+/** The toast on screen, kept across injections in the isolated world. */
+const TOAST_KEY = "__webwizToast";
 
 const randomId = (): string => {
   const bytes = crypto.getRandomValues(new Uint8Array(6));
@@ -59,7 +61,10 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
   if (!isSupportedEdition(win.location.host)) {
     const chromeApi = (globalThis as unknown as { chrome?: { i18n?: { getMessage(key: string): string } } }).chrome;
     const text = chromeApi?.i18n?.getMessage("toastOtherEdition") || "toastOtherEdition";
-    showToast(win, randomId(), text, TOAST_MS);
+    // Each summon injects game.js again: one toast at a time, the newest restarting its time.
+    const toasts = globalThis as unknown as Record<string, Toast | undefined>;
+    toasts[TOAST_KEY]?.remove();
+    toasts[TOAST_KEY] = showToast(win, randomId(), text, TOAST_MS);
     return "other-edition";
   }
   const page = readPageIdentity(doc, new URL(win.location.href));
