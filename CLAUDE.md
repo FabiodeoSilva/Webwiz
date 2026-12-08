@@ -8,8 +8,8 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 
 ## Source of truth
 
-- `docs/architecture/WebWizard_Extension_Architecture.md` (v0.5): how the extension is built, ADR-005 to ADR-010 and ADR-016, spikes, CI gates, build order.
-- `docs/architecture/WebWizard_Architecture_ADRs.md` (v1.5): cross-cutting decisions, ADR-001 to ADR-004 and ADR-011 to ADR-015.
+- `docs/architecture/WebWizard_Extension_Architecture.md` (v0.9): how the extension is built, ADR-005 to ADR-010 and ADR-016, spikes, CI gates, build order.
+- `docs/architecture/WebWizard_Architecture_ADRs.md` (v1.8): cross-cutting decisions, ADR-001 to ADR-004 and ADR-011 to ADR-015.
 - The extension doc wins on implementation detail; the ADR doc wins on cross-cutting decisions.
 - If the work needs something the docs don't cover, or would contradict them, stop and ask, or propose the doc or ADR change in the same PR. Don't invent architecture in code.
 - When code changes behavior the docs describe, update the docs in the same PR.
@@ -24,7 +24,7 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 6. **The service worker is the only writer of `chrome.storage`**, using `expectedRev`. It keeps no state in variables and registers every listener synchronously at the top level. Never use the content script's `localStorage` or IndexedDB: they belong to Wikipedia's origin.
 7. **Content is data; behavior is code.** Remote config is declarative JSON only. No `eval`, no remote code, no interpreter for fetched data (Chrome Web Store policy for Manifest V3). Zod stays out of `game.js`: the service worker validates messages, and the game uses hand-written guards from `protocol`.
 8. **Real page actions only through the allowlist** in `adapters/wikipedia/pageActions.ts`, which denies by default. Never trigger forms, submits, edit or account actions, or links that leave the wiki.
-9. **Text extraction is the protocol** (ADR-001). Any change to the output of `protocol/normalize` needs a `normVersion` bump and regenerated golden files. Offsets count UTF-16 code units.
+9. **Text extraction is the protocol** (ADR-001). Normalization v1 is frozen at `normVersion` 5 (English): any change to the output of `protocol/normalize` needs an ADR-001 amendment, a `normVersion` bump, regenerated golden files and a migration of stored anchors. Offsets count UTF-16 code units.
 10. **Required permissions are frozen:** `storage`, `scripting` and `https://*.wikipedia.org/*` (ADR-014). New access goes in optional permissions, requested in game on a player's click.
 11. **Telemetry is opt-in and closed:** only metrics on the closed list, never URLs, titles, page or revision IDs, or any text.
 12. **Assets ship inside `game.js` as bytes.** Nothing of ours is fetched by URL; only Wikipedia's own images load from `upload.wikimedia.org`.
@@ -33,14 +33,12 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 
 ## Current work (F0)
 
-Week 1 is merged (PRs #1 to #11; report in the F0 week 1 doc). Week 2, in this order:
+Weeks 1–5 are merged (reports in the F0 week docs). Normalization v1 is frozen at `NORM_VERSION` 5 and the anchor track is closed (week 5 rulings; extension doc v0.10). F0 ends at the freeze, slice 3 and S1's first playtest round (Section 16.1). Week 6, in this order:
 
-1. **Implement the week 1 rulings** (extension doc v0.5, change log; ADR doc v1.5, Appendix D): the relay (ADR-016) and its gate checks; `fp` and `sec` with the `fmix64` finalizer, test vectors, a `NORM_VERSION` bump and regenerated goldens; air re-anchoring and the speed cap; Zod out of `game.js` and the code-generation gate; crash reports without error messages.
-2. **Slice 2:** layout scan into platforms and the wizard controller in `sim`; spike S1 with the tuning panel and the three density presets, as an unpacked build the owner can playtest.
-3. **`tools/fixture-capture`,** authenticated with `WIKIMEDIA_TOKEN`; fixtures for the gates and for S4, S5 and S11; then the S11 layout test.
-4. **Slice 3:** grab, throw and heal through `LocalRoomAuthority`; the latency gate gets its real 250 ms round trip.
+1. **Slice 3:** the write queue; the Planck wrapper; the classifier; grab, carry, throw and heal through `withLatency(LocalRoomAuthority)`; the latency gate with a real 250 ms grab round trip; the tunneling measurement (zero pass-throughs) in CI.
+2. **Then** the 250 ms project joins the start-up job (ruling 4), and S1's first round.
 
-Then slice 4 (saving and link travel, through the relay) and S12 (ghost runs).
+Slice 4 (saving and link travel, through the relay, with the anchor's context and `normVersion`) and S12 (ghost runs) are M1 work.
 
 **Not in F0:** servers, accounts, payments, chat, the Safari app, the browser version, sites other than Wikipedia.
 

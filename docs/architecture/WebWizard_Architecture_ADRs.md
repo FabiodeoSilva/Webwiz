@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | ADR-001 to ADR-004, ADR-012 and ADR-014: Proposed. ADR-011, ADR-013 and ADR-015: the owner's decisions are accepted (2026-12-01); their design details are Proposed |
-| **Version** | 1.7: the architect's rulings on week 4 (Season 0 English only; formulas as one character); see Appendix D |
-| **Date** | 2026-12-03 |
+| **Version** | 1.8: normalization v1 frozen (`normVersion` 5, English); see Appendix D |
+| **Date** | 2026-12-08 |
 | **Deciders** | Project owner, lead engineer |
 | **Scope** | The Web Wizard browser game ("The Overweb", Season 0: *The Great Library*) |
 | **Related** | `docs/architecture/WebWizard_Extension_Architecture.md` (v0.9): ADR-005 to ADR-010, and the Foundations phase (F0) that comes before milestone M1 |
@@ -161,9 +161,16 @@ Air positions are measured in **content em**: the computed font size of the arti
 - **The rules are versioned** (`normVersion`). Changing any rule means a new version plus migrating stored anchors.
 - **One implementation** lives in the shared `protocol` package and runs in the extension, the browser version and the server, backed by golden tests on saved pages.
 
-#### Normalization draft (until S5 and S11 freeze a version)
+#### Normalization v1 (`normVersion` 5, frozen 2026-12-08)
 
-The exact rules `protocol/normalize` runs today (`normVersion` 5: version 2 added the fingerprint finalizer; version 3 drops citation backlinks, bare links' numbers and maintenance tags, makes a quote's paragraphs its text, and keys figures by the stored file, all found by S5 on captured pages; version 4 drops the table of contents and content marked `nomobile`, found by S11's captures by skin; version 5 makes each formula one character, the architect's ruling on week 4). They are a draft: spikes S5 and S11 test them on captured pages, and whichever version passes is frozen at the F0 exit gate as "normalization v1" (the extension doc's exit gate). `normVersion` counts every change to the output, so it keeps rising until then.
+**Freeze note.** Normalization v1 is `normVersion` 5, frozen for the English edition on 2026-12-08, at the F0 exit gate's condition (extension doc, Section 16: S5 and S11 pass, then the freeze). What it passed:
+- **S5** (cross-engine): 50 articles captured in both HTML engines normalize to identical blocks and hashes, with reference lists compared as a set and two known engine differences listed (owner rulings, 2026-12-02); the golden cases match in both engines.
+- **S11, layouts** (extension doc, ADR-020, decisions 3–5): text invariance across Vector 2022, legacy Vector and the mobile skin on six pages; the full matrix of 360 layouts, 200 anchors each, 100% on the three checks, within the closed list of exclusions; every formula on Pythagorean theorem (100 per layout).
+- **S11, revisions** (ADR-020, decision 6): 50 consecutive revision pairs, nothing wrong at high confidence; right at high on 99.8% of anchors anywhere and 74.1% on blocks the edit touched (targets 99.8% and 73.7%).
+
+From now on, any change to the output of `protocol/normalize` is a new version: an amendment to this ADR, a `normVersion` bump with regenerated goldens, and a migration for every stored anchor. A test pins `NORM_VERSION` at 5. Other editions (right-to-left first) are normalized only after they pass S5, S11 and the layout scan, in Season 1, and may need a v2.
+
+The rules below are v1 (`normVersion` 5: version 2 added the fingerprint finalizer; version 3 drops citation backlinks, bare links' numbers and maintenance tags, makes a quote's paragraphs its text, and keys figures by the stored file, all found by S5 on captured pages; version 4 drops the table of contents and content marked `nomobile`, found by S11's captures by skin; version 5 makes each formula one character, the architect's ruling on week 4). Until the freeze they were a draft, versioned at every change to the output; version 5 is the one S5 and S11 passed.
 
 - **Input:** a DOM-free tree of the content root (elements with tag, classes and attributes; text nodes). The extension's adapter builds it from the live page; tests and, later, the server build it from HTML. Only markup is read.
 - **Dropped with everything inside:**
@@ -284,10 +291,10 @@ Anchors based on meaning cost more upfront: a strict normalization package, a re
 
 1. [ ] Build `protocol/normalize`, shared by the extension, the browser version and the server, with golden tests on saved pages.
 2. [x] Build the resolver with the confidence ladder. *(All six steps: `protocol/resolve.ts`, extension doc ADR-020, decision 2; steps 3–5 built in week 5.)*
-3. [ ] **Layout test:** render saved pages at widths from 360 to 2560 px, at every text size, in every skin, desktop and mobile. A random anchor resolved in one layout must land on the same character in every other.
+3. [x] **Layout test:** render saved pages at widths from 360 to 2560 px, at every text size, in every skin, desktop and mobile. A random anchor resolved in one layout must land on the same character in every other.
 4. [x] **Revision test:** pull pairs of consecutive revisions from article histories, measure the rate of high-confidence re-anchoring, and set a target. *(Week 5, extension doc ADR-020, decision 6: 50 article histories; nothing wrong at high confidence; targets 99.8% right at high for anchors anywhere, 73.7% for anchors on blocks the edit touched.)*
-5. [ ] **Cross-engine test:** for the same revision, normalize both the old-engine HTML and the new-engine (Parsoid) HTML, and require identical block lists and hashes. The whole design assumes this holds, and it is not yet proven.
-6. [ ] Freeze normalization v1 and add `normVersion` to saved anchors.
+5. [x] **Cross-engine test:** for the same revision, normalize both the old-engine HTML and the new-engine (Parsoid) HTML, and require identical block lists and hashes. The whole design assumes this holds, and it is not yet proven.
+6. [ ] Freeze normalization v1 and add `normVersion` to saved anchors. *(Frozen at `normVersion` 5 on 2026-12-08; see the freeze note. `normVersion`, the revision and the context around the spot go into the saved item's `source` with slice 4, where items are first saved, so slice 3's item code isn't broken mid-flight.)*
 7. [ ] Store landing spots in this format **even in single-player**, so multiplayer later needs no rewrite.
 8. [ ] Build the server-side block-table service (fetch revision → normalize → cache by page ID and revision).
 
@@ -1079,6 +1086,8 @@ tools/
 ---
 
 ## Appendix D: Revision history
+
+**v1.8 (2026-12-08): normalization v1 frozen.** `normVersion` 5 is normalization v1 for the English edition, after S5 (50 engine pairs), S11's layout matrix (360 layouts) and its revision test (50 article histories); a freeze note in ADR-001 lists what it passed and what a change now takes. ADR-001 items 3 and 5 are done; item 6's saved-anchor fields come with slice 4. The architect's rulings on week 5 are recorded in the extension doc v0.10: until slice 4, a relocated offset resolves at medium confidence at most; ADR-020's revision rates are regression floors, with per-page exclusion ceilings; the anchor track is closed after the freeze; F0 ends at the freeze, slice 3 and S1's first round, and slice 4 and spike S12 (ghost runs) move to M1.
 
 **v1.7 (2026-12-03): the architect's rulings on week 4.** Season 0 is English only: eligibility turns other editions away with a toast, required permissions unchanged (ADR-014), right-to-left editions in Season 1, and normalization v1 freezes for English (ADR-001). Each `math` element normalizes to one U+FFFC and offsets inside formulas aren't addressable (ADR-001; built with `normVersion` 5). The extension doc v0.9 records the closed list of S11 exclusions and ADR-019 amendment 1 (start-up as a median of 5 summons, with a counted scan limit). Week 5 completes ADR-001 items 2 and 4: resolver steps 3–5, and the revision test on 50 article histories with its targets (extension doc ADR-020, decision 6).
 
