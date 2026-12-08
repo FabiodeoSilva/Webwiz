@@ -636,6 +636,7 @@ type ActiveGame = {
 ```
 
 - **Stored in `storage.session`,** written only by the service worker. That area isn't exposed to content scripts by default.
+- **Stored as `{ rev, game }`** and written only through the write queue (Section 7.2): `rev` rises on every write, and ending the game stores `game: null` at the next revision rather than removing the key, so a write computed from an older record can't land after it. The worker acts on a change (the old tab's `game.stop`, the relay) only after the write resolved.
 - **Written when the game sends `game.ready`** (with its page), not at the summon itself: only a game that actually started on an eligible article becomes active, and registers the relay (ADR-016).
 - **Kept up to date** from the game's events (health change, quest step, link used), so it's always current. There's no "use exactly once" logic.
 - **One game at a time is enforced by its existence.** Summoning in another tab asks "Move the wizard here?" On confirm, the old tab gets `game.stop` and the record moves. **F0 implements the minimal form:** the move happens without asking (the confirm dialog needs the screen layer's UI).
@@ -655,7 +656,7 @@ type ActiveGame = {
 | `local` | `consent` | `{ telemetry: boolean, crashReports: boolean, askedAt }` |
 | `local` | `telemetryBuffer` | Pending anonymous counters (only if consented) |
 | `sync` | `settings` | Bindings, volume, reduced effects |
-| `session` | `activeGame` | Section 6.3 |
+| `session` | `activeGame` | `{ rev, game: ActiveGame \| null }` (Section 6.3) |
 
 - **The service worker is the only writer** (ADR-006).
 - **Never use the content script's `localStorage` or IndexedDB.** Those belong to Wikipedia's origin.
@@ -683,7 +684,7 @@ type Item = {
 ### 7.2 Writes
 
 - **Optimistic concurrency:** `inventory.add { item, expectedRev }` → the service worker checks `rev`, writes, awaits the write, and replies with the new `rev`. A stale `expectedRev` is rejected and the game re-reads.
-- **Write queue (owner decision D3, ratified with conditions on the week 3 report):** `chrome.storage` has no transactions, so the worker passes each record's writes through a small in-memory queue, one at a time, to keep read-check-write from interleaving. The queue only orders; `expectedRev` stays the correctness mechanism. A conflict retries (re-read, re-apply) at most 3 times, then the caller gets `stale`. Nothing is confirmed to the game before `storage.set` has resolved, so a worker that stops with writes still queued loses only writes nobody was told about. The queue lives in the coordinator's instance, never in a module-level variable. `activeGame` is the first record written this way (slice 3).
+- **Write queue (owner decision D3, ratified with conditions on the week 3 report):** `chrome.storage` has no transactions, so the worker passes each record's writes through a small in-memory queue, one at a time, to keep read-check-write from interleaving. The queue only orders; `expectedRev` stays the correctness mechanism. A conflict retries (re-read, re-apply) at most 3 times, then the caller gets `stale`. Nothing is confirmed to the game before `storage.set` has resolved, so a worker that stops with writes still queued loses only writes nobody was told about. The queue lives in the coordinator's instance, never in a module-level variable. `activeGame` is the first record written this way (slice 3, built: `lib/sw/record-queue.ts`). A write is checked again right before `storage.set` and read back after it; inside the worker that makes each write atomic, and a write from outside the queue is caught when it lands before the read-back. Without transactions, one landing after the read-back can't be caught; only the one worker writes.
 - **The HUD updates optimistically** and rolls back on `stale`.
 - **Migrations** run in `onInstalled` and on startup.
 - **Corrupt data** is copied to `quarantine:<timestamp>` and reset to defaults.
