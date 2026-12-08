@@ -12,8 +12,9 @@ import { QUOTE_MAX_UTF16_UNITS } from "./limits.js";
 import type { BlockRef } from "./types.js";
 
 /**
- * A draft until spikes S5 and S11 pass and a version is frozen (ADR-001,
- * "Normalization draft"). 1: infobox captions become caption blocks; infobox
+ * Normalization v1 is version 5, frozen for English on 2026-12-08 (ADR-001, the
+ * freeze note): any change to the output is now a new version, an ADR-001
+ * amendment and a migration of stored anchors. The draft versions: 1: infobox captions become caption blocks; infobox
  * labels never emit blocks of their own. 2: fp and sec use the fmix64 finalizer. 3: from spike S5's
  * page pairs, where the HTML engines differed: a note's links back to its citations,
  * bare links' numbers and maintenance tags are dropped; a quote's paragraphs are its
