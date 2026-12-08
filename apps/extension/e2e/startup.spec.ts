@@ -1,18 +1,25 @@
-// CI gate "start-up" (extension doc, Section 9; ADR-019 amendment 1, the architect's
-// ruling 3 on week 4): on every full-page fixture, in both engines,
-// - summon → playable: the median of 5 summons within 500 ms (p90 reported, not gated);
-// - the scan's units before playable, summed, within the fixture's counted limit
-//   (work is counted, time is a statistic: one summon's wall clock measures the CI
-//   runner as much as the game).
+// CI gate "start-up" (extension doc, Section 9; ADR-019 amendments 1 and 2): on every
+// full-page fixture, in both engines,
+// - the scan's units before playable, summed, within the fixture's counted limit: the
+//   hard gate (work is counted; one summon's wall clock measures the runner as much
+//   as the game);
+// - summon → playable, the median of 5 summons: recorded, and in CI it fails only
+//   above 1,000 ms, a catastrophe guard (amendment 2). The 500 ms budget is checked
+//   on the reference machine before each tester build: `pnpm startup:reference`
+//   sets STARTUP_BUDGET_MS=500.
 // United States and List of tea companies are also reported in full: scan work before
 // playable and minor collections during the summon (a sixth, traced summon whose time
 // isn't used: a trace slows the browser).
+import { cpus } from "node:os";
 import { manifest } from "@webwiz/test-fixtures";
 import type { Page } from "@playwright/test";
 import { articleUrl, expect, gameStatus, test, toggleGame } from "./fixtures";
 
 const SUMMONS = 5;
-const BUDGET_MS = 500;
+/** The median's limit: 1,000 ms in CI (a catastrophe guard), 500 ms on the reference machine. */
+const BUDGET_MS = Number(process.env["STARTUP_BUDGET_MS"] ?? 1_000);
+if (!(BUDGET_MS > 0)) throw new Error("STARTUP_BUDGET_MS must be a positive number of ms");
+console.log(`start-up median limit ${BUDGET_MS} ms on ${cpus()[0]?.model ?? "unknown CPU"} × ${cpus().length}`);
 const REPORTED = ["United_States", "List_of_tea_companies"];
 
 // Scan units before playable, per fixture: 1.5x the most seen in 10 local runs

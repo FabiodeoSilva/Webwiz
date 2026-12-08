@@ -29,7 +29,7 @@ test("a grab is granted after the authority's round trip, and nothing is lifted 
   await playing(page, serviceWorker);
   const point = await headingPoint(page);
   const obj = await gameCall<string | null>(serviceWorker, TOASTER, "grabAt", point);
-  expect(obj).toMatch(/^p\d+$/);
+  expect(obj).toMatch(/^l:p\d+$/); // local IDs carry the room prefix (answer 7)
   // Until granted: reaching, no ownership.
   const early = (await status(serviceWorker)).props;
   if (expectedLatencyMs > 0) expect(early.props).toEqual([{ obj, phase: "reaching", ownership: 0, kind: "heading" }]);
