@@ -7,9 +7,9 @@ import type { ExtensionOptions } from "./e2e/fixtures";
 export default defineConfig<ExtensionOptions>({
   testDir: "e2e",
   fullyParallel: false,
-  // One worker unless PW_WORKERS says otherwise (ADR-022 / plan A0: two workers for the
-  // functional specs are kept only after three green runs in a row). Timing runs alone.
-  workers: Number(process.env["PW_WORKERS"] ?? 1),
+  // Two workers (plan A0: kept after three green PR-lane runs in a row at the group 1 checkpoint).
+  // Wall-clock runs (timing, startup:reference) pass --workers=1. PW_WORKERS overrides.
+  workers: Number(process.env["PW_WORKERS"] ?? 2),
   // Quiet output (ADR-022, decision 6): one dot per test, failures in full.
   reporter: process.env["CI"] ? [["github"], ["dot"]] : "dot",
   // Locally, measurement logs stay out of the output (ADR-022: quiet output); PW_VERBOSE=1 shows them. CI keeps them.

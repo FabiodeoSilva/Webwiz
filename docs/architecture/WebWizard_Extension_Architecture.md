@@ -1536,7 +1536,7 @@ A regression that only a nightly suite catches can sit on `main` for up to a day
 ### Action items
 
 1. [x] `ci.yml` rewritten into the three lanes; the `latency-250-core` Playwright project; `pnpm verify`; `pnpm doc` (this PR).
-2. [ ] PR A0 (`docs/plans/M1.md`): move the wall-clock percentile checks out of the PR lane's specs into nightly-only projects; quiet reporters everywhere; try two Playwright workers for the functional specs.
+2. [ ] PR A0 (`docs/plans/M1.md`): move the wall-clock percentile checks out of the PR lane's specs into nightly-only projects; quiet reporters everywhere; try two Playwright workers for the functional specs. *As built: two workers by default after three green PR-lane runs (4.2–4.7 min, against 7.5 min on one); wall-clock runs (`timing`, `startup:reference`) stay on one.*
 3. [ ] At M1's end: consolidate the change log from PR descriptions; record the minutes used.
 
 ---
