@@ -1,6 +1,6 @@
 import { pageHtml, revisionPairs } from "@webwiz/test-fixtures";
 import { describe, expect, it } from "vitest";
-import { blockRef, blockTable, codePointStart, normalize, relocate, type NormBlock, type Resolution } from "../src/index.js";
+import { blockRef, blockTable, codePointStart, normalize, resolveOffset, type NormBlock, type Resolution } from "../src/index.js";
 import { contentTree } from "./support/html.js";
 
 // Spike S11's revision test (extension doc, ADR-020; ADR-001 item 4): anchors made on
@@ -18,18 +18,21 @@ import { contentTree } from "./support/html.js";
 // - offsets: inside an edited block, an offset before the edit keeps its place, one
 //   after it shifts by the change in length, and one inside the edit has no truth.
 //
-// Gate: no anchor resolves to a wrong block at high confidence, and no deleted block
-// resolves at high confidence. The measured right-at-high rate is the target recorded
-// in ADR-020; it must not fall below it.
+// Gate: no anchor resolves to a wrong block at high confidence, no deleted block
+// resolves at high confidence, and no offset is wrong at high confidence (week 5,
+// ruling 1: an offset relocate moved is at most medium). The right-at-high rates
+// recorded in ADR-020 are regression floors, not targets (ruling 6): they must not
+// fall below them.
 
 const ANCHORS_PER_PAGE = 200;
 /** Anchors on each block the edit touched: changed, moved, renumbered or deleted. */
 const ANCHORS_PER_TOUCHED_BLOCK = 3;
 /**
  * Right at high confidence, measured on the 50 histories (2026-12-08) and recorded in
- * ADR-020 as the targets: 9,980 of 9,997 anchors anywhere, 429 of 582 on touched blocks.
+ * ADR-020: 9,980 of 9,997 anchors anywhere, 429 of 582 on touched blocks. Regression
+ * floors, not targets (week 5, ruling 6).
  */
-const RIGHT_AT_HIGH_TARGET = { anywhere: 0.998, touched: 0.737 };
+const RIGHT_AT_HIGH_FLOOR = { anywhere: 0.998, touched: 0.737 };
 /** A changed block keeps at least this share of its text at its ends, or of its words, to count as the same block. */
 const SAME_BLOCK = 0.5;
 
@@ -164,10 +167,10 @@ const truthOffset = (before: string, after: string, offset: number): number | nu
 };
 
 type Outcome = "right" | "wrong" | "heading" | "lost";
-type Tally = Record<"high" | "medium" | "low" | "lost", Record<Outcome, number>> & { deleted: Record<Resolution["confidence"], number>; offsets: { right: number; wrong: number; noTruth: number } };
+type Tally = Record<"high" | "medium" | "low" | "lost", Record<Outcome, number>> & { deleted: Record<Resolution["confidence"], number>; offsets: { right: number; wrong: number; noTruth: number }; offsetsAt: Record<"high" | "medium" | "low", { right: number; wrong: number }> };
 const emptyTally = (): Tally => {
   const row = () => ({ right: 0, wrong: 0, heading: 0, lost: 0 });
-  return { high: row(), medium: row(), low: row(), lost: row(), deleted: { high: 0, medium: 0, low: 0, lost: 0 }, offsets: { right: 0, wrong: 0, noTruth: 0 } };
+  return { high: row(), medium: row(), low: row(), lost: row(), deleted: { high: 0, medium: 0, low: 0, lost: 0 }, offsets: { right: 0, wrong: 0, noTruth: 0 }, offsetsAt: { high: { right: 0, wrong: 0 }, medium: { right: 0, wrong: 0 }, low: { right: 0, wrong: 0 } } };
 };
 
 type Seeded = { block: Block; offset: number };
@@ -205,9 +208,17 @@ const measure = (old: readonly Block[], neu: readonly Block[], truth: readonly (
     if (found.confidence === "high" && outcome === "wrong") wrongAtHigh.push(`"${block.text.slice(0, 40)}" → "${neu[found.index!]!.text.slice(0, 40)}"`);
     if (outcome === "right") {
       const want = truthOffset(block.text, neu[t]!.text, offset);
+      const at = resolveOffset(ref, offset, neu[t]!.text, found.confidence);
+      const c = at.confidence as "high" | "medium" | "low";
       if (want === null) tally.offsets.noTruth++;
-      else if (relocate(ref, offset, neu[t]!.text) === codePointStart(neu[t]!.text, want)) tally.offsets.right++;
-      else tally.offsets.wrong++;
+      else if (at.offset === codePointStart(neu[t]!.text, want)) {
+        tally.offsets.right++;
+        tally.offsetsAt[c].right++;
+      } else {
+        tally.offsets.wrong++;
+        tally.offsetsAt[c].wrong++;
+        if (c === "high") wrongAtHigh.push(`offset ${offset} in "${block.text.slice(0, 40)}" at high`);
+      }
     }
   }
   return { tally, wrongAtHigh };
@@ -217,6 +228,7 @@ const add = (into: Tally, from: Tally) => {
   for (const c of ["high", "medium", "low", "lost"] as const) for (const o of ["right", "wrong", "heading", "lost"] as const) into[c][o] += from[c][o];
   for (const c of ["high", "medium", "low", "lost"] as const) into.deleted[c] += from.deleted[c];
   for (const o of ["right", "wrong", "noTruth"] as const) into.offsets[o] += from.offsets[o];
+  for (const c of ["high", "medium", "low"] as const) for (const o of ["right", "wrong"] as const) into.offsetsAt[c][o] += from.offsetsAt[c][o];
 };
 
 const pairs = revisionPairs().map((p) => [p.pageName, p] as const);
@@ -233,6 +245,7 @@ const report = (label: string, total: Tally) => {
       ),
       `  deleted blocks: high ${total.deleted.high} · medium ${total.deleted.medium} · low ${total.deleted.low} · lost ${total.deleted.lost}`,
       `  offsets on right blocks: right ${total.offsets.right} · wrong ${total.offsets.wrong} · inside an edit ${total.offsets.noTruth}`,
+      `  offsets by confidence (ruling 1): ${(["high", "medium", "low"] as const).map((c) => `${c} right ${total.offsetsAt[c].right}, wrong ${total.offsetsAt[c].wrong}`).join(" · ")}`,
     ].join("\n"),
   );
   return placed;
@@ -258,14 +271,15 @@ describe("anchors across revisions, on captured article histories (S11)", () => 
     expect([...a.wrongAtHigh, ...t.wrongAtHigh]).toEqual([]);
   });
 
-  it("meets the right-at-high target, and reports the rates by confidence", () => {
+  it("stays above the right-at-high floors, with no offset wrong at high, and reports the rates by confidence", () => {
     const placed = report(`anchors anywhere (${pairs.length} pairs × ${ANCHORS_PER_PAGE})`, anywhere);
     const placedTouched = report(`anchors on touched blocks (${ANCHORS_PER_TOUCHED_BLOCK} each)`, touched);
     for (const t of [anywhere, touched]) {
       expect(t.deleted.high).toBe(0);
       expect(t.high.wrong).toBe(0);
+      expect(t.offsetsAt.high.wrong).toBe(0);
     }
-    expect(anywhere.high.right / placed).toBeGreaterThanOrEqual(RIGHT_AT_HIGH_TARGET.anywhere);
-    expect(touched.high.right / placedTouched).toBeGreaterThanOrEqual(RIGHT_AT_HIGH_TARGET.touched);
+    expect(anywhere.high.right / placed).toBeGreaterThanOrEqual(RIGHT_AT_HIGH_FLOOR.anywhere);
+    expect(touched.high.right / placedTouched).toBeGreaterThanOrEqual(RIGHT_AT_HIGH_FLOOR.touched);
   });
 });

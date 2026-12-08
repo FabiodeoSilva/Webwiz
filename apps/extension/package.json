@@ -10,6 +10,8 @@
     "postinstall": "wxt prepare",
     "test": "vitest run",
     "test:e2e": "pnpm build:e2e && playwright test --project e2e --project latency-250 --project playtest",
+    "test:e2e:zero": "pnpm build:e2e && playwright test --project e2e --project playtest",
+    "test:latency": "pnpm build:e2e && playwright test --project latency-250",
     "test:matrix": "pnpm build:e2e && playwright test --project s11-matrix",
     "test:startup": "wxt build --mode e2e && playwright test --project startup",
     "typecheck": "tsc -p tsconfig.json",
