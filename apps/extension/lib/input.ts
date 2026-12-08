@@ -48,6 +48,7 @@ export const createKeyInput = (bindings: Readonly<Record<string, Action>>) => {
       if (!action) return null;
       if (down && !held.has(code)) {
         held.set(code, action);
+        if (action === "grab") queue.push({ t: "grab" }); // a press, not a held state
         if (action === "left" || action === "right") directions.push(action);
       } else if (!down && held.has(code)) {
         held.delete(code);
