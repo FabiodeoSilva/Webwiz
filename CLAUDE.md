@@ -8,7 +8,7 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 
 ## Source of truth
 
-- `docs/architecture/WebWizard_Extension_Architecture.md` (v0.11): how the extension is built, ADR-005 to ADR-010, ADR-016 to ADR-021, spikes, CI gates, build order.
+- `docs/architecture/WebWizard_Extension_Architecture.md` (v0.12): how the extension is built, ADR-005 to ADR-010, ADR-016 to ADR-021, spikes, CI gates, build order.
 - `docs/architecture/WebWizard_Architecture_ADRs.md` (v1.8): cross-cutting decisions, ADR-001 to ADR-004 and ADR-011 to ADR-015.
 - The extension doc wins on implementation detail; the ADR doc wins on cross-cutting decisions.
 - If the work needs something the docs don't cover, or would contradict them, stop and ask, or propose the doc or ADR change in the same PR. Don't invent architecture in code.
@@ -18,7 +18,7 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 
 1. **Never modify Wikipedia's DOM.** Draw only in our two layers (document layer and screen layer, in closed shadow roots). Read page text with `textContent`, never `innerHTML`, and never copy page HTML into our layers.
 2. **Nothing runs until the player summons the game.** No manifest `content_scripts`, no `web_accessible_resources`. The service worker injects `game.js` on demand with `chrome.scripting.executeScript`, and injection is idempotent. The only exception is the relay (ADR-016): registered with `scripting.registerContentScripts` while a game is active, unregistered when it ends. The service worker never listens to browsing events such as `tabs.onUpdated`.
-3. **`packages/sim` and `packages/protocol` stay pure:** no DOM, no `chrome.*`, no clocks, no `Math.random`. Time arrives as `dt`; randomness comes from the seeded generator passed in.
+3. **`packages/sim` and `packages/protocol` stay pure:** no DOM, no `chrome.*`, no clocks, no `Math.random`. Time arrives as `dt`; randomness comes from the seeded generator passed in. One accepted exception: Planck's own profiling clock inside `World.step`, which never reaches the simulation (a test stubs it and requires an identical trace).
 4. **Package boundaries are enforced** (extension doc, Section 4.2). Don't add an import the rules forbid; change the rules only together with the doc.
 5. **Shared or saved state goes through the `Authority` interface** as request → confirm or reject (ADR-011). Never assume instant success; the end-to-end suite runs with 250 ms of injected latency.
 6. **The service worker is the only writer of `chrome.storage`**, using `expectedRev`. It keeps no state in variables and registers every listener synchronously at the top level. Never use the content script's `localStorage` or IndexedDB: they belong to Wikipedia's origin.
@@ -35,7 +35,7 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 
 F0 is merged (reports in the F0 week docs): normalization v1 frozen at `NORM_VERSION` 5, slice 3 built. M1, in this order (ADR-021's action items):
 
-1. **The week 6 rulings** (extension doc, Section 17, v0.11), and the F0 exit review with S1 round 1 open.
+1. **Finish F0:** the week 6 answers still open (3: the `Date.now` stub test for Planck; 5: the scan-frame test pooled until its sample is stable), and the F0 exit review against Section 16.1, with S1 round 1 open.
 2. **The default shortcut**, checked against Chrome's shortcuts and Wikipedia's Alt+Shift access keys.
 3. **Every element responds:** classifier tier 1 for everything, the four MVP materials, S10's coverage gate; hints, the selected target (Tab), inspect (Q), hit reactions; the element-count gate.
 4. **The pause menu** (Esc) and full restore on crash and navigation.
@@ -49,7 +49,7 @@ M2 (the Store, inventory in `local`, the other page actions, back/forward cache,
 
 ## CI gates (must stay green)
 
-Zero idle cost · restore (fixture DOM byte-identical after dismiss) · import rules · `game.js` ≤ 400 KB gzipped · frame budget (≥ 50 fps on the longest fixture) · start-up (summon → playable ≤ 500 ms at the median of 5, scan units within each fixture's limit) · page-action safety · latency (end-to-end at 250 ms) · telemetry (closed list, no page identifiers) · required permissions unchanged · normalization goldens match `normVersion` · S11 anchor invariance (text across skins; the layout matrix: pairwise on PRs, full on `main`).
+Zero idle cost · restore (fixture DOM byte-identical after dismiss) · import rules · `game.js` ≤ 400 KB gzipped · frame budget (≥ 50 fps on the longest fixture) · start-up (scan units before playable within each fixture's limit; the median of 5 summons fails CI only above 1,000 ms, and 500 ms is checked with `pnpm startup:reference` before each tester build) · page-action safety · latency (end-to-end at 250 ms) · telemetry (closed list, no page identifiers) · required permissions unchanged · normalization goldens match `normVersion` · S11 anchor invariance (text across skins; the layout matrix: pairwise on PRs, full on `main`).
 
 Never skip, disable or loosen a gate to get a build through. Fix the cause, or ask.
 
@@ -88,6 +88,7 @@ Fill these in as the scripts land, and keep them current:
 - `pnpm typecheck`: TypeScript in every package (`sim` and `protocol` compile without the DOM library)
 - `pnpm gates`: permissions, bundle budget, no WebAssembly or remote code (needs `pnpm build` first)
 - `pnpm test:startup`: the start-up gate (Playwright) at 0 and 250 ms, its own CI job
+- `pnpm startup:reference`: the start-up gate with the 500 ms median limit, run on the reference machine before each tester build (ADR-019 amendment 2)
 - `pnpm test:tunneling`: slice 3f's tunneling measurement (Playwright scans the longest fixtures, the throws run in Node), in CI's start-up job
 - `pnpm test:matrix`: S11's layout matrix (Playwright); pairwise by default, the full matrix with `S11_MATRIX=full`
 - `pnpm check`: lint, typecheck, test, build and gates; `pnpm test:e2e`, `pnpm test:startup` and `pnpm test:matrix` cover the rest of the CI gates
