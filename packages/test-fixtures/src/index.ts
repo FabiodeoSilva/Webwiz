@@ -23,7 +23,9 @@ export type FixturePage = {
 export type Skin = "vector-2022" | "vector" | "minerva";
 /** Spike S5's page pairs: the article content only (`#mw-content-text`) of one engine's rendering (ADR-018). */
 export type FixturePair = Omit<FixturePage, "stylesheets" | "skin">;
-export type FixtureManifest = { pages: FixturePage[]; pairs?: FixturePair[]; skins?: FixturePage[]; resources: Record<string, string> };
+/** S11's revision test: the article content of the revision before `newRev`, a captured legacy revision (page or pair). */
+export type FixtureRevision = FixturePair & { newRev: number };
+export type FixtureManifest = { pages: FixturePage[]; pairs?: FixturePair[]; skins?: FixturePage[]; revisions?: FixtureRevision[]; resources: Record<string, string> };
 
 const root = new URL("../", import.meta.url);
 const readGz = (relative: string): string => gunzipSync(readFileSync(new URL(relative, root))).toString("utf8");
@@ -32,6 +34,15 @@ export const manifest = (): FixtureManifest => JSON.parse(readFileSync(new URL("
 
 /** A page's HTML (or a content-only pair's), by its manifest entry. */
 export const pageHtml = (page: FixturePage | FixturePair): string => readGz(page.file);
+
+/** S11's revision pairs: each earlier revision with the captured legacy revision it precedes. */
+export const revisionPairs = (): { pageName: string; old: FixtureRevision; new: FixturePair }[] => {
+  const m = manifest();
+  return (m.revisions ?? []).flatMap((old) => {
+    const next = [...m.pages, ...(m.pairs ?? [])].find((p) => p.pageName === old.pageName && p.engine === "legacy" && p.rev === old.newRev);
+    return next ? [{ pageName: old.pageName, old, new: next }] : [];
+  });
+};
 
 /**
  * Every article captured in both engines, full page or content only: spike S5's
