@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-08 · **Against:** extension doc, Section 16.1 (exit gate) · **Plan:** `docs/plans/M1.md`, step A (group 1)
 
-Three of the four exit items are met on `main`; **S1's first playtest round is the only one open.** Item 4 proposes ADR statuses for the owner's sign-off; the ADR docs are unchanged until then.
+Three of the four exit items are met; **S1's first playtest round is the only one open.** Item 4's ADR statuses were accepted as proposed by the architect on 2026-12-08 and are recorded in both ADR docs.
 
 CI evidence: `main` at bbb7abc, [run 48079579739](https://github.com/FabiodeoSilva/Webwiz/actions/runs/48079579739) (7 of 7 jobs green, full S11 matrix), and `main` at 7250059, [run 48088939056](https://github.com/FabiodeoSilva/Webwiz/actions/runs/48088939056) (green). Answers 3 and 5 were first run in CI on [#52](https://github.com/FabiodeoSilva/Webwiz/pull/52) ([run 48084921003](https://github.com/FabiodeoSilva/Webwiz/actions/runs/48084921003)), and land with step A on `m1/g1`. Since ADR-022 the stable pooling applies to the nightly `timing` project; the PR lane keeps the counted checks.
 
@@ -11,11 +11,11 @@ CI evidence: `main` at bbb7abc, [run 48079579739](https://github.com/FabiodeoSil
 | 1. S1 round 1 played, recorded, and a provisional default preset picked | **Open** |
 | 2. Walking skeleton through slice 3 green in CI; latency at a real 250 ms; zero tunneling pass-throughs | **Met** |
 | 3. S4, S5 and S11 pass; normalization frozen | **Met** |
-| 4. ADR-011–015 accepted or revised; ADR-001, 005 and 007 accepted where their spikes passed | **For sign-off** |
+| 4. ADR-011–015 accepted or revised; ADR-001, 005 and 007 accepted where their spikes passed | **Met** (2026-12-08) |
 
 ## 1. S1 round 1 (open)
 
-The playtest build (`webwiz-s1-playtest`, a CI artifact), the three presets and the 35-minute script with its recording sheet are ready in `docs/playtest/S1.md`. No session is recorded yet. It closes when the owner reports the round, the provisional preset and its reasons are recorded in `docs/playtest/S1.md`, and the preset becomes the default in `packages/content/src/tuning.ts` (currently B). That is plan PR K.
+The playtest build (`webwiz-s1-playtest`, a CI artifact), the three presets and the 35-minute script with its recording sheet are ready in `docs/playtest/S1.md`. No session is recorded yet. It closes when the owner reports the round, the provisional preset and its reasons are recorded in `docs/playtest/S1.md`, and the preset becomes the default in `packages/content/src/tuning.ts` (currently B). That is plan PR K, which waits for the round; preset B stays the default until then (architect, 2026-12-08).
 
 ## 2. Walking skeleton through slice 3 (met)
 
@@ -40,7 +40,7 @@ Grab, carry, throw and heal go through `LocalRoomAuthority`; every gate in Secti
 
 **Week 6, answer 3: Planck's clock.** `packages/sim/test/physics.test.ts` runs the seeded five-throw scenario with `Date.now` stubbed to a constant, checks that Planck called it, and requires a trace identical to the unstubbed run. It passes in CI.
 
-**Week 6, answer 2: the time-of-impact miss.** The one-way rule and its post-step sweep stay in our wrapper. The upstream issue is drafted with a plain-Planck 1.5.1 reproduction: a bullet box passes through a static two-sided edge near its end vertex in 65 of 2,000 runs. The owner approved filing it; this session has no access to the Planck repository, so the owner files it by hand.
+**Week 6, answer 2: the time-of-impact miss.** The one-way rule and its post-step sweep stay in our wrapper. The upstream issue is drafted with a plain-Planck 1.5.1 reproduction: a bullet box passes through a static two-sided edge near its end vertex in 65 of 2,000 runs. It is kept in `docs/upstream/planck-edge-tunneling.md`; the owner may file it (architect, 2026-12-08).
 
 Main was red once in week 6 (b8cdfdc: the start-up median on United States, Parsoid, was 542 ms against the old 500 ms CI limit). Answer 8 moved CI's limit to 1,000 ms and the 500 ms check to a reference machine (`pnpm startup:reference`, #51).
 
@@ -58,9 +58,11 @@ Normalization v1 is frozen for English at `NORM_VERSION` 5 (2026-12-08; ADR doc,
 
 Known gaps by ruling: images in multi-image templates (Season 0, answer 4); duplicate paragraphs get `BlockRef.copies` in plan PR G (answer 10).
 
-## 4. ADR statuses (proposed, for sign-off)
+## 4. ADR statuses (accepted)
 
-| ADR | Today | Proposed | Evidence |
+The architect accepted the statuses below as proposed (2026-12-08, M1 group 1 report). The ADR docs' status lines carry them.
+
+| ADR | Before | Accepted | Evidence |
 |---|---|---|---|
 | ADR-001 | Proposed | **Accepted** | S4, S5 and S11 pass at the frozen `NORM_VERSION` 5 |
 | ADR-005 (with ADR-016) | Proposed | **Accepted** | Injection on summon only, idempotent; zero idle cost gate, including no content scripts after a dismiss; relay lifecycle cases. Link travel end to end lands in plan PR H |

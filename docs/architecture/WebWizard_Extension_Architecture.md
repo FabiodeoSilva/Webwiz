@@ -973,7 +973,7 @@ End-to-end tests serve pages in place of `*.wikipedia.org`, so CI never touches 
 
 ## ADR-005 (revised): Where the game runs and how it gets there
 
-**Status:** Proposed (revised in v0.2; how re-injection is triggered is amended by ADR-016 in v0.5) · **Date:** 2026-11-30 · **Deciders:** Project owner, lead engineer
+**Status:** Accepted by the architect on the F0 exit review (2026-12-08), with ADR-016 (revised in v0.2; how re-injection is triggered is amended by ADR-016 in v0.5) · **Date:** 2026-11-30 · **Deciders:** Project owner, lead engineer
 
 ### Context
 
@@ -1031,7 +1031,7 @@ The decision is unchanged from v0.1: all writes go through the Store, with revis
 
 ## ADR-007: Draw the world in document space
 
-**Status:** Proposed · **Date:** 2026-11-30 · **Deciders:** Project owner, lead engineer
+**Status:** Accepted by the architect on the F0 exit review (2026-12-08) · **Date:** 2026-11-30 · **Deciders:** Project owner, lead engineer
 
 ### Context
 
