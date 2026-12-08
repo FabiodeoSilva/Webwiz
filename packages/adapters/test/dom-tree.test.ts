@@ -46,12 +46,13 @@ describe.each(manifest().pages.map((p) => [p.pageName, p] as const))("toNormTree
     expect(got.map((b) => [b.kind, b.text, b.key])).toEqual(expected.map((b) => [b.kind, b.text, b.key]));
   });
 
-  it("points blocks at their elements and spans at their text nodes", () => {
+  it("points blocks at their elements and spans at their text nodes (a formula's at its math element)", () => {
     const blocks = normalize(tree, { spans: true });
     for (const b of blocks) {
       expect((b.el as Element).nodeType).toBe(1);
       for (const s of b.spans ?? []) {
-        expect((s.node as Node).nodeType).toBe(3);
+        if (s.formula) expect((s.node as Element).localName).toBe("math");
+        else expect((s.node as Node).nodeType).toBe(3);
         expect((b.el as Element).contains(s.node as Node)).toBe(true);
       }
     }

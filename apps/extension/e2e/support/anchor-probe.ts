@@ -80,6 +80,38 @@ const probe = {
    * Neither the browser's hit test nor a player can point at those. Any other
    * character without a box is returned in `unboxed`, a failure.
    */
+  /**
+   * An anchor on every formula in the page's blocks (its one U+FFFC), for checking
+   * them all, not just the few a random sample draws. Formulas with no box, or not
+   * visible where the hit test probes them, are counted apart, as in `sample`.
+   */
+  formulas(): { anchors: Anchor[]; unseen: number } {
+    const r = now();
+    const anchors: Anchor[] = [];
+    let unseen = 0;
+    for (const block of r.blocks) {
+      for (const span of block.spans ?? []) {
+        if (!span.formula) continue;
+        const el = span.node as Element;
+        const anchor: Anchor = { kind: "text", block: blockRef(block), offset: span.norm[0]! };
+        el.scrollIntoView({ block: "center", inline: "center" });
+        const box = boxOf(r, anchor);
+        const seen =
+          box !== null &&
+          box.w >= 0.5 &&
+          box.h >= 0.5 &&
+          PROBES.every((f) => {
+            const [px, py] = probePoint(el, box, f);
+            const hit = document.elementFromPoint(px - scrollX, py - scrollY);
+            return hit !== null && (hit === el || el.contains(hit));
+          });
+        if (seen) anchors.push(anchor);
+        else unseen++;
+      }
+    }
+    return { anchors, unseen };
+  },
+
   sample(count: number, seed: number): { anchors: Anchor[]; excluded: Record<string, number>; noSpans: number; unboxed: { char: string; around: string; offset: number; box: unknown }[] } {
     const r = now();
     const random = seeded(seed);
@@ -134,9 +166,10 @@ const probe = {
   },
 
   /** ADR-020's three checks for each anchor; the failures, with what went wrong. */
-  check(anchors: Anchor[]): { checked: number; failures: Failure[]; runEdges: number } {
+  check(anchors: Anchor[]): { checked: number; failures: Failure[]; runEdges: number; formulas: number } {
     const r = now();
     let runEdges = 0;
+    let formulas = 0;
     const failures: Failure[] = [];
     const textOf = (a: Anchor) => {
       const i = r.table.resolve(a.block).index;
@@ -180,6 +213,15 @@ const probe = {
         const [px, py] = probePoint(parent, box, f);
         return caretAt(px - scrollX, py - scrollY);
       });
+      // A formula is one character whose box is the whole formula, and offsets inside
+      // it aren't addressable: the browser's caret at its two halves must land inside
+      // that math element (ADR-020, decision 4: a definition, not an exclusion).
+      const formula = formulaAt(r, i, a.offset);
+      if (formula) {
+        formulas++;
+        if (!carets.every((c) => c !== null && formula.contains(c.node))) fail("formula hit test", carets.map((c) => c?.node.nodeName ?? null));
+        continue;
+      }
       const edges = carets.map((c) => {
         const at = c ? anchorOfCaret(r, c.node, c.offset) : null;
         return at?.kind === "text" && at.block.fp === a.block.fp && at.block.occ === a.block.occ ? at.offset : null;
@@ -205,7 +247,7 @@ const probe = {
         else fail("browser hit test", { edges, want });
       }
     }
-    return { checked: anchors.length, failures, runEdges };
+    return { checked: anchors.length, failures, runEdges, formulas };
   },
 };
 
@@ -266,9 +308,17 @@ const implicitBoundaries = (text: string): number[] => {
 
 /** The element holding the raw character of a block's normalized offset. */
 const rawParent = (r: Reading, index: number, offset: number): Element | null => {
+  const formula = formulaAt(r, index, offset);
+  if (formula) return formula;
   for (const span of r.blocks[index]?.spans ?? []) {
     for (let k = 0; k < span.norm.length - 1; k++) if (span.norm[k] === offset) return span.node.parentElement;
   }
+  return null;
+};
+
+/** The math element whose one U+FFFC is at `offset` (NORM_VERSION 5), if any. */
+const formulaAt = (r: Reading, index: number, offset: number): Element | null => {
+  for (const span of r.blocks[index]?.spans ?? []) if (span.formula && span.norm[0] === offset) return span.node as Element;
   return null;
 };
 
