@@ -23,6 +23,7 @@ export const CommandSchema = z.discriminatedUnion("t", [
   z.strictObject({ t: z.literal("move"), x: z.union([z.literal(-1), z.literal(0), z.literal(1)]) }),
   z.strictObject({ t: z.literal("jump"), down: z.boolean() }),
   z.strictObject({ t: z.literal("crouch"), down: z.boolean() }),
+  z.strictObject({ t: z.literal("grab") }),
 ]);
 
 export const CommandLogEntrySchema = z.strictObject({ f: z.int().min(0).max(MAX_LOG_FRAME), c: CommandSchema });

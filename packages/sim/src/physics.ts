@@ -64,7 +64,8 @@ export type PhysicsOptions = {
 };
 
 export const createPhysics = (opts: PhysicsOptions) => {
-  const { level, physics, rng } = opts;
+  const { physics, rng } = opts;
+  let level = opts.level;
   const world = new World({ gravity: { x: 0, y: m(opts.gravityPx) }, allowSleep: true });
   const speedCapPx = Math.min(physics.throwSpeedMax, SPEED_CAP_EM_S * level.contentEmPx);
 
@@ -73,14 +74,18 @@ export const createPhysics = (opts: PhysicsOptions) => {
   let nextId = 1;
 
   // The page's sides and bottom: always there, not counted against the cap.
-  const walls = world.createBody({ type: "static" });
-  const W = m(level.width);
-  const H = m(level.height);
-  const wall = (id: number, a: { x: number; y: number }, b: { x: number; y: number }) =>
-    walls.createFixture(new Edge(a, b), { friction: physics.friction, userData: { kind: "wall", id } satisfies Geometry });
-  wall(0, { x: 0, y: 0 }, { x: 0, y: H });
-  wall(1, { x: W, y: 0 }, { x: W, y: H });
-  wall(2, { x: 0, y: H }, { x: W, y: H });
+  const makeWalls = () => {
+    const body = world.createBody({ type: "static" });
+    const W = m(level.width);
+    const H = m(level.height);
+    const wall = (id: number, a: { x: number; y: number }, b: { x: number; y: number }) =>
+      body.createFixture(new Edge(a, b), { friction: physics.friction, userData: { kind: "wall", id } satisfies Geometry });
+    wall(0, { x: 0, y: 0 }, { x: 0, y: H });
+    wall(1, { x: W, y: 0 }, { x: W, y: H });
+    wall(2, { x: 0, y: H }, { x: W, y: H });
+    return body;
+  };
+  let walls = makeWalls();
 
   /** Static bodies by "platform:id" / "solid:id". */
   const statics = new Map<string, Body>();
@@ -335,6 +340,16 @@ export const createPhysics = (opts: PhysicsOptions) => {
     posesAtStepStart.delete(id);
   };
 
+  /** A rescan's new level (Section 5.5): walls now, static bodies at the next step. */
+  const setLevel = (next: Level): void => {
+    level = next;
+    for (const body of statics.values()) world.destroyBody(body);
+    statics.clear();
+    world.destroyBody(walls);
+    walls = makeWalls();
+    for (const prop of props.values()) prop.body.setAwake(true); // the ground under it may have moved
+  };
+
   /** One fixed step of 1/60 s. */
   const step = (): void => {
     syncStatics();
@@ -372,6 +387,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
   };
 
   return {
+    setLevel,
     addProp,
     carry,
     throwProp,
