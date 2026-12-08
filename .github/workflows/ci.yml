@@ -17,7 +17,7 @@ concurrency:
 jobs:
   gates:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30 # the job took about 18 of 20 minutes before the start-up gate (ADR-019 amendment 1) joined it
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4 # version from package.json's packageManager
