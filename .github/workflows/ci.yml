@@ -86,7 +86,8 @@ jobs:
           retention-days: 7
 
   # The start-up gate (ADR-019 amendment 1), beside the gates (week 5, ruling 4):
-  # every full-page fixture, median of 5 summons, scan units counted.
+  # every full-page fixture, median of 5 summons, scan units counted. Also the
+  # tunneling measurement (slice 3f), which needs scanned Levels and a minute.
   startup:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -102,6 +103,8 @@ jobs:
         run: pnpm --filter @webwiz/extension exec playwright install --with-deps chromium
       - name: Start-up (summon → playable, scan units before playable)
         run: pnpm test:startup
+      - name: Tunneling (slice 3f, props thrown at the speed cap onto scanned lines)
+        run: pnpm --filter @webwiz/extension exec playwright test --project tunneling
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
