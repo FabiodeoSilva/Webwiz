@@ -114,7 +114,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
   for (const c of commands) {
     if (c.t === "move") held.x = c.x;
     else if (c.t === "crouch") held.crouch = c.down;
-    else {
+    else if (c.t === "jump") {
       if (c.down && !held.jump) pressed = true;
       if (!c.down && held.jump && w.vy < 0) w.vy *= t.jumpCut;
       held.jump = c.down;

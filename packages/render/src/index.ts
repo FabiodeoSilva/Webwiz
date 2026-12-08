@@ -4,3 +4,4 @@ export * from "./document-layer.js";
 export * from "./screen-layer.js";
 export * from "./toast.js";
 export * from "./wizard.js";
+export * from "./props.js";

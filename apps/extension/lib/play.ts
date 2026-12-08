@@ -19,6 +19,7 @@ import type { Disposables } from "@webwiz/platform";
 import { initialCamera, planCamera, type ScreenLayer } from "@webwiz/render";
 import { FIXED_DT, buildLevel, createWorld, fixedSteps, reanchor, step, type Level, type World } from "@webwiz/sim";
 import { createKeyInput, isTyping } from "./input";
+import type { Props, PropsStatus } from "./props";
 
 /**
  * Scanning per frame (Section 9; ruling 4 on the week 2 report): up to 8 ms a
@@ -49,6 +50,8 @@ export type PlayOptions = {
   draw(x: number, y: number): void;
   /** Runs one frame's work; a crash in it ends the game. */
   guard(work: () => void): void;
+  /** Grab, carry, throw and heal (Section 5.8). */
+  props: Props;
 };
 
 export type RescanTrigger = "resize" | "rootResize" | "image" | "fonts" | "appearance" | "content";
@@ -87,6 +90,7 @@ export type PlayStatus = {
     gameFrames: number[];
     maxGameWork: { steps: number; draws: number };
   };
+  props: PropsStatus;
 };
 
 export const startPlay = (o: PlayOptions) => {
@@ -160,12 +164,17 @@ export const startPlay = (o: PlayOptions) => {
   /** The level in play: the last complete scan (a rescan in progress has only part of one). */
   let levelInPlay: ReturnType<Scanner["levelInput"]> | null = null;
 
+  /** Placeholders follow the page after a rescan (measured in the task after the frame). */
+  let relayoutProps = false;
   const swapIn = (level: Level) => {
+    o.props.setLevel(level);
     if (!world) {
       world = createWorld(level, tuning, o.spawn);
       playableAfterMs = win.performance.now() - startedAt;
       return;
     }
+    relayoutProps = true;
+    if (renormalized) o.props.textChanged();
     if (renormalized) {
       world.level = level;
       world.wizard.anchor = null;
@@ -259,10 +268,13 @@ export const startPlay = (o: PlayOptions) => {
       for (const c of commands) log.push(frameNo, c);
       prev = { x: world.wizard.x, y: world.wizard.y };
       step(world, commands, FIXED_DT);
+      if (commands.some((c) => c.t === "grab")) o.props.press(world.wizard, world.held);
+      o.props.step(world.wizard);
       frameNo++;
     }
     const w = world.wizard;
     o.draw(prev.x + (w.x - prev.x) * plan.alpha, prev.y + (w.y - prev.y) * plan.alpha);
+    o.props.draw();
     drawsThisFrame++;
   };
 
@@ -308,6 +320,11 @@ export const startPlay = (o: PlayOptions) => {
     o.guard(() => {
       if (viewportStale) readViewport();
       if (scanning) scanWork();
+      if (o.props.hasPending()) o.props.afterFrame();
+      if (relayoutProps && !scanning) {
+        relayoutProps = false;
+        o.props.relayout();
+      }
     });
   disposables.add(() => {
     afterFrame.port1.onmessage = null;
@@ -318,7 +335,7 @@ export const startPlay = (o: PlayOptions) => {
     o.guard(() => {
       const elapsed = last === null ? 0 : (t - last) / 1000;
       last = t;
-      if (scanning || viewportStale) afterFrame.port2.postMessage(0);
+      if (scanning || viewportStale || o.props.hasPending() || relayoutProps) afterFrame.port2.postMessage(0);
       const t0 = win.performance.now();
       drawsThisFrame = 0;
       simWork(elapsed);
@@ -471,6 +488,7 @@ export const startPlay = (o: PlayOptions) => {
         gameFrames,
         maxGameWork: { ...gameWork },
       },
+      props: o.props.status(),
     }),
     // The level in play: the growing one, or the last complete one.
     level: () => (growing && !swapPending ? scanner.levelInput() : (levelInPlay ?? scanner.levelInput())),

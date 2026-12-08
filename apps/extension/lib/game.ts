@@ -9,13 +9,14 @@
 // unregisters the relay (ADR-016). Page hide tears our layers down but never ends
 // the game: the relay brings it back on the next article or a back/forward restore.
 import { contentRoot, isEligibleArticle, isSupportedEdition, readPageIdentity } from "@webwiz/adapters";
-import { DEFAULT_TUNING } from "@webwiz/content";
+import { CLASSIFIER_RULES, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING } from "@webwiz/content";
 import { createBridge, createDisposables, type Bridge, type RuntimeLike } from "@webwiz/platform";
-import { isPush, isRes, type PageRef } from "@webwiz/protocol";
+import { LocalRoomAuthority, isPush, isRes, withLatency, type LatencyMs, type PageRef } from "@webwiz/protocol";
 import { WIZARD_SIZE, createDocumentLayer, createPlaceholderWizard, createScreenLayer, showToast } from "@webwiz/render";
 import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type GameInstance } from "./game-instance";
 import { isDismissKey } from "./input";
 import { startPlay } from "./play";
+import { createProps } from "./props";
 import { mountPlaytestTools } from "./playtest";
 
 export type StartResult = "started" | "already-running" | "ineligible" | "other-edition" | "no-identity" | "orphaned";
@@ -129,6 +130,26 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     // Play: the layout scan, the sim, input, drawing and the camera (Sections 5.5–5.11).
     const screen = createScreenLayer(doc, randomId());
     disposables.add(() => screen.destroy());
+
+    // Room state through the local authority (ADR-011): its replies come after the
+    // build's injected round trip (250 ms in the latency build, CI's second run).
+    const latencyMs = Number((import.meta.env as Record<string, string | undefined>)["WXT_LATENCY_MS"] ?? 0) as LatencyMs;
+    const room = withLatency(new LocalRoomAuthority().as("local"), {
+      latencyMs,
+      delay: (ms) => new Promise<void>((resolve) => win.setTimeout(resolve, ms)),
+    });
+    const props = createProps({
+      doc,
+      win,
+      root: contentRoot(doc) as Element,
+      layer,
+      room,
+      rules: CLASSIFIER_RULES,
+      physics: DEFAULT_PROP_PHYSICS,
+      gravityPx: DEFAULT_TUNING.gravity,
+      now: () => win.performance.now(),
+    });
+    disposables.add(() => props.dispose());
     const play = startPlay({
       doc,
       win,
@@ -140,6 +161,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       draw: (x, y) => wizard.moveTo(x, y),
       // Frames run outside this start-up's try, so each one ends the game on a crash itself.
       guard: (work) => startOrTeardown(work, end),
+      props,
     });
 
     // S1 playtest build only: the tuning panel and the level inspector.
@@ -152,6 +174,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       status: () => ({ page, ...play.status() }),
       level: () => play.level(),
       setDensity: (density) => play.setDensity(density),
+      // End-to-end builds only: grab at a document point, as if it were in reach.
+      ...(import.meta.env.MODE === "e2e" ? { grabAt: (p: { x: number; y: number }) => props.grabAt(p.x, p.y) } : {}),
     };
     disposables.add(() => {
       delete registry[GAME_INSTANCE_KEY];

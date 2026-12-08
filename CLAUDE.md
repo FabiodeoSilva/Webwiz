@@ -78,6 +78,7 @@ Fill these in as the scripts land, and keep them current:
 - `pnpm build`: production build of the extension
 - `pnpm test`: unit, golden and gate tests (Vitest), through Turborepo
 - `pnpm test:e2e`: Playwright with the unpacked extension, at 0 and 250 ms of latency
+- `pnpm test:latency`: the end-to-end suite at 250 ms only (its own CI job; the gates job runs the 0 ms half)
 - `pnpm lint`: ESLint, including the import rules
 - `pnpm typecheck`: TypeScript in every package (`sim` and `protocol` compile without the DOM library)
 - `pnpm gates`: permissions, bundle budget, no WebAssembly or remote code (needs `pnpm build` first)
