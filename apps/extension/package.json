@@ -11,6 +11,7 @@
     "test": "vitest run",
     "test:e2e": "pnpm build:e2e && playwright test --project e2e --project latency-250 --project playtest",
     "test:matrix": "pnpm build:e2e && playwright test --project s11-matrix",
+    "test:startup": "wxt build --mode e2e && playwright test --project startup",
     "typecheck": "tsc -p tsconfig.json",
     "build:playtest": "wxt build --mode playtest",
     "zip:playtest": "pnpm build:playtest && ! grep -q __webwizE2E .output/chrome-mv3-playtest/background.js && cd .output/chrome-mv3-playtest && zip -qr ../webwiz-s1-playtest.zip ."

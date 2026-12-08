@@ -54,12 +54,7 @@ const summon = async (page: Page, sw: Parameters<typeof gameStatus>[0], url: str
 
 for (const { pageName, engine } of manifest().pages) {
   const key = `${pageName}/${engine}`;
-  test(`start-up on ${key}: median of ${SUMMONS} summons within ${BUDGET_MS} ms, scan units counted`, async ({ context, serviceWorker }, info) => {
-    // Summon → playable makes no authority round trip (none is wired before slice 3;
-    // revisit then), so the 250 ms project would
-    // measure the same thing again (locally: United States 248 vs 279 ms) at the cost of
-    // a fifth of the gates job.
-    test.skip(info.project.name !== "e2e", "start-up doesn't depend on the authority's latency");
+  test(`start-up on ${key}: median of ${SUMMONS} summons within ${BUDGET_MS} ms, scan units counted`, async ({ context, serviceWorker }) => {
     test.setTimeout(120_000);
     const url = articleUrl(pageName, engine);
     const page = await context.newPage();
