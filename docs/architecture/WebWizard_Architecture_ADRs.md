@@ -5,11 +5,11 @@
 | | |
 |---|---|
 | **Status** | ADR-001 to ADR-004, ADR-012 and ADR-014: Proposed. ADR-011, ADR-013 and ADR-015: the owner's decisions are accepted (2026-12-01); their design details are Proposed |
-| **Version** | 1.6: normalization draft version 3 and the owner's ruling on reference-list order in the cross-engine test (spike S5); see Appendix D |
-| **Date** | 2026-12-02 |
+| **Version** | 1.7: the architect's rulings on week 4 (Season 0 English only; formulas as one character); see Appendix D |
+| **Date** | 2026-12-03 |
 | **Deciders** | Project owner, lead engineer |
 | **Scope** | The Web Wizard browser game ("The Overweb", Season 0: *The Great Library*) |
-| **Related** | `docs/architecture/WebWizard_Extension_Architecture.md` (v0.8): ADR-005 to ADR-010, and the Foundations phase (F0) that comes before milestone M1 |
+| **Related** | `docs/architecture/WebWizard_Extension_Architecture.md` (v0.9): ADR-005 to ADR-010, and the Foundations phase (F0) that comes before milestone M1 |
 
 ---
 
@@ -186,6 +186,10 @@ The exact rules `protocol/normalize` runs today (`normVersion` 4: version 2 adde
 - **Golden tests:** each case pairs the same page in the old parser's markup and in Parsoid's markup; both must produce identical blocks and hashes, and match a golden file stamped with `normVersion`. Changed output without a bump fails CI.
 - **Reference lists are compared as a set** (owner ruling, 2026-12-02): inside `ol.references` the engines can list the same notes in another order, because they number citations inside templates (an infobox) differently. There, every block must still match in every field but `ord` (a backup clue); anchors resolve by `fp` + `occ`. Everywhere else the order is exact.
 - **Known engine differences** (owner ruling, 2026-12-02): where the engines show different content and normalization can't agree without reading markup it otherwise ignores, the block is listed in the cross-engine test by page and its text in each engine, and must still occur there. Anchors on those blocks don't carry across engines. From S5's 50 pairs, two notes: on Water, a note nothing cites (its citation is in an infobox part Parsoid doesn't render); on Python (programming language), a footnote starting with "* " (text in the old parser, a bulleted list in Parsoid).
+
+**Formulas (the architect's ruling on week 4, built with `normVersion` 5):** each `math` element normalizes to one U+FFFC (OBJECT REPLACEMENT CHARACTER) in its block's text, whatever it holds; offsets inside a formula aren't addressable, and a box anchor covers a point inside one.
+
+**Scope of the freeze:** normalization v1 covers the English edition (Season 0 is English only: week 4 rulings, 1). Right-to-left editions come in Season 1, after S5, S11 and the layout scan pass on Hebrew and Arabic pages.
 
 **Known gaps in the draft, for S5 and S11 to settle:** definition-list text (`dd`, `dt`, the common indented lines) isn't a block; infobox images have no block of their own; `File:` is matched only by its English name.
 
@@ -880,7 +884,7 @@ Outside parties set rules we can't change: the Chrome Web Store, the Wikimedia F
 
 ### Decision
 
-1. **Required permissions are frozen** at `storage`, `scripting` and `https://*.wikipedia.org/*`. Anything new goes in `optional_permissions` or `optional_host_permissions` and is requested in game, on a player's click, with a reason. A CI check fails the build on any change to the required set.
+1. **Required permissions are frozen** at `storage`, `scripting` and `https://*.wikipedia.org/*`. Season 0 plays on the English edition only; the game turns other editions away itself with a toast, so the frozen set doesn't change when editions are added later (week 4 rulings, 1). Anything new goes in `optional_permissions` or `optional_host_permissions` and is requested in game, on a player's click, with a reason. A CI check fails the build on any change to the required set.
 2. **One store listing for life:** unlisted for testers, then switched to public. The extension ID never changes.
 3. **Name and icon without Wikimedia marks.** "Web Wizard", plus in-world names ("the Great Library"). The listing may say the game is played on Wikipedia articles and carries Wikimedia's trademark notice. No Wikipedia logo or puzzle globe in the icon or the art. Ask Wikimedia for a license only if marketing needs more.
 4. **Wikimedia budget:**
@@ -1074,6 +1078,8 @@ tools/
 ---
 
 ## Appendix D: Revision history
+
+**v1.7 (2026-12-03): the architect's rulings on week 4.** Season 0 is English only: eligibility turns other editions away with a toast, required permissions unchanged (ADR-014), right-to-left editions in Season 1, and normalization v1 freezes for English (ADR-001). Each `math` element normalizes to one U+FFFC and offsets inside formulas aren't addressable (ADR-001; built with `normVersion` 5). The extension doc v0.9 records the closed list of S11 exclusions and ADR-019 amendment 1 (start-up as a median of 5 summons, with a counted scan limit).
 
 **v1.6 (2026-12-02): spike S5 on captured pages.** ADR-001's normalization draft is version 3: `mw-cite-backlink`, `autonumber` and `Inline-Template` are dropped, a quote's paragraphs are its text, and figures are keyed by the stored file their image shows, never by the caption, and the same before and after a lazy image loads (all differed between the engines on S5's 50 page pairs). The owner ruled that the cross-engine test compares reference lists as a set, every field but `ord` still matching; the order is exact everywhere else. S5 on 50 pairs: 48 identical; the other two differ in one note each, recorded as known engine differences (owner ruling). Code review added one rule to version 3 before it shipped: a key two blocks share is left off both.
 

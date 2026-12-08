@@ -1,7 +1,7 @@
 // Loaded into a captured page by anchors.spec.ts and anchors-matrix.spec.ts (bundled
 // there, never shipped): the adapters' exact anchors (ADR-020), checked in real
 // Chromium against the browser's own hit test.
-import { anchorAt, anchorOfCaret, boxOf, contentRoot, graphemeAt, pointOf, readPage, type Reading } from "@webwiz/adapters";
+import { anchorAt, anchorOfCaret, boxOf, contentRoot, graphemeAt, graphemeStarts, pointOf, readPage, textBreaks, type Reading } from "@webwiz/adapters";
 import { blockRef, type Anchor } from "@webwiz/protocol";
 
 type Failure = { anchor: Anchor; text: string; check: string; got: unknown; where?: unknown };
@@ -48,9 +48,9 @@ const hasRawChar = (block: Reading["blocks"][number], offset: number): boolean =
  * Whether the whitespace at `anchor` sits where CSS collapses it: at a line wrap (the
  * graphemes on either side are on different lines) or at a block's edge.
  */
-const atWrap = (r: Reading, anchor: Anchor & { kind: "text" }, text: string, el: Element): boolean => {
+const atWrap = (r: Reading, anchor: Anchor & { kind: "text" }, text: string, el: Element, breaks: readonly number[]): boolean => {
   if (!/\s/.test(text[anchor.offset] ?? "")) return false;
-  const before = anchor.offset > 0 ? boxOf(r, { ...anchor, offset: graphemeAt(text, anchor.offset - 1).start }) : null;
+  const before = anchor.offset > 0 ? boxOf(r, { ...anchor, offset: graphemeAt(text, anchor.offset - 1, breaks).start }) : null;
   const after = anchor.offset + 1 < text.length ? boxOf(r, { ...anchor, offset: anchor.offset + 1 }) : null;
   if (!before || !after) return true;
   const vertical = getComputedStyle(el).writingMode.startsWith("vertical");
@@ -59,6 +59,8 @@ const atWrap = (r: Reading, anchor: Anchor & { kind: "text" }, text: string, el:
 };
 
 const probe = {
+  /** The adapters' grapheme starts, for pinning them to the browser's caret (grapheme-caret.spec.ts). */
+  graphemeStarts,
   /** Each block's normalized text, by block number (the layout scan's blockId). */
   blockTexts(): string[] {
     return now().blocks.map((b) => b.text);
@@ -96,7 +98,7 @@ const probe = {
     const unboxed: { char: string; around: string; offset: number; box: unknown }[] = [];
     for (let tries = 0; anchors.length < count && tries < count * 50; tries++) {
       const block = text[Math.floor(random() * text.length)]!;
-      const offset = graphemeAt(block.text, Math.floor(random() * block.text.length)).start;
+      const offset = graphemeAt(block.text, Math.floor(random() * block.text.length), textBreaks(block)).start;
       const anchor: Anchor = { kind: "text", block: blockRef(block), offset };
       if ((block.el as Element).getBoundingClientRect().height === 0) {
         excluded.hidden++;
@@ -112,7 +114,7 @@ const probe = {
         else if (parent && parent.getClientRects().length === 0) excluded.hidden++; // inside an element that isn't laid out (display: none)
         else if (/\p{Default_Ignorable_Code_Point}/u.test(block.text[offset]!)) excluded.invisible++; // a word joiner and the like: no glyph by design
         else if (/\p{Mn}/u.test(block.text[offset]!)) excluded.unspaced++; // a nonspacing mark with no base (a vowel point shown alone): drawn, but no width
-        else if (parent && atWrap(r, anchor, block.text, parent)) excluded.collapsed++;
+        else if (parent && atWrap(r, anchor, block.text, parent, textBreaks(block))) excluded.collapsed++;
         else unboxed.push({ char: block.text[offset]!, around: block.text.slice(Math.max(0, offset - 10), offset + 10), offset, box });
         continue;
       }
@@ -173,7 +175,7 @@ const probe = {
       if (back?.kind !== "text" || back.offset !== a.offset || back.block.fp !== a.block.fp || back.block.occ !== a.block.occ) fail("round trip", back);
       // (b) the browser's own hit test: carets at the grapheme's two halves are its
       // two edges (which is which depends on the text's direction).
-      const want = [a.offset, graphemeAt(text, a.offset).end];
+      const want = [a.offset, graphemeAt(text, a.offset, textBreaks(r.blocks[i]!)).end];
       const carets = PROBES.map((f) => {
         const [px, py] = probePoint(parent, box, f);
         return caretAt(px - scrollX, py - scrollY);

@@ -30,16 +30,21 @@ describe("grapheme boundaries", () => {
   });
 });
 
-describe("a skin-tone modifier, as the browser's caret sees it", () => {
-  it("joins an emoji that takes one", () => {
+describe("graphemes and text nodes (the browser's caret never crosses one)", () => {
+  it("joins a skin-tone modifier to what comes before within one text node, as Unicode and the browser do", () => {
     expect(graphemeAt("a👋🏼b", 1)).toEqual({ start: 1, end: 5 });
-    expect(graphemeStarts("👋🏼")).toEqual([0]);
+    expect(graphemeStarts("x 🏼 y")).toEqual([0, 1, 4, 5]);
+    expect(graphemeStarts("x🏿y")).toEqual([0, 3]);
   });
 
-  it("is a character of its own after anything else (a space, a letter)", () => {
-    expect(graphemeStarts("x 🏼 y")).toEqual([0, 1, 2, 4, 5]);
-    expect(graphemeAt("x 🏼 y", 1)).toEqual({ start: 1, end: 2 });
-    expect(graphemeAt("x 🏼 y", 3)).toEqual({ start: 2, end: 4 });
-    expect(snapToGrapheme("a🏼", 2)).toBe(1);
+  it("starts a grapheme wherever a text node starts", () => {
+    // "x " in one element, "🏼 y" in the next: the modifier starts its own node.
+    expect(graphemeStarts("x 🏼 y", [2])).toEqual([0, 1, 2, 4, 5]);
+    expect(graphemeAt("x 🏼 y", 1, [2])).toEqual({ start: 1, end: 2 });
+    expect(graphemeAt("x 🏼 y", 3, [2])).toEqual({ start: 2, end: 4 });
+    expect(snapToGrapheme("x 🏼 y", 3, [2])).toBe(2);
+    // A break inside a grapheme splits it; one at a boundary changes nothing.
+    expect(graphemeStarts("e\u0301x", [1])).toEqual([0, 1, 2]);
+    expect(graphemeStarts("abc", [1, 2])).toEqual([0, 1, 2]);
   });
 });

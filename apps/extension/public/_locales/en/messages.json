@@ -11,6 +11,10 @@
   "cmdToggle": {
     "message": "Summon or dismiss the wizard"
   },
+  "toastOtherEdition": {
+    "message": "For now, the wizard only travels the English edition of the Great Library.",
+    "description": "Toast when the player summons the game on another language edition (Season 0 is English only)."
+  },
   "tuningTitle": {
     "message": "Tuning (S1 playtest)",
     "description": "S1 playtest build only: the tuning panel."

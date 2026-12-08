@@ -6,44 +6,38 @@
 // protocol's only boundary rule is the code point (codePointStart).
 const segmenter = new Intl.Segmenter("und", { granularity: "grapheme" });
 
-// One difference from the browser's own caret, which follows the rule before Unicode
-// 11: a skin-tone modifier joins only an emoji that takes one (U+1F44B 👋🏼), so one
-// after anything else (a space, a letter: Emoji's code chart) is a character of its
-// own. Intl.Segmenter joins it to whatever comes before. Found by S11's layout matrix.
-const MODIFIER = /\p{Emoji_Modifier}/u;
-const MODIFIER_BASE = /\p{Emoji_Modifier_Base}/u;
+// The browser's caret never crosses a text node: a grapheme ends where a text node
+// does, even where Unicode would join across (a skin-tone modifier at the start of
+// its own <span>, after a space in the element before). Block text joins text nodes,
+// so callers pass `breaks`: the offsets where a text node starts (anchors.ts,
+// textBreaks). Found by S11's layout matrix; pinned by grapheme-caret.spec.ts.
 
-/** A segment's start, then wherever a modifier without a base splits it. */
-const splits = (text: string, start: number, end: number): number[] => {
-  const out = [start];
-  for (let i = start; i < end; ) {
-    const cp = text.codePointAt(i)!;
-    const width = cp > 0xffff ? 2 : 1;
-    if (i > start && MODIFIER.test(String.fromCodePoint(cp))) {
-      const low = text.charCodeAt(i - 1);
-      const before = text.codePointAt(low >= 0xdc00 && low <= 0xdfff && i - 2 >= start ? i - 2 : i - 1)!;
-      if (!MODIFIER_BASE.test(String.fromCodePoint(before))) out.push(i);
-    }
-    i += width;
+/** Where each grapheme starts, in UTF-16 code units; `breaks` (sorted) always start one. */
+export const graphemeStarts = (text: string, breaks: readonly number[] = []): number[] => {
+  const out: number[] = [];
+  let b = 0;
+  for (const s of segmenter.segment(text)) {
+    const end = s.index + s.segment.length;
+    while (b < breaks.length && breaks[b]! <= s.index) b++;
+    out.push(s.index);
+    while (b < breaks.length && breaks[b]! < end) out.push(breaks[b++]!);
   }
   return out;
 };
 
-/** Where each grapheme starts, in UTF-16 code units. */
-export const graphemeStarts = (text: string): number[] =>
-  Array.from(segmenter.segment(text), (s) => splits(text, s.index, s.index + s.segment.length)).flat();
-
 /** The grapheme `offset` is in, as [start, end) in UTF-16 code units; at or past the end, an empty one there. */
-export const graphemeAt = (text: string, offset: number): { start: number; end: number } => {
+export const graphemeAt = (text: string, offset: number, breaks: readonly number[] = []): { start: number; end: number } => {
   if (offset >= text.length) return { start: text.length, end: text.length };
   const s = segmenter.segment(text).containing(Math.max(0, offset));
   if (!s) return { start: offset, end: offset + 1 };
-  const end = s.index + s.segment.length;
-  const starts = splits(text, s.index, end);
-  let at = 0;
-  while (at + 1 < starts.length && starts[at + 1]! <= offset) at++;
-  return { start: starts[at]!, end: starts[at + 1] ?? end };
+  let start = s.index;
+  let end = s.index + s.segment.length;
+  for (const b of breaks) {
+    if (b > start && b <= offset) start = b;
+    else if (b > offset && b < end) end = b;
+  }
+  return { start, end };
 };
 
 /** The start of the grapheme `offset` is in; the end of the text stays the end. */
-export const snapToGrapheme = (text: string, offset: number): number => graphemeAt(text, offset).start;
+export const snapToGrapheme = (text: string, offset: number, breaks: readonly number[] = []): number => graphemeAt(text, offset, breaks).start;

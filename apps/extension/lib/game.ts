@@ -8,17 +8,20 @@
 // that the player dismissed it (game.toggle); the worker then registers or
 // unregisters the relay (ADR-016). Page hide tears our layers down but never ends
 // the game: the relay brings it back on the next article or a back/forward restore.
-import { contentRoot, isEligibleArticle, readPageIdentity } from "@webwiz/adapters";
+import { contentRoot, isEligibleArticle, isSupportedEdition, readPageIdentity } from "@webwiz/adapters";
 import { DEFAULT_TUNING } from "@webwiz/content";
 import { createBridge, createDisposables, type Bridge, type RuntimeLike } from "@webwiz/platform";
 import { isPush, isRes, type PageRef } from "@webwiz/protocol";
-import { WIZARD_SIZE, createDocumentLayer, createPlaceholderWizard, createScreenLayer } from "@webwiz/render";
+import { WIZARD_SIZE, createDocumentLayer, createPlaceholderWizard, createScreenLayer, showToast } from "@webwiz/render";
 import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type GameInstance } from "./game-instance";
 import { isDismissKey } from "./input";
 import { startPlay } from "./play";
 import { mountPlaytestTools } from "./playtest";
 
-export type StartResult = "started" | "already-running" | "ineligible" | "no-identity" | "orphaned";
+export type StartResult = "started" | "already-running" | "ineligible" | "other-edition" | "no-identity" | "orphaned";
+
+/** How long a toast stays (Section 5.2, step 3). */
+export const TOAST_MS = 4000;
 
 const randomId = (): string => {
   const bytes = crypto.getRandomValues(new Uint8Array(6));
@@ -51,6 +54,13 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
   const doc = win.document;
   // Toasts for these cases come with the screen layer (Section 5.2, step 3).
   if (!isEligibleArticle(doc)) return "ineligible";
+  // Season 0 is English only (week 4 ruling 1): a toast, then nothing of ours is left.
+  if (!isSupportedEdition(win.location.host)) {
+    const chromeApi = (globalThis as unknown as { chrome?: { i18n?: { getMessage(key: string): string } } }).chrome;
+    const text = chromeApi?.i18n?.getMessage("toastOtherEdition") || "toastOtherEdition";
+    showToast(win, randomId(), text, TOAST_MS);
+    return "other-edition";
+  }
   const page = readPageIdentity(doc, new URL(win.location.href));
   if (!page) return "no-identity";
   // No extension context (updated or removed since injection, Section 7.4): nothing to report to.
