@@ -4,8 +4,8 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.11: the architect's answers on week 6 (S1 round 1 picks a provisional preset, the one-way sweep is ours, Planck's clock accepted, start-up time gated on a reference machine, local ObjectIds prefixed); see Section 17 |
-| **Date** | 2026-12-01 |
+| **Status** | Draft v0.12: ADR-021 (M1, the playground: design decisions before building) and the M1/M2 split; v0.11 recorded the architect's answers on week 6; see Section 17 |
+| **Date** | 2026-12-08 |
 | **Deciders** | Project owner, lead engineer |
 | **Scope** | Desktop Chrome and Edge extension. Wikipedia only ("the Great Library"). Single-player core, built with the hooks multiplayer needs later |
 | **Relationship to other docs** | `docs/architecture/WebWizard_Architecture_ADRs.md` (ADR-001 to ADR-004 and ADR-011 to ADR-015) governs the cross-cutting decisions: positions, shared objects, PvP, clients, state authority, how players meet, safety, platform contracts and money. **This doc governs how the extension is built.** It supersedes the implementation notes in that doc's Appendix A |
@@ -1411,14 +1411,78 @@ Fixtures stay in the repository, gzipped. S5's pairs store only the article cont
 
 Every gate runs offline in CI; clones grow by about 10 MB; the gate forces a decision before fixtures sprawl.
 
+## ADR-021: M1, the playground: design decisions before building
+
+**Status:** Accepted by the architect (2026-12-08) · **Date:** 2026-12-08 · **Deciders:** Project owner, lead engineer
+
+### Context
+
+F0 built the hard parts: injection, both layers, the scanner, the frozen text protocol, and grab, throw and heal through the local authority. M1 makes it a playground: **every element responds**, the player can travel by link, and the game asks for consent and reports stats. Sections 5.4.1, 5.11, 5.13, 7.3 and ADR-009 and ADR-010 already describe most of it. Eight gaps stood between them and code:
+- how a hit reaction is drawn for an element we may not touch, inside the document layer's 100-element budget;
+- which element a hit lands on, when the Level only knows blocks and lines;
+- how the player picks what to inspect or interact with;
+- where the held item lives during link travel, given that M1 and M2 both listed "saving";
+- what the pause menu holds, now that Escape stops dismissing;
+- how consent and stats work with no endpoint yet, and frozen permissions;
+- what S12 records, where, and whether it ever leaves the device;
+- which default shortcut is safe, given that Wikipedia uses Alt+Shift letters as access keys (Alt+Shift+W watches the page).
+
+### Decision
+
+1. **Hit reactions are effects over a box, not projections.** A hit draws a short-lived effect (wobble outline, glitch flicker, dust) over the element's box in the document layer. The element itself is never projected unless it's displaced (grab). Reactions come from a pool of **8**; when the pool is full, the oldest ends early. Material picks the effect and its sound.
+2. **Which element was hit:** the contact point goes through `anchorOfCaret` (ADR-020) to a text position, and from there to the innermost element holding it; a solid's hit uses the solid's own element. Classification happens then, on contact (Section 5.4.1), and is cached. **At most 4 classifications per frame;** the rest wait a frame. No `elementFromPoint`: our layers are click-through, and the reading already knows the page.
+3. **Targeting is keyboard-first.** Affordance hints (Section 5.11) mark up to 10 elements in reach, nearest first. One of them is **selected** (highlighted, named in the HUD); Tab cycles. **E** grabs or throws, **F** interacts (use a link), **Q** inspects, Esc pauses. Bindings stay data in `content/bindings.ts`.
+4. **Inspect is a HUD card** in the screen layer: the tag, one line in the Wizard's voice from `content/inspect` through the locale files (rule 14), and a short read-only view of a few computed CSS properties. The writers room supplies the first 30 texts, most common tags first; until then a fallback line per material ships. Inspect never changes anything.
+5. **Link travel in M1 carries one held item in `activeGame`** (session storage), not in an inventory. The M2 Store adds `inventory` in `local` storage, so items survive closing the browser. That ends the M1/M2 double-booking: M1 proves travel with a held item; M2 makes items persistent. Only main-namespace article links are allowed in M1 (Section 5.13's first row); toggles and audio come in M2. **Saved anchors gain their context now:** about 16 characters on each side, the revision, `normVersion` and `copies` (how many blocks share the text hash). Resolver step 2 stays high confidence only when the page still has that many copies; otherwise it drops to medium and chooses by section and position.
+6. **The pause menu** (screen layer): Resume, Controls, Privacy (the two consent switches), Dismiss. Esc opens it and moves focus into it, because the player asked; Esc again resumes. Paused means the loop stops and input is freed (Section 2.3). `pagehide` keeps tearing down until M2's back/forward cache work.
+7. **Consent and stats, end to end, without a real endpoint.** The consent card appears on the **first summon** (not a tab opened at install), both switches off, and the game plays whatever the answer. Counters go to `telemetryBuffer`; the service worker sends batches to `TELEMETRY_ENDPOINT`, a build-time constant. **Production builds ship it empty: nothing is sent until the tester package sets it, after the privacy policy (ADR-014).** End-to-end tests point it at a local sink. Required permissions are frozen, so the endpoint must answer CORS for the extension's origin; no host permission is added for it.
+8. **S12 ghost runs stay on the device.** A run is recorded in the multiplayer format: ADR-001 positions at 10 Hz and ADR-002 keyframes for props, ≤ 64 KB per run, the last 3 runs per page in `local` storage (page IDs are fine there; nothing is sent). The replay uses the remote-wizard renderer (an interpolation buffer of two update intervals) and is drawn as a labeled, translucent echo (ADR-012). In Season 0 it can be a "race your past self" toy; sharing runs is Season 1, opt-in.
+9. **The default shortcut** avoids Chrome's default shortcuts and Wikipedia's Alt+Shift access keys. The candidate is checked against both lists in M1 and recorded in the manifest; players can rebind it.
+10. **Element budget in the document layer (≤ 100):** wizard 1, props ≤ 30, placeholders ≤ 30, hints ≤ 10, reactions ≤ 8, the echo 1, the rest for projectiles and effects (M3). A gate counts elements while playing.
+
+### Options considered
+
+| Gap | Chosen | Rejected, and why |
+|---|---|---|
+| Hit reactions | Effects over the element's box, pooled | Projecting every hit element (blows the element budget; snapshots for elements that never move) |
+| Hit target | `anchorOfCaret` from the contact point | `elementFromPoint` (our layers interfere; a second model of the page beside the reading) |
+| Targeting | Keyboard: hints, a selected target, Tab | Mouse hover (the input catcher owns clicks; a second input path to test) |
+| Held item in travel | In `activeGame` (session) for M1 | The full Store in M1 (it's M2's work; travel can be proven without it) |
+| Consent | On first summon, defaults off | A tab opened at install (intrusive; nothing should happen before a summon) |
+| Endpoint access | CORS on our endpoint | A host permission (frozen; it would disable the extension for every user on update) |
+| Ghost runs | Local only, last 3 per page | Uploading (Season 1, with accounts and opt-in) |
+
+### Trade-off analysis
+
+M1 stays a playground, not a save system: the held item lives only as long as the session, which is enough to prove travel and keeps M2's Store separate. Effects over boxes give every element a reaction at the cost of fidelity (the paragraph doesn't really bend), which fits the rule that we never touch the page. Keyboard-first targeting is less discoverable than a mouse, so the hints carry more weight; S10's tester question covers it.
+
+### Consequences
+
+- **Easier:** "every element responds" within budget; travel proven without the Store; stats proven before any server exists.
+- **Harder:** the writers room's 30 inspect texts become an M1 dependency; the endpoint needs CORS when it's built.
+- **Revisit:** reactions as real projections for a few materials after M3 (paper bending); mouse targeting if testers can't find things.
+
+### Action items
+
+1. [ ] Finish F0 first: week 6 answers 3 and 5, and the F0 exit review (Section 17, v0.11).
+2. [ ] The default shortcut (decision 9).
+3. [ ] Classifier tier 1 for every element, the four MVP materials, S10's coverage gate (every element on the fixtures classified, ≤ 0.2 ms each, unknowns as crates).
+4. [ ] Hints, selection, inspect card, hit reactions; the element-count gate.
+5. [ ] Pause menu; full restore on crash and navigation.
+6. [ ] Link travel with a held item; saved-anchor context, `copies` and the step 2 rule, with a unit test that deletes the first of two identical paragraphs.
+7. [ ] Consent card, telemetry buffer and batching, the empty endpoint in production, the test sink; a gate that nothing is sent before consent.
+8. [ ] Spike S12 and its verdict; S1's preset as the default once the owner reports.
+
+---
+
 ## 15. Open questions
 
 - **Pinned (2026-12-02): the long article for 3a/3b.** The plan asks for a fixture over 1,500 blocks. Of 24 long articles counted (legacy engine), none reaches it: United States 1,440, Russian invasion of Ukraine 1,385, Israel 1,361, India 1,206 (the rest under 1,300; most of their blocks are reference-list items). Wikipedia's API then answered 429 (rate limit) to anonymous requests, so the search stopped. Options: after the limit clears, one "long pages" ranking request and 3–4 fetches; lower the bar to ~1,400 (United States); or run the search with `WIKIMEDIA_TOKEN` (an environment variable for the capture tool, never a network secret for a Wikipedia host). Until then, the longest captured fixture stands in for the long article in the budget tests.
-- Default keyboard shortcut.
+- Default keyboard shortcut: constraints set in ADR-021 (decision 9); the key is picked and verified in M1.
 - Healing timer length.
 - HUD and placeholder style (recommendation: skeuomorphic HUD; the placeholder as 8-bit glitch, matching the bible's front-end vs. back-end look).
 - Whether the mobile Wikipedia site is playable in narrow desktop windows, or fails gracefully.
-- The telemetry endpoint: host and retention period.
+- The telemetry endpoint: host and retention period. It must answer CORS for the extension's origin, because required permissions are frozen (ADR-021, decision 7). It comes with the tester package, after the privacy policy.
 - Which tier-2 materials ship right after M3 (recommendation: lists as ladders and glass images that shatter, the most visual for clips).
 - Inspect texts: the writing process with the writers room, and how long the "view source" view can be before it overwhelms non-coders.
 - The tester programme: how many testers, and the invite and roster process (ADR-011).
@@ -1432,8 +1496,8 @@ Every gate runs offline in CI; clones grow by about 10 MB; the gate forces a dec
 | Milestone | Delivers | Exit criteria |
 |---|---|---|
 | **F0: Foundations** (about 3–4 weeks; 6 as run) | Walking skeleton through slice 3, feel prototype round 1, identity and anchor spikes, the normalization freeze, CI gates, decisions (Section 16.1) | The exit gate in Section 16.1 |
-| **M1: playground** | From F0 (week 5, ruling 8): the walking skeleton's slice 4 (saving and link travel through the relay, saved items carrying the anchor's context and `normVersion`, ruling 1) and spike S12 (ghost runs). On-demand injection, both layers, comfort-box camera, adapter (identity, blocks, scanner), element classifier with tier 1 for everything (presence, hit reactions, inspect), affordance hints, grab and throw with snapshots and placeholders through the local authority (ADR-011), healing, teardown, consent with stats and crash reports | Playable on any article; every element responds; all CI gates green; first stats arriving; S12's verdict: replays at other widths look plausible to testers |
-| **M2: across articles** | Store, inventory with `origin` and `season`, `activeGame`, touch-based link use, allowlisted page actions with safety tests, back/forward cache handling, update handling, the "only badges carry over" notice | Carry an item through 10 articles with no loss or duplication, also under 250 ms injected latency; safety tests green |
+| **M1: playground** (designed in ADR-021) | Built in F0: on-demand injection, both layers, the camera, the adapter, the scanner, grab, throw and heal through the local authority. **New in M1:** tier 1 for every element (presence, hit reactions, inspect) and the four MVP materials; affordance hints and targeting; the default shortcut; the pause menu and full restore; **link travel, basic:** touch a main-namespace link and arrive holding one item, carried in `activeGame` (saved anchors gain context, the revision, `normVersion` and `copies`); consent with stats and crash reports, end to end to a test sink; spike S12 (ghost runs); S1's preset as the default | Playable on any English article; every element responds (S10's coverage gate); all CI gates green; stats and crash reports reach the test sink only after consent; S12's verdict: replays at other widths look plausible to testers |
+| **M2: across articles** | Store with `inventory` in `local` storage (items survive closing the browser), inventory UI, the other allowlisted page actions (local toggles, audio) with safety tests, back/forward cache handling (pause instead of teardown), update handling, the "only badges carry over" notice | Carry an item through 10 articles with no loss or duplication, also under 250 ms injected latency; safety tests green |
 | **M3: combat** | Health, damage, bolt, bots, audio | Testers fight for 10 minutes; no crashes in reports |
 | **After M3** | Link runs, options page, audio polish, View Transitions (S6), tier-2 materials, crate lifting for any element, interface elements and moving platforms, coding spells on projections, ghost runs as a feature, the store listing made public. Then the multiplayer phase (Season 1): accounts, age checks, rooms at meeting places, echoes, chat and moderation (ADR doc, ADR-011 to ADR-015) | |
 
@@ -1474,13 +1538,18 @@ Every gate runs offline in CI; clones grow by about 10 MB; the gate forces a dec
 
 ## 17. Change log
 
+**v0.12 (2026-12-08): ADR-021 (M1 design) and the M1/M2 split.**
+
+1. **ADR-021** records M1's design decisions: hit reactions as pooled effects over a box; hit targets through `anchorOfCaret`; keyboard targeting (E grab, F interact, Q inspect, Tab cycles); the inspect card; one held item in `activeGame` for M1's link travel, with saved-anchor context, `copies` and the step 2 rule; the pause menu; consent on first summon with an empty endpoint in production and CORS instead of a host permission; S12 local only; the shortcut's constraints; the document layer's element budget.
+2. **Section 16:** M1 and M2 no longer both list saving and link travel. M1 proves travel with one held item in `activeGame`; M2 adds the Store and `inventory` in `local` storage, the other page actions, back/forward cache handling, updates and the badges notice.
+
 **v0.11 (2026-12-08): the architect's answers on week 6.**
 
 1. **S1 round 1** must be played, recorded, and pick a provisional default density preset; final tuning continues in M1 (Section 16.1, exit item 1).
 2. **The one-way sweep stays in our wrapper** (ADR-007): the one-way rule is ours, with its unit tests. Planck isn't forked; the time-of-impact miss is filed upstream with a reproduction (Section 5.8).
 3. **Planck's `Date.now` in `World.step` is accepted,** an exception to rule 3, guarded by a test that stubs `Date.now` to a constant and requires an identical seeded trace (Section 5.6).
 4. **Images in multi-image templates** are a known gap for Season 0; reconsidered in M1 if playtests want them; a `NORM_VERSION` bump before Season 1 is allowed through the freeze note (Section 5.4.1).
-5. **Scan frame p99 on CI:** the frame test pools summons until the sample is stable; reruns aren't a policy; the 4 ms cap stays (Section 11.1). Stable means at least 3,000 play frames and the running play p99 after each of the last 3 summons within ±0.1 ms, at most 40 summons. Locally, United States settled after 9 summons (3,112 play frames, p99 3.20 ms).
+5. **Scan frame p99 on CI:** the frame test pools summons until the sample is stable; reruns aren't a policy; the 4 ms cap stays (Section 11.1). Stable means at least 3,000 play frames and the running play p99 after each of the last 3 summons within ±0.1 ms, at most 40 summons. Locally, United States settled after 9 summons (3,112 play frames, p99 3.20 ms); in CI after 11 and 12 summons (3,093 and 3,266 play frames, p99 3.40 and 3.50 ms; `docs/reviews/F0-exit.md`).
 6. **The `latency` CI job (#47)** is confirmed.
 7. **Local `ObjectId`s carry the prefix `l:`** (`l:p1`), so they never collide with server-minted IDs (ADR doc, ObjectId). The coarse predicted rest is fine for single-player; ADR-002's predicted landing is a multiplayer item (Section 5.8).
 8. **Start-up time:** units before playable are the hard gate in CI; CI records time and fails only above 1,000 ms; the 500 ms median is checked on a reference machine before each tester build (`pnpm startup:reference`; ADR-019 amendment 2; Sections 9 and 11.1).
