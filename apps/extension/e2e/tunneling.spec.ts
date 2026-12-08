@@ -15,7 +15,7 @@ const LONGEST = [...manifest().pages.filter((p) => p.engine === "legacy")]
   .map((p) => p.pageName);
 
 for (const name of LONGEST) {
-  test(`${name}: no prop thrown at the speed cap passes through a line`, async ({ context, serviceWorker }) => {
+  test(`${name}: no prop thrown at the speed cap passes through a line`, async ({ context, serviceWorker }, info) => {
     test.setTimeout(120_000);
     const url = articleUrl(name);
     const page = await context.newPage();
@@ -35,6 +35,8 @@ for (const name of LONGEST) {
       `${name} tunneling at ${r.speedPx.toFixed(0)} px/s: ${r.passThroughs} pass-throughs in ${r.throws} throws onto ${r.lines} lines ` +
         `(landed ${r.landed}, bounced or slid off ${r.other}; ${r.skippedInSolid} not thrown, starting inside a solid)`,
     );
+    // On a pass-through, keep the scanned Level: the measurement replays exactly from it.
+    if (r.passThroughs > 0) await info.attach(`${name}-level.json`, { body: JSON.stringify(level), contentType: "application/json" });
     expect(r.examples).toEqual([]);
     expect(r.passThroughs).toBe(0);
     expect(r.throws).toBeGreaterThan(1000);

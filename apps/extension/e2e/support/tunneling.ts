@@ -38,7 +38,7 @@ export type TunnelingResult = {
   other: number;
   /** Throws not made: the start would overlap a solid. */
   skippedInSolid: number;
-  examples: { platform: number; size: string; angle: number; y: number }[];
+  examples: { platform: number; size: string; angle: number; y: number; start: { x: number; y: number }; throwIndex: number }[];
 };
 
 export const measureTunneling = (input: LevelInput, seed = 1): TunnelingResult => {
@@ -76,7 +76,7 @@ export const measureTunneling = (input: LevelInput, seed = 1): TunnelingResult =
         else if (outcome === "other") r.other++;
         else {
           r.passThroughs++;
-          if (r.examples.length < 10) r.examples.push({ platform: p.id, size: `${size.w}x${size.h}`, angle, y: p.y });
+          if (r.examples.length < 10) r.examples.push({ platform: p.id, size: `${size.w}x${size.h}`, angle, y: p.y, start: { x: cx, y: cy }, throwIndex: r.throws });
         }
       }
     }
