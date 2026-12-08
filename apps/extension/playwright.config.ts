@@ -17,9 +17,9 @@ export default defineConfig<ExtensionOptions>({
     // fullyParallel so --shard splits its tests, not files (it's one file); still one worker.
     { name: "s11-matrix", testMatch: /anchors-matrix\.spec\.ts/, fullyParallel: true, use: { extensionPath: ".output/chrome-mv3-e2e", expectedLatencyMs: 0 } },
     // The start-up gate (ADR-019 amendment 1): its own CI job, beside the gates (week 5,
-    // ruling 4). Summon → playable makes no authority round trip before slice 3; a
-    // 250 ms project joins it when slice 3 lands.
+    // ruling 4), at 0 ms and, since slice 3, at 250 ms.
     { name: "startup", testMatch: /startup\.spec\.ts/, use: { extensionPath: ".output/chrome-mv3-e2e", expectedLatencyMs: 0 } },
+    { name: "startup-250", testMatch: /startup\.spec\.ts/, use: { extensionPath: ".output/latency-250/chrome-mv3-e2e", expectedLatencyMs: 250 } },
     // Slice 3f: the tunneling measurement (pure physics on scanned Levels), in the
     // start-up job beside the gates (`pnpm test:tunneling`).
     { name: "tunneling", testMatch: /tunneling\.spec\.ts/, use: { extensionPath: ".output/chrome-mv3-e2e", expectedLatencyMs: 0 } },
