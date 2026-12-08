@@ -9,12 +9,14 @@ import { checkFixtureSize } from "./fixture-size.ts";
 import { checkPermissions } from "./permissions.ts";
 import { checkPlaytestTools } from "./playtest-tools.ts";
 import { checkRemoteCode } from "./remote-code.ts";
+import { checkShortcut } from "./shortcut.ts";
 
 requireBuild();
 const size = checkBundleSize();
 const fixtures = checkFixtureSize();
 const results: [string, string[]][] = [
   ["Permissions", checkPermissions()],
+  ["Default shortcut", checkShortcut()],
   ["Bundle budget", size.problems],
   ["No WebAssembly or remote code", checkRemoteCode()],
   ["No code generation in the game", checkCodegen()],
