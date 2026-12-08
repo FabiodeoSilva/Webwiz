@@ -95,6 +95,68 @@ describe("prop physics (Section 5.8)", () => {
     expect(drops).toEqual([]);
   });
 
+  it("lands a prop that reaches a line's end from the side while still on top of it (slice 3f)", () => {
+    // Found by the tunneling measurement on CI's United States: a small prop thrown at
+    // 60° whose corner crosses the line's start 0.5 px above it. Planck's time of
+    // impact missed it, the contact began with the part over the line 2.1 px into it,
+    // past the 2 px tolerance, and the prop slipped under the line's end.
+    // The measured case: the line at y 10,500.3125 from x 264, the next one 26 px below,
+    // the start 40.86 px left of the line's start and 31.12 px above it; swept finely in
+    // height around it, with the generator's spin.
+    const Y = 10500.3125;
+    const through: string[] = [];
+    for (let k = 0; k < 300; k++) {
+      const p = setup(level([line(Y, 264, 1000), line(Y + 26, 264, 1000)], [], 11000), k + 1);
+      const cx = 264 - 40.858;
+      const cy = Y - 31.117 + (k - 150) * 0.02;
+      const id = p.addProp({ kind: "word", x: cx, y: cy, w: 10, h: 16 })!;
+      p.throwProp(id, Math.sin(Math.PI / 3) * 1400, Math.cos(Math.PI / 3) * 1400);
+      let onTop = false;
+      for (let i = 0; i < 30; i++) {
+        p.step();
+        const st = p.prop(id);
+        const half = { x: (Math.abs(Math.cos(st.angle)) * 10 + Math.abs(Math.sin(st.angle)) * 16) / 2, y: (Math.abs(Math.sin(st.angle)) * 10 + Math.abs(Math.cos(st.angle)) * 16) / 2 };
+        if (st.y > Y) {
+          if (onTop && st.x >= 264) through.push(`start ${cx.toFixed(2)},${cy.toFixed(2)} step ${i}`);
+          break;
+        }
+        onTop = st.x + half.x > 264 && st.y + half.y <= Y + 2.5;
+      }
+    }
+    expect(through).toEqual([]);
+  });
+
+  it("lands a prop whose corner passes through a line's end while on top of it (slice 3f)", () => {
+    // Found by the tunneling measurement on Mount Everest: the prop's lowest corner
+    // passes within 0.1 px of the line's start. Box2D clips the prop's bottom face to
+    // the line and keeps under two points, so the impact pose has no manifold: the
+    // contact is skipped for the step and begins only once the prop's centre is below
+    // the line, where the two-sided edge pushes it down. The measured case: the start
+    // 46.21 px left of the line's start and 34.88 px above it, the next line 38.72 px
+    // below; swept finely in height around it, with the generator's spin.
+    const Y = 11622.109375;
+    const through: string[] = [];
+    for (let k = 0; k < 400; k++) {
+      const p = setup(level([line(Y, 264, 405.828125), line(Y + 38.71875, 264, 696.3)], [], 12000), k + 1);
+      const cx = 264 - 46.2053;
+      const cy = Y - 34.8836 + (k - 200) * 0.01;
+      const id = p.addProp({ kind: "word", x: cx, y: cy, w: 10, h: 16 })!;
+      p.throwProp(id, Math.sin(Math.PI / 3) * 1400, Math.cos(Math.PI / 3) * 1400);
+      let onTop = false;
+      for (let i = 0; i < 30; i++) {
+        p.step();
+        const st = p.prop(id);
+        const half = { x: (Math.abs(Math.cos(st.angle)) * 10 + Math.abs(Math.sin(st.angle)) * 16) / 2, y: (Math.abs(Math.sin(st.angle)) * 10 + Math.abs(Math.cos(st.angle)) * 16) / 2 };
+        if (st.y > Y) {
+          if (onTop && st.x >= 264 && st.x <= 405.828125) through.push(`start ${cx.toFixed(2)},${cy.toFixed(2)} seed ${k + 1} step ${i}`);
+          break;
+        }
+        onTop = st.x + half.x > 264 && st.y + half.y <= Y + 2.5;
+      }
+    }
+    expect(through).toEqual([]);
+  });
+
   it("stops at solids from any side", () => {
     const p = setup(level([], [{ x: 600, y: 0, w: 100, h: 2000, blockId: 1 }]));
     const id = p.addProp({ kind: "image", x: 500, y: 1900, w: 40, h: 40 })!;
