@@ -7,6 +7,7 @@ import {
   type PropSnapshot,
 } from "../src/index.js";
 import {
+  ActiveGameRecordSchema,
   ActiveGameSchema,
   ItemSchema,
   PageRefSchema,
@@ -161,5 +162,21 @@ describe("ActiveGame", () => {
     ["an unknown spawn", { spawn: { kind: "random" } }],
   ])("rejects %s", (_name, patch) => {
     expect(ActiveGameSchema.safeParse({ ...game, ...patch }).success).toBe(false);
+  });
+});
+
+describe("ActiveGameRecord", () => {
+  it("stores a game, or none once it ended, under a revision", () => {
+    expect(ActiveGameRecordSchema.parse({ rev: 3, game })).toEqual({ rev: 3, game });
+    expect(ActiveGameRecordSchema.parse({ rev: 4, game: null })).toEqual({ rev: 4, game: null });
+  });
+
+  it.each([
+    ["a negative revision", { rev: -1, game: null }],
+    ["a fractional revision", { rev: 1.5, game: null }],
+    ["no revision", { game: null }],
+    ["a bare game, the old layout", game],
+  ])("rejects %s", (_name, record) => {
+    expect(ActiveGameRecordSchema.safeParse(record).success).toBe(false);
   });
 });

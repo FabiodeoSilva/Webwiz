@@ -13,14 +13,19 @@
 //   and is still on Wikipedia, and ends the game if not.
 // - Every path that ends the game clears activeGame and unregisters the relay.
 //
-// No lock: handlers can interleave at every await. game.ready therefore records
-// the game first and checks afterwards that it still runs. A dismissal that came
+// Every change to activeGame goes through the write queue (Section 7.2): each
+// update is computed from the record as it stands and written at the next
+// revision, and a handler acts on the record only after the write resolved.
+// Between those writes, handlers still interleave at every await (tab probes,
+// messages, the relay registration). game.ready therefore records the game first
+// and checks afterwards that it still runs. A dismissal that came
 // before the check is caught by the check (the page carries the mark a game
 // leaves when it ends); one that comes after finds the record and ends the game
 // itself.
 import type { ActiveGame, PageRef } from "@webwiz/protocol";
 import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type GameStatus } from "../game-instance";
-import { clearActiveGame, readActiveGame, writeActiveGame, type SessionArea } from "./active-game";
+import { createActiveGameStore, type SessionArea } from "./active-game";
+import { UNCHANGED } from "./record-queue";
 import { ensureRelay, removeRelay, type ScriptingRegistry } from "./relay-registration";
 
 type ScriptResult = { result?: unknown };
@@ -77,7 +82,9 @@ export const isWikipediaUrl = (url: string | undefined): boolean => {
 };
 
 export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.now) => {
-  const session = api.storage.session;
+  // The write queue lives in this instance (Section 7.2), never in a module variable.
+  const store = createActiveGameStore(api.storage.session);
+  const readActive = async () => (await store.current()).value;
   /** Counters for the end-to-end suite (ADR-016 action item 3: one wake per page load at most). */
   const stats = { relayMessages: 0 };
 
@@ -85,10 +92,16 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     await api.scripting.executeScript({ target: { tabId }, files: ["/game.js"] });
   };
 
-  /** Ends the active game: no record, no relay. Safe to call when nothing is active. */
-  const endGame = async (): Promise<void> => {
-    await clearActiveGame(session);
+  /**
+   * Ends the active game, or only the one held by `tabId`: no record, no relay.
+   * Safe to call when nothing is active. Returns false when another tab holds the game.
+   */
+  const endGame = async (tabId?: number): Promise<boolean> => {
+    const res = await store.write((game) => (game === null || (tabId !== undefined && game.tabId !== tabId) ? UNCHANGED : null));
+    if (!res.ok) throw new Error("activeGame: stale after retries"); // nothing else writes it; see record-queue.ts
+    if (res.value !== null) return false;
     await removeRelay(api.scripting);
+    return true;
   };
 
   /** Summon in the tab, or dismiss the game running there (which ends it). */
@@ -104,8 +117,7 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
       return "unavailable"; // a tab we can't script (not Wikipedia, a browser page, closed meanwhile)
     }
     if (probe?.result === "dismissed") {
-      const current = await readActiveGame(session);
-      if (!current || current.tabId === tabId) await endGame();
+      await endGame(tabId); // unless another tab holds the game now
       return "dismissed";
     }
     try {
@@ -139,15 +151,16 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
 
   /** The game started on an eligible article in the sender's tab. */
   const gameReady = async (tabId: number, page: PageRef): Promise<void> => {
-    const current = await readActiveGame(session);
-    if (current && current.tabId !== tabId) {
-      // The wizard moves here: the old tab's game stops. A closed old tab is fine.
-      await api.tabs.sendMessage(current.tabId, { v: 1, t: "game.stop", reason: "moved" }).catch(() => undefined);
+    const res = await store.write(
+      (current): ActiveGame =>
+        current ? { ...current, tabId, lastPage: page } : { tabId, startedAt: now(), hp: STARTING_HP, spawn: { kind: "top" }, lastPage: page },
+    );
+    if (!res.ok) throw new Error("activeGame: stale after retries");
+    // Only once the move is in storage: the wizard moves here, the old tab's game
+    // stops. A closed old tab is fine.
+    if (res.previous && res.previous.tabId !== tabId) {
+      await api.tabs.sendMessage(res.previous.tabId, { v: 1, t: "game.stop", reason: "moved" }).catch(() => undefined);
     }
-    const game: ActiveGame = current
-      ? { ...current, tabId, lastPage: page }
-      : { tabId, startedAt: now(), hp: STARTING_HP, spawn: { kind: "top" }, lastPage: page };
-    await writeActiveGame(session, game);
     await ensureRelay(api.scripting);
 
     // Recorded first, checked second (see the top of this file).
@@ -156,16 +169,15 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
       // Ended here: forget it, unless another tab holds the game now. With no record
       // at all, a dismissal already cleared it, possibly before ensureRelay above
       // registered the relay again, so the relay still has to go.
-      const holder = (await readActiveGame(session))?.tabId;
-      if (holder === undefined || holder === tabId) await endGame();
+      await endGame(tabId);
       return;
     }
   };
 
   /** The player dismissed the game from inside it (Escape). */
   const gameDismissed = async (tabId: number): Promise<void> => {
-    const current = await readActiveGame(session);
-    if (current?.tabId === tabId) await endGame();
+    const current = await readActive();
+    if (current?.tabId === tabId) await endGame(tabId);
   };
 
   /**
@@ -177,7 +189,7 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
   const relayPageLoaded = async (sender: Sender): Promise<boolean> => {
     stats.relayMessages++;
     const tabId = sender.tab?.id;
-    const current = await readActiveGame(session);
+    const current = await readActive();
     if (!current) {
       await removeRelay(api.scripting); // a stale registration: nothing is active
       return false;
@@ -195,7 +207,9 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
   };
 
   /** The extension was installed or updated: a running game is orphaned anyway (Section 7.4). */
-  const installed = (): Promise<void> => endGame();
+  const installed = async (): Promise<void> => {
+    await endGame();
+  };
 
   /** The running game's status in a tab, or null (end-to-end tests). */
   const gameStatus = async (tabId: number): Promise<GameStatus | null> => {

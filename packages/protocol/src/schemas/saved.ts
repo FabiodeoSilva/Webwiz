@@ -87,3 +87,14 @@ export const ActiveGameSchema = z.strictObject({
   lastPage: PageRefSchema,
 });
 export type ActiveGame = z.infer<typeof ActiveGameSchema>;
+
+/**
+ * How `activeGame` is stored (extension doc, Sections 6.3 and 7.2): `rev` rises on
+ * every write, ending the game included (which stores `game: null`), so a write
+ * that read an older record can't land after it.
+ */
+export const ActiveGameRecordSchema = z.strictObject({
+  rev: z.int().min(0),
+  game: ActiveGameSchema.nullable(),
+});
+export type ActiveGameRecord = z.infer<typeof ActiveGameRecordSchema>;
