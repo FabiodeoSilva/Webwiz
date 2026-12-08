@@ -84,6 +84,7 @@ Fill these in as the scripts land, and keep them current:
 - `pnpm typecheck`: TypeScript in every package (`sim` and `protocol` compile without the DOM library)
 - `pnpm gates`: permissions, bundle budget, no WebAssembly or remote code (needs `pnpm build` first)
 - `pnpm test:startup`: the start-up gate (Playwright), its own CI job
+- `pnpm test:tunneling`: slice 3f's tunneling measurement (Playwright scans the longest fixtures, the throws run in Node), in CI's start-up job
 - `pnpm test:matrix`: S11's layout matrix (Playwright); pairwise by default, the full matrix with `S11_MATRIX=full`
 - `pnpm check`: lint, typecheck, test, build and gates; `pnpm test:e2e`, `pnpm test:startup` and `pnpm test:matrix` cover the rest of the CI gates
 - `pnpm capture [--engine legacy|parsoid|both] [--content-only] [--skin ...] [--revisions] <Title> [<Title>...]`: save Wikipedia pages as fixtures in `packages/test-fixtures`, both HTML engines by default; `--content-only` keeps only the article content, for S5 pairs; `--skin vector|minerva|all` adds legacy Vector and the mobile skin, for S11; `--revisions` saves the revision before each captured legacy page, for S11's revision test (page views anonymous; contact details only from `WIKIMEDIA_CONTACT`)

@@ -15,6 +15,7 @@
     "test:e2e": "pnpm --filter @webwiz/extension test:e2e",
     "test:matrix": "pnpm --filter @webwiz/extension test:matrix",
     "test:startup": "pnpm --filter @webwiz/extension test:startup",
+    "test:tunneling": "pnpm --filter @webwiz/extension test:tunneling",
     "gates": "node tools/gates/run.ts",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm gates",
     "capture": "pnpm --filter @webwiz/fixture-capture capture"

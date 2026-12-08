@@ -70,6 +70,31 @@ describe("prop physics (Section 5.8)", () => {
     expect(Math.abs(s.y + s.h / 2 - 500)).toBeLessThan(1.5); // and came to rest on it
   });
 
+  it("doesn't drop a prop through the end of a line while it's still over the line (slice 3f)", () => {
+    // Found by the tunneling measurement: a prop tipping at a line's end tilts, its
+    // lowest corner hangs past the end, below the line, and the one-way rule used to
+    // switch the contact off with most of the prop still over the line.
+    const drops: string[] = [];
+    for (const w of [10, 60, 300]) {
+      for (let inside = 1; inside <= 8; inside++) {
+        for (let seed = 1; seed <= 12; seed++) {
+          const p = setup(level([line(500, 0, 400)]), seed);
+          const id = p.addProp({ kind: "word", x: 400 - inside, y: 500 - 10 - 0.01, w, h: 20 })!;
+          p.throwProp(id, 20, 0); // a nudge toward the end, and the generator's spin
+          for (let i = 0; i < 120; i++) {
+            p.step();
+            const st = p.prop(id);
+            if (st.y <= 500) continue;
+            // The first moment its centre is below the line: past the end, it fell off.
+            if (st.x <= 400) drops.push(`${w}px, ${inside}px inside, seed ${seed}, step ${i}`);
+            break;
+          }
+        }
+      }
+    }
+    expect(drops).toEqual([]);
+  });
+
   it("stops at solids from any side", () => {
     const p = setup(level([], [{ x: 600, y: 0, w: 100, h: 2000, blockId: 1 }]));
     const id = p.addProp({ kind: "image", x: 500, y: 1900, w: 40, h: 40 })!;

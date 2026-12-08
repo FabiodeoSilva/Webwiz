@@ -99,18 +99,37 @@ export const createPhysics = (opts: PhysicsOptions) => {
     const body = propFixture.getBody();
     const prop = props.get((propFixture.getUserData() as PropData).prop);
     if (!prop) return;
-    const bottom = lowestPointPx(body, prop.w, prop.h);
+    const bottom = lowestPointOverPx(body, prop.w, prop.h, platform.x0, platform.x1);
     // Position only (Box2D's one-way sample): a prop rising past the line with its
     // bottom already above it is separating, so the contact pushes nothing. A
     // velocity test would flicker on the solver's ±1e-15 at rest and wake it.
-    if (bottom > platform.y + ONE_WAY_TOLERANCE_PX) contact.setEnabled(false);
+    // Only the part over the line counts: a prop tipping at the line's end hangs a
+    // corner past the end, below the line, while it still rests on it (slice 3f).
+    if (bottom !== null && bottom > platform.y + ONE_WAY_TOLERANCE_PX) contact.setEnabled(false);
   });
 
-  const lowestPointPx = (body: Body, w: number, h: number) => {
+  /** The prop's lowest point, px, among the parts of it between x0 and x1; null if none. */
+  const lowestPointOverPx = (body: Body, w: number, h: number, x0: number, x1: number): number | null => {
     const c = body.getPosition();
-    const angle = body.getAngle();
-    const half = (Math.abs(Math.sin(angle)) * w + Math.abs(Math.cos(angle)) * h) / 2;
-    return px(c.y) + half;
+    const cx = px(c.x);
+    const cy = px(c.y);
+    const cos = Math.cos(body.getAngle());
+    const sin = Math.sin(body.getAngle());
+    const corners = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(([u, v]) => [cx + u! * cos - v! * sin, cy + u! * sin + v! * cos] as const);
+    let lowest: number | null = null;
+    const consider = (y: number) => {
+      if (lowest === null || y > lowest) lowest = y;
+    };
+    for (let i = 0; i < 4; i++) {
+      const [ax, ay] = corners[i]!;
+      const [bx, by] = corners[(i + 1) % 4]!;
+      if (ax >= x0 && ax <= x1) consider(ay);
+      // Where this side crosses the span's ends.
+      for (const x of [x0, x1]) {
+        if ((ax - x) * (bx - x) < 0) consider(ay + ((x - ax) / (bx - ax)) * (by - ay));
+      }
+    }
+    return lowest;
   };
 
   /** Keeps static bodies for the Level geometry near props, in id order, up to the cap. */
