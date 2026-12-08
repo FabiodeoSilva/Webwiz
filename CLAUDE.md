@@ -33,7 +33,7 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 
 ## Current work (M1)
 
-F0 is merged (reports in the F0 week docs): normalization v1 frozen at `NORM_VERSION` 5, slice 3 built. M1, in this order (ADR-021's action items):
+F0 is merged (reports in the F0 week docs): normalization v1 frozen at `NORM_VERSION` 5, slice 3 built. M1, in this order (ADR-021's action items; the PR-by-PR plan with what "done" means is `docs/plans/M1.md`, written by the architect: build it, don't re-plan it):
 
 1. **Finish F0:** the week 6 answers still open (3: the `Date.now` stub test for Planck; 5: the scan-frame test pooled until its sample is stable), and the F0 exit review against Section 16.1, with S1 round 1 open.
 2. **The default shortcut**, checked against Chrome's shortcuts and Wikipedia's Alt+Shift access keys.
