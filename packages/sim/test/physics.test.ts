@@ -140,4 +140,15 @@ describe("prop physics (Section 5.8)", () => {
     far.step();
     expect(far.statics().alive).toBe(0); // the line is 1700 px away
   });
+
+  it("moves to a rescan's level: props land on the new lines", () => {
+    const p = setup(level([line(500)]));
+    const id = p.addProp({ kind: "word", x: 500, y: 400, w: 40, h: 16 })!;
+    p.throwProp(id, 0, 0);
+    run(p, 120);
+    expect(Math.abs(p.prop(id).y + 8 - 500)).toBeLessThan(1.5);
+    p.setLevel(level([line(700)])); // the text moved down 200 px
+    run(p, 120);
+    expect(Math.abs(p.prop(id).y + 8 - 700)).toBeLessThan(1.5);
+  });
 });

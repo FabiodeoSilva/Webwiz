@@ -4,7 +4,12 @@
 // text and no anchors: an object, when commands name one later (grab#3), is a
 // local index, never a block's text or hash.
 
-export type Command = { t: "move"; x: -1 | 0 | 1 } | { t: "jump"; down: boolean } | { t: "crouch"; down: boolean };
+export type Command =
+  | { t: "move"; x: -1 | 0 | 1 }
+  | { t: "jump"; down: boolean }
+  | { t: "crouch"; down: boolean }
+  /** A press of the grab key: grab what's in reach, or throw what's carried (Section 5.8). */
+  | { t: "grab" };
 
 /** One logged command and the fixed-step frame it applied on. */
 export type CommandLogEntry = { f: number; c: Command };
