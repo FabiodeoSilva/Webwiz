@@ -16,6 +16,7 @@
     "test:latency": "pnpm --filter @webwiz/extension test:latency",
     "test:matrix": "pnpm --filter @webwiz/extension test:matrix",
     "test:startup": "pnpm --filter @webwiz/extension test:startup",
+    "startup:reference": "pnpm --filter @webwiz/extension startup:reference",
     "test:tunneling": "pnpm --filter @webwiz/extension test:tunneling",
     "gates": "node tools/gates/run.ts",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm gates",

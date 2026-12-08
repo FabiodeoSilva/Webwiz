@@ -18,7 +18,7 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 
 1. **Never modify Wikipedia's DOM.** Draw only in our two layers (document layer and screen layer, in closed shadow roots). Read page text with `textContent`, never `innerHTML`, and never copy page HTML into our layers.
 2. **Nothing runs until the player summons the game.** No manifest `content_scripts`, no `web_accessible_resources`. The service worker injects `game.js` on demand with `chrome.scripting.executeScript`, and injection is idempotent. The only exception is the relay (ADR-016): registered with `scripting.registerContentScripts` while a game is active, unregistered when it ends. The service worker never listens to browsing events such as `tabs.onUpdated`.
-3. **`packages/sim` and `packages/protocol` stay pure:** no DOM, no `chrome.*`, no clocks, no `Math.random`. Time arrives as `dt`; randomness comes from the seeded generator passed in.
+3. **`packages/sim` and `packages/protocol` stay pure:** no DOM, no `chrome.*`, no clocks, no `Math.random`. Time arrives as `dt`; randomness comes from the seeded generator passed in. One accepted exception: Planck's own profiling clock inside `World.step`, which never reaches the simulation (a test stubs it and requires an identical trace).
 4. **Package boundaries are enforced** (extension doc, Section 4.2). Don't add an import the rules forbid; change the rules only together with the doc.
 5. **Shared or saved state goes through the `Authority` interface** as request → confirm or reject (ADR-011). Never assume instant success; the end-to-end suite runs with 250 ms of injected latency.
 6. **The service worker is the only writer of `chrome.storage`**, using `expectedRev`. It keeps no state in variables and registers every listener synchronously at the top level. Never use the content script's `localStorage` or IndexedDB: they belong to Wikipedia's origin.
@@ -33,18 +33,18 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 
 ## Current work (F0)
 
-Weeks 1–5 are merged (reports in the F0 week docs). Normalization v1 is frozen at `NORM_VERSION` 5 and the anchor track is closed (week 5 rulings; extension doc v0.10). F0 ends at the freeze, slice 3 and S1's first playtest round (Section 16.1). Week 6, in this order:
+Weeks 1–6 are merged (reports in the F0 week docs): slice 3 is in, normalization v1 is frozen at `NORM_VERSION` 5, and the anchor track is closed except for resolver bug fixes. The architect's answers on week 6 are in the extension doc v0.11. Now, in this order:
 
-1. **Slice 3:** the write queue; the Planck wrapper; the classifier; grab, carry, throw and heal through `withLatency(LocalRoomAuthority)`; the latency gate with a real 250 ms grab round trip; the tunneling measurement (zero pass-throughs) in CI.
-2. **Then** the 250 ms project joins the start-up job (ruling 4), and S1's first round.
+1. Answers 3 and 5: the `Date.now` stub test for Planck; the scan-frame test pooled until its sample is stable.
+2. The F0 exit review against Section 16.1. Only S1's first playtest round stays open; it picks a provisional default density preset.
 
-Slice 4 (saving and link travel, through the relay, with the anchor's context and `normVersion`) and S12 (ghost runs) are M1 work.
+Slice 4 (saving and link travel through the relay, with the anchor's context, `normVersion` and `copies`) and S12 (ghost runs) are M1 work.
 
 **Not in F0:** servers, accounts, payments, chat, the Safari app, the browser version, sites other than Wikipedia.
 
 ## CI gates (must stay green)
 
-Zero idle cost · restore (fixture DOM byte-identical after dismiss) · import rules · `game.js` ≤ 400 KB gzipped · frame budget (≥ 50 fps on the longest fixture) · start-up (summon → playable ≤ 500 ms at the median of 5, scan units within each fixture's limit) · page-action safety · latency (end-to-end at 250 ms) · telemetry (closed list, no page identifiers) · required permissions unchanged · normalization goldens match `normVersion` · S11 anchor invariance (text across skins; the layout matrix: pairwise on PRs, full on `main`).
+Zero idle cost · restore (fixture DOM byte-identical after dismiss) · import rules · `game.js` ≤ 400 KB gzipped · frame budget (≥ 50 fps on the longest fixture) · start-up (scan units before playable within each fixture's limit; the median of 5 summons fails CI only above 1,000 ms, and 500 ms is checked with `pnpm startup:reference` before each tester build) · page-action safety · latency (end-to-end at 250 ms) · telemetry (closed list, no page identifiers) · required permissions unchanged · normalization goldens match `normVersion` · S11 anchor invariance (text across skins; the layout matrix: pairwise on PRs, full on `main`).
 
 Never skip, disable or loosen a gate to get a build through. Fix the cause, or ask.
 
@@ -83,6 +83,7 @@ Fill these in as the scripts land, and keep them current:
 - `pnpm typecheck`: TypeScript in every package (`sim` and `protocol` compile without the DOM library)
 - `pnpm gates`: permissions, bundle budget, no WebAssembly or remote code (needs `pnpm build` first)
 - `pnpm test:startup`: the start-up gate (Playwright) at 0 and 250 ms, its own CI job
+- `pnpm startup:reference`: the start-up gate with the 500 ms median limit, run on the reference machine before each tester build (ADR-019 amendment 2)
 - `pnpm test:tunneling`: slice 3f's tunneling measurement (Playwright scans the longest fixtures, the throws run in Node), in CI's start-up job
 - `pnpm test:matrix`: S11's layout matrix (Playwright); pairwise by default, the full matrix with `S11_MATRIX=full`
 - `pnpm check`: lint, typecheck, test, build and gates; `pnpm test:e2e`, `pnpm test:startup` and `pnpm test:matrix` cover the rest of the CI gates

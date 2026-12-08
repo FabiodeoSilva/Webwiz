@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | ADR-001 to ADR-004, ADR-012 and ADR-014: Proposed. ADR-011, ADR-013 and ADR-015: the owner's decisions are accepted (2026-12-01); their design details are Proposed |
-| **Version** | 1.8: normalization v1 frozen (`normVersion` 5, English); see Appendix D |
+| **Version** | 1.9: the architect's answers on week 6 (local `ObjectId`s prefixed `l:`); see Appendix D |
 | **Date** | 2026-12-08 |
 | **Deciders** | Project owner, lead engineer |
 | **Scope** | The Web Wizard browser game ("The Overweb", Season 0: *The Great Library*) |
@@ -323,7 +323,7 @@ type Rest =
   | { margin: "left" | "right"; near: BlockRef; dy: number }; // empty space beside a block
 ```
 
-- **`ObjectId`** is an opaque token of 1 to 64 letters, digits, `:`, `_` or `-`, minted by whoever mints objects (the local authority in the MVP, the room server later). It's never built from page text, so it can appear in command logs and crash reports. Ratified 2026-12-01.
+- **`ObjectId`** is an opaque token of 1 to 64 letters, digits, `:`, `_` or `-`, minted by whoever mints objects (the local authority in the MVP, the room server later). IDs the game mints for its local room start with `l:` (`l:p1`), a prefix a room server never mints, so the two never collide (week 6, answer 7). It's never built from page text, so it can appear in command logs and crash reports. Ratified 2026-12-01.
 - **Piles anchor to objects, not to the page**, so stacks stay intact in every layout.
 - **Margins exist on wide screens but not narrow ones.** On narrow screens, margin objects dock against the edge of the text column.
 
@@ -1086,6 +1086,8 @@ tools/
 ---
 
 ## Appendix D: Revision history
+
+**v1.9 (2026-12-08): the architect's answers on week 6.** `ObjectId`s the game mints for its local room carry the prefix `l:`, so they never collide with server-minted IDs (ADR-001's ObjectId paragraph); ADR-002's predicted landing stays a multiplayer item. The other answers are in the extension doc v0.11: S1 round 1 picks a provisional density preset, the one-way rule stays in the physics wrapper, Planck's profiling clock is an accepted exception to rule 3, start-up time is gated on a reference machine (ADR-019 amendment 2), and `BlockRef` gains `copies` with slice 4 (ADR-020).
 
 **v1.8 (2026-12-08): normalization v1 frozen.** `normVersion` 5 is normalization v1 for the English edition, after S5 (50 engine pairs), S11's layout matrix (360 layouts) and its revision test (50 article histories); a freeze note in ADR-001 lists what it passed and what a change now takes. ADR-001 items 3 and 5 are done; item 6's saved-anchor fields come with slice 4. The architect's rulings on week 5 are recorded in the extension doc v0.10: until slice 4, a relocated offset resolves at medium confidence at most; ADR-020's revision rates are regression floors, with per-page exclusion ceilings; the anchor track is closed after the freeze; F0 ends at the freeze, slice 3 and S1's first round, and slice 4 and spike S12 (ghost runs) move to M1.
 

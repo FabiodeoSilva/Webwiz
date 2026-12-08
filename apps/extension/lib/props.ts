@@ -20,6 +20,9 @@ import { createPhysics, type ClassifierRule, type Level, type Physics, type Wiza
 
 /** A resting prop floats home this long after it settled. */
 export const HEAL_AFTER_S = 15;
+/** Objects the game mints for its local room carry this prefix, so they never collide
+ * with IDs a room server mints (week 6, answer 7; ADR doc, ObjectId). */
+export const LOCAL_OBJECT_PREFIX = "l:";
 /** How long floating home takes. */
 const HEAL_FLOAT_S = 0.5;
 /** How far in front of the wizard a grab reaches, px. */
@@ -188,7 +191,7 @@ export const createProps = (o: PropsOptions) => {
     if (!snapshot) return null;
     const anchorBox = boxOf(read(), target.anchor);
     const prop: Prop = {
-      obj: `p${nextObj++}`,
+      obj: `${LOCAL_OBJECT_PREFIX}p${nextObj++}`,
       phase: "reaching",
       ownership: 0,
       snapshot,
