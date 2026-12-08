@@ -46,7 +46,7 @@ Then slice 4 (saving and link travel, through the relay) and S12 (ghost runs).
 
 ## CI gates (must stay green)
 
-Zero idle cost · restore (fixture DOM byte-identical after dismiss) · import rules · `game.js` ≤ 400 KB gzipped · frame budget (≥ 50 fps on the longest fixture) · page-action safety · latency (end-to-end at 250 ms) · telemetry (closed list, no page identifiers) · required permissions unchanged · normalization goldens match `normVersion` · S11 anchor invariance (text across skins; the layout matrix: pairwise on PRs, full on `main`).
+Zero idle cost · restore (fixture DOM byte-identical after dismiss) · import rules · `game.js` ≤ 400 KB gzipped · frame budget (≥ 50 fps on the longest fixture) · start-up (summon → playable ≤ 500 ms at the median of 5, scan units within each fixture's limit) · page-action safety · latency (end-to-end at 250 ms) · telemetry (closed list, no page identifiers) · required permissions unchanged · normalization goldens match `normVersion` · S11 anchor invariance (text across skins; the layout matrix: pairwise on PRs, full on `main`).
 
 Never skip, disable or loosen a gate to get a build through. Fix the cause, or ask.
 
