@@ -187,7 +187,8 @@ export const startPlay = (o: PlayOptions) => {
     if (!scanning) return;
     const phase = world ? "playing" : "loading";
     const t0 = win.performance.now();
-    const done = scanner.step(SCAN_BUDGET_MS[phase], phase);
+    // Before playable, the frame's scan stops as soon as enough is measured to play.
+    const done = scanner.step(SCAN_BUDGET_MS[phase], phase, growing && !world ? enoughToPlay : undefined);
     const work = scanner.lastWork;
     const most = scanWork_[phase];
     scanWork_[phase] = {
