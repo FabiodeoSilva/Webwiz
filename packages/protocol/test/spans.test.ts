@@ -21,6 +21,14 @@ const rawTexts = (node: NormNode<string>, out = new Map<string, string>()): Map<
 const checkBlock = (block: NormBlock<string>, raw: Map<string, string>) => {
   let lastEnd = 0;
   for (const span of block.spans ?? []) {
+    if (span.formula) {
+      // A formula: its math element, one U+FFFC.
+      expect(span.norm.length).toBe(2);
+      expect(block.text[span.norm[0] as number]).toBe("\uFFFC");
+      expect(span.norm[1]).toBe((span.norm[0] as number) + 1);
+      lastEnd = span.norm[1] as number;
+      continue;
+    }
     const text = raw.get(span.node) ?? "";
     expect(span.norm.length).toBe(text.length + 1);
     expect(span.norm[0]).toBeGreaterThanOrEqual(lastEnd); // spans in order, not overlapping
@@ -35,6 +43,16 @@ const checkBlock = (block: NormBlock<string>, raw: Map<string, string>) => {
 };
 
 describe("normalize spans", () => {
+  it("give a formula one span: its math element, as one U+FFFC", () => {
+    const tree = contentTree(page(`<p>x <math><mi>a</mi><mo>=</mo><mi>b</mi></math> y</p>`));
+    const [b] = normalize(tree, { spans: true });
+    expect(b?.text).toBe("x \uFFFC y");
+    const formula = b?.spans?.find((s) => s.formula);
+    expect(formula?.node).toBe("math");
+    expect([...formula!.norm]).toEqual([2, 3]);
+    checkBlock(b!, rawTexts(tree));
+  });
+
   it("are left out unless asked for, so the protocol output is unchanged", () => {
     const [b] = normalize(contentTree(page("<p>Text</p>")));
     expect(b && "spans" in b).toBe(false);
