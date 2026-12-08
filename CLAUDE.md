@@ -33,14 +33,12 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 
 ## Current work (F0)
 
-Week 1 is merged (PRs #1 to #11; report in the F0 week 1 doc). Week 2, in this order:
+Weeks 1–5 are merged (reports in the F0 week docs). Normalization v1 is frozen at `NORM_VERSION` 5 and the anchor track is closed (week 5 rulings; extension doc v0.10). F0 ends at the freeze, slice 3 and S1's first playtest round (Section 16.1). Week 6, in this order:
 
-1. **Implement the week 1 rulings** (extension doc v0.5, change log; ADR doc v1.5, Appendix D): the relay (ADR-016) and its gate checks; `fp` and `sec` with the `fmix64` finalizer, test vectors, a `NORM_VERSION` bump and regenerated goldens; air re-anchoring and the speed cap; Zod out of `game.js` and the code-generation gate; crash reports without error messages.
-2. **Slice 2:** layout scan into platforms and the wizard controller in `sim`; spike S1 with the tuning panel and the three density presets, as an unpacked build the owner can playtest.
-3. **`tools/fixture-capture`,** authenticated with `WIKIMEDIA_TOKEN`; fixtures for the gates and for S4, S5 and S11; then the S11 layout test.
-4. **Slice 3:** grab, throw and heal through `LocalRoomAuthority`; the latency gate gets its real 250 ms round trip.
+1. **Slice 3:** the write queue; the Planck wrapper; the classifier; grab, carry, throw and heal through `withLatency(LocalRoomAuthority)`; the latency gate with a real 250 ms grab round trip; the tunneling measurement (zero pass-throughs) in CI.
+2. **Then** the 250 ms project joins the start-up job (ruling 4), and S1's first round.
 
-Then slice 4 (saving and link travel, through the relay) and S12 (ghost runs).
+Slice 4 (saving and link travel, through the relay, with the anchor's context and `normVersion`) and S12 (ghost runs) are M1 work.
 
 **Not in F0:** servers, accounts, payments, chat, the Safari app, the browser version, sites other than Wikipedia.
 

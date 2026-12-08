@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.9: the architect's rulings on week 4 (English only in Season 0, the closed exclusion list, ADR-019 amendment 1, MathML); see Section 17 |
+| **Status** | Draft v0.10: the architect's rulings on week 5 (offset confidence until slice 4, exclusion ceilings, the anchor track closed after the freeze, F0's exit moved to slice 3); see Section 17 |
 | **Date** | 2026-12-01 |
 | **Deciders** | Project owner, lead engineer |
 | **Scope** | Desktop Chrome and Edge extension. Wikipedia only ("the Great Library"). Single-player core, built with the hooks multiplayer needs later |
@@ -31,7 +31,7 @@
     - **Tier 3, a few elements:** real page actions, only from an allowlist written in code.
 13. **Links are used by touching them,** not by standing on them, so link travel works with every platform-density preset.
 14. **Single-player runs against a local authority** that uses the future server's request→confirm messages, with fake latency in CI, so multiplayer later swaps one module instead of rewriting gameplay (ADR doc, ADR-011).
-15. **Foundations first** (Section 16.1). Before M1, phase F0 builds a walking skeleton through every boundary, runs the feel prototype and two new spikes (S11, anchor test; S12, ghost runs), and turns the architecture's rules into CI gates. It ends at an exit gate.
+15. **Foundations first** (Section 16.1). Before M1, phase F0 builds a walking skeleton through grab, throw and heal (slice 3), runs the feel prototype's first round and the anchor spike (S11), freezes normalization, and turns the architecture's rules into CI gates. It ends at an exit gate. Spike S12 (ghost runs) and the skeleton's slice 4 moved to M1 (week 5, ruling 8).
 
 ---
 
@@ -55,7 +55,7 @@
 | F12 | **Touch-based link use and allowlisted page actions:** article links, local show/hide toggles, pronunciation audio | M2 |
 | F13 | **Tier 2 materials beyond the MVP set; interface elements outside the article; moving platforms (sticky header); coding spells on projections** | After M3 |
 | F14 | **Season 0 saves are marked** (`origin: "local"`, `season: "s0"`), and the game says plainly that only badges carry over (ADR-011) | M2 |
-| F15 | **Ghost runs:** record a run on an article and replay it at any layout (spike S12; echoes for other players come with multiplayer, ADR-012) | F0 (spike) / After M3 |
+| F15 | **Ghost runs:** record a run on an article and replay it at any layout (spike S12; echoes for other players come with multiplayer, ADR-012) | M1 (spike; moved from F0, week 5 ruling 8) / After M3 |
 
 ### 1.2 Non-functional
 
@@ -1405,8 +1405,8 @@ Every gate runs offline in CI; clones grow by about 10 MB; the gate forces a dec
 
 | Milestone | Delivers | Exit criteria |
 |---|---|---|
-| **F0: Foundations** (about 3–4 weeks) | Walking skeleton, feel prototype, identity and anchor spikes, ghost runs, CI gates, decisions (Section 16.1) | The exit gate in Section 16.1 |
-| **M1: playground** | On-demand injection, both layers, comfort-box camera, adapter (identity, blocks, scanner), element classifier with tier 1 for everything (presence, hit reactions, inspect), affordance hints, grab and throw with snapshots and placeholders through the local authority (ADR-011), healing, teardown, consent with stats and crash reports | Playable on any article; every element responds; all CI gates green; first stats arriving |
+| **F0: Foundations** (about 3–4 weeks; 6 as run) | Walking skeleton through slice 3, feel prototype round 1, identity and anchor spikes, the normalization freeze, CI gates, decisions (Section 16.1) | The exit gate in Section 16.1 |
+| **M1: playground** | From F0 (week 5, ruling 8): the walking skeleton's slice 4 (saving and link travel through the relay, saved items carrying the anchor's context and `normVersion`, ruling 1) and spike S12 (ghost runs). On-demand injection, both layers, comfort-box camera, adapter (identity, blocks, scanner), element classifier with tier 1 for everything (presence, hit reactions, inspect), affordance hints, grab and throw with snapshots and placeholders through the local authority (ADR-011), healing, teardown, consent with stats and crash reports | Playable on any article; every element responds; all CI gates green; first stats arriving; S12's verdict: replays at other widths look plausible to testers |
 | **M2: across articles** | Store, inventory with `origin` and `season`, `activeGame`, touch-based link use, allowlisted page actions with safety tests, back/forward cache handling, update handling, the "only badges carry over" notice | Carry an item through 10 articles with no loss or duplication, also under 250 ms injected latency; safety tests green |
 | **M3: combat** | Health, damage, bolt, bots, audio | Testers fight for 10 minutes; no crashes in reports |
 | **After M3** | Link runs, options page, audio polish, View Transitions (S6), tier-2 materials, crate lifting for any element, interface elements and moving platforms, coding spells on projections, ghost runs as a feature, the store listing made public. Then the multiplayer phase (Season 1): accounts, age checks, rooms at meeting places, echoes, chat and moderation (ADR doc, ADR-011 to ADR-015) | |
@@ -1434,18 +1434,30 @@ Every gate runs offline in CI; clones grow by about 10 MB; the gate forces a dec
 
 **Walking skeleton, slice 1 (done):** a toolbar click or the shortcut makes the service worker probe the tab's isolated world: a running game is dismissed, otherwise `game.js` is injected (idempotently). The game checks eligibility, reads its identity from the inline config, draws the document layer with a placeholder wizard on the first paragraph that has text, and tears everything down through one `Disposables` registry. Verified on live Wikipedia, including a redirect, which reports the target article's ID (ADR-001). Two deliberate shortcuts until the pause menu and the back/forward-cache work land: **Escape dismisses** instead of pausing (Section 2.3), and **`pagehide` tears down** instead of pausing (Section 7.4). Ineligible pages and unreadable identities exit quietly; their toasts come with the screen layer. Both shortcuts are accepted for F0 (2026-12-01), with one constraint from ADR-016: `pagehide` teardown never ends the game.
 
-**Exit gate (all required before M1):**
-1. S1 has a winning platform-density preset, or a per-situation rule.
-2. The walking skeleton is green in CI with every gate in Section 11.1.
-3. S4, S5 and S11 pass, and normalization is frozen at whichever `NORM_VERSION` passed them ("normalization v1" means that frozen draft, not the number 1). Nothing is saved with an anchor before the freeze.
-4. S12's verdict: replays at other widths look plausible to testers.
-5. ADR-011 to ADR-015 are accepted (or revised), and ADR-001, ADR-005 and ADR-007 are moved to Accepted where their spikes passed.
+**Exit gate (all required before M1; redrawn by the architect's week 5 ruling 8: the freeze, slice 3 and S1 round 1):**
+1. S1's first playtest round is done and its results recorded (`docs/playtest/S1.md`); a winning platform-density preset, or a per-situation rule, can wait for a later round in M1.
+2. The walking skeleton through slice 3 (grab, carry, throw and heal through the local authority) is green in CI with every gate in Section 11.1, the latency gate with a real 250 ms grab round trip, and the tunneling measurement at zero pass-throughs.
+3. S4, S5 and S11 pass, and normalization is frozen at whichever `NORM_VERSION` passed them ("normalization v1" means that frozen draft, not the number 1). Nothing is saved with an anchor before the freeze. *(Frozen at `NORM_VERSION` 5, 2026-12-08.)*
+4. ADR-011 to ADR-015 are accepted (or revised), and ADR-001, ADR-005 and ADR-007 are moved to Accepted where their spikes passed.
+
+**Moved to M1** (ruling 8): the skeleton's slice 4 (saving and link travel through the relay) and S12 (ghost runs), with S12's verdict among M1's exit criteria. The schedule above is the plan as first drawn; F0 ran six weeks.
 
 **Not in F0:** servers, accounts, payments, chat, the Safari app, the browser version. ADR-011 keeps their seams open.
 
 ---
 
 ## 17. Change log
+
+**v0.10 (2026-12-08): the architect's rulings on week 5.**
+
+1. **Offset drift** (ruling 1): saved items carry the context around the spot and the `normVersion` from slice 4. Until then an offset that `relocate` had to move resolves at medium confidence at most (`resolveOffset`, `locateAnchor`; ADR-020, consequences). Built in week 6 (#46); the revision test gates that no offset is wrong at high confidence.
+2. **Skin-tone correction confirmed** (ruling 2): a grapheme ends where a text node does (v0.9, item 2).
+3. **The start-up limit table is accepted** (ruling 3), and it holds in CI: the `startup` job, every full-page fixture at the median of 5, is green on `main`. Scan units before playable no longer depend on the machine's speed (week 6, #44: the scan stops in the frame where the game becomes playable; ADR-019 amendment 1).
+4. **The start-up gate keeps its own parallel CI job; the gates job keeps 20 minutes** (ruling 4). The 250 ms project joins the start-up job when slice 3 lands.
+5. **A point inside a formula maps to the formula's character** (ruling 5): confirmed as built (ADR-020, decision 4).
+6. **ADR-020's revision rates are regression floors, not targets** (ruling 6), and each page and exclusion category has a ceiling: the most seen in CI plus max(2, 10%), per page and engine in the main suite and per page, engine and skin in the matrix (`e2e/support/exclusion-ceilings.ts`; ADR-020, decision 6). Built in week 6 (#46).
+7. **The anchor track is closed after the freeze** (ruling 7): no more anchor or normalization work in F0. What remains, the saved anchor's context and `normVersion` (ruling 1), comes with slice 4; a change to normalization now takes ADR-001's freeze-note process.
+8. **F0's exit is the freeze, slice 3 and S1's first round** (ruling 8); slice 4 and S12 move to M1 (Sections 16 and 16.1, principle 15, F15).
 
 **v0.9 (2026-12-03): the architect's rulings on week 4.**
 
