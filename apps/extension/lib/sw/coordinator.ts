@@ -17,8 +17,8 @@
 // update is computed from the record as it stands and written at the next
 // revision, and a handler acts on the record only after the write resolved.
 // Between those writes, handlers still interleave at every await (tab probes,
-// messages, the relay registration). game.ready therefore records the game first
-// and checks afterwards that it still runs. A dismissal that came
+// messages, the relay registration). game.ready therefore records the game (and
+// registers the relay alongside) first, and checks afterwards that it still runs. A dismissal that came
 // before the check is caught by the check (the page carries the mark a game
 // leaves when it ends); one that comes after finds the record and ends the game
 // itself.
@@ -151,17 +151,22 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
 
   /** The game started on an eligible article in the sender's tab. */
   const gameReady = async (tabId: number, page: PageRef): Promise<void> => {
-    const res = await store.write(
+    const written = store.write(
       (current): ActiveGame =>
         current ? { ...current, tabId, lastPage: page } : { tabId, startedAt: now(), hp: STARTING_HP, spawn: { kind: "top" }, lastPage: page },
     );
-    if (!res.ok) throw new Error("activeGame: stale after retries");
+    // The relay registers alongside the write, not after it: a link followed now
+    // would otherwise load its page before the registration and lose the game
+    // (relay.spec, "a link followed before the worker has handled game.ready").
+    // That's safe because the write is already queued: a relay message from the
+    // next page reads the record only after it (record-queue, `current`).
+    const [res] = await Promise.all([written, ensureRelay(api.scripting)]);
+    if (!res.ok) throw new Error("activeGame: stale after retries"); // a relay left registered finds no game and removes itself
     // Only once the move is in storage: the wizard moves here, the old tab's game
     // stops. A closed old tab is fine.
     if (res.previous && res.previous.tabId !== tabId) {
       await api.tabs.sendMessage(res.previous.tabId, { v: 1, t: "game.stop", reason: "moved" }).catch(() => undefined);
     }
-    await ensureRelay(api.scripting);
 
     // Recorded first, checked second (see the top of this file).
     const state = await stateIn(tabId);
