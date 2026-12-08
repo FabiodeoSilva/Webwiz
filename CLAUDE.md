@@ -88,6 +88,7 @@ tools/                   level-inspector, tuning-panel, fixture-capture
 
 ## Working agreements (ADR-022)
 
+- **Build now, test at checkpoints** (`docs/plans/M1.md`): inside a group, step PRs go into the group branch with `pnpm check` only; at the group's checkpoint, `pnpm verify` and the full suite run, then the group merges into `main`. `main` only receives fully tested groups.
 - **Local first:** open PRs as drafts; run `pnpm verify`; mark ready when it's green. CI runs once per ready PR. No empty commits to retrigger CI: ask the owner to rerun it.
 - **One PR per plan step,** stacks at most two deep. **The PR description is the change log:** what changed, a "Decisions" list, and anything the architect must rule on. Don't bump doc versions or add change-log entries; the architect consolidates the docs at each milestone's end. Docs record decisions; add "as built" notes only where behavior differs from the doc.
 - **Decide or ask:** decide anything reversible inside the docs and list it under "Decisions". Ask the architect only when a change is irreversible (saved formats, the protocol, normalization, permissions, the telemetry list), contradicts the docs, or changes a gate's threshold.
