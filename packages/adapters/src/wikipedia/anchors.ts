@@ -46,6 +46,17 @@ const charRect = (range: Range, node: Node, k: number, end = k + 1): DOMRect | u
 
 const nodeLength = (span: TextSpan<Node>) => span.norm.length - 1;
 
+/**
+ * A span's boxes: a text node's line boxes, or a formula's one box (its math
+ * element: one U+FFFC whose box is the whole formula, NORM_VERSION 5).
+ */
+const spanRects = (range: Range, span: TextSpan<Node>): DOMRect[] =>
+  span.formula ? [(span.node as Element).getBoundingClientRect()] : rangeRects(range, span.node, 0, nodeLength(span));
+
+/** The box of raw characters [k, end) of a span: for a formula, its whole box. */
+const spanCharRect = (range: Range, span: TextSpan<Node>, k: number, end = k + 1): DOMRect | undefined =>
+  span.formula ? (span.node as Element).getBoundingClientRect() : charRect(range, span.node, k, end);
+
 const breaksOf = new WeakMap<NormBlock<Node>, readonly number[]>();
 /**
  * Where each text node of a block starts, in block offsets, sorted: the browser's
@@ -83,7 +94,7 @@ export const anchorAt = (reading: Reading, point: PagePoint): Anchor | null => {
     const rect = el.getBoundingClientRect();
     if (!hasArea(rect) || cy < rect.top - 0.5 || cy > rect.bottom + 0.5) continue;
     const a = area(rect);
-    const lines = (block.spans ?? []).some((s) => rangeRects(range, s.node, 0, nodeLength(s)).some((r) => contains(r, cx, cy)));
+    const lines = (block.spans ?? []).some((s) => spanRects(range, s).some((r) => contains(r, cx, cy)));
     if (lines && block.text && (!textHit || a < textHit.area)) textHit = { block, area: a };
     if (contains(rect, cx, cy) && (!boxHit || a < boxHit.area)) boxHit = { block, area: a, rect };
   }
@@ -109,13 +120,14 @@ export const anchorAt = (reading: Reading, point: PagePoint): Anchor | null => {
 const charNear = (range: Range, block: NormBlock<Node>, cx: number, cy: number): CharAt | undefined => {
   let best: { span: TextSpan<Node>; rect: DOMRect; d: number } | undefined;
   for (const span of block.spans ?? []) {
-    for (const rect of rangeRects(range, span.node, 0, nodeLength(span))) {
+    for (const rect of spanRects(range, span)) {
       if (!hasArea(rect)) continue;
       const d = distance(rect, cx, cy);
       if (!best || d < best.d) best = { span, rect, d };
     }
   }
   if (!best) return undefined;
+  if (best.span.formula) return { span: best.span, k: 0 }; // a formula is one character
   const { span, rect: line } = best;
   const n = nodeLength(span);
   // Lines follow one another along the block axis: down in horizontal text, leftward
@@ -176,6 +188,10 @@ const SPACE = /\s/;
 const rawAt = (block: NormBlock<Node>, offset: number): CharAt | undefined => {
   const space = SPACE.test(block.text[offset] ?? "");
   for (const span of block.spans ?? []) {
+    if (span.formula) {
+      if (span.norm[0] === offset) return { span, k: 0 };
+      continue;
+    }
     const raw = span.node.nodeValue ?? "";
     const n = nodeLength(span);
     for (let k = 0; k < n; k++) {
@@ -232,7 +248,7 @@ const textBox = (reading: Reading, block: NormBlock<Node>, el: Element, offset: 
   let end = at.k + 1;
   // (Raw units that repeat an offset are collapsed whitespace: not part of it.)
   while (end < n && (at.span.norm[end] ?? 0) < next && (at.span.norm[end] ?? 0) > (at.span.norm[end - 1] ?? 0)) end++;
-  const r = charRect(range, at.span.node, at.k, end);
+  const r = spanCharRect(range, at.span, at.k, end);
   if (!r) return null;
   return { x: r.left + sx, y: r.top + sy, w: r.width, h: r.height };
 };
@@ -268,6 +284,8 @@ export const anchorOfCaret = (reading: Reading, node: Node, offset: number): Anc
 const mappedCaret = (reading: Reading, node: Node, offset: number): Anchor | null => {
   for (const block of reading.blocks) {
     for (const span of block.spans ?? []) {
+      // Inside a formula: offsets there aren't addressable, so its one character.
+      if (span.formula && (span.node as Element).contains(node)) return { kind: "text", block: blockRef(block), offset: span.norm[0] ?? 0 };
       if (span.node !== node) continue;
       const norm = span.norm[Math.min(offset, nodeLength(span))] ?? 0;
       return { kind: "text", block: blockRef(block), offset: Math.min(norm, block.text.length) };
