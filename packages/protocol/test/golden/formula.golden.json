@@ -1,0 +1,29 @@
+{
+  "normVersion": 5,
+  "blocks": [
+    {
+      "kind": "p",
+      "text": "For a right triangle with legs ￼ and ￼, the hypotenuse satisfies",
+      "section": "",
+      "ref": {
+        "fp": 4358188427885855,
+        "occ": 0,
+        "sec": 4538099935291686,
+        "ord": 0,
+        "quote": "For a right triangle wit"
+      }
+    },
+    {
+      "kind": "p",
+      "text": "so ￼.",
+      "section": "",
+      "ref": {
+        "fp": 8110050066454141,
+        "occ": 0,
+        "sec": 4538099935291686,
+        "ord": 1,
+        "quote": "so ￼."
+      }
+    }
+  ]
+}

@@ -1,11 +1,14 @@
 // Round-trip invariants of normalization's spans (ADR-001, "Offset map";
 // ratified with a test requirement on the week 2 report). Used by the tests on
 // generated trees and on every captured fixture; returns what's wrong, if anything.
-import type { NormBlock } from "./normalize.js";
+import { FORMULA_CHAR, type NormBlock } from "./normalize.js";
 
 const WS = /\s/u;
 
-/** `raw(node)` reads a span's text node as it was normalized. Empty result = every invariant holds. */
+/**
+ * `raw(node)` reads a span's text node as it was normalized; a formula's span (its
+ * math element) is read as its one character. Empty result = every invariant holds.
+ */
 export const spanViolations = <R>(block: NormBlock<R>, raw: (node: R) => string): string[] => {
   if (!block.spans) return [];
   const out: string[] = [];
@@ -13,7 +16,7 @@ export const spanViolations = <R>(block: NormBlock<R>, raw: (node: R) => string)
   const hits = new Uint32Array(text.length);
   let last = 0;
   block.spans.forEach((span, s) => {
-    const src = raw(span.node);
+    const src = span.formula ? FORMULA_CHAR : raw(span.node);
     if (span.norm.length !== src.length + 1) out.push(`span ${s}: ${span.norm.length} entries for ${src.length} units`);
     for (let k = 0; k < span.norm.length; k++) {
       const at = span.norm[k] as number;

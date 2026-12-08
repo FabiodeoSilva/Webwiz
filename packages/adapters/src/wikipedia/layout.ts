@@ -25,8 +25,7 @@ export type TextLayout<N = Node> = {
   contentBoxes(el: N): Box[];
 };
 
-/** Part of a line: a box and the normalized characters in it. */
-/** Part of a line: a box and the normalized characters in it; `math` marks text inside a MathML formula. */
+/** Part of a line: a box and the normalized characters in it; `math` marks a formula (one U+FFFC, its whole box). */
 export type Fragment = { box: Box; start: number; end: number; math?: boolean };
 export type Line = { x0: number; x1: number; top: number; bottom: number; start: number; end: number };
 
@@ -47,6 +46,15 @@ export type Fragmenter = {
  */
 export const createFragmenter = <N>(layout: TextLayout<N>, span: TextSpan<N>): Fragmenter => {
   const boxes = layout.fragments(span.node).filter(hasArea);
+  if (span.formula) {
+    // A formula is one character (NORM_VERSION 5): one fragment, the box around its contents.
+    const box = boxes.reduce<Box | null>(
+      (u, b) => (u ? { left: Math.min(u.left, b.left), top: Math.min(u.top, b.top), right: Math.max(u.right, b.right), bottom: Math.max(u.bottom, b.bottom) } : b),
+      null,
+    );
+    const one: Fragment[] = box ? [{ box, start: span.norm[0] as number, end: span.norm[1] as number, math: true }] : [];
+    return { step: () => true, fragments: () => one };
+  }
   const length = span.norm.length - 1;
   const starts = [0];
   if (boxes.length === 0 || length <= 0) return { step: () => true, fragments: () => [] };
@@ -110,7 +118,7 @@ export const nodeFragments = <N>(layout: TextLayout<N>, span: TextSpan<N>): Frag
  * - or it moved far: its middle is more than one text height above or below the
  *   line, as when text continues at the head of the next column of a reference
  *   list, to the right of where it was.
- * A formula (text inside MathML) is laid out in two dimensions: a denominator
+ * A formula (a whole MathML element, one character) is laid out in two dimensions: a denominator
  * below and left of its numerator, an exponent raised well above the line. So a
  * formula only starts a line where wrapped text would: its middle below the
  * line's text and its left edge back at the block's start (a formula that begins
@@ -461,9 +469,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
       return true;
     }
     if (job.fragmenter.step()) {
-      const node = (spans[job.span] as TextSpan<Node>).node;
-      const inMath = node.parentElement?.closest("math") != null;
-      for (const f of job.fragmenter.fragments()) job.fragments.push(inMath ? { ...f, math: true } : f);
+      for (const f of job.fragmenter.fragments()) job.fragments.push(f);
       job.fragmenter = null;
       job.span++;
     }

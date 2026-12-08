@@ -53,14 +53,14 @@ for (const layout of matrix) {
     await tab.addScriptTag({ content: await probeScript() });
     const result = await tab.evaluate(
       ([count, seed]) => {
-        type Probe = { sample(n: number, s: number): { anchors: unknown[]; excluded: Record<string, number>; noSpans: number; unboxed: unknown[] }; check(a: unknown[]): { checked: number; failures: Failure[]; runEdges: number } };
+        type Probe = { sample(n: number, s: number): { anchors: unknown[]; excluded: Record<string, number>; noSpans: number; unboxed: unknown[] }; check(a: unknown[]): { checked: number; failures: Failure[]; runEdges: number; formulas: number } };
         const p = (globalThis as unknown as { __anchorProbe: Probe }).__anchorProbe;
         const { anchors, excluded, noSpans, unboxed } = p.sample(count, seed);
         return { ...p.check(anchors), excluded, noSpans, unboxed };
       },
       [ANCHORS, PAGES.indexOf(layout.page) + 1] as const,
     );
-    console.log(`${layoutName(layout)}: excluded ${JSON.stringify(result.excluded)}, bidi run edges ${result.runEdges}`);
+    console.log(`${layoutName(layout)}: excluded ${JSON.stringify(result.excluded)}, bidi run edges ${result.runEdges}, formulas ${result.formulas}`);
     const summary = result.failures.slice(0, 10).map((f) => `${f.check}: "${f.text}" ${JSON.stringify(f.got)} at ${JSON.stringify(f.where)} wanted ${JSON.stringify(f.anchor)}`);
     expect(result.unboxed, "characters with no box that aren't a defined exclusion").toEqual([]);
     expect(result.noSpans, "text blocks without spans (anchored by box, not by character)").toBe(0);

@@ -19,8 +19,12 @@ import type { BlockRef } from "./types.js";
  * bare links' numbers and maintenance tags are dropped; a quote's paragraphs are its
  * text; figures are keyed by the stored file their image shows. 4: from spike S11's
  * captures by skin: the table of contents and content marked `nomobile` are dropped.
+ * 5: each `math` element is one U+FFFC, OBJECT REPLACEMENT CHARACTER (week 4 rulings, 4).
  */
-export const NORM_VERSION = 4;
+export const NORM_VERSION = 5;
+
+/** A formula's one character: offsets inside a formula aren't addressable (ADR-001, "Formulas"). */
+export const FORMULA_CHAR = "\uFFFC";
 
 /**
  * A node of the article content tree. `R` is an opaque reference the caller
@@ -75,13 +79,14 @@ export type NormBlock<R = unknown> = {
 /**
  * One text node's place in its block's normalized text: `norm[k]` is the
  * normalized offset of the node's offset k (k = 0 … length). Whitespace that
- * collapses or trims away maps to where it went.
+ * collapses or trims away maps to where it went. A formula's span has `formula`
+ * set: its node is the `math` element, standing for one U+FFFC (norm has two entries).
  */
-export type TextSpan<R = unknown> = { node: R; norm: Uint32Array };
+export type TextSpan<R = unknown> = { node: R; norm: Uint32Array; formula?: true };
 
 export type NormalizeOptions = { spans?: boolean };
 
-type Part<R> = { text: string; node?: R };
+type Part<R> = { text: string; node?: R; formula?: true };
 /** One shared part for the spaces around spacing elements (never mutated): the scan allocates less. */
 const SPACE: Part<never> = Object.freeze({ text: " " });
 
@@ -301,7 +306,7 @@ const mapParts = <R>(parts: readonly Part<R>[], raw: string, text: string): Text
     if (part.node !== undefined) {
       const norm = new Uint32Array(part.text.length + 1);
       for (let k = 0; k <= part.text.length; k++) norm[k] = Math.min(text.length, Math.max(0, (map[at + k] as number) - lead));
-      spans.push({ node: part.node, norm });
+      spans.push(part.formula ? { node: part.node, norm, formula: true } : { node: part.node, norm });
     }
     at += part.text.length;
   }
@@ -426,6 +431,11 @@ export const createNormalizer = <R>(
           continue;
         }
         if (isSkipped(child)) continue;
+        // A formula is one character, its tokens and TeX never text (ADR-001, "Formulas").
+        if (child.tag === "math") {
+          if (top.into !== null) top.into.push(child.ref === undefined ? { text: FORMULA_CHAR } : { text: FORMULA_CHAR, node: child.ref, formula: true });
+          continue;
+        }
         // A quote's paragraphs are its text: one engine wraps a quote's text in <p>, the other doesn't.
         if (top.draft?.kind === "quote" && child.tag === "p" && top.into !== null) {
           top.into.push(SPACE);
@@ -449,6 +459,7 @@ export const createNormalizer = <R>(
   const plainText = (node: NormNode<R>): string => {
     if (node.type === "text") return node.text;
     if (isSkipped(node)) return "";
+    if (node.tag === "math") return FORMULA_CHAR;
     const inner = node.children.map(plainText).join("");
     return INLINE_TAGS.has(node.tag) ? inner : ` ${inner} `;
   };
