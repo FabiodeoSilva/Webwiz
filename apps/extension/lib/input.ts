@@ -75,3 +75,21 @@ export const createKeyInput = (bindings: Readonly<Record<string, Action>>) => {
 };
 
 export type KeyInput = ReturnType<typeof createKeyInput>;
+
+type Held = { x: -1 | 0 | 1; jump: boolean; crouch: boolean };
+
+/**
+ * The keys held when the grab key was pressed, from the held state before this step
+ * and the commands queued before the press: a crouch tapped together with the press
+ * (both in one frame) still makes a drop. Null when there's no press.
+ */
+export const heldAtGrab = (before: Held, commands: readonly Command[]): Held | null => {
+  const held = { ...before };
+  for (const c of commands) {
+    if (c.t === "grab") return held;
+    if (c.t === "move") held.x = c.x;
+    else if (c.t === "crouch") held.crouch = c.down;
+    else if (c.t === "jump") held.jump = c.down;
+  }
+  return null;
+};

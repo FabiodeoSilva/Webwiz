@@ -23,6 +23,11 @@ export type PropPhysics = {
   /** Section 5.8: at most this many static bodies, and this many dynamic props. */
   maxStaticBodies: number;
   maxDynamicProps: number;
+  /**
+   * A flying prop's contact with a platform or solid is a hit (a reaction on the
+   * element, ADR-021) when it closes on it at least this fast, px/s.
+   */
+  hitSpeedMin: number;
 };
 
 export const DEFAULT_PROP_PHYSICS: PropPhysics = {
@@ -34,4 +39,5 @@ export const DEFAULT_PROP_PHYSICS: PropPhysics = {
   staticMarginPx: 160,
   maxStaticBodies: 300,
   maxDynamicProps: 30,
+  hitSpeedMin: 150,
 };

@@ -17,6 +17,7 @@ import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type GameInstance } from "./game-ins
 import { isDismissKey } from "./input";
 import { startPlay } from "./play";
 import { createProps } from "./props";
+import { createHitReactions } from "./reactions";
 import { createTargeting } from "./targeting";
 import { mountPlaytestTools } from "./playtest";
 
@@ -168,6 +169,15 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       now: () => win.performance.now(),
     });
     disposables.add(() => targeting.dispose());
+    const reactions = createHitReactions({
+      win,
+      root: contentRoot(doc) as Element,
+      layer,
+      reading: () => props.reading(),
+      classifier: props.classifier,
+      reducedMotion: win.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false,
+    });
+    disposables.add(() => reactions.dispose());
     const play = startPlay({
       doc,
       win,
@@ -181,6 +191,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       guard: (work) => startOrTeardown(work, end),
       props,
       targeting,
+      reactions,
       layerElements: () => [...layer.root.querySelectorAll("*")].filter((el) => el.localName !== "style").length,
     });
 

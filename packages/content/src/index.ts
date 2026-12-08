@@ -5,3 +5,4 @@ export * from "./bindings.js";
 export * from "./classifier.js";
 export * from "./props.js";
 export * from "./inspect.js";
+export * from "./reactions.js";

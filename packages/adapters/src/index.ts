@@ -9,5 +9,6 @@ export * from "./wikipedia/grapheme.js";
 export * from "./wikipedia/identity.js";
 export * from "./wikipedia/layout.js";
 export * from "./wikipedia/targets.js";
+export * from "./wikipedia/hits.js";
 export * from "./wikipedia/pageActions.js";
 export * from "./wikipedia/skin.js";
