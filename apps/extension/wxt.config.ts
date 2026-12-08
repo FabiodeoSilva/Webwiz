@@ -16,8 +16,9 @@ export default defineConfig({
     permissions: ["storage", "scripting"],
     host_permissions: ["https://*.wikipedia.org/*"],
     commands: {
-      // suggested_key is an open question (Section 15); players can rebind at chrome://extensions/shortcuts.
-      "toggle-game": { description: "__MSG_cmdToggle__" },
+      // Checked against Chrome's, Edge's and MediaWiki's keys by the shortcut gate (Section 3);
+      // players can rebind at chrome://extensions/shortcuts.
+      "toggle-game": { suggested_key: { default: "Ctrl+Shift+X" }, description: "__MSG_cmdToggle__" },
     },
     // No content_scripts and no web_accessible_resources (ADR-005, Section 5.10).
   },
