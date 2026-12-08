@@ -102,5 +102,109 @@
   "tuning_wizardHeight": {
     "message": "Wizard height (px)",
     "description": "S1 playtest build only: the tuning panel."
+  },
+  "kind_paragraph": {
+    "message": "Paragraph",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_heading": {
+    "message": "Heading",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_image": {
+    "message": "Image",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_link": {
+    "message": "Link",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_list": {
+    "message": "List",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_table": {
+    "message": "Table",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_infobox": {
+    "message": "Infobox",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_code": {
+    "message": "Code",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_quote": {
+    "message": "Quote",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_figure": {
+    "message": "Figure",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_caption": {
+    "message": "Caption",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_control": {
+    "message": "Control",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_media": {
+    "message": "Media player",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_math": {
+    "message": "Formula",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_navigation": {
+    "message": "Navigation box",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_note": {
+    "message": "Note",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_citation": {
+    "message": "Citation",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_rule": {
+    "message": "Divider",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_image_map": {
+    "message": "Image map",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_unknown": {
+    "message": "Something odd",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "inspectFallback_paper": {
+    "message": "Paper. Words pressed flat into a page; stand on them, they hold.",
+    "description": "Inspect card: the fallback line for this material, until the writers room's texts arrive (ADR-021, decision 4)."
+  },
+  "inspectFallback_stone": {
+    "message": "Stone. A heading, heavy as a lintel. It tells the page where the rooms are.",
+    "description": "Inspect card: the fallback line for this material, until the writers room's texts arrive (ADR-021, decision 4)."
+  },
+  "inspectFallback_glass": {
+    "message": "Glass. A picture, cut from a pane somewhere in the stacks. Handle with care.",
+    "description": "Inspect card: the fallback line for this material, until the writers room's texts arrive (ADR-021, decision 4)."
+  },
+  "inspectFallback_rope": {
+    "message": "Rope. A link, tied to another shelf of the Great Library. Pull it to travel.",
+    "description": "Inspect card: the fallback line for this material, until the writers room's texts arrive (ADR-021, decision 4)."
+  },
+  "inspectFallback_crate": {
+    "message": "A crate. Something the Library packed away and hasn't labelled yet.",
+    "description": "Inspect card: the fallback line for this material, until the writers room's texts arrive (ADR-021, decision 4)."
+  },
+  "kind_notice": {
+    "message": "Notice",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
   }
 }

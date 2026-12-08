@@ -49,6 +49,7 @@ export const CLASSIFIER_RULES: readonly ClassifierRule[] = [
   { tags: ["sup"], classes: ["reference"], ...crate("citation", "inline") },
   { classes: ["mwe-math-element"], ...crate("math", "inline") },
   { tags: ["table"], classes: ["infobox"], ...crate("infobox", "solid") },
+  { classes: ["ambox", "ombox", "tmbox", "cmbox", "fmbox", "imbox"], ...crate("notice", "solid") },
   { classes: ["navbox", "navbox-inner", "sistersitebox", "metadata"], ...crate("navigation", "solid") },
   { roles: ["navigation"], ...crate("navigation", "solid") },
   { roles: ["note"], kind: "note", material: "paper", geometry: "platform", abilities: [], inspectKey: "note" },

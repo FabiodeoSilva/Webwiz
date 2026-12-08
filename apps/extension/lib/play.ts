@@ -20,6 +20,7 @@ import { initialCamera, planCamera, type ScreenLayer } from "@webwiz/render";
 import { FIXED_DT, buildLevel, createWorld, fixedSteps, reanchor, step, type Level, type World } from "@webwiz/sim";
 import { createKeyInput, isTyping } from "./input";
 import type { Props, PropsStatus } from "./props";
+import type { Targeting, TargetingStatus } from "./targeting";
 
 /**
  * Scanning per frame (Section 9; ruling 4 on the week 2 report): up to 8 ms a
@@ -52,6 +53,10 @@ export type PlayOptions = {
   guard(work: () => void): void;
   /** Grab, carry, throw and heal (Section 5.8). */
   props: Props;
+  /** Hints, the selected target and inspect (Section 5.11). */
+  targeting: Targeting;
+  /** Elements in the document layer now (ADR-021, decision 10: at most 100 while playing). */
+  layerElements(): number;
 };
 
 export type RescanTrigger = "resize" | "rootResize" | "image" | "fonts" | "appearance" | "content";
@@ -91,6 +96,9 @@ export type PlayStatus = {
     maxGameWork: { steps: number; draws: number };
   };
   props: PropsStatus;
+  targeting: TargetingStatus;
+  /** The document layer's element count now and the most seen while playing (ADR-021, decision 10). */
+  layer: { elements: number; maxElements: number };
 };
 
 export const startPlay = (o: PlayOptions) => {
@@ -166,8 +174,10 @@ export const startPlay = (o: PlayOptions) => {
 
   /** Placeholders follow the page after a rescan (measured in the task after the frame). */
   let relayoutProps = false;
+  let maxLayerElements = 0;
   const swapIn = (level: Level) => {
     o.props.setLevel(level);
+    o.targeting.invalidate();
     if (!world) {
       world = createWorld(level, tuning, o.spawn);
       playableAfterMs = win.performance.now() - startedAt;
@@ -325,6 +335,10 @@ export const startPlay = (o: PlayOptions) => {
         relayoutProps = false;
         o.props.relayout();
       }
+      if (world) {
+        o.targeting.afterFrame(world.wizard, world.level);
+        maxLayerElements = Math.max(maxLayerElements, o.layerElements());
+      }
     });
   disposables.add(() => {
     afterFrame.port1.onmessage = null;
@@ -335,7 +349,7 @@ export const startPlay = (o: PlayOptions) => {
     o.guard(() => {
       const elapsed = last === null ? 0 : (t - last) / 1000;
       last = t;
-      if (scanning || viewportStale || o.props.hasPending() || relayoutProps) afterFrame.port2.postMessage(0);
+      if (scanning || viewportStale || o.props.hasPending() || relayoutProps || (world && o.targeting.due(world.wizard))) afterFrame.port2.postMessage(0);
       const t0 = win.performance.now();
       drawsThisFrame = 0;
       simWork(elapsed);
@@ -371,6 +385,8 @@ export const startPlay = (o: PlayOptions) => {
     e.stopPropagation();
     if (down) keysTaken++;
     if (down && action === "recenter") recenter = true;
+    if (down && action === "cycle") o.targeting.cycle();
+    if (down && action === "inspect") o.targeting.inspect();
   };
   disposables.listen(win, "keydown", onKey(true), { capture: true });
   disposables.listen(win, "keyup", onKey(false), { capture: true });
@@ -489,6 +505,8 @@ export const startPlay = (o: PlayOptions) => {
         maxGameWork: { ...gameWork },
       },
       props: o.props.status(),
+      targeting: o.targeting.status(),
+      layer: { elements: o.layerElements(), maxElements: maxLayerElements },
     }),
     // The level in play: the growing one, or the last complete one.
     level: () => (growing && !swapPending ? scanner.levelInput() : (levelInPlay ?? scanner.levelInput())),
@@ -513,6 +531,14 @@ export const startPlay = (o: PlayOptions) => {
       focusY = null;
     },
     commandLog: () => log.entries(),
+    /** End-to-end builds only: puts the wizard at a document point, falling (targeting tests). */
+    place: (x: number, y: number): boolean => {
+      if (!world) return false;
+      Object.assign(world.wizard, { x, y, vx: 0, vy: 0, onGround: false, ground: null, anchor: null });
+      prev = { x, y };
+      o.targeting.invalidate();
+      return true;
+    },
   };
   return api;
 };

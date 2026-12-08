@@ -308,6 +308,9 @@ export const createProps = (o: PropsOptions) => {
       emPx = next.contentEmPx || emPx;
       physics?.setLevel(next);
     },
+    /** The page's reading and classifier, shared with targeting (Section 5.11): normalized once. */
+    reading: (): Reading => read(),
+    classifier,
     /** A content change: the page's text may have moved between blocks. */
     textChanged() {
       reading = null;
