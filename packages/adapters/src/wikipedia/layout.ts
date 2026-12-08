@@ -270,9 +270,12 @@ export type Scanner = {
   /**
    * Scans until the budget runs out, in units of one line (or one block's text,
    * one solid, one block's position); a unit started in time may finish past it.
+   * Stops sooner once `enough` is true (asked after each unit that moved band()): before playable,
+   * the work counted is then the work needed, not whatever fits in the frame
+   * (ADR-019 amendment 1: work is counted the same on every machine).
    * True once every block is scanned.
    */
-  step(budgetMs: number, phase?: "loading" | "playing"): boolean;
+  step(budgetMs: number, phase?: "loading" | "playing", enough?: () => boolean): boolean;
   /** What the last step did (ADR-017 and its amendment 1): units (for information), layout reads and elements walked. */
   readonly lastWork: { units: number; layoutReads: number; elementsWalked: number };
   /** The level as scanned so far. */
@@ -378,6 +381,8 @@ export const createScanner = (o: ScannerOptions): Scanner => {
   };
   let queue: NormBlock<Node>[] | null = null; // blocks left to measure, nearest the viewport first
   let job: Job | null = null;
+  /** Counts the events that can change band(): the queue placed, a block finished. */
+  let bandChanges = 0;
   const platforms = new Map<number, PlatformInput[]>();
   let maxStepMs = 0;
 
@@ -451,6 +456,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
       queue = kept.filter((b) => !reused.has(b));
       previous = new Map();
       sortQueue();
+      bandChanges++;
       return true;
     }
     if (job === null) {
@@ -462,6 +468,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
     if (job.span >= spans.length) {
       finishBlock(job.block, job.fragments);
       job = null;
+      bandChanges++;
       return true;
     }
     if (job.fragmenter === null) {
@@ -506,7 +513,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
   let lastWork = { units: 0, layoutReads: 0, elementsWalked: 0 };
 
   return {
-    step: (budgetMs, phase = "loading") => {
+    step: (budgetMs, phase = "loading", enough) => {
       const start = o.now();
       const reserve = Math.min(pausedShare > 0.05 ? pauseMs : spikeMs, budgetMs / 2) + TICK_MS;
       const limit = phase === "playing" ? Math.min(PLAY_PLAN_MS, budgetMs) : budgetMs - reserve;
@@ -517,6 +524,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
       for (let first = true; ; first = false) {
         const t = o.now();
         if (!first && t - start + typicalMs > limit) break;
+        const changesBefore = bandChanges;
         const more = unit();
         units++;
         const d = o.now() - t;
@@ -525,6 +533,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
         spikeMs = Math.max(spikeMs, d);
         pauseMs = Math.max(pauseMs, d);
         if (!more) break;
+        if (enough && bandChanges !== changesBefore && enough()) break; // band() only moves when a block finishes
       }
       lastWork = { units, layoutReads: layoutReads - readsBefore, elementsWalked: normalizer.walked - walkedBefore };
       pausedShare = pausedShare * 0.95 + (slowest >= Math.max(0.8, 5 * typicalMs) ? 0.05 : 0);
