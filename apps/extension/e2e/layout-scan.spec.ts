@@ -134,10 +134,16 @@ for (const page of manifest().pages) {
 // after 6–7 frames (ruling 3), where a 95th percentile is just the slowest frame
 // (clarification proposed with the week 2 rulings; the numbers are unchanged).
 const LONGEST = [...manifest().pages.filter((p) => p.engine === "legacy")].sort((a, b) => pageHtml(b).length - pageHtml(a).length)[0]!.pageName;
-// Ruling 1 on the week 3 report: at least 60 loading frames and 1,000 play frames.
+// Ruling 1 on the week 3 report: at least 60 loading frames. Answer 5 on the week 6 report:
+// pool summons until the play p99 is stable, not rerun the job. At least 3,000 play frames,
+// then stop once the running play p99 after each of the last 3 summons lies within ±0.1 ms
+// (a spread of at most 0.2 ms). If it hasn't settled by 40 summons, the test fails: the
+// sample is too noisy to judge, which is a finding, not a pass. The 4 ms cap is unchanged.
 const MIN_LOADING_FRAMES = 60;
-const MIN_PLAYING_FRAMES = 1_000;
-const MAX_SUMMONS = 20;
+const MIN_PLAYING_FRAMES = 3_000;
+const STABLE_SUMMONS = 3;
+const STABLE_SPREAD_MS = 0.2;
+const MAX_SUMMONS = 40;
 // ADR-017 and its amendment 1: the scan's own work per frame, counted the same on every
 // machine (the hard check of ruling 2): layout reads and elements walked, not "units"
 // (a block placement and a line measurement differ ~100x in cost). Calibrated on the
@@ -150,13 +156,19 @@ const WORK_CAP = { loading: { layoutReads: 2_200, elementsWalked: 4_000 }, playi
 const pct = (xs: number[], q: number) => [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.ceil(xs.length * q) - 1)] as number;
 
 test(`scan frames stay within budget on the longest fixture (${LONGEST}), pooled over summons`, async ({ context, serviceWorker }) => {
-  test.setTimeout(600_000);
+  test.setTimeout(1_200_000);
   const url = articleUrl(LONGEST);
   const loading: number[] = [];
   const playing: number[] = [];
   const work = { loading: { units: 0, layoutReads: 0, elementsWalked: 0 }, playing: { units: 0, layoutReads: 0, elementsWalked: 0 } };
   let summons = 0;
-  while ((loading.length < MIN_LOADING_FRAMES || playing.length < MIN_PLAYING_FRAMES) && summons < MAX_SUMMONS) {
+  const runningP99: number[] = []; // the pooled play p99 after each summon
+  const settled = () => {
+    const last = runningP99.slice(-STABLE_SUMMONS);
+    return last.length === STABLE_SUMMONS && Math.max(...last) - Math.min(...last) <= STABLE_SPREAD_MS;
+  };
+  const enough = () => loading.length >= MIN_LOADING_FRAMES && playing.length >= MIN_PLAYING_FRAMES && settled();
+  while (!enough() && summons < MAX_SUMMONS) {
     summons++;
     const tab = await context.newPage();
     await tab.setViewportSize({ width: 1280, height: 800 });
@@ -181,14 +193,16 @@ test(`scan frames stay within budget on the longest fixture (${LONGEST}), pooled
       work[phase].layoutReads = Math.max(work[phase].layoutReads, st.perf.maxScanWork[phase].layoutReads);
       work[phase].elementsWalked = Math.max(work[phase].elementsWalked, st.perf.maxScanWork[phase].elementsWalked);
     }
+    if (playing.length > 0) runningP99.push(pct(playing, 0.99));
     await toggleGame(serviceWorker, url); // dismiss
     await tab.close();
   }
 
   const summary = (xs: number[]) => `${xs.length} frames, p95 ${pct(xs, 0.95).toFixed(2)} ms, p99 ${pct(xs, 0.99).toFixed(2)} ms, max ${Math.max(...xs).toFixed(2)} ms`;
-  console.log(`${LONGEST} scan over ${summons} summons: before playable ${summary(loading)}; during play ${summary(playing)}; most work in a frame ${JSON.stringify(work)}`);
+  console.log(`${LONGEST} scan over ${summons} summons: before playable ${summary(loading)}; during play ${summary(playing)}; running play p99 ${runningP99.map((x) => x.toFixed(2)).join(", ")} ms; most work in a frame ${JSON.stringify(work)}`);
   expect(loading.length).toBeGreaterThanOrEqual(MIN_LOADING_FRAMES);
   expect(playing.length).toBeGreaterThanOrEqual(MIN_PLAYING_FRAMES);
+  expect(settled(), `play p99 didn't settle within ±${STABLE_SPREAD_MS / 2} ms over ${STABLE_SUMMONS} summons in ${MAX_SUMMONS}`).toBe(true);
   // Wall clock (ruling 4; ruling 2 on the week 3 report).
   expect(pct(loading, 0.95)).toBeLessThanOrEqual(8);
   expect(Math.max(...loading)).toBeLessThanOrEqual(16);

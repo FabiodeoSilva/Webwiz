@@ -33,10 +33,7 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 
 ## Current work (F0)
 
-Weeks 1–6 are merged (reports in the F0 week docs): slice 3 is in, normalization v1 is frozen at `NORM_VERSION` 5, and the anchor track is closed except for resolver bug fixes. The architect's answers on week 6 are in the extension doc v0.11. Now, in this order:
-
-1. Answers 3 and 5: the `Date.now` stub test for Planck; the scan-frame test pooled until its sample is stable.
-2. The F0 exit review against Section 16.1. Only S1's first playtest round stays open; it picks a provisional default density preset.
+Weeks 1–6 are merged (reports in the F0 week docs): slice 3 is in, normalization v1 is frozen at `NORM_VERSION` 5, and the anchor track is closed except for resolver bug fixes. The architect's answers on week 6 are in the extension doc v0.11. Answers 3 and 5 are in (the `Date.now` stub test; the scan-frame test pooled until stable). Next: the F0 exit review against Section 16.1. Only S1's first playtest round stays open; it picks a provisional default density preset.
 
 Slice 4 (saving and link travel through the relay, with the anchor's context, `normVersion` and `copies`) and S12 (ghost runs) are M1 work.
 
