@@ -480,6 +480,12 @@ The rules are unchanged from v0.1:
 - one-way contacts through `pre-solve`
 - thrown props are `bullet` bodies (continuous collision detection)
 - sleeping on; ≤ 30 dynamic props
+- **Built (slice 3b):** `sim/src/physics.ts`, Planck 1.5.1 behind one file.
+  - Fixed 1/60 s steps; static bodies rebuilt each step from the Level near props, in id order, up to the cap; the page's sides and bottom are walls.
+  - The one-way rule is positional: a contact counts while the prop's bottom is at or above the line, within 2 px. A velocity test flickered on the solver's ±1e-15 at rest and kept props awake.
+  - Props fall with the wizard's gravity (2200 px/s²). That adds 1.15 m/s per step, over Box2D's 1 m/s restitution threshold, so prop restitution stays 0 (`content`): any bounce would re-apply every step and nothing would rest.
+  - A throw is capped at the lower of `throwSpeedMax` and the ADR-001 speed cap; its spin is the only randomness, from `protocol`'s seeded generator (`seededRng`, mulberry32, with test vectors).
+  - Checked before adding it: MIT, no dependencies (`stage-js` is an optional peer for Planck's testbed only), no WebAssembly, no remote loading, no `eval` or `new Function`; `Math.random` only in a helper nothing calls; one `Date.now`, which times each step for Planck's own profile and never reaches the simulation. Wrapper and Planck bundle to about 47 KB gzipped.
 
 **Grab sequence:**
 1. **Hit-test** within the wizard's reach and classify what's there (Section 5.4.1). An element can be grabbed if its profile has the `liftable` ability. The MVP grants it to headings, images, links and single words (found through `textMap`). After M3, any other element can be lifted as a **labeled crate**: a snapshot made of its tag, a short text excerpt and its sampled colors.

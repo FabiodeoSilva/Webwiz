@@ -11,7 +11,8 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@webwiz/content": "workspace:*",
     "@webwiz/protocol": "workspace:*",
-    "@webwiz/content": "workspace:*"
+    "planck": "1.5.1"
   }
 }
