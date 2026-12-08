@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockRef, blockTable, codePointStart, fuzzyFind, normalize, quoteSimilarity, relocate } from "../src/index.js";
+import { blockRef, blockTable, codePointStart, fuzzyFind, normalize, quoteSimilarity, relocate, resolveOffset } from "../src/index.js";
 import { contentTree } from "./support/html.js";
 
 // ADR-001's backup ladder (ADR-020), steps 1 to 6; S11's revision test measures it on real edits.
@@ -158,6 +158,22 @@ describe("relocating an offset in the block found", () => {
   it("keeps it within the text, on a code point", () => {
     expect(relocate(ref, 30, "Short 😀")).toBe(8); // the end
     expect(relocate(ref, 2, "x😀y")).toBe(1); // never between a surrogate pair's halves
+  });
+});
+
+describe("an offset's confidence (week 5, ruling 1)", () => {
+  const text = "Pop-up toasters followed in 1919.";
+  const ref = blockRef(read(`<p>${text}</p>`)[0]!);
+  it("keeps the block's confidence in unchanged text", () => {
+    expect(resolveOffset(ref, 7, text, "high")).toEqual({ offset: 7, confidence: "high", relocated: false });
+  });
+  it("is at most medium once relocate had to move it, even on a block found at high", () => {
+    expect(resolveOffset(ref, 7, "As noted, " + text, "high")).toEqual({ offset: 17, confidence: "medium", relocated: true });
+    expect(resolveOffset(ref, 7, text.replace("1919", "1920"), "high")).toMatchObject({ offset: 7, confidence: "medium", relocated: true });
+  });
+  it("never raises a lower confidence", () => {
+    expect(resolveOffset(ref, 7, "As noted, " + text, "medium").confidence).toBe("medium");
+    expect(resolveOffset(ref, 7, "As noted, " + text, "low").confidence).toBe("low");
   });
 });
 
