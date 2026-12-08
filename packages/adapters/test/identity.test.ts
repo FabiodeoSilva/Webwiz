@@ -1,6 +1,6 @@
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
-import { isEligibleArticle, langFromHost, readPageIdentity } from "../src/index.js";
+import { isEligibleArticle, isSupportedEdition, langFromHost, readPageIdentity } from "../src/index.js";
 
 const parse = (html: string, url = "https://en.wikipedia.org/wiki/Clockwork_kettle") =>
   new new Window({ url }).DOMParser().parseFromString(html, "text/html") as unknown as Document;
@@ -105,5 +105,16 @@ describe("isEligibleArticle (Section 5.2)", () => {
     ["a page with no MediaWiki classes", ""],
   ])("rejects %s", (_name, classes) => {
     expect(isEligibleArticle(body(classes))).toBe(false);
+  });
+});
+
+describe("isSupportedEdition (week 4 ruling 1: Season 0 is English only)", () => {
+  it("accepts the English edition, the old mobile host included", () => {
+    expect(isSupportedEdition("en.wikipedia.org")).toBe(true);
+    expect(isSupportedEdition("en.m.wikipedia.org")).toBe(true);
+  });
+  it("turns every other edition away, right-to-left ones included", () => {
+    for (const host of ["de.wikipedia.org", "he.wikipedia.org", "ar.wikipedia.org", "simple.wikipedia.org", "www.wikipedia.org", "en.wikipedia.org.example.com", "wikipedia.org"])
+      expect(isSupportedEdition(host), host).toBe(false);
   });
 });

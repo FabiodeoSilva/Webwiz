@@ -46,6 +46,22 @@ const charRect = (range: Range, node: Node, k: number, end = k + 1): DOMRect | u
 
 const nodeLength = (span: TextSpan<Node>) => span.norm.length - 1;
 
+const breaksOf = new WeakMap<NormBlock<Node>, readonly number[]>();
+/**
+ * Where each text node of a block starts, in block offsets, sorted: the browser's
+ * caret never crosses a text node, so a grapheme never does either (grapheme.ts).
+ */
+export const textBreaks = (block: NormBlock<Node>): readonly number[] => {
+  let out = breaksOf.get(block);
+  if (!out) {
+    const set = new Set<number>();
+    for (const span of block.spans ?? []) if (nodeLength(span) > 0 && (span.norm[0] ?? 0) > 0) set.add(span.norm[0]!);
+    out = [...set].sort((a, b) => a - b);
+    breaksOf.set(block, out);
+  }
+  return out;
+};
+
 /**
  * The block character under a document point, snapped to a whole grapheme; a box
  * anchor for a block without text (a figure); null outside every block.
@@ -76,7 +92,7 @@ export const anchorAt = (reading: Reading, point: PagePoint): Anchor | null => {
     const at = charNear(range, block, cx, cy);
     if (at) {
       const offset = Math.min(at.span.norm[at.k] ?? 0, block.text.length - 1);
-      return { kind: "text", block: blockRef(block), offset: snapToGrapheme(block.text, offset) };
+      return { kind: "text", block: blockRef(block), offset: snapToGrapheme(block.text, offset, textBreaks(block)) };
     }
   }
   if (!boxHit) return null;
@@ -187,7 +203,7 @@ export const boxOf = (reading: Reading, anchor: Anchor): PageBox | null => {
   }
   if (anchor.offset >= block.text.length && block.text.length > 0) {
     // After the last character (a caret there): a zero-width box at its trailing edge.
-    const last = boxOf(reading, { ...anchor, offset: snapToGrapheme(block.text, block.text.length - 1) });
+    const last = boxOf(reading, { ...anchor, offset: snapToGrapheme(block.text, block.text.length - 1, textBreaks(block)) });
     if (!last) return null;
     const rtl = el.ownerDocument.defaultView?.getComputedStyle(el).direction === "rtl";
     return { x: rtl ? last.x : last.x + last.w, y: last.y, w: 0, h: last.h };
@@ -202,7 +218,7 @@ export const boxOf = (reading: Reading, anchor: Anchor): PageBox | null => {
     return before ? { x: before.x + before.w, y: before.y, w: 0, h: before.h } : null;
   }
   // The whole grapheme: up to where the next one starts, within this text node.
-  const next = graphemeAt(block.text, offset).end;
+  const next = graphemeAt(block.text, offset, textBreaks(block)).end;
   const n = nodeLength(at.span);
   let end = at.k + 1;
   // (Raw units that repeat an offset are collapsed whitespace: not part of it.)

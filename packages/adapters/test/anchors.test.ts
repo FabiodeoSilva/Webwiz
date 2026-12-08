@@ -3,7 +3,7 @@
 import { blockRef } from "@webwiz/protocol";
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
-import { anchorOfCaret, boxOf, pointOf, readPage } from "../src/index.js";
+import { anchorOfCaret, boxOf, pointOf, readPage, textBreaks } from "../src/index.js";
 
 const page = () => {
   const html = `<!doctype html><html><body><div class="mw-parser-output"><h2>History</h2><p>Some  <b>bold</b> text.</p></div></body></html>`;
@@ -65,5 +65,15 @@ describe("exact anchors", () => {
     const r = withBoxes(`<p>abc</p>`);
     expect(boxOf(r, text(r, 2))).toMatchObject({ x: 20, w: 10 });
     expect(boxOf(r, text(r, 3))).toMatchObject({ x: 30, w: 0 });
+  });
+});
+
+describe("textBreaks", () => {
+  it("lists where each text node of a block starts", () => {
+    const html = `<!doctype html><html><body><div class="mw-parser-output"><p>x <span>🏼</span> y</p></div></body></html>`;
+    const doc = new new Window().DOMParser().parseFromString(html, "text/html") as unknown as Document;
+    const r = readPage(doc.querySelector(".mw-parser-output") as Element);
+    const block = r.blocks.find((b) => b.text === "x 🏼 y")!;
+    expect(textBreaks(block)).toEqual([2, 4]);
   });
 });
