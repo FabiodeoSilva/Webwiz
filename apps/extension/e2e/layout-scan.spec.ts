@@ -149,7 +149,7 @@ const WORK_CAP = { loading: { layoutReads: 2_200, elementsWalked: 4_000 }, playi
 
 const pct = (xs: number[], q: number) => [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.ceil(xs.length * q) - 1)] as number;
 
-test(`scan frames stay within budget on the longest fixture (${LONGEST}), pooled over summons`, async ({ context, serviceWorker }) => {
+test(`scan frames stay within budget on the longest fixture (${LONGEST}), pooled over summons`, { tag: "@timing" }, async ({ context, serviceWorker, timing }) => {
   test.setTimeout(600_000);
   const url = articleUrl(LONGEST);
   const loading: number[] = [];
@@ -189,11 +189,14 @@ test(`scan frames stay within budget on the longest fixture (${LONGEST}), pooled
   console.log(`${LONGEST} scan over ${summons} summons: before playable ${summary(loading)}; during play ${summary(playing)}; most work in a frame ${JSON.stringify(work)}`);
   expect(loading.length).toBeGreaterThanOrEqual(MIN_LOADING_FRAMES);
   expect(playing.length).toBeGreaterThanOrEqual(MIN_PLAYING_FRAMES);
-  // Wall clock (ruling 4; ruling 2 on the week 3 report).
-  expect(pct(loading, 0.95)).toBeLessThanOrEqual(8);
-  expect(Math.max(...loading)).toBeLessThanOrEqual(16);
-  expect(pct(playing, 0.95)).toBeLessThanOrEqual(2);
-  expect(pct(playing, 0.99)).toBeLessThanOrEqual(4);
+  // Wall clock (ruling 4; ruling 2 on the week 3 report): nightly and on the reference
+  // machine only (ADR-022, decision 3). The work caps below run every time.
+  if (timing) {
+    expect(pct(loading, 0.95)).toBeLessThanOrEqual(8);
+    expect(Math.max(...loading)).toBeLessThanOrEqual(16);
+    expect(pct(playing, 0.95)).toBeLessThanOrEqual(2);
+    expect(pct(playing, 0.99)).toBeLessThanOrEqual(4);
+  }
   // The scan's own work, every frame (ADR-017).
   for (const phase of ["loading", "playing"] as const) {
     expect(work[phase].layoutReads, `${phase} layout reads`).toBeLessThanOrEqual(WORK_CAP[phase].layoutReads);

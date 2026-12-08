@@ -9,6 +9,12 @@ export type ExtensionOptions = {
   expectedLatencyMs: number;
   /** Playwright turns Chrome's back/forward cache off by default; tests of restores turn it back on. */
   backForwardCache: boolean;
+  /**
+   * Whether wall-clock percentiles are asserted (ADR-022, decision 3). Off in the
+   * pull-request lane, which keeps every counted check; on in the nightly "timing"
+   * project and on the reference machine.
+   */
+  timing: boolean;
 };
 
 const PAGES = new URL("./pages/", import.meta.url).pathname;
@@ -150,6 +156,7 @@ export const test = base.extend<ExtensionOptions & { context: BrowserContext; se
   extensionPath: ["", { option: true }],
   expectedLatencyMs: [0, { option: true }],
   backForwardCache: [false, { option: true }],
+  timing: [false, { option: true }],
   context: async ({ extensionPath, backForwardCache }, use) => {
     const path = resolve(extensionPath);
     if (!existsSync(join(path, "manifest.json"))) throw new Error(`No e2e build at ${path}: run \`pnpm build:e2e\`.`);

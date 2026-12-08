@@ -125,6 +125,9 @@ jobs:
       - name: The whole suite at 0 and 250 ms, start-up at both, tunneling, playtest
         if: steps.fresh.outputs.skip != 'true'
         run: pnpm --filter @webwiz/extension exec playwright test --project e2e --project latency-250 --project startup --project startup-250 --project tunneling --project playtest
+      - name: Wall-clock percentiles, alone on one worker (frame and scan budgets)
+        if: steps.fresh.outputs.skip != 'true'
+        run: pnpm --filter @webwiz/extension exec playwright test --project timing --workers=1
       - name: S11 pairwise
         if: steps.fresh.outputs.skip != 'true'
         run: pnpm --filter @webwiz/extension exec playwright test --project s11-matrix

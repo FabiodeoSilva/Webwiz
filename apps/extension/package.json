@@ -13,6 +13,7 @@
     "test:e2e:zero": "pnpm build:e2e && playwright test --project e2e --project playtest",
     "verify:e2e": "pnpm build:e2e && playwright test --project e2e --project latency-250-core --project startup --reporter=dot",
     "test:latency": "pnpm build:e2e && playwright test --project latency-250",
+    "test:timing": "wxt build --mode e2e && playwright test --project timing --workers=1",
     "test:matrix": "pnpm build:e2e && playwright test --project s11-matrix",
     "test:startup": "wxt build --mode e2e && WXT_LATENCY_MS=250 WEBWIZ_OUT_DIR=.output/latency-250 wxt build --mode e2e && playwright test --project startup --project startup-250",
     "startup:reference": "STARTUP_BUDGET_MS=500 pnpm test:startup",
