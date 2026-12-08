@@ -344,6 +344,8 @@ type ElementProfile = {
 type Material = "paper" | "stone" | "glass" | "wood" | "rope" | "rune" | "echo" | "switch" | "crate";
 ```
 
+**Built, minimal (slice 3c):** `adapters/wikipedia/classifier.ts` with the rules in `content/classifier.ts`. Rules match tags; the first rule naming a tag wins; profiles are cached per element. A rule's `lift` says what a grab takes: the element (headings, images, links) or the single word under the point (paragraph text, `p` and `dd`; word boundaries from `Intl.Segmenter`). `liftableAt(reading, classifier, root, point)` returns the innermost liftable element under the point, with its box, text and source anchor (ADR-008), or null. Only what the reading holds is liftable: text normalization skips (citation markers, edit links, navigation) never is, and neither is an image no block holds (a multi-image template isn't a block in normalization v1). An image's source is a box anchor on its figure block. Checked on every full-page fixture in Chromium (`e2e/classifier.spec.ts`).
+
 **The three tiers:**
 
 | Tier | Who gets it | What it means |
