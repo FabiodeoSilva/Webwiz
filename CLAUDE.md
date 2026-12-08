@@ -4,11 +4,11 @@ Guidance for Claude Code sessions in this repository.
 
 Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in the game). Players are wizards who run, jump, grab and fight on real article pages. Season 0 is a **single-player MVP**: a Chrome and Edge Manifest V3 extension, built with the hooks multiplayer needs later.
 
-**Current phase: F0, Foundations** (extension doc, Section 16.1). Prove the riskiest assumptions in code before any feature work.
+**Current phase: M1, the playground** (extension doc, Section 16; designed in ADR-021). F0 is done except S1's first playtest round, which the owner is running.
 
 ## Source of truth
 
-- `docs/architecture/WebWizard_Extension_Architecture.md` (v0.9): how the extension is built, ADR-005 to ADR-010 and ADR-016, spikes, CI gates, build order.
+- `docs/architecture/WebWizard_Extension_Architecture.md` (v0.11): how the extension is built, ADR-005 to ADR-010, ADR-016 to ADR-021, spikes, CI gates, build order.
 - `docs/architecture/WebWizard_Architecture_ADRs.md` (v1.8): cross-cutting decisions, ADR-001 to ADR-004 and ADR-011 to ADR-015.
 - The extension doc wins on implementation detail; the ADR doc wins on cross-cutting decisions.
 - If the work needs something the docs don't cover, or would contradict them, stop and ask, or propose the doc or ADR change in the same PR. Don't invent architecture in code.
@@ -31,16 +31,21 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 13. **Season 0 saved items** carry `origin: "local"` and `season: "s0"` (ADR-011).
 14. **No Wikipedia marks** in our names, icons or art; in the game it's "the Great Library". All interface text lives in locale files.
 
-## Current work (F0)
+## Current work (M1)
 
-Weeks 1–5 are merged (reports in the F0 week docs). Normalization v1 is frozen at `NORM_VERSION` 5 and the anchor track is closed (week 5 rulings; extension doc v0.10). F0 ends at the freeze, slice 3 and S1's first playtest round (Section 16.1). Week 6, in this order:
+F0 is merged (reports in the F0 week docs): normalization v1 frozen at `NORM_VERSION` 5, slice 3 built. M1, in this order (ADR-021's action items):
 
-1. **Slice 3:** the write queue; the Planck wrapper; the classifier; grab, carry, throw and heal through `withLatency(LocalRoomAuthority)`; the latency gate with a real 250 ms grab round trip; the tunneling measurement (zero pass-throughs) in CI.
-2. **Then** the 250 ms project joins the start-up job (ruling 4), and S1's first round.
+1. **The week 6 rulings** (extension doc, Section 17, v0.11), and the F0 exit review with S1 round 1 open.
+2. **The default shortcut**, checked against Chrome's shortcuts and Wikipedia's Alt+Shift access keys.
+3. **Every element responds:** classifier tier 1 for everything, the four MVP materials, S10's coverage gate; hints, the selected target (Tab), inspect (Q), hit reactions; the element-count gate.
+4. **The pause menu** (Esc) and full restore on crash and navigation.
+5. **Link travel, basic:** touch a main-namespace link (F) and arrive holding one item in `activeGame`; saved anchors with context, the revision, `normVersion` and `copies`.
+6. **Consent and stats** end to end to a test sink; the production endpoint stays empty.
+7. **Spike S12,** ghost runs, local only; then S1's preset as the default.
 
-Slice 4 (saving and link travel, through the relay, with the anchor's context and `normVersion`) and S12 (ghost runs) are M1 work.
+M2 (the Store, inventory in `local`, the other page actions, back/forward cache, updates, the badges notice) and M3 (combat) come after.
 
-**Not in F0:** servers, accounts, payments, chat, the Safari app, the browser version, sites other than Wikipedia.
+**Not in M1:** servers, accounts, payments, chat, the Safari app, the browser version, sites other than Wikipedia.
 
 ## CI gates (must stay green)
 
