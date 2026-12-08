@@ -9,7 +9,7 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 ## Source of truth
 
 - `docs/architecture/WebWizard_Extension_Architecture.md` (v0.12): how the extension is built, ADR-005 to ADR-010, ADR-016 to ADR-021, spikes, CI gates, build order.
-- `docs/architecture/WebWizard_Architecture_ADRs.md` (v1.8): cross-cutting decisions, ADR-001 to ADR-004 and ADR-011 to ADR-015.
+- `docs/architecture/WebWizard_Architecture_ADRs.md` (v1.9): cross-cutting decisions, ADR-001 to ADR-004 and ADR-011 to ADR-015.
 - The extension doc wins on implementation detail; the ADR doc wins on cross-cutting decisions.
 - If the work needs something the docs don't cover, or would contradict them, stop and ask, or propose the doc or ADR change in the same PR. Don't invent architecture in code.
 - When code changes behavior the docs describe, update the docs in the same PR.
