@@ -101,7 +101,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Install Chromium for Playwright
         run: pnpm --filter @webwiz/extension exec playwright install --with-deps chromium
-      - name: Start-up (summon → playable, scan units before playable)
+      - name: Start-up at 0 and 250 ms (summon → playable, scan units before playable)
         run: pnpm test:startup
       - name: Tunneling (slice 3f, props thrown at the speed cap onto scanned lines)
         run: pnpm --filter @webwiz/extension exec playwright test --project tunneling

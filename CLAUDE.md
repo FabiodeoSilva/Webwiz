@@ -84,7 +84,7 @@ Fill these in as the scripts land, and keep them current:
 - `pnpm lint`: ESLint, including the import rules
 - `pnpm typecheck`: TypeScript in every package (`sim` and `protocol` compile without the DOM library)
 - `pnpm gates`: permissions, bundle budget, no WebAssembly or remote code (needs `pnpm build` first)
-- `pnpm test:startup`: the start-up gate (Playwright), its own CI job
+- `pnpm test:startup`: the start-up gate (Playwright) at 0 and 250 ms, its own CI job
 - `pnpm test:tunneling`: slice 3f's tunneling measurement (Playwright scans the longest fixtures, the throws run in Node), in CI's start-up job
 - `pnpm test:matrix`: S11's layout matrix (Playwright); pairwise by default, the full matrix with `S11_MATRIX=full`
 - `pnpm check`: lint, typecheck, test, build and gates; `pnpm test:e2e`, `pnpm test:startup` and `pnpm test:matrix` cover the rest of the CI gates
