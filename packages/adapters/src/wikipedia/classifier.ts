@@ -37,17 +37,31 @@ export type GrabTarget = {
 };
 
 export const createClassifier = (rules: readonly ClassifierRule[]) => {
-  const byTag = new Map<string, ElementProfile>();
+  // Per tag, the rules that could match it, in rule order: those naming the tag and
+  // those naming no tag. Elements of a tag no rule names try only the tagless rules.
+  const anyTag = rules.filter((r) => !r.tags);
+  const byTag = new Map<string, ClassifierRule[]>();
+  for (const rule of rules) for (const tag of rule.tags ?? []) byTag.set(tag, rules.filter((r) => !r.tags || r.tags.includes(tag)));
+  const profiles = new Map<ClassifierRule, ElementProfile>();
   for (const rule of rules) {
-    const { tags, ...profile } = rule;
-    for (const tag of tags) if (!byTag.has(tag)) byTag.set(tag, profile);
+    const { tags: _t, classes: _c, roles: _r, ...profile } = rule;
+    profiles.set(rule, profile);
   }
+  const matches = (rule: ClassifierRule, el: Element): boolean => {
+    if (rule.classes && !rule.classes.some((c) => el.classList.contains(c))) return false;
+    if (rule.roles) {
+      const role = el.getAttribute("role");
+      if (!role || !rule.roles.includes(role)) return false;
+    }
+    return true;
+  };
   const cache = new WeakMap<Element, ElementProfile>();
   /** The element's profile, classified the first time it's asked for, then cached. */
   const profileOf = (el: Element): ElementProfile => {
     let p = cache.get(el);
     if (!p) {
-      p = byTag.get(el.localName) ?? UNKNOWN;
+      const rule = (byTag.get(el.localName) ?? anyTag).find((r) => matches(r, el));
+      p = rule ? profiles.get(rule)! : UNKNOWN;
       cache.set(el, p);
     }
     return p;
