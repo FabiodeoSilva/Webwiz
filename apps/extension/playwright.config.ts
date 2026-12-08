@@ -12,6 +12,8 @@ export default defineConfig<ExtensionOptions>({
   workers: Number(process.env["PW_WORKERS"] ?? 1),
   // Quiet output (ADR-022, decision 6): one dot per test, failures in full.
   reporter: process.env["CI"] ? [["github"], ["dot"]] : "dot",
+  // Locally, measurement logs stay out of the output (ADR-022: quiet output); PW_VERBOSE=1 shows them. CI keeps them.
+  quiet: !process.env["CI"] && !process.env["PW_VERBOSE"],
   use: { trace: "off" },
   projects: [
     { name: "e2e", testIgnore: [/playtest\.spec\.ts/, /anchors-matrix\.spec\.ts/, /startup\.spec\.ts/, /tunneling\.spec\.ts/], use: { extensionPath: ".output/chrome-mv3-e2e", expectedLatencyMs: 0 } },
