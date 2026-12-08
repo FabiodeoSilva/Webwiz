@@ -17,6 +17,7 @@ import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type GameInstance } from "./game-ins
 import { isDismissKey } from "./input";
 import { startPlay } from "./play";
 import { createProps } from "./props";
+import { createTargeting } from "./targeting";
 import { mountPlaytestTools } from "./playtest";
 
 export type StartResult = "started" | "already-running" | "ineligible" | "other-edition" | "no-identity" | "orphaned";
@@ -155,6 +156,18 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       now: () => win.performance.now(),
     });
     disposables.add(() => props.dispose());
+    const i18n = (globalThis as unknown as { chrome?: { i18n?: { getMessage(key: string): string } } }).chrome?.i18n;
+    const targeting = createTargeting({
+      win,
+      root: contentRoot(doc) as Element,
+      layer,
+      screen,
+      reading: () => props.reading(),
+      classifier: props.classifier,
+      t: (key) => i18n?.getMessage(key) ?? "",
+      now: () => win.performance.now(),
+    });
+    disposables.add(() => targeting.dispose());
     const play = startPlay({
       doc,
       win,
@@ -167,6 +180,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       // Frames run outside this start-up's try, so each one ends the game on a crash itself.
       guard: (work) => startOrTeardown(work, end),
       props,
+      targeting,
+      layerElements: () => [...layer.root.querySelectorAll("*")].filter((el) => el.localName !== "style").length,
     });
 
     // S1 playtest build only: the tuning panel and the level inspector.
@@ -180,7 +195,9 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       level: () => play.level(),
       setDensity: (density) => play.setDensity(density),
       // End-to-end builds only: grab at a document point, as if it were in reach.
-      ...(import.meta.env.MODE === "e2e" ? { grabAt: (p: { x: number; y: number }) => props.grabAt(p.x, p.y) } : {}),
+      ...(import.meta.env.MODE === "e2e"
+        ? { grabAt: (p: { x: number; y: number }) => props.grabAt(p.x, p.y), placeWizard: (p: { x: number; y: number }) => play.place(p.x, p.y) }
+        : {}),
     };
     disposables.add(() => {
       delete registry[GAME_INSTANCE_KEY];

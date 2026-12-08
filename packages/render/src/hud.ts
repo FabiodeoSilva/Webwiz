@@ -1,0 +1,98 @@
+// The HUD (extension doc, Section 5.10; ADR-021, decisions 3 and 4) on the screen layer:
+// the selected target's name, the inspect card, and a polite live region that
+// announces what the card shows. Every string arrives already localized (rule 14)
+// and is set with textContent: page text never enters our layers as HTML (rule 1).
+import type { ScreenLayer } from "./screen-layer.js";
+
+const CSS = `
+.hud-target {
+  position: absolute; left: 16px; bottom: 16px; max-width: min(360px, calc(100vw - 32px));
+  padding: 4px 10px; border-radius: 6px; box-sizing: border-box;
+  background: rgba(43, 36, 96, .9); color: #fff; border: 1px solid #f5d76e;
+  font: 13px/1.4 system-ui, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.card {
+  position: absolute; right: 16px; bottom: 16px; width: min(320px, calc(100vw - 32px));
+  padding: 12px 14px; border-radius: 8px; box-sizing: border-box;
+  background: #2b2460; color: #fff; border: 1px solid #f5d76e;
+  font: 14px/1.4 system-ui, sans-serif; box-shadow: 0 2px 12px rgba(0, 0, 0, .3);
+}
+.card .tag { font: bold 15px/1.3 ui-monospace, monospace; color: #f5d76e; margin: 0 0 6px; }
+.card .line { margin: 0 0 8px; }
+.card dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 12px; }
+.card dt { font-family: ui-monospace, monospace; opacity: .8; }
+.card dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+[hidden] { display: none !important; }
+`;
+
+export type InspectCard = { tag: string; line: string; properties: readonly (readonly [string, string])[] };
+
+export type Hud = {
+  /** Names the selected target; null hides the label. */
+  select(name: string | null): void;
+  /** Opens the inspect card, or closes it with null; an opened card is announced. */
+  inspect(card: InspectCard | null): void;
+  /** What the live region announced last. */
+  announced(): string;
+  destroy(): void;
+};
+
+export const createHud = (screen: ScreenLayer): Hud => {
+  const doc = screen.root.ownerDocument;
+  const make = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string) => {
+    const el = doc.createElement(tag);
+    if (cls) el.className = cls;
+    return el;
+  };
+  const style = make("style");
+  style.textContent = CSS;
+  const label = make("div", "hud-target");
+  label.setAttribute("aria-hidden", "true"); // the card's announcement carries it for screen readers
+  label.hidden = true;
+  const card = make("section", "card");
+  card.hidden = true;
+  const tag = make("p", "tag");
+  const line = make("p", "line");
+  const list = make("dl");
+  card.append(tag, line, list);
+  const live = make("div", "live");
+  live.setAttribute("role", "status");
+  live.setAttribute("aria-live", "polite");
+  screen.root.append(style, label, card, live);
+  let lastName: string | null = null;
+  let lastAnnounced = "";
+
+  return {
+    select(name) {
+      if (name === lastName) return;
+      lastName = name;
+      label.hidden = name === null;
+      label.textContent = name ?? "";
+    },
+    inspect(next) {
+      if (!next) {
+        card.hidden = true;
+        return;
+      }
+      tag.textContent = next.tag;
+      line.textContent = next.line;
+      list.replaceChildren(
+        ...next.properties.flatMap(([k, v]) => {
+          const dt = make("dt");
+          dt.textContent = k;
+          const dd = make("dd");
+          dd.textContent = v;
+          return [dt, dd];
+        }),
+      );
+      card.hidden = false;
+      lastAnnounced = `${next.tag}. ${next.line}`;
+      live.textContent = lastAnnounced;
+    },
+    announced: () => lastAnnounced,
+    destroy: () => {
+      for (const el of [style, label, card, live]) el.remove();
+    },
+  };
+};

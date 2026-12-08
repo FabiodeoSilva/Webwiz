@@ -37,7 +37,9 @@ describe("keys → commands (Section 5.11)", () => {
     const input = createKeyInput(DEFAULT_BINDINGS);
     expect(press(input, "ArrowRight")).toBe("right");
     press(input, "ArrowRight"); // auto-repeat
-    expect(press(input, "KeyQ")).toBeNull(); // unbound: the page keeps it
+    expect(press(input, "KeyX")).toBeNull(); // unbound: the page keeps it
+    expect(press(input, "KeyQ")).toBe("inspect"); // targeting keys queue no sim command
+    expect(press(input, "Tab")).toBe("cycle");
     expect(input.drain()).toEqual([{ t: "move", x: 1 }]);
     expect(input.drain()).toEqual([]);
     release(input, "ArrowRight");
