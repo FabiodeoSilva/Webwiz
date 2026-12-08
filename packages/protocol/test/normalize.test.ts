@@ -7,8 +7,8 @@ const blocks = (body: string) => normalize(contentTree(page(body)));
 const texts = (body: string) => blocks(body).map((b) => [b.kind, b.text]);
 
 describe("normVersion", () => {
-  it("is draft version 4 until spikes S5 and S11 freeze a version", () => {
-    expect(NORM_VERSION).toBe(4);
+  it("is draft version 5 until spikes S5 and S11 freeze a version", () => {
+    expect(NORM_VERSION).toBe(5);
   });
 });
 
@@ -70,6 +70,31 @@ describe("block extraction", () => {
 
   it("passes the adapter's element reference through", () => {
     expect(blocks(`<p>a</p><h2>b</h2>`).map((b) => b.el)).toEqual(["p", "h2"]);
+  });
+});
+
+describe("formulas (week 4 rulings, 4)", () => {
+  const math = `<math class="mwe-math-element mwe-math-element-inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo>+</mo><mi>b</mi></mrow><annotation encoding="application/x-tex">{\\displaystyle a+b}</annotation></semantics></math>`;
+
+  it("make each math element one U+FFFC: its tokens and TeX are not text", () => {
+    const [b] = normalize(contentTree(page(`<p>sides of ${math} and ${math}.</p>`)));
+    expect(b?.text).toBe("sides of \uFFFC and \uFFFC.");
+  });
+
+  it("join the text around them like an inline element, adding no spaces", () => {
+    const [b] = normalize(contentTree(page(`<p>(${math})</p>`)));
+    expect(b?.text).toBe("(\uFFFC)");
+  });
+
+  it("count as one character in a block's quote and offsets", () => {
+    const [b] = normalize(contentTree(page(`<p>${math} is the sum</p>`)));
+    expect(b?.text).toBe("\uFFFC is the sum");
+    expect(quoteOf(b!.text)).toBe("\uFFFC is the sum");
+  });
+
+  it("are a block of their own when displayed alone", () => {
+    const blocks = normalize(contentTree(page(`<dl><dd>${math}</dd></dl><p>Then</p>`)));
+    expect(blocks.map((b) => b.text)).toEqual(["Then"]); // a dd isn't a block: nothing to anchor beyond the formula's box
   });
 });
 
