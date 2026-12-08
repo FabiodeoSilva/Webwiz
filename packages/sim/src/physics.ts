@@ -49,6 +49,13 @@ export type PropState = {
   sleeping: boolean;
 };
 
+/** A prop meeting the page: a platform it landed on, or a solid; x, y on the platform or the solid's face. */
+export type Hit = { prop: number; on: "platform" | "solid"; id: number; blockId: number; x: number; y: number; speed: number };
+/** Hits waiting to be taken; the rest of a burst is dropped. */
+export const MAX_HITS = 16;
+/** A prop's contact with the same platform or solid again within this many steps (a tumbling landing) is the same hit. */
+export const HIT_REPEAT_STEPS = 15;
+
 export type NewProp = { kind: PropKind; x: number; y: number; w: number; h: number };
 
 type Geometry = { kind: "platform" | "solid" | "wall"; id: number };
@@ -135,9 +142,51 @@ export const createPhysics = (opts: PhysicsOptions) => {
   /** Each prop's pose when the current step began, and when the one before began. */
   const posesAtStepStart = new Map<number, { now: Pose; prev: Pose | undefined }>();
 
+  const hits: Hit[] = [];
+  const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+  let stepCount = 0;
+  /** Each prop's last hit: what it hit and at which step. */
+  const lastHit = new Map<number, { key: string; step: number }>();
+  const pushHit = (hit: Hit) => {
+    const key = `${hit.on}:${hit.id}`;
+    const last = lastHit.get(hit.prop);
+    if (last && last.key === key && stepCount - last.step <= HIT_REPEAT_STEPS) return;
+    lastHit.set(hit.prop, { key, step: stepCount });
+    if (hits.length < MAX_HITS) hits.push(hit);
+  };
+  /** A hit for a contact between a flying prop and a platform (on top) or a solid, if it closes fast enough. */
+  const hitOf = (contact: Contact, top: boolean | null): void => {
+    const a = geometryOf(contact.getFixtureA());
+    const b = geometryOf(contact.getFixtureB());
+    const [geo, propData] = isProp(a) ? [b, a] : isProp(b) ? [a, b] : [null, null];
+    if (geo === null || propData === null || isProp(geo)) return;
+    const prop = props.get(propData.prop);
+    if (!prop || prop.mode === "carried") return;
+    const c = prop.body.getPosition();
+    const v = prop.body.getLinearVelocity();
+    const cx = px(c.x);
+    const cy = px(c.y);
+    if (geo.kind === "platform") {
+      const p = level.platforms[geo.id];
+      if (!p || top !== true || px(v.y) < physics.hitSpeedMin) return;
+      pushHit({ prop: prop.id, on: "platform", id: p.id, blockId: p.blockId, x: clamp(cx, p.x0, p.x1), y: p.y, speed: px(v.y) });
+    } else if (geo.kind === "solid") {
+      const s = level.solids[geo.id];
+      if (!s) return;
+      // The nearest point of the solid's box, and the speed along the line to it.
+      const x = clamp(cx, s.x, s.x + s.w);
+      const y = clamp(cy, s.y, s.y + s.h);
+      const d = Math.hypot(x - cx, y - cy);
+      const speed = d > 0 ? (px(v.x) * (x - cx) + px(v.y) * (y - cy)) / d : Math.hypot(px(v.x), px(v.y));
+      if (speed < physics.hitSpeedMin) return;
+      pushHit({ prop: prop.id, on: "solid", id: s.id, blockId: s.blockId, x, y, speed });
+    }
+  };
+
   world.on("begin-contact", (contact: Contact) => {
     const top = propOnTop(contact);
     if (top !== null) onTop.set(contact, top);
+    hitOf(contact, top);
   });
   world.on("end-contact", (contact: Contact) => {
     onTop.delete(contact);
@@ -228,6 +277,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
       at.y -= Math.max(0, below(lo));
       prop.body.setTransform({ x: m(at.x), y: m(at.y) }, at.angle);
       const v = prop.body.getLinearVelocity();
+      if (px(v.y) >= physics.hitSpeedMin) pushHit({ prop: prop.id, on: "platform", id: p.id, blockId: p.blockId, x: clamp(at.x, p.x0, p.x1), y: p.y, speed: px(v.y) });
       prop.body.setLinearVelocity({ x: v.x, y: Math.min(0, v.y) });
       return;
     }
@@ -338,6 +388,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
     world.destroyBody(prop.body);
     props.delete(id);
     posesAtStepStart.delete(id);
+    lastHit.delete(id);
+    for (let i = hits.length - 1; i >= 0; i--) if (hits[i]!.prop === id) hits.splice(i, 1);
   };
 
   /** A rescan's new level (Section 5.5): walls now, static bodies at the next step. */
@@ -352,6 +404,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
 
   /** One fixed step of 1/60 s. */
   const step = (): void => {
+    stepCount++;
     syncStatics();
     // A carried prop has to stop where it was taken to: its velocity holds for one step only.
     for (const prop of props.values()) {
@@ -400,6 +453,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
       const prop = get(id);
       return prop.body.isKinematic() ? prop.w * prop.h * physics.density[prop.kind] / (PX_PER_M * PX_PER_M) : prop.body.getMass();
     },
+    /** The hits since the last call, in the order they happened (and forgets them). */
+    takeHits: (): Hit[] => hits.splice(0),
     /** Static bodies alive now, and how many the props wanted before the cap. */
     statics: () => ({ alive: statics.size, wanted: staticsWanted }),
     speedCapPx,

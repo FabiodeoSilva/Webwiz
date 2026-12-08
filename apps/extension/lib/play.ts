@@ -18,8 +18,9 @@ import { createCommandLog } from "@webwiz/effects";
 import type { Disposables } from "@webwiz/platform";
 import { initialCamera, planCamera, type ScreenLayer } from "@webwiz/render";
 import { FIXED_DT, buildLevel, createWorld, fixedSteps, reanchor, step, type Level, type World } from "@webwiz/sim";
-import { createKeyInput, isTyping } from "./input";
+import { createKeyInput, heldAtGrab, isTyping } from "./input";
 import type { Props, PropsStatus } from "./props";
+import type { HitReactions, ReactionsStatus } from "./reactions";
 import type { Targeting, TargetingStatus } from "./targeting";
 
 /**
@@ -55,6 +56,7 @@ export type PlayOptions = {
   props: Props;
   /** Hints, the selected target and inspect (Section 5.11). */
   targeting: Targeting;
+  reactions: HitReactions;
   /** Elements in the document layer now (ADR-021, decision 10: at most 100 while playing). */
   layerElements(): number;
 };
@@ -97,6 +99,7 @@ export type PlayStatus = {
   };
   props: PropsStatus;
   targeting: TargetingStatus;
+  reactions: ReactionsStatus;
   /** The document layer's element count now and the most seen while playing (ADR-021, decision 10). */
   layer: { elements: number; maxElements: number };
 };
@@ -277,9 +280,11 @@ export const startPlay = (o: PlayOptions) => {
       const commands = i === 0 ? input.drain() : [];
       for (const c of commands) log.push(frameNo, c);
       prev = { x: world.wizard.x, y: world.wizard.y };
+      const grabHeld = heldAtGrab(world.held, commands);
       step(world, commands, FIXED_DT);
-      if (commands.some((c) => c.t === "grab")) o.props.press(world.wizard, world.held);
+      if (grabHeld) o.props.press(world.wizard, grabHeld);
       o.props.step(world.wizard);
+      o.reactions.queue(o.props.takeHits(), world.level);
       frameNo++;
     }
     const w = world.wizard;
@@ -337,6 +342,7 @@ export const startPlay = (o: PlayOptions) => {
       }
       if (world) {
         o.targeting.afterFrame(world.wizard, world.level);
+        if (o.reactions.due()) o.reactions.afterFrame();
         maxLayerElements = Math.max(maxLayerElements, o.layerElements());
       }
     });
@@ -349,10 +355,13 @@ export const startPlay = (o: PlayOptions) => {
     o.guard(() => {
       const elapsed = last === null ? 0 : (t - last) / 1000;
       last = t;
-      if (scanning || viewportStale || o.props.hasPending() || relayoutProps || (world && o.targeting.due(world.wizard))) afterFrame.port2.postMessage(0);
+      const posted = scanning || viewportStale || o.props.hasPending() || relayoutProps || (world !== null && o.targeting.due(world.wizard));
+      if (posted) afterFrame.port2.postMessage(0);
       const t0 = win.performance.now();
       drawsThisFrame = 0;
       simWork(elapsed);
+      // Hits from this frame's steps: their elements are found after the frame.
+      if (!posted && o.reactions.due()) afterFrame.port2.postMessage(0);
       cameraWork(viewport);
       if (world) {
         const ms = win.performance.now() - t0;
@@ -506,6 +515,7 @@ export const startPlay = (o: PlayOptions) => {
       },
       props: o.props.status(),
       targeting: o.targeting.status(),
+      reactions: o.reactions.status(),
       layer: { elements: o.layerElements(), maxElements: maxLayerElements },
     }),
     // The level in play: the growing one, or the last complete one.

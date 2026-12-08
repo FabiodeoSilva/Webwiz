@@ -254,7 +254,8 @@ export const domTextLayout = (doc: Document, win?: Window): TextLayout<Node> => 
   };
 };
 
-const SOLID_SELECTOR = "figure, table, pre";
+/** Elements the scan makes solids (the outermost of nested ones). */
+export const SOLID_SELECTOR = "figure, table, pre";
 
 export type ScannerOptions = {
   doc: Document;

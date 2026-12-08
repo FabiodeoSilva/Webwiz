@@ -16,7 +16,7 @@ import { anchorAt, boxOf, createClassifier, liftableAt, readPage, type GrabTarge
 import type { PropPhysics } from "@webwiz/content";
 import { codePointStart, seededRng, type Anchor, type ObjectId, type PropSnapshot, type Rest, type RoomAuthority } from "@webwiz/protocol";
 import { createPlaceholder, createPropView, setPageLook, type DocumentLayer, type Placeholder, type PropView } from "@webwiz/render";
-import { createPhysics, type ClassifierRule, type Level, type Physics, type Wizard } from "@webwiz/sim";
+import { createPhysics, type ClassifierRule, type Hit, type Level, type Physics, type Wizard } from "@webwiz/sim";
 
 /** A resting prop floats home this long after it settled. */
 export const HEAL_AFTER_S = 15;
@@ -361,6 +361,8 @@ export const createProps = (o: PropsOptions) => {
         }
       }
     },
+    /** Where thrown props met the page since the last call (ADR-021, decision 2). */
+    takeHits: (): Hit[] => physics?.takeHits() ?? [],
     /** Draws every prop where it is now. */
     draw() {
       for (const p of props.values()) {
