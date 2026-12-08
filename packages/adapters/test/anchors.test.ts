@@ -66,6 +66,16 @@ describe("exact anchors", () => {
     expect(boxOf(r, text(r, 2))).toMatchObject({ x: 20, w: 10 });
     expect(boxOf(r, text(r, 3))).toMatchObject({ x: 30, w: 0 });
   });
+
+  it("follow the quote when the text changed since the anchor was made (S11's steps 3 to 5)", () => {
+    // Made on one revision: "z" of "Lazy fox" at offset 2.
+    const before = withBoxes(`<h2>Animals</h2><p>Lazy dogs and a fox jump.</p>`);
+    const made = { kind: "text" as const, block: blockRef(before.blocks[1]!), offset: 2 };
+    // The next revision put words before it: the quote now starts at 4.
+    const after = withBoxes(`<h2>Animals</h2><p>The Lazy dogs and a fox jump!</p>`);
+    expect(after.table.resolve(made.block)).toMatchObject({ index: 1, confidence: "medium" });
+    expect(boxOf(after, made)).toMatchObject({ x: 60, w: 10 }); // "z", 4 + 2 units in
+  });
 });
 
 describe("textBreaks", () => {
