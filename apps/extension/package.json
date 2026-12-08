@@ -14,6 +14,7 @@
     "test:latency": "pnpm build:e2e && playwright test --project latency-250",
     "test:matrix": "pnpm build:e2e && playwright test --project s11-matrix",
     "test:startup": "wxt build --mode e2e && playwright test --project startup",
+    "test:tunneling": "wxt build --mode e2e && playwright test --project tunneling",
     "typecheck": "tsc -p tsconfig.json",
     "build:playtest": "wxt build --mode playtest",
     "zip:playtest": "pnpm build:playtest && ! grep -q __webwizE2E .output/chrome-mv3-playtest/background.js && cd .output/chrome-mv3-playtest && zip -qr ../webwiz-s1-playtest.zip ."

@@ -29,6 +29,7 @@ const POSITION_ITERATIONS = 3;
 const ONE_WAY_TOLERANCE_PX = 2;
 
 const m = (px: number) => px / PX_PER_M;
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const px = (metres: number) => metres * PX_PER_M;
 
 export type PropMode = "carried" | "flying" | "resting";
@@ -93,29 +94,143 @@ export const createPhysics = (opts: PhysicsOptions) => {
   const geometryOf = (f: Fixture) => f.getUserData() as Geometry | PropData | null;
   const isProp = (d: Geometry | PropData | null): d is PropData => d !== null && "prop" in d;
 
-  // One-way platforms: a contact counts only while the prop's bottom is at or above the platform.
-  world.on("pre-solve", (contact: Contact) => {
+  // One-way platforms: whether a contact counts is decided once, when it begins, from
+  // where the prop is then: on top of the line (its bottom, over the line's span, at
+  // or above it within the tolerance) or not. The decision holds until the contact
+  // ends (Box2D's one-way pattern). Deciding again at every step let a prop that came
+  // on top lose the line mid-contact: one tipping at a line's end, its corner hanging
+  // past the end and below the line, or one whose corner met the line's end from the
+  // side and sank 2.5 px into it the next step (slice 3f).
+  const onTop = new Map<Contact, boolean>();
+  /** For a prop–platform contact, whether the prop is on top of the line now; null for any other contact. */
+  const propOnTop = (contact: Contact): boolean | null => {
     const a = geometryOf(contact.getFixtureA());
     const b = geometryOf(contact.getFixtureB());
     const [geo, propFixture] = isProp(a) ? [b, contact.getFixtureA()] : [a, contact.getFixtureB()];
-    if (geo === null || isProp(geo) || geo.kind !== "platform") return;
+    if (geo === null || isProp(geo) || geo.kind !== "platform") return null;
     const platform = level.platforms[geo.id];
-    if (!platform) return;
-    const body = propFixture.getBody();
+    if (!platform) return null;
     const prop = props.get((propFixture.getUserData() as PropData).prop);
-    if (!prop) return;
-    const bottom = lowestPointPx(body, prop.w, prop.h);
-    // Position only (Box2D's one-way sample): a prop rising past the line with its
-    // bottom already above it is separating, so the contact pushes nothing. A
-    // velocity test would flicker on the solver's ±1e-15 at rest and wake it.
-    if (bottom > platform.y + ONE_WAY_TOLERANCE_PX) contact.setEnabled(false);
+    if (!prop) return null;
+    // Position only (Box2D's one-way sample): a velocity test would flicker on the
+    // solver's ±1e-15 at rest. Only the part of the prop over the line counts, taken
+    // when the prop's box first overlapped the line's span during the last step. That
+    // is where it is now, unless it came in from beside the line's end: Planck can
+    // miss the time of impact when a fast prop's corner meets a line's end (its
+    // manifold at the impact pose is empty), and the contact then begins with the
+    // prop already a few px into the line (slice 3f). From beside the end, it's on
+    // top if its bottom was above the line when it entered the span; one that reached
+    // the line's height beside the end goes under, as a one-way line allows.
+    const body = propFixture.getBody();
+    const now: Pose = { x: px(body.getPosition().x), y: px(body.getPosition().y), angle: body.getAngle() };
+    const poses = posesAtStepStart.get(prop.id);
+    let from = poses?.now;
+    if (from && from.x === now.x && from.y === now.y && from.angle === now.angle) from = poses?.prev; // begun before this step moved anything
+    const t = from ? entryTime(from, now, prop.w, prop.h, platform.x0, platform.x1) : 1;
+    const at: Pose = from ? { x: lerp(from.x, now.x, t), y: lerp(from.y, now.y, t), angle: lerp(from.angle, now.angle, t) } : now;
+    const bottom = lowestPointOverPx(at, prop.w, prop.h, platform.x0, platform.x1);
+    return bottom === null || bottom <= platform.y + ONE_WAY_TOLERANCE_PX;
+  };
+  type Pose = { x: number; y: number; angle: number };
+  /** Each prop's pose when the current step began, and when the one before began. */
+  const posesAtStepStart = new Map<number, { now: Pose; prev: Pose | undefined }>();
+
+  world.on("begin-contact", (contact: Contact) => {
+    const top = propOnTop(contact);
+    if (top !== null) onTop.set(contact, top);
+  });
+  world.on("end-contact", (contact: Contact) => {
+    onTop.delete(contact);
+  });
+  world.on("pre-solve", (contact: Contact) => {
+    let top = onTop.get(contact);
+    if (top === undefined) {
+      const now = propOnTop(contact);
+      if (now === null) return;
+      top = now;
+      onTop.set(contact, top);
+    }
+    if (!top) contact.setEnabled(false);
   });
 
-  const lowestPointPx = (body: Body, w: number, h: number) => {
-    const c = body.getPosition();
-    const angle = body.getAngle();
-    const half = (Math.abs(Math.sin(angle)) * w + Math.abs(Math.cos(angle)) * h) / 2;
-    return px(c.y) + half;
+  const halfWidth = (angle: number, w: number, h: number) => (Math.abs(Math.cos(angle)) * w + Math.abs(Math.sin(angle)) * h) / 2;
+
+  /** The first moment in [0, 1] of the move from `a` to `b` when the box overlaps x0..x1 (1 if never). */
+  const entryTime = (a: Pose, b: Pose, w: number, h: number, x0: number, x1: number): number => {
+    const ha = halfWidth(a.angle, w, h);
+    const hb = halfWidth(b.angle, w, h);
+    const right = (t: number) => lerp(a.x + ha, b.x + hb, t);
+    const left = (t: number) => lerp(a.x - ha, b.x - hb, t);
+    if (right(0) >= x0 && left(0) <= x1) return 0;
+    // Coming from the left, the right side reaches x0; from the right, the left side reaches x1.
+    const [f0, f1, edge] = right(0) < x0 ? [right(0), right(1), x0] : [left(0), left(1), x1];
+    return f1 === f0 ? 1 : Math.min(1, Math.max(0, (edge - f0) / (f1 - f0)));
+  };
+
+  /** The prop's lowest point, px, among the parts of it between x0 and x1; null if none. */
+  const lowestPointOverPx = (pose: Pose, w: number, h: number, x0: number, x1: number): number | null => {
+    const cos = Math.cos(pose.angle);
+    const sin = Math.sin(pose.angle);
+    const corners = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(([u, v]) => [pose.x + u! * cos - v! * sin, pose.y + u! * sin + v! * cos] as const);
+    let lowest: number | null = null;
+    const consider = (y: number) => {
+      if (lowest === null || y > lowest) lowest = y;
+    };
+    for (let i = 0; i < 4; i++) {
+      const [ax, ay] = corners[i]!;
+      const [bx, by] = corners[(i + 1) % 4]!;
+      if (ax >= x0 && ax <= x1) consider(ay);
+      // Where this side crosses the span's ends.
+      for (const x of [x0, x1]) {
+        if ((ax - x) * (bx - x) < 0) consider(ay + ((x - ax) / (bx - ax)) * (by - ay));
+      }
+    }
+    return lowest;
+  };
+
+  const poseAt = (a: Pose, b: Pose, t: number): Pose => ({ x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), angle: lerp(a.angle, b.angle, t) });
+
+  // One-way platforms, swept after each step (slice 3f). When a prop's lowest corner
+  // passes through a line's end, Box2D clips the prop's bottom face to the line and
+  // keeps under two points: the impact pose has no manifold, Planck skips the contact
+  // for the rest of the step, and the contact begins only once the prop's centre is
+  // below the line, where the two-sided edge pushes it down. So: a prop whose centre
+  // went from above a line to below it this step, still over the line, and that was
+  // on top of the line when it entered its span (the same test as the contact's), is
+  // put back where its lowest point over the line reached the line, its fall stopped.
+  // The time of impact Planck missed, found by our own sweep.
+  const catchOnLine = (prop: Prop): void => {
+    const from = posesAtStepStart.get(prop.id)?.now;
+    if (!from) return;
+    const c = prop.body.getPosition();
+    const to: Pose = { x: px(c.x), y: px(c.y), angle: prop.body.getAngle() };
+    if (to.y <= from.y) return; // rising: a one-way line lets it through
+    const reach = Math.max(prop.w, prop.h);
+    const crossed = level
+      .platformsIn(Math.min(from.x, to.x) - reach, from.y - reach, Math.max(from.x, to.x) + reach, to.y + reach)
+      .filter((p) => from.y <= p.y && to.y > p.y && to.x >= p.x0 && to.x <= p.x1)
+      .sort((a, b) => a.y - b.y || a.id - b.id);
+    for (const p of crossed) {
+      const t0 = entryTime(from, to, prop.w, prop.h, p.x0, p.x1);
+      const below = (t: number) => (lowestPointOverPx(poseAt(from, to, t), prop.w, prop.h, p.x0, p.x1) ?? -Infinity) - p.y;
+      if (below(t0) > ONE_WAY_TOLERANCE_PX) continue; // it came from beside the line's end, below its top
+      // The first moment its lowest point over the line reaches the line.
+      let lo = t0;
+      let hi = 1;
+      if (below(lo) < 0) {
+        for (let i = 0; i < 30; i++) {
+          const mid = (lo + hi) / 2;
+          if (below(mid) < 0) lo = mid;
+          else hi = mid;
+        }
+      }
+      const at = poseAt(from, to, lo);
+      at.y -= Math.max(0, below(lo));
+      prop.body.setTransform({ x: m(at.x), y: m(at.y) }, at.angle);
+      const v = prop.body.getLinearVelocity();
+      prop.body.setLinearVelocity({ x: v.x, y: Math.min(0, v.y) });
+      return;
+    }
   };
 
   /** Keeps static bodies for the Level geometry near props, in id order, up to the cap. */
@@ -222,6 +337,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     const prop = get(id);
     world.destroyBody(prop.body);
     props.delete(id);
+    posesAtStepStart.delete(id);
   };
 
   /** A rescan's new level (Section 5.5): walls now, static bodies at the next step. */
@@ -238,7 +354,14 @@ export const createPhysics = (opts: PhysicsOptions) => {
   const step = (): void => {
     syncStatics();
     // A carried prop has to stop where it was taken to: its velocity holds for one step only.
+    for (const prop of props.values()) {
+      const c = prop.body.getPosition();
+      posesAtStepStart.set(prop.id, { now: { x: px(c.x), y: px(c.y), angle: prop.body.getAngle() }, prev: posesAtStepStart.get(prop.id)?.now });
+    }
     world.step(FIXED_DT, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
+    for (const prop of props.values()) {
+      if (prop.mode !== "carried" && prop.body.isAwake()) catchOnLine(prop);
+    }
     for (const prop of props.values()) {
       if (prop.mode === "carried") prop.body.setLinearVelocity({ x: 0, y: 0 });
       else prop.mode = prop.body.isAwake() ? "flying" : "resting"; // a resting prop another one knocks flies again
