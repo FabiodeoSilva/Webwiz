@@ -49,6 +49,29 @@ describe("element classifier (Section 5.4.1)", () => {
     ]);
     expect(c.profileOf(doc().querySelector("a")!).kind).toBe("first");
   });
+
+  it("matches classes and roles before a later tag rule, and tagless rules on any tag", () => {
+    const d = new new Window().DOMParser().parseFromString(
+      `<!doctype html><body><table class="wikitable infobox"><tr><td>x</td></tr></table><table id="t"></table><div role="note">n</div><span class="mw-editsection">e</span><sup class="reference">1</sup><sup id="s">2</sup></body>`,
+      "text/html",
+    ) as unknown as Document;
+    const c = createClassifier([
+      { classes: ["mw-editsection"], kind: "interface", material: "crate", geometry: "none", abilities: [], inspectKey: "interface" },
+      { tags: ["sup"], classes: ["reference"], kind: "citation", material: "crate", geometry: "inline", abilities: [], inspectKey: "citation" },
+      { tags: ["table"], classes: ["infobox"], kind: "infobox", material: "crate", geometry: "solid", abilities: [], inspectKey: "infobox" },
+      { roles: ["note"], kind: "note", material: "paper", geometry: "platform", abilities: [], inspectKey: "note" },
+      { tags: ["table"], kind: "table", material: "crate", geometry: "solid", abilities: [], inspectKey: "table" },
+      { tags: ["sup", "span"], kind: "text", material: "paper", geometry: "inline", abilities: [], inspectKey: "text" },
+    ]);
+    const kind = (sel: string) => c.profileOf(d.querySelector(sel)!).kind;
+    expect(kind("table.infobox")).toBe("infobox");
+    expect(kind("#t")).toBe("table");
+    expect(kind("div")).toBe("note");
+    expect(kind("span")).toBe("interface");
+    expect(kind("sup.reference")).toBe("citation");
+    expect(kind("#s")).toBe("text");
+    expect(kind("td")).toBe("unknown");
+  });
 });
 
 describe("wordAround", () => {
