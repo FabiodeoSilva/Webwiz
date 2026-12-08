@@ -7,4 +7,5 @@ export * from "./loop.js";
 export * from "./world.js";
 
 // Types the adapters and the game share with content (types only).
-export type { PlatformDensity, Tuning } from "@webwiz/content";
+export type { PlatformDensity, PropKind, PropPhysics, Tuning } from "@webwiz/content";
+export * from "./physics.js";
