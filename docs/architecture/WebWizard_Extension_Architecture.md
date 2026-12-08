@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.12: ADR-021 (M1, the playground: design decisions before building) and the M1/M2 split; v0.11 recorded the architect's answers on week 6; see Section 17 |
+| **Status** | Draft v0.13: ADR-022 (lean delivery: CI lanes, local-first verification, reading by section, decision rights, short reports); v0.12 added ADR-021 (M1 design); see Section 17 |
 | **Date** | 2026-12-08 |
 | **Deciders** | Project owner, lead engineer |
 | **Scope** | Desktop Chrome and Edge extension. Wikipedia only ("the Great Library"). Single-player core, built with the hooks multiplayer needs later |
@@ -881,6 +881,8 @@ The scrubber is `scrubCrash` in `effects`. Until consent is stored (slice 4), th
 
 ### 11.1 CI gates (from the first commit)
 
+**Which lane runs each gate (pull request, nightly, weekly) is set by ADR-022.** Every gate below still exists; ADR-022 only decides when it runs.
+
 These checks fail the build. They're cheap to set up while the codebase is small, and they keep the architecture from eroding.
 
 | Gate | Fails the build when | Runs in (`.github/workflows/ci.yml`) |
@@ -1475,6 +1477,63 @@ M1 stays a playground, not a save system: the held item lives only as long as th
 
 ---
 
+## ADR-022: Lean delivery: CI lanes, local-first verification, reading by section, decision rights
+
+**Status:** Accepted by the architect (2026-12-08) · **Date:** 2026-12-08 · **Deciders:** Project owner, lead engineer
+
+### Context
+
+- **GitHub Actions stopped** on 2026-12-08: the account ran out of paid minutes. 100 runs from 2026-12-01 to 2026-12-08 used about 1,994 billed minutes, 1,496 of them on 2026-12-08: the `gates` job 1,192, the S11 matrix 414 (four shards on every push to `main`), `latency` 217, `startup` 171.
+- **Every push ran everything:** four jobs on each pull-request push, each installing dependencies, downloading Chromium and building again; seven jobs on each push to `main`; docs-only changes and empty commits included. The whole end-to-end suite ran a second time at 250 ms, although only a few specs touch the authority. S11's full matrix ran on every push to `main`, after the anchor track was closed.
+- **Sessions spend tokens on reading and writing, not on code.** The two architecture docs are about 290 KB (roughly 75,000 tokens); sessions were told to read both before anything. Weekly reports ran to several pages, each followed by a review and a new prompt; most of their questions were reversible choices inside the docs. Every PR bumped the doc version and added a change-log entry, which made parallel PRs conflict.
+
+### Decision
+
+1. **Three CI lanes** (`.github/workflows/ci.yml`):
+
+   | Lane | When | What |
+   |---|---|---|
+   | **Pull request** | A PR that is ready for review (not a draft) and changes more than docs | One job: lint and import rules, typecheck, unit and golden tests, the production build, `pnpm gates`, the end-to-end suite at 0 ms, the **latency core** at 250 ms (the specs that cross the authority: latency, grab, relay, zero idle cost), start-up at 0 ms (scan units, and the 1,000 ms guard). S11 pairwise only when anchor code or fixtures change; tunneling only when the sim or the scanner changes |
+   | **Nightly** | 02:17 New York, only if `main` changed in the last 25 hours; or by hand | Everything above on `main`, plus the whole suite at 250 ms, start-up at 250 ms, tunneling, the playtest project, S11 pairwise, and the playtest zip |
+   | **Weekly** | Sunday, or by hand | S11's full matrix in four shards |
+
+   **No run on pushes to `main`:** the PR lane already tested the merge. A red nightly is the first thing the next session fixes; nothing merges on top of it until it's fixed or explained.
+2. **Local first.** A session runs `pnpm verify` (the PR lane, with quiet output) in its own container before it marks a PR ready. PRs open as drafts; CI runs once per ready PR, not on every push. No empty commits to retrigger CI: ask the owner to rerun from the Actions page.
+3. **Deterministic in every PR, timing at night.** Counted gates (imports, bundle size, permissions, code generation, telemetry list, page actions, restore, zero idle cost, goldens, scan units, the authority round trip) run in every PR. Wall-clock percentiles (frame times, start-up time against its budget) run nightly and on the reference machine (ADR-019).
+4. **Fewer, finished PRs.** One PR per plan step; stacks at most two deep; no doc version bumps or change-log entries per PR: **the PR description is the change log**, and the architect consolidates the docs at each milestone's end.
+5. **Read by section, never whole docs.** `pnpm doc --index` lists every section; `pnpm doc "ADR-016"` or `pnpm doc "5.8"` prints one. Sessions read `CLAUDE.md`, the plan, and only the sections a task touches.
+6. **Small outputs.** Quiet reporters (`--reporter=dot`, Turborepo's `--output-logs=errors-only`), `gh run view --log-failed` piped through `grep` or `tail`, never whole logs.
+7. **Decision rights.** The session decides anything reversible inside the docs and lists it under "Decisions" in the PR description. It asks the architect only when a change is irreversible (saved formats, the protocol, normalization, permissions, the telemetry list), contradicts the docs, or changes a gate's threshold.
+8. **Reports: one page, per finished plan group or when blocked.** Sections: status from GitHub (merged, open, CI, the last nightly), decisions needed (each with a recommendation), new risks, and measurements only when a budget moved more than 10% or failed. PR links replace "what landed" tables.
+9. **Reviews scaled to risk.** Before marking a PR ready, the session reviews its own diff against the 14 rules; a full code review happens once per milestone. A new gate is proven once, by planting the violation it guards against; unchanged gates aren't re-proven.
+
+### Options considered
+
+| Option | Verdict |
+|---|---|
+| Keep everything on every push and buy minutes | ✗ About 2,000 minutes a week at the current pace; slow feedback; tokens untouched |
+| Make the repository public (free minutes) | Possible, the owner's call; doesn't fix slow feedback or token use |
+| A self-hosted runner on the owner's computer | ✗ Maintenance and security work for a non-specialist owner |
+| **Lanes + local-first + deterministic PR gates + reading discipline** | **✓** The same gates; heavy and timing suites daily instead of per push |
+
+### Trade-off analysis
+
+A regression that only a nightly suite catches can sit on `main` for up to a day, instead of failing its PR. That's acceptable with one stream of work and a rule that a red nightly blocks merging. Wall-clock checks were never reliable on shared runners (week 3 and week 6), so moving them to nightly and the reference machine loses nothing. Estimated cost: about 14 minutes per ready PR, 0 for drafts and docs; M1's eleven PRs at one or two runs each, plus nightlies, stay well under the free 2,000 minutes a month.
+
+### Consequences
+
+- **Easier:** CI fits the free allowance; feedback in one job instead of four; sessions start with a few thousand tokens of context instead of about 75,000; fewer round trips to the architect.
+- **Harder:** sessions must run `pnpm verify` before marking ready, and watch the nightly.
+- **Revisit:** at M2, from the minutes actually used; if a nightly-only failure slips through twice, move that suite into the PR lane.
+
+### Action items
+
+1. [x] `ci.yml` rewritten into the three lanes; the `latency-250-core` Playwright project; `pnpm verify`; `pnpm doc` (this PR).
+2. [ ] PR A0 (`docs/plans/M1.md`): move the wall-clock percentile checks out of the PR lane's specs into nightly-only projects; quiet reporters everywhere; try two Playwright workers for the functional specs.
+3. [ ] At M1's end: consolidate the change log from PR descriptions; record the minutes used.
+
+---
+
 ## 15. Open questions
 
 - **Pinned (2026-12-02): the long article for 3a/3b.** The plan asks for a fixture over 1,500 blocks. Of 24 long articles counted (legacy engine), none reaches it: United States 1,440, Russian invasion of Ukraine 1,385, Israel 1,361, India 1,206 (the rest under 1,300; most of their blocks are reference-list items). Wikipedia's API then answered 429 (rate limit) to anonymous requests, so the search stopped. Options: after the limit clears, one "long pages" ranking request and 3–4 fetches; lower the bar to ~1,400 (United States); or run the search with `WIKIMEDIA_TOKEN` (an environment variable for the capture tool, never a network secret for a Wikipedia host). Until then, the longest captured fixture stands in for the long article in the budget tests.
@@ -1537,6 +1596,8 @@ M1 stays a playground, not a save system: the held item lives only as long as th
 ---
 
 ## 17. Change log
+
+**v0.13 (2026-12-08): ADR-022, lean delivery.** CI in three lanes (pull request, nightly, weekly); local-first verification with `pnpm verify`; deterministic gates in every PR and timing at night; the PR description as the change log; reading by section with `pnpm doc`; decision rights; one-page reports. From here, PR descriptions carry the change log until M1's end.
 
 **v0.12 (2026-12-08): ADR-021 (M1 design) and the M1/M2 split.**
 

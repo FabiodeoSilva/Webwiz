@@ -12,6 +12,9 @@ export default defineConfig<ExtensionOptions>({
   use: { trace: "off" },
   projects: [
     { name: "e2e", testIgnore: [/playtest\.spec\.ts/, /anchors-matrix\.spec\.ts/, /startup\.spec\.ts/, /tunneling\.spec\.ts/], use: { extensionPath: ".output/chrome-mv3-e2e", expectedLatencyMs: 0 } },
+    // The latency core (ADR-022): the specs that cross the authority, at 250 ms, in the
+    // pull-request lane. The whole suite at 250 ms ("latency-250") runs nightly.
+    { name: "latency-250-core", testMatch: /(latency|grab|relay|zero-idle-cost)\.spec\.ts/, use: { extensionPath: ".output/latency-250/chrome-mv3-e2e", expectedLatencyMs: 250 } },
     { name: "latency-250", testIgnore: [/playtest\.spec\.ts/, /anchors-matrix\.spec\.ts/, /startup\.spec\.ts/, /tunneling\.spec\.ts/], use: { extensionPath: ".output/latency-250/chrome-mv3-e2e", expectedLatencyMs: 250 } },
     // S11's layout matrix (ADR-020): its own CI job, beside this suite (`pnpm test:matrix`).
     // fullyParallel so --shard splits its tests, not files (it's one file); still one worker.

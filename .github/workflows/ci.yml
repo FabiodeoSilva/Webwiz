@@ -1,129 +1,161 @@
-# Every CI gate in the extension doc, Section 11.1. Never skip, disable or loosen
-# a gate to get a build through: fix the cause, or ask (CLAUDE.md).
+# CI in three lanes (extension doc, ADR-022). The pull-request lane runs once a PR is
+# ready for review and holds every deterministic gate; the nightly lane runs the heavy
+# and timing suites on main; the weekly lane runs S11's full matrix.
+# Never skip, disable or loosen a gate to get a build through: fix the cause, or ask (CLAUDE.md).
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: ["docs/**", "**/*.md"]
+  schedule:
+    - cron: "17 7 * * *" # nightly, 02:17 New York (winter)
+    - cron: "47 7 * * 0" # weekly, Sunday
+  workflow_dispatch:
+    inputs:
+      lane:
+        description: Which lane to run on this branch
+        type: choice
+        options: [nightly, weekly]
+        default: nightly
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  gates:
+  # ── Pull request: one job, every deterministic gate ─────────────────────────────
+  pr:
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # to see which areas the PR changes
       - uses: pnpm/action-setup@v4 # version from package.json's packageManager
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Which areas changed
+        id: changed
+        run: |
+          files=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
+          if echo "$files" | grep -qE '^(packages/(protocol|adapters)/|packages/test-fixtures/|apps/extension/e2e/anchors)'; then echo "anchors=true" >> "$GITHUB_OUTPUT"; fi
+          if echo "$files" | grep -qE '^(packages/(sim|adapters)/|apps/extension/e2e/tunneling)'; then echo "physics=true" >> "$GITHUB_OUTPUT"; fi
 
       - name: Import rules and lint
-        run: pnpm lint
+        run: pnpm lint --quiet
       - name: Typecheck (sim and protocol without the DOM library)
         run: pnpm typecheck
-      - name: Unit tests, normalization goldens, telemetry, page-action safety, zero idle cost (worker)
+      - name: Unit tests, goldens, telemetry, page-action safety, zero idle cost (worker)
         run: pnpm test
       - name: Production build
         run: pnpm build
-      - name: Permissions, bundle budget, no WebAssembly or remote code
+      - name: Permissions, bundle budget, no WebAssembly, remote code or code generation
         run: pnpm gates
 
-      # S1 playtest build (docs/playtest/S1.md): the zip to unpack and load in Chrome
-      # or Edge. Uploaded on every run, before the end-to-end suite, so a red test
-      # never holds back a playtest.
-      - name: S1 playtest build
-        run: pnpm --filter @webwiz/extension zip:playtest
-      - uses: actions/upload-artifact@v4
-        with:
-          name: webwiz-s1-playtest
-          path: apps/extension/.output/chrome-mv3-playtest
-          retention-days: 30
-
       - name: Install Chromium for Playwright
         run: pnpm --filter @webwiz/extension exec playwright install --with-deps chromium
-      - name: Zero idle cost (page), restore, frame budget (the end-to-end suite at 0 ms)
-        run: pnpm --filter @webwiz/extension test:e2e:zero
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: playwright-results
-          path: apps/extension/test-results
-          retention-days: 7
-
-  # The latency gate (ADR-011), beside the gates: the whole end-to-end suite again,
-  # against the build whose local authority delays every reply by 250 ms. Its own job
-  # since week 6: both builds in one job no longer fit the gates job's 20 minutes.
-  latency:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Install Chromium for Playwright
-        run: pnpm --filter @webwiz/extension exec playwright install --with-deps chromium
-      - name: Latency (the end-to-end suite at 250 ms)
-        run: pnpm test:latency
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: latency-results
-          path: apps/extension/test-results
-          retention-days: 7
-
-  # The start-up gate (ADR-019 amendment 1), beside the gates (week 5, ruling 4):
-  # every full-page fixture, median of 5 summons, scan units counted. Also the
-  # tunneling measurement (slice 3f), which needs scanned Levels and a minute.
-  startup:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Install Chromium for Playwright
-        run: pnpm --filter @webwiz/extension exec playwright install --with-deps chromium
-      - name: Start-up at 0 and 250 ms (summon → playable, scan units before playable)
-        run: pnpm test:startup
-      - name: Tunneling (slice 3f, props thrown at the speed cap onto scanned lines)
+      - name: Build the test extensions (0 ms, 250 ms, playtest hooks)
+        run: pnpm --filter @webwiz/extension build:e2e
+      - name: End-to-end at 0 ms, the latency core at 250 ms, start-up at 0 ms
+        run: pnpm --filter @webwiz/extension exec playwright test --project e2e --project latency-250-core --project startup
+      - name: S11 pairwise (anchor code or fixtures changed)
+        if: steps.changed.outputs.anchors == 'true'
+        run: pnpm --filter @webwiz/extension exec playwright test --project s11-matrix
+      - name: Tunneling (the sim or the scanner changed)
+        if: steps.changed.outputs.physics == 'true'
         run: pnpm --filter @webwiz/extension exec playwright test --project tunneling
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: startup-results
+          name: pr-results
           path: apps/extension/test-results
           retention-days: 7
 
-  # S11's layout matrix (ADR-020, decision 5), beside the gates: exact anchors in
-  # every layout. A pairwise cover on pull requests; the full matrix on main.
-  s11-matrix:
+  # ── Nightly: heavy and timing suites on main, only when main changed ────────────
+  nightly:
+    if: (github.event_name == 'schedule' && github.event.schedule == '17 7 * * *') || (github.event_name == 'workflow_dispatch' && inputs.lane == 'nightly')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
+      - name: Skip if main didn't change in the last 25 hours
+        id: fresh
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ] && [ -z "$(git log --since='25 hours ago' --format=%H -1)" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: pnpm/action-setup@v4
+        if: steps.fresh.outputs.skip != 'true'
+      - uses: actions/setup-node@v4
+        if: steps.fresh.outputs.skip != 'true'
+        with:
+          node-version: 22
+          cache: pnpm
+      - if: steps.fresh.outputs.skip != 'true'
+        run: pnpm install --frozen-lockfile
+      - uses: actions/cache@v4
+        if: steps.fresh.outputs.skip != 'true'
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Lint, typecheck, unit tests, build, gates
+        if: steps.fresh.outputs.skip != 'true'
+        run: pnpm check
+      - name: Install Chromium for Playwright
+        if: steps.fresh.outputs.skip != 'true'
+        run: pnpm --filter @webwiz/extension exec playwright install --with-deps chromium
+      - name: Build the test extensions
+        if: steps.fresh.outputs.skip != 'true'
+        run: pnpm --filter @webwiz/extension build:e2e
+      - name: The whole suite at 0 and 250 ms, start-up at both, tunneling, playtest
+        if: steps.fresh.outputs.skip != 'true'
+        run: pnpm --filter @webwiz/extension exec playwright test --project e2e --project latency-250 --project startup --project startup-250 --project tunneling --project playtest
+      - name: S11 pairwise
+        if: steps.fresh.outputs.skip != 'true'
+        run: pnpm --filter @webwiz/extension exec playwright test --project s11-matrix
+      # The S1 playtest zip (docs/playtest/S1.md), refreshed each night main changes.
+      - name: S1 playtest build
+        if: steps.fresh.outputs.skip != 'true'
+        run: pnpm --filter @webwiz/extension zip:playtest
+      - uses: actions/upload-artifact@v4
+        if: steps.fresh.outputs.skip != 'true'
+        with:
+          name: webwiz-s1-playtest
+          path: apps/extension/.output/chrome-mv3-playtest
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: nightly-results
+          path: apps/extension/test-results
+          retention-days: 7
+
+  # ── Weekly: S11's full layout matrix (the anchor track is closed) ──────────────
+  weekly-matrix:
+    if: (github.event_name == 'schedule' && github.event.schedule == '47 7 * * 0') || (github.event_name == 'workflow_dispatch' && inputs.lane == 'weekly')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        # The full matrix (360 layouts, about 6.5 minutes on a laptop) in four parts on main.
-        shard: ${{ fromJSON(github.event_name == 'push' && '["1/4","2/4","3/4","4/4"]' || '["1/1"]') }}
+        shard: ["1/4", "2/4", "3/4", "4/4"]
     env:
-      S11_MATRIX: ${{ github.event_name == 'push' && 'full' || 'pairwise' }}
+      S11_MATRIX: full
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -132,9 +164,13 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install Chromium for Playwright
         run: pnpm --filter @webwiz/extension exec playwright install --with-deps chromium
-      - name: S11 layout matrix (${{ env.S11_MATRIX }}, part ${{ matrix.shard }})
+      - name: S11 full matrix (part ${{ matrix.shard }})
         run: pnpm test:matrix --shard=${{ matrix.shard }}
       - uses: actions/upload-artifact@v4
         if: failure()

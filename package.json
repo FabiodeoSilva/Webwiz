@@ -20,6 +20,8 @@
     "test:tunneling": "pnpm --filter @webwiz/extension test:tunneling",
     "gates": "node tools/gates/run.ts",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm gates",
+    "verify": "pnpm lint --quiet && turbo run typecheck test --output-logs=errors-only && vitest run --config tools/gates/vitest.config.ts --reporter=dot && turbo run build --output-logs=errors-only && pnpm gates && pnpm --filter @webwiz/extension verify:e2e",
+    "doc": "node tools/docs/section.mjs",
     "capture": "pnpm --filter @webwiz/fixture-capture capture"
   },
   "devDependencies": {
