@@ -1,0 +1,93 @@
+// CI gate "start-up" (extension doc, Section 9; ADR-019 amendment 1, the architect's
+// ruling 3 on week 4): on every full-page fixture, in both engines,
+// - summon → playable: the median of 5 summons within 500 ms (p90 reported, not gated);
+// - the scan's units before playable, summed, within the fixture's counted limit
+//   (work is counted, time is a statistic: one summon's wall clock measures the CI
+//   runner as much as the game).
+// United States and List of tea companies are also reported in full: scan work before
+// playable and minor collections during the summon (a sixth, traced summon whose time
+// isn't used: a trace slows the browser).
+import { manifest } from "@webwiz/test-fixtures";
+import type { Page } from "@playwright/test";
+import { articleUrl, expect, gameStatus, test, toggleGame } from "./fixtures";
+
+const SUMMONS = 5;
+const BUDGET_MS = 500;
+const REPORTED = ["United_States", "List_of_tea_companies"];
+
+// Scan units before playable, per fixture: 1.5x the most seen in 10 local runs
+// (ADR-019 amendment 1). Changed only with that amendment; a failure means fixing the
+// code, not raising a number. A fixture missing here fails, so a new one is calibrated
+// in its own PR.
+const UNIT_LIMIT: Record<string, number> = {
+  // Calibrated 2026-12-08 (10 runs × 5 summons, local Chromium): the most seen, then the limit.
+  "Chinese_characters/legacy": 3791, // 2,527
+  "Emoji/legacy": 3324, // 2,216
+  "Hebrew_alphabet/legacy": 8615, // 5,743
+  "Kettle/legacy": 1713, // 1,142
+  "Kettle/parsoid": 1631, // 1,087
+  "List_of_tea_companies/legacy": 1848, // 1,232
+  "List_of_tea_companies/parsoid": 1850, // 1,233
+  "Mount_Everest/legacy": 5204, // 3,469
+  "Mount_Everest/parsoid": 5387, // 3,591
+  "Photosynthesis/legacy": 3000, // 2,000
+  "Photosynthesis/parsoid": 3120, // 2,080
+  "Pythagorean_theorem/legacy": 3672, // 2,448
+  "Pythagorean_theorem/parsoid": 3684, // 2,456
+  "Toaster/legacy": 1694, // 1,129
+  "Toaster/parsoid": 1274, // 849
+  "United_States/legacy": 8231, // 5,487
+  "United_States/parsoid": 8277, // 5,518
+};
+
+const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
+const p90 = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.ceil(xs.length * 0.9) - 1)]!;
+
+const summon = async (page: Page, sw: Parameters<typeof gameStatus>[0], url: string) => {
+  await page.goto(url);
+  await toggleGame(sw, url);
+  await expect.poll(async () => (await gameStatus(sw, url))?.playing, { timeout: 15_000 }).toBe(true);
+  const { perf } = (await gameStatus(sw, url))!;
+  await toggleGame(sw, url); // dismiss
+  return perf;
+};
+
+for (const { pageName, engine } of manifest().pages) {
+  const key = `${pageName}/${engine}`;
+  test(`start-up on ${key}: median of ${SUMMONS} summons within ${BUDGET_MS} ms, scan units counted`, async ({ context, serviceWorker }) => {
+    test.setTimeout(120_000);
+    const url = articleUrl(pageName, engine);
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const times: number[] = [];
+    const units: number[] = [];
+    const work = { layoutReads: 0, elementsWalked: 0, frames: 0 };
+    for (let i = 0; i < SUMMONS; i++) {
+      const perf = await summon(page, serviceWorker, url);
+      times.push(perf.playableAfterMs!);
+      units.push(perf.scanBeforePlayable.units);
+      work.layoutReads = Math.max(work.layoutReads, perf.scanBeforePlayable.layoutReads);
+      work.elementsWalked = Math.max(work.elementsWalked, perf.scanBeforePlayable.elementsWalked);
+      work.frames = Math.max(work.frames, perf.scanBeforePlayable.frames);
+    }
+    let collections = "";
+    if (REPORTED.includes(pageName)) {
+      const cdp = await context.newCDPSession(page);
+      const events: { name: string }[] = [];
+      cdp.on("Tracing.dataCollected", (e) => events.push(...(e.value as unknown as { name: string }[])));
+      await cdp.send("Tracing.start", { categories: "devtools.timeline,disabled-by-default-v8.gc", transferMode: "ReportEvents" });
+      await summon(page, serviceWorker, url);
+      const done = new Promise((r) => cdp.once("Tracing.tracingComplete", r));
+      await cdp.send("Tracing.end");
+      await done;
+      collections = `; minor collections in a traced summon ${events.filter((e) => e.name === "MinorGC").length}, major ${events.filter((e) => e.name === "MajorGC").length}`;
+    }
+    console.log(
+      `${key}: summon → playable median ${median(times).toFixed(0)} ms, p90 ${p90(times).toFixed(0)} ms (${times.map((t) => t.toFixed(0)).join(", ")}); ` +
+        `scan before playable: units ${Math.max(...units)} (limit ${UNIT_LIMIT[key] ?? "none"}), most ${work.layoutReads} layout reads, ${work.elementsWalked} elements, ${work.frames} frames${collections}`,
+    );
+    expect(median(times)).toBeLessThanOrEqual(BUDGET_MS);
+    expect(UNIT_LIMIT[key], `${key} has no calibrated scan-unit limit`).toBeDefined();
+    expect(Math.max(...units), `${key} scan units before playable`).toBeLessThanOrEqual(UNIT_LIMIT[key]!);
+  });
+}

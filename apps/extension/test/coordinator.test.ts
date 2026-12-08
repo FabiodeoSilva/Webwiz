@@ -109,6 +109,9 @@ const fakeBrowser = () => {
   };
 };
 
+/** The game in the stored activeGame record ({ rev, game }), or null. */
+const stored = (b: { session: Map<string, unknown> }): unknown => (b.session.get("activeGame") as { game?: unknown } | undefined)?.game ?? null;
+
 const setup = () => {
   const b = fakeBrowser();
   let clock = 1_000;
@@ -137,7 +140,7 @@ describe("summon and dismiss", () => {
     await c.toggleGame(1);
     await c.gameReady(1, page(1));
     expect(await c.toggleGame(1)).toBe("dismissed");
-    expect(b.session.has("activeGame")).toBe(false);
+    expect(stored(b)).toBeNull();
     expect(b.relayRegistered()).toBe(false);
   });
 
@@ -149,7 +152,7 @@ describe("summon and dismiss", () => {
     await c.gameDismissed(2);
     expect(b.relayRegistered()).toBe(true);
     await c.gameDismissed(1);
-    expect(b.session.has("activeGame")).toBe(false);
+    expect(stored(b)).toBeNull();
     expect(b.relayRegistered()).toBe(false);
   });
 });
@@ -159,7 +162,7 @@ describe("game.ready", () => {
     const { b, c } = setup();
     b.openTab(1);
     await c.gameReady(1, page(7));
-    expect(b.session.get("activeGame")).toEqual({ tabId: 1, startedAt: 1_000, hp: 100, spawn: { kind: "top" }, lastPage: page(7) });
+    expect(stored(b)).toEqual({ tabId: 1, startedAt: 1_000, hp: 100, spawn: { kind: "top" }, lastPage: page(7) });
     expect(b.relayRegistered()).toBe(true);
   });
 
@@ -169,7 +172,7 @@ describe("game.ready", () => {
     await c.gameReady(1, page(7));
     tick(5_000);
     await c.gameReady(1, page(8));
-    expect(b.session.get("activeGame")).toMatchObject({ tabId: 1, startedAt: 1_000, lastPage: page(8) });
+    expect(stored(b)).toMatchObject({ tabId: 1, startedAt: 1_000, lastPage: page(8) });
   });
 
   it("tolerates a relay still registered from an earlier worker life", async () => {
@@ -191,8 +194,25 @@ describe("game.ready", () => {
     await c.gameReady(2, page(2));
     expect(b.sent).toEqual([[1, { v: 1, t: "game.stop", reason: "moved" }]]);
     expect(b.running.has(1)).toBe(false);
-    expect(b.session.get("activeGame")).toMatchObject({ tabId: 2, startedAt: 1_000, lastPage: page(2) });
+    expect(stored(b)).toMatchObject({ tabId: 2, startedAt: 1_000, lastPage: page(2) });
     expect(b.relayRegistered()).toBe(true);
+  });
+
+  it("tells the old tab to stop only once the move is in storage (Section 7.2)", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    b.openTab(2);
+    await c.toggleGame(1);
+    await c.gameReady(1, page(1));
+    await c.toggleGame(2);
+    let sentWhileWriting: number | undefined;
+    b.hooks.afterSet = async () => {
+      sentWhileWriting = b.sent.length; // storage.set hasn't resolved yet
+    };
+    await c.gameReady(2, page(2));
+    expect(sentWhileWriting).toBe(0);
+    expect(b.sent).toEqual([[1, { v: 1, t: "game.stop", reason: "moved" }]]);
+    expect(b.session.get("activeGame")).toMatchObject({ rev: 2, game: { tabId: 2 } });
   });
 
   it("moves the game even when the old tab is already gone", async () => {
@@ -200,7 +220,7 @@ describe("game.ready", () => {
     b.openTab(2);
     await c.gameReady(1, page(1)); // tab 1 never existed as far as tabs.get knows
     await expect(c.gameReady(2, page(2))).resolves.toBeUndefined();
-    expect(b.session.get("activeGame")).toMatchObject({ tabId: 2 });
+    expect(stored(b)).toMatchObject({ tabId: 2 });
   });
 });
 
@@ -211,7 +231,7 @@ describe("game.ready racing a dismissal (no lock: the worker checks after record
     await c.toggleGame(1);
     expect(await c.toggleGame(1)).toBe("dismissed"); // the game started, but game.ready is still on its way
     await c.gameReady(1, page(1));
-    expect(b.session.has("activeGame")).toBe(false);
+    expect(stored(b)).toBeNull();
     expect(b.relayRegistered()).toBe(false);
   });
 
@@ -221,7 +241,7 @@ describe("game.ready racing a dismissal (no lock: the worker checks after record
     await c.toggleGame(1);
     b.hooks.beforeStateCheck = (tabId) => b.dismiss(tabId); // after the record is written, before the check
     await c.gameReady(1, page(1));
-    expect(b.session.has("activeGame")).toBe(false);
+    expect(stored(b)).toBeNull();
     expect(b.relayRegistered()).toBe(false);
   });
 
@@ -231,12 +251,16 @@ describe("game.ready racing a dismissal (no lock: the worker checks after record
     const { b, c } = setup();
     b.openTab(1);
     await c.toggleGame(1);
+    let dismissal: Promise<unknown> = Promise.resolve();
     b.hooks.afterSet = async () => {
       b.dismiss(1);
-      await c.endGame(); // the second click's dismissal, finding the record just written
+      // The second click's dismissal, arriving while the record is being written: it
+      // queues behind that write, then runs beside game.ready's relay registration.
+      dismissal = c.endGame();
     };
     await c.gameReady(1, page(1));
-    expect(b.session.has("activeGame")).toBe(false);
+    await dismissal;
+    expect(stored(b)).toBeNull();
     expect(b.relayRegistered()).toBe(false);
   });
 
@@ -247,10 +271,11 @@ describe("game.ready racing a dismissal (no lock: the worker checks after record
     await c.toggleGame(1);
     b.hooks.beforeStateCheck = (tabId) => {
       b.dismiss(tabId);
-      b.session.set("activeGame", { tabId: 2, startedAt: 1, hp: 100, spawn: { kind: "top" }, lastPage: page(2) });
+      // Written from outside this coordinator's queue, at a later revision.
+      b.session.set("activeGame", { rev: 50, game: { tabId: 2, startedAt: 1, hp: 100, spawn: { kind: "top" }, lastPage: page(2) } });
     };
     await c.gameReady(1, page(1));
-    expect(b.session.get("activeGame")).toMatchObject({ tabId: 2 });
+    expect(stored(b)).toMatchObject({ tabId: 2 });
     expect(b.relayRegistered()).toBe(true);
   });
 
@@ -260,7 +285,7 @@ describe("game.ready racing a dismissal (no lock: the worker checks after record
     await c.toggleGame(1);
     await c.gameReady(1, page(1));
     expect(await c.toggleGame(1)).toBe("dismissed");
-    expect(b.session.has("activeGame")).toBe(false);
+    expect(stored(b)).toBeNull();
     expect(b.relayRegistered()).toBe(false);
   });
 
@@ -270,7 +295,7 @@ describe("game.ready racing a dismissal (no lock: the worker checks after record
     await c.toggleGame(1);
     b.hooks.beforeStateCheck = (tabId) => b.running.delete(tabId); // the player followed a link at once
     await c.gameReady(1, page(1));
-    expect(b.session.get("activeGame")).toMatchObject({ tabId: 1 });
+    expect(stored(b)).toMatchObject({ tabId: 1 });
     expect(b.relayRegistered()).toBe(true);
   });
 });
@@ -306,7 +331,7 @@ describe("the relay in the summon page (back/forward cache, ADR-016)", () => {
     await c.toggleGame(1);
     b.hooks.beforeStateCheck = (tabId) => b.unscriptable.add(tabId);
     await expect(c.gameReady(1, page(1))).resolves.toBeUndefined();
-    expect(b.session.get("activeGame")).toMatchObject({ tabId: 1 });
+    expect(stored(b)).toMatchObject({ tabId: 1 });
   });
 });
 
@@ -344,7 +369,7 @@ describe("relay.pageLoaded (ADR-016)", () => {
     const { b, c } = await playing();
     b.tabs.delete(1);
     await c.relayPageLoaded({ tab: { id: 2 }, frameId: 0 });
-    expect(b.session.has("activeGame")).toBe(false);
+    expect(stored(b)).toBeNull();
     expect(b.relayRegistered()).toBe(false);
   });
 
@@ -352,7 +377,7 @@ describe("relay.pageLoaded (ADR-016)", () => {
     const { b, c } = await playing();
     b.tabs.set(1, { id: 1 });
     await c.relayPageLoaded({ tab: { id: 2 }, frameId: 0 });
-    expect(b.session.has("activeGame")).toBe(false);
+    expect(stored(b)).toBeNull();
     expect(b.relayRegistered()).toBe(false);
   });
 
@@ -385,7 +410,7 @@ describe("robustness", () => {
     b.openTab(1);
     await c.gameReady(1, page(1));
     await c.installed();
-    expect(b.session.has("activeGame")).toBe(false);
+    expect(stored(b)).toBeNull();
     expect(b.relayRegistered()).toBe(false);
   });
 

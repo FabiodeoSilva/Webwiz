@@ -81,6 +81,8 @@ export type PlayStatus = {
       loading: { units: number; layoutReads: number; elementsWalked: number };
       playing: { units: number; layoutReads: number; elementsWalked: number };
     };
+    /** ADR-019 amendment 1: all the scan's work before playable, summed (its units are gated per fixture). */
+    scanBeforePlayable: { units: number; layoutReads: number; elementsWalked: number; frames: number };
     /** ADR-019: engine + drawing + camera time of each play frame, and the most sim steps and document-layer writes in one frame. */
     gameFrames: number[];
     maxGameWork: { steps: number; draws: number };
@@ -128,6 +130,8 @@ export const startPlay = (o: PlayOptions) => {
   let maxFrameMs = 0;
   /** The most work the scan did in one frame, per phase (ADR-017's hard check). */
   const scanWork_ = { loading: { units: 0, layoutReads: 0, elementsWalked: 0 }, playing: { units: 0, layoutReads: 0, elementsWalked: 0 } };
+  /** All the scan's work before playable, summed (ADR-019 amendment 1). */
+  const beforePlayable = { units: 0, layoutReads: 0, elementsWalked: 0, frames: 0 };
   /** ADR-019: each play frame's engine + drawing + camera time, and the most sim steps and draws in one frame. */
   const gameFrames: number[] = [];
   const gameWork = { steps: 0, draws: 0 };
@@ -191,6 +195,12 @@ export const startPlay = (o: PlayOptions) => {
       layoutReads: Math.max(most.layoutReads, work.layoutReads),
       elementsWalked: Math.max(most.elementsWalked, work.elementsWalked),
     };
+    if (phase === "loading") {
+      beforePlayable.units += work.units;
+      beforePlayable.layoutReads += work.layoutReads;
+      beforePlayable.elementsWalked += work.elementsWalked;
+      beforePlayable.frames++;
+    }
     if (scanFrames[phase].length < MAX_FRAME_RECORDS) scanFrames[phase].push(win.performance.now() - t0);
     if (growing) {
       if ((!world || swapPending) && (done || enoughToPlay())) {
@@ -456,6 +466,7 @@ export const startPlay = (o: PlayOptions) => {
         scannerBuildMs,
         scanFrames,
         maxScanWork: { loading: { ...scanWork_.loading }, playing: { ...scanWork_.playing } },
+        scanBeforePlayable: { ...beforePlayable },
         gameFrames,
         maxGameWork: { ...gameWork },
       },
