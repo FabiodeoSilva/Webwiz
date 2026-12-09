@@ -73,6 +73,8 @@ export type PropsOptions = {
   healAfterS: () => number;
   /** Sends a message to the service worker (the holes' stylesheet). */
   send(message: unknown): void;
+  /** A grab was refused because nothing on the page matches it exactly (the player gets a toast). */
+  refused(): void;
 };
 
 const fileNameOf = (src: string): string | undefined => {
@@ -178,7 +180,11 @@ export const createProps = (o: PropsOptions) => {
     const target = liftableAt(read(), classifier, o.root, { x, y }, ABILITIES.wizard.grab); // the wizard grabs words (ADR-023, decision 5)
     if (!target || taken(target.box)) return null;
     // Every displaced element leaves a hole; one that can't be matched exactly isn't lifted.
-    if (!holes.canOpen(target, read())) return null;
+    const why = holes.refusal(target, read());
+    if (why) {
+      if (why === "unmatched") o.refused();
+      return null;
+    }
     if (!looked) {
       lookOfPage();
       looked = true;

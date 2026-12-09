@@ -4,10 +4,12 @@
 // the hole is clear. A grabbed image is hidden with its space kept. After dismiss,
 // the restore gate's two new checks pass (no `ww-` highlights; styles back) and the
 // DOM is byte-identical.
+import { readFileSync } from "node:fs";
 import type { Page, Worker } from "@playwright/test";
 import { articleUrl, expect, gameCall, gameStatus, pageLooks, serialize, test, toggleGame } from "./fixtures";
 
 const TOASTER = articleUrl("Toaster");
+const MESSAGES = JSON.parse(readFileSync(new URL("../public/_locales/en/messages.json", import.meta.url), "utf8")) as Record<string, { message: string }>;
 const status = async (sw: Worker) => (await gameStatus(sw, TOASTER))!;
 type Rect = { x: number; y: number; w: number; h: number };
 
@@ -138,6 +140,49 @@ test("a grabbed image is hidden with its space kept; dismissing while carrying r
   await toggleGame(serviceWorker, TOASTER); // dismiss while carrying
   await expect.poll(async () => (await look()).visibility).toBe("visible");
   expect(await ourHighlights(page)).toBe(0);
+  await expect.poll(() => serialize(page)).toBe(before);
+  await expect.poll(() => pageLooks(page)).toBe(looks);
+});
+
+test("a grab that can't be matched exactly is refused with a toast, and nothing moves", async ({ context, serviceWorker }) => {
+  test.setTimeout(60_000);
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(TOASTER);
+  // Arrange a target no exact selector can reach: an image nested past the selector's
+  // 48 levels. (The test's own change to the page, made before the game starts.)
+  const img = await page.evaluate(async () => {
+    const el = document.querySelector<HTMLImageElement>(".mw-parser-output figure img")!;
+    let inner: Element = el;
+    for (let i = 0; i < 50; i++) {
+      const span = document.createElement("span");
+      inner.replaceWith(span);
+      span.append(inner);
+      inner = span;
+    }
+    el.scrollIntoView({ block: "center" });
+    await el.decode().catch(() => undefined);
+    const b = el.getBoundingClientRect();
+    return { x: b.left + b.width / 2 + scrollX, y: b.top + b.height / 2 + scrollY, left: b.left + scrollX, top: b.top + scrollY };
+  });
+  const before = await serialize(page);
+  const looks = await pageLooks(page);
+  await summon(page, serviceWorker);
+  await gameCall(serviceWorker, TOASTER, "placeWizard", { x: img.left - 40, y: img.top });
+  await expect.poll(async () => (await status(serviceWorker)).wizard.onGround).toBe(true);
+  await page.evaluate((y) => window.scrollTo(0, y - 300), img.top);
+
+  expect(await gameCall(serviceWorker, TOASTER, "grabAt", { x: img.x, y: img.y })).toBeNull();
+  const text = MESSAGES["toastGrabRefused"]!.message; // from the locale file
+  const after = await status(serviceWorker);
+  expect(after.targeting.notice).toBe(text);
+  expect(after.targeting.announced).toBe(text); // screen readers hear it too
+  expect(after.props.holes).toMatchObject({ open: 0, hidden: 0, refused: 1 });
+  expect(after.props.props).toEqual([]);
+  // It goes by itself.
+  await expect.poll(async () => (await status(serviceWorker)).targeting.notice, { timeout: 8_000 }).toBeNull();
+
+  await toggleGame(serviceWorker, TOASTER);
   await expect.poll(() => serialize(page)).toBe(before);
   await expect.poll(() => pageLooks(page)).toBe(looks);
 });

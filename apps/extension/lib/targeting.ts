@@ -28,6 +28,8 @@ export type TargetingStatus = {
   selected: { kind: string; tag: string; name: string } | null;
   card: InspectCard | null;
   announced: string;
+  /** The short message on screen now (a refused grab), or null. */
+  notice: string | null;
 };
 
 export type TargetingOptions = {
@@ -159,7 +161,12 @@ export const createTargeting = (o: TargetingOptions) => {
         selected: target ? { kind: target.profile.kind, tag: target.el.localName, name: nameOf(target) } : null,
         card,
         announced: hud.announced(),
+        notice: hud.noticeShown(),
       };
+    },
+    /** A short message on the HUD (it owns the screen layer's HUD): a refused grab. */
+    notice(text: string, ms: number) {
+      hud.notice(text, ms);
     },
     dispose() {
       hints.destroy();
