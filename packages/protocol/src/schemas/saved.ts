@@ -27,6 +27,20 @@ const cssColor = z
 // A file name on the wiki: no path separators or characters titles can't hold.
 const fileName = z.string().regex(/^[^/\\#<>[\]|{}\u0000-\u001f]{1,255}$/);
 
+// A main-namespace article path (ADR-023, decision 6), never a full URL: /wiki/ and
+// an encoded title, nothing that could leave the path.
+const articlePath = z.string().max(512).regex(/^\/wiki\/[^\s?#<>"'\\]+$/);
+
+// A text prop's look, sampled from the source's computed style (ADR-023, decision 6).
+// Closed: it ends up in our stylesheet, so a family is names, quotes, commas and spaces only.
+const propStyle = z.strictObject({
+  family: z.string().regex(/^[A-Za-z0-9 ,"'_-]{1,200}$/),
+  sizePx: z.number().min(1).max(200),
+  weight: z.int().min(1).max(1000),
+  italic: z.boolean(),
+  color: cssColor,
+});
+
 const SNAPSHOT_TEXT_MAX = 200;
 const CRATE_LABEL_MAX = 80;
 
@@ -43,6 +57,10 @@ export const PropSnapshotSchema = z
     label: utf16Max(CRATE_LABEL_MAX).optional(),
     /** Crates only: sampled from computed styles. */
     colors: z.strictObject({ fg: cssColor, bg: cssColor }).optional(),
+    /** Links only: where it goes, a main-namespace article path. */
+    href: articlePath.optional(),
+    /** Text props (headings, links, words): the source's font and color. */
+    style: propStyle.optional(),
     /** Size in content em. */
     w: z.number().positive(),
     h: z.number().positive(),
@@ -53,6 +71,8 @@ export const PropSnapshotSchema = z
     if (!crate && (s.label !== undefined || s.colors !== undefined)) {
       ctx.addIssue({ code: "custom", message: "label and colors are for crates only" });
     }
+    if (s.href !== undefined && s.kind !== "link") ctx.addIssue({ code: "custom", message: "href is for links only" });
+    if (s.style !== undefined && !(s.kind === "heading" || s.kind === "link" || s.kind === "word")) ctx.addIssue({ code: "custom", message: "style is for text props only" });
     if (s.kind === "image" && s.imageFile === undefined) ctx.addIssue({ code: "custom", message: "images need imageFile" });
   });
 export type PropSnapshot = z.infer<typeof PropSnapshotSchema>;

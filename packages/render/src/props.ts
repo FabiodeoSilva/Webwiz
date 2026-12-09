@@ -1,14 +1,17 @@
 // Props drawn from their snapshots, and the click-catchers over holes (extension
 // doc, Section 5.8; ADR-008, ADR-023). One drawing path: a prop is our own element, styled by
 // our stylesheet with the page's body font and text and link colors (sampled once
-// per page), filled with textContent; no page HTML ever enters the layer. Images
+// per page) or, for text, its source's own font and color; filled with textContent,
+// and selectable. No page HTML ever enters the layer. Images
 // use an <img> on Wikimedia's own media hosts only (upload. and thumb.wikimedia.org).
 import type { DocumentLayer } from "./document-layer.js";
 
 export type PropRole = "h2" | "h3" | "body" | "link" | "crate";
 
+/** A text prop's own look (ADR-023, decision 6), already checked to be a closed, safe record. */
+export type PropTextStyle = { family: string; sizePx: number; weight: number; italic: boolean; color: string };
 /** What a prop looks like: its snapshot, in px for this page. */
-export type PropLook = { role: PropRole; text?: string; imageSrc?: string; w: number; h: number };
+export type PropLook = { role: PropRole; text?: string; imageSrc?: string; style?: PropTextStyle; w: number; h: number };
 export type PageLook = { font: string; text: string; link: string; emPx: number };
 export type PageBox = { x: number; y: number; w: number; h: number };
 
@@ -23,6 +26,7 @@ const CSS = `
 .prop.h3 { font-size: calc(var(--ww-em) * 1.2); font-weight: bold; }
 .prop.link { color: var(--ww-link); }
 .prop img { width: 100%; height: 100%; display: block; }
+.prop.text { pointer-events: auto; user-select: text; -webkit-user-select: text; cursor: text; }
 .catcher { position: absolute; top: 0; left: 0; background: transparent; pointer-events: auto; }
 `;
 
@@ -74,7 +78,17 @@ export const createPropView = (layer: DocumentLayer, look: PropLook): PropView =
     img.src = look.imageSrc;
     el.appendChild(img);
   } else {
+    // Text props draw selectable text (ADR-023, decision 6): the layer stays click-through everywhere else.
+    el.classList.add("text");
     el.textContent = look.text ?? "";
+    if (look.style) {
+      const s = el.style;
+      s.setProperty("font-family", look.style.family);
+      s.setProperty("font-size", `${look.style.sizePx}px`);
+      s.setProperty("font-weight", String(look.style.weight));
+      s.setProperty("font-style", look.style.italic ? "italic" : "normal");
+      s.setProperty("color", look.style.color);
+    }
   }
   layer.root.appendChild(el);
   return {

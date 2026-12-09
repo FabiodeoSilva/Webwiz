@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
-import { blockedReason, decidePageAction } from "../src/index.js";
+import { blockedReason, decidePageAction, mainNamespacePath } from "../src/index.js";
 
 const page = new URL("https://en.wikipedia.org/wiki/Clockwork_kettle");
 const html = readFileSync(new URL("./pages/controls.html", import.meta.url), "utf8");
@@ -78,4 +78,25 @@ describe("page-action safety gate", () => {
       expect(decidePageAction(byId(id), page)).toEqual({ allowed: false, reason: "not-allowlisted" });
     },
   );
+});
+
+describe("mainNamespacePath (ADR-023, decision 6)", () => {
+  const link = (href: string) => {
+    const a = doc.createElement("a");
+    a.setAttribute("href", href);
+    doc.body.appendChild(a);
+    return a as unknown as Element;
+  };
+  it("keeps a main-namespace article's path, never the full URL, without fragment or query", () => {
+    expect(mainNamespacePath(link("/wiki/Kettle"), page)).toBe("/wiki/Kettle");
+    expect(mainNamespacePath(link("/wiki/Kettle#History"), page)).toBe("/wiki/Kettle");
+    expect(mainNamespacePath(link("https://en.wikipedia.org/wiki/Star_Wars:_Episode_IV"), page)).toBe("/wiki/Star_Wars:_Episode_IV");
+    expect(mainNamespacePath(link("/wiki/Caf%C3%A9"), page)).toBe("/wiki/Caf%C3%A9");
+  });
+  it("refuses other namespaces, other sites, edits, queries and fragments alone", () => {
+    for (const href of ["/wiki/File:Toaster.jpg", "/wiki/Help:Contents", "/wiki/Category:Kitchen", "/wiki/Talk:Kettle", "/wiki/Special:Random", "/wiki/special:random", "/wiki/Wikipedia:About", "/wiki/Template_talk:Infobox",
+      "https://example.com/wiki/Kettle", "//en.wikipedia.org.evil.example/wiki/Kettle", "/w/index.php?title=Kettle&action=edit", "/wiki/Kettle?action=edit", "#cite_note-1", "/wiki/", "/wiki/%E0%A4%A"]) {
+      expect(mainNamespacePath(link(href), page), href).toBeNull();
+    }
+  });
 });

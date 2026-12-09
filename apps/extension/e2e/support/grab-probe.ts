@@ -51,7 +51,7 @@ const probe = {
     const counts: Record<string, number> = {};
     const skipped: Record<string, number> = {};
     const test = (c: Case, x: number, y: number, wantText?: string) => {
-      const got = liftableAt(reading, classifier, root, { x: x + scrollX, y: y + scrollY });
+      const got = liftableAt(reading, classifier, root, { x: x + scrollX, y: y + scrollY }, "element");
       counts[c.what] = (counts[c.what] ?? 0) + 1;
       const okKind = (got?.kind ?? null) === c.want;
       const okText = c.want === null || c.want === "image" || norm(got?.text) === wantText;

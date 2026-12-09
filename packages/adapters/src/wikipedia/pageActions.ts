@@ -77,6 +77,43 @@ export const blockedReason = (el: Element, page: URL): BlockedReason | null => {
   return linkReason(el, page);
 };
 
+// English Wikipedia's namespaces besides the main one, canonical names and aliases
+// (the game is English-only in Season 0; other languages add their localized names).
+const OTHER_NAMESPACES = new Set([
+  "talk", "user", "user talk", "wikipedia", "wikipedia talk", "wp", "wt", "project", "project talk", "file", "file talk",
+  "image", "image talk", "media", "mediawiki", "mediawiki talk", "template", "template talk", "help", "help talk",
+  "category", "category talk", "portal", "portal talk", "draft", "draft talk", "timedtext", "timedtext talk",
+  "module", "module talk", "special", "event", "event talk", "mos", "h", "cat", "p", "t", "u", "ut", "mos talk",
+]);
+
+/** The longest title path kept, characters. */
+const PATH_MAX = 512;
+/** An encoded article path: /wiki/ and a title, nothing that could leave the path (protocol's snapshot schema checks the same). */
+const ARTICLE_PATH = /^\/wiki\/[^\s?#<>"'\\]+$/;
+
+/**
+ * A link's main-namespace article path ("/wiki/Kettle"), never a full URL, or null:
+ * a link on this wiki that no blocked category applies to, to /wiki/ and a title in
+ * the main namespace (ADR-023, decision 6). Fragments and queries are dropped.
+ */
+export const mainNamespacePath = (el: Element, page: URL): string | null => {
+  const anchor = el.closest("a[href]");
+  const href = anchor?.getAttribute("href");
+  if (!anchor || !href || href.startsWith("#") || blockedReason(anchor, page)) return null;
+  const url = new URL(href, page); // parseable: blockedReason checked it
+  if (url.search !== "" || !url.pathname.startsWith("/wiki/")) return null;
+  let title: string;
+  try {
+    title = decodeURIComponent(url.pathname.slice("/wiki/".length));
+  } catch {
+    return null;
+  }
+  if (title === "") return null;
+  const colon = title.indexOf(":");
+  if (colon > 0 && OTHER_NAMESPACES.has(title.slice(0, colon).replace(/_/g, " ").trim().toLowerCase())) return null;
+  return url.pathname.length <= PATH_MAX && ARTICLE_PATH.test(url.pathname) ? url.pathname : null;
+};
+
 /** What the game may do with `el` when the player presses interact. Deny unless allowlisted. */
 export const decidePageAction = (el: Element, page: URL): PageActionDecision => {
   const reason = blockedReason(el, page);

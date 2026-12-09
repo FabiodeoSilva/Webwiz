@@ -14,6 +14,8 @@ import {
   PropSnapshotSchema,
 } from "../src/schemas/index.js";
 
+const STYLE = { family: "serif", sizePx: 14, weight: 400, italic: false, color: "rgb(0, 0, 0)" };
+
 // Shapes copied from the extension doc (Sections 5.8, 6.3 and 7.1).
 type DocPropSnapshot = {
   kind: "heading" | "image" | "link" | "word" | "crate";
@@ -22,6 +24,8 @@ type DocPropSnapshot = {
   role: "h2" | "h3" | "body" | "link" | "crate";
   label?: string | undefined;
   colors?: { fg: string; bg: string } | undefined;
+  href?: string | undefined;
+  style?: { family: string; sizePx: number; weight: number; italic: boolean; color: string } | undefined;
   w: number;
   h: number;
 };
@@ -102,6 +106,18 @@ describe("PropSnapshot (ADR-008)", () => {
         h: 4,
       },
     ],
+    [
+      "a link word with its path and style",
+      {
+        kind: "link",
+        text: "kettle",
+        role: "link",
+        href: "/wiki/Caf%C3%A9",
+        style: { family: 'sans-serif, "Linux Libertine"', sizePx: 14, weight: 400, italic: false, color: "rgb(51, 102, 204)" },
+        w: 3,
+        h: 1.4,
+      },
+    ],
   ])("accepts %s", (_name, snapshot) => {
     expect(PropSnapshotSchema.parse(snapshot)).toEqual(snapshot);
   });
@@ -119,6 +135,15 @@ describe("PropSnapshot (ADR-008)", () => {
     ["a named color", { kind: "crate", role: "crate", w: 1, h: 1, colors: { fg: "red", bg: "rgb(0, 0, 0)" } }],
     ["a file name with a path", { kind: "image", imageFile: "../x.png", role: "body", w: 1, h: 1 }],
     ["an unknown field", { ...heading, html: "<b>no</b>" }],
+    ["an href outside a link", { ...heading, href: "/wiki/Kettle" }],
+    ["a full URL as href", { kind: "link", role: "link", text: "a", href: "https://evil.example/wiki/Kettle", w: 1, h: 1 }],
+    ["a query in href", { kind: "link", role: "link", text: "a", href: "/wiki/Kettle?action=edit", w: 1, h: 1 }],
+    ["a path outside /wiki/", { kind: "link", role: "link", text: "a", href: "/w/index.php", w: 1, h: 1 }],
+    ["a style on an image", { kind: "image", imageFile: "T.jpg", role: "body", w: 1, h: 1, style: STYLE }],
+    ["a CSS injection in a font family", { ...heading, style: { ...STYLE, family: "serif; background: url(x)" } }],
+    ["a named color in a style", { ...heading, style: { ...STYLE, color: "red" } }],
+    ["a fractional weight", { ...heading, style: { ...STYLE, weight: 400.5 } }],
+    ["an unknown style field", { ...heading, style: { ...STYLE, textShadow: "none" } }],
   ])("rejects %s", (_name, snapshot) => {
     expect(PropSnapshotSchema.safeParse(snapshot).success).toBe(false);
   });
