@@ -32,12 +32,15 @@ const insideSolid = (p: Platform, solids: Solid[]) =>
 
 for (const page of manifest().pages) {
   test.describe(`layout scan on ${page.pageName} (${page.engine})`, () => {
-    test("preset B: one top-edge platform per text block, none inside solids", async ({ context, serviceWorker }) => {
+    test("preset B (tag-based geometry): one top-edge platform per text block, none inside solids", async ({ context, serviceWorker }) => {
       const url = articleUrl(page.pageName, page.engine);
       const tab = await context.newPage();
       await tab.setViewportSize({ width: 1280, height: 800 });
       await tab.goto(url);
       await toggleGame(serviceWorker, url);
+      await scanned(serviceWorker, url);
+      await gameCall(serviceWorker, url, "setDensity", "B");
+      await expect.poll(async () => (await gameStatus(serviceWorker, url))?.scan.density).toBe("B");
       const level = await scanned(serviceWorker, url);
 
       expect(level.platforms.length).toBeGreaterThan(15);
@@ -59,31 +62,39 @@ for (const page of manifest().pages) {
       }
     });
 
-    test("preset A: line platforms with contiguous characters and sane spacing", async ({ context, serviceWorker }) => {
+    test("preset A (visible surfaces, the default): line platforms with contiguous characters and sane spacing", async ({ context, serviceWorker }) => {
       const url = articleUrl(page.pageName, page.engine);
       const tab = await context.newPage();
       await tab.setViewportSize({ width: 1280, height: 800 });
       await tab.goto(url);
       await toggleGame(serviceWorker, url);
-      const blockLevel = await scanned(serviceWorker, url);
-      await gameCall(serviceWorker, url, "setDensity", "A");
-      await expect.poll(async () => (await gameStatus(serviceWorker, url))?.scan.density).toBe("A");
+      expect((await gameStatus(serviceWorker, url))?.scan.density).toBe("A");
       const level = await scanned(serviceWorker, url);
+      await gameCall(serviceWorker, url, "setDensity", "B");
+      await expect.poll(async () => (await gameStatus(serviceWorker, url))?.scan.density).toBe("B");
+      const blockLevel = await scanned(serviceWorker, url);
 
       expect(level.platforms.every((p) => p.kind === "line")).toBe(true);
       // Every block has at least one line; some wrap (a list page's items are mostly one line each).
       expect(level.platforms.length).toBeGreaterThanOrEqual(blockLevel.platforms.length);
       expect(Math.max(...[...byBlock(level.platforms).values()].map((l) => l.length))).toBeGreaterThanOrEqual(3);
       expect(level.platforms.filter((p) => insideSolid(p, level.solids))).toEqual([]);
-      for (const [blockId, lines] of byBlock(level.platforms)) {
-        expect(lines[0]?.charStart, `block ${blockId}`).toBe(0);
+      for (const [blockId, all] of byBlock(level.platforms)) {
+        // A line an inline image cuts keeps both sides, with the same characters: one per line here.
+        const lines = all.filter((p, i) => i === 0 || p.charStart !== all[i - 1]!.charStart);
+        // From the block's start, unless a solid covers its first surface or that text is placed off the page.
+        expect(lines[0]?.charStart, `block ${blockId}`).toBeGreaterThanOrEqual(0);
         for (let i = 1; i < lines.length; i++) {
           const [prev, cur] = [lines[i - 1] as Platform, lines[i] as Platform];
-          expect(cur.charStart, `block ${blockId} line ${i}`).toBe(prev.charEnd); // contiguous
+          // Contiguous, except where a solid covers a whole surface (an image over a formula): then in order.
+          expect(cur.charStart, `block ${blockId} line ${i}`).toBeGreaterThanOrEqual(prev.charEnd);
           expect(cur.charStart).toBeGreaterThan(prev.charStart);
           const gap = cur.y - prev.y;
           // Down to the next line, or up to the head of the next column (reference lists).
           // No upper bound: a block's own lines can have nested blocks between them.
+          // Side by side on one line: text with a gap (a table row's label and value) has a surface each.
+          // Cells side by side: the next cell's first surface is to the right, higher or lower.
+          if (cur.x0 >= prev.x1 - 1) continue;
           if (gap < 0) expect(cur.x0, `block ${blockId} line ${i}: up, so into the next column`).toBeGreaterThan(prev.x0 + 100);
           else expect(gap, `block ${blockId} line spacing`).toBeGreaterThan(12);
         }
@@ -96,7 +107,8 @@ for (const page of manifest().pages) {
       // as wide as a Latin letter.
       await tab.addScriptTag({ content: await probeScript() });
       const texts = await tab.evaluate(() => (globalThis as unknown as { __anchorProbe: { blockTexts(): string[] } }).__anchorProbe.blockTexts());
-      if (!pageHtml(page).includes("<math")) for (const [blockId, lines] of byBlock(level.platforms)) {
+      if (!pageHtml(page).includes("<math")) for (const [blockId, all] of byBlock(level.platforms)) {
+        const lines = all.filter((p, i) => i === 0 || p.charStart !== all[i - 1]!.charStart);
         const widest = Math.max(...lines.map((l) => l.x1 - l.x0));
         const full = lines.slice(0, -1).filter((l) => l.x1 - l.x0 > widest * 0.9);
         if (full.length < 3) continue;
@@ -107,7 +119,7 @@ for (const page of manifest().pages) {
       }
     });
 
-    test("tables and figures are solids", async ({ context, serviceWorker }) => {
+    test("preset B (tag-based geometry): tables and figures are solids", async ({ context, serviceWorker }) => {
       const url = articleUrl(page.pageName, page.engine);
       const tab = await context.newPage();
       await tab.setViewportSize({ width: 1280, height: 800 });
@@ -120,9 +132,60 @@ for (const page of manifest().pages) {
         }).length;
       });
       await toggleGame(serviceWorker, url);
+      await scanned(serviceWorker, url);
+      await gameCall(serviceWorker, url, "setDensity", "B");
+      await expect.poll(async () => (await gameStatus(serviceWorker, url))?.scan.density).toBe("B");
       const level = await scanned(serviceWorker, url);
       expect(level.solids.length).toBe(expected);
       expect(expected).toBeGreaterThan(0);
+    });
+
+    test("preset A (visible surfaces): images are solids, drawn frames are thin solids, and text inside tables has lines", async ({ context, serviceWorker }) => {
+      const url = articleUrl(page.pageName, page.engine);
+      const tab = await context.newPage();
+      await tab.setViewportSize({ width: 1280, height: 800 });
+      await tab.goto(url);
+      await toggleGame(serviceWorker, url);
+      const level = await scanned(serviceWorker, url);
+      const drawn = await tab.evaluate(() => {
+        const root = document.querySelector("#mw-content-text .mw-parser-output")!;
+        const box = (el: Element) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height };
+        };
+        const images = [...root.querySelectorAll("img")].filter((el) => el.getBoundingClientRect().width > 0).map(box);
+        // Tables with a visible top border and text: their frame.
+        const framed = [...root.querySelectorAll("table")].filter((el) => {
+          const cs = getComputedStyle(el);
+          return el.getBoundingClientRect().width > 0 && cs.borderTopStyle !== "none" && parseFloat(cs.borderTopWidth) > 0 && (el.textContent ?? "").trim() !== "";
+        }).map(box);
+        // Text the reading excludes (maintenance notices, navigation boxes, collapsed content: normalization's skip list) has no lines.
+        const excluded = ".navbox, .vertical-navbox, .ambox, .metadata, .mw-collapsed, .collapsed, .nomobile, .toc, .reference, .mw-editsection";
+        // A cell's own text, without what the reading skips inside it (citation markers, styles): read from a detached copy.
+        const ownText = (el: Element) => {
+          const copy = el.cloneNode(true) as Element;
+          for (const n of copy.querySelectorAll(`${excluded}, style, script`)) n.remove();
+          return (copy.textContent ?? "").trim();
+        };
+        const tableText = [...root.querySelectorAll("td, th")].filter((el) => el.getBoundingClientRect().width > 0 && !el.closest(excluded) && ownText(el).length > 3).map(box);
+        return { images, framed, tableText };
+      });
+      const near = (a: number, b: number) => Math.abs(a - b) <= 1;
+      const missing = drawn.images.filter((i) => !level.solids.some((s) => near(s.x, i.x) && near(s.y, i.y) && near(s.w, i.w) && near(s.h, i.h)));
+      expect(missing, "images without a solid").toEqual([]);
+      for (const t of drawn.framed) {
+        expect(level.solids.some((s) => s.h <= 4 && near(s.y, t.y) && s.x <= t.x + 1 && s.x + s.w >= t.x + t.w - 1), `a thin solid along the top of the table at ${t.x},${t.y}`).toBe(true);
+      }
+      if (drawn.tableText.length > 0) {
+        const inCells = drawn.tableText.filter((c) => level.platforms.some((p) => p.y >= c.y - 1 && p.y <= c.y + c.h + 1 && p.x0 >= c.x - 1 && p.x1 <= c.x + c.w + 1));
+        expect(inCells.length / drawn.tableText.length, "table cells with text that have a line").toBeGreaterThan(0.9);
+      }
+      // No solid where nothing is drawn: no solid is a whole paragraph.
+      const paragraphs = await tab.evaluate(() => [...document.querySelectorAll("#mw-content-text .mw-parser-output p")].map((el) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height };
+      }));
+      expect(level.solids.filter((s) => paragraphs.some((p) => near(s.x, p.x) && near(s.y, p.y) && near(s.w, p.w) && near(s.h, p.h) && p.h > 4))).toEqual([]);
     });
   });
 }

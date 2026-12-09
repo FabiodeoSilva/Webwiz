@@ -1,16 +1,24 @@
 // Which element a hit landed on (ADR-021, decision 2; plan E). The contact point goes
 // through the reading's caret mapping (`anchorAt`, which maps the caret it finds the
 // way `anchorOfCaret` does) to a text position, and from there to the innermost
-// element holding it; a solid's hit uses the solid's own element. No elementFromPoint.
+// element holding it; a solid's hit uses the element the scan made the solid from
+// (an image, a bordered box). No elementFromPoint.
 //
 // Plain inline wrappers (classified "text": a span, b, i) give way to the element
 // around them, so a heading's headline span reacts as the heading. Links, code,
-// citations and formulas keep their own reaction.
+// citations and formulas keep their own reaction. A drawn wrapper that means nothing
+// (classified "container", a div) around a single element reacts as that element
+// (edit links and hidden markup beside it don't count):
+// MediaWiki's `div.mw-heading` draws the rule under its `h2`, and a hit on the rule
+// reacts as the heading.
 //
 // It reads layout, so it runs in the task after the frame, never inside it (ADR-019).
 import { anchorAt, elementOf, type PageBox, type Reading } from "./anchors.js";
 import type { Classifier } from "./classifier.js";
 import { SOLID_SELECTOR } from "./layout.js";
+
+/** A wrapper's parts that don't count when looking for the one element it draws around (an edit link beside a heading). */
+const IGNORED = new Set(["interface", "hidden"]);
 
 /** How far below a platform's line the caret is looked for, px: inside the text the line tops. */
 const BELOW_LINE_PX = 2;
@@ -22,12 +30,12 @@ export type HitQuery = {
   /** Where it touched, document px. */
   x: number;
   y: number;
-  /** A platform's block, or a solid's box (document px). */
-  on: { platform: number } | { solid: PageBox };
+  /** A platform's block, or a solid's box (document px) and the element the scan made it from, when known. */
+  on: { platform: number } | { solid: PageBox; owner?: Element | null };
 };
 
 const solidLists = new WeakMap<Reading, Element[]>();
-/** The scan's solid elements (outermost), listed once per reading. */
+/** The tag-based geometry's solid elements (outermost), listed once per reading: the fallback when a solid's element isn't known. */
 const solidsOf = (reading: Reading, root: Element): Element[] => {
   let list = solidLists.get(reading);
   if (!list) {
@@ -56,7 +64,12 @@ const solidElement = (reading: Reading, root: Element, box: PageBox): Element | 
 export const elementHit = (q: HitQuery): Element | null => {
   let el: Element | null;
   if ("solid" in q.on) {
-    el = solidElement(q.reading, q.root, q.on.solid);
+    el = q.on.owner ?? solidElement(q.reading, q.root, q.on.solid);
+    while (el && q.classifier.profileOf(el).kind === "container") {
+      const inner = [...el.children].filter((c) => !IGNORED.has(q.classifier.profileOf(c).kind));
+      if (inner.length !== 1) break;
+      el = inner[0]!;
+    }
   } else {
     const anchor = anchorAt(q.reading, { x: q.x, y: q.y + BELOW_LINE_PX });
     el = anchor ? elementOf(q.reading, anchor) : null;

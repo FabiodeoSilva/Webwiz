@@ -11,7 +11,7 @@ import type { Hit, Level } from "@webwiz/sim";
 /** Reactions remembered for status, newest last. */
 const PLAYED_KEPT = 24;
 
-type PendingHit = { x: number; y: number; on: { platform: number } | { solid: ReactionBox } };
+type PendingHit = { x: number; y: number; on: { platform: number } | { solid: ReactionBox; owner: Element | null } };
 
 export type ReactionRecord = { kind: string; material: string; tag: string; id: string; box: ReactionBox; at: { x: number; y: number }; on: "platform" | "solid" };
 
@@ -33,6 +33,8 @@ export type ReactionsOptions = {
   reading: () => Reading;
   classifier: Classifier;
   reducedMotion: boolean;
+  /** The element the scan made a solid from (by its box). */
+  solidOwner: (box: ReactionBox) => Element | null;
 };
 
 export const createHitReactions = (o: ReactionsOptions) => {
@@ -63,7 +65,8 @@ export const createHitReactions = (o: ReactionsOptions) => {
     queue(hits: readonly Hit[], level: Level) {
       for (const h of hits) {
         const s = h.on === "solid" ? level.solids[h.id] : undefined;
-        pending.push({ x: h.x, y: h.y, on: s ? { solid: { x: s.x, y: s.y, w: s.w, h: s.h } } : { platform: h.blockId } });
+        const box = s ? { x: s.x, y: s.y, w: s.w, h: s.h } : null;
+        pending.push({ x: h.x, y: h.y, on: box ? { solid: box, owner: o.solidOwner(box) } : { platform: h.blockId } });
       }
       if (pending.length > MAX_PENDING_HITS) pending.splice(0, pending.length - MAX_PENDING_HITS);
     },

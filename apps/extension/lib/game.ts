@@ -176,6 +176,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       reading: () => props.reading(),
       classifier: props.classifier,
       reducedMotion: win.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false,
+      solidOwner: (box) => play.solidOwner(box),
     });
     disposables.add(() => reactions.dispose());
     const play = startPlay({

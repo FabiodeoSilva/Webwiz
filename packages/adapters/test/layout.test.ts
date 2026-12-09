@@ -3,7 +3,7 @@
 // per density preset with contiguous character ranges.
 import type { TextSpan } from "@webwiz/protocol";
 import { describe, expect, it } from "vitest";
-import { blockPlatforms, clipToSolids, groupLines, nodeFragments, type Box, type TextLayout } from "../src/index.js";
+import { blockPlatforms, boxSolids, clipToSolids, clipToSolidsAll, drawnBy, geometryOf, groupLines, isBlockLevel, mergeThinSolids, nodeFragments, visiblePlatforms, type Box, type Fragment, type StyleLike, type TextLayout } from "../src/index.js";
 
 /** A monospace fake: each node's characters laid out 10 px wide, wrapping at given offsets. */
 const fakeLayout = (nodes: Map<object, { text: string; x: number; y: number; breaks: number[]; collapsed?: number[] }>): TextLayout => {
@@ -230,5 +230,99 @@ describe("clipToSolids", () => {
 
   it("drops a platform a solid covers whole", () => {
     expect(clipToSolids(p, [solid(-10, 720)])).toBeNull();
+  });
+});
+
+describe("visible surfaces (S1 round 1, ruling 1)", () => {
+  const style = (o: Partial<StyleLike> = {}): StyleLike => ({
+    display: "block", visibility: "visible", backgroundColor: "rgba(0, 0, 0, 0)", backgroundImage: "none",
+    borderTopStyle: "none", borderRightStyle: "none", borderBottomStyle: "none", borderLeftStyle: "none",
+    borderTopWidth: "0px", borderRightWidth: "0px", borderBottomWidth: "0px", borderLeftWidth: "0px",
+    borderTopColor: "rgb(0, 0, 0)", borderRightColor: "rgb(0, 0, 0)", borderBottomColor: "rgb(0, 0, 0)", borderLeftColor: "rgb(0, 0, 0)",
+    ...o,
+  });
+  const WHITE = "rgb(255, 255, 255)";
+  const border = { borderTopStyle: "solid", borderTopWidth: "1px", borderBottomStyle: "solid", borderBottomWidth: "2px", borderLeftStyle: "solid", borderLeftWidth: "1px", borderRightStyle: "solid", borderRightWidth: "1px" };
+
+  it("uses visible surfaces for preset A and tags for B and C", () => {
+    expect([geometryOf("A"), geometryOf("B"), geometryOf("C")]).toEqual(["visible", "semantic", "semantic"]);
+  });
+
+  it("reads what a block-level box draws: a background unlike the page's, and visible border sides", () => {
+    expect(drawnBy(style(), WHITE)).toEqual({ background: false, top: 0, right: 0, bottom: 0, left: 0 });
+    expect(drawnBy(style({ backgroundColor: WHITE }), WHITE)?.background).toBe(false);
+    expect(drawnBy(style({ backgroundColor: "rgb(248, 249, 250)" }), WHITE)?.background).toBe(true);
+    expect(drawnBy(style({ backgroundImage: "url(x.png)" }), WHITE)?.background).toBe(true);
+    expect(drawnBy(style(border), WHITE)).toMatchObject({ top: 1, bottom: 2, left: 1, right: 1 });
+    expect(drawnBy(style({ ...border, borderTopColor: "rgba(0, 0, 0, 0)", borderLeftStyle: "hidden" }), WHITE)).toMatchObject({ top: 0, left: 0 });
+  });
+
+  it("reads nothing from inline, hidden or undisplayed boxes", () => {
+    for (const display of ["inline", "inline-block", "none", "contents"]) expect(drawnBy(style({ ...border, display }), WHITE)).toBeNull();
+    expect(drawnBy(style({ ...border, visibility: "hidden" }), WHITE)).toBeNull();
+    expect(isBlockLevel("table-cell")).toBe(true);
+  });
+
+  it("makes a drawn box around no text a solid, and a border around text thin solids per side", () => {
+    const r = { left: 10, top: 20, right: 110, bottom: 70 };
+    const drawn = { background: true, top: 1, right: 0, bottom: 2, left: 0 };
+    expect(boxSolids(r, drawn, false)).toEqual([{ x: 10, y: 20, w: 100, h: 50, blockId: -1 }]);
+    expect(boxSolids(r, drawn, true)).toEqual([
+      { x: 10, y: 20, w: 100, h: 1, blockId: -1 },
+      { x: 10, y: 68, w: 100, h: 2, blockId: -1 },
+    ]);
+    expect(boxSolids(r, { background: true, top: 0, right: 0, bottom: 0, left: 0 }, true)).toEqual([]); // a background behind text: walk on the text
+    expect(boxSolids(r, { background: false, top: 0, right: 0, bottom: 0, left: 0 }, false)).toEqual([]);
+  });
+
+  it("joins thin solids that continue one another and drops duplicates", () => {
+    const merged = mergeThinSolids([
+      { x: 0, y: 10, w: 50, h: 1, blockId: -1 },
+      { x: 50, y: 10, w: 50, h: 1, blockId: -1 },
+      { x: 0, y: 10, w: 50, h: 1, blockId: -1 },
+      { x: 200, y: 10, w: 50, h: 1, blockId: -1 },
+      { x: 5, y: 0, w: 1, h: 40, blockId: -1 },
+      { x: 5, y: 40, w: 1, h: 40, blockId: -1 },
+      { x: 300, y: 300, w: 80, h: 60, blockId: -1 },
+    ]);
+    expect(merged).toEqual([
+      { x: 300, y: 300, w: 80, h: 60, blockId: -1 },
+      { x: 0, y: 10, w: 100, h: 1, blockId: -1 },
+      { x: 200, y: 10, w: 50, h: 1, blockId: -1 },
+      { x: 5, y: 0, w: 1, h: 80, blockId: -1 },
+    ]);
+  });
+
+  it("keeps both sides of a line an inline image cuts, dropping slivers", () => {
+    const p = { x0: 0, x1: 700, y: 500, blockId: 3, charStart: 0, charEnd: 40, kind: "line" as const };
+    expect(clipToSolidsAll(p, [{ x: 300, y: 490, w: 20, h: 20, blockId: -1 }]).map((q) => [q.x0, q.x1])).toEqual([[0, 300], [320, 700]]);
+    expect(clipToSolidsAll(p, [{ x: 2, y: 490, w: 600, h: 20, blockId: -1 }]).map((q) => [q.x0, q.x1])).toEqual([[602, 700]]);
+  });
+});
+
+describe("visible line surfaces (S1 round 1, ruling 1)", () => {
+  const f = (left: number, right: number, start: number, end: number, top = 100): Fragment => ({ box: { left, right, top, bottom: top + 16 }, start, end });
+  const o = { blockId: 2, textLength: 30, density: "A" as const, scrollX: 0, scrollY: 1000 };
+
+  it("splits a line where its text has a gap, each surface ending where its text ends", () => {
+    // A table row: "Inventor" in one cell, "Frank Shailor" in the next, 40 px apart.
+    const parts = [f(10, 80, 0, 9), f(120, 230, 9, 22, 102)];
+    const out = visiblePlatforms(groupLines(parts), parts, o);
+    expect(out.map((p) => [p.x0, p.x1, p.y, p.charStart, p.charEnd])).toEqual([[10, 80, 1100, 0, 9], [120, 230, 1102, 9, 30]]);
+  });
+
+  it("keeps a line whose fragments touch as one surface", () => {
+    const parts = [f(10, 80, 0, 9), f(81, 150, 9, 18), f(10, 90, 18, 30, 120)];
+    const out = visiblePlatforms(groupLines(parts), parts, o);
+    expect(out.map((p) => [p.x0, p.x1, p.charStart, p.charEnd])).toEqual([[10, 150, 0, 18], [10, 90, 18, 30]]);
+  });
+});
+
+describe("visible line surfaces between table cells", () => {
+  it("splits a row's label and value even when they nearly touch", () => {
+    const f = (left: number, right: number, start: number, end: number, cell: number): Fragment => ({ box: { left, right, top: 100, bottom: 116 }, start, end, cell });
+    const parts = [f(10, 806, 0, 12, 1), f(811, 900, 12, 19, 2)];
+    const out = visiblePlatforms(groupLines(parts), parts, { blockId: 0, textLength: 19, density: "A", scrollX: 0, scrollY: 0 });
+    expect(out.map((p) => [p.x0, p.x1, p.charStart, p.charEnd])).toEqual([[10, 806, 0, 12], [811, 900, 12, 19]]);
   });
 });
