@@ -1,6 +1,7 @@
 // Slice 2, 2c: the game loop on a captured page (extension doc, Sections 5.6,
 // 5.10 and 5.11): keys move the wizard on the scanned platforms, bound keys don't
-// scroll the page, typing still works, and the camera nudges instead of controlling.
+// scroll the page, typing still works, and the camera follows the wizard about 40%
+// from the top (S1 round 1, ruling 2) until the player scrolls.
 import type { Page, Worker } from "@playwright/test";
 import { articleUrl, expect, gameCall, gameStatus, test, toggleGame } from "./fixtures";
 
@@ -15,7 +16,13 @@ const playing = async (page: Page, sw: Worker, viewport = { width: 1280, height:
   await before?.(page);
   await toggleGame(sw, TOASTER);
   await expect.poll(async () => (await gameStatus(sw, TOASTER))?.wizard.ground, { timeout: 10_000 }).toBe("platform");
-  await page.waitForTimeout(800); // let any camera nudge finish
+  await page.waitForTimeout(1200); // let the camera settle
+};
+
+/** Where the camera holds the wizard: its centre about 40% from the top of the screen, within the page. */
+const followedAt = async (page: Page, sw: Worker) => {
+  const { wizard } = await status(sw);
+  return page.evaluate(([cy]) => Math.min(Math.max(0, Math.round(cy! - innerHeight * 0.4)), document.documentElement.scrollHeight - innerHeight), [wizard.y + 22]);
 };
 
 const hold = async (page: Page, key: string, ms: number) => {
@@ -26,21 +33,23 @@ const hold = async (page: Page, key: string, ms: number) => {
 
 const pageScrollY = (page: Page) => page.evaluate(() => window.scrollY);
 
-test("arrow keys run the wizard along the text, without scrolling the page", async ({ context, serviceWorker }) => {
+test("arrow keys run the wizard along the text; the keys never scroll the page, the camera does", async ({ context, serviceWorker }) => {
   const page = await context.newPage();
   await playing(page, serviceWorker);
   const start = (await status(serviceWorker)).wizard;
-  const y0 = await pageScrollY(page);
+  const x0 = await page.evaluate(() => window.scrollX);
 
   await hold(page, "ArrowRight", 400);
   const right = (await status(serviceWorker)).wizard;
   expect(right.x - start.x).toBeGreaterThan(40);
   await hold(page, "KeyA", 300);
   expect((await status(serviceWorker)).wizard.x).toBeLessThan(right.x - 30);
-  expect(await pageScrollY(page)).toBe(y0);
+  expect(await page.evaluate(() => window.scrollX)).toBe(x0);
+  // Vertically the page is where the camera holds the wizard, whatever the keys would have done.
+  await expect.poll(async () => Math.abs((await pageScrollY(page)) - (await followedAt(page, serviceWorker)))).toBeLessThanOrEqual(2);
 });
 
-test("Space jumps: the wizard rises and lands again, and the page doesn't scroll", async ({ context, serviceWorker }) => {
+test("Space jumps: the wizard rises and lands again, and the camera brings the page back", async ({ context, serviceWorker }) => {
   const page = await context.newPage();
   await playing(page, serviceWorker);
   const y0 = await pageScrollY(page);
@@ -51,7 +60,7 @@ test("Space jumps: the wizard rises and lands again, and the page doesn't scroll
   expect((await status(serviceWorker)).wizard.y).toBeLessThan(ground - 20);
   await page.keyboard.up("Space");
   await expect.poll(async () => (await status(serviceWorker)).wizard.ground).toBe("platform");
-  expect(await pageScrollY(page)).toBe(y0);
+  if ((await status(serviceWorker)).wizard.y === ground) await expect.poll(() => pageScrollY(page)).toBe(y0);
 });
 
 test("keys typed in the search box stay there", async ({ context, serviceWorker }) => {
@@ -75,7 +84,7 @@ test("browser shortcuts with Ctrl, Alt or Meta aren't taken", async ({ context, 
   expect(prevented).toBe(false);
 });
 
-test("the camera nudges a wizard back into view, lets the player scroll away, and recentres on C", async ({ context, serviceWorker }) => {
+test("the camera follows the wizard 40% from the top, lets the player scroll away, and recentres on C", async ({ context, serviceWorker }) => {
   const page = await context.newPage();
   // A short window, scrolled so the wizard's first paragraph sits near the bottom edge.
   await playing(page, serviceWorker, { width: 1280, height: 400 }, (p) =>
@@ -84,13 +93,8 @@ test("the camera nudges a wizard back into view, lets the player scroll away, an
       scrollTo(0, first.getBoundingClientRect().top + window.scrollY - 380);
     }),
   );
-  const inBox = async () => {
-    const { wizard } = await status(serviceWorker);
-    const y = await pageScrollY(page);
-    const centre = wizard.y + 22 - y;
-    return centre >= 400 * 0.2 && centre <= 400 * 0.8;
-  };
-  await expect.poll(inBox).toBe(true); // nudged back into the middle 60%
+  const followed = async () => Math.abs((await pageScrollY(page)) - (await followedAt(page, serviceWorker))) <= 2;
+  await expect.poll(followed).toBe(true); // brought to 40% from the top
   expect((await status(serviceWorker)).camera).toBe("attached");
 
   await page.mouse.move(640, 200);
@@ -101,7 +105,7 @@ test("the camera nudges a wizard back into view, lets the player scroll away, an
   expect(await pageScrollY(page)).toBe(away); // no fight over the scroll position
 
   await page.keyboard.press("KeyC");
-  await expect.poll(inBox).toBe(true);
+  await expect.poll(followed).toBe(true);
   expect((await status(serviceWorker)).camera).toBe("attached");
 });
 

@@ -31,7 +31,10 @@ test("the document layer holds at most 100 elements while playing (United States
       const b = r.getClientRects()[0]!;
       return { x: b.left + b.width / 2 + scrollX, y: b.top + b.height / 2 + scrollY, left: b.left + scrollX, top: b.top + scrollY };
     }, i);
-    await gameCall(serviceWorker, US, "placeWizard", { x: Math.max(0, p.left - 30), y: p.top - 60 });
+    // Above the heading's text (visible surfaces end where the text does), landed before the
+    // grab: the camera follows the wizard, so a wizard still falling takes the heading out of view.
+    await gameCall(serviceWorker, US, "placeWizard", { x: p.left + 4, y: p.top - 60 });
+    await expect.poll(async () => (await gameStatus(serviceWorker, US))!.wizard.onGround, { timeout: 5000 }).toBe(true);
     const obj = await gameCall<string | null>(serviceWorker, US, "grabAt", { x: p.x, y: p.y });
     if (!obj) continue;
     thrown++;
