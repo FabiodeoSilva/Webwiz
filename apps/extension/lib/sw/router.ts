@@ -2,11 +2,11 @@
 // before anything else: it must come from this extension, from a tab showing a
 // Wikipedia page, and match the schema. Zod is fine here: this is the service
 // worker, never game.js (CLAUDE.md rule 7).
-import type { Res, Shortcut } from "@webwiz/protocol";
+import type { Arrival, Res, Shortcut } from "@webwiz/protocol";
 import { ReqSchema } from "@webwiz/protocol/schemas";
 import { isWikipediaUrl, type Coordinator, type Sender } from "./coordinator";
 
-export const handleMessage = async (raw: unknown, sender: Sender, runtimeId: string, coordinator: Coordinator): Promise<Res<Shortcut | null>> => {
+export const handleMessage = async (raw: unknown, sender: Sender, runtimeId: string, coordinator: Coordinator): Promise<Res<Arrival | Shortcut | null>> => {
   const tabId = sender.tab?.id;
   if (sender.id !== runtimeId || tabId === undefined || !isWikipediaUrl(sender.url ?? sender.tab?.url)) {
     return { ok: false, error: "invalid" };
@@ -17,8 +17,9 @@ export const handleMessage = async (raw: unknown, sender: Sender, runtimeId: str
   try {
     switch (msg.t) {
       case "game.ready":
-        await coordinator.gameReady(tabId, msg.page);
-        return { ok: true, data: null };
+        return { ok: true, data: await coordinator.gameReady(tabId, msg.page) };
+      case "game.linkUsed":
+        return (await coordinator.linkUsed(tabId, msg.linkText, msg.held)) ? { ok: true, data: null } : { ok: false, error: "stale" };
       case "game.toggle":
         await coordinator.gameDismissed(tabId);
         return { ok: true, data: null };

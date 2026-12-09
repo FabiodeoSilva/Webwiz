@@ -655,6 +655,7 @@ Some interactions affect the real page: following a link, opening a section, pla
 - **After an action, expect layout changes.** The observers in Section 5.5 trigger a rescan.
 - **Page actions are local in multiplayer.** A section opened by one player is open only on that player's screen. What's shared lives in our layer (ADR-002).
 - **Pressure plates and levers for puzzles** are game objects in our layer. They never trigger real page actions.
+- *As built (M1 PR H): the allowlist holds the first row only, as `article-link`, matched by `mainNamespacePath` (an encoded `/wiki/Title` path on the same host, no query, not another namespace, its aliases included). Toggles and audio wait for M2. A blocked link shows one of two toasts: "This portal leads outside the Great Library" for another site, and a "sealed door" line for everything else (special pages, other namespaces, editing and account links). Interact skips in-page links (`#…`, footnotes): they aren't travel. The page-action gate now requires every element it allows to be an article link; on its controls page that is the article link and the "Read" tab (the article itself).*
 
 ---
 
@@ -696,6 +697,7 @@ type ActiveGame = {
 - **Stored as `{ rev, game }`** and written only through the write queue (Section 7.2): `rev` rises on every write, and ending the game stores `game: null` at the next revision rather than removing the key, so a write computed from an older record can't land after it. The worker acts on a change (the old tab's `game.stop`, the relay) only after the write resolved.
 - **Written when the game sends `game.ready`** (with its page), not at the summon itself: only a game that actually started on an eligible article becomes active, and registers the relay (ADR-016).
 - **Kept up to date** from the game's events (health change, quest step, link used), so it's always current. There's no "use exactly once" logic.
+- *As built (M1 PR H; ADR-021, decision 5): `held?: Item` is the item the wizard carries through a link. `game.linkUsed` writes it with the spawn hint (empty hands clear an older one), and the next `game.ready` hands it over and clears it in the same write. That one field is used exactly once, on purpose: a reload, or the page after next, starts empty-handed instead of holding a copy of something already thrown.*
 - **One game at a time is enforced by its existence.** Summoning in another tab asks "Move the wizard here?" On confirm, the old tab gets `game.stop` and the record moves. **F0 implements the minimal form:** the move happens without asking (the confirm dialog needs the screen layer's UI).
 
 ---
@@ -773,6 +775,14 @@ location.assign(link.href)  (only after the ok)
 
 - **Navigation waits for the acknowledgment,** so the spawn hint is never lost.
 - **If the article loaded isn't eligible** (for example, a special page), the game shows a toast and stays paused until the player returns to an article.
+- *As built (M1 PR H):*
+  - *Interact is **F**. The touched link is the nearest to the wizard's hands among page links whose line boxes (`Range.getClientRects`) meet the wizard's box, 4 px of slack, and link props whose box does. A click on a link prop follows it too, and the page under it gets no click. The click waits 350 ms first: a double click, or a click that ends a text selection, selects the prop's text instead (ADR-023, as built E3).*
+  - *What goes along is the prop in hand, granted and not being thrown, as an `Item` with its saved anchor (`savedSource`, computed at the grant). Empty hands send `held: null`.*
+  - *`game.ready`'s reply is `{ held: Item | null }`. The new page's game takes the item in hand through the room authority, like a grab, once the first level is in.*
+  - *Back on the item's own page (same language and page ID), it finds its spot again from the saved anchor (`liftableAtAnchor`, on screen or not) and, if the kind and text still match, opens its hole there and heals home as usual. The item is never on the page twice. Anywhere else it has no home: thrown, it rests where it lands until it's grabbed again or the wizard leaves without it, and then it's gone (one held item, ADR-021 decision 5; the M2 Store keeps items).*
+  - *An image from another page draws its file name in a frame, until drawing images from file names arrives with the Store (M2).*
+  - *A refused `linkUsed` (another tab holds the game) navigates nowhere.*
+  - *Not built yet: the toast and pause on an ineligible destination (the game just doesn't start there, as on any ineligible page).*
 - **Page-transition animation (spike S6):** cross-document View Transitions need both pages to opt in. A `document_start` CSS opt-in can be registered with `scripting.registerContentScripts` only while a game is active. Caveat: while registered, it also applies to the player's other Wikipedia tabs, and the spike decides whether that's acceptable.
 
 ### 7.4 Back/forward cache, updates, crashes
@@ -791,12 +801,14 @@ location.assign(link.href)  (only after the ok)
 ```ts
 type Req =                                                    // game → service worker
   | { v: 1; t: "game.ready"; page: PageRef }                 // the game started on an eligible article; reply null until
-                                                              // the Store (slice 4) returns activeGame, settings, consent
+                                                              // the Store (slice 4) returns activeGame, settings, consent.
+                                                              // As built (M1 PR H): reply { held: Item | null }, the item
+                                                              // carried in through a link, handed over once
   | { v: 1; t: "game.toggle" }
   | { v: 1; t: "game.shortcut" }                              // reply { shortcut: string }: the summon shortcut, "" if
                                                               // Chrome assigned none (M1 PR F, the pause menu's Controls)
   | { v: 1; t: "game.claim"; confirm: boolean }               // "move the wizard here?"
-  | { v: 1; t: "game.linkUsed"; linkText: string }
+  | { v: 1; t: "game.linkUsed"; linkText: string; held: Item | null }   // as built (M1 PR H): the item in hand goes along
   | { v: 1; t: "game.state"; hp?: number; questStep?: string }
   | { v: 1; t: "inventory.get" }
   | { v: 1; t: "inventory.add"; item: Item; expectedRev: number }
@@ -826,7 +838,7 @@ type Push =                                                   // service worker 
 
   Ratified as metric list v1 (2026-12-01). Adding a metric bumps `METRICS_VERSION` and updates the privacy disclosures in the same PR (ADR-014).
 - **No long-lived ports.**
-- **Implemented in `protocol/messages`** (`MESSAGES_VERSION` 1), with every request, reply and push schema-validated. Still missing because their payloads aren't specified yet: `progress.update` (`ProgressPatch`) and the `game.ready` reply (its settings shape, Section 7.1). They're added together with those definitions. `crash.report` landed in F0 week 2 (Section 10.3).
+- **Implemented in `protocol/messages`** (`MESSAGES_VERSION` 1), with every request, reply and push schema-validated. Still missing because their payloads aren't specified yet: `progress.update` (`ProgressPatch`) and the rest of the `game.ready` reply (its settings shape, Section 7.1; M1 PR H added `held`). They're added together with those definitions. `crash.report` landed in F0 week 2 (Section 10.3).
 
 ---
 

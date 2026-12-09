@@ -13,9 +13,22 @@
 //
 // The hit test reads layout, so a grab press is handled in the task after the frame
 // (with the scan), never inside the frame (ADR-019).
-import { anchorAt, createClassifier, elementOf, liftableAt, mainNamespacePath, readPage, textStyleOf, type GrabTarget, type Reading, type TextStyle } from "@webwiz/adapters";
+import { anchorAt, createClassifier, elementOf, liftableAt, liftableAtAnchor, mainNamespacePath, readPage, textStyleOf, type GrabTarget, type Reading, type TextStyle } from "@webwiz/adapters";
 import { ABILITIES, type PropPhysics } from "@webwiz/content";
-import { codePointStart, seededRng, type Anchor, type ObjectId, type PropSnapshot, type Rest, type RoomAuthority } from "@webwiz/protocol";
+import {
+  blockRef,
+  codePointStart,
+  savedSource,
+  seededRng,
+  type Anchor,
+  type Item,
+  type ObjectId,
+  type PageRef,
+  type PropSnapshot,
+  type Rest,
+  type RoomAuthority,
+  type SavedSource,
+} from "@webwiz/protocol";
 import { createPropView, isImageUrl, setPageLook, type DocumentLayer, type PageBox, type PropView } from "@webwiz/render";
 import { createPhysics, type ClassifierRule, type Hit, type Level, type Physics, type PropSurface, type Wizard } from "@webwiz/sim";
 import { createHoles, type HolesStatus } from "./holes";
@@ -32,6 +45,9 @@ const STEP_S = 1 / 60;
 
 export type PropPhase = "reaching" | "carried" | "throwing" | "flying" | "settling" | "resting" | "healing";
 
+/** Where a prop came from: this page, or another one, carried in through a link (M1 PR H). */
+export type PropFrom = "page" | "link";
+
 type Prop = {
   obj: ObjectId;
   phase: PropPhase;
@@ -39,7 +55,13 @@ type Prop = {
   snapshot: PropSnapshot;
   /** px, for drawing and the body. */
   size: { w: number; h: number };
-  target: GrabTarget;
+  /** What it was lifted from on this page; null for an item from another page, which has no home here. */
+  target: GrabTarget | null;
+  /** The page position its messages fall back on: its target's anchor, or where it arrived. */
+  anchor: Anchor;
+  from: PropFrom;
+  /** As an item (Section 7.1): kept through links, so it arrives as the same item. */
+  item: { id: string; acquiredAt: number; source: SavedSource | null };
   body: number | null;
   view: PropView | null;
   /** The hole it left (ADR-023), from the grab's grant until it heals. */
@@ -53,14 +75,19 @@ export type GrabRecord = { obj: ObjectId; kind: string; requestedAt: number; ans
 
 export type PropsStatus = {
   /** Each prop: its centre (document px) while in the simulation, its sampled style, and whether it has a link path; never its text. */
-  props: { obj: ObjectId; phase: PropPhase; ownership: number; kind: string; at: { x: number; y: number } | null; style: TextStyle | null; linked: boolean }[];
+  props: { obj: ObjectId; phase: PropPhase; ownership: number; kind: string; at: { x: number; y: number } | null; style: TextStyle | null; linked: boolean; from: PropFrom; home: boolean; item: string }[];
   grabs: GrabRecord[];
   statics: { alive: number; wanted: number };
   holes: HolesStatus;
 };
 
+/** A link prop the wizard touches or the player clicks (ADR-023, decision 6). */
+export type LinkProp = { obj: ObjectId; href: string | null; text: string; box: PageBox };
+
 export type PropsOptions = {
   doc: Document;
+  /** This page, for saved anchors. */
+  page: PageRef;
   win: Window;
   root: Element;
   layer: DocumentLayer;
@@ -87,6 +114,11 @@ const fileNameOf = (src: string): string | undefined => {
 
 const clip = (text: string): string => text.slice(0, codePointStart(text, Math.min(text.length, SNAPSHOT_TEXT_MAX)));
 
+const itemId = (win: Window): string => `it-${[...win.crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+
+/** The same thing as a snapshot says it was: its kind and text (a word lifted again, a heading come home). */
+const sameThing = (a: PropSnapshot | null, b: PropSnapshot): boolean => a !== null && a.kind === b.kind && (a.text ?? a.imageFile) === (b.text ?? b.imageFile);
+
 export const createProps = (o: PropsOptions) => {
   const classifier = createClassifier(o.rules);
   const holes = createHoles({ doc: o.doc, win: o.win, layer: o.layer, send: o.send });
@@ -98,6 +130,9 @@ export const createProps = (o: PropsOptions) => {
   let nextObj = 1;
   let disposed = false;
   let pendingGrab: { wizard: Wizard; held: { x: number; crouch: boolean; jump: boolean } } | null = null;
+  /** An item carried in through a link, waiting for the first level to be taken in hand (M1 PR H). */
+  let arriving: Item | null = null;
+  let wizardAt: Wizard | null = null;
   let emPx = 16;
 
   const read = (): Reading => (reading ??= readPage(o.root));
@@ -110,6 +145,20 @@ export const createProps = (o: PropsOptions) => {
   };
 
   const carried = (): Prop | undefined => [...props.values()].find((p) => p.phase === "carried" || p.phase === "throwing" || p.phase === "reaching");
+
+  /** A text anchor at the start of the reading's first block with text: the last fallback for where something is. */
+  const firstAnchor = (): Anchor | null => {
+    const block = read().blocks.find((b) => b.text.length > 0);
+    return block ? { kind: "text", block: blockRef(block), offset: 0 } : null;
+  };
+
+  /** A saved anchor for what a grab lifted (ADR-001's saved anchors; M1 PR G): computed at the grant, from this reading. */
+  const sourceOf = (target: GrabTarget): SavedSource | null => {
+    const r = read();
+    const found = r.table.resolve(target.anchor.block);
+    const block = found.index === null ? undefined : r.blocks[found.index];
+    return block ? savedSource(o.page, target.anchor, block, r.table) : null;
+  };
 
   const lookOfPage = () => {
     const p = o.root.querySelector("p") ?? o.root;
@@ -152,8 +201,8 @@ export const createProps = (o: PropsOptions) => {
   /** Is this spot already taken (in a hole)? */
   const taken = (box: PageBox): boolean => holes.contains(box.x + box.w / 2, box.y + box.h / 2);
 
-  /** Where a prop's spot is now: its hole, or where it was taken. */
-  const homeBox = (p: Prop): PageBox => (p.hole !== null ? holes.box(p.hole) : null) ?? p.target.box;
+  /** Where a prop's spot is now: its hole, or where it was taken (only props with a home here heal). */
+  const homeBox = (p: Prop, target: GrabTarget): PageBox => (p.hole !== null ? holes.box(p.hole) : null) ?? target.box;
 
   /** A resting prop of ours under a point, to grab again. */
   const restingAt = (x: number, y: number): Prop | undefined => {
@@ -168,7 +217,7 @@ export const createProps = (o: PropsOptions) => {
 
   /** Grab what's at a document point: a resting prop of ours, else the page. Returns what was requested. */
   const grabAt = (x: number, y: number): ObjectId | null => {
-    if (disposed || carried()) return null;
+    if (disposed || carried() || arriving) return null;
     const again = restingAt(x, y);
     if (again) {
       again.phase = "reaching";
@@ -198,6 +247,9 @@ export const createProps = (o: PropsOptions) => {
       snapshot,
       size: { w: target.box.w, h: target.box.h },
       target,
+      anchor: target.anchor,
+      from: "page",
+      item: { id: itemId(o.win), acquiredAt: Date.now(), source: null },
       body: null,
       view: null,
       hole: null,
@@ -207,6 +259,49 @@ export const createProps = (o: PropsOptions) => {
     props.set(prop.obj, prop);
     request(prop, true);
     return prop.obj;
+  };
+
+  /**
+   * An item carried in through a link (M1 PR H; Section 7.3): taken in hand through
+   * the room like any grab. On the page it came from, it finds its spot again and
+   * leaves its hole there, so it isn't on the page twice, and heals home as usual.
+   * Anywhere else it has no home: thrown, it rests where it lands until grabbed again
+   * or the wizard leaves without it.
+   */
+  const arrive = (item: Item) => {
+    const p = ensurePhysics();
+    if (!p) return;
+    let target: GrabTarget | null = null;
+    const src = item.source;
+    if (src.lang === o.page.lang && src.pageId === o.page.pageId) {
+      const t = liftableAtAnchor(read(), classifier, o.root, src.anchor, ABILITIES.wizard.grab);
+      if (t && !taken(t.box) && !holes.refusal(t, read()) && sameThing(snapshotOf(t), item.snapshot)) target = t;
+    }
+    const w = wizardAt;
+    const anchor = target?.anchor ?? (w ? anchorAt(read(), { x: w.x + w.w / 2, y: w.y + w.h + 2 }) : null) ?? firstAnchor();
+    if (!anchor) return; // an article with no text at all: nothing to stand the item on
+    if (!looked) {
+      lookOfPage();
+      looked = true;
+    }
+    const prop: Prop = {
+      obj: `${LOCAL_OBJECT_PREFIX}p${nextObj++}`,
+      phase: "reaching",
+      ownership: 0,
+      snapshot: item.snapshot,
+      size: { w: item.snapshot.w * emPx, h: item.snapshot.h * emPx },
+      target,
+      anchor,
+      from: "link",
+      item: { id: item.id, acquiredAt: item.acquiredAt, source: item.source },
+      body: null,
+      view: null,
+      hole: null,
+      restSteps: 0,
+      float: null,
+    };
+    props.set(prop.obj, prop);
+    request(prop, true);
   };
 
   /** grab.request → grab.granted: only then is anything lifted. */
@@ -225,22 +320,43 @@ export const createProps = (o: PropsOptions) => {
       prop.ownership = res.data.ownership;
       const p = ensurePhysics()!;
       if (first) {
-        prop.hole = holes.open(prop.target, read());
-        if (prop.hole === null) {
-          // The page changed under the grab: give the object back, lift nothing.
-          props.delete(prop.obj);
-          void o.room.heal({ obj: prop.obj });
-          return;
+        const target = prop.target;
+        if (target) {
+          prop.hole = holes.open(target, read());
+          if (prop.hole === null && prop.from === "link") {
+            prop.target = null; // its spot changed meanwhile: it stays an item from elsewhere
+          } else if (prop.hole === null) {
+            // The page changed under the grab: give the object back, lift nothing.
+            props.delete(prop.obj);
+            void o.room.heal({ obj: prop.obj });
+            return;
+          }
         }
-        const look = prop.snapshot.kind === "image"
-          ? { role: prop.snapshot.role, imageSrc: (prop.target.el as HTMLImageElement).currentSrc || (prop.target.el as HTMLImageElement).src, ...prop.size }
-          : { role: prop.snapshot.role, text: prop.snapshot.text ?? "", ...(prop.snapshot.style ? { style: prop.snapshot.style } : {}), ...prop.size };
-        prop.view = createPropView(o.layer, look);
-        const b = prop.target.box;
-        prop.body = p.addProp({ kind: prop.snapshot.kind, x: b.x + b.w / 2, y: b.y + b.h / 2, w: b.w, h: b.h });
+        if (prop.from === "page" && prop.target) prop.item.source = sourceOf(prop.target);
+        prop.view = createPropView(o.layer, lookOf(prop));
+        const w = wizardAt;
+        const at = prop.from === "page" && prop.target
+          ? { x: prop.target.box.x + prop.target.box.w / 2, y: prop.target.box.y + prop.target.box.h / 2 }
+          : { x: w ? w.x + w.w / 2 : 0, y: w ? w.y - prop.size.h / 2 - 2 : 0 };
+        prop.body = p.addProp({ kind: prop.snapshot.kind, x: at.x, y: at.y, w: prop.size.w, h: prop.size.h });
       }
       prop.phase = "carried";
     });
+  };
+
+  /**
+   * How a prop draws: from its snapshot (ADR-008). An image lifted here shows the
+   * page's own image; one from another page has only its file name (M1 PR H: drawing
+   * images from file names comes with the Store, M2), so it shows that, framed.
+   */
+  const lookOf = (prop: Prop) => {
+    const s = prop.snapshot;
+    if (s.kind === "image" && prop.from === "page" && prop.target) {
+      const img = prop.target.el as HTMLImageElement;
+      return { role: s.role, imageSrc: img.currentSrc || img.src, ...prop.size };
+    }
+    const text = s.kind === "image" ? (s.imageFile ?? "").replace(/_/g, " ") : (s.text ?? "");
+    return { role: s.role, text, ...(s.style ? { style: s.style } : {}), ...prop.size };
   };
 
   const throwCarried = (wizard: Wizard, held: { crouch: boolean; jump: boolean }) => {
@@ -249,8 +365,8 @@ export const createProps = (o: PropsOptions) => {
     const cap = physics.speedCapPx;
     const v = held.crouch ? { vx: 0, vy: 0 } : held.jump ? { vx: wizard.facing * cap * 0.15, vy: -cap * 0.8 } : { vx: wizard.facing * cap * 0.7, vy: -cap * 0.3 };
     const s = physics.prop(prop.body);
-    const here = anchorAt(read(), { x: s.x, y: s.y + s.h / 2 + 2 }) ?? prop.target.anchor;
-    const predicted: Rest = { on: prop.target.anchor };
+    const here = anchorAt(read(), { x: s.x, y: s.y + s.h / 2 + 2 }) ?? prop.anchor;
+    const predicted: Rest = { on: prop.anchor };
     prop.phase = "throwing";
     void o.room
       .throw({
@@ -277,7 +393,7 @@ export const createProps = (o: PropsOptions) => {
   const restOf = (prop: Prop): Rest => {
     const s = physics!.prop(prop.body!);
     const under: Anchor | null = anchorAt(read(), { x: s.x, y: s.y + s.h / 2 + 2 });
-    return { on: under ?? prop.target.anchor };
+    return { on: under ?? prop.anchor };
   };
 
   const settle = (prop: Prop) => {
@@ -302,7 +418,7 @@ export const createProps = (o: PropsOptions) => {
       const s = physics!.prop(prop.body!);
       physics!.removeProp(prop.body!);
       prop.body = null;
-      const home = homeBox(prop); // read here, outside the frame
+      const home = homeBox(prop, prop.target!); // read here, outside the frame; only props with a home heal
       prop.float = { from: { x: s.x, y: s.y }, to: { x: home.x + home.w / 2, y: home.y + home.h / 2 }, t: 0 };
     });
   };
@@ -326,9 +442,14 @@ export const createProps = (o: PropsOptions) => {
     press(wizard: Wizard, held: { x: number; crouch: boolean; jump: boolean }) {
       pendingGrab = { wizard: { ...wizard }, held: { ...held } };
     },
-    hasPending: () => pendingGrab !== null,
+    hasPending: () => pendingGrab !== null || (arriving !== null && level !== null),
     /** The task after the frame: the hit test reads layout here, never inside the frame. */
     afterFrame() {
+      if (arriving && level && !disposed) {
+        const item = arriving;
+        arriving = null;
+        arrive(item);
+      }
       const press = pendingGrab;
       pendingGrab = null;
       if (!press || disposed) return;
@@ -350,6 +471,7 @@ export const createProps = (o: PropsOptions) => {
     },
     /** One fixed step, after the wizard's. */
     step(wizard: Wizard) {
+      wizardAt = wizard;
       if (!physics) return;
       for (const p of props.values()) {
         // Still in the hand while a throw waits for its answer: a kinematic body left alone keeps its last velocity.
@@ -369,7 +491,7 @@ export const createProps = (o: PropsOptions) => {
       };
       for (const p of [...props.values()]) {
         if (p.phase === "flying" && p.body !== null && physics.prop(p.body).mode === "resting") settle(p);
-        else if (p.phase === "resting") {
+        else if (p.phase === "resting" && p.target) {
           p.restSteps = Math.min(p.restSteps + 1, Math.ceil(o.healAfterS() / STEP_S));
           if (p.restSteps * STEP_S >= o.healAfterS() && clear(p)) heal(p);
         } else if (p.float) {
@@ -411,10 +533,48 @@ export const createProps = (o: PropsOptions) => {
     },
     /** End-to-end builds: grab at a document point, as if it were in reach. */
     grabAt,
+    /** The item carried in through a link (game.ready's reply): taken in hand once the first level is in. */
+    arrive(item: Item) {
+      if (!disposed) arriving = item;
+    },
+    /**
+     * What the wizard holds, as an item, to carry through a link (Section 7.3): only
+     * a prop in hand, granted and not being thrown; null with empty hands, or when the
+     * thing held has no saved anchor (its block isn't in the reading).
+     */
+    heldItem(): Item | null {
+      const p = carried();
+      if (!p || p.phase !== "carried" || !p.item.source) return null;
+      return { id: p.item.id, snapshot: p.snapshot, source: p.item.source, held: true, acquiredAt: p.item.acquiredAt, origin: "local", season: "s0" };
+    },
+    /** Link props in the simulation whose box meets `box` (grown by `slack` px): touched by the wizard. */
+    linksTouching(box: PageBox, slack: number): LinkProp[] {
+      if (!physics) return [];
+      const out: LinkProp[] = [];
+      for (const p of props.values()) {
+        if (p.snapshot.kind !== "link" || p.body === null) continue;
+        const s = physics.prop(p.body);
+        const b = { x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h };
+        if (b.x - slack > box.x + box.w || b.x + b.w + slack < box.x || b.y - slack > box.y + box.h || b.y + b.h + slack < box.y) continue;
+        out.push({ obj: p.obj, href: p.snapshot.href ?? null, text: p.snapshot.text ?? "", box: b });
+      }
+      return out;
+    },
     status: (): PropsStatus => ({
       props: [...props.values()].map((p) => {
         const s = physics && p.body !== null ? physics.prop(p.body) : null;
-        return { obj: p.obj, phase: p.phase, ownership: p.ownership, kind: p.snapshot.kind, at: s ? { x: s.x, y: s.y } : null, style: p.snapshot.style ?? null, linked: p.snapshot.href !== undefined };
+        return {
+          obj: p.obj,
+          phase: p.phase,
+          ownership: p.ownership,
+          kind: p.snapshot.kind,
+          at: s ? { x: s.x, y: s.y } : null,
+          style: p.snapshot.style ?? null,
+          linked: p.snapshot.href !== undefined,
+          from: p.from,
+          home: p.target !== null,
+          item: p.item.id,
+        };
       }),
       grabs: grabs.map((g) => ({ ...g })),
       statics: physics?.statics() ?? { alive: 0, wanted: 0 },

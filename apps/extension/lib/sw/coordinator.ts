@@ -22,7 +22,7 @@
 // before the check is caught by the check (the page carries the mark a game
 // leaves when it ends); one that comes after finds the record and ends the game
 // itself.
-import { holeStylesheet, type ActiveGame, type PageRef } from "@webwiz/protocol";
+import { holeStylesheet, type ActiveGame, type Arrival, type Item, type PageRef } from "@webwiz/protocol";
 import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type GameStatus } from "../game-instance";
 import { createActiveGameStore, type SessionArea } from "./active-game";
 import { UNCHANGED } from "./record-queue";
@@ -156,12 +156,17 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     }
   };
 
-  /** The game started on an eligible article in the sender's tab. */
-  const gameReady = async (tabId: number, page: PageRef): Promise<void> => {
-    const written = store.write(
-      (current): ActiveGame =>
-        current ? { ...current, tabId, lastPage: page } : { tabId, startedAt: now(), hp: STARTING_HP, spawn: { kind: "top" }, lastPage: page },
-    );
+  /**
+   * The game started on an eligible article in the sender's tab. Hands over the
+   * item carried in through a link, clearing it in the same write, so it arrives
+   * once (M1 PR H): a reload or a later page starts empty-handed.
+   */
+  const gameReady = async (tabId: number, page: PageRef): Promise<Arrival> => {
+    const written = store.write((current): ActiveGame => {
+      if (!current) return { tabId, startedAt: now(), hp: STARTING_HP, spawn: { kind: "top" }, lastPage: page };
+      const { held: _handedOver, ...rest } = current;
+      return { ...rest, tabId, lastPage: page };
+    });
     // The relay registers alongside the write, not after it: a link followed now
     // would otherwise load its page before the registration and lose the game
     // (relay.spec, "a link followed before the worker has handled game.ready").
@@ -169,6 +174,7 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     // next page reads the record only after it (record-queue, `current`).
     const [res] = await Promise.all([written, ensureRelay(api.scripting)]);
     if (!res.ok) throw new Error("activeGame: stale after retries"); // a relay left registered finds no game and removes itself
+    const arrival: Arrival = { held: res.previous?.held ?? null };
     // Only once the move is in storage: the wizard moves here, the old tab's game
     // stops. A closed old tab is fine.
     if (res.previous && res.previous.tabId !== tabId) {
@@ -182,8 +188,26 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
       // at all, a dismissal already cleared it, possibly before ensureRelay above
       // registered the relay again, so the relay still has to go.
       await endGame(tabId);
-      return;
+      return { held: null };
     }
+    return arrival;
+  };
+
+  /**
+   * The player follows a link from the active game's tab (Section 7.3): where to
+   * appear next and the item in hand go into activeGame, and only once that write
+   * resolved does the game navigate. False from any other tab: it doesn't hold the
+   * game, so it doesn't follow the link.
+   */
+  const linkUsed = async (tabId: number, linkText: string, held: Item | null): Promise<boolean> => {
+    let recorded = false;
+    const res = await store.write((current) => {
+      if (current?.tabId !== tabId) return UNCHANGED;
+      recorded = true;
+      const { held: _previous, ...rest } = current;
+      return { ...rest, spawn: { kind: "fromLink", linkText }, ...(held ? { held } : {}) };
+    });
+    return res.ok && recorded;
   };
 
   /**
@@ -255,7 +279,7 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     return (res?.result as GameStatus | null | undefined) ?? null;
   };
 
-  return { toggleGame, gameReady, gameDismissed, pageStyle, relayPageLoaded, installed, endGame, inject, gameStatus, shortcut, stats };
+  return { toggleGame, gameReady, linkUsed, gameDismissed, pageStyle, relayPageLoaded, installed, endGame, inject, gameStatus, shortcut, stats };
 };
 
 export type Coordinator = ReturnType<typeof createCoordinator>;

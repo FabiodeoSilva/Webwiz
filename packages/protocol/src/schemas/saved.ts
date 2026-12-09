@@ -3,6 +3,7 @@
 // activeGame record (Section 6.3).
 
 import { CONTEXT_UTF16_UNITS } from "../limits.js";
+import { LINK_TEXT_MAX } from "../messages.js";
 import { AnchorSchema } from "./positions.js";
 import { token, utf16Max } from "./strings.js";
 import { z } from "./zod.js";
@@ -110,8 +111,6 @@ export const ItemSchema = z.strictObject({
 });
 export type Item = z.infer<typeof ItemSchema>;
 
-const LINK_TEXT_MAX = 200;
-
 export const ActiveGameSchema = z.strictObject({
   tabId: z.int().min(0),
   startedAt: timestampMs,
@@ -124,6 +123,11 @@ export const ActiveGameSchema = z.strictObject({
     z.strictObject({ kind: z.literal("fromLink"), linkText: utf16Max(LINK_TEXT_MAX) }),
   ]),
   lastPage: PageRefSchema,
+  /**
+   * The item the wizard carried through a link (M1, ADR-021 decision 5): written
+   * with game.linkUsed, handed to the next page's game.ready and cleared there.
+   */
+  held: ItemSchema.optional(),
 });
 export type ActiveGame = z.infer<typeof ActiveGameSchema>;
 
