@@ -29,7 +29,7 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 9. **Text extraction is the protocol** (ADR-001). Normalization v1 is frozen at `normVersion` 5 (English): any change to the output of `protocol/normalize` needs an ADR-001 amendment, a `normVersion` bump, regenerated golden files and a migration of stored anchors. Offsets count UTF-16 code units.
 10. **Required permissions are frozen:** `storage`, `scripting` and `https://*.wikipedia.org/*` (ADR-014). New access goes in optional permissions, requested in game on a player's click.
 11. **Telemetry is opt-in and closed:** only metrics on the closed list, never URLs, titles, page or revision IDs, or any text.
-12. **Assets ship inside `game.js` as bytes.** Nothing of ours is fetched by URL; only Wikipedia's own images load from `upload.wikimedia.org`.
+12. **Assets ship inside `game.js` as bytes.** Nothing of ours is fetched by URL; only Wikipedia's own images load, from `upload.wikimedia.org` or `thumb.wikimedia.org` (exact hosts, https).
 13. **Season 0 saved items** carry `origin: "local"` and `season: "s0"` (ADR-011).
 14. **No Wikipedia marks** in our names, icons or art; in the game it's "the Great Library". All interface text lives in locale files.
 

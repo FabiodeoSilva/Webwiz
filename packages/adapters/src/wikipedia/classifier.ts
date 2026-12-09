@@ -34,6 +34,8 @@ export type GrabTarget = {
   anchor: Anchor;
   /** Its text as the page shows it (headings, links, words); null for images. */
   text: string | null;
+  /** A word's characters in its block's normalized text (`textRanges` finds them on the page). */
+  word?: { start: number; end: number };
 };
 
 export const createClassifier = (rules: readonly ClassifierRule[]) => {
@@ -166,7 +168,7 @@ export const liftableAt = (reading: Reading, classifier: Classifier, root: Eleme
       y1 = Math.max(y1, b.y + b.h);
     }
     if (!(x1 > x0)) return null;
-    return { kind: "word", el, box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, anchor, text: block.text.slice(word.start, word.end) };
+    return { kind: "word", el, box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, anchor, text: block.text.slice(word.start, word.end), word };
   }
 
   const kind = profile.kind as GrabKind;

@@ -559,6 +559,8 @@ export const startPlay = (o: PlayOptions) => {
       focusY = null;
     },
     commandLog: () => log.entries(),
+    /** The movement values in play (live in the S1 tuning panel). */
+    tuning: (): Tuning => tuning,
     /** End-to-end builds only: the grab key with crouch held, as if pressed now: drops what's carried where it is (reaction tests). */
     drop: (): boolean => {
       if (!world) return false;

@@ -5,6 +5,7 @@
 // game.ready reply is `null` until the Store lands (slice 4), when it carries
 // activeGame, settings and consent.
 
+import { HOLE_SELECTOR, MAX_HIDDEN_ELEMENTS } from "../holes.js";
 import { RES_ERRORS, MESSAGES_VERSION } from "../messages.js";
 import { METRIC_NAMES } from "../metrics.js";
 import { ScrubbedReportSchema } from "./crash.js";
@@ -16,6 +17,7 @@ import { z } from "./zod.js";
 const v = z.literal(MESSAGES_VERSION);
 const rev = z.int().min(0).max(Number.MAX_SAFE_INTEGER);
 const LINK_TEXT_MAX = 200;
+const hiddenList = z.array(z.string().max(512).regex(HOLE_SELECTOR)).max(MAX_HIDDEN_ELEMENTS);
 
 const TelemetryCountSchema = z
   .strictObject({ v, t: z.literal("telemetry.count"), metric: z.enum(METRIC_NAMES), value: z.number() })
@@ -44,6 +46,12 @@ export const ReqSchema = z.discriminatedUnion("t", [
   z.strictObject({ v, t: z.literal("consent.set"), telemetry: z.boolean(), crashReports: z.boolean() }),
   /** Dropped by the service worker without consent to crash reports (Section 10.3). */
   z.strictObject({ v, t: z.literal("crash.report"), report: ScrubbedReportSchema }),
+  /**
+   * Holes (ADR-023): the worker inserts our stylesheet for `hidden` (null: none) and
+   * then removes the one it inserted for `previous` (null: none). Removing is always
+   * allowed; inserting only for the active game's tab.
+   */
+  z.strictObject({ v, t: z.literal("page.style"), hidden: hiddenList.nullable(), previous: hiddenList.nullable() }),
   /** From the relay, not the game: a Wikipedia page loaded while a game is active (ADR-016). */
   z.strictObject({ v, t: z.literal("relay.pageLoaded") }),
 ]);

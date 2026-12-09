@@ -6,20 +6,20 @@
 // build, so the game is built for a real server's delays from the start.
 //
 // The grab sequence: classify what's in reach (adapters' liftableAt) → snapshot it
-// (ADR-008) → draw the prop from the snapshot and an opaque "missing" placeholder
-// over its spot → a physics body (mass = area × density) → carried (kinematic) →
-// thrown (a dynamic bullet) → settles → heals home after HEAL_AFTER_S.
+// (ADR-008) → draw the prop from the snapshot and leave a hole where it was (ADR-023:
+// the text or element hidden, its surfaces cut, a catcher over it) → a physics body
+// (mass = area × density) → carried (kinematic) → thrown (a dynamic bullet) → settles
+// → heals home after the tuning's healAfter, once the hole is clear.
 //
 // The hit test reads layout, so a grab press is handled in the task after the frame
 // (with the scan), never inside the frame (ADR-019).
-import { anchorAt, boxOf, createClassifier, liftableAt, readPage, type GrabTarget, type Reading } from "@webwiz/adapters";
+import { anchorAt, createClassifier, liftableAt, readPage, type GrabTarget, type Reading } from "@webwiz/adapters";
 import type { PropPhysics } from "@webwiz/content";
 import { codePointStart, seededRng, type Anchor, type ObjectId, type PropSnapshot, type Rest, type RoomAuthority } from "@webwiz/protocol";
-import { createPlaceholder, createPropView, setPageLook, type DocumentLayer, type Placeholder, type PropView } from "@webwiz/render";
+import { createPropView, isImageUrl, setPageLook, type DocumentLayer, type PageBox, type PropView } from "@webwiz/render";
 import { createPhysics, type ClassifierRule, type Hit, type Level, type Physics, type Wizard } from "@webwiz/sim";
+import { createHoles, type HolesStatus } from "./holes";
 
-/** A resting prop floats home this long after it settled. */
-export const HEAL_AFTER_S = 15;
 /** Objects the game mints for its local room carry this prefix, so they never collide
  * with IDs a room server mints (week 6, answer 7; ADR doc, ObjectId). */
 export const LOCAL_OBJECT_PREFIX = "l:";
@@ -40,11 +40,10 @@ type Prop = {
   /** px, for drawing and the body. */
   size: { w: number; h: number };
   target: GrabTarget;
-  /** The source anchor's box when it was taken: the placeholder follows its moves. */
-  anchorBoxAtGrab: { x: number; y: number } | null;
   body: number | null;
   view: PropView | null;
-  placeholder: Placeholder | null;
+  /** The hole it left (ADR-023), from the grab's grant until it heals. */
+  hole: number | null;
   restSteps: number;
   /** Floating home: from where it was to the centre of its spot, measured when the heal was confirmed. */
   float: { from: { x: number; y: number }; to: { x: number; y: number }; t: number } | null;
@@ -56,6 +55,7 @@ export type PropsStatus = {
   props: { obj: ObjectId; phase: PropPhase; ownership: number; kind: string }[];
   grabs: GrabRecord[];
   statics: { alive: number; wanted: number };
+  holes: HolesStatus;
 };
 
 export type PropsOptions = {
@@ -68,10 +68,14 @@ export type PropsOptions = {
   physics: PropPhysics;
   gravityPx: number;
   now: () => number;
+  /** Seconds a resting prop waits before floating home (the tuning's healAfter, live in the playtest panel). */
+  healAfterS: () => number;
+  /** Sends a message to the service worker (the holes' stylesheet). */
+  send(message: unknown): void;
 };
 
 const fileNameOf = (src: string): string | undefined => {
-  // upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Name.jpg/220px-Name.jpg → Name.jpg
+  // {upload,thumb}.wikimedia.org/wikipedia/commons/thumb/a/ab/Name.jpg/220px-Name.jpg → Name.jpg
   const parts = new URL(src).pathname.split("/").filter(Boolean);
   const thumb = parts.indexOf("thumb");
   const name = thumb >= 0 ? parts[thumb + 3] : parts.at(-1);
@@ -82,6 +86,7 @@ const clip = (text: string): string => text.slice(0, codePointStart(text, Math.m
 
 export const createProps = (o: PropsOptions) => {
   const classifier = createClassifier(o.rules);
+  const holes = createHoles({ doc: o.doc, win: o.win, layer: o.layer, send: o.send });
   const props = new Map<ObjectId, Prop>();
   const grabs: GrabRecord[] = [];
   let reading: Reading | null = null;
@@ -119,13 +124,7 @@ export const createProps = (o: PropsOptions) => {
     switch (t.kind) {
       case "image": {
         const src = (t.el as HTMLImageElement).currentSrc || (t.el as HTMLImageElement).src;
-        let host = "";
-        try {
-          host = new URL(src).host;
-        } catch {
-          return null;
-        }
-        const file = host === "upload.wikimedia.org" ? fileNameOf(src) : undefined;
+        const file = isImageUrl(src) ? fileNameOf(src) : undefined;
         return file ? { kind: "image", imageFile: file, role: "body", w, h } : null;
       }
       case "heading":
@@ -137,27 +136,11 @@ export const createProps = (o: PropsOptions) => {
     }
   };
 
-  /** Is this spot already taken (under a placeholder)? */
-  const taken = (box: { x: number; y: number; w: number; h: number }): boolean => {
-    const cx = box.x + box.w / 2;
-    const cy = box.y + box.h / 2;
-    for (const p of props.values()) {
-      const b = placeholderBox(p);
-      if (b && cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h) return true;
-    }
-    return false;
-  };
+  /** Is this spot already taken (in a hole)? */
+  const taken = (box: PageBox): boolean => holes.contains(box.x + box.w / 2, box.y + box.h / 2);
 
-  const placeholderBox = (p: Prop) => {
-    if (!p.placeholder) return null;
-    if (p.target.kind === "image") {
-      const r = p.target.el.getBoundingClientRect();
-      return { x: r.left + o.win.scrollX, y: r.top + o.win.scrollY, w: r.width, h: r.height };
-    }
-    const now = p.anchorBoxAtGrab ? boxOf(read(), p.target.anchor) : null;
-    if (!now || !p.anchorBoxAtGrab) return p.target.box;
-    return { ...p.target.box, x: p.target.box.x + now.x - p.anchorBoxAtGrab.x, y: p.target.box.y + now.y - p.anchorBoxAtGrab.y };
-  };
+  /** Where a prop's spot is now: its hole, or where it was taken. */
+  const homeBox = (p: Prop): PageBox => (p.hole !== null ? holes.box(p.hole) : null) ?? p.target.box;
 
   /** A resting prop of ours under a point, to grab again. */
   const restingAt = (x: number, y: number): Prop | undefined => {
@@ -183,13 +166,14 @@ export const createProps = (o: PropsOptions) => {
     if (!p || p.props().length >= o.physics.maxDynamicProps) return null;
     const target = liftableAt(read(), classifier, o.root, { x, y });
     if (!target || taken(target.box)) return null;
+    // Every displaced element leaves a hole; one that can't be matched exactly isn't lifted.
+    if (!holes.canOpen(target, read())) return null;
     if (!looked) {
       lookOfPage();
       looked = true;
     }
     const snapshot = snapshotOf(target);
     if (!snapshot) return null;
-    const anchorBox = boxOf(read(), target.anchor);
     const prop: Prop = {
       obj: `${LOCAL_OBJECT_PREFIX}p${nextObj++}`,
       phase: "reaching",
@@ -197,10 +181,9 @@ export const createProps = (o: PropsOptions) => {
       snapshot,
       size: { w: target.box.w, h: target.box.h },
       target,
-      anchorBoxAtGrab: anchorBox ? { x: anchorBox.x, y: anchorBox.y } : null,
       body: null,
       view: null,
-      placeholder: null,
+      hole: null,
       restSteps: 0,
       float: null,
     };
@@ -225,7 +208,13 @@ export const createProps = (o: PropsOptions) => {
       prop.ownership = res.data.ownership;
       const p = ensurePhysics()!;
       if (first) {
-        prop.placeholder = createPlaceholder(o.layer, prop.target.box);
+        prop.hole = holes.open(prop.target, read());
+        if (prop.hole === null) {
+          // The page changed under the grab: give the object back, lift nothing.
+          props.delete(prop.obj);
+          void o.room.heal({ obj: prop.obj });
+          return;
+        }
         const look = prop.snapshot.kind === "image"
           ? { role: prop.snapshot.role, imageSrc: (prop.target.el as HTMLImageElement).currentSrc || (prop.target.el as HTMLImageElement).src, ...prop.size }
           : { role: prop.snapshot.role, text: prop.snapshot.text ?? "", ...prop.size };
@@ -296,7 +285,7 @@ export const createProps = (o: PropsOptions) => {
       const s = physics!.prop(prop.body!);
       physics!.removeProp(prop.body!);
       prop.body = null;
-      const home = placeholderBox(prop) ?? prop.target.box; // read here, outside the frame
+      const home = homeBox(prop); // read here, outside the frame
       prop.float = { from: { x: s.x, y: s.y }, to: { x: home.x + home.w / 2, y: home.y + home.h / 2 }, t: 0 };
     });
   };
@@ -306,6 +295,7 @@ export const createProps = (o: PropsOptions) => {
     setLevel(next: Level) {
       level = next;
       emPx = next.contentEmPx || emPx;
+      holes.setLevel(next);
       physics?.setLevel(next);
     },
     /** The page's reading and classifier, shared with targeting (Section 5.11): normalized once. */
@@ -349,14 +339,28 @@ export const createProps = (o: PropsOptions) => {
         if ((p.phase === "carried" || p.phase === "throwing") && p.body !== null) physics.carry(p.body, wizard.x + wizard.w / 2, wizard.y - p.size.h / 2 - 2);
       }
       if (props.size > 0) physics.step();
+      /** Healing waits until nothing else is in the hole: the wizard, or another prop (ADR-023). */
+      const clear = (p: Prop): boolean => {
+        if (p.hole === null) return true;
+        const boxes: PageBox[] = [{ x: wizard.x, y: wizard.y, w: wizard.w, h: wizard.h }];
+        for (const q of props.values()) {
+          if (q === p || q.body === null) continue;
+          const s = physics!.prop(q.body);
+          boxes.push({ x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h });
+        }
+        return !holes.blocked(p.hole, boxes);
+      };
       for (const p of [...props.values()]) {
         if (p.phase === "flying" && p.body !== null && physics.prop(p.body).mode === "resting") settle(p);
-        else if (p.phase === "resting" && ++p.restSteps >= HEAL_AFTER_S / STEP_S) heal(p);
-        else if (p.float) {
-          p.float.t += STEP_S / HEAL_FLOAT_S;
-          if (p.float.t >= 1) {
+        else if (p.phase === "resting") {
+          p.restSteps = Math.min(p.restSteps + 1, Math.ceil(o.healAfterS() / STEP_S));
+          if (p.restSteps * STEP_S >= o.healAfterS() && clear(p)) heal(p);
+        } else if (p.float) {
+          p.float.t = Math.min(1, p.float.t + STEP_S / HEAL_FLOAT_S);
+          // Home, and the hole closes, but never around the wizard or a prop.
+          if (p.float.t >= 1 && clear(p)) {
             p.view?.destroy();
-            p.placeholder?.destroy();
+            if (p.hole !== null) holes.close(p.hole);
             props.delete(p.obj);
           }
         }
@@ -378,12 +382,9 @@ export const createProps = (o: PropsOptions) => {
         }
       }
     },
-    /** Placeholders follow a rescan (the page reflowed). */
+    /** Holes follow a rescan (the page reflowed): measured again, cut again (in the task after the frame). */
     relayout() {
-      for (const p of props.values()) {
-        const b = placeholderBox(p);
-        if (b && p.placeholder) p.placeholder.moveTo(b);
-      }
+      holes.relayout();
     },
     /** End-to-end builds: grab at a document point, as if it were in reach. */
     grabAt,
@@ -391,9 +392,11 @@ export const createProps = (o: PropsOptions) => {
       props: [...props.values()].map((p) => ({ obj: p.obj, phase: p.phase, ownership: p.ownership, kind: p.snapshot.kind })),
       grabs: grabs.map((g) => ({ ...g })),
       statics: physics?.statics() ?? { alive: 0, wanted: 0 },
+      holes: holes.status(),
     }),
     dispose() {
       disposed = true;
+      holes.dispose();
     },
   };
 };
