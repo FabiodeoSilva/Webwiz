@@ -11,6 +11,10 @@
   "cmdToggle": {
     "message": "Summon or dismiss the wizard"
   },
+  "toastGrabRefused": {
+    "message": "That piece of the page holds fast: the wizard can't lift it.",
+    "description": "Toast when a grab is refused because nothing on the page matches the target exactly, so it couldn't leave a hole."
+  },
   "toastOtherEdition": {
     "message": "For now, the wizard only travels the English edition of the Great Library.",
     "description": "Toast when the player summons the game on another language edition (Season 0 is English only)."

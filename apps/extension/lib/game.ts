@@ -145,6 +145,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       latencyMs,
       delay: (ms) => new Promise<void>((resolve) => win.setTimeout(resolve, ms)),
     });
+    const i18n = (globalThis as unknown as { chrome?: { i18n?: { getMessage(key: string): string } } }).chrome?.i18n;
     const props = createProps({
       doc,
       win,
@@ -158,9 +159,10 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       // Read live: the playtest panel can change it (play starts below).
       healAfterS: () => play?.tuning().healAfter ?? DEFAULT_TUNING.healAfter,
       send: tell,
+      // Nothing on the page matches it exactly, so it stays (ADR-023, as built E2): say so.
+      refused: () => targeting.notice(i18n?.getMessage("toastGrabRefused") || "toastGrabRefused", TOAST_MS),
     });
     disposables.add(() => props.dispose());
-    const i18n = (globalThis as unknown as { chrome?: { i18n?: { getMessage(key: string): string } } }).chrome?.i18n;
     const targeting = createTargeting({
       win,
       root: contentRoot(doc) as Element,

@@ -30,6 +30,9 @@ export type HolesOptions = {
   send(message: unknown): void;
 };
 
+/** Why a grab leaves no hole: nothing on the page matches it exactly, or too many elements are already hidden. */
+export type Refusal = "unmatched" | "limit";
+
 export type HolesStatus = { open: number; hidden: number; text: number; refused: number; sheet: boolean };
 
 const union = (rects: readonly HoleRect[]): PageBox | null => {
@@ -126,17 +129,21 @@ export const createHoles = (o: HolesOptions) => {
   };
 
   /** Whether a grab target could leave a hole: an exact selector, or text to highlight. */
-  const canOpen = (target: GrabTarget, reading: Reading): boolean => {
-    if (target.kind === "image") return selectorOf(target.el) !== null && [...holes.values()].filter((h) => h.source.kind === "element").length < MAX_HIDDEN_ELEMENTS;
-    return rangesOf(target, reading).length > 0;
+  /** Why a grab target can't leave a hole: no exact match on the page, or too many hidden elements; null if it can. */
+  const whyNot = (target: GrabTarget, reading: Reading): Refusal | null => {
+    if (target.kind === "image") {
+      if (selectorOf(target.el) === null) return "unmatched";
+      return [...holes.values()].filter((h) => h.source.kind === "element").length < MAX_HIDDEN_ELEMENTS ? null : "limit";
+    }
+    return rangesOf(target, reading).length > 0 ? null : "unmatched";
   };
 
   return {
-    /** Whether a grab target could leave a hole (checked before the grab is requested); counts a refusal. */
-    canOpen(target: GrabTarget, reading: Reading): boolean {
-      const ok = canOpen(target, reading);
-      if (!ok) refused++;
-      return ok;
+    /** Why a grab target couldn't leave a hole (checked before the grab is requested), or null if it can; counts a refusal. */
+    refusal(target: GrabTarget, reading: Reading): Refusal | null {
+      const why = whyNot(target, reading);
+      if (why) refused++;
+      return why;
     },
     /** The level in play (first, and after each rescan): every open hole is cut into it. */
     setLevel(next: Level) {
