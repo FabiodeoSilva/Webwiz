@@ -12,6 +12,8 @@ export const MAX_BLOCK_UTF16_UNITS = 0xffff;
 
 /** A BlockRef's quote: the first ~24 normalized characters, measured in UTF-16 code units. */
 export const QUOTE_MAX_UTF16_UNITS = 24;
+/** A saved anchor's context: about 16 characters on each side of the spot, in UTF-16 code units (M1 PR G). */
+export const CONTEXT_UTF16_UNITS = 16;
 
 /**
  * Air offsets stay strictly inside ±64 em, half the wire's ±128: the sender picks

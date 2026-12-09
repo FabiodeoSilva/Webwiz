@@ -7,7 +7,13 @@
 // went after an edit, from the clues a BlockRef carries: its section's hash, its
 // position in the section and its first characters (the quote). Built for S11's
 // revision test; the rates it measured are in ADR-020.
+//
+// Saved anchors (M1 PR G) add two clues. A saved ref records how many blocks had its
+// text (`copies`): step 2 stays high only while the page still has that many, else
+// it's medium and chooses by section and position. And a spot in text carries about
+// 16 characters on each side (`anchorContext`), which `relocate` searches first.
 import { hash53 } from "./hash.js";
+import { CONTEXT_UTF16_UNITS } from "./limits.js";
 import { quoteOf, type NormBlock } from "./normalize.js";
 import type { BlockRef } from "./types.js";
 
@@ -15,13 +21,15 @@ export type Confidence = "high" | "medium" | "low" | "lost";
 
 export type Resolution =
   | { index: number; confidence: "high"; step: 1 | 2 }
-  | { index: number; confidence: "medium"; step: 3 | 4 }
+  | { index: number; confidence: "medium"; step: 2 | 3 | 4 }
   | { index: number; confidence: "low"; step: 4 | 5 }
   | { index: null; confidence: "lost"; step: 6 };
 
 export type BlockTable = {
   readonly size: number;
   resolve(ref: BlockRef): Resolution;
+  /** How many blocks of this reading have exactly this text (a saved ref's `copies`). */
+  copiesOf(text: string): number;
 };
 
 type Readable = Pick<NormBlock<unknown>, "index" | "text" | "occ" | "key"> & Partial<Pick<NormBlock<unknown>, "sectionPath" | "ord" | "kind">>;
@@ -99,6 +107,7 @@ export const fuzzyFind = (pattern: string, text: string): { edits: number; at: n
 export const blockTable = (blocks: readonly Readable[]): BlockTable => {
   const byKey = new Map<string, number | null>(); // null: shared by two blocks, so not a stable name
   const byText = new Map<string, Readable[]>(); // a bucket: two texts can share a hash
+  const byFp = new Map<number, Readable[]>(); // every copy of a text, under its hash
   const bySection = new Map<number, Readable[]>();
   const headingOf = new Map<number, Readable>();
   const addTo = <K>(map: Map<K, Readable[]>, k: K, b: Readable) => {
@@ -108,7 +117,9 @@ export const blockTable = (blocks: readonly Readable[]): BlockTable => {
   };
   for (const b of blocks) {
     if (b.key !== undefined) byKey.set(b.key, byKey.has(b.key) ? null : b.index);
-    addTo(byText, `${hash53(b.text)}:${b.occ}`, b);
+    const fp = hash53(b.text);
+    addTo(byText, `${fp}:${b.occ}`, b);
+    addTo(byFp, fp, b);
     const sec = hash53((b.sectionPath ?? []).join(" > "));
     addTo(bySection, sec, b);
     if (b.kind === "heading" && !headingOf.has(sec)) headingOf.set(sec, b);
@@ -119,12 +130,23 @@ export const blockTable = (blocks: readonly Readable[]): BlockTable => {
     list.filter((b) => b.text.includes(ref.quote)).sort((x, y) => Math.abs(ordOf(x) - ref.ord) - Math.abs(ordOf(y) - ref.ord));
   return {
     size: blocks.length,
+    copiesOf: (text) => (byFp.get(hash53(text)) ?? []).filter((b) => b.text === text).length,
     resolve: (ref) => {
       const named = ref.key === undefined ? undefined : byKey.get(ref.key);
       if (typeof named === "number") return { index: named, confidence: "high", step: 1 };
       // The hash alone isn't proof: the quote must match too.
       const exact = byText.get(`${ref.fp}:${ref.occ}`)?.find((b) => quoteOf(b.text) === ref.quote);
-      if (exact !== undefined) return { index: exact.index, confidence: "high", step: 2 };
+      if (ref.copies === undefined) {
+        // Made in this reading: copy numbers can't have shifted.
+        if (exact !== undefined) return { index: exact.index, confidence: "high", step: 2 };
+      } else {
+        // Saved: the copy number holds only while the page has as many copies as then.
+        const same = (byFp.get(ref.fp) ?? []).filter((b) => quoteOf(b.text) === ref.quote);
+        if (exact !== undefined && same.length === ref.copies) return { index: exact.index, confidence: "high", step: 2 };
+        const sec = (b: Readable) => (hash53((b.sectionPath ?? []).join(" > ")) === ref.sec ? 0 : 1);
+        const best = same.sort((x, y) => sec(x) - sec(y) || Math.abs(ordOf(x) - ref.ord) - Math.abs(ordOf(y) - ref.ord))[0];
+        if (best !== undefined) return { index: best.index, confidence: "medium", step: 2 };
+      }
       const section = bySection.get(ref.sec) ?? [];
       // Step 3: the same section and about the same place, starting much the same.
       // A block without text (a figure) has an empty quote, which every text holds:
@@ -167,14 +189,46 @@ const quoteStart = (quote: string, text: string): number => {
   return close.edits <= Math.floor(quote.length * FUZZY_QUOTE_EDITS) ? close.at : -1;
 };
 
+/** The characters around a spot in text: the context a saved anchor carries (M1 PR G). */
+export type AnchorContext = { before: string; after: string };
+
 /**
- * An anchor's offset in the block it resolved to. Unchanged text keeps it; changed
- * text moves it by where the quote now starts (an insertion before it), found exactly
- * or as step 4 finds it approximately, else keeps it within the text. Snapped to a
- * code point, never to a grapheme (that is the adapter's, at creation).
+ * Up to 16 code units on each side of `offset`, each end moved inward rather than
+ * split a surrogate pair (so a side can be one unit short).
  */
-export const relocate = (ref: BlockRef, offset: number, text: string): number => {
-  if (hash53(text) === ref.fp && quoteOf(text) === ref.quote) return codePointStart(text, offset);
+export const anchorContext = (text: string, offset: number): AnchorContext => {
+  const at = codePointStart(text, offset);
+  let start = Math.max(0, at - CONTEXT_UTF16_UNITS);
+  if (codePointStart(text, start) !== start) start++;
+  const end = codePointStart(text, Math.min(text.length, at + CONTEXT_UTF16_UNITS));
+  return { before: text.slice(start, at), after: text.slice(at, end) };
+};
+
+/**
+ * Where the context puts the spot in `text`: its offset when the context occurs
+ * exactly once, "ambiguous" when more often, null when nowhere or too short to say.
+ */
+const spotByContext = (context: AnchorContext, text: string): number | "ambiguous" | null => {
+  const needle = context.before + context.after;
+  if (needle.length < MIN_QUOTE_SEARCH) return null;
+  const at = text.indexOf(needle);
+  if (at < 0) return null;
+  return text.indexOf(needle, at + 1) >= 0 ? "ambiguous" : at + context.before.length;
+};
+
+const unchanged = (ref: BlockRef, text: string) => hash53(text) === ref.fp && quoteOf(text) === ref.quote;
+
+/**
+ * An anchor's offset in the block it resolved to. Unchanged text keeps it. Changed
+ * text: where the context is found, once (a saved anchor); else moved by where the
+ * quote now starts (an insertion before it), found exactly or as step 4 finds it
+ * approximately; else kept within the text. Snapped to a code point, never to a
+ * grapheme (that is the adapter's, at creation).
+ */
+export const relocate = (ref: BlockRef, offset: number, text: string, context?: AnchorContext): number => {
+  if (unchanged(ref, text)) return codePointStart(text, offset);
+  const spot = context === undefined ? null : spotByContext(context, text);
+  if (typeof spot === "number") return codePointStart(text, spot);
   const at = quoteStart(ref.quote, text);
   return codePointStart(text, Math.min(text.length, Math.max(0, (at >= 0 ? at : 0) + offset)));
 };
@@ -183,16 +237,15 @@ export const relocate = (ref: BlockRef, offset: number, text: string): number =>
 export type OffsetResolution = { offset: number; confidence: Confidence; relocated: boolean };
 
 /**
- * `relocate`, with the offset's confidence (week 5, ruling 1): when the block's text
- * changed, `relocate` had to move the offset by the quote, and drift is possible
- * (an edit inside the block, before the offset, that the quote doesn't see). Such an
- * offset is at most medium confidence, whatever found the block, until saved items
- * carry context and `normVersion` (slice 4, now M1). Unchanged text keeps the
- * block's confidence.
+ * `relocate`, with the offset's confidence (week 5, ruling 1). Unchanged text keeps
+ * the block's confidence. When the text changed, an offset the context placed
+ * (found exactly once) keeps it too (M1 PR G); one moved by the quote is at most
+ * medium, since an edit inside the block before the spot is invisible to the quote.
  */
-export const resolveOffset = (ref: BlockRef, offset: number, text: string, block: Confidence): OffsetResolution => {
-  const relocated = !(hash53(text) === ref.fp && quoteOf(text) === ref.quote);
-  return { offset: relocate(ref, offset, text), confidence: relocated && block === "high" ? "medium" : block, relocated };
+export const resolveOffset = (ref: BlockRef, offset: number, text: string, block: Confidence, context?: AnchorContext): OffsetResolution => {
+  const relocated = !unchanged(ref, text);
+  const placed = relocated && context !== undefined && typeof spotByContext(context, text) === "number";
+  return { offset: relocate(ref, offset, text, context), confidence: relocated && !placed && block === "high" ? "medium" : block, relocated };
 };
 
 /**

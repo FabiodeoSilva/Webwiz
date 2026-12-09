@@ -27,6 +27,7 @@ type DocBlockRef = {
   ord: number;
   quote: string;
   key?: string | undefined;
+  copies?: number | undefined;
 };
 type DocAnchor =
   | { kind: "text"; block: DocBlockRef; offset: number }

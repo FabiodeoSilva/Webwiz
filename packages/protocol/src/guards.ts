@@ -72,14 +72,15 @@ const isOwnership = (x: unknown): x is number => isInt(x, 1, Number.MAX_SAFE_INT
 const isMs = (x: unknown): x is number => isFiniteNumber(x) && x >= 0;
 
 export const isBlockRef = (x: unknown): x is BlockRef =>
-  hasShape(x, ["fp", "occ", "sec", "ord", "quote"], ["key"]) &&
+  hasShape(x, ["fp", "occ", "sec", "ord", "quote"], ["key", "copies"]) &&
   isInt(x["fp"], 0, MAX_HASH53) &&
   isInt(x["occ"], 0, MAX_BLOCKS_PER_ARTICLE) &&
   isInt(x["sec"], 0, MAX_HASH53) &&
   isInt(x["ord"], 0, MAX_BLOCKS_PER_ARTICLE) &&
   isString(x["quote"]) &&
   x["quote"].length <= QUOTE_MAX_UTF16_UNITS &&
-  optional(x["key"], (k): k is string => isString(k) && k.length > 0);
+  optional(x["key"], (k): k is string => isString(k) && k.length > 0) &&
+  optional(x["copies"], (c): c is number => isInt(c, 1, MAX_BLOCKS_PER_ARTICLE) && (x["occ"] as number) < c);
 
 export const isAnchor = (x: unknown): x is Anchor => {
   if (!isObj(x)) return false;

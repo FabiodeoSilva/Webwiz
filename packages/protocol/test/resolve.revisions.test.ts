@@ -1,6 +1,6 @@
 import { pageHtml, revisionPairs } from "@webwiz/test-fixtures";
 import { describe, expect, it } from "vitest";
-import { blockRef, blockTable, codePointStart, normalize, resolveOffset, type NormBlock, type Resolution } from "../src/index.js";
+import { blockRef, blockTable, codePointStart, normalize, resolveOffset, savedSource, type NormBlock, type Resolution } from "../src/index.js";
 import { contentTree } from "./support/html.js";
 
 // Spike S11's revision test (extension doc, ADR-020; ADR-001 item 4): anchors made on
@@ -194,8 +194,11 @@ const measure = (old: readonly Block[], neu: readonly Block[], truth: readonly (
   const tally = emptyTally();
   const wrongAtHigh: string[] = [];
   const table = blockTable(neu);
+  const oldTable = blockTable(old);
   for (const { block, offset } of anchors) {
-    const ref = blockRef(block);
+    // Saved as an item's source is (M1 PR G): copies on the ref, the context around the spot.
+    const source = savedSource({ lang: "en", pageId: 1, rev: 1 }, { kind: "text", block: blockRef(block), offset }, block, oldTable);
+    const ref = source.anchor.block;
     const found = table.resolve(ref);
     const t = truth[block.index];
     if (t === null || t === undefined) {
@@ -208,7 +211,7 @@ const measure = (old: readonly Block[], neu: readonly Block[], truth: readonly (
     if (found.confidence === "high" && outcome === "wrong") wrongAtHigh.push(`"${block.text.slice(0, 40)}" → "${neu[found.index!]!.text.slice(0, 40)}"`);
     if (outcome === "right") {
       const want = truthOffset(block.text, neu[t]!.text, offset);
-      const at = resolveOffset(ref, offset, neu[t]!.text, found.confidence);
+      const at = resolveOffset(ref, offset, neu[t]!.text, found.confidence, source.context);
       const c = at.confidence as "high" | "medium" | "low";
       if (want === null) tally.offsets.noTruth++;
       else if (at.offset === codePointStart(neu[t]!.text, want)) {

@@ -97,7 +97,7 @@ describe("exact anchors", () => {
     const made = { kind: "text" as const, block: { ...blockRef(before.blocks[1]!), key: "infobox:Animals" }, offset: 2 };
     const after = withBoxes(`<h2>Animals</h2><p>The Lazy dogs and a fox jump!</p>`);
     // Step 1 finds the block by its name at high; its text changed, so the offset is medium.
-    const named = { ...after, table: { size: after.table.size, resolve: () => ({ index: 1, confidence: "high" as const, step: 1 as const }) } };
+    const named = { ...after, table: { ...after.table, resolve: () => ({ index: 1, confidence: "high" as const, step: 1 as const }) } };
     expect(locateAnchor(named, made)).toMatchObject({ confidence: "medium", relocated: true });
   });
 });
