@@ -27,7 +27,7 @@ import {
   QUOTE_MAX_UTF16_UNITS,
   SPEED_CAP_EM_S,
 } from "./limits.js";
-import { MESSAGES_VERSION, RES_ERRORS, type Res } from "./messages.js";
+import { MESSAGES_VERSION, RES_ERRORS, SHORTCUT_MAX, type Res, type Shortcut } from "./messages.js";
 import type {
   Anchor,
   BlockRef,
@@ -178,6 +178,9 @@ export const isPush = (x: unknown): x is Push => {
   }
   return x["t"] === "game.claimRequest" && hasShape(x, ["v", "t"]);
 };
+
+export const isShortcut = (x: unknown): x is Shortcut =>
+  hasShape(x, ["shortcut"]) && typeof x["shortcut"] === "string" && x["shortcut"].length <= SHORTCUT_MAX;
 
 /** A reply whose data passes `isData`, or a reply carrying one of the known errors. */
 export const isRes = <T>(x: unknown, isData: (d: unknown) => d is T): x is Res<T> => {

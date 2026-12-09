@@ -1,0 +1,36 @@
+// The pause menu's Controls (M1 PR F): each action and its keys, from the
+// bindings (content/bindings.ts) so the list can't drift from what the game
+// does, and the summon shortcut as Chrome assigned it. Every word comes from the
+// locale file (rule 14); arrows and letters are shown as themselves.
+import type { Action } from "@webwiz/content";
+
+/** In the order the menu lists them; Esc (pause) is the game's own key, after them. */
+const ORDER: readonly Action[] = ["left", "right", "jump", "crouch", "grab", "cycle", "inspect", "recenter"];
+const ARROWS: Readonly<Record<string, string>> = { ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓" };
+/** Keys with a name in the locale file. */
+const NAMED: Readonly<Record<string, string>> = { Space: "keySpace", Tab: "keyTab", Escape: "keyEsc" };
+
+type T = (key: string, substitution?: string) => string;
+
+export const keyLabel = (code: string, t: T): string => {
+  if (ARROWS[code]) return ARROWS[code];
+  if (NAMED[code]) return t(NAMED[code]);
+  const letter = /^Key([A-Z])$/.exec(code) ?? /^Digit(\d)$/.exec(code);
+  return letter ? letter[1]! : code;
+};
+
+export const controlsList = (bindings: Readonly<Record<string, Action>>, t: T): [string, string][] => {
+  const codes = Object.entries(bindings);
+  const rows = ORDER.map((action): [string, string] => [
+    t(`control_${action}`),
+    codes
+      .filter(([, a]) => a === action)
+      .map(([code]) => keyLabel(code, t))
+      .join(" / "),
+  ]).filter(([, keys]) => keys !== "");
+  return [...rows, [t("control_pause"), keyLabel("Escape", t)]];
+};
+
+/** The line about the summon shortcut: the one assigned, or how to set one if Chrome assigned none. */
+export const shortcutLine = (shortcut: string | null, t: T): string =>
+  shortcut === null ? t("controlsShortcutUnknown") : shortcut === "" ? t("controlsNoShortcut") : t("controlsShortcut", shortcut);

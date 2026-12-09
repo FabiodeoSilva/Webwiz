@@ -94,6 +94,7 @@ const CASES: Case[] = [
       { v: 1, where: "worker", errorClass: "Other", frames: [], commands: [], env: { ext: "1", browser: { family: "other", major: 0 }, os: "other", skin: "other", density: "A" } },
     ],
   ],
+  ["isShortcut", G.isShortcut, S.ShortcutSchema, [{ shortcut: "Ctrl+Shift+X" }, { shortcut: "" }]],
   [
     "isRes(isPageRef)",
     (x) => G.isRes(x, G.isPageRef),

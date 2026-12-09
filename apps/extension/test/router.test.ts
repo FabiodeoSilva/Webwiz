@@ -12,7 +12,8 @@ const fakeCoordinator = () =>
     gameDismissed: vi.fn(async () => undefined),
     relayPageLoaded: vi.fn(async () => true),
     pageStyle: vi.fn(async () => true),
-  }) as unknown as Coordinator & Record<"gameReady" | "gameDismissed" | "relayPageLoaded" | "pageStyle", ReturnType<typeof vi.fn>>;
+    shortcut: vi.fn(async () => "Ctrl+Shift+X"),
+  }) as unknown as Coordinator & Record<"gameReady" | "gameDismissed" | "relayPageLoaded" | "pageStyle" | "shortcut", ReturnType<typeof vi.fn>>;
 
 describe("message router: every message is checked first (Section 10.1)", () => {
   it.each([
@@ -85,6 +86,10 @@ describe("message router: every message is checked first (Section 10.1)", () => 
     const c = fakeCoordinator();
     c.relayPageLoaded.mockResolvedValueOnce(false);
     expect(await handleMessage({ v: 1, t: "relay.pageLoaded" }, sender, RUNTIME, c)).toEqual({ ok: false, error: "stale" });
+  });
+
+  it("answers game.shortcut with the assigned shortcut", async () => {
+    expect(await handleMessage({ v: 1, t: "game.shortcut" }, sender, RUNTIME, fakeCoordinator())).toEqual({ ok: true, data: { shortcut: "Ctrl+Shift+X" } });
   });
 
   it("answers internal for valid messages not handled yet", async () => {

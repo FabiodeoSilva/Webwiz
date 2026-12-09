@@ -1,5 +1,6 @@
 import type { PageRef } from "@webwiz/protocol";
 import type { LevelInput, PlatformDensity } from "@webwiz/sim";
+import type { PauseView } from "@webwiz/render";
 import type { PlayStatus } from "./play";
 
 // The running game registers itself under this key in the extension's isolated
@@ -11,7 +12,8 @@ export const GAME_INSTANCE_KEY = "__webwizGame";
 // an ending. It lets the worker tell "dismissed" from "still loading" (ADR-016).
 export const GAME_ENDED_KEY = "__webwizGameEnded";
 
-export type GameStatus = PlayStatus & { page: PageRef };
+/** `menu`: the pause menu's view, or null while playing (M1 PR F). */
+export type GameStatus = PlayStatus & { page: PageRef; menu: PauseView | null };
 
 export type GameInstance = {
   dismiss(): void;

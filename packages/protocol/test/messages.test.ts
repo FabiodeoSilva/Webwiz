@@ -10,6 +10,7 @@ import {
   ReqSchema,
   resSchema,
   RevSchema,
+  ShortcutSchema,
 } from "../src/schemas/index.js";
 
 const item: Item = {
@@ -35,6 +36,7 @@ describe("requests: game → service worker", () => {
   it.each([
     { v: 1, t: "game.ready", page: { lang: "en", pageId: 242672, rev: 1387199350 } },
     { v: 1, t: "game.toggle" },
+    { v: 1, t: "game.shortcut" },
     { v: 1, t: "relay.pageLoaded" },
     { v: 1, t: "game.claim", confirm: true },
     { v: 1, t: "game.linkUsed", linkText: "Steam whistle" },
@@ -70,6 +72,7 @@ describe("requests: game → service worker", () => {
     ["a metric value out of range", { v: 1, t: "telemetry.count", metric: "frame_ms_bucket", value: 17 }],
     ["text in a metric value", { v: 1, t: "telemetry.count", metric: "summons", value: "Toaster" }],
     ["negative health", { v: 1, t: "game.state", hp: -1 }],
+    ["game.shortcut carrying data", { v: 1, t: "game.shortcut", name: "toggle-game" }],
     ["overlong link text", { v: 1, t: "game.linkUsed", linkText: "x".repeat(201) }],
   ])("rejects %s", (_name, msg) => {
     expect(ReqSchema.safeParse(msg).success).toBe(false);
@@ -87,6 +90,14 @@ describe("responses", () => {
 
   it.each(["stale", "invalid", "locked", "internal"])("carry the %s error", (error) => {
     expect(InventoryRes.parse({ ok: false, error })).toEqual({ ok: false, error });
+  });
+
+  it("carry the assigned shortcut, empty when Chrome dropped it", () => {
+    for (const shortcut of ["Ctrl+Shift+X", "⇧⌘X", ""]) {
+      expect(resSchema(ShortcutSchema).parse({ ok: true, data: { shortcut } })).toEqual({ ok: true, data: { shortcut } });
+    }
+    expect(ShortcutSchema.safeParse({ shortcut: "x".repeat(65) }).success).toBe(false);
+    expect(ShortcutSchema.safeParse({ shortcut: "Ctrl+X", name: "toggle-game" }).success).toBe(false);
   });
 
   it("reject other errors, data on failure, or a missing body", () => {
