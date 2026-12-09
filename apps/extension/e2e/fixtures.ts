@@ -80,6 +80,23 @@ export const serveOutside = (context: BrowserContext) =>
 export const serialize = (page: Page): Promise<string> =>
   page.evaluate(() => new XMLSerializer().serializeToString(document));
 
+/**
+ * The restore gate's look checks (ADR-023, decision 1): our `ww-` highlights in the
+ * page's registry, and the computed looks of a sample of article elements (every
+ * image, link and heading, and the first paragraphs). Compare before the summon
+ * and after the dismiss, beside `serialize`.
+ */
+export const pageLooks = (page: Page): Promise<string> =>
+  page.evaluate(() => {
+    const ours = [...CSS.highlights.keys()].filter((k) => String(k).startsWith("ww-"));
+    const els = [...document.querySelectorAll("#mw-content-text :is(img, a, h2, h3), #mw-content-text p:nth-of-type(-n+5)")];
+    const looks = els.map((el) => {
+      const c = getComputedStyle(el);
+      return `${c.visibility} ${c.color} ${c.textDecorationLine}`;
+    });
+    return JSON.stringify({ ours, looks });
+  });
+
 type Hook = { toggleGame(tabId: number): Promise<string>; gameStatus(tabId: number): Promise<GameStatus | null>; inject(tabId: number): Promise<void> };
 
 /** Runs one of the e2e hook's coordinator calls for the tab showing `url` (e2e builds only). */

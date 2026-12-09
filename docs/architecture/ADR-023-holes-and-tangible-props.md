@@ -82,6 +82,15 @@ Holes cost a stylesheet, a highlight registry and click-catchers, in exchange fo
 - **Harder:** two more restore checks; healing must wait for a clear hole; props carry styles and links.
 - **Revisit:** side collisions and pushing (Movement 2.0); breaking by material and strength (classes, before M3); hiding complex boxes once S13 shows the stylesheet path is reliable.
 
+### As built (E2)
+
+- **Owner ruling (E2): "any element that gets displaced" leaves a hole.** There is no placeholder anywhere. Text (words, headings, links) uses the `ww-hole` highlight. Images and every other element use a `visibility: hidden` rule. An element whose structural selector doesn't match exactly that one element isn't lifted: the grab refuses and the hole status counts it as `refused`. When a rescan finds that an open element hole's selector no longer matches exactly, that hole closes and the prop heals.
+- **Selectors** are child positions from `#mw-content-text` (`#mw-content-text > *:nth-child(3) > *:nth-child(1) …`). The service worker accepts only that shape (`HOLE_SELECTOR` in `protocol/holes.ts`): at most 64 rules, 512 characters each. It inserts the new sheet before removing the previous one, and only for the active game's tab (`page.style`).
+- **The highlight registry is shared** with the page's own world (S13). We own only the `ww-hole` name, re-set it if something removes it, and delete only that name at teardown.
+- **Healing** waits for the `healAfter` tuning (15 s by default, 2–60 s) and a clear hole: the wizard's box and every other prop's box stay outside it, checked when the heal starts and again before the hole closes at the end of the float. The feet box is `holeFeetFraction` (0.6) of the wizard's width.
+- **Restore gate:** `pageLooks` (e2e fixtures) compares our `ww-` highlights and the computed visibility, colour and text decoration of the article's images, links, headings and first paragraphs, before the summon and after the dismiss, beside the byte-identical DOM check. `restore.spec.ts` and `holes.spec.ts` (a word and an image, dismissed while carrying) run it at 0 and 250 ms.
+- **Image hosts:** every captured fixture serves article thumbnails from `thumb.wikimedia.org`, which Rule 12 didn't allow, so image grabs had never worked on real pages. By owner ruling, prop images load from `upload.wikimedia.org` or `thumb.wikimedia.org` (exact hosts, https; `isImageUrl` in `render/props.ts`). Rule 12 in CLAUDE.md is amended to match.
+
 ### Later, sketched (not M1)
 
 - **Movement 2.0**, after M1, one move at a time with an owner feel check each: wall slide and wall jump on solids and the screen edges (climbing is the hard direction on a page); ledge grab and pull-up; double jump on (the `airJumps` setting); jumping off thrown props (already possible here); crouch, crouch-walk and slide; faster starts and stops and more air control. Principle: easy to learn, hard to master.
@@ -89,9 +98,9 @@ Holes cost a stylesheet, a highlight registry and click-catchers, in exchange fo
 
 ### Action items
 
-1. [ ] Spike S13: highlights and `insertCSS` from the isolated world, in Chromium with the extension.
-2. [ ] Holes: highlights for text, the exact-selector rule for images, click-catchers, the two new restore checks; Rule 1's wording in CLAUDE.md.
-3. [ ] Level holes in `sim` (tests first), the feet-box width, healing that waits for a clear hole.
+1. [x] Spike S13: highlights and `insertCSS` from the isolated world, in Chromium with the extension.
+2. [x] Holes (E2): highlights for text, the exact-selector rule for images, click-catchers, the two new restore checks; Rule 1's wording in CLAUDE.md.
+3. [x] Level holes in `sim` (tests first), the feet-box width, healing that waits for a clear hole.
 4. [ ] Props as one-way and moving surfaces for the wizard.
 5. [ ] Thin rules as one-way platforms (step C's surfaces).
 6. [ ] `grab` granularity in `content/abilities.ts`; the wizard on words.

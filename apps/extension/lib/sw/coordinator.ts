@@ -22,7 +22,7 @@
 // before the check is caught by the check (the page carries the mark a game
 // leaves when it ends); one that comes after finds the record and ends the game
 // itself.
-import type { ActiveGame, PageRef } from "@webwiz/protocol";
+import { holeStylesheet, type ActiveGame, type PageRef } from "@webwiz/protocol";
 import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type GameStatus } from "../game-instance";
 import { createActiveGameStore, type SessionArea } from "./active-game";
 import { UNCHANGED } from "./record-queue";
@@ -37,6 +37,8 @@ export type CoordinatorApi = {
       func?: (...args: never[]) => unknown;
       args?: unknown[];
     }): Promise<ScriptResult[]>;
+    insertCSS(injection: { target: { tabId: number }; css: string }): Promise<void>;
+    removeCSS(injection: { target: { tabId: number }; css: string }): Promise<void>;
   };
   storage: { session: SessionArea };
   tabs: {
@@ -179,6 +181,20 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     }
   };
 
+  /**
+   * Holes (ADR-023): our stylesheet in the tab, swapped whole. The new one goes in
+   * before the old one comes out, so nothing flashes back. Inserting needs the
+   * active game's tab; removing never does (a game tearing down after it ended).
+   */
+  const pageStyle = async (tabId: number, hidden: readonly string[] | null, previous: readonly string[] | null): Promise<boolean> => {
+    if (hidden !== null) {
+      if ((await readActive())?.tabId !== tabId) return false;
+      await api.scripting.insertCSS({ target: { tabId }, css: holeStylesheet(hidden) });
+    }
+    if (previous !== null) await api.scripting.removeCSS({ target: { tabId }, css: holeStylesheet(previous) });
+    return true;
+  };
+
   /** The player dismissed the game from inside it (Escape). */
   const gameDismissed = async (tabId: number): Promise<void> => {
     const current = await readActive();
@@ -226,7 +242,7 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     return (res?.result as GameStatus | null | undefined) ?? null;
   };
 
-  return { toggleGame, gameReady, gameDismissed, relayPageLoaded, installed, endGame, inject, gameStatus, stats };
+  return { toggleGame, gameReady, gameDismissed, pageStyle, relayPageLoaded, installed, endGame, inject, gameStatus, stats };
 };
 
 export type Coordinator = ReturnType<typeof createCoordinator>;

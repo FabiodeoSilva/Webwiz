@@ -1,6 +1,6 @@
 // The element-count gate (ADR-021, decision 10; plan D): the document layer never holds
 // more than 100 elements while playing. On the longest fixture, with hints showing and
-// props thrown around (each prop is a view plus a placeholder), the most the layer
+// props thrown around (each prop is a view plus a click-catcher over its hole), the most the layer
 // held at any after-frame check stays within the budget.
 import { articleUrl, expect, gameCall, gameStatus, test, toggleGame } from "./fixtures";
 
@@ -20,7 +20,7 @@ test("the document layer holds at most 100 elements while playing (United States
   // Headings down the page, each grabbed and thrown in turn, the wizard placed beside it.
   const count = await page.evaluate(() => [...document.querySelectorAll(".mw-parser-output h2, .mw-parser-output h3")].filter((h) => h.getClientRects().length > 0).length);
   expect(count).toBeGreaterThanOrEqual(THROWS);
-  // A heading can fail to grab (under a sticky header, a placeholder); the gate needs six throws, not these six.
+  // A heading can fail to grab (under a sticky header, or no exact hole); the gate needs six throws, not these six.
   let thrown = 0;
   for (let i = 0; thrown < THROWS && i < THROWS * 3 && i * 2 < count; i++) {
     const p = await page.evaluate((k) => {

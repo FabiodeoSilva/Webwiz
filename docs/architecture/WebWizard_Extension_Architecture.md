@@ -536,8 +536,9 @@ The rules are unchanged from v0.1:
    };
    ```
 
-3. **Draw the prop from the snapshot** in the document layer. Our stylesheet styles each role using the page's body font family and the text and link colors, sampled once per page from computed styles. Images use an `<img>` with the file's URL on `upload.wikimedia.org`, which the browser usually has cached already.
+3. **Draw the prop from the snapshot** in the document layer. Our stylesheet styles each role using the page's body font family and the text and link colors, sampled once per page from computed styles. Images use an `<img>` with the file's URL on Wikimedia's media hosts (`upload.wikimedia.org`, or `thumb.wikimedia.org` for article thumbnails), which the browser usually has cached already.
 4. **Placeholder:** draw an **opaque, deliberately visible "missing" placeholder** over the original's spot. It's a glitch or static pattern in the HUD's colors, so it doesn't need to match the page background, and it reads as "this was taken, the page will heal." It's anchored to the block and follows rescans.
+   - **As built (E2, ADR-023):** replaced by holes. There is no placeholder anywhere: text leaves a transparent `ww-hole` highlight, images and other elements a `visibility: hidden` rule with an exact structural selector, and an element that can't be matched exactly isn't lifted (counted as `refused`). See ADR-023's as-built notes.
 5. **Create the physics body:** mass = area × density for the type (from `content`).
 6. **Carry** (kinematic) → **throw** (dynamic bullet) → **heal:** after the timer or on dismiss, the prop floats home and the placeholder disappears.
 
@@ -548,8 +549,8 @@ The rules are unchanged from v0.1:
   - Phases: reaching → carried → throwing → flying → settling → resting → healing. Each arrow that changes shared state waits for the authority: a grab lifts nothing until `grab.granted`, a heal removes nothing until it's confirmed. A rejected grab leaves the page as it was.
   - The game mints the `ObjectId`s for its local room with the prefix `l:` (`l:p1`, `l:p2`, …), so they never collide with the IDs a room server mints (week 6, answer 7; ADR doc, ObjectId).
   - A rest is a text anchor at the prop's resting spot when there's one under it, else its source anchor; the rest predicted at a throw is only the source anchor, refined when it settles. That's enough for single-player (week 6, answer 7); ADR-002's predicted landing is a multiplayer item.
-  - A resting prop heals after 15 s: it floats home over 0.5 s to its source's box, measured when the heal starts, and the placeholder goes with it. Dismiss removes our layers, and every prop and placeholder with them; the local room ends with the game, so no `heal` is sent.
-  - Snapshots keep text to 200 characters (`textContent`) and an image's file name from its upload URL. Drawing an image uses the element's `currentSrc`, and the view refuses any source not on `upload.wikimedia.org`; carried items on other pages (slice 4) will build the URL from the file name.
+  - A resting prop heals after 15 s (as built in E2: the `healAfter` tuning, 15 s by default, and only once its hole is clear): it floats home over 0.5 s to its source's box, measured when the heal starts, and the placeholder goes with it. Dismiss removes our layers, and every prop and placeholder with them; the local room ends with the game, so no `heal` is sent.
+  - Snapshots keep text to 200 characters (`textContent`) and an image's file name from its upload URL. Drawing an image uses the element's `currentSrc`, and the view refuses any source not on `upload.wikimedia.org` or `thumb.wikimedia.org` (as built in E2: every captured fixture serves its thumbnails from `thumb.`, so image grabs never worked on real pages before; owner ruling); carried items on other pages (slice 4) will build the URL from the file name.
   - Images in multi-image templates aren't inside any normalized block, so they have no anchor and can't be lifted (Section 5.4.1).
   - `grab.spec.ts` throws a heading, waits for it to settle and heal, and checks the page DOM is byte-identical after the dismiss, at 0 and 250 ms.
 

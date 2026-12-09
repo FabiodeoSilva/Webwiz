@@ -155,6 +155,9 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       physics: DEFAULT_PROP_PHYSICS,
       gravityPx: DEFAULT_TUNING.gravity,
       now: () => win.performance.now(),
+      // Read live: the playtest panel can change it (play starts below).
+      healAfterS: () => play?.tuning().healAfter ?? DEFAULT_TUNING.healAfter,
+      send: tell,
     });
     disposables.add(() => props.dispose());
     const i18n = (globalThis as unknown as { chrome?: { i18n?: { getMessage(key: string): string } } }).chrome?.i18n;
@@ -208,7 +211,12 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       setDensity: (density) => play.setDensity(density),
       // End-to-end builds only: grab at a document point, as if it were in reach.
       ...(import.meta.env.MODE === "e2e"
-        ? { grabAt: (p: { x: number; y: number }) => props.grabAt(p.x, p.y), placeWizard: (p: { x: number; y: number }) => play.place(p.x, p.y), dropCarried: () => play.drop() }
+        ? {
+            grabAt: (p: { x: number; y: number }) => props.grabAt(p.x, p.y),
+            placeWizard: (p: { x: number; y: number }) => play.place(p.x, p.y),
+            dropCarried: () => play.drop(),
+            setHealAfter: (s: number) => play.setTuning({ ...play.tuning(), healAfter: s }),
+          }
         : {}),
     };
     disposables.add(() => {

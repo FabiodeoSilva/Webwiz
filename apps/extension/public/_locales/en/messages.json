@@ -115,6 +115,10 @@
     "message": "Feet over a hole (share of width)",
     "description": "S1 playtest build only: the tuning panel. Gaps narrower than this share of the wizard's width are walked over."
   },
+  "tuning_healAfter": {
+    "message": "Seconds before a hole heals",
+    "description": "S1 playtest build only: the tuning panel. A thrown prop rests this long, then floats home once its hole is clear."
+  },
   "tuning_wizardWidth": {
     "message": "Wizard width (px)",
     "description": "S1 playtest build only: the tuning panel."

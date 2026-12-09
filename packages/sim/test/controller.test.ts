@@ -36,6 +36,7 @@ const TUNING: Tuning = {
   fallThroughSpeed: 650,
   airJumps: 0,
   holeFeetFraction: 0.6,
+  healAfter: 15,
 };
 
 const line = (x0: number, x1: number, y: number, blockId = 0, charStart = 0, charEnd = 100) =>

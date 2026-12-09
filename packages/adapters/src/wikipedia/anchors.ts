@@ -244,6 +244,35 @@ export const elementOf = (reading: Reading, anchor: Anchor): Element | null => {
 };
 
 /**
+ * Where characters [start, end) of a text anchor's block (normalized offsets) are in
+ * the page: a text node and a [start, end) of its raw characters, one per node they
+ * fall in, for a highlight's ranges (ADR-023). Collapsed whitespace inside the span
+ * is included; formulas are left out. Empty when the block isn't in this reading.
+ */
+export type TextPiece = { node: Text; start: number; end: number };
+export const textPieces = (reading: Reading, anchor: Anchor, start: number, end: number): TextPiece[] => {
+  const found = reading.table.resolve(anchor.block);
+  const block = found.index === null ? undefined : reading.blocks[found.index];
+  if (!block || end <= start) return [];
+  const out: TextPiece[] = [];
+  for (const span of block.spans ?? []) {
+    if (span.formula) continue;
+    const n = nodeLength(span);
+    let k0 = -1;
+    let k1 = -1;
+    for (let k = 0; k < n; k++) {
+      const at = span.norm[k] ?? -1;
+      if (at >= start && at < end) {
+        if (k0 < 0) k0 = k;
+        k1 = k + 1;
+      }
+    }
+    if (k0 >= 0) out.push({ node: span.node as Text, start: k0, end: k1 });
+  }
+  return out;
+};
+
+/**
  * The box of the grapheme an anchor names, in document pixels; a box anchor's point
  * as a zero-size box. Null when the block is lost in this reading, or isn't laid out.
  */

@@ -3,7 +3,7 @@
 import { blockRef } from "@webwiz/protocol";
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
-import { anchorOfCaret, boxOf, locateAnchor, pointOf, readPage, textBreaks } from "../src/index.js";
+import { anchorOfCaret, boxOf, locateAnchor, pointOf, readPage, textBreaks, textPieces } from "../src/index.js";
 
 const page = () => {
   const html = `<!doctype html><html><body><div class="mw-parser-output"><h2>History</h2><p>Some  <b>bold</b> text.</p></div></body></html>`;
@@ -25,6 +25,18 @@ describe("exact anchors", () => {
     expect(anchorOfCaret(r, bold, 0)).toEqual({ kind: "text", block: blockRef(p), offset: 5 });
     expect(anchorOfCaret(r, (p.el as Element).firstChild!, 6)).toEqual({ kind: "text", block: blockRef(p), offset: 5 }); // the second, collapsed space
     expect(anchorOfCaret(r, r.doc.body, 0)).toBeNull(); // not article text
+  });
+
+  it("give a word's pieces of text, one per text node it falls in (ADR-023 highlights)", () => {
+    const r = page();
+    const p = r.blocks[1]!; // "Some bold text."
+    const at = { kind: "text" as const, block: blockRef(p), offset: 0 };
+    const text = (x: { node: Text; start: number; end: number }) => (x.node.nodeValue ?? "").slice(x.start, x.end);
+    expect(textPieces(r, at, 5, 9).map(text)).toEqual(["bold"]);
+    expect(textPieces(r, at, 0, 4).map(text)).toEqual(["Some"]);
+    // Across text nodes: "Some bold" spans the paragraph's first node (collapsed spaces included) and the bold one.
+    expect(textPieces(r, at, 0, 9).map(text)).toEqual(["Some  ", "bold"]);
+    expect(textPieces(r, at, 4, 4)).toEqual([]);
   });
 
   it("find nothing for a block that's lost in this reading", () => {
