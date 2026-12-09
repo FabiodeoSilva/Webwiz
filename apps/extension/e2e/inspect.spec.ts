@@ -15,13 +15,13 @@ const WANTED: Wanted[] = [
   { tag: "table", kind: "infobox", selector: ".mw-parser-output table.infobox" },
 ];
 
-/** A document point just left of and above the element's first box, scrolled into view. */
+/** A document point above the left end of the element's first box, scrolled into view: visible surfaces end where the text does. */
 const near = (page: Page, selector: string) =>
   page.evaluate((sel) => {
     const el = [...document.querySelectorAll(sel)].find((e) => e.getClientRects().length > 0)!;
     el.scrollIntoView({ block: "center" });
     const b = el.getClientRects()[0]!;
-    return { x: Math.max(0, b.left + scrollX - 24), y: b.top + scrollY - 50 };
+    return { x: b.left + scrollX + 4, y: b.top + scrollY - 50 };
   }, selector);
 
 const status = async (sw: Worker) => (await gameStatus(sw, TOASTER))!;
@@ -39,6 +39,8 @@ test("hints, Tab and the inspect card on a heading, an image, a link and a table
 
   for (const want of WANTED) {
     await gameCall(serviceWorker, TOASTER, "placeWizard", await near(page, want.selector));
+    // Let it land first: with visible surfaces it may fall past several lines, and what's in reach moves with it.
+    await expect.poll(async () => (await status(serviceWorker)).wizard.onGround, { timeout: 5000 }).toBe(true);
     await expect.poll(async () => (await status(serviceWorker)).targeting.hints.some((h) => h.tag === want.tag && h.kind === want.kind), { message: `a ${want.kind} hinted` }).toBe(true);
     const s = await status(serviceWorker);
     expect(s.targeting.hints.length).toBeLessThanOrEqual(10);

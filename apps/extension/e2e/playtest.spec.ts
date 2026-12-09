@@ -29,14 +29,14 @@ test("the tuning panel switches the preset live, and the game leaves its keys al
     return (await gameStatus(serviceWorker, TOASTER))!;
   };
   const before = await settle();
-  expect(before.tuning.density).toBe("B");
+  expect(before.tuning.density).toBe("A"); // the default (S1 round 1)
 
   // Each arrow goes to the panel and never to the game: the game counts the key presses
   // it takes (the wizard's position can't tell: a new preset's level re-anchors it).
-  await page.keyboard.press("Backquote"); // open the panel: focus goes to the checked preset, B
-  await page.keyboard.press("ArrowDown"); // the next preset, C (to the game: crouch)
-  await expect.poll(async () => (await gameStatus(serviceWorker, TOASTER))?.tuning.density).toBe("C");
-  await expect.poll(async () => (await gameStatus(serviceWorker, TOASTER))?.scan.density).toBe("C");
+  await page.keyboard.press("Backquote"); // open the panel: focus goes to the checked preset, A
+  await page.keyboard.press("ArrowDown"); // the next preset, B (to the game: crouch)
+  await expect.poll(async () => (await gameStatus(serviceWorker, TOASTER))?.tuning.density).toBe("B");
+  await expect.poll(async () => (await gameStatus(serviceWorker, TOASTER))?.scan.density).toBe("B");
   expect((await gameStatus(serviceWorker, TOASTER))!.keysTaken).toBe(before.keysTaken);
 
   await page.keyboard.press("Tab"); // the first slider: run speed

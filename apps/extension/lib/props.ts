@@ -345,7 +345,8 @@ export const createProps = (o: PropsOptions) => {
     step(wizard: Wizard) {
       if (!physics) return;
       for (const p of props.values()) {
-        if (p.phase === "carried" && p.body !== null) physics.carry(p.body, wizard.x + wizard.w / 2, wizard.y - p.size.h / 2 - 2);
+        // Still in the hand while a throw waits for its answer: a kinematic body left alone keeps its last velocity.
+        if ((p.phase === "carried" || p.phase === "throwing") && p.body !== null) physics.carry(p.body, wizard.x + wizard.w / 2, wizard.y - p.size.h / 2 - 2);
       }
       if (props.size > 0) physics.step();
       for (const p of [...props.values()]) {

@@ -36,7 +36,7 @@ describe("tuning panel (S1 playtest build)", () => {
       expect(root.textContent).toContain(`«tuning_${f}»`);
     }
     expect([...root.querySelectorAll('[name="density"]')].map((r) => (r as HTMLInputElement).value)).toEqual(["A", "B", "C"]);
-    expect((root.querySelector('[name="density"][value="B"]') as HTMLInputElement).checked).toBe(true);
+    expect((root.querySelector('[name="density"][value="A"]') as HTMLInputElement).checked).toBe(true); // the default (S1 round 1)
   });
 
   it("reports every change at once, and switches the preset live", () => {

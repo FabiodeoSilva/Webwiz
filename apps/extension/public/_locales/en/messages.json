@@ -24,15 +24,15 @@
     "description": "S1 playtest build only: the tuning panel."
   },
   "tuningDensityA": {
-    "message": "A: every line",
+    "message": "A: visible surfaces (default)",
     "description": "S1 playtest build only: the tuning panel."
   },
   "tuningDensityB": {
-    "message": "B: block tops",
+    "message": "B: block tops (semantic)",
     "description": "S1 playtest build only: the tuning panel."
   },
   "tuningDensityC": {
-    "message": "C: lines, fall-through at speed",
+    "message": "C: lines, fall-through at speed (semantic)",
     "description": "S1 playtest build only: the tuning panel."
   },
   "tuningReset": {

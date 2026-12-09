@@ -6,7 +6,7 @@
 export type PlatformDensity = "A" | "B" | "C";
 
 export type Tuning = {
-  /** A: every line; B: block tops; C: every line, fall-through at speed (Section 5.5). */
+  /** A: visible surfaces (the default); B: block tops; C: every line, fall-through at speed. B and C are the semantic mode (Section 5.5). */
   density: PlatformDensity;
   wizardWidth: number;
   wizardHeight: number;
@@ -27,7 +27,7 @@ export type Tuning = {
 
 /** Starting values for S1 (wizard 18 × 44 px per Section 5.7; the rest to be tuned). */
 export const DEFAULT_TUNING: Tuning = {
-  density: "B",
+  density: "A",
   wizardWidth: 18,
   wizardHeight: 44,
   runSpeed: 220,

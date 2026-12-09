@@ -531,6 +531,8 @@ export const startPlay = (o: PlayOptions) => {
       }
       if (densityChanged) api.setDensity(tuning.density);
     },
+    /** The element the scan made a solid from (hit reactions). */
+    solidOwner: (box: { x: number; y: number; w: number; h: number }): Element | null => scanner.solidOwner(box),
     setDensity: (density: PlatformDensity) => {
       tuning = { ...tuning, density };
       if (world) world.tuning = tuning;

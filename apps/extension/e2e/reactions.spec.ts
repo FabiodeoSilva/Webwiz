@@ -9,36 +9,43 @@ import { articleUrl, expect, gameCall, gameStatus, serialize, test, toggleGame }
 const TOASTER = articleUrl("Toaster");
 const MAX_ELEMENTS = 100;
 
-type Target = { name: string; selector: string; kinds: string[] };
+type Rect = { left: number; top: number; right: number; bottom: number };
+/**
+ * Where the wizard stands so that a prop dropped from above its head lands in the
+ * target. Visible surfaces (preset A) make every line a surface and the wizard is
+ * about two lines tall, so the drop lands on the surface just above its head: the
+ * wizard stands a few lines into a paragraph that follows another, on the line under
+ * a heading, and inside the infobox.
+ */
+type Target = { name: string; selector: string; kinds: string[]; stand: (r: Rect) => { x: number; y: number } };
+const WIZARD_H = 44;
 const TARGETS: Target[] = [
-  // The first line's innermost element may be the paragraph itself or a link or wrapper in it.
-  { name: "paragraph", selector: ".mw-parser-output p + p", kinds: ["paragraph", "link", "citation", "code", "math"] },
-  { name: "heading", selector: ".mw-parser-output h2", kinds: ["heading"] },
-  { name: "table", selector: ".mw-parser-output table.infobox", kinds: ["infobox"] },
+  // The innermost element under the drop may be the paragraph itself or a link or wrapper in it.
+  { name: "paragraph", selector: ".mw-parser-output p", kinds: ["paragraph", "link", "citation", "code", "math"], stand: (r) => ({ x: r.left + 30, y: r.top + 90 - WIZARD_H }) },
+  // On the rule MediaWiki's heading wrapper draws under the heading (its border, a thin
+  // solid): the wizard stands on the line below. The heading's own line is too close under
+  // the text above it to drop onto.
+  { name: "heading", selector: ".mw-parser-output .mw-heading2", kinds: ["heading"], stand: (r) => ({ x: r.left + 30, y: r.bottom + 12 - WIZARD_H }) },
+  // The infobox's rows, its image or its frame: anything inside it.
+  { name: "table", selector: ".mw-parser-output table.infobox", kinds: ["infobox", "table-part", "image", "link", "text"], stand: (r) => ({ x: r.left + 40, y: r.bottom - 60 - WIZARD_H }) },
 ];
 
-type Rect = { left: number; top: number; right: number; bottom: number };
-
-/**
- * The target's box (document px), scrolled to the middle of the view. The prop drops
- * from above the wizard's head, so a paragraph must have open space above it: one
- * after a tall paragraph (block-top platforms only, preset B), clear of floats.
- */
+/** The target's box (document px), scrolled to the middle of the view; a paragraph tall enough to stand inside. */
 const rectOf = (page: Page, selector: string): Promise<Rect> =>
   page.evaluate((sel) => {
-    const open = (e: Element) => e.localName !== "p" || ((e.previousElementSibling?.getBoundingClientRect().height ?? 0) > 100 && (e.textContent ?? "").trim().length > 40);
+    const open = (e: Element) => e.localName !== "p" || (e.getBoundingClientRect().height > 140 && e.previousElementSibling?.localName === "p");
     const el = [...document.querySelectorAll(sel)].find((e) => e.getClientRects().length > 0 && open(e))!;
     el.scrollIntoView({ block: "center", behavior: "instant" });
     const r = el.getBoundingClientRect();
     return { left: r.left + scrollX, top: r.top + scrollY, right: r.right + scrollX, bottom: r.bottom + scrollY };
   }, selector);
 
-/** The middle of a link in view not taken before, document px: something to grab. */
+/** The middle of a short one-line link in view not taken before, document px: something to grab that falls straight. */
 const linkPoint = (page: Page, taken: string[]) =>
   page.evaluate((skip) => {
     const inView = (e: Element) => {
       const b = e.getClientRects()[0];
-      return b !== undefined && b.top > 80 && b.bottom < innerHeight - 20;
+      return b !== undefined && b.top > 80 && b.bottom < innerHeight - 20 && b.width < 60 && e.getClientRects().length === 1;
     };
     const a = [...document.querySelectorAll(".mw-parser-output p a[href^='/wiki/']")].find((e) => inView(e) && !skip.includes(e.getAttribute("href")!))!;
     const b = a.getClientRects()[0]!;
@@ -61,7 +68,7 @@ test("a prop dropped on a paragraph, a heading and a table makes one reaction on
   for (const target of TARGETS) {
     const r = await rectOf(page, target.selector);
     // Stand on the target's top, near its left end, then take something to drop.
-    await gameCall(serviceWorker, TOASTER, "placeWizard", { x: r.left + 30, y: r.top - 50 });
+    await gameCall(serviceWorker, TOASTER, "placeWizard", target.stand(r));
     await expect.poll(async () => (await status(serviceWorker)).wizard.ground, { timeout: 5000 }).not.toBeNull();
     const link = await linkPoint(page, taken);
     taken.push(link.href);
@@ -72,8 +79,11 @@ test("a prop dropped on a paragraph, a heading and a table makes one reaction on
 
     // Crouch and throw: the prop drops straight down onto what the wizard stands on.
     await page.keyboard.down("ArrowDown");
+    await page.waitForTimeout(100); // held for a few frames, as a player does
     await page.keyboard.press("KeyE");
+    await page.waitForTimeout(100);
     await page.keyboard.up("ArrowDown");
+    await page.waitForTimeout(1500);
     await expect.poll(async () => (await status(serviceWorker)).reactions.total, { timeout: 5000, message: `a reaction on the ${target.name}` }).toBeGreaterThan(total);
     await page.waitForTimeout(1500); // any further hit from the same drop comes in this time
     const s = await status(serviceWorker);

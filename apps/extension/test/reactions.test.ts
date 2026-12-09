@@ -28,6 +28,7 @@ const setup = () => {
     reading: () => reading,
     classifier: createClassifier(CLASSIFIER_RULES),
     reducedMotion: false,
+    solidOwner: (box) => (box.y === 100 ? t : null),
   });
   const level = buildLevel({ platforms: [{ x0: 0, x1: 400, y: 0, blockId: 0, charStart: 0, charEnd: 7, kind: "block-top" }], solids: [{ x: 0, y: 100, w: 300, h: 200, blockId: -1 }], width: 1000, height: 1000, contentEmPx: 16 });
   return { reactions, level };
