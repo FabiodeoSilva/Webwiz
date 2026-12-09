@@ -8,3 +8,4 @@ export * from "./props.js";
 export * from "./hints.js";
 export * from "./hud.js";
 export * from "./reactions.js";
+export * from "./pause-menu.js";

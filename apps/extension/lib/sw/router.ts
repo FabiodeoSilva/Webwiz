@@ -2,11 +2,11 @@
 // before anything else: it must come from this extension, from a tab showing a
 // Wikipedia page, and match the schema. Zod is fine here: this is the service
 // worker, never game.js (CLAUDE.md rule 7).
-import type { Res } from "@webwiz/protocol";
+import type { Res, Shortcut } from "@webwiz/protocol";
 import { ReqSchema } from "@webwiz/protocol/schemas";
 import { isWikipediaUrl, type Coordinator, type Sender } from "./coordinator";
 
-export const handleMessage = async (raw: unknown, sender: Sender, runtimeId: string, coordinator: Coordinator): Promise<Res<null>> => {
+export const handleMessage = async (raw: unknown, sender: Sender, runtimeId: string, coordinator: Coordinator): Promise<Res<Shortcut | null>> => {
   const tabId = sender.tab?.id;
   if (sender.id !== runtimeId || tabId === undefined || !isWikipediaUrl(sender.url ?? sender.tab?.url)) {
     return { ok: false, error: "invalid" };
@@ -22,6 +22,8 @@ export const handleMessage = async (raw: unknown, sender: Sender, runtimeId: str
       case "game.toggle":
         await coordinator.gameDismissed(tabId);
         return { ok: true, data: null };
+      case "game.shortcut":
+        return { ok: true, data: { shortcut: await coordinator.shortcut() } };
       case "page.style":
         return (await coordinator.pageStyle(tabId, msg.hidden, msg.previous)) ? { ok: true, data: null } : { ok: false, error: "stale" };
       case "relay.pageLoaded":

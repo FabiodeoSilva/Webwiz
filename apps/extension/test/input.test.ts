@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_BINDINGS } from "@webwiz/content";
-import { createKeyInput, heldAtGrab, isDismissKey } from "../lib/input";
+import { createKeyInput, heldAtGrab, isPauseKey } from "../lib/input";
 
 const el = (tag: string, attrs: Record<string, string> = {}) => ({
   tagName: tag.toUpperCase(),
@@ -8,15 +8,15 @@ const el = (tag: string, attrs: Record<string, string> = {}) => ({
   closest: (sel: string) => (sel === "[contenteditable]" && "contenteditable" in attrs ? el(tag, attrs) : null),
 });
 
-describe("Esc dismisses the skeleton game (CLAUDE.md, F0 slice 1)", () => {
-  it("dismisses on Escape", () => {
-    expect(isDismissKey({ key: "Escape" }, null)).toBe(true);
-    expect(isDismissKey({ key: "Escape" }, el("body") as unknown as Element)).toBe(true);
+describe("Esc pauses the game and resumes it (M1 PR F)", () => {
+  it("pauses on Escape", () => {
+    expect(isPauseKey({ key: "Escape" }, null)).toBe(true);
+    expect(isPauseKey({ key: "Escape" }, el("body") as unknown as Element)).toBe(true);
   });
 
   it("ignores other keys and IME composition", () => {
-    expect(isDismissKey({ key: "Enter" }, null)).toBe(false);
-    expect(isDismissKey({ key: "Escape", isComposing: true }, null)).toBe(false);
+    expect(isPauseKey({ key: "Enter" }, null)).toBe(false);
+    expect(isPauseKey({ key: "Escape", isComposing: true }, null)).toBe(false);
   });
 
   it.each([
@@ -25,7 +25,7 @@ describe("Esc dismisses the skeleton game (CLAUDE.md, F0 slice 1)", () => {
     ["a select", el("select")],
     ["an editable region", el("div", { contenteditable: "true" })],
   ])("leaves Escape to %s while it has focus (Section 5.11)", (_name, active) => {
-    expect(isDismissKey({ key: "Escape" }, active as unknown as Element)).toBe(false);
+    expect(isPauseKey({ key: "Escape" }, active as unknown as Element)).toBe(false);
   });
 });
 

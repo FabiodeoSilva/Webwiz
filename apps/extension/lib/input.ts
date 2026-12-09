@@ -1,8 +1,7 @@
 // Keyboard rules (extension doc, Section 5.11): bound keys are ours while playing,
 // except while focus is in a text field, select or editable region, such as the
 // wiki's search box.
-// Skeleton slice 1 has no pause menu, so Escape dismisses (CLAUDE.md, F0); it
-// becomes "pause" when the pause menu lands (Section 2.3).
+// Escape pauses and opens the pause menu, and resumes from it (M1 PR F, Section 2.3).
 
 import type { Action } from "@webwiz/content";
 import type { Command } from "@webwiz/protocol";
@@ -16,7 +15,7 @@ export const isTyping = (active: Element | null): boolean => {
   return !!editable && editable.getAttribute("contenteditable")?.toLowerCase() !== "false";
 };
 
-export const isDismissKey = (event: { key: string; isComposing?: boolean }, active: Element | null): boolean =>
+export const isPauseKey = (event: { key: string; isComposing?: boolean }, active: Element | null): boolean =>
   event.key === "Escape" && !event.isComposing && !isTyping(active);
 
 /**

@@ -10,7 +10,8 @@
 //   first. Either way the old level stays in play until the new one is complete,
 //   then the wizard is put back on the same character (or, after a content
 //   change, where it was, to land again: block numbers may have shifted).
-// - Pauses while the tab is hidden; keys are released when the window loses focus.
+// - Pauses while the tab is hidden, and while the pause menu is open (the loop
+//   stops and input is freed); keys are released when the window loses focus.
 import { createScanner, type Scanner } from "@webwiz/adapters";
 import type { PlatformDensity, Tuning } from "@webwiz/content";
 import { DEFAULT_BINDINGS } from "@webwiz/content";
@@ -69,6 +70,8 @@ export type PlayStatus = {
   camera: "attached" | "detached";
   scan: { density: PlatformDensity; scanned: number; total: number; maxStepMs: number };
   playing: boolean;
+  /** The pause menu stopped the loop (M1 PR F). */
+  paused: boolean;
   /** Waiting at the edge of the scanned part of the page (ruling 3). */
   held: boolean;
   /** The first scan is still adding to the level in play. */
@@ -380,6 +383,10 @@ export const startPlay = (o: PlayOptions) => {
 
   const frame = (t: number) => {
     o.guard(() => {
+      if (faultArmed) {
+        faultArmed = false;
+        throw new Error("Injected fault (end-to-end builds)");
+      }
       const elapsed = last === null ? 0 : (t - last) / 1000;
       last = t;
       const posted = scanning || viewportStale || o.props.hasPending() || relayoutProps || (world !== null && o.targeting.due(world.wizard));
@@ -400,6 +407,10 @@ export const startPlay = (o: PlayOptions) => {
       raf = win.requestAnimationFrame(frame);
     });
   };
+  /** The pause menu is open: no frames, no keys of ours (Section 2.3). */
+  let paused = false;
+  /** End-to-end builds only: the next frame throws, to test the restore after a crash. */
+  let faultArmed = false;
   const resume = () => {
     win.cancelAnimationFrame(raf);
     last = null;
@@ -412,6 +423,7 @@ export const startPlay = (o: PlayOptions) => {
   // Input (Section 5.11): bound keys are ours, unless focus is in a text field or a
   // browser shortcut is meant (Ctrl, Alt, Meta). Key-ups always count, so nothing sticks.
   const onKey = (down: boolean) => (event: Event) => {
+    if (paused) return; // input is freed: every key is the page's (key-ups too: nothing is held)
     const e = event as KeyboardEvent;
     // Focus inside our own screen layer (the playtest tuning panel's sliders) counts as typing too.
     const typing = isTyping(doc.activeElement) || doc.activeElement === o.screen.host;
@@ -431,7 +443,7 @@ export const startPlay = (o: PlayOptions) => {
   disposables.listen(doc, "visibilitychange", () => {
     input.releaseAll();
     if (doc.visibilityState === "hidden") win.cancelAnimationFrame(raf);
-    else resume();
+    else if (!paused) resume();
   });
   // Only the player's own scrolling detaches the camera: not ours, and not the
   // browser's (scroll anchoring moves the page when content above changes size).
@@ -526,6 +538,7 @@ export const startPlay = (o: PlayOptions) => {
       camera: camera.mode,
       scan: { density: scanner.density, ...scanner.progress },
       playing: world !== null,
+      paused,
       held,
       growing,
       keysTaken,
@@ -573,6 +586,23 @@ export const startPlay = (o: PlayOptions) => {
     commandLog: () => log.entries(),
     /** The movement values in play (live in the S1 tuning panel). */
     tuning: (): Tuning => tuning,
+    /** Stops the loop and frees input (the pause menu). */
+    pause: () => {
+      if (paused) return;
+      paused = true;
+      win.cancelAnimationFrame(raf);
+      input.releaseAll();
+    },
+    /** Starts the loop again, unless the tab is hidden (it starts when shown). */
+    unpause: () => {
+      if (!paused) return;
+      paused = false;
+      if (doc.visibilityState !== "hidden") resume();
+    },
+    /** End-to-end builds only: makes the next frame throw. */
+    fault: () => {
+      faultArmed = true;
+    },
     /** End-to-end builds only: the grab key with crouch held, as if pressed now: drops what's carried where it is (reaction tests). */
     drop: (): boolean => {
       if (!world) return false;

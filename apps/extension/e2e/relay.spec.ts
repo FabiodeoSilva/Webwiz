@@ -12,13 +12,14 @@ import {
   test,
   toggleGame,
   workerState,
+  pressMenu,
 } from "./fixtures";
 
 const KETTLE = articleUrl("Clockwork_kettle");
 const WHISTLE = articleUrl("Steam_whistle");
 
 test.describe("the relay (ADR-016)", () => {
-  test("a game registers it; Escape and the toolbar both unregister it", async ({ context, serviceWorker }) => {
+  test("a game registers it; Dismiss in the pause menu and the toolbar both unregister it", async ({ context, serviceWorker }) => {
     const page = await context.newPage();
     await page.goto(KETTLE);
 
@@ -26,7 +27,7 @@ test.describe("the relay (ADR-016)", () => {
     await expect.poll(async () => (await workerState(serviceWorker)).registered).toEqual(["relay"]);
     expect((await workerState(serviceWorker)).activeGame?.lastPage.pageId).toBe(4212345);
 
-    await page.keyboard.press("Escape");
+    await pressMenu(page, "dismiss");
     await expect.poll(async () => workerState(serviceWorker)).toMatchObject({ registered: [], activeGame: null });
 
     await toggleGame(serviceWorker, KETTLE);
@@ -188,7 +189,7 @@ test.describe("the relay with the back/forward cache (ADR-016)", () => {
     await page.goto(WHISTLE);
     await expect.poll(async () => (await gameStatus(serviceWorker, WHISTLE))?.page.pageId).toBe(4212346);
     await keep(page);
-    await page.keyboard.press("Escape");
+    await pressMenu(page, "dismiss");
     await expect.poll(async () => (await workerState(serviceWorker)).registered).toEqual([]);
 
     const before = (await workerState(serviceWorker)).relayMessages;

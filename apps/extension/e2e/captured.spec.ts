@@ -1,7 +1,7 @@
 // Captured Wikipedia pages (tools/fixture-capture), served with their real
 // stylesheets: the slice 1 skeleton and the restore gate on real markup.
 import { manifest } from "@webwiz/test-fixtures";
-import { articleUrl, expect, gameStatus, htmlChildren, WITH_GAME, serialize, test, toggleGame } from "./fixtures";
+import { articleUrl, expect, gameStatus, htmlChildren, WITH_GAME, pressMenu, serialize, test, toggleGame } from "./fixtures";
 
 const SKIN_CLASS = { "vector-2022": "skin-vector-2022", vector: "skin-vector-legacy", minerva: "skin-minerva" } as const;
 
@@ -28,7 +28,7 @@ for (const page of [...manifest().pages, ...(manifest().skins ?? [])]) {
     expect(status?.wizard.y).toBeGreaterThan(0); // stood on a real paragraph, not the empty first <p>
     expect(await htmlChildren(tab)).toBe(WITH_GAME);
 
-    await tab.keyboard.press("Escape");
+    await pressMenu(tab, "dismiss");
     expect(await htmlChildren(tab)).toBe(2);
     expect(await serialize(tab)).toBe(before);
   });

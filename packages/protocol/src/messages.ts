@@ -9,3 +9,8 @@ export type ResError = (typeof RES_ERRORS)[number];
 
 /** A reply: `{ ok: true, data }` or `{ ok: false, error }`. */
 export type Res<T> = { ok: true; data: T } | { ok: false; error: ResError };
+
+/** The longest shortcut text Chrome reports (it names a few keys). */
+export const SHORTCUT_MAX = 64;
+/** Reply to game.shortcut: the shortcut assigned to summon or dismiss, "" if none (Chrome drops a clashing one). */
+export type Shortcut = { shortcut: string };

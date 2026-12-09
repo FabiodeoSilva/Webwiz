@@ -26,6 +26,10 @@ const fakeBrowser = () => {
     ended.add(tabId);
   };
 
+  const commands: { name?: string; shortcut?: string }[] = [
+    { name: "_execute_action", shortcut: "" },
+    { name: "toggle-game", shortcut: "Ctrl+Shift+X" },
+  ];
   const api: CoordinatorApi = {
     scripting: {
       executeScript: async (injection) => {
@@ -85,6 +89,9 @@ const fakeBrowser = () => {
         },
       },
     },
+    commands: {
+      getAll: async () => commands.map((c) => ({ ...c })),
+    },
     tabs: {
       get: async (tabId) => {
         const tab = tabs.get(tabId);
@@ -112,6 +119,7 @@ const fakeBrowser = () => {
     relayInjected,
     sent,
     styles,
+    commands,
     openTab,
     relayRegistered: () => registered.some((r) => r.id === RELAY_ID),
   };
@@ -471,6 +479,18 @@ describe("robustness", () => {
     expect(dismiss).toHaveBeenCalledOnce();
     delete g["__probeTest"];
     expect(probe.func("__probeTest")).toBe("absent");
+  });
+});
+
+describe("shortcut (the pause menu's Controls)", () => {
+  it("reports the toggle command's shortcut, and empty when Chrome assigned none", async () => {
+    const b = fakeBrowser();
+    const c = createCoordinator(b.api);
+    expect(await c.shortcut()).toBe("Ctrl+Shift+X");
+    b.commands[1]!.shortcut = "";
+    expect(await c.shortcut()).toBe("");
+    b.commands.splice(1, 1);
+    expect(await c.shortcut()).toBe("");
   });
 });
 

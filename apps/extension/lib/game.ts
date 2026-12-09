@@ -1,6 +1,7 @@
 // The game's start-up (extension doc, Section 5.2): idempotency check,
-// eligibility, page identity, the document layer with a placeholder wizard, and
-// teardown on Escape, dismiss, page hide, a move to another tab, or a crash. Every
+// eligibility, page identity, the document layer with a placeholder wizard, the
+// pause menu (Escape), and teardown on dismiss, page hide, a move to another tab,
+// or a crash ("The wizard tripped"). Every
 // element and listener goes through one Disposables registry, so the page is left
 // exactly as it was.
 //
@@ -9,12 +10,21 @@
 // unregisters the relay (ADR-016). Page hide tears our layers down but never ends
 // the game: the relay brings it back on the next article or a back/forward restore.
 import { contentRoot, isEligibleArticle, isSupportedEdition, readPageIdentity } from "@webwiz/adapters";
-import { CLASSIFIER_RULES, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING } from "@webwiz/content";
+import { CLASSIFIER_RULES, DEFAULT_BINDINGS, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING } from "@webwiz/content";
 import { createBridge, createDisposables, type Bridge, type RuntimeLike } from "@webwiz/platform";
-import { LocalRoomAuthority, isPush, isRes, withLatency, type LatencyMs, type PageRef } from "@webwiz/protocol";
-import { WIZARD_SIZE, createDocumentLayer, createPlaceholderWizard, createScreenLayer, showToast, type Toast } from "@webwiz/render";
+import { LocalRoomAuthority, isPush, isRes, isShortcut, withLatency, type LatencyMs, type PageRef } from "@webwiz/protocol";
+import {
+  WIZARD_SIZE,
+  createDocumentLayer,
+  createPauseMenu,
+  createPlaceholderWizard,
+  createScreenLayer,
+  showToast,
+  type Toast,
+} from "@webwiz/render";
+import { controlsList, shortcutLine } from "./controls";
 import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type GameInstance } from "./game-instance";
-import { isDismissKey } from "./input";
+import { isPauseKey } from "./input";
 import { startPlay } from "./play";
 import { createProps } from "./props";
 import { createHitReactions } from "./reactions";
@@ -51,6 +61,18 @@ const defaultBridge = (): Bridge =>
 
 const isNull = (x: unknown): x is null => x === null;
 
+type I18n = { getMessage(key: string, substitutions?: string | string[]): string };
+const chromeI18n = (): I18n | undefined => (globalThis as unknown as { chrome?: { i18n?: I18n } }).chrome?.i18n;
+/** A locale string; its key if there's none (tests without the extension). */
+const message = (key: string, substitution?: string): string => chromeI18n()?.getMessage(key, substitution) || key;
+
+/** One toast at a time across injections in the isolated world: the newest replaces the last. */
+const toast = (win: Window, text: string): void => {
+  const toasts = globalThis as unknown as Record<string, Toast | undefined>;
+  toasts[TOAST_KEY]?.remove();
+  toasts[TOAST_KEY] = showToast(win, randomId(), text, TOAST_MS);
+};
+
 export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()): StartResult => {
   const registry = globalThis as unknown as Record<string, GameInstance | boolean | undefined>;
   // Injection is idempotent: a second game.js finds the running instance and stops (Section 2.3).
@@ -61,12 +83,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
   if (!isEligibleArticle(doc)) return "ineligible";
   // Season 0 is English only (week 4 ruling 1): a toast, then nothing of ours is left.
   if (!isSupportedEdition(win.location.host)) {
-    const chromeApi = (globalThis as unknown as { chrome?: { i18n?: { getMessage(key: string): string } } }).chrome;
-    const text = chromeApi?.i18n?.getMessage("toastOtherEdition") || "toastOtherEdition";
     // Each summon injects game.js again: one toast at a time, the newest restarting its time.
-    const toasts = globalThis as unknown as Record<string, Toast | undefined>;
-    toasts[TOAST_KEY]?.remove();
-    toasts[TOAST_KEY] = showToast(win, randomId(), text, TOAST_MS);
+    toast(win, message("toastOtherEdition"));
     return "other-edition";
   }
   const page = readPageIdentity(doc, new URL(win.location.href));
@@ -77,14 +95,14 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
   const disposables = createDisposables();
   const teardown = () => disposables.disposeAll();
   /** Requests to the worker; an orphaned game (extension updated) tears down instead (Section 7.4). */
-  const tell = (message: unknown): void => {
+  const tell = (request: unknown): void => {
     if (!bridge.alive()) {
       teardown();
       return;
     }
-    void bridge.send(message).then(
+    void bridge.send(request).then(
       (reply) => {
-        if (!isRes(reply, isNull) || !reply.ok) console.warn("[web wizard] the service worker refused", message, reply);
+        if (!isRes(reply, isNull) || !reply.ok) console.warn("[web wizard] the service worker refused", request, reply);
       },
       () => teardown(),
     );
@@ -100,6 +118,11 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     teardown();
     tell({ v: 1, t: "game.toggle" });
   };
+  /** A crash ends the game like a dismissal, then says so (M1 PR F). */
+  const crashed = () => {
+    end();
+    toast(win, message("toastTripped"));
+  };
   delete registry[GAME_ENDED_KEY];
   return startOrTeardown(() => {
     const layer = createDocumentLayer(doc, randomId());
@@ -114,18 +137,6 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     observer.observe(doc.body);
     disposables.add(() => observer.disconnect());
     disposables.listen(win, "pagehide", teardown);
-    disposables.listen(
-      win,
-      "keydown",
-      (event) => {
-        const e = event as KeyboardEvent;
-        if (!isDismissKey(e, doc.activeElement)) return;
-        e.preventDefault();
-        e.stopPropagation();
-        end();
-      },
-      { capture: true },
-    );
 
     // The worker stops this game when the wizard moves to another tab.
     disposables.add(
@@ -145,7 +156,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       latencyMs,
       delay: (ms) => new Promise<void>((resolve) => win.setTimeout(resolve, ms)),
     });
-    const i18n = (globalThis as unknown as { chrome?: { i18n?: { getMessage(key: string): string } } }).chrome?.i18n;
+    const i18n = chromeI18n();
     const props = createProps({
       doc,
       win,
@@ -194,12 +205,67 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       screen,
       draw: (x, y) => wizard.moveTo(x, y),
       // Frames run outside this start-up's try, so each one ends the game on a crash itself.
-      guard: (work) => startOrTeardown(work, end),
+      guard: (work) => startOrTeardown(work, crashed),
       props,
       targeting,
       reactions,
       layerElements: () => [...layer.root.querySelectorAll("*")].filter((el) => el.localName !== "style").length,
     });
+
+    // The pause menu (Section 2.3; ADR-021, decision 6): Esc stops the loop, frees
+    // input and opens the menu; Esc again, or Resume, closes it and plays on.
+    let shortcutAsked = 0;
+    const menu = createPauseMenu(
+      screen,
+      {
+        title: message("pauseTitle"),
+        resume: message("pauseResume"),
+        controls: message("pauseControls"),
+        privacy: message("pausePrivacy"),
+        dismiss: message("pauseDismiss"),
+        back: message("pauseBack"),
+        privacyLine: message("pausePrivacyStub"),
+        bindings: controlsList(DEFAULT_BINDINGS, message),
+      },
+      {
+        resume: () => unpause(),
+        dismiss: () => end(),
+        // Read each time: the player may have changed it at chrome://extensions/shortcuts meanwhile.
+        controlsOpened: () => {
+          const asked = ++shortcutAsked;
+          menu.setShortcut(shortcutLine(null, message));
+          void bridge.send({ v: 1, t: "game.shortcut" }).then(
+            (reply) => {
+              if (asked !== shortcutAsked) return;
+              menu.setShortcut(shortcutLine(isRes(reply, isShortcut) && reply.ok ? reply.data.shortcut : null, message));
+            },
+            () => undefined,
+          );
+        },
+      },
+    );
+    disposables.add(() => menu.destroy());
+    const pause = () => {
+      play.pause();
+      menu.open();
+    };
+    const unpause = () => {
+      menu.close();
+      play.unpause();
+    };
+    disposables.listen(
+      win,
+      "keydown",
+      (event) => {
+        const e = event as KeyboardEvent;
+        if (!isPauseKey(e, doc.activeElement)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (menu.view() === null) pause();
+        else unpause();
+      },
+      { capture: true },
+    );
 
     // S1 playtest build only: the tuning panel and the level inspector.
     if (import.meta.env.MODE === "playtest") {
@@ -208,7 +274,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
 
     registry[GAME_INSTANCE_KEY] = {
       dismiss: end,
-      status: () => ({ page, ...play.status() }),
+      status: () => ({ page, ...play.status(), menu: menu.view() }),
       level: () => play.level(),
       setDensity: (density) => play.setDensity(density),
       // End-to-end builds only: grab at a document point, as if it were in reach.
@@ -218,6 +284,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
             placeWizard: (p: { x: number; y: number }) => play.place(p.x, p.y),
             dropCarried: () => play.drop(),
             setHealAfter: (s: number) => play.setTuning({ ...play.tuning(), healAfter: s }),
+            injectFault: () => play.fault(),
           }
         : {}),
     };
@@ -226,7 +293,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     });
     announce(page);
     return "started" as const;
-  }, end);
+  }, crashed);
 };
 
 /**

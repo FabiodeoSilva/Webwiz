@@ -41,6 +41,8 @@ export type CoordinatorApi = {
     removeCSS(injection: { target: { tabId: number }; css: string }): Promise<void>;
   };
   storage: { session: SessionArea };
+  /** The shortcuts Chrome assigned; no permission needed (the manifest declares the command). */
+  commands: { getAll(): Promise<{ name?: string; shortcut?: string }[]> };
   tabs: {
     get(tabId: number): Promise<{ id?: number; url?: string }>;
     sendMessage(tabId: number, message: unknown): Promise<unknown>;
@@ -49,6 +51,9 @@ export type CoordinatorApi = {
 
 /** Who sent a message, as chrome.runtime.onMessage reports it. */
 export type Sender = { id?: string; url?: string; frameId?: number; tab?: { id?: number; url?: string } };
+
+/** The manifest's command that summons and dismisses the game. */
+export const TOGGLE_COMMAND = "toggle-game";
 
 /** Health a new game starts with, until tuning lives in content (M3). */
 const STARTING_HP = 100;
@@ -232,6 +237,14 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     await endGame();
   };
 
+  /**
+   * The shortcut that summons and dismisses the game, as Chrome reports it: "" when
+   * none is assigned (Chrome drops a suggested key that clashes with another one).
+   * The pause menu's Controls shows it (M1 PR F).
+   */
+  const shortcut = async (): Promise<string> =>
+    (await api.commands.getAll()).find((c) => c.name === TOGGLE_COMMAND)?.shortcut ?? "";
+
   /** The running game's status in a tab, or null (end-to-end tests). */
   const gameStatus = async (tabId: number): Promise<GameStatus | null> => {
     const [res] = await api.scripting.executeScript({
@@ -242,7 +255,7 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     return (res?.result as GameStatus | null | undefined) ?? null;
   };
 
-  return { toggleGame, gameReady, gameDismissed, pageStyle, relayPageLoaded, installed, endGame, inject, gameStatus, stats };
+  return { toggleGame, gameReady, gameDismissed, pageStyle, relayPageLoaded, installed, endGame, inject, gameStatus, shortcut, stats };
 };
 
 export type Coordinator = ReturnType<typeof createCoordinator>;

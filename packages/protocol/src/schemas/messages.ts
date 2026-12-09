@@ -6,7 +6,7 @@
 // activeGame, settings and consent.
 
 import { HOLE_SELECTOR, MAX_HIDDEN_ELEMENTS } from "../holes.js";
-import { RES_ERRORS, MESSAGES_VERSION } from "../messages.js";
+import { RES_ERRORS, MESSAGES_VERSION, SHORTCUT_MAX } from "../messages.js";
 import { METRIC_NAMES } from "../metrics.js";
 import { ScrubbedReportSchema } from "./crash.js";
 import { MetricSampleSchema } from "./metrics.js";
@@ -33,6 +33,8 @@ export const ReqSchema = z.discriminatedUnion("t", [
   /** The game started on an eligible article: the worker records it as the active game (ADR-016). */
   z.strictObject({ v, t: z.literal("game.ready"), page: PageRefSchema }),
   z.strictObject({ v, t: z.literal("game.toggle") }),
+  /** The pause menu's Controls: which shortcut summons and dismisses the game (chrome.commands is the worker's). */
+  z.strictObject({ v, t: z.literal("game.shortcut") }),
   /** "Move the wizard here?" */
   z.strictObject({ v, t: z.literal("game.claim"), confirm: z.boolean() }),
   z.strictObject({ v, t: z.literal("game.linkUsed"), linkText: utf16Max(LINK_TEXT_MAX) }),
@@ -66,6 +68,8 @@ export const resSchema = <T extends z.ZodType>(data: T) =>
 
 /** Reply to inventory writes: the new revision. */
 export const RevSchema = z.strictObject({ rev });
+/** Reply to game.shortcut. */
+export const ShortcutSchema = z.strictObject({ shortcut: z.string().max(SHORTCUT_MAX) });
 /** Reply to inventory.get, and the `inventory` record in storage (Section 7.1). */
 export const InventorySchema = z.strictObject({ rev, items: z.array(ItemSchema) });
 export type Inventory = z.infer<typeof InventorySchema>;

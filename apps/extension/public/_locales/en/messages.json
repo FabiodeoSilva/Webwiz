@@ -234,5 +234,103 @@
   "kind_notice": {
     "message": "Notice",
     "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "pauseTitle": {
+    "message": "Paused",
+    "description": "Pause menu (M1 PR F)."
+  },
+  "pauseResume": {
+    "message": "Resume",
+    "description": "Pause menu (M1 PR F)."
+  },
+  "pauseControls": {
+    "message": "Controls",
+    "description": "Pause menu (M1 PR F)."
+  },
+  "pausePrivacy": {
+    "message": "Privacy",
+    "description": "Pause menu (M1 PR F)."
+  },
+  "pauseDismiss": {
+    "message": "Dismiss the wizard",
+    "description": "Pause menu (M1 PR F). Ends the game and leaves the page as it was."
+  },
+  "pauseBack": {
+    "message": "Back",
+    "description": "Pause menu (M1 PR F)."
+  },
+  "pausePrivacyStub": {
+    "message": "Choices about sharing play stats and crash reports arrive in a later update. Until then, nothing about your play leaves your browser.",
+    "description": "Pause menu (M1 PR F). The Privacy view until the consent switches land."
+  },
+  "control_left": {
+    "message": "Move left",
+    "description": "Pause menu (M1 PR F). Controls."
+  },
+  "control_right": {
+    "message": "Move right",
+    "description": "Pause menu (M1 PR F). Controls."
+  },
+  "control_jump": {
+    "message": "Jump",
+    "description": "Pause menu (M1 PR F). Controls."
+  },
+  "control_crouch": {
+    "message": "Crouch, or drop through a ledge",
+    "description": "Pause menu (M1 PR F). Controls."
+  },
+  "control_grab": {
+    "message": "Grab or throw (with Down: drop)",
+    "description": "Pause menu (M1 PR F). Controls."
+  },
+  "control_cycle": {
+    "message": "Next target",
+    "description": "Pause menu (M1 PR F). Controls."
+  },
+  "control_inspect": {
+    "message": "Inspect the target",
+    "description": "Pause menu (M1 PR F). Controls."
+  },
+  "control_recenter": {
+    "message": "Bring the camera back",
+    "description": "Pause menu (M1 PR F). Controls."
+  },
+  "control_pause": {
+    "message": "Pause, or resume",
+    "description": "Pause menu (M1 PR F). Controls."
+  },
+  "keySpace": {
+    "message": "Space",
+    "description": "Pause menu (M1 PR F). Name of the space bar."
+  },
+  "keyTab": {
+    "message": "Tab",
+    "description": "Pause menu (M1 PR F). Name of the Tab key."
+  },
+  "keyEsc": {
+    "message": "Esc",
+    "description": "Pause menu (M1 PR F). Name of the Escape key."
+  },
+  "controlsShortcutUnknown": {
+    "message": "Checking the shortcut…",
+    "description": "Pause menu (M1 PR F). Shown while the shortcut is being read."
+  },
+  "controlsNoShortcut": {
+    "message": "No shortcut summons the wizard: Chrome may have dropped one that clashed with another. Choose one at chrome://extensions/shortcuts.",
+    "description": "Pause menu (M1 PR F)."
+  },
+  "toastTripped": {
+    "message": "The wizard tripped and left the page. Summon it again to keep playing.",
+    "description": "Toast after the game crashed and tore itself down."
+  },
+  "controlsShortcut": {
+    "message": "Summon or dismiss: $SHORTCUT$",
+    "description": "Pause menu (M1 PR F). The shortcut Chrome assigned.",
+    "placeholders": {
+      "shortcut": {
+        "content": "$1",
+        "example": "Ctrl+Shift+X"
+      }
+    }
   }
 }
