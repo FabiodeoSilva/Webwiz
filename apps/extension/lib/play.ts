@@ -2,7 +2,7 @@
 // joins the layout scan, the sim, input, drawing and the camera.
 //
 // - Each animation frame: scan within its budget; run fixed 1/60 s steps (at most
-//   5); draw the wizard between the last two steps; let the camera nudge.
+//   5); draw the wizard between the last two steps; let the camera follow.
 // - The sim starts once the first scan is complete (under a second on the longest
 //   fixture), so the wizard never falls through platforms not scanned yet.
 // - Rescans: a layout change (resize, zoom, images, fonts, the page's appearance
@@ -288,41 +288,55 @@ export const startPlay = (o: PlayOptions) => {
       frameNo++;
     }
     const w = world.wizard;
-    o.draw(prev.x + (w.x - prev.x) * plan.alpha, prev.y + (w.y - prev.y) * plan.alpha);
+    drawn = { x: prev.x + (w.x - prev.x) * plan.alpha, y: prev.y + (w.y - prev.y) * plan.alpha };
+    o.draw(drawn.x, drawn.y);
     o.props.draw();
     drawsThisFrame++;
   };
 
-  const cameraWork = (view: { scrollX: number; scrollY: number; width: number; height: number }) => {
+  /** The camera's scroll for this frame, applied in the task after it. */
+  let pendingScroll: { left: number; top: number; behavior: "instant"; from: { x: number; y: number } } | null = null;
+  const applyScroll = () => {
+    const to = pendingScroll;
+    pendingScroll = null;
+    if (!to) return;
+    // Planned from where the page was last known to be: if something else scrolled it
+    // since (a link to a section, a page script), drop this one and plan again from there.
+    if (viewport.scrollX !== to.from.x || viewport.scrollY !== to.from.y) return;
+    win.scrollTo({ left: to.left, top: to.top, behavior: to.behavior });
+    // It lands where we asked, until the next read confirms it (the page clamps).
+    viewport.scrollX = to.left;
+    viewport.scrollY = to.top;
+    viewportStale = true;
+  };
+  /** Where the wizard was drawn this frame: the camera follows what the player sees. */
+  let drawn: { x: number; y: number } | null = null;
+  const cameraWork = (view: { scrollX: number; scrollY: number; width: number; height: number }, dt: number) => {
     if (!world) return;
     // The player scrolled and the viewport hasn't been read since (it's read after the
     // frame): planning now would see the wizard where it was, still in view, and take the
     // page back. Wait a frame, keeping the player's scroll.
     if (userScrolled && viewportStale) return;
-    const now = win.performance.now();
     const w = world.wizard;
     const result = planCamera(camera, {
-      wizard: { x: w.x, y: w.y, w: w.w, h: w.h },
+      wizard: { x: drawn?.x ?? w.x, y: drawn?.y ?? w.y, w: w.w, h: w.h },
+      wizardVy: w.vy,
       view,
       doc: { width: world.level.width, height: world.level.height },
-      now,
+      dt,
       userScrolled,
       reducedMotion,
       recenter,
     });
+    // Re-attached (C, or the wizard back in the middle): scroll input from before no
+    // longer counts, so the camera's own next scrolls aren't taken for the player's.
+    if (camera.mode === "detached" && result.state.mode === "attached") userInputAt = Number.NEGATIVE_INFINITY;
     camera = result.state;
     recenter = false;
     userScrolled = false;
-    if (result.scrollTo) {
-      win.scrollTo(result.scrollTo);
-      // An instant scroll lands where we asked, until the read after the frame confirms
-      // it (the page clamps); a smooth one moves over frames, read after each.
-      if (result.scrollTo.behavior === "instant") {
-        viewport.scrollX = result.scrollTo.left;
-        viewport.scrollY = result.scrollTo.top;
-      }
-      viewportStale = true;
-    }
+    // Scrolled in the task after the frame, where the page is laid out: a scroll from
+    // inside the frame, after drawing, would force a layout (ADR-019).
+    if (result.scrollTo) pendingScroll = { ...result.scrollTo, from: { x: view.scrollX, y: view.scrollY } };
     o.screen.pointTo(result.arrow);
   };
 
@@ -334,6 +348,7 @@ export const startPlay = (o: PlayOptions) => {
   afterFrame.port1.onmessage = () =>
     o.guard(() => {
       if (viewportStale) readViewport();
+      applyScroll(); // first, while nothing has changed the page since it was laid out
       if (scanning) scanWork();
       if (o.props.hasPending()) o.props.afterFrame();
       if (relayoutProps && !scanning) {
@@ -362,7 +377,8 @@ export const startPlay = (o: PlayOptions) => {
       simWork(elapsed);
       // Hits from this frame's steps: their elements are found after the frame.
       if (!posted && o.reactions.due()) afterFrame.port2.postMessage(0);
-      cameraWork(viewport);
+      cameraWork(viewport, elapsed);
+      if (!posted && !o.reactions.due() && pendingScroll) afterFrame.port2.postMessage(0);
       if (world) {
         const ms = win.performance.now() - t0;
         maxFrameMs = Math.max(maxFrameMs, ms);
