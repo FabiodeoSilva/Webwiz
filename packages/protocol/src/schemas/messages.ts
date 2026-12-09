@@ -6,7 +6,7 @@
 // activeGame, settings and consent.
 
 import { HOLE_SELECTOR, MAX_HIDDEN_ELEMENTS } from "../holes.js";
-import { RES_ERRORS, MESSAGES_VERSION, SHORTCUT_MAX } from "../messages.js";
+import { LINK_TEXT_MAX, RES_ERRORS, MESSAGES_VERSION, SHORTCUT_MAX } from "../messages.js";
 import { METRIC_NAMES } from "../metrics.js";
 import { ScrubbedReportSchema } from "./crash.js";
 import { MetricSampleSchema } from "./metrics.js";
@@ -16,7 +16,6 @@ import { z } from "./zod.js";
 
 const v = z.literal(MESSAGES_VERSION);
 const rev = z.int().min(0).max(Number.MAX_SAFE_INTEGER);
-const LINK_TEXT_MAX = 200;
 const hiddenList = z.array(z.string().max(512).regex(HOLE_SELECTOR)).max(MAX_HIDDEN_ELEMENTS);
 
 const TelemetryCountSchema = z
@@ -37,7 +36,8 @@ export const ReqSchema = z.discriminatedUnion("t", [
   z.strictObject({ v, t: z.literal("game.shortcut") }),
   /** "Move the wizard here?" */
   z.strictObject({ v, t: z.literal("game.claim"), confirm: z.boolean() }),
-  z.strictObject({ v, t: z.literal("game.linkUsed"), linkText: utf16Max(LINK_TEXT_MAX) }),
+  /** Before following a link (Section 7.3): the item in the wizard's hands goes with it, or null. */
+  z.strictObject({ v, t: z.literal("game.linkUsed"), linkText: utf16Max(LINK_TEXT_MAX), held: ItemSchema.nullable() }),
   z.strictObject({ v, t: z.literal("game.state"), hp: z.number().min(0).optional(), questStep: token().optional() }),
   z.strictObject({ v, t: z.literal("inventory.get") }),
   z.strictObject({ v, t: z.literal("inventory.add"), item: ItemSchema, expectedRev: rev }),
@@ -68,6 +68,8 @@ export const resSchema = <T extends z.ZodType>(data: T) =>
 
 /** Reply to inventory writes: the new revision. */
 export const RevSchema = z.strictObject({ rev });
+/** Reply to game.ready (M1): the item carried in through a link, handed over once, or null. */
+export const ArrivalSchema = z.strictObject({ held: ItemSchema.nullable() });
 /** Reply to game.shortcut. */
 export const ShortcutSchema = z.strictObject({ shortcut: z.string().max(SHORTCUT_MAX) });
 /** Reply to inventory.get, and the `inventory` record in storage (Section 7.1). */

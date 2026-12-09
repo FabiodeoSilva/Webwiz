@@ -9,6 +9,12 @@ const page = new URL("https://en.wikipedia.org/wiki/Clockwork_kettle");
 const html = readFileSync(new URL("./pages/controls.html", import.meta.url), "utf8");
 const doc = new new Window({ url: page.href }).DOMParser().parseFromString(html, "text/html");
 const all = [...doc.querySelectorAll("*")] as unknown as Element[];
+/**
+ * Every element of the controls page the allowlist lets through: the "Read" tab
+ * (the article itself, harmless; the game only touches links in the content) and
+ * the article link.
+ */
+const ALLOWED_ON_CONTROLS_PAGE = ["li#ca-view > a", "a#article-link"];
 const byId = (id: string) => {
   const el = doc.getElementById(id);
   if (!el) throw new Error(`no #${id} in the controls page`);
@@ -20,9 +26,14 @@ describe("page-action safety gate", () => {
     expect(all.length).toBeGreaterThan(50);
   });
 
-  it("allows nothing outside the allowlist, on every element", () => {
+  it("allows nothing outside the allowlist, on every element: in M1, links to main-namespace articles only", () => {
     const allowed = all.filter((el) => decidePageAction(el, page).allowed);
-    expect(allowed.map((el) => `${el.tagName.toLowerCase()}#${el.id}`)).toEqual([]);
+    for (const el of allowed) {
+      expect(decidePageAction(el, page), el.localName).toEqual({ allowed: true, kind: "article-link" });
+      expect(mainNamespacePath(el, page), el.localName).not.toBeNull();
+    }
+    const label = (el: Element) => (el.id ? `${el.localName}#${el.id}` : `${el.parentElement?.localName}#${el.parentElement?.id} > ${el.localName}`);
+    expect(allowed.map(label)).toEqual(ALLOWED_ON_CONTROLS_PAGE);
   });
 
   it.each([
@@ -71,7 +82,26 @@ describe("page-action safety gate", () => {
     expect(blockedReason(a as unknown as Element, page)).toBe(reason);
   });
 
-  it.each(["article-link", "collapse-toggle", "audio-button", "footnote", "file-link", "not-editable", "plain-button"])(
+  it("allows a link to a main-namespace article, and anything inside it", () => {
+    expect(decidePageAction(byId("article-link"), page)).toEqual({ allowed: true, kind: "article-link" });
+    const inner = doc.createElement("b");
+    byId("article-link").appendChild(inner as never);
+    expect(decidePageAction(inner as unknown as Element, page)).toEqual({ allowed: true, kind: "article-link" });
+  });
+
+  it.each([
+    ["another namespace", "/wiki/Talk:Clockwork_kettle"],
+    ["a category", "/wiki/Category:Kettles"],
+    ["a file page", "/wiki/File:Kettle.jpg"],
+    ["a query", "/wiki/Kettle?oldid=1"],
+    ["a bare /wiki/", "/wiki/"],
+  ])("denies a link to %s by default", (_name, href) => {
+    const a = doc.createElement("a");
+    a.setAttribute("href", href);
+    expect(decidePageAction(a as unknown as Element, page)).toEqual({ allowed: false, reason: "not-allowlisted" });
+  });
+
+  it.each(["collapse-toggle", "audio-button", "footnote", "file-link", "not-editable", "plain-button"])(
     "leaves #%s to the allowlist, which denies it until M2",
     (id) => {
       expect(blockedReason(byId(id), page)).toBeNull();

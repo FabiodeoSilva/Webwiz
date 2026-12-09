@@ -21,13 +21,14 @@ import {
 import { FRAME_MS_BUCKETS, MAX_COUNT, MAX_SESSION_S } from "./metrics.js";
 import {
   AIR_REANCHOR_LIMIT_EM,
+  CONTEXT_UTF16_UNITS,
   MAX_BLOCKS_PER_ARTICLE,
   MAX_BLOCK_UTF16_UNITS,
   MAX_HASH53,
   QUOTE_MAX_UTF16_UNITS,
   SPEED_CAP_EM_S,
 } from "./limits.js";
-import { MESSAGES_VERSION, RES_ERRORS, SHORTCUT_MAX, type Res, type Shortcut } from "./messages.js";
+import { MESSAGES_VERSION, RES_ERRORS, SHORTCUT_MAX, type Arrival, type Res, type Shortcut } from "./messages.js";
 import type {
   Anchor,
   BlockRef,
@@ -36,12 +37,15 @@ import type {
   GrabGranted,
   GrabRequest,
   Heal,
+  Item,
   MetricSample,
   ObjectId,
   PageRef,
   Pos,
+  PropSnapshot,
   Push,
   Rest,
+  SavedSource,
   ScrubbedReport,
   Settle,
   Throw,
@@ -131,6 +135,72 @@ export const isPageRef = (x: unknown): x is PageRef =>
   isInt(x["pageId"], 1, Number.MAX_SAFE_INTEGER) &&
   isInt(x["rev"], 1, Number.MAX_SAFE_INTEGER);
 
+// --- Saved shapes (Section 7.1; M1 PR H carries one item through a link) ---
+
+const CSS_COLOR = /^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0|1|0?\.\d+)\s*)?\)$/;
+const FILE_NAME = /^[^/\\#<>[\]|{}\u0000-\u001f]{1,255}$/;
+const ARTICLE_PATH = /^\/wiki\/[^\s?#<>"'\\]+$/;
+const FONT_FAMILY = /^[A-Za-z0-9 ,"'_-]{1,200}$/;
+const SNAPSHOT_KINDS = ["heading", "image", "link", "word", "crate"];
+const SNAPSHOT_ROLES = ["h2", "h3", "body", "link", "crate"];
+const TEXT_KINDS = ["heading", "link", "word"];
+const SNAPSHOT_TEXT_MAX = 200;
+const CRATE_LABEL_MAX = 80;
+
+const isUtf16Max = (x: unknown, max: number): x is string => isString(x) && x.length <= max;
+const isCssColor = (x: unknown): boolean => isString(x) && CSS_COLOR.test(x);
+const isPositive = (x: unknown): boolean => isFiniteNumber(x) && x > 0;
+
+const isPropStyle = (x: unknown): boolean =>
+  hasShape(x, ["family", "sizePx", "weight", "italic", "color"]) &&
+  isString(x["family"]) &&
+  FONT_FAMILY.test(x["family"]) &&
+  inRange(x["sizePx"], 1, 200) &&
+  isInt(x["weight"], 1, 1000) &&
+  typeof x["italic"] === "boolean" &&
+  isCssColor(x["color"]);
+
+export const isPropSnapshot = (x: unknown): x is PropSnapshot => {
+  if (!hasShape(x, ["kind", "role", "w", "h"], ["text", "imageFile", "label", "colors", "href", "style"])) return false;
+  const { kind, role } = x;
+  const fields =
+    SNAPSHOT_KINDS.includes(kind as string) &&
+    SNAPSHOT_ROLES.includes(role as string) &&
+    optional(x["text"], (t): t is string => isUtf16Max(t, SNAPSHOT_TEXT_MAX)) &&
+    optional(x["imageFile"], (f): f is string => isString(f) && FILE_NAME.test(f)) &&
+    optional(x["label"], (l): l is string => isUtf16Max(l, CRATE_LABEL_MAX)) &&
+    optional(x["colors"], (c): c is object => hasShape(c, ["fg", "bg"]) && isCssColor(c["fg"]) && isCssColor(c["bg"])) &&
+    optional(x["href"], (h): h is string => isUtf16Max(h, 512) && ARTICLE_PATH.test(h)) &&
+    optional(x["style"], (s): s is object => isPropStyle(s)) &&
+    isPositive(x["w"]) &&
+    isPositive(x["h"]);
+  if (!fields) return false;
+  const crate = kind === "crate";
+  if (crate !== (role === "crate")) return false;
+  if (!crate && (x["label"] !== undefined || x["colors"] !== undefined)) return false;
+  if (x["href"] !== undefined && kind !== "link") return false;
+  if (x["style"] !== undefined && !TEXT_KINDS.includes(kind as string)) return false;
+  return !(kind === "image" && x["imageFile"] === undefined);
+};
+
+export const isSavedSource = (x: unknown): x is SavedSource => {
+  if (!hasShape(x, ["lang", "pageId", "rev", "normVersion", "anchor"], ["context"])) return false;
+  const { normVersion, anchor, context, ...page } = x;
+  if (!isPageRef(page) || !isInt(normVersion, 1, 0xffff) || !isAnchor(anchor)) return false;
+  if (!optional(context, (c): c is object => hasShape(c, ["before", "after"]) && isUtf16Max(c["before"], CONTEXT_UTF16_UNITS) && isUtf16Max(c["after"], CONTEXT_UTF16_UNITS))) return false;
+  return (anchor.kind === "text") === (context !== undefined) && anchor.block.copies !== undefined;
+};
+
+export const isItem = (x: unknown): x is Item =>
+  hasShape(x, ["id", "snapshot", "source", "held", "acquiredAt", "origin", "season"]) &&
+  isToken(x["id"]) &&
+  isPropSnapshot(x["snapshot"]) &&
+  isSavedSource(x["source"]) &&
+  typeof x["held"] === "boolean" &&
+  isInt(x["acquiredAt"], 0, Number.MAX_SAFE_INTEGER) &&
+  x["origin"] === "local" &&
+  x["season"] === "s0";
+
 // --- Room messages (ADR-002) ---
 
 const isKeyframe = (x: unknown): boolean =>
@@ -179,6 +249,9 @@ export const isPush = (x: unknown): x is Push => {
   }
   return x["t"] === "game.claimRequest" && hasShape(x, ["v", "t"]);
 };
+
+/** Reply to game.ready (M1): the item carried in through a link, or null. */
+export const isArrival = (x: unknown): x is Arrival => hasShape(x, ["held"]) && (x["held"] === null || isItem(x["held"]));
 
 export const isShortcut = (x: unknown): x is Shortcut =>
   hasShape(x, ["shortcut"]) && typeof x["shortcut"] === "string" && x["shortcut"].length <= SHORTCUT_MAX;

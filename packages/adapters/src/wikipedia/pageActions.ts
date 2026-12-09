@@ -21,11 +21,14 @@ export type PageActionDecision =
 type AllowRule = { kind: PageActionKind; matches: (el: Element, page: URL) => boolean };
 
 /**
- * Empty until M2, which adds the MVP set (main-namespace article links, local
- * show/hide toggles, audio players inside the article) together with their
+ * M1 (PR H): main-namespace article links only, Section 5.13's first row; the game
+ * follows them with location.assign(path) after the service worker acknowledges
+ * (Section 7.3). Local show/hide toggles and audio players come in M2, with their
  * safety tests.
  */
-const ALLOWLIST: readonly AllowRule[] = [];
+const ALLOWLIST: readonly AllowRule[] = [
+  { kind: "article-link", matches: (el, page) => mainNamespacePath(el, page) !== null },
+];
 
 // Wikipedia's account and editing controls, by their stable IDs and classes.
 const ACCOUNT_OR_EDIT_SELECTOR = [

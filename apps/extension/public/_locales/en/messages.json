@@ -15,6 +15,14 @@
     "message": "That piece of the page holds fast: the wizard can't lift it.",
     "description": "Toast when a grab is refused because nothing on the page matches the target exactly, so it couldn't leave a hole."
   },
+  "toastPortalOutside": {
+    "message": "This portal leads outside the Great Library.",
+    "description": "Toast when the player uses a link to another site (extension doc, Section 5.13). They can pause and click it normally."
+  },
+  "toastPortalSealed": {
+    "message": "This door stays shut: the wizard only walks into other articles.",
+    "description": "Toast when the player uses a link the game won't follow: a special page, another namespace (talk, files, categories), or an editing or account link (Section 5.13)."
+  },
   "toastOtherEdition": {
     "message": "For now, the wizard only travels the English edition of the Great Library.",
     "description": "Toast when the player summons the game on another language edition (Season 0 is English only)."
@@ -290,6 +298,10 @@
   "control_inspect": {
     "message": "Inspect the target",
     "description": "Pause menu (M1 PR F). Controls."
+  },
+  "control_interact": {
+    "message": "Use the link you touch",
+    "description": "Pause menu (M1 PR F). Controls. Interact: follow a link the wizard touches (M1 PR H)."
   },
   "control_recenter": {
     "message": "Bring the camera back",

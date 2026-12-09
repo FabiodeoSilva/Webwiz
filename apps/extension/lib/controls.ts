@@ -5,7 +5,7 @@
 import type { Action } from "@webwiz/content";
 
 /** In the order the menu lists them; Esc (pause) is the game's own key, after them. */
-const ORDER: readonly Action[] = ["left", "right", "jump", "crouch", "grab", "cycle", "inspect", "recenter"];
+const ORDER: readonly Action[] = ["left", "right", "jump", "crouch", "grab", "cycle", "inspect", "interact", "recenter"];
 const ARROWS: Readonly<Record<string, string>> = { ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓" };
 /** Keys with a name in the locale file. */
 const NAMED: Readonly<Record<string, string>> = { Space: "keySpace", Tab: "keyTab", Escape: "keyEsc" };

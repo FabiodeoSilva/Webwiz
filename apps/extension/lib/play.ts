@@ -21,6 +21,7 @@ import { initialCamera, planCamera, type ScreenLayer } from "@webwiz/render";
 import { FIXED_DT, buildLevel, createWorld, fixedSteps, reanchor, step, type Level, type World } from "@webwiz/sim";
 import { createKeyInput, heldAtGrab, isTyping } from "./input";
 import type { Props, PropsStatus } from "./props";
+import type { LinkTravel, LinkTravelStatus } from "./links";
 import type { HitReactions, ReactionsStatus } from "./reactions";
 import type { Targeting, TargetingStatus } from "./targeting";
 
@@ -58,6 +59,8 @@ export type PlayOptions = {
   /** Hints, the selected target and inspect (Section 5.11). */
   targeting: Targeting;
   reactions: HitReactions;
+  /** Interact: the touched link (M1 PR H). */
+  links: LinkTravel;
   /** Elements in the document layer now (ADR-021, decision 10: at most 100 while playing). */
   layerElements(): number;
 };
@@ -103,6 +106,7 @@ export type PlayStatus = {
   props: PropsStatus;
   targeting: TargetingStatus;
   reactions: ReactionsStatus;
+  links: LinkTravelStatus;
   /** The document layer's element count now and the most seen while playing (ADR-021, decision 10). */
   layer: { elements: number; maxElements: number };
 };
@@ -366,6 +370,7 @@ export const startPlay = (o: PlayOptions) => {
       applyScroll(); // first, while nothing has changed the page since it was laid out
       if (scanning) scanWork();
       if (o.props.hasPending()) o.props.afterFrame();
+      if (o.links.hasPending()) o.links.afterFrame();
       if (relayoutProps && !scanning) {
         relayoutProps = false;
         o.props.relayout();
@@ -389,7 +394,7 @@ export const startPlay = (o: PlayOptions) => {
       }
       const elapsed = last === null ? 0 : (t - last) / 1000;
       last = t;
-      const posted = scanning || viewportStale || o.props.hasPending() || relayoutProps || (world !== null && o.targeting.due(world.wizard));
+      const posted = scanning || viewportStale || o.props.hasPending() || o.links.hasPending() || relayoutProps || (world !== null && o.targeting.due(world.wizard));
       if (posted) postAfterFrame();
       const t0 = win.performance.now();
       drawsThisFrame = 0;
@@ -436,6 +441,7 @@ export const startPlay = (o: PlayOptions) => {
     if (down && action === "recenter") recenter = true;
     if (down && action === "cycle") o.targeting.cycle();
     if (down && action === "inspect") o.targeting.inspect();
+    if (down && action === "interact" && world) o.links.press(world.wizard);
   };
   disposables.listen(win, "keydown", onKey(true), { capture: true });
   disposables.listen(win, "keyup", onKey(false), { capture: true });
@@ -557,6 +563,7 @@ export const startPlay = (o: PlayOptions) => {
       props: o.props.status(),
       targeting: o.targeting.status(),
       reactions: o.reactions.status(),
+      links: o.links.status(),
       layer: { elements: o.layerElements(), maxElements: maxLayerElements },
     }),
     // The level in play: the growing one, or the last complete one.
