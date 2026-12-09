@@ -346,9 +346,19 @@ export const startPlay = (o: PlayOptions) => {
   // laid the page out: its reads then cost nothing extra. From inside the frame,
   // the first read after any change (an image loaded, the window resized) would
   // pay for laying out the whole article.
+  // At most one task waits at a time: two back to back (one slipped past the next
+  // frame, which posted another) let the second read right after the first's
+  // writes, with no rendering between, and that read forces a layout.
   const afterFrame = new MessageChannel();
+  let afterFramePosted = false;
+  const postAfterFrame = () => {
+    if (afterFramePosted) return;
+    afterFramePosted = true;
+    afterFrame.port2.postMessage(0);
+  };
   afterFrame.port1.onmessage = () =>
     o.guard(() => {
+      afterFramePosted = false;
       if (viewportStale) readViewport();
       applyScroll(); // first, while nothing has changed the page since it was laid out
       if (scanning) scanWork();
@@ -373,14 +383,14 @@ export const startPlay = (o: PlayOptions) => {
       const elapsed = last === null ? 0 : (t - last) / 1000;
       last = t;
       const posted = scanning || viewportStale || o.props.hasPending() || relayoutProps || (world !== null && o.targeting.due(world.wizard));
-      if (posted) afterFrame.port2.postMessage(0);
+      if (posted) postAfterFrame();
       const t0 = win.performance.now();
       drawsThisFrame = 0;
       simWork(elapsed);
       // Hits from this frame's steps: their elements are found after the frame.
-      if (!posted && o.reactions.due()) afterFrame.port2.postMessage(0);
+      if (!posted && o.reactions.due()) postAfterFrame();
       cameraWork(viewport, elapsed);
-      if (!posted && !o.reactions.due() && pendingScroll) afterFrame.port2.postMessage(0);
+      if (!posted && !o.reactions.due() && pendingScroll) postAfterFrame();
       if (world) {
         const ms = win.performance.now() - t0;
         maxFrameMs = Math.max(maxFrameMs, ms);
