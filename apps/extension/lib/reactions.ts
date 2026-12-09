@@ -3,7 +3,7 @@
 // element it landed on. Finding that element reads layout, so hits wait for the task
 // after the frame (ADR-019), at most MAX_HIT_CLASSIFICATIONS of them per frame; the
 // rest wait a frame. The element's classification picks the effect by material.
-import { elementHit, type Classifier, type Reading } from "@webwiz/adapters";
+import { elementHit, ruleBox, type Classifier, type Reading } from "@webwiz/adapters";
 import { MAX_HIT_CLASSIFICATIONS, MAX_PENDING_HITS, MAX_REACTIONS, REACTION_EFFECT } from "@webwiz/content";
 import { createReactions, type DocumentLayer, type ReactionBox } from "@webwiz/render";
 import type { Hit, Level } from "@webwiz/sim";
@@ -65,7 +65,9 @@ export const createHitReactions = (o: ReactionsOptions) => {
     queue(hits: readonly Hit[], level: Level) {
       for (const h of hits) {
         const s = h.on === "solid" ? level.solids[h.id] : undefined;
-        const box = s ? { x: s.x, y: s.y, w: s.w, h: s.h } : null;
+        const rule = h.on === "platform" && level.platforms[h.id]?.kind === "rule" ? level.platforms[h.id] : undefined;
+        // A rule (ADR-023, decision 4) reacts as the element that draws it, like a solid.
+        const box = s ? { x: s.x, y: s.y, w: s.w, h: s.h } : rule ? ruleBox(rule) : null;
         pending.push({ x: h.x, y: h.y, on: box ? { solid: box, owner: o.solidOwner(box) } : { platform: h.blockId } });
       }
       if (pending.length > MAX_PENDING_HITS) pending.splice(0, pending.length - MAX_PENDING_HITS);

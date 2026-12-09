@@ -20,7 +20,7 @@ import { Box, Edge, World, type Body, type Contact, type Fixture } from "planck"
 import type { PropKind, PropPhysics } from "@webwiz/content";
 import { SPEED_CAP_EM_S } from "@webwiz/protocol";
 import type { Level } from "./level.js";
-import { FIXED_DT } from "./world.js";
+import { FIXED_DT, type PropSurface } from "./world.js";
 
 export const PX_PER_M = 32;
 const VELOCITY_ITERATIONS = 8;
@@ -55,6 +55,9 @@ export type Hit = { prop: number; on: "platform" | "solid"; id: number; blockId:
 export const MAX_HITS = 16;
 /** A prop's contact with the same platform or solid again within this many steps (a tumbling landing) is the same hit. */
 export const HIT_REPEAT_STEPS = 15;
+/** A landing wizard gives a prop this share of his speed downward, at most PUSH_MAX_PX_S of it (a wobble, not a shove). */
+const PUSH_SHARE = 0.1;
+const PUSH_MAX_PX_S = 1000;
 
 export type NewProp = { kind: PropKind; x: number; y: number; w: number; h: number };
 
@@ -439,6 +442,39 @@ export const createPhysics = (opts: PhysicsOptions) => {
     }
   };
 
+  /** Half the bounds of a w × h box turned by `angle`. */
+  const halfBounds = (w: number, h: number, angle: number) => {
+    const c = Math.abs(Math.cos(angle));
+    const sn = Math.abs(Math.sin(angle));
+    return { hw: (w * c + h * sn) / 2, hh: (w * sn + h * c) / 2 };
+  };
+
+  /** Every uncarried prop's top edge, in id order (a carried prop isn't a surface). */
+  const surfaces = (): PropSurface[] => {
+    const out: PropSurface[] = [];
+    for (const prop of [...props.values()].sort((a, b) => a.id - b.id)) {
+      if (prop.mode === "carried") continue;
+      const c = prop.body.getPosition();
+      const v = prop.body.getLinearVelocity();
+      const angle = prop.body.getAngle();
+      const { hw, hh } = halfBounds(prop.w, prop.h, angle);
+      const x = px(c.x);
+      const y = px(c.y);
+      const start = posesAtStepStart.get(prop.id)?.now ?? { x, y, angle };
+      out.push({ id: prop.id, x0: x - hw, x1: x + hw, y: y - hh, yBefore: start.y - halfBounds(prop.w, prop.h, start.angle).hh, dx: x - start.x, vx: px(v.x), vy: px(v.y) });
+    }
+    return out;
+  };
+
+  /** The wizard landing on a prop: a small downward impulse (px/s of speed it had), so it wobbles. */
+  const push = (id: number, speed: number): void => {
+    const prop = props.get(id);
+    if (!prop || prop.mode === "carried" || !prop.body.isDynamic()) return;
+    const dv = Math.min(speed, PUSH_MAX_PX_S) * PUSH_SHARE;
+    const mass = prop.body.getMass();
+    prop.body.applyLinearImpulse({ x: 0, y: m(dv) * mass }, prop.body.getWorldCenter(), true);
+  };
+
   const state = (prop: Prop): PropState => {
     const c = prop.body.getPosition();
     const v = prop.body.getLinearVelocity();
@@ -464,6 +500,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
     throwProp,
     removeProp,
     step,
+    surfaces,
+    push,
     /** Every prop, in id order. */
     props: (): PropState[] => [...props.values()].sort((a, b) => a.id - b.id).map(state),
     prop: (id: number): PropState => state(get(id)),

@@ -3,7 +3,7 @@
 // per density preset with contiguous character ranges.
 import type { TextSpan } from "@webwiz/protocol";
 import { describe, expect, it } from "vitest";
-import { blockPlatforms, boxSolids, clipToSolids, clipToSolidsAll, drawnBy, geometryOf, groupLines, isBlockLevel, mergeThinSolids, nodeFragments, visiblePlatforms, type Box, type Fragment, type StyleLike, type TextLayout } from "../src/index.js";
+import { blockPlatforms, boxSolids, rulesOf, clipToSolids, clipToSolidsAll, drawnBy, geometryOf, groupLines, isBlockLevel, mergeThinSolids, nodeFragments, visiblePlatforms, type Box, type Fragment, type StyleLike, type TextLayout } from "../src/index.js";
 
 /** A monospace fake: each node's characters laid out 10 px wide, wrapping at given offsets. */
 const fakeLayout = (nodes: Map<object, { text: string; x: number; y: number; breaks: number[]; collapsed?: number[] }>): TextLayout => {
@@ -330,5 +330,21 @@ describe("visible line surfaces between table cells", () => {
     const parts = [f(10, 806, 0, 12, 1), f(811, 900, 12, 19, 2)];
     const out = visiblePlatforms(groupLines(parts), parts, { blockId: 0, textLength: 19, density: "A", scrollX: 0, scrollY: 0 });
     expect(out.map((p) => [p.x0, p.x1, p.charStart, p.charEnd])).toEqual([[10, 806, 0, 12], [811, 900, 12, 19]]);
+  });
+});
+
+describe("rulesOf (ADR-023, decision 4)", () => {
+  it("turns thin horizontal lines into one-way rule platforms; thick boxes and vertical lines stay solids", () => {
+    const hr = { x: 10, y: 300, w: 600, h: 1, blockId: -1 };
+    const border = { x: 0, y: 500, w: 400, h: 4, blockId: -1 };
+    const thick = { x: 0, y: 700, w: 400, h: 5, blockId: -1 };
+    const side = { x: 0, y: 500, w: 1, h: 200, blockId: -1 };
+    const image = { x: 50, y: 900, w: 200, h: 150, blockId: -1 };
+    const { platforms, solids } = rulesOf([hr, border, thick, side, image]);
+    expect(platforms).toEqual([
+      { x0: 10, x1: 610, y: 300, blockId: -1, charStart: 0, charEnd: 0, kind: "rule" },
+      { x0: 0, x1: 400, y: 500, blockId: -1, charStart: 0, charEnd: 0, kind: "rule" },
+    ]);
+    expect(solids).toEqual([thick, side, image]);
   });
 });

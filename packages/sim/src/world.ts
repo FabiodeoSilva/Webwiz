@@ -7,7 +7,10 @@
 // from walk to run speed; air jumps (airJumps); one-way platforms, with down (alone
 // or with jump) to drop through; box collision with solids; in preset C, line platforms are passed
 // through while falling faster than fallThroughSpeed; speed capped at 511 em/s
-// (ADR-001 ruling).
+// (ADR-001 ruling). Props are one-way, moving surfaces (ADR-023, decision 3): the
+// caller hands over this step's prop surfaces (after Planck's step) in
+// world.surfaces; standing on one carries the wizard with it, a jump adds its
+// velocity, and walking into its side or rising into it from below passes through.
 
 import type { Tuning } from "@webwiz/content";
 import { SPEED_CAP_EM_S, type Command } from "@webwiz/protocol";
@@ -20,9 +23,28 @@ export const FIXED_DT = 1 / 60;
 /** Player input, as discrete changes (so the command log stays small and replayable); the vocabulary is protocol's. */
 export type { Command };
 
-export type StepEvent = { t: "jumped" } | { t: "landed" };
+/**
+ * A prop's top edge as a surface for the wizard (ADR-023, decision 3): the top of its
+ * rotated box's bounds, document px, and how it moved this step.
+ */
+export type PropSurface = {
+  id: number;
+  x0: number;
+  x1: number;
+  /** The top edge now, and where it was at the step's start. */
+  y: number;
+  yBefore: number;
+  /** Its centre's sideways move this step, px. */
+  dx: number;
+  /** Velocity, px/s. */
+  vx: number;
+  vy: number;
+};
 
-export type Ground = { kind: "platform"; id: number } | { kind: "solid"; id: number } | { kind: "floor" };
+/** landedOnProp: the caller pushes that prop down a little (physics.push), so it wobbles. */
+export type StepEvent = { t: "jumped" } | { t: "landed" } | { t: "landedOnProp"; prop: number; speed: number };
+
+export type Ground = { kind: "platform"; id: number } | { kind: "solid"; id: number } | { kind: "prop"; id: number } | { kind: "floor" };
 
 export type Wizard = {
   /** Top-left corner, document px. */
@@ -45,6 +67,8 @@ export type Wizard = {
   airJumpsLeft: number;
   /** A platform being dropped through (down), ignored until the wizard is below it. */
   droppingThrough: number | null;
+  /** A prop being dropped through (down), ignored until the wizard is below its top. */
+  droppingProp: number | null;
   anchor: GroundAnchor | null;
 };
 
@@ -53,6 +77,8 @@ export type World = {
   tuning: Tuning;
   wizard: Wizard;
   held: { x: -1 | 0 | 1; jump: boolean; crouch: boolean };
+  /** This step's prop surfaces, set by the caller before each step (none when there are no props). */
+  surfaces: readonly PropSurface[];
 };
 
 export const createWorld = (level: Level, tuning: Tuning, spawn: { x: number; y: number }): World => ({
@@ -73,9 +99,11 @@ export const createWorld = (level: Level, tuning: Tuning, spawn: { x: number; y:
     runHeld: 0,
     airJumpsLeft: tuning.airJumps,
     droppingThrough: null,
+    droppingProp: null,
     anchor: null,
   },
   held: { x: 0, jump: false, crouch: false },
+  surfaces: [],
 });
 
 const approach = (value: number, target: number, delta: number) =>
@@ -104,6 +132,8 @@ const landable = (world: World, p: Platform): boolean => {
   if (p.id === w.droppingThrough) return false;
   return !(tuning.density === "C" && p.kind === "line" && w.vy > tuning.fallThroughSpeed);
 };
+
+const surfaceOf = (world: World, id: number): PropSurface | undefined => world.surfaces.find((q) => q.id === id);
 
 /**
  * How far apart feet and a surface may be and still touch. Landing sets y = surface − h,
@@ -151,8 +181,9 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
 
   // 2. Drop through a platform (down pressed, alone or with jump), or jump.
   const dropThrough = () => {
-    if (w.ground?.kind !== "platform") return; // the page bottom and solids hold
-    w.droppingThrough = w.ground.id;
+    if (w.ground?.kind === "prop") w.droppingProp = w.ground.id;
+    else if (w.ground?.kind === "platform") w.droppingThrough = w.ground.id;
+    else return; // the page bottom and solids hold
     w.onGround = false;
     w.ground = null;
     w.coyote = 0;
@@ -160,7 +191,12 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
   if (crouchPressed && w.onGround) dropThrough();
   if (w.jumpBuffer > 0) {
     const jump = () => {
+      const under = w.onGround && w.ground?.kind === "prop" ? surfaceOf(world, w.ground.id) : undefined;
       w.vy = held.jump ? -t.jumpSpeed : -t.jumpSpeed * t.jumpCut; // a buffered press already released jumps low
+      if (under) {
+        w.vx += under.vx; // jumping off a moving prop keeps its motion
+        w.vy += Math.min(0, under.vy);
+      }
       w.onGround = false;
       w.ground = null;
       w.coyote = 0;
@@ -192,7 +228,11 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
   w.vx = clamp(w.vx, -cap, cap);
   w.vy = clamp(w.vy, -cap, cap);
 
-  // 4. Move horizontally; solids and the page edges stop the wizard.
+  // 4. Move horizontally; solids and the page edges stop the wizard. A prop he stands on carries him first.
+  if (w.onGround && w.ground?.kind === "prop") {
+    const under = surfaceOf(world, w.ground.id);
+    if (under) w.x = clamp(w.x + under.dx, 0, level.width - w.w);
+  }
   let nx = w.x + w.vx * dt;
   for (const s of level.solidsIn(Math.min(w.x, nx), w.y, Math.max(w.x, nx) + w.w, w.y + w.h)) {
     if (!(w.y < s.y + s.h - TOUCH_PX && w.y + w.h > s.y + TOUCH_PX)) continue; // standing on it, or under it, isn't a side hit
@@ -204,7 +244,14 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
   w.x = clampedX;
 
   // 5. Still supported after moving sideways? Walking off an edge starts a fall.
-  if (w.onGround) {
+  if (w.onGround && w.ground?.kind === "prop") {
+    const under = surfaceOf(world, w.ground.id);
+    if (under && feetOver(w, under.x0, under.x1)) w.y = under.y - w.h; // it moved: so does he
+    else {
+      w.onGround = false;
+      w.ground = null;
+    }
+  } else if (w.onGround) {
     const support = supportAt(world);
     if (support) w.ground = support;
     else {
@@ -237,7 +284,17 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
           land = { y: s.y, ground: { kind: "solid", id: s.id } };
         }
       }
+      let onProp: PropSurface | null = null;
+      for (const q of world.surfaces) {
+        if (q.id === w.droppingProp || !feetOver(w, q.x0, q.x1)) continue;
+        if (feet <= q.yBefore + TOUCH_PX && newFeet >= q.y && (!land || q.y < land.y)) {
+          land = { y: q.y, ground: { kind: "prop", id: q.id } };
+          onProp = q;
+        }
+      }
+      if (land && land.ground.kind !== "prop") onProp = null;
       if (land) {
+        if (onProp) events.push({ t: "landedOnProp", prop: onProp.id, speed: Math.max(0, w.vy - onProp.vy) });
         ny = land.y - w.h;
         w.vy = 0;
         w.onGround = true;
@@ -255,9 +312,15 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
     if (!through || w.y + w.h > through.y) w.droppingThrough = null;
   }
 
+  if (w.droppingProp !== null) {
+    const through = surfaceOf(world, w.droppingProp);
+    if (!through || w.y + w.h > through.y + TOUCH_PX) w.droppingProp = null;
+  }
+
   // 8. The ground anchor: which characters the wizard stands on.
   const ground = w.ground;
-  w.anchor = ground?.kind === "platform" ? anchorOn(level.platforms[ground.id] as Platform, w.x + w.w / 2) : null;
+  const on = ground?.kind === "platform" ? (level.platforms[ground.id] as Platform) : null;
+  w.anchor = on && on.kind !== "rule" ? anchorOn(on, w.x + w.w / 2) : null; // a rule holds no characters
 
   return events;
 };

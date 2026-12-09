@@ -24,8 +24,9 @@ const WIZARD_H = 44;
 const TARGETS: Target[] = [
   // The innermost element under the drop may be the paragraph itself or a link or wrapper in it.
   { name: "paragraph", selector: ".mw-parser-output p", kinds: ["paragraph", "link", "citation", "code", "math"], stand: (r) => ({ x: r.left + 30, y: r.top + 90 - WIZARD_H }) },
-  // On the rule MediaWiki's heading wrapper draws under the heading (its border, a thin
-  // solid): the wizard stands on the line below. The heading's own line is too close under
+  // On the rule MediaWiki's heading wrapper draws under the heading (its border, a
+  // one-way rule platform that reacts as the element drawing it, ADR-023): the wizard
+  // stands on the line below. The heading's own line is too close under
   // the text above it to drop onto, and from the rule the prop falls only 12 px onto it,
   // too gently for a hit when it spins.
   { name: "heading", selector: ".mw-parser-output .mw-heading2", kinds: ["heading"], stand: (r) => ({ x: r.left + 30, y: r.bottom + 12 - WIZARD_H }) },
