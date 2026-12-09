@@ -2,7 +2,7 @@
 // adapter's layout scan produces it; the controller (and, in slice 3, Planck's
 // static bodies) read it. World units are CSS pixels in document coordinates.
 
-export type PlatformKind = "line" | "block-top";
+export type PlatformKind = "line" | "block-top" | "rule";
 
 /** A one-way platform: a horizontal edge the wizard can land on from above. */
 export type PlatformInput = {
@@ -13,7 +13,7 @@ export type PlatformInput = {
   blockId: number;
   charStart: number;
   charEnd: number;
-  /** A line of text (presets A and C) or a block's top edge (preset B). */
+  /** A line of text (presets A and C), a block's top edge (preset B), or a thin drawn rule (ADR-023, decision 4: blockId −1, no characters). */
   kind: PlatformKind;
 };
 export type Platform = PlatformInput & { readonly id: number };

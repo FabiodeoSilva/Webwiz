@@ -91,6 +91,13 @@ Holes cost a stylesheet, a highlight registry and click-catchers, in exchange fo
 - **Restore gate:** `pageLooks` (e2e fixtures) compares our `ww-` highlights and the computed visibility, colour and text decoration of the article's images, links, headings and first paragraphs, before the summon and after the dismiss, beside the byte-identical DOM check. `restore.spec.ts` and `holes.spec.ts` (a word and an image, dismissed while carrying) run it at 0 and 250 ms.
 - **Image hosts:** every captured fixture serves article thumbnails from `thumb.wikimedia.org`, which Rule 12 didn't allow, so image grabs had never worked on real pages. By owner ruling, prop images load from `upload.wikimedia.org` or `thumb.wikimedia.org` (exact hosts, https; `isImageUrl` in `render/props.ts`). Rule 12 in CLAUDE.md is amended to match.
 
+### As built (E3)
+
+- **Prop surfaces** (`physics.surfaces()`): each uncarried prop's top edge is the top of its rotated box's bounds, with where it was at the step's start and its sideways move. Each fixed step, Planck steps the props first. The game then hands this step's surfaces to the controller (`world.surfaces`), and the controller steps.
+- **The controller** lands on a prop crossed from above (`ground: { kind: "prop" }`, no ground anchor). Standing on one moves the wizard sideways with it and keeps his feet on its top. A jump adds the prop's sideways speed and any rise. Down drops through it. When the prop goes (grabbed, healed, gone), he falls. Rising into a prop or walking into its side passes through.
+- **The wobble:** landing emits `landedOnProp`, and the game calls `physics.push`, a downward impulse of 10% of the landing speed (at most 100 px/s). A resting prop wakes, wobbles and sleeps again, and its phase stays "resting".
+- **Rules:** thin vertical lines stay solids, which keeps the infobox frame's sides as walls. Rules keep the element that draws them for reactions (`ruleBox`), so a drop on a heading's border still reacts as the heading.
+
 ### Later, sketched (not M1)
 
 - **Movement 2.0**, after M1, one move at a time with an owner feel check each: wall slide and wall jump on solids and the screen edges (climbing is the hard direction on a page); ledge grab and pull-up; double jump on (the `airJumps` setting); jumping off thrown props (already possible here); crouch, crouch-walk and slide; faster starts and stops and more air control. Principle: easy to learn, hard to master.
@@ -101,7 +108,7 @@ Holes cost a stylesheet, a highlight registry and click-catchers, in exchange fo
 1. [x] Spike S13: highlights and `insertCSS` from the isolated world, in Chromium with the extension.
 2. [x] Holes (E2): highlights for text, the exact-selector rule for images, click-catchers, the two new restore checks; Rule 1's wording in CLAUDE.md.
 3. [x] Level holes in `sim` (tests first), the feet-box width, healing that waits for a clear hole.
-4. [ ] Props as one-way and moving surfaces for the wizard.
-5. [ ] Thin rules as one-way platforms (step C's surfaces).
+4. [x] Props as one-way and moving surfaces for the wizard.
+5. [x] Thin rules as one-way platforms (step C's surfaces).
 6. [ ] `grab` granularity in `content/abilities.ts`; the wizard on words.
 7. [ ] Link props follow links (with step H); text props selectable with sampled styles; image props at `currentSrc`; `PropSnapshot.href` and `style`.

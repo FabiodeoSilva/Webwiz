@@ -69,7 +69,11 @@ for (const page of manifest().pages) {
       await tab.goto(url);
       await toggleGame(serviceWorker, url);
       expect((await gameStatus(serviceWorker, url))?.scan.density).toBe("A");
-      const level = await scanned(serviceWorker, url);
+      const scannedA = await scanned(serviceWorker, url);
+      // Thin drawn lines are one-way rules (ADR-023, decision 4): no characters, checked here and set aside.
+      const rules = scannedA.platforms.filter((p) => p.kind === "rule");
+      expect(rules.every((p) => p.blockId === -1 && p.charStart === 0 && p.charEnd === 0 && p.x1 > p.x0)).toBe(true);
+      const level = { ...scannedA, platforms: scannedA.platforms.filter((p) => p.kind !== "rule") };
       await gameCall(serviceWorker, url, "setDensity", "B");
       await expect.poll(async () => (await gameStatus(serviceWorker, url))?.scan.density).toBe("B");
       const blockLevel = await scanned(serviceWorker, url);
@@ -140,7 +144,7 @@ for (const page of manifest().pages) {
       expect(expected).toBeGreaterThan(0);
     });
 
-    test("preset A (visible surfaces): images are solids, drawn frames are thin solids, and text inside tables has lines", async ({ context, serviceWorker }) => {
+    test("preset A (visible surfaces): images are solids, drawn frames' top edges are rules, and text inside tables has lines", async ({ context, serviceWorker }) => {
       const url = articleUrl(page.pageName, page.engine);
       const tab = await context.newPage();
       await tab.setViewportSize({ width: 1280, height: 800 });
@@ -174,10 +178,10 @@ for (const page of manifest().pages) {
       const missing = drawn.images.filter((i) => !level.solids.some((s) => near(s.x, i.x) && near(s.y, i.y) && near(s.w, i.w) && near(s.h, i.h)));
       expect(missing, "images without a solid").toEqual([]);
       for (const t of drawn.framed) {
-        expect(level.solids.some((s) => s.h <= 4 && near(s.y, t.y) && s.x <= t.x + 1 && s.x + s.w >= t.x + t.w - 1), `a thin solid along the top of the table at ${t.x},${t.y}`).toBe(true);
+        expect(level.platforms.some((p) => p.kind === "rule" && near(p.y, t.y) && p.x0 <= t.x + 1 && p.x1 >= t.x + t.w - 1), `a rule along the top of the table at ${t.x},${t.y}`).toBe(true);
       }
       if (drawn.tableText.length > 0) {
-        const inCells = drawn.tableText.filter((c) => level.platforms.some((p) => p.y >= c.y - 1 && p.y <= c.y + c.h + 1 && p.x0 >= c.x - 1 && p.x1 <= c.x + c.w + 1));
+        const inCells = drawn.tableText.filter((c) => level.platforms.some((p) => p.kind === "line" && p.y >= c.y - 1 && p.y <= c.y + c.h + 1 && p.x0 >= c.x - 1 && p.x1 <= c.x + c.w + 1));
         expect(inCells.length / drawn.tableText.length, "table cells with text that have a line").toBeGreaterThan(0.9);
       }
       // No solid where nothing is drawn: no solid is a whole paragraph.

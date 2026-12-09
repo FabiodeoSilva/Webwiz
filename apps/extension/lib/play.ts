@@ -281,9 +281,11 @@ export const startPlay = (o: PlayOptions) => {
       for (const c of commands) log.push(frameNo, c);
       prev = { x: world.wizard.x, y: world.wizard.y };
       const grabHeld = heldAtGrab(world.held, commands);
-      step(world, commands, FIXED_DT);
-      if (grabHeld) o.props.press(world.wizard, grabHeld);
+      // Planck steps the props first; the controller then reads this step's prop surfaces (ADR-023, decision 3).
       o.props.step(world.wizard);
+      world.surfaces = o.props.surfaces();
+      for (const e of step(world, commands, FIXED_DT)) if (e.t === "landedOnProp") o.props.landedOn(e.prop, e.speed);
+      if (grabHeld) o.props.press(world.wizard, grabHeld);
       o.reactions.queue(o.props.takeHits(), world.level);
       frameNo++;
     }

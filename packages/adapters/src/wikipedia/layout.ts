@@ -7,7 +7,9 @@
 //   figures included). Replaced elements (images, video, SVG…) and block-level
 //   boxes that draw a background or border around no text are solids; a visible
 //   border around text becomes thin solids, one per side (table rules, the
-//   infobox frame, `hr`). Elements that draw nothing have no geometry. Computed
+//   infobox frame, `hr`). Thin horizontal lines (≤ 4 px tall) are then one-way
+//   platforms of kind "rule", jumpable from below (ADR-023, decision 4); thin
+//   vertical lines stay solids. Elements that draw nothing have no geometry. Computed
 //   style is read only for block-level elements, in batches, within the scan budget.
 // - Tag-based (presets B and C, a future "semantic mode"): figures, tables (the
 //   infobox included) and code blocks are solids, and text inside them gets no
@@ -336,6 +338,29 @@ export const drawnBy = (cs: StyleLike, pageBackground: string): Drawn | null => 
   };
 };
 
+/** A rule's box for owner lookups: along its top edge, no height. */
+export const ruleBox = (p: { x0: number; x1: number; y: number }) => ({ x: p.x0, y: p.y, w: p.x1 - p.x0, h: 0 });
+
+/** A drawn line this thin or thinner is a rule (ADR-023, decision 4), px. */
+export const RULE_MAX_PX = 4;
+
+/**
+ * Splits the merged solids: thin horizontal lines (≤ RULE_MAX_PX tall, wider than
+ * tall) become one-way "rule" platforms along their top edge; the rest stay solids.
+ */
+export const rulesOf = (solids: readonly SolidInput[], adopt?: (rule: PlatformInput, from: SolidInput) => void): { platforms: PlatformInput[]; solids: SolidInput[] } => {
+  const platforms: PlatformInput[] = [];
+  const rest: SolidInput[] = [];
+  for (const s of solids) {
+    if (s.h <= RULE_MAX_PX && s.w > s.h) {
+      const rule: PlatformInput = { x0: s.x, x1: s.x + s.w, y: s.y, blockId: -1, charStart: 0, charEnd: 0, kind: "rule" };
+      platforms.push(rule);
+      adopt?.(rule, s);
+    } else rest.push(s);
+  }
+  return { platforms, solids: rest };
+};
+
 /** Thin solids are at least this thick, px. */
 const MIN_THICKNESS_PX = 1;
 
@@ -580,7 +605,8 @@ export const createScanner = (o: ScannerOptions): Scanner => {
     if (!owners.has(boxKey(solid))) owners.set(boxKey(solid), el);
     merged = null;
   };
-  let merged: SolidInput[] | null = null;
+  let merged: { platforms: PlatformInput[]; solids: SolidInput[] } | null = null;
+  const pageSize = () => ({ width: o.doc.documentElement.scrollWidth, height: o.doc.documentElement.scrollHeight, contentEmPx: contentEmPx() });
   let pageBackground: string | null = null;
   let pageWidth = Number.POSITIVE_INFINITY;
   /** The page's own background behind the article: the first non-transparent one from the root up (white if none). */
@@ -829,16 +855,16 @@ export const createScanner = (o: ScannerOptions): Scanner => {
       maxStepMs = Math.max(maxStepMs, o.now() - start);
       return finished();
     },
-    levelInput: () => ({
-      platforms: (candidates ?? []).flatMap((b) => platforms.get(b.index) ?? []),
-      solids: geometryOf(density) === "visible" ? (merged ??= mergeThinSolids(solids, 4, (m, from) => {
+    levelInput: () => {
+      const lines = (candidates ?? []).flatMap((b) => platforms.get(b.index) ?? []);
+      if (geometryOf(density) !== "visible") return { platforms: lines, solids, ...pageSize() };
+      const adopt = (made: { x: number; y: number; w: number; h: number }, from: SolidInput) => {
         const owner = owners.get(boxKey(from));
-        if (owner && !owners.has(boxKey(m))) owners.set(boxKey(m), owner);
-      })) : solids,
-      width: o.doc.documentElement.scrollWidth,
-      height: o.doc.documentElement.scrollHeight,
-      contentEmPx: contentEmPx(),
-    }),
+        if (owner && !owners.has(boxKey(made))) owners.set(boxKey(made), owner);
+      };
+      merged ??= rulesOf(mergeThinSolids(solids, RULE_MAX_PX, adopt), (rule, from) => adopt(ruleBox(rule), from)); // a rule's element: by its ruleBox
+      return { platforms: [...lines, ...merged.platforms], solids: merged.solids, ...pageSize() };
+    },
     setDensity: (d) => {
       density = d;
       previous = new Map(); // platform shapes change with the preset: nothing to reuse
