@@ -32,7 +32,14 @@ type DocPropSnapshot = {
 type DocItem = {
   id: string;
   snapshot: DocPropSnapshot;
-  source: { lang: string; pageId: number; rev: number; anchor: Anchor };
+  source: {
+    lang: string;
+    pageId: number;
+    rev: number;
+    normVersion: number;
+    anchor: Anchor;
+    context?: { before: string; after: string } | undefined;
+  };
   held: boolean;
   acquiredAt: number;
   origin: "local";
@@ -47,12 +54,19 @@ type DocActiveGame = {
   lastPage: { lang: string; pageId: number; rev: number };
 };
 
-const block: BlockRef = { fp: 1, occ: 0, sec: 2, ord: 0, quote: "Etymology" };
+const block: BlockRef = { fp: 1, occ: 0, sec: 2, ord: 0, quote: "Etymology", copies: 1 };
 const heading: PropSnapshot = { kind: "heading", text: "Etymology", role: "h2", w: 6.5, h: 1.4 };
 const item: Item = {
   id: "item-1",
   snapshot: heading,
-  source: { lang: "en", pageId: 4_212_345, rev: 1_190_000_001, anchor: { kind: "text", block, offset: 0 } },
+  source: {
+    lang: "en",
+    pageId: 4_212_345,
+    rev: 1_190_000_001,
+    normVersion: 5,
+    anchor: { kind: "text", block, offset: 0 },
+    context: { before: "", after: "Etymology" },
+  },
   held: true,
   acquiredAt: 1_764_600_000_000,
   origin: "local",
@@ -162,6 +176,27 @@ describe("Item", () => {
     ["a bad snapshot", { snapshot: { ...heading, w: -1 } }],
   ])("rejects %s", (_name, patch) => {
     expect(ItemSchema.safeParse({ ...item, ...patch }).success).toBe(false);
+  });
+
+  it("carries normVersion, copies and context in its source (M1 PR G)", () => {
+    const src = item.source;
+    const box = { ...src, anchor: { kind: "box" as const, block, u: 0.5, v: 0.5 } };
+    const { context: _c, ...boxNoContext } = box;
+    expect(ItemSchema.safeParse({ ...item, source: boxNoContext }).success).toBe(true);
+    const { normVersion: _n, ...noVersion } = src;
+    const { context: _x, ...noContext } = src;
+    const { copies: _k, ...noCopies } = block;
+    for (const [name, source] of [
+      ["no normVersion", noVersion],
+      ["a text anchor without context", noContext],
+      ["a box anchor with context", box],
+      ["a ref without copies", { ...src, anchor: { ...src.anchor, block: noCopies } }],
+      ["a copy number past the copies", { ...src, anchor: { ...src.anchor, block: { ...block, occ: 1 } } }],
+      ["context over 16 units", { ...src, context: { before: "x".repeat(17), after: "" } }],
+      ["normVersion 0", { ...src, normVersion: 0 }],
+    ] as const) {
+      expect(ItemSchema.safeParse({ ...item, source }).success, name).toBe(false);
+    }
   });
 
   it("requires origin and season (ADR-011)", () => {

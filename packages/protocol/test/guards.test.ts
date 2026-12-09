@@ -45,7 +45,7 @@ const keyframe = { at: textAnchor, t: 250, kind: "bounce" };
 type Case = [name: string, guard: (x: unknown) => boolean, schema: { safeParse(x: unknown): { success: boolean } }, samples: unknown[]];
 
 const CASES: Case[] = [
-  ["isBlockRef", G.isBlockRef, S.BlockRefSchema, [block, blockKeyed]],
+  ["isBlockRef", G.isBlockRef, S.BlockRefSchema, [block, blockKeyed, { ...block, occ: 1, copies: 2 }]],
   ["isAnchor", G.isAnchor, S.AnchorSchema, [textAnchor, boxAnchor]],
   ["isPos", G.isPos, S.PosSchema, [ground, air]],
   ["isObjectId", G.isObjectId, S.ObjectIdSchema, ["obj-1", "h:12:0"]],

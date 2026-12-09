@@ -120,6 +120,7 @@ type BlockRef = {
   quote: string;   // first ~24 normalized characters (for fuzzy matching)
   key?: string;    // stable name when one exists:
                    // "file:Toaster.jpg", "infobox:Inventor", "heading:History"
+  copies?: number; // as built (M1 PR G): on saved refs, how many blocks had this text (1 included)
 };
 ```
 
@@ -260,7 +261,7 @@ The server never knows pixels, but it does know **block order and the distance b
 
 #### Saved objects when the article is edited
 
-- **Saved anchors** (signs, dropped items, Citadel doors) store every clue above, plus about 16 characters on either side of the spot, the revision, and `normVersion`.
+- **Saved anchors** (signs, dropped items, Citadel doors) store every clue above, plus about 16 characters on either side of the spot, the revision, and `normVersion`. *As built (M1 PR G): in an item's `source`, with `copies` on its `BlockRef` (extension doc, ADR-020 consequences).*
 - **Migration job:** the server watches Wikipedia's public recent-changes feed for pages that hold saved objects. On a new revision it re-anchors everything once, centrally, so every player sees the same result.
 - **Vandalism guard:** never migrate on a single revision. Wait until the edit has stuck (not reverted within a set window). If a page is blanked, objects show as ghosts until it's reverted.
 - **Dislodged objects:** objects that can't be re-anchored drop to the nearest surviving block, which plays as a "page quake."
