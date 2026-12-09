@@ -78,6 +78,7 @@ tools/                   level-inspector, tuning-panel, fixture-capture
 - `pnpm test:e2e` (0 and 250 ms, whole suite) · `pnpm test:latency` · `pnpm test:startup` · `pnpm test:tunneling` · `pnpm test:matrix` (pairwise; `S11_MATRIX=full` for all 360 layouts)
 - `pnpm startup:reference`: start-up against 500 ms, on the reference machine before each tester build
 - `pnpm capture [--engine legacy|parsoid|both] [--content-only] [--skin vector|minerva|all] [--revisions] <Title>...`: fixtures, never edited by hand (anonymous page views; contact from `WIKIMEDIA_CONTACT`)
+- `pnpm measure:scroll <Title> [<Title>...]`: the page's own scroll-handler time per frame on live pages (Section 5.10); by hand only, never in CI
 - `pnpm --filter @webwiz/protocol golden:update`: only after an approved `NORM_VERSION` bump
 
 ## Testing notes
