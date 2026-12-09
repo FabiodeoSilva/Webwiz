@@ -532,9 +532,13 @@ The rules are unchanged from v0.1:
      role: "h2" | "h3" | "body" | "link" | "crate"; // styled by OUR stylesheet
      label?: string;                      // crate only: the element's tag and a short excerpt
      colors?: { fg: string; bg: string }; // crate only: sampled from computed styles
+     href?: string;                       // link only: a main-namespace path, "/wiki/Title" (E3, ADR-023)
+     style?: { family: string; sizePx: number; weight: number; italic: boolean; color: string }; // text only (E3)
      w: number; h: number;                // content em
    };
    ```
+
+   *As built (E3, ADR-023 decisions 5 and 6):* the wizard grabs words (`ABILITIES.wizard.grab` in `content/abilities.ts`), so a heading or a link gives the word under the point, kept to the element's own text, and keeps its kind (`heading`, `link`). Images are lifted whole. `style` is sampled from the source's computed style (`adapters/wikipedia/look.ts`) and kept only when every value fits the closed record: family names of letters, digits, spaces, hyphens and underscores, 1–200 px, a numeric weight, an `rgb()` color. Otherwise the prop wears the page's look. `href` comes from `mainNamespacePath` in `pageActions.ts` (same host, `/wiki/` and a title outside English Wikipedia's other namespaces, no query, never a full URL). Link travel with it is step H. Text props take pointer events and draw selectable text. The rest of the layer stays click-through.
 
 3. **Draw the prop from the snapshot** in the document layer. Our stylesheet styles each role using the page's body font family and the text and link colors, sampled once per page from computed styles. Images use an `<img>` with the file's URL on Wikimedia's media hosts (`upload.wikimedia.org`, or `thumb.wikimedia.org` for article thumbnails), which the browser usually has cached already.
 4. **Placeholder:** draw an **opaque, deliberately visible "missing" placeholder** over the original's spot. It's a glitch or static pattern in the HUD's colors, so it doesn't need to match the page background, and it reads as "this was taken, the page will heal." It's anchored to the block and follows rescans.

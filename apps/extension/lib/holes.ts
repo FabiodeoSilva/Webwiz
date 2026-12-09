@@ -70,8 +70,8 @@ export const createHoles = (o: HolesOptions) => {
   };
 
   const rangesOf = (target: GrabTarget, reading: Reading): Range[] => {
-    if (target.kind === "word") {
-      if (!target.word) return [];
+    if (target.word) {
+      // Part of the element's text (a word, a grapheme): just those characters.
       return textPieces(reading, target.anchor, target.word.start, target.word.end).map((p) => {
         const r = o.doc.createRange();
         r.setStart(p.node, p.start);

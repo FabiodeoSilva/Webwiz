@@ -32,7 +32,10 @@ test("a grab is granted after the authority's round trip, and nothing is lifted 
   expect(obj).toMatch(/^l:p\d+$/); // local IDs carry the room prefix (answer 7)
   // Until granted: reaching, no ownership.
   const early = (await status(serviceWorker)).props;
-  if (expectedLatencyMs > 0) expect(early.props).toEqual([{ obj, phase: "reaching", ownership: 0, kind: "heading" }]);
+  if (expectedLatencyMs > 0) {
+    expect(early.props).toHaveLength(1);
+    expect(early.props[0]).toMatchObject({ obj, phase: "reaching", ownership: 0, kind: "heading", at: null }); // no body yet
+  }
   await expect.poll(async () => (await status(serviceWorker)).props.props[0]?.phase).toBe("carried");
   const { grabs, props } = (await status(serviceWorker)).props;
   expect(props[0]).toMatchObject({ obj, ownership: 1 });

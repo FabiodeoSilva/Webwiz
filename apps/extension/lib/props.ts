@@ -13,8 +13,8 @@
 //
 // The hit test reads layout, so a grab press is handled in the task after the frame
 // (with the scan), never inside the frame (ADR-019).
-import { anchorAt, createClassifier, liftableAt, readPage, type GrabTarget, type Reading } from "@webwiz/adapters";
-import type { PropPhysics } from "@webwiz/content";
+import { anchorAt, createClassifier, elementOf, liftableAt, mainNamespacePath, readPage, textStyleOf, type GrabTarget, type Reading, type TextStyle } from "@webwiz/adapters";
+import { ABILITIES, type PropPhysics } from "@webwiz/content";
 import { codePointStart, seededRng, type Anchor, type ObjectId, type PropSnapshot, type Rest, type RoomAuthority } from "@webwiz/protocol";
 import { createPropView, isImageUrl, setPageLook, type DocumentLayer, type PageBox, type PropView } from "@webwiz/render";
 import { createPhysics, type ClassifierRule, type Hit, type Level, type Physics, type PropSurface, type Wizard } from "@webwiz/sim";
@@ -52,7 +52,8 @@ type Prop = {
 export type GrabRecord = { obj: ObjectId; kind: string; requestedAt: number; answeredAt: number | null; granted: boolean | null };
 
 export type PropsStatus = {
-  props: { obj: ObjectId; phase: PropPhase; ownership: number; kind: string }[];
+  /** Each prop: its centre (document px) while in the simulation, its sampled style, and whether it has a link path; never its text. */
+  props: { obj: ObjectId; phase: PropPhase; ownership: number; kind: string; at: { x: number; y: number } | null; style: TextStyle | null; linked: boolean }[];
   grabs: GrabRecord[];
   statics: { alive: number; wanted: number };
   holes: HolesStatus;
@@ -128,12 +129,22 @@ export const createProps = (o: PropsOptions) => {
         return file ? { kind: "image", imageFile: file, role: "body", w, h } : null;
       }
       case "heading":
-        return { kind: "heading", text: clip(t.text ?? ""), role: t.el.localName === "h2" ? "h2" : "h3", w, h };
-      case "link":
-        return { kind: "link", text: clip(t.text ?? ""), role: "link", w, h };
-      case "word":
-        return { kind: "word", text: clip(t.text ?? ""), role: "body", w, h };
+        return { kind: "heading", text: clip(t.text ?? ""), role: t.el.localName === "h2" ? "h2" : "h3", ...styleOf(t.el), w, h };
+      case "link": {
+        const href = mainNamespacePath(t.el, new URL(o.win.location.href));
+        return { kind: "link", text: clip(t.text ?? ""), role: "link", ...(href !== null ? { href } : {}), ...styleOf(t.el), w, h };
+      }
+      case "word": {
+        const at = elementOf(read(), t.anchor); // the element the word's text is in (a bold run, say)
+        return { kind: "word", text: clip(t.text ?? ""), role: "body", ...(at ? styleOf(at) : {}), w, h };
+      }
     }
+  };
+
+  /** A text prop's look, sampled from its source (ADR-023, decision 6); none when it can't be kept safely. */
+  const styleOf = (el: Element): { style?: TextStyle } => {
+    const style = textStyleOf(o.win.getComputedStyle(el));
+    return style ? { style } : {};
   };
 
   /** Is this spot already taken (in a hole)? */
@@ -164,7 +175,7 @@ export const createProps = (o: PropsOptions) => {
     }
     const p = ensurePhysics();
     if (!p || p.props().length >= o.physics.maxDynamicProps) return null;
-    const target = liftableAt(read(), classifier, o.root, { x, y });
+    const target = liftableAt(read(), classifier, o.root, { x, y }, ABILITIES.wizard.grab); // the wizard grabs words (ADR-023, decision 5)
     if (!target || taken(target.box)) return null;
     // Every displaced element leaves a hole; one that can't be matched exactly isn't lifted.
     if (!holes.canOpen(target, read())) return null;
@@ -217,7 +228,7 @@ export const createProps = (o: PropsOptions) => {
         }
         const look = prop.snapshot.kind === "image"
           ? { role: prop.snapshot.role, imageSrc: (prop.target.el as HTMLImageElement).currentSrc || (prop.target.el as HTMLImageElement).src, ...prop.size }
-          : { role: prop.snapshot.role, text: prop.snapshot.text ?? "", ...prop.size };
+          : { role: prop.snapshot.role, text: prop.snapshot.text ?? "", ...(prop.snapshot.style ? { style: prop.snapshot.style } : {}), ...prop.size };
         prop.view = createPropView(o.layer, look);
         const b = prop.target.box;
         prop.body = p.addProp({ kind: prop.snapshot.kind, x: b.x + b.w / 2, y: b.y + b.h / 2, w: b.w, h: b.h });
@@ -395,7 +406,10 @@ export const createProps = (o: PropsOptions) => {
     /** End-to-end builds: grab at a document point, as if it were in reach. */
     grabAt,
     status: (): PropsStatus => ({
-      props: [...props.values()].map((p) => ({ obj: p.obj, phase: p.phase, ownership: p.ownership, kind: p.snapshot.kind })),
+      props: [...props.values()].map((p) => {
+        const s = physics && p.body !== null ? physics.prop(p.body) : null;
+        return { obj: p.obj, phase: p.phase, ownership: p.ownership, kind: p.snapshot.kind, at: s ? { x: s.x, y: s.y } : null, style: p.snapshot.style ?? null, linked: p.snapshot.href !== undefined };
+      }),
       grabs: grabs.map((g) => ({ ...g })),
       statics: physics?.statics() ?? { alive: 0, wanted: 0 },
       holes: holes.status(),

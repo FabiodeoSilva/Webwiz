@@ -96,6 +96,8 @@ Holes cost a stylesheet, a highlight registry and click-catchers, in exchange fo
 - **Prop surfaces** (`physics.surfaces()`): each uncarried prop's top edge is the top of its rotated box's bounds, with where it was at the step's start and its sideways move. Each fixed step, Planck steps the props first. The game then hands this step's surfaces to the controller (`world.surfaces`), and the controller steps.
 - **The controller** lands on a prop crossed from above (`ground: { kind: "prop" }`, no ground anchor). Standing on one moves the wizard sideways with it and keeps his feet on its top. A jump adds the prop's sideways speed and any rise. Down drops through it. When the prop goes (grabbed, healed, gone), he falls. Rising into a prop or walking into its side passes through.
 - **The wobble:** landing emits `landedOnProp`, and the game calls `physics.push`, a downward impulse of 10% of the landing speed (at most 100 px/s). A resting prop wakes, wobbles and sleeps again, and its phase stays "resting".
+- **Grab granularity** (`content/abilities.ts`): `grab` caps what an element's rule offers (`lift`). Paragraph text is never lifted more than a word at a time. A heading or link at `"word"` gives the word under the point, stopping at the element's own text (a word running out of a link ends at the link's end). At `"character"`, a heading or link gives one grapheme. Images are lifted whole. The wizard is at `"word"`.
+- **Text props** draw their word in the source's sampled style, and their text can be selected and copied (`e2e/prop-text.spec.ts`). Link props carry `href` for step H. Image props already used `currentSrc`, as built in slice 3d.
 - **Rules:** thin vertical lines stay solids, which keeps the infobox frame's sides as walls. Rules keep the element that draws them for reactions (`ruleBox`), so a drop on a heading's border still reacts as the heading.
 
 ### Later, sketched (not M1)
@@ -110,5 +112,5 @@ Holes cost a stylesheet, a highlight registry and click-catchers, in exchange fo
 3. [x] Level holes in `sim` (tests first), the feet-box width, healing that waits for a clear hole.
 4. [x] Props as one-way and moving surfaces for the wizard.
 5. [x] Thin rules as one-way platforms (step C's surfaces).
-6. [ ] `grab` granularity in `content/abilities.ts`; the wizard on words.
-7. [ ] Link props follow links (with step H); text props selectable with sampled styles; image props at `currentSrc`; `PropSnapshot.href` and `style`.
+6. [x] `grab` granularity in `content/abilities.ts`; the wizard on words.
+7. [ ] Link props follow links (with step H). *Done in E3:* text props selectable with sampled styles; image props at `currentSrc`; `PropSnapshot.href` and `style`.
