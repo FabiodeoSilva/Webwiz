@@ -222,8 +222,10 @@ export const blockPlatforms = (lines: readonly Line[], o: BlockPlatformOptions):
 
 /**
  * Visible surfaces (preset A): a block's line platforms, one per run of fragments
- * that touch on each line, in the same table cell (`cell`), so text with a gap
- * between it (a table row's label and value, cells side by side) gets a surface each, ending where its text ends. Each
+ * on each line no more than a line's height apart, in the same table cell (`cell`).
+ * Smaller gaps hold something drawn (an external-link icon, a citation marker the
+ * reading skips), so they're bridged; text with a wider gap, or in another cell (a
+ * table row's label and value), gets a surface each, ending where its text ends. Each
  * surface sits on the top of its widest text fragment (the glyphs' box from Range
  * rects). Characters stay contiguous: a line's surfaces split its characters in
  * reading order.
@@ -235,7 +237,7 @@ export const visiblePlatforms = (lines: readonly Line[], fragments: readonly Fra
     const lineStart = i === 0 ? 0 : l.start;
     const lineEnd = next ? next.start : o.textLength;
     const mine = fragments.filter((f) => f.start >= l.start && (!next || f.start < next.start) && f.box.right > f.box.left);
-    const gap = Math.max(4, 0.35 * (l.bottom - l.top));
+    const gap = Math.max(4, l.bottom - l.top);
     type Piece = { x0: number; x1: number; start: number; top: number; widest: number; text: boolean; cell: number | undefined };
     const pieces: Piece[] = [];
     for (const f of [...mine].sort((a, b) => a.box.left - b.box.left)) {

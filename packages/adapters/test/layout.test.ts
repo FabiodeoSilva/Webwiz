@@ -311,6 +311,12 @@ describe("visible line surfaces (S1 round 1, ruling 1)", () => {
     expect(out.map((p) => [p.x0, p.x1, p.y, p.charStart, p.charEnd])).toEqual([[10, 80, 1100, 0, 9], [120, 230, 1102, 9, 30]]);
   });
 
+  it("bridges a gap narrower than the line's height (an external-link icon, a citation marker)", () => {
+    const parts = [f(10, 80, 0, 9), f(94.4, 150, 9, 18)];
+    const out = visiblePlatforms(groupLines(parts), parts, o);
+    expect(out.map((p) => [p.x0, p.x1, p.charStart, p.charEnd])).toEqual([[10, 150, 0, 30]]);
+  });
+
   it("keeps a line whose fragments touch as one surface", () => {
     const parts = [f(10, 80, 0, 9), f(81, 150, 9, 18), f(10, 90, 18, 30, 120)];
     const out = visiblePlatforms(groupLines(parts), parts, o);
