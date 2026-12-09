@@ -32,6 +32,8 @@ export type Tuning = {
   fallThroughSpeed: number; // px/s
   /** Extra jumps in the air before landing again (0: none; a double jump is 1). */
   airJumps: number;
+  /** The middle part of the wizard's width that must stand on something where a hole cuts a surface: narrower gaps are walked over (ADR-023). */
+  holeFeetFraction: number;
 };
 
 /** Values for S1 (wizard 18 × 44 px per Section 5.7); round 1's rulings: fall gravity × 1.7, top speed about +30% after a 0.4 s run-up. */
@@ -54,6 +56,7 @@ export const DEFAULT_TUNING: Tuning = {
   jumpBuffer: 0.12,
   fallThroughSpeed: 650,
   airJumps: 0,
+  holeFeetFraction: 0.6,
 };
 
 /** The numeric tuning values, in the order the S1 tuning panel lists them. */
@@ -73,6 +76,7 @@ export const TUNING_FIELDS = [
   "jumpBuffer",
   "fallThroughSpeed",
   "airJumps",
+  "holeFeetFraction",
   "wizardWidth",
   "wizardHeight",
 ] as const satisfies readonly (keyof Tuning)[];
@@ -96,6 +100,7 @@ export const TUNING_RANGES: Readonly<Record<TuningField, { min: number; max: num
   jumpBuffer: { min: 0, max: 0.3, step: 0.01 },
   fallThroughSpeed: { min: 100, max: 2000, step: 25 },
   airJumps: { min: 0, max: 3, step: 1 },
+  holeFeetFraction: { min: 0.1, max: 1, step: 0.05 },
   wizardWidth: { min: 10, max: 40, step: 1 },
   wizardHeight: { min: 24, max: 80, step: 1 },
 };

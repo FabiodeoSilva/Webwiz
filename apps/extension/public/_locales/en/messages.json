@@ -111,6 +111,10 @@
     "message": "Jumps in the air (double jump: 1)",
     "description": "S1 playtest build only: the tuning panel."
   },
+  "tuning_holeFeetFraction": {
+    "message": "Feet over a hole (share of width)",
+    "description": "S1 playtest build only: the tuning panel. Gaps narrower than this share of the wizard's width are walked over."
+  },
   "tuning_wizardWidth": {
     "message": "Wizard width (px)",
     "description": "S1 playtest build only: the tuning panel."

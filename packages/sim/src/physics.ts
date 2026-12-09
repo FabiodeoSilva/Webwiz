@@ -58,7 +58,7 @@ export const HIT_REPEAT_STEPS = 15;
 
 export type NewProp = { kind: PropKind; x: number; y: number; w: number; h: number };
 
-type Geometry = { kind: "platform" | "solid" | "wall"; id: number };
+type Geometry = { kind: "platform" | "solid" | "wall"; id: number; /** A platform piece's span (holes cut platforms, ADR-023). */ x0?: number; x1?: number };
 type PropData = { prop: number };
 
 export type PhysicsOptions = {
@@ -97,6 +97,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
   /** Static bodies by "platform:id" / "solid:id". */
   const statics = new Map<string, Body>();
   let staticsWanted = 0;
+  let holesSeen = level.holesVersion();
 
   const geometryOf = (f: Fixture) => f.getUserData() as Geometry | PropData | null;
   const isProp = (d: Geometry | PropData | null): d is PropData => d !== null && "prop" in d;
@@ -133,9 +134,11 @@ export const createPhysics = (opts: PhysicsOptions) => {
     const poses = posesAtStepStart.get(prop.id);
     let from = poses?.now;
     if (from && from.x === now.x && from.y === now.y && from.angle === now.angle) from = poses?.prev; // begun before this step moved anything
-    const t = from ? entryTime(from, now, prop.w, prop.h, platform.x0, platform.x1) : 1;
+    const x0 = geo.x0 ?? platform.x0;
+    const x1 = geo.x1 ?? platform.x1;
+    const t = from ? entryTime(from, now, prop.w, prop.h, x0, x1) : 1;
     const at: Pose = from ? { x: lerp(from.x, now.x, t), y: lerp(from.y, now.y, t), angle: lerp(from.angle, now.angle, t) } : now;
-    const bottom = lowestPointOverPx(at, prop.w, prop.h, platform.x0, platform.x1);
+    const bottom = lowestPointOverPx(at, prop.w, prop.h, x0, x1);
     return bottom === null || bottom <= platform.y + ONE_WAY_TOLERANCE_PX;
   };
   type Pose = { x: number; y: number; angle: number };
@@ -257,11 +260,13 @@ export const createPhysics = (opts: PhysicsOptions) => {
     const reach = Math.max(prop.w, prop.h);
     const crossed = level
       .platformsIn(Math.min(from.x, to.x) - reach, from.y - reach, Math.max(from.x, to.x) + reach, to.y + reach)
-      .filter((p) => from.y <= p.y && to.y > p.y && to.x >= p.x0 && to.x <= p.x1)
-      .sort((a, b) => a.y - b.y || a.id - b.id);
-    for (const p of crossed) {
-      const t0 = entryTime(from, to, prop.w, prop.h, p.x0, p.x1);
-      const below = (t: number) => (lowestPointOverPx(poseAt(from, to, t), prop.w, prop.h, p.x0, p.x1) ?? -Infinity) - p.y;
+      .filter((p) => from.y <= p.y && to.y > p.y)
+      .flatMap((p) => level.piecesOf(p).map(([x0, x1]) => ({ p, x0, x1 })))
+      .filter(({ x0, x1 }) => to.x >= x0 && to.x <= x1)
+      .sort((a, b) => a.p.y - b.p.y || a.p.id - b.p.id || a.x0 - b.x0);
+    for (const { p, x0, x1 } of crossed) {
+      const t0 = entryTime(from, to, prop.w, prop.h, x0, x1);
+      const below = (t: number) => (lowestPointOverPx(poseAt(from, to, t), prop.w, prop.h, x0, x1) ?? -Infinity) - p.y;
       if (below(t0) > ONE_WAY_TOLERANCE_PX) continue; // it came from beside the line's end, below its top
       // The first moment its lowest point over the line reaches the line.
       let lo = t0;
@@ -277,7 +282,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
       at.y -= Math.max(0, below(lo));
       prop.body.setTransform({ x: m(at.x), y: m(at.y) }, at.angle);
       const v = prop.body.getLinearVelocity();
-      if (px(v.y) >= physics.hitSpeedMin) pushHit({ prop: prop.id, on: "platform", id: p.id, blockId: p.blockId, x: clamp(at.x, p.x0, p.x1), y: p.y, speed: px(v.y) });
+      if (px(v.y) >= physics.hitSpeedMin) pushHit({ prop: prop.id, on: "platform", id: p.id, blockId: p.blockId, x: clamp(at.x, x0, x1), y: p.y, speed: px(v.y) });
       prop.body.setLinearVelocity({ x: v.x, y: Math.min(0, v.y) });
       return;
     }
@@ -285,6 +290,16 @@ export const createPhysics = (opts: PhysicsOptions) => {
 
   /** Keeps static bodies for the Level geometry near props, in id order, up to the cap. */
   const syncStatics = () => {
+    // Holes changed (ADR-023): platform bodies are rebuilt from their pieces, and props wake.
+    if (level.holesVersion() !== holesSeen) {
+      holesSeen = level.holesVersion();
+      for (const [key, body] of statics) {
+        if (!key.startsWith("platform:")) continue;
+        world.destroyBody(body);
+        statics.delete(key);
+      }
+      for (const prop of props.values()) if (prop.mode !== "carried") prop.body.setAwake(true);
+    }
     const wanted = new Set<string>();
     const margin = physics.staticMarginPx;
     const order: string[] = [];
@@ -318,10 +333,12 @@ export const createPhysics = (opts: PhysicsOptions) => {
       const body = world.createBody({ type: "static" });
       if (kind === "platform") {
         const p = level.platforms[id]!;
-        body.createFixture(new Edge({ x: m(p.x0), y: m(p.y) }, { x: m(p.x1), y: m(p.y) }), {
-          friction: physics.friction,
-          userData: { kind, id } satisfies Geometry,
-        });
+        for (const [x0, x1] of level.piecesOf(p)) {
+          body.createFixture(new Edge({ x: m(x0), y: m(p.y) }, { x: m(x1), y: m(p.y) }), {
+            friction: physics.friction,
+            userData: { kind, id, x0, x1 } satisfies Geometry,
+          });
+        }
       } else {
         const s = level.solids[id]!;
         body.createFixture(new Box(m(s.w / 2), m(s.h / 2), { x: m(s.x + s.w / 2), y: m(s.y + s.h / 2) }), {
@@ -395,6 +412,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
   /** A rescan's new level (Section 5.5): walls now, static bodies at the next step. */
   const setLevel = (next: Level): void => {
     level = next;
+    holesSeen = level.holesVersion();
     for (const body of statics.values()) world.destroyBody(body);
     statics.clear();
     world.destroyBody(walls);

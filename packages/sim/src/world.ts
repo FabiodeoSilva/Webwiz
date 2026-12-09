@@ -85,6 +85,20 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 /** Feet overlap a horizontal span (strictly: touching edges don't count). */
 const feetOver = (w: Wizard, x0: number, x1: number) => w.x < x1 && w.x + w.w > x0;
 
+/**
+ * Whether a platform holds the wizard up: his feet over it, and, where a hole cuts it
+ * (ADR-023), the middle of his feet (holeFeetFraction of his width) over what's left.
+ * A gap narrower than that box can't fit under it, so it's walked over.
+ */
+const holds = (world: World, p: Platform): boolean => {
+  const { wizard: w, level, tuning } = world;
+  if (!feetOver(w, p.x0, p.x1)) return false;
+  if (!level.holed(p)) return true;
+  const half = (w.w * tuning.holeFeetFraction) / 2;
+  const mid = w.x + w.w / 2;
+  return level.piecesOf(p).some(([a, b]) => mid - half < b && mid + half > a);
+};
+
 const landable = (world: World, p: Platform): boolean => {
   const { wizard: w, tuning } = world;
   if (p.id === w.droppingThrough) return false;
@@ -106,7 +120,7 @@ const supportAt = (world: World): Ground | null => {
   const touches = (y: number) => Math.abs(y - feet) <= TOUCH_PX;
   const p = level
     .platformsIn(w.x, feet - TOUCH_PX, w.x + w.w, feet + TOUCH_PX)
-    .find((q) => touches(q.y) && feetOver(w, q.x0, q.x1) && q.id !== w.droppingThrough);
+    .find((q) => touches(q.y) && holds(world, q) && q.id !== w.droppingThrough);
   if (p) return { kind: "platform", id: p.id };
   const s = level.solidsIn(w.x, feet - TOUCH_PX, w.x + w.w, feet + TOUCH_PX).find((q) => touches(q.y) && feetOver(w, q.x, q.x + q.w));
   return s ? { kind: "solid", id: s.id } : null;
@@ -214,7 +228,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
       const newFeet = ny + w.h;
       let land: { y: number; ground: Ground } | null = newFeet >= level.height ? { y: level.height, ground: { kind: "floor" } } : null;
       for (const p of level.platformsIn(w.x, feet - TOUCH_PX, w.x + w.w, newFeet)) {
-        if (feet <= p.y + TOUCH_PX && newFeet >= p.y && feetOver(w, p.x0, p.x1) && landable(world, p) && (!land || p.y < land.y)) {
+        if (feet <= p.y + TOUCH_PX && newFeet >= p.y && holds(world, p) && landable(world, p) && (!land || p.y < land.y)) {
           land = { y: p.y, ground: { kind: "platform", id: p.id } };
         }
       }
