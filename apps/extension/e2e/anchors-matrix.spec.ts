@@ -7,7 +7,7 @@
 // A pairwise cover on pull requests (S11_MATRIX unset); the full matrix on pushes to
 // main (S11_MATRIX=full), split over four CI jobs (Playwright's --shard). Run with
 // `pnpm test:matrix`.
-import { articleUrl, expect, test } from "./fixtures";
+import { articleUrl, expect, gameCall, gameStatus, serialize, test, toggleGame } from "./fixtures";
 import { MATRIX_MOST, overCeilings } from "./support/exclusion-ceilings";
 import { fullMatrix, layoutName, pairwiseMatrix, PAGES, textSizeClass } from "./support/matrix";
 import { probeScript } from "./support/probe";
@@ -71,3 +71,80 @@ for (const layout of matrix) {
     await tab.close();
   });
 }
+
+// Word holes (ADR-023; the group 2 report's playtest risk): with 20 word holes open,
+// the page's text and layout are unchanged, so the same seed draws the same anchors
+// and every one still lands on its own glyph. One layout of the cover, on every run.
+const HOLES = 20;
+const holesLayout = matrix.find((l) => l.skin === "vector-2022" && l.engine === "legacy" && l.dpr === 1) ?? matrix[0]!;
+
+test(`exact anchors with ${HOLES} word holes open on ${layoutName(holesLayout)}`, async ({ context, serviceWorker }) => {
+  test.setTimeout(240_000);
+  const layout = holesLayout;
+  const url = articleUrl(layout.page, layout.engine, layout.skin);
+  const tab = await context.newPage();
+  const cdp = await context.newCDPSession(tab);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: layout.width, height: HEIGHT, deviceScaleFactor: layout.dpr, mobile: false });
+  await tab.goto(url);
+  await tab.addScriptTag({ content: await probeScript() });
+  type Probe = { sample(n: number, s: number): { anchors: unknown[] }; check(a: unknown[]): { checked: number; failures: Failure[] } };
+  const seed = PAGES.indexOf(layout.page) + 1;
+  const sample = () =>
+    tab.evaluate(([count, s]) => JSON.stringify((globalThis as unknown as { __anchorProbe: Probe }).__anchorProbe.sample(count, s).anchors), [ANCHORS, seed] as const);
+  const before = await sample();
+  const page = await serialize(tab);
+
+  const status = async () => (await gameStatus(serviceWorker, url))!;
+  await toggleGame(serviceWorker, url);
+  await expect.poll(async () => (await gameStatus(serviceWorker, url))?.wizard.ground, { timeout: 10_000 }).toBe("platform");
+  await gameCall(serviceWorker, url, "setHealAfter", 3600); // the holes stay open
+
+  // One word of six letters or more from each paragraph, in order, until 20 holes are open.
+  for (let p = 0, opened = 0; opened < HOLES; p++) {
+    expect(p, `paragraphs to find ${HOLES} words in`).toBeLessThan(HOLES * 3);
+    const word = await tab.evaluate((i) => {
+      const para = document.querySelectorAll(".mw-parser-output > p")[i];
+      if (!para) return null;
+      const walker = document.createTreeWalker(para, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+        if (n.parentElement?.closest("a, .reference, .mw-editsection, sup, .mwe-math-element")) continue;
+        const m = /\b[a-z]{6,}\b/.exec(n.data);
+        if (!m) continue;
+        para.scrollIntoView({ block: "center" });
+        const r = document.createRange();
+        r.setStart(n, m.index);
+        r.setEnd(n, m.index + m[0].length);
+        const b = r.getClientRects()[0];
+        if (!b || b.width === 0) continue;
+        return { x: b.left + scrollX, y: b.top + scrollY, w: b.width, h: b.height };
+      }
+      return null;
+    }, p);
+    if (!word) continue;
+    await gameCall(serviceWorker, url, "placeWizard", { x: word.x, y: word.y - 80 });
+    await expect.poll(async () => (await status()).wizard.onGround).toBe(true);
+    if ((await gameCall(serviceWorker, url, "grabAt", { x: word.x + word.w / 2, y: word.y + word.h / 2 })) === null) continue;
+    await expect.poll(async () => (await status()).props.props.at(-1)?.phase).toBe("carried");
+    await gameCall(serviceWorker, url, "dropCarried");
+    await expect.poll(async () => (await status()).props.props.at(-1)?.phase, { timeout: 10_000 }).toBe("resting");
+    opened++;
+  }
+  expect((await status()).props.holes).toMatchObject({ open: HOLES, text: HOLES, hidden: 0 });
+
+  // The hit tests read the page alone: our layers (props, the holes' click catchers)
+  // are hidden from them for the check, as the game's own reads never see them.
+  await tab.evaluate(() => document.querySelectorAll<HTMLElement>("[id^='ww-']").forEach((h) => (h.style.visibility = "hidden")));
+  // A fresh probe: the first one keeps the reading it made before the holes opened.
+  const fresh = await tab.addScriptTag({ content: await probeScript() });
+  await fresh.evaluate((el) => (el as Element).remove()); // the restore check compares the page as it was
+  expect(await sample(), "the same seed draws the same anchors with the holes open").toBe(before);
+  const result = await tab.evaluate((a) => (globalThis as unknown as { __anchorProbe: Probe }).__anchorProbe.check(JSON.parse(a) as unknown[]), before);
+  const summary = result.failures.slice(0, 10).map((f) => `${f.check}: "${f.text}" ${JSON.stringify(f.got)} at ${JSON.stringify(f.where)}`);
+  expect(result.checked).toBe(ANCHORS);
+  expect(summary, `${result.failures.length} of ${result.checked} anchors failed with ${HOLES} holes open`).toEqual([]);
+  await tab.evaluate(() => document.querySelectorAll<HTMLElement>("[id^='ww-']").forEach((h) => (h.style.visibility = "")));
+
+  await toggleGame(serviceWorker, url);
+  await expect.poll(() => serialize(tab)).toBe(page);
+  await tab.close();
+});
