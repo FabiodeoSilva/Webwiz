@@ -3,8 +3,9 @@
 // and commands always give the same result on the same runtime.
 //
 // Controller rules: an axis-aligned box, not a physics body; coyote time, jump
-// buffering and variable jump height; one-way platforms, with down + jump to drop
-// through; box collision with solids; in preset C, line platforms are passed
+// buffering and variable jump height; heavier gravity falling than rising; a run-up
+// from walk to run speed; air jumps (airJumps); one-way platforms, with down (alone
+// or with jump) to drop through; box collision with solids; in preset C, line platforms are passed
 // through while falling faster than fallThroughSpeed; speed capped at 511 em/s
 // (ADR-001 ruling).
 
@@ -38,7 +39,11 @@ export type Wizard = {
   coyote: number;
   /** Seconds left in which a jump press is remembered. */
   jumpBuffer: number;
-  /** A platform being dropped through (down + jump), ignored until the wizard is below it. */
+  /** Seconds one direction has been held (the run-up from walkSpeed to runSpeed). */
+  runHeld: number;
+  /** Air jumps left before landing again. */
+  airJumpsLeft: number;
+  /** A platform being dropped through (down), ignored until the wizard is below it. */
   droppingThrough: number | null;
   anchor: GroundAnchor | null;
 };
@@ -65,6 +70,8 @@ export const createWorld = (level: Level, tuning: Tuning, spawn: { x: number; y:
     ground: null,
     coyote: 0,
     jumpBuffer: 0,
+    runHeld: 0,
+    airJumpsLeft: tuning.airJumps,
     droppingThrough: null,
     anchor: null,
   },
@@ -111,10 +118,15 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
 
   // 1. Input → held state; a jump press is buffered, an early release cuts the jump.
   let pressed = false;
+  let crouchPressed = false;
   for (const c of commands) {
-    if (c.t === "move") held.x = c.x;
-    else if (c.t === "crouch") held.crouch = c.down;
-    else if (c.t === "jump") {
+    if (c.t === "move") {
+      if (c.x !== held.x) w.runHeld = 0; // a new direction (or none) starts the run-up again
+      held.x = c.x;
+    } else if (c.t === "crouch") {
+      if (c.down && !held.crouch) crouchPressed = true;
+      held.crouch = c.down;
+    } else if (c.t === "jump") {
       if (c.down && !held.jump) pressed = true;
       if (!c.down && held.jump && w.vy < 0) w.vy *= t.jumpCut;
       held.jump = c.down;
@@ -123,34 +135,45 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
   w.jumpBuffer = pressed ? t.jumpBuffer : Math.max(0, w.jumpBuffer - dt);
   w.coyote = w.onGround ? t.coyoteTime : Math.max(0, w.coyote - dt);
 
-  // 2. Jump, or drop through a platform (down + jump).
+  // 2. Drop through a platform (down pressed, alone or with jump), or jump.
+  const dropThrough = () => {
+    if (w.ground?.kind !== "platform") return; // the page bottom and solids hold
+    w.droppingThrough = w.ground.id;
+    w.onGround = false;
+    w.ground = null;
+    w.coyote = 0;
+  };
+  if (crouchPressed && w.onGround) dropThrough();
   if (w.jumpBuffer > 0) {
-    if (w.onGround && held.crouch) {
-      if (w.ground?.kind === "platform") {
-        w.droppingThrough = w.ground.id;
-        w.onGround = false;
-        w.ground = null;
-        w.coyote = 0;
-      }
-      w.jumpBuffer = 0; // down + jump never jumps
-    } else if (w.onGround || w.coyote > 0) {
+    const jump = () => {
       w.vy = held.jump ? -t.jumpSpeed : -t.jumpSpeed * t.jumpCut; // a buffered press already released jumps low
       w.onGround = false;
       w.ground = null;
       w.coyote = 0;
       w.jumpBuffer = 0;
       events.push({ t: "jumped" });
+    };
+    if (held.crouch) {
+      if (w.onGround) dropThrough();
+      w.jumpBuffer = 0; // down + jump never jumps
+    } else if (w.onGround || w.coyote > 0) jump();
+    else if (pressed && w.airJumpsLeft > 0) {
+      w.airJumpsLeft--;
+      jump();
     }
   }
 
   // 3. Velocity: run, friction, gravity; then the caps.
   if (held.x !== 0) {
-    w.vx = approach(w.vx, held.x * t.runSpeed, (w.onGround ? t.groundAccel : t.airAccel) * dt);
+    w.runHeld += dt;
+    const ramp = t.runRampTime > 0 ? Math.min(1, w.runHeld / t.runRampTime) : 1;
+    const top = t.walkSpeed + (t.runSpeed - t.walkSpeed) * ramp;
+    w.vx = approach(w.vx, held.x * top, (w.onGround ? t.groundAccel : t.airAccel) * dt);
     w.facing = held.x;
   } else if (w.onGround) {
     w.vx = approach(w.vx, 0, t.groundFriction * dt);
   }
-  if (!w.onGround) w.vy = Math.min(w.vy + t.gravity * dt, t.maxFallSpeed);
+  if (!w.onGround) w.vy = Math.min(w.vy + t.gravity * (w.vy >= 0 ? t.fallGravityMultiplier : 1) * dt, t.maxFallSpeed);
   const cap = SPEED_CAP_EM_S * level.contentEmPx;
   w.vx = clamp(w.vx, -cap, cap);
   w.vy = clamp(w.vy, -cap, cap);
@@ -205,6 +228,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
         w.vy = 0;
         w.onGround = true;
         w.ground = land.ground;
+        w.airJumpsLeft = t.airJumps;
         events.push({ t: "landed" });
       }
     }
