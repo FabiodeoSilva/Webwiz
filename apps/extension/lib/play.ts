@@ -543,6 +543,12 @@ export const startPlay = (o: PlayOptions) => {
       focusY = null;
     },
     commandLog: () => log.entries(),
+    /** End-to-end builds only: the grab key with crouch held, as if pressed now: drops what's carried where it is (reaction tests). */
+    drop: (): boolean => {
+      if (!world) return false;
+      o.props.press(world.wizard, { x: 0, crouch: true, jump: false });
+      return true;
+    },
     /** End-to-end builds only: puts the wizard at a document point, falling (targeting tests). */
     place: (x: number, y: number): boolean => {
       if (!world) return false;

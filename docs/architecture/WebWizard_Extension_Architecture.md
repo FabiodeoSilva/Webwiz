@@ -494,6 +494,12 @@ The rules are unchanged from v0.1:
 - **Tuning** (`content/tuning.ts`): the density preset, the wizard's size, run speed and accelerations, gravity, jump speed and cut, maximum fall speed, coyote time, jump buffer and `fallThroughSpeed`. The starting values are placeholders for S1 to settle.
 - **`reanchor(world, level)`** swaps in a rescanned level and puts a standing wizard back on the same character; if the block is gone, the wizard keeps its position and falls.
 
+**As built, S1 round 1 tuning (M1, ruling 3):**
+- **Falling is heavier than rising:** gravity times `fallGravityMultiplier` (1.7) while the wizard moves down or hangs at the apex.
+- **Run-up:** holding a direction starts at `walkSpeed` (220 px/s) and reaches `runSpeed` (290 px/s, +32%: "about 30%" on the panel slider's 10 px/s steps) over `runRampTime` (0.4 s). Releasing or turning round starts the run-up again; it counts in the air too.
+- **Down alone drops through** the line the wizard stands on, once per press: holding Down doesn't fall through the next line. Down + Jump still drops and never jumps. A solid or the page bottom holds the wizard. Down with the grab key (both at once) still lets go of a carried prop with no throw, and the wizard drops too when on a line.
+- **Air jumps:** `airJumps` (default 0, 0–3 in the tuning panel) extra jumps before landing again; 1 is a double jump.
+
 ### 5.8 Props: grab, carry, throw
 
 **Physics (Planck.js):**
@@ -609,7 +615,7 @@ PvP is not in the MVP; when it comes, it follows ADR-003.
 - **Affordance hints:** elements within reach get a subtle outline in the document layer, with small icons for the verbs available (inspect, grab, interact). At most 10 hints at a time, nearest first. Players can't learn "everything is interactable" without seeing what's possible.
 - **Bindings:** stored in `storage.sync`.
 - **As built, targeting (M1, plan D):** targets are searched in the task after the frame, when the wizard has moved 4 px or every 250 ms: the blocks of the level's platforms within reach (`level.platformsIn`), each block's element, the targets inside it (links, images, code, citations, controls) and around it (its table, list, figure); when the level has solids near the wizard, the article's images, tables and code blocks too (they have no block). Reach is 96 px between the wizard's box and the element's (`content/inspect.ts`); an inline element counts by its nearest line box. Nearest first, the smaller box first at a tie (the link before its paragraph), at most 10. The nearest is selected unless Tab picked another still in reach; the HUD names it (kind and up to 40 characters of its text, an image by its `alt`). **Q** toggles the inspect card for the selected target; it closes when the selection changes. Hints are dashed outlines in the document layer, the selected one solid; verb icons come with the art.
-- **As built (slice 2):** the default bindings are data in `content/bindings.ts`, by `KeyboardEvent.code` so they follow key positions on any layout: arrows or A/D to move, Up, W or Space to jump, Down or S to crouch, C to recenter. Keys with Ctrl, Alt or Meta are left to the browser, and key-ups always count, so nothing sticks. E grabs and throws (slice 3d). `createKeyInput` turns key changes into commands at once, so a tap within one frame still jumps; the direction pressed last wins; every key is released when the window loses focus or the tab is hidden.
+- **As built (slice 2):** the default bindings are data in `content/bindings.ts`, by `KeyboardEvent.code` so they follow key positions on any layout: arrows or A/D to move, Up, W or Space to jump, Down or S to crouch (alone, it drops through a line: S1 round 1), C to recenter. Keys with Ctrl, Alt or Meta are left to the browser, and key-ups always count, so nothing sticks. E grabs and throws (slice 3d). `createKeyInput` turns key changes into commands at once, so a tap within one frame still jumps; the direction pressed last wins; every key is released when the window loses focus or the tab is hidden.
 
 ### 5.12 Audio
 

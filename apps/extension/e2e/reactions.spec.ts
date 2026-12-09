@@ -15,7 +15,9 @@ type Rect = { left: number; top: number; right: number; bottom: number };
  * target. Visible surfaces (preset A) make every line a surface and the wizard is
  * about two lines tall, so the drop lands on the surface just above its head: the
  * wizard stands a few lines into a paragraph that follows another, on the line under
- * a heading, and inside the infobox.
+ * a heading, and inside the infobox. The drop is the e2e hook for the grab key with
+ * crouch held: Down itself now drops the wizard through the line it stands on (S1
+ * round 1), and the keys held at a grab press have their own unit test.
  */
 type Target = { name: string; selector: string; kinds: string[]; stand: (r: Rect) => { x: number; y: number } };
 const WIZARD_H = 44;
@@ -24,7 +26,8 @@ const TARGETS: Target[] = [
   { name: "paragraph", selector: ".mw-parser-output p", kinds: ["paragraph", "link", "citation", "code", "math"], stand: (r) => ({ x: r.left + 30, y: r.top + 90 - WIZARD_H }) },
   // On the rule MediaWiki's heading wrapper draws under the heading (its border, a thin
   // solid): the wizard stands on the line below. The heading's own line is too close under
-  // the text above it to drop onto.
+  // the text above it to drop onto, and from the rule the prop falls only 12 px onto it,
+  // too gently for a hit when it spins.
   { name: "heading", selector: ".mw-parser-output .mw-heading2", kinds: ["heading"], stand: (r) => ({ x: r.left + 30, y: r.bottom + 12 - WIZARD_H }) },
   // The infobox's rows, its image or its frame: anything inside it.
   { name: "table", selector: ".mw-parser-output table.infobox", kinds: ["infobox", "table-part", "image", "link", "text"], stand: (r) => ({ x: r.left + 40, y: r.bottom - 60 - WIZARD_H }) },
@@ -75,14 +78,11 @@ test("a prop dropped on a paragraph, a heading and a table makes one reaction on
     const obj = await gameCall<string | null>(serviceWorker, TOASTER, "grabAt", { x: link.x, y: link.y });
     expect(obj, `a prop to drop on the ${target.name}`).not.toBeNull();
     await expect.poll(async () => (await status(serviceWorker)).props.props.some((q) => q.obj === obj && q.phase === "carried"), { timeout: 5000 }).toBe(true);
+    await page.waitForTimeout(100); // a few frames: the hand brings it up over the wizard's head
     const total = (await status(serviceWorker)).reactions.total;
 
-    // Crouch and throw: the prop drops straight down onto what the wizard stands on.
-    await page.keyboard.down("ArrowDown");
-    await page.waitForTimeout(100); // held for a few frames, as a player does
-    await page.keyboard.press("KeyE");
-    await page.waitForTimeout(100);
-    await page.keyboard.up("ArrowDown");
+    // Drop: the prop falls straight down from the wizard's hand.
+    await gameCall(serviceWorker, TOASTER, "dropCarried");
     await page.waitForTimeout(1500);
     await expect.poll(async () => (await status(serviceWorker)).reactions.total, { timeout: 5000, message: `a reaction on the ${target.name}` }).toBeGreaterThan(total);
     await page.waitForTimeout(1500); // any further hit from the same drop comes in this time

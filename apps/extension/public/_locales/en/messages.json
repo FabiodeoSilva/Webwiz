@@ -52,7 +52,15 @@
     "description": "S1 playtest build only: the tuning panel."
   },
   "tuning_runSpeed": {
-    "message": "Run speed (px/s)",
+    "message": "Top run speed (px/s)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_walkSpeed": {
+    "message": "Walk speed (px/s)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_runRampTime": {
+    "message": "Run-up from walk to top speed (s)",
     "description": "S1 playtest build only: the tuning panel."
   },
   "tuning_groundAccel": {
@@ -69,6 +77,10 @@
   },
   "tuning_gravity": {
     "message": "Gravity (px/s²)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_fallGravityMultiplier": {
+    "message": "Gravity while falling (× gravity)",
     "description": "S1 playtest build only: the tuning panel."
   },
   "tuning_jumpSpeed": {
@@ -93,6 +105,10 @@
   },
   "tuning_fallThroughSpeed": {
     "message": "Fall-through speed, preset C (px/s)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_airJumps": {
+    "message": "Jumps in the air (double jump: 1)",
     "description": "S1 playtest build only: the tuning panel."
   },
   "tuning_wizardWidth": {

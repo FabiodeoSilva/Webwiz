@@ -208,7 +208,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       setDensity: (density) => play.setDensity(density),
       // End-to-end builds only: grab at a document point, as if it were in reach.
       ...(import.meta.env.MODE === "e2e"
-        ? { grabAt: (p: { x: number; y: number }) => props.grabAt(p.x, p.y), placeWizard: (p: { x: number; y: number }) => play.place(p.x, p.y) }
+        ? { grabAt: (p: { x: number; y: number }) => props.grabAt(p.x, p.y), placeWizard: (p: { x: number; y: number }) => play.place(p.x, p.y), dropCarried: () => play.drop() }
         : {}),
     };
     disposables.add(() => {
