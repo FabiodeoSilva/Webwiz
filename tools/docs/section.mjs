@@ -14,6 +14,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DOCS = [
   ["extension", "docs/architecture/WebWizard_Extension_Architecture.md"],
   ["adrs", "docs/architecture/WebWizard_Architecture_ADRs.md"],
+  ["adr-023", "docs/architecture/ADR-023-holes-and-tangible-props.md"],
 ];
 
 function sections(path) {

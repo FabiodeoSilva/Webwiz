@@ -11,13 +11,14 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 - `docs/plans/M1.md`: the current plan, PR by PR, written by the architect. Build it; don't re-plan it.
 - `docs/architecture/WebWizard_Extension_Architecture.md` (v0.13): how the extension is built, ADR-005 to ADR-010 and ADR-016 to ADR-022, spikes, CI gates, build order.
 - `docs/architecture/WebWizard_Architecture_ADRs.md` (v1.9): cross-cutting decisions, ADR-001 to ADR-004 and ADR-011 to ADR-015.
+- `docs/architecture/ADR-023-holes-and-tangible-props.md`: holes, tangible props, props that work like their elements (playtest round 2). Folded into the extension doc at M1's end.
 - **Read by section, never a whole doc** (they're about 290 KB together): `pnpm doc --index` lists every section; `pnpm doc "ADR-016"` or `pnpm doc "5.8"` prints one.
 - The extension doc wins on implementation detail; the ADR doc wins on cross-cutting decisions.
 - If the work needs something the docs don't cover, or would contradict them, stop and ask, or propose the doc change in the same PR. Don't invent architecture in code.
 
 ## Non-negotiable rules
 
-1. **Never modify Wikipedia's DOM.** Draw only in our two layers (document layer and screen layer, in closed shadow roots). Read page text with `textContent`, never `innerHTML`, and never copy page HTML into our layers.
+1. **Never modify Wikipedia's DOM structure.** Draw only in our two layers (document layer and screen layer, in closed shadow roots). Page appearance changes only through `ww-` CSS highlights and our one stylesheet inserted with `scripting.insertCSS`; restore removes both (ADR-023). Read page text with `textContent`, never `innerHTML`, and never copy page HTML into our layers.
 2. **Nothing runs until the player summons the game.** No manifest `content_scripts`, no `web_accessible_resources`. The service worker injects `game.js` on demand with `chrome.scripting.executeScript`, and injection is idempotent. The only exception is the relay (ADR-016): registered with `scripting.registerContentScripts` while a game is active, unregistered when it ends. The service worker never listens to browsing events such as `tabs.onUpdated`.
 3. **`packages/sim` and `packages/protocol` stay pure:** no DOM, no `chrome.*`, no clocks, no `Math.random`. Time arrives as `dt`; randomness comes from the seeded generator passed in. One accepted exception: Planck's own profiling clock inside `World.step`, which never reaches the simulation (a test stubs it and requires an identical trace).
 4. **Package boundaries are enforced** (extension doc, Section 4.2). Don't add an import the rules forbid; change the rules only together with the doc.
