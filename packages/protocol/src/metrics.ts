@@ -20,3 +20,8 @@ export const frameMsBucket = (ms: number): FrameMsBucket => {
   for (const bound of FRAME_MS_BUCKETS) if (ms <= bound) return bound;
   return 1000;
 };
+
+/** The most samples a batch (and the worker's buffer) holds; more wait for the next one, or are dropped when it's full. */
+export const MAX_BATCH_SAMPLES = 512;
+/** The most crash reports a batch (and the buffer) holds. */
+export const MAX_BATCH_CRASHES = 4;

@@ -9,6 +9,7 @@ const WIKI = "https://en.wikipedia.org/wiki/";
 /** An in-memory browser: session storage, a content-script registry, tabs, and which tabs run a game. */
 const fakeBrowser = () => {
   const session = new Map<string, unknown>();
+  const local = new Map<string, unknown>();
   let registered: { id: string }[] = [];
   const tabs = new Map<number, { id: number; url?: string }>();
   const running = new Set<number>();
@@ -76,6 +77,15 @@ const fakeBrowser = () => {
       },
     },
     storage: {
+      local: {
+        get: async (key) => (local.has(key) ? { [key]: local.get(key) } : {}),
+        set: async (items) => {
+          for (const [k, v] of Object.entries(items)) local.set(k, structuredClone(v));
+        },
+        remove: async (key) => {
+          local.delete(key);
+        },
+      },
       session: {
         get: async (key) => (session.has(key) ? { [key]: session.get(key) } : {}),
         set: async (items) => {
@@ -109,6 +119,7 @@ const fakeBrowser = () => {
   return {
     api,
     session,
+    local,
     tabs,
     running,
     ended,
@@ -124,6 +135,9 @@ const fakeBrowser = () => {
     relayRegistered: () => registered.some((r) => r.id === RELAY_ID),
   };
 };
+
+/** Consent before the player answered the card: both switches off. */
+const NOT_ASKED = { telemetry: false, crashReports: false, asked: false };
 
 /** The game in the stored activeGame record ({ rev, game }), or null. */
 const stored = (b: { session: Map<string, unknown> }): unknown => (b.session.get("activeGame") as { game?: unknown } | undefined)?.game ?? null;
@@ -224,7 +238,7 @@ describe("game.ready", () => {
     const { b, c } = setup();
     b.openTab(1);
     await b.api.scripting.registerContentScripts([{ id: RELAY_ID } as never]);
-    await expect(c.gameReady(1, page(1))).resolves.toEqual({ held: null });
+    await expect(c.gameReady(1, page(1))).resolves.toEqual({ held: null, consent: NOT_ASKED });
     expect(b.relayRegistered()).toBe(true);
   });
 
@@ -264,7 +278,7 @@ describe("game.ready", () => {
     const { b, c } = setup();
     b.openTab(2);
     await c.gameReady(1, page(1)); // tab 1 never existed as far as tabs.get knows
-    await expect(c.gameReady(2, page(2))).resolves.toEqual({ held: null });
+    await expect(c.gameReady(2, page(2))).resolves.toEqual({ held: null, consent: NOT_ASKED });
     expect(stored(b)).toMatchObject({ tabId: 2 });
   });
 });
@@ -286,10 +300,10 @@ describe("game.linkUsed: following a link with the item in hand (Section 7.3; M1
     await c.gameReady(1, page(7));
     expect(await c.linkUsed(1, "Kettle", item("it-1"))).toBe(true);
     expect(stored(b)).toMatchObject({ spawn: { kind: "fromLink", linkText: "Kettle" }, held: item("it-1") });
-    expect(await c.gameReady(1, page(8))).toEqual({ held: item("it-1") });
+    expect(await c.gameReady(1, page(8))).toEqual({ held: item("it-1"), consent: NOT_ASKED });
     // Kept while held (ADR-024, decision 4): a reload or a Back brings it again.
     expect(stored(b)).toMatchObject({ held: item("it-1") });
-    expect(await c.gameReady(1, page(8))).toEqual({ held: item("it-1") });
+    expect(await c.gameReady(1, page(8))).toEqual({ held: item("it-1"), consent: NOT_ASKED });
   });
 
   it("empty hands clear an item left from before", async () => {
@@ -320,11 +334,11 @@ describe("game.held: what's in hand, kept through any navigation (ADR-024, decis
     await c.gameReady(1, page(7));
     expect(await c.held(1, item("it-2"))).toBe(true);
     expect(stored(b)).toMatchObject({ held: item("it-2"), spawn: { kind: "top" } });
-    expect(await c.gameReady(1, page(9))).toEqual({ held: item("it-2") }); // a mouse click on a link
-    expect(await c.gameReady(1, page(7))).toEqual({ held: item("it-2") }); // and Back
+    expect(await c.gameReady(1, page(9))).toEqual({ held: item("it-2"), consent: NOT_ASKED }); // a mouse click on a link
+    expect(await c.gameReady(1, page(7))).toEqual({ held: item("it-2"), consent: NOT_ASKED }); // and Back
     expect(await c.held(1, null)).toBe(true);
     expect(stored(b)).not.toHaveProperty("held");
-    expect(await c.gameReady(1, page(9))).toEqual({ held: null });
+    expect(await c.gameReady(1, page(9))).toEqual({ held: null, consent: NOT_ASKED });
   });
 
   it("is refused from a tab that doesn't hold the game, and with no game at all", async () => {
@@ -445,7 +459,7 @@ describe("the relay in the summon page (back/forward cache, ADR-016)", () => {
     b.openTab(1);
     await c.toggleGame(1);
     b.hooks.beforeStateCheck = (tabId) => b.unscriptable.add(tabId);
-    await expect(c.gameReady(1, page(1))).resolves.toEqual({ held: null });
+    await expect(c.gameReady(1, page(1))).resolves.toEqual({ held: null, consent: NOT_ASKED });
     expect(stored(b)).toMatchObject({ tabId: 1 });
   });
 });
@@ -574,4 +588,55 @@ describe("isWikipediaUrl", () => {
       expect(isWikipediaUrl(url)).toBe(false);
     },
   );
+});
+
+describe("stats the worker counts itself (M1 PR I)", () => {
+  const withSink = () => {
+    const b = fakeBrowser();
+    let clock = 1_000;
+    const posts: { samples: { metric: string; value: number }[] }[] = [];
+    const c = createCoordinator(b.api, () => clock, {
+      endpoint: "http://127.0.0.1:9/telemetry",
+      fetch: async (_url, init) => {
+        posts.push(JSON.parse(String(init.body)));
+        return { ok: true };
+      },
+    });
+    return { b, c, posts, tick: (ms: number) => (clock += ms) };
+  };
+
+  it("a summon, an item carried to another page and the session's length, in one batch when the game ends", async () => {
+    const { b, c, posts, tick } = withSink();
+    b.openTab(1);
+    await c.setConsent(true, false);
+    await c.toggleGame(1);
+    await c.gameReady(1, page(7));
+    await c.held(1, item("it-1"));
+    await c.gameReady(1, page(7)); // a reload: not carried anywhere
+    await c.linkUsed(1, "Kettle", item("it-1"));
+    await c.gameReady(1, page(8));
+    tick(90_500);
+    await c.endGame(1);
+    expect(posts).toEqual([
+      {
+        v: 1,
+        samples: [
+          { metric: "summons", value: 1 },
+          { metric: "items_carried", value: 1 },
+          { metric: "session_length_s", value: 90 },
+        ],
+        crashes: [],
+      },
+    ]);
+  });
+
+  it("counts nothing without consent, and the arrival says the player wasn't asked", async () => {
+    const { b, c, posts } = withSink();
+    b.openTab(1);
+    await c.toggleGame(1);
+    expect(await c.gameReady(1, page(7))).toEqual({ held: null, consent: NOT_ASKED });
+    await c.endGame(1);
+    expect(posts).toEqual([]);
+    expect(b.local.get("telemetryBuffer")).toBeUndefined();
+  });
 });

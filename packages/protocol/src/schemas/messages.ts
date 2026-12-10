@@ -70,8 +70,10 @@ export const resSchema = <T extends z.ZodType>(data: T) =>
 
 /** Reply to inventory writes: the new revision. */
 export const RevSchema = z.strictObject({ rev });
-/** Reply to game.ready (M1): the item carried in through a link, handed over once, or null. */
-export const ArrivalSchema = z.strictObject({ held: ItemSchema.nullable() });
+/** What the game knows of consent (M1 PR I): the two switches, and whether the player was asked yet. */
+export const ConsentStateSchema = z.strictObject({ telemetry: z.boolean(), crashReports: z.boolean(), asked: z.boolean() });
+/** Reply to game.ready (M1): the item in hand, or null, and the consent state. */
+export const ArrivalSchema = z.strictObject({ held: ItemSchema.nullable(), consent: ConsentStateSchema });
 /** Reply to game.shortcut. */
 export const ShortcutSchema = z.strictObject({ shortcut: z.string().max(SHORTCUT_MAX) });
 /** Reply to inventory.get, and the `inventory` record in storage (Section 7.1). */
@@ -85,6 +87,8 @@ export const ConsentSchema = z.strictObject({
   askedAt: z.int().min(0).max(Number.MAX_SAFE_INTEGER),
 });
 export type Consent = z.infer<typeof ConsentSchema>;
+/** How `consent` is stored (Section 7.2): `rev` rises on every write; null until the player answers the card. */
+export const ConsentRecordSchema = z.strictObject({ rev, consent: ConsentSchema.nullable() });
 
 /** Service worker → game. */
 export const PushSchema = z.discriminatedUnion("t", [
