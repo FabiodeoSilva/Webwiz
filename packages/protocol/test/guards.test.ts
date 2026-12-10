@@ -132,7 +132,7 @@ const CASES: Case[] = [
   ],
   ["isPropSnapshot", G.isPropSnapshot, S.PropSnapshotSchema, snapshots],
   ["isSavedSource", G.isSavedSource, S.SavedSourceSchema, sources],
-  ["isItem", G.isItem, S.ItemSchema, [item, { ...item, snapshot: snapshots[2], source: sources[1], held: false, acquiredAt: 0 }]],
+  ["isItem", G.isItem, S.ItemSchema, [item, { ...item, snapshot: snapshots[2], source: sources[1], held: false, acquiredAt: 0 }, { id: "it-sp", snapshot: snapshots[0], held: true, acquiredAt: 1, origin: "local", season: "s0" }]],
   [
     "isArrival",
     G.isArrival,

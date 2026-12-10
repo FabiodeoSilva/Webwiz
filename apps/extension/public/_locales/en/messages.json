@@ -393,6 +393,14 @@
     "message": "Your echo",
     "description": "Label over the echo: a replay of your own last run on this page (S12; echoes are always labeled)."
   },
+  "toastPageClosed": {
+    "message": "This room of the Great Library is closed to wizards: its forms are for readers only.",
+    "description": "Toast when the game is summoned on an account or settings special page, which it never plays (ADR-024, amendment 1)."
+  },
+  "toastNoEchoKept": {
+    "message": "No echoes are kept in this room of the Great Library.",
+    "description": "Toast when Race your echo is chosen on a special page, where no runs are recorded (ADR-024, amendment 1)."
+  },
   "toastNoEcho": {
     "message": "No echo here yet: play a while, and your run is kept when you leave the page.",
     "description": "Toast when Race your echo finds no saved run for this page (S12)."

@@ -64,7 +64,7 @@ test("a run is recorded at 10 Hz with its props' messages, and kept on the devic
   expect(isGhostRun(run)).toBe(true);
   expect(ghostBytes(run)).toBeLessThanOrEqual(MAX_GHOST_BYTES);
   expect(run.widthPx).toBe(1280);
-  expect((await status(serviceWorker)).ghost.recording.frames).toBeGreaterThan(40); // over 4 s at 10 Hz
+  expect((await status(serviceWorker)).ghost.recording!.frames).toBeGreaterThan(40); // over 4 s at 10 Hz
   expect(run.events.map((e) => e.kind)).toEqual(["grab", "throw", "settle"]);
   const thrown = run.events[1]!;
   expect(thrown.kind === "throw" && thrown.throw.flightMs).toBeGreaterThan(0);

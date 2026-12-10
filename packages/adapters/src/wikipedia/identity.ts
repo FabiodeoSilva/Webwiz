@@ -36,11 +36,24 @@ const displayedRevision = (config: string, location: URL): number | null => {
 export const readPageIdentity = (doc: Document, location: URL): PageRef | null => {
   const lang = langFromHost(location.host);
   if (!lang) return null;
-  // Only inline scripts in the head, where MediaWiki writes its config; never body text.
-  const config = [...doc.head.querySelectorAll("script:not([src])")]
-    .map((s) => s.textContent ?? "")
-    .find((t) => t.includes('"wgArticleId"'));
+  const config = configText(doc);
   if (!config) return null;
   const candidate = { lang, pageId: field(config, "wgArticleId"), rev: displayedRevision(config, location) };
   return isPageRef(candidate) ? candidate : null;
 };
+
+/** MediaWiki's inline config, from the head's inline scripts only; never body text. */
+const configText = (doc: Document): string | undefined =>
+  [...doc.head.querySelectorAll("script:not([src])")].map((s) => s.textContent ?? "").find((t) => t.includes('"wgArticleId"'));
+
+/**
+ * A special page's canonical name ("Search", "Userlogin"), as MediaWiki writes it in
+ * `wgCanonicalSpecialPageName` whatever the edition calls the page, or null when the
+ * config has none (ADR-024, amendment 1). Letters, digits and a few marks only.
+ */
+export const specialPageOf = (doc: Document): string | null => {
+  const config = configText(doc);
+  const match = config ? /"wgCanonicalSpecialPageName"\s*:\s*"([A-Za-z0-9_-]{1,64})"/.exec(config) : null;
+  return match?.[1] ?? null;
+};
+

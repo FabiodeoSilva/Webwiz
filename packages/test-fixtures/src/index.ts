@@ -27,9 +27,10 @@ export type FixturePair = Omit<FixturePage, "stylesheets" | "skin">;
 export type FixtureRevision = FixturePair & { newRev: number };
 /**
  * `others`: other editions and namespaces (ADR-024, decision 7), legacy Vector 2022;
- * outside the goldens, S11 and the start-up limits.
+ * outside the goldens, S11 and the start-up limits. `specials`: special pages (ADR-024,
+ * amendment 1), page ID and revision 0, English, legacy Vector 2022.
  */
-export type FixtureManifest = { pages: FixturePage[]; pairs?: FixturePair[]; skins?: FixturePage[]; revisions?: FixtureRevision[]; others?: FixturePage[]; resources: Record<string, string> };
+export type FixtureManifest = { pages: FixturePage[]; pairs?: FixturePair[]; skins?: FixturePage[]; revisions?: FixtureRevision[]; others?: FixturePage[]; specials?: FixturePage[]; resources: Record<string, string> };
 
 const root = new URL("../", import.meta.url);
 const readGz = (relative: string): string => gunzipSync(readFileSync(new URL(relative, root))).toString("utf8");
@@ -78,6 +79,9 @@ export const findPage = (pageName: string, engine: Engine = "legacy", skin: Skin
 
 /** A page of another edition or namespace, by edition and page name (ADR-024, decision 7). */
 export const findOther = (lang: string, pageName: string): FixturePage | undefined => manifest().others?.find((p) => p.lang === lang && p.pageName === pageName);
+
+/** A special page, by its page name ("Special:Search"; ADR-024, amendment 1). */
+export const findSpecial = (pageName: string): FixturePage | undefined => manifest().specials?.find((p) => p.pageName === pageName);
 
 /** A saved stylesheet, by the absolute URL the page links to, or null. */
 export const resource = (url: string): string | null => {

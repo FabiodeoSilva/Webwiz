@@ -98,7 +98,7 @@ test("with consent: closed-list samples and a scrubbed crash report reach the si
   await page.goto(KETTLE);
   await toggleGame(serviceWorker, KETTLE);
   await expect.poll(async () => (await gameStatus(serviceWorker, KETTLE))?.menu).toBe("consent");
-  const ref = (await gameStatus(serviceWorker, KETTLE))!.page;
+  const ref = (await gameStatus(serviceWorker, KETTLE))!.page!;
   // Focus starts on Play: back to the crash reports switch, then the stats switch.
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Space");

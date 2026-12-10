@@ -37,6 +37,7 @@ describe("requests: game → service worker", () => {
 
   it.each([
     { v: 1, t: "game.ready", page: { lang: "en", pageId: 242672, rev: 1387199350 } },
+    { v: 1, t: "game.ready", page: null },
     { v: 1, t: "game.toggle" },
     { v: 1, t: "game.shortcut" },
     { v: 1, t: "relay.pageLoaded" },

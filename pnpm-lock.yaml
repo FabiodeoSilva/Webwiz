@@ -184,6 +184,8 @@ importers:
         specifier: 21.0.4
         version: 21.0.4
 
+  tools/namespaces: {}
+
   tools/tuning-panel:
     dependencies:
       '@webwiz/content':

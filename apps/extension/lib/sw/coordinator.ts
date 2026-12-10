@@ -170,12 +170,16 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     }
   };
 
+  /** Two pages are the same only with an identity each: special pages never match. */
+  const samePage = (a: PageRef | null, b: PageRef | null): boolean => a !== null && b !== null && a.lang === b.lang && a.pageId === b.pageId;
+
   /**
    * The game started on an eligible article in the sender's tab. Returns the item
    * in hand and keeps it (ADR-024, decision 4): whatever brought the page here (a
    * link followed with F or V, a mouse click, Back, a reload), it arrives held.
+   * `page` is null on a special page, which has no identity (ADR-024, amendment 1).
    */
-  const gameReady = async (tabId: number, page: PageRef): Promise<Arrival> => {
+  const gameReady = async (tabId: number, page: PageRef | null): Promise<Arrival> => {
     const written = store.write((current): ActiveGame => {
       if (!current) return { tabId, startedAt: now(), hp: STARTING_HP, spawn: { kind: "top" }, lastPage: page };
       return { ...current, tabId, lastPage: page };
@@ -191,7 +195,7 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
       // A summon (link travel and reloads keep the record): what waited goes first.
       await telemetry.flush();
       await telemetry.count({ metric: "summons", value: 1 });
-    } else if (res.previous.held && res.previous.lastPage.pageId !== page.pageId) {
+    } else if (res.previous.held && !samePage(res.previous.lastPage, page)) {
       await telemetry.count({ metric: "items_carried", value: 1 }); // arrived on another page holding it
     }
     const arrival: Arrival = { held: res.previous?.held ?? null, consent: await telemetry.state() };

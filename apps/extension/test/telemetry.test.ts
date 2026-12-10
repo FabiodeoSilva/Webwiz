@@ -114,9 +114,12 @@ describe("batches", () => {
     expect(buffered().samples).toEqual([frame]);
   });
   it("never go with an empty endpoint, and the buffer stays bounded", async () => {
-    const { t, posts, buffered } = setup("");
+    const { t, local, posts, buffered } = setup("");
     await t.setConsent(true, false);
-    for (let i = 0; i < MAX_BATCH_SAMPLES + 10; i++) await t.count(frame);
+    // Start just under the bound and count past it: each count re-reads and validates
+    // the whole buffer, so filling it one sample at a time is quadratic (slow on CI).
+    local.data.set(TELEMETRY_BUFFER_KEY, { rev: 1, samples: Array.from({ length: MAX_BATCH_SAMPLES - 5 }, () => frame), crashes: [], added: 0 });
+    for (let i = 0; i < 15; i++) await t.count(frame);
     expect(await t.flush()).toBe(false);
     expect(posts).toEqual([]);
     expect(buffered().samples).toHaveLength(MAX_BATCH_SAMPLES);

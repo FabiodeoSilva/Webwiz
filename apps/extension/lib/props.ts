@@ -14,7 +14,7 @@
 // The hit test reads layout, so a grab press is handled in the task after the frame
 // (with the scan), never inside the frame (ADR-019).
 import { anchorAt, createClassifier, elementOf, graphemeStarts, liftableAt, liftableAtAnchor, wikiPath, readPage, textStyleOf, type GrabTarget, type Reading, type TextStyle } from "@webwiz/adapters";
-import { ABILITIES, type GrabGranularity, type PropPhysics } from "@webwiz/content";
+import { ABILITIES, EDITION_NAMESPACES, type GrabGranularity, type PropPhysics } from "@webwiz/content";
 import {
   blockRef,
   codePointStart,
@@ -158,8 +158,8 @@ export type LinkProp = { obj: ObjectId; href: string | null; text: string; box: 
 
 export type PropsOptions = {
   doc: Document;
-  /** This page, for saved anchors. */
-  page: PageRef;
+  /** This page, for saved anchors; null on a special page, where nothing is anchored (ADR-024, amendment 1). */
+  page: PageRef | null;
   win: Window;
   root: Element;
   layer: DocumentLayer;
@@ -237,7 +237,7 @@ export const createProps = (o: PropsOptions) => {
     const r = read();
     const found = r.table.resolve(target.anchor.block);
     const block = found.index === null ? undefined : r.blocks[found.index];
-    return block ? savedSource(o.page, target.anchor, block, r.table) : null;
+    return block && o.page ? savedSource(o.page, target.anchor, block, r.table) : null;
   };
 
   const lookOfPage = () => {
@@ -268,7 +268,7 @@ export const createProps = (o: PropsOptions) => {
       case "heading":
         return { kind: "heading", text: clip(t.text ?? ""), role: t.el.localName === "h2" ? "h2" : "h3", ...styleOf(t.el), w, h };
       case "link": {
-        const href = wikiPath(t.el, new URL(o.win.location.href));
+        const href = wikiPath(t.el, new URL(o.win.location.href), EDITION_NAMESPACES);
         return { kind: "link", text: clip(t.text ?? ""), role: "link", ...(href !== null ? { href } : {}), ...styleOf(t.el), w, h };
       }
       case "word": {
@@ -368,7 +368,7 @@ export const createProps = (o: PropsOptions) => {
     if (!p) return;
     let target: GrabTarget | null = null;
     const src = item.source;
-    if (src.lang === o.page.lang && src.pageId === o.page.pageId) {
+    if (src && o.page && src.lang === o.page.lang && src.pageId === o.page.pageId) {
       const t = liftableAtAnchor(read(), classifier, o.root, src.anchor, grainOf(item.snapshot));
       if (t && !taken(t.box) && !holes.refusal(t, read()) && sameThing(snapshotOf(t), item.snapshot)) target = t;
     }
@@ -389,7 +389,7 @@ export const createProps = (o: PropsOptions) => {
       anchor,
       from: "link",
       outside: false,
-      item: { id: item.id, acquiredAt: item.acquiredAt, source: item.source },
+      item: { id: item.id, acquiredAt: item.acquiredAt, source: item.source ?? null },
       body: null,
       view: null,
       hole: null,
@@ -407,8 +407,12 @@ export const createProps = (o: PropsOptions) => {
    */
   const heldItem = (): Item | null => {
     const p = carried();
-    if (!p || p.phase !== "carried" || !p.item.source) return null;
-    return { id: p.item.id, snapshot: p.snapshot, source: p.item.source, held: true, acquiredAt: p.item.acquiredAt, origin: "local", season: "s0" };
+    // Lifted around the article: no saved anchor, so it never travels (ADR-024, decision 6). Lifted on a
+    // special page: no page to anchor to, and it travels all the same, with no source (amendment 1).
+    // An item carried in travels on, source or not.
+    if (!p || p.phase !== "carried" || p.outside || (p.from === "page" && !p.item.source && o.page !== null)) return null;
+    const source = p.item.source ? { source: p.item.source } : {};
+    return { id: p.item.id, snapshot: p.snapshot, ...source, held: true, acquiredAt: p.item.acquiredAt, origin: "local", season: "s0" };
   };
 
   /** grab.request → grab.granted: only then is anything lifted. */

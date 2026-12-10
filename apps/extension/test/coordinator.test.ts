@@ -234,6 +234,16 @@ describe("game.ready", () => {
     expect(stored(b)).toMatchObject({ tabId: 1, startedAt: 1_000, lastPage: page(8) });
   });
 
+  it("on a special page, records the game with no page, and keeps the item in hand (ADR-024, amendment 1)", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    await c.gameReady(1, null);
+    expect(stored(b)).toEqual({ tabId: 1, startedAt: 1_000, hp: 100, spawn: { kind: "top" }, lastPage: null });
+    expect(b.relayRegistered()).toBe(true);
+    await c.gameReady(1, page(7));
+    expect(stored(b)).toMatchObject({ tabId: 1, startedAt: 1_000, lastPage: page(7) });
+  });
+
   it("tolerates a relay still registered from an earlier worker life", async () => {
     const { b, c } = setup();
     b.openTab(1);

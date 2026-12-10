@@ -299,7 +299,11 @@
     "https://ja.wikipedia.org/w/load.php?lang=ja&modules=site.styles&only=styles&skin=vector-2022": "resources/e8aae4e71247ae74.css.gz",
     "https://de.wikipedia.org/w/load.php?lang=de&modules=ext.cite.styles%7Cext.flaggedRevs.basic%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cmediawiki.codex.messagebox.styles%7Cmediawiki.page.gallery.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/ef6082d7bfc30656.css.gz",
     "https://de.wikipedia.org/w/load.php?lang=de&modules=ext.gadget.citeRef%2CdefaultPlainlinks%2Cdewiki-logo%2CdewikiCommonHide%2CdewikiCommonLayout%2CdewikiCommonStyle%2CdewikiDarkmode&only=styles&skin=vector-2022": "resources/be25aea39a34597c.css.gz",
-    "https://de.wikipedia.org/w/load.php?lang=de&modules=site.styles&only=styles&skin=vector-2022": "resources/8dac59c52f21e291.css.gz"
+    "https://de.wikipedia.org/w/load.php?lang=de&modules=site.styles&only=styles&skin=vector-2022": "resources/8dac59c52f21e291.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.advancedSearch.initialstyles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cmediawiki.codex.messagebox.styles%7Cmediawiki.helplink%2Cspecial%7Cmediawiki.special.search.styles%7Cmediawiki.widgets.SearchInputWidget.styles%7Cmediawiki.widgets.styles%7Coojs-ui-core.icons%2Cstyles%7Coojs-ui.styles.indicators%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles&only=styles&skin=vector-2022": "resources/f53fb5ead2de20b6.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=codex-styles%7Cext.flaggedRevs.basic%7Cext.ores.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.feedlink%2Chelplink%7Cmediawiki.interface.helpers.linker.styles%7Cmediawiki.interface.helpers.styles%7Cmediawiki.rcfilters.filters.base.styles%7Cmediawiki.special.changeslist%7Cmediawiki.special.changeslist.legend%7Cmediawiki.widgets.styles%7Coojs-ui-core.icons%2Cstyles%7Coojs-ui.styles.indicators%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.miscStyles&only=styles&skin=vector-2022": "resources/5952bb84940658da.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.webauthn.passwordlessLogin.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles&only=styles&skin=vector-2022": "resources/302c6f1878667062.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.advancedSearch.initialstyles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cmediawiki.codex.messagebox.styles%7Cmediawiki.helplink%2Cspecial%7Cmediawiki.pager.codex.styles%7Cmediawiki.special.search.interwikiwidget.styles%7Cmediawiki.special.search.styles%7Cmediawiki.widgets.SearchInputWidget.styles%7Cmediawiki.widgets.styles%7Coojs-ui-core.icons%2Cstyles%7Coojs-ui.styles.icons-wikimedia%2Cindicators%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles&only=styles&skin=vector-2022": "resources/bfdd0185ce9637a8.css.gz"
   },
   "pairs": [
     {
@@ -2090,6 +2094,53 @@
         "https://ja.wikipedia.org/w/load.php?lang=ja&modules=site.styles&only=styles&skin=vector-2022"
       ],
       "capturedAt": "2026-12-10T02:39:43.365Z"
+    }
+  ],
+  "specials": [
+    {
+      "lang": "en",
+      "title": "RecentChanges",
+      "pageName": "Special:RecentChanges",
+      "pageId": 0,
+      "rev": 0,
+      "engine": "legacy",
+      "url": "https://en.wikipedia.org/wiki/Special%3ARecentChanges?useparsoid=0",
+      "file": "specials/en/Special_RecentChanges.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=codex-styles%7Cext.flaggedRevs.basic%7Cext.ores.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.feedlink%2Chelplink%7Cmediawiki.interface.helpers.linker.styles%7Cmediawiki.interface.helpers.styles%7Cmediawiki.rcfilters.filters.base.styles%7Cmediawiki.special.changeslist%7Cmediawiki.special.changeslist.legend%7Cmediawiki.widgets.styles%7Coojs-ui-core.icons%2Cstyles%7Coojs-ui.styles.indicators%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.miscStyles&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-10T16:46:14.983Z"
+    },
+    {
+      "lang": "en",
+      "title": "Search",
+      "pageName": "Special:Search",
+      "pageId": 0,
+      "rev": 0,
+      "engine": "legacy",
+      "url": "https://en.wikipedia.org/wiki/Special%3ASearch?useparsoid=0&search=kettle&fulltext=1",
+      "file": "specials/en/Special_Search.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.advancedSearch.initialstyles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cmediawiki.codex.messagebox.styles%7Cmediawiki.helplink%2Cspecial%7Cmediawiki.pager.codex.styles%7Cmediawiki.special.search.interwikiwidget.styles%7Cmediawiki.special.search.styles%7Cmediawiki.widgets.SearchInputWidget.styles%7Cmediawiki.widgets.styles%7Coojs-ui-core.icons%2Cstyles%7Coojs-ui.styles.icons-wikimedia%2Cindicators%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-10T16:48:03.327Z"
+    },
+    {
+      "lang": "en",
+      "title": "UserLogin",
+      "pageName": "Special:UserLogin",
+      "pageId": 0,
+      "rev": 0,
+      "engine": "legacy",
+      "url": "https://en.wikipedia.org/wiki/Special%3AUserLogin?useparsoid=0",
+      "file": "specials/en/Special_UserLogin.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.webauthn.passwordlessLogin.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-10T16:46:17.676Z"
     }
   ]
 }

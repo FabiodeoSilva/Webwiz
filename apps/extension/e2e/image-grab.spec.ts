@@ -2,7 +2,7 @@
 // article's first sizeable image from standing on it and from standing beside it.
 // The target under the hands is chosen by distance to its box, not to its centre.
 import type { Page, Worker } from "@playwright/test";
-import { articleUrl, expect, gameStatus, gameCall, test, toggleGame } from "./fixtures";
+import { articleUrl, expect, gameStatus, gameCall, test, toggleGame, workerState } from "./fixtures";
 
 /** The placeholder wizard's box (render's WIZARD_SIZE). */
 const WIZARD = { w: 18, h: 44 };
@@ -41,6 +41,9 @@ for (const name of PAGES) {
     await liftWithE(page, serviceWorker, url, { x: img.x + img.w / 2 - WIZARD.w / 2, y: img.y - WIZARD.h - 4 });
     await gameCall(serviceWorker, url, "dropCarried");
     await expect.poll(async () => (await status(serviceWorker, url)).props.props[0]?.phase, { timeout: 15_000 }).not.toBe("carried");
+    // The worker must have recorded the drop before the reload: otherwise, at 250 ms, the
+    // game comes back with the image still in hand and E throws it instead of lifting one.
+    await expect.poll(async () => (await workerState(serviceWorker)).activeGame?.held ?? null, { timeout: 15_000 }).toBeNull();
     await page.reload(); // the game comes back through the relay (ADR-016): no summon
     await expect.poll(async () => (await gameStatus(serviceWorker, url))?.playing, { timeout: 15_000 }).toBe(true);
 

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium, test as base, type BrowserContext, type Page, type Worker } from "@playwright/test";
-import { findOther, findPage, pageHtml, resource, type Skin } from "@webwiz/test-fixtures";
+import { findOther, findPage, findSpecial, pageHtml, resource, type Skin } from "@webwiz/test-fixtures";
 import type { GameStatus } from "../lib/game-instance";
 import type { Item } from "@webwiz/protocol";
 
@@ -58,7 +58,9 @@ export const serveWikipedia = async (context: BrowserContext): Promise<void> => 
     // Another edition or namespace (ADR-024, decision 7): by the host's edition and the title.
     const lang = /^([a-z][a-z0-9-]*)\.wikipedia\.org$/.exec(parsed.host)?.[1] ?? "en";
     const other = name && engine === "legacy" && skin === "vector-2022" ? findOther(lang, name) : undefined;
-    const captured = other ?? (name && lang === "en" ? findPage(name, engine, skin) : undefined);
+    // A special page (ADR-024, amendment 1): English, legacy Vector 2022, by its name.
+    const special = name && lang === "en" && engine === "legacy" && skin === "vector-2022" ? findSpecial(name) : undefined;
+    const captured = other ?? special ?? (name && lang === "en" ? findPage(name, engine, skin) : undefined);
     if (captured) {
       await route.fulfill({ contentType: "text/html; charset=utf-8", body: pageHtml(captured) });
       return;
@@ -147,7 +149,7 @@ export const gameStatus = (sw: Worker, url: string) => callHook<GameStatus | nul
 /** Injects game.js directly, bypassing the toggle. */
 export const injectGame = (sw: Worker, url: string) => callHook<void>(sw, url, "inject");
 
-type ActiveGameRecord = { tabId: number; lastPage: { lang: string; pageId: number; rev: number }; held?: Item } | null;
+type ActiveGameRecord = { tabId: number; lastPage: { lang: string; pageId: number; rev: number } | null; held?: Item } | null;
 
 /** The worker's view: registered content-script IDs, the active game, and relay messages handled. */
 export const workerState = (sw: Worker): Promise<{ registered: string[]; activeGame: ActiveGameRecord; relayMessages: number }> =>

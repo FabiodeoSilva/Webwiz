@@ -14,12 +14,14 @@ export const GAME_ENDED_KEY = "__webwizGameEnded";
 
 /** A ghost run being recorded, and the echo being replayed if any (S12). */
 export type GhostStatus = {
-  recording: { bytes: number; full: boolean; frames: number };
+  /** Null on a special page: nothing is recorded there (ADR-024, amendment 1). */
+  recording: { bytes: number; full: boolean; frames: number } | null;
   replay: { frames: number; of: number; unplaced: number; echo: { x: number; y: number } | null; props: { obj: string; mode: string; at: { x: number; y: number } | null }[]; finished: boolean } | null;
 };
 
 /** `menu`: the pause menu's view, or null while playing (M1 PR F). */
-export type GameStatus = PlayStatus & { page: PageRef; menu: PauseView | null; ghost: GhostStatus };
+/** `page`: null on a special page, which has no identity (ADR-024, amendment 1). */
+export type GameStatus = PlayStatus & { page: PageRef | null; menu: PauseView | null; ghost: GhostStatus };
 
 export type GameInstance = {
   dismiss(): void;

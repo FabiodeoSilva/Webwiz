@@ -111,8 +111,11 @@ export const ItemSchema = z.strictObject({
   id: token(),
   /** The only drawing source (ADR-008). */
   snapshot: PropSnapshotSchema,
-  /** Where it came from (ADR-001), computed lazily. */
-  source: SavedSourceSchema,
+  /**
+   * Where it came from (ADR-001), computed lazily. Absent for an item lifted on a
+   * special page, which has no page identity (ADR-024, amendment 1): it has no home anywhere.
+   */
+  source: SavedSourceSchema.optional(),
   held: z.boolean(),
   acquiredAt: timestampMs,
   /** Season 0: never economy data (ADR-011). */
@@ -132,7 +135,8 @@ export const ActiveGameSchema = z.strictObject({
     z.strictObject({ kind: z.literal("top") }),
     z.strictObject({ kind: z.literal("fromLink"), linkText: utf16Max(LINK_TEXT_MAX) }),
   ]),
-  lastPage: PageRefSchema,
+  /** Null while the game is on a special page, which has no page identity (ADR-024, amendment 1). */
+  lastPage: PageRefSchema.nullable(),
   /**
    * The item in the wizard's hands (M1, ADR-021 decision 5; ADR-024 decision 4):
    * written with game.held on every confirmed grab and with game.linkUsed, kept

@@ -28,7 +28,7 @@ CI evidence: none new. Actions has been offline since group 3 (billing), and the
 
 ## 1. Playable on any English article (met)
 
-Eligibility is any `action-view` page in every namespace and edition (P5, ADR-024 decision 7). The only exception is special pages, which have page ID 0 and stay ineligible pending a ruling. Evidence:
+Eligibility is any `action-view` page in every namespace and edition (P5, ADR-024 decision 7). The only exception is special pages, which have page ID 0 and stay ineligible pending a ruling. *As built (K2, ADR-024 amendment 1): special pages now play with no page identity, except the account and settings pages on the deny list.* Evidence:
 - `e2e/play.spec.ts`, `layout-scan.spec.ts` and `startup.spec.ts` run on every full-page fixture.
 - `e2e/editions.spec.ts` covers he, ja, de, `Talk:Kettle` and `Category:Kitchenware`.
 - `e2e/whole-page.spec.ts` grabs things outside the article (P4).

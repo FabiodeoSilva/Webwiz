@@ -7,3 +7,5 @@ export * from "./props.js";
 export * from "./inspect.js";
 export * from "./reactions.js";
 export * from "./abilities.js";
+export * from "./specialPages.js";
+export * from "./namespaces.js";

@@ -6,6 +6,7 @@
 //   pnpm capture --content-only Water Benzene                (spike S5's page pairs)
 //   pnpm capture --engine legacy --skin vector Photosynthesis (another skin, for S11)
 //   pnpm capture --revisions Water Benzene                    (S11's revision pairs)
+//   pnpm capture --special "Special:Search?search=kettle" Special:UserLogin  (special pages, ADR-024 amendment 1)
 //
 // - Each page is captured from its normal page view with the engine named
 //   explicitly (owner decision D4, ratified with week 3 ruling 4): `?useparsoid=0`
@@ -38,6 +39,10 @@
 //   them all again, once. The manifest is saved after each article.
 // - Everything is gzip-compressed under packages/test-fixtures, with a manifest
 //   and ATTRIBUTION.md (Wikipedia text is CC BY-SA 4.0). Images are never saved.
+// - `--special` saves a special page (namespace -1; English, legacy Vector 2022) as
+//   it shows to an anonymous reader, for ADR-024's amendment 1. A special page has
+//   no page ID or revision (both 0): listed apart (`specials` in the manifest), and
+//   attributed by its address and capture date.
 // Fixtures are never edited by hand: recapture instead.
 
 import { createHash } from "node:crypto";
@@ -87,7 +92,7 @@ export type RevisionEntry = PairEntry & { newRev: number };
  * Not in the normalization goldens, S11 or the start-up limits (their anchors resolve
  * at most medium until an edition has goldens).
  */
-export type Manifest = { pages: PageEntry[]; pairs?: PairEntry[]; skins?: PageEntry[]; revisions?: RevisionEntry[]; others?: PageEntry[]; resources: Record<string, string> };
+export type Manifest = { pages: PageEntry[]; pairs?: PairEntry[]; skins?: PageEntry[]; revisions?: RevisionEntry[]; others?: PageEntry[]; specials?: PageEntry[]; resources: Record<string, string> };
 
 /** The page view of an article in one engine and skin, the way a reader asks for it. */
 export const pageUrl = (title: string, engine: Engine, skin: Skin = "vector-2022", lang = "en"): string => {
@@ -159,7 +164,7 @@ export const attribution = (m: Manifest): string =>
     "",
     "The pages in `pages/` are copies of Wikipedia articles, saved by `tools/fixture-capture` as test fixtures.",
     "Their text is by Wikipedia's contributors and licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/);",
-    "the history of each revision lists its authors. Scripts were removed; images were not saved. The pages in `pairs/` keep only the article content; those in `skins/` are other skins of the same revisions (legacy Vector, and the mobile site); those in `revisions/` are the article content of an earlier revision; those in `others/` are pages of other editions and namespaces. Wikipedia is a trademark of the Wikimedia Foundation.",
+    "the history of each revision lists its authors. Scripts were removed; images were not saved. The pages in `pairs/` keep only the article content; those in `skins/` are other skins of the same revisions (legacy Vector, and the mobile site); those in `revisions/` are the article content of an earlier revision; those in `others/` are pages of other editions and namespaces; those in `specials/` are special pages (listings and forms with no revision of their own), as they showed on the date given. Wikipedia is a trademark of the Wikimedia Foundation.",
     "",
     "| Page | Revision | Engines | Captured |",
     "| --- | --- | --- | --- |",
@@ -179,6 +184,7 @@ export const attribution = (m: Manifest): string =>
         ({ p, engines }) =>
           `| [${p.title}](${originOf(p.lang)}/wiki/${encodeURIComponent(p.pageName)}) | [${p.rev}](${originOf(p.lang)}/w/index.php?oldid=${p.rev}) (page ${p.pageId}) | ${engines} | ${p.capturedAt.slice(0, 10)} |`,
       ),
+    ...(m.specials ?? []).map((p) => `| [${p.title}](${originOf(p.lang)}/wiki/${encodeURIComponent(p.pageName)}) | special page, no revision | ${p.engine} | ${p.capturedAt.slice(0, 10)} |`),
     "",
   ].join("\n");
 
@@ -282,6 +288,46 @@ const findById = (n: Node, id: string): Element | null => {
   return null;
 };
 
+/** A special page (ADR-024, amendment 1): page ID and revision 0, its canonical name in the config. */
+export const captureSpecial = async (title: string, manifest: Manifest): Promise<Staged<PageEntry>> => {
+  // "Special:Search?search=kettle": a query a reader would send (a search's results), kept in the URL.
+  const [name = "", query] = title.split("?", 2);
+  const url = `${pageUrl(name, "legacy")}${query ? `&${new URLSearchParams(query).toString()}` : ""}`;
+  const doc = parse(await fetchText(url));
+  const config = stripScripts(doc);
+  if (!config) throw new Error(`${title}: no inline MediaWiki config script`);
+  // configField reads unsigned numbers only; the special namespace is -1.
+  const namespace = Number(/"wgNamespaceNumber"\s*:\s*(-?\d+)/.exec(config)?.[1] ?? NaN);
+  const pageId = Number(configField(config, "wgArticleId"));
+  const pageName = JSON.parse(configField(config, "wgPageName") ?? '""') as string;
+  const displayTitle = JSON.parse(configField(config, "wgTitle") ?? '""') as string;
+  const special = JSON.parse(configField(config, "wgCanonicalSpecialPageName") ?? '""') as string;
+  if (namespace !== -1 || pageId !== 0 || !pageName || !special) throw new Error(`${title}: not a special page (namespace ${namespace}, page ${pageId}, name "${special}")`);
+  const stylesheets: string[] = [];
+  walk(doc, (el) => {
+    if (el.tagName === "link" && attr(el, "rel") === "stylesheet" && attr(el, "href")) stylesheets.push(new URL(attr(el, "href")!, url).href);
+  });
+  const resources: { css: string; file: string; text: string }[] = [];
+  for (const css of stylesheets) {
+    if (manifest.resources[css]) continue;
+    resources.push({ css, file: `resources/${createHash("sha1").update(css).digest("hex").slice(0, 16)}.css.gz`, text: await fetchText(css) });
+  }
+  const file = `specials/en/${pageName.replace(/[^A-Za-z0-9_().-]/g, "_")}.html.gz`;
+  const html = serialize(doc);
+  const entry: PageEntry = { lang: "en", title: displayTitle, pageName, pageId: 0, rev: 0, engine: "legacy", url, file, stylesheets, capturedAt: new Date().toISOString() };
+  return {
+    entry,
+    commit: () => {
+      for (const r of resources) {
+        writeGz(r.file, r.text);
+        manifest.resources[r.css] = r.file;
+      }
+      writeGz(file, html);
+      manifest.specials = [...(manifest.specials ?? []).filter((p) => p.pageName !== pageName), entry];
+    },
+  };
+};
+
 /** The article content only (`#mw-content-text`, scripts dropped), for S5's page pairs. */
 export const captureContent = async (title: string, manifest: Manifest, engine: Engine): Promise<Staged<PairEntry>> => {
   const url = pageUrl(title, engine);
@@ -380,6 +426,8 @@ const main = async () => {
   if (revisions) args.splice(args.indexOf("--revisions"), 1);
   const other = args.includes("--other");
   if (other) args.splice(args.indexOf("--other"), 1);
+  const specials = args.includes("--special");
+  if (specials) args.splice(args.indexOf("--special"), 1);
   const langAt = args.indexOf("--lang");
   const lang = langAt >= 0 ? args.splice(langAt, 2)[1] ?? "" : "en";
   const engines: Engine[] = choice === "both" ? ["legacy", "parsoid"] : choice === "legacy" || choice === "parsoid" ? [choice] : [];
@@ -399,10 +447,22 @@ const main = async () => {
     manifest.pages.sort((a, b) => a.pageName.localeCompare(b.pageName));
     manifest.pairs?.sort((a, b) => a.pageName.localeCompare(b.pageName) || a.engine.localeCompare(b.engine));
     manifest.others?.sort((a, b) => a.lang.localeCompare(b.lang) || a.pageName.localeCompare(b.pageName));
+    manifest.specials?.sort((a, b) => a.pageName.localeCompare(b.pageName));
     manifest.skins?.sort((a, b) => a.pageName.localeCompare(b.pageName) || (a.skin ?? "").localeCompare(b.skin ?? "") || a.engine.localeCompare(b.engine));
     writeFileSync(join(FIXTURES_DIR, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
     writeFileSync(join(FIXTURES_DIR, "ATTRIBUTION.md"), attribution(manifest));
   };
+  if (specials) {
+    if (args.length === 0 || at >= 0 || skinAt >= 0 || contentOnly || revisions || other || langAt >= 0) throw new Error("Usage: pnpm capture --special <Special:Title> [<Special:Title>...]");
+    for (const title of args) {
+      const item = await captureSpecial(title, manifest);
+      item.commit();
+      save();
+      console.log(`saved ${item.entry.pageName}`);
+      await pause();
+    }
+    return;
+  }
   if (revisions) {
     for (const title of args) {
       const item = await captureRevision(title, manifest, pause);
