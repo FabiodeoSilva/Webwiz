@@ -1,21 +1,12 @@
-// Eligibility (extension doc, Section 5.2): a main-namespace article in normal view.
-// MediaWiki marks the namespace and the action on <body>. The selectors are
-// verified on captured pages in spike S4.
-import { langFromHost } from "./identity.js";
+// Eligibility (extension doc, Section 5.2; ADR-024, decision 7): any page of any
+// Wikipedia edition in normal view, every namespace, both skins. MediaWiki marks the
+// namespace and the action on <body>. Not the editor, history or diff views.
+//
+// Special pages (namespace -1) aren't eligible yet: they have no page ID (0), and the
+// page identity every game records requires one (`PageRef`); playing them needs a
+// format change, which decision 7 rules out. Pending a ruling.
 
-export const isEligibleArticle = (doc: Document): boolean => {
+export const isEligiblePage = (doc: Document): boolean => {
   const classes = doc.body?.classList;
-  return !!classes && classes.contains("mediawiki") && classes.contains("ns-0") && classes.contains("action-view");
-};
-
-/**
- * Season 0 plays on the English edition only (week 4 ruling 1; ADR doc, ADR-014).
- * The required host permission still covers every edition: other editions get a
- * toast and the game exits. Right-to-left editions are a Season 1 item.
- */
-export const SEASON_EDITIONS: readonly string[] = ["en"];
-
-export const isSupportedEdition = (host: string): boolean => {
-  const lang = langFromHost(host);
-  return lang !== null && SEASON_EDITIONS.includes(lang);
+  return !!classes && classes.contains("mediawiki") && classes.contains("action-view") && !classes.contains("ns-special");
 };

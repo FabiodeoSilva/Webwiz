@@ -25,7 +25,7 @@ type DocPropSnapshot = {
   label?: string | undefined;
   colors?: { fg: string; bg: string } | undefined;
   href?: string | undefined;
-  style?: { family: string; sizePx: number; weight: number; italic: boolean; color: string } | undefined;
+  style?: { family: string; sizePx: number; weight: number; italic: boolean; color: string; dir?: "rtl" | undefined } | undefined;
   img?: { src: string; w: number; h: number } | undefined;
   w: number;
   h: number;
@@ -139,11 +139,13 @@ describe("PropSnapshot (ADR-008)", () => {
         h: 1.4,
       },
     ],
+    ["a right-to-left word (ADR-024, decision 7)", { kind: "word", text: "קומקום", role: "body", style: { ...STYLE, dir: "rtl" }, w: 3, h: 1 }],
   ])("accepts %s", (_name, snapshot) => {
     expect(PropSnapshotSchema.parse(snapshot)).toEqual(snapshot);
   });
 
   it.each<readonly [string, unknown]>([
+    ["a direction other than rtl", { kind: "word", text: "x", role: "body", style: { ...STYLE, dir: "ltr" }, w: 1, h: 1 }],
     ["text over 200 UTF-16 units", { ...heading, text: "x".repeat(201) }],
     ["a zero width", { ...heading, w: 0 }],
     ["an infinite height", { ...heading, h: Number.POSITIVE_INFINITY }],

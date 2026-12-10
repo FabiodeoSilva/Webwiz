@@ -157,7 +157,8 @@ const isCssColor = (x: unknown): boolean => isString(x) && CSS_COLOR.test(x);
 const isPositive = (x: unknown): boolean => isFiniteNumber(x) && x > 0;
 
 const isPropStyle = (x: unknown): boolean =>
-  hasShape(x, ["family", "sizePx", "weight", "italic", "color"]) &&
+  hasShape(x, ["family", "sizePx", "weight", "italic", "color"], ["dir"]) &&
+  (x["dir"] === undefined || x["dir"] === "rtl") &&
   isString(x["family"]) &&
   FONT_FAMILY.test(x["family"]) &&
   inRange(x["sizePx"], 1, 200) &&

@@ -105,8 +105,9 @@ test("injecting game.js twice keeps one game", async ({ context, serviceWorker }
   expect(await htmlChildren(page)).toBe(2);
 });
 
-test("a talk page is refused and left untouched", async ({ context, serviceWorker }) => {
-  const url = articleUrl("Talk:Clockwork_kettle");
+// Talk pages play since ADR-024, decision 7 (editions.spec); special pages don't yet (no page ID).
+test("a special page is refused and left untouched", async ({ context, serviceWorker }) => {
+  const url = articleUrl("Special:Random");
   const page = await context.newPage();
   await page.goto(url);
   await toggleGame(serviceWorker, url);

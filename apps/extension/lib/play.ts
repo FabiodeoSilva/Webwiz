@@ -456,6 +456,11 @@ export const startPlay = (o: PlayOptions) => {
   disposables.listen(win, "keydown", onKey(true), { capture: true });
   disposables.listen(win, "keyup", onKey(false), { capture: true });
   disposables.listen(win, "blur", () => input.releaseAll());
+  // Focus moving into a page input (the search box) releases the keyboard: a key held
+  // on the way stops moving the wizard (ADR-024, decision 7).
+  disposables.listen(doc, "focusin", (e) => {
+    if (isTyping(e.target as Element | null)) input.releaseAll();
+  }, { capture: true });
   disposables.listen(doc, "visibilitychange", () => {
     input.releaseAll();
     if (doc.visibilityState === "hidden") win.cancelAnimationFrame(raf);

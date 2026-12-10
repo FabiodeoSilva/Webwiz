@@ -44,6 +44,7 @@ const keyframe = { at: textAnchor, t: 250, kind: "bounce" };
 const style = { family: "'Linux Libertine', Georgia, serif", sizePx: 28.8, weight: 400, italic: false, color: "rgb(0, 0, 0)" };
 const snapshots = [
   { kind: "heading", text: "History", role: "h2", style, w: 8, h: 1.8 },
+  { kind: "word", text: "קומקום", role: "body", style: { ...style, dir: "rtl" }, w: 3, h: 1 },
   { kind: "link", text: "Kettle", role: "link", href: "/wiki/Kettle", style: { ...style, italic: true, color: "rgba(51, 102, 204, 0.5)" }, w: 3, h: 1 },
   { kind: "image", imageFile: "Toaster.jpg", role: "body", w: 10, h: 7.5 },
   { kind: "image", imageFile: "Toaster.jpg", role: "body", img: { src: "https://upload.wikimedia.org/wikipedia/commons/a/ab/Toaster.jpg", w: 250, h: 188 }, w: 10, h: 7.5 },

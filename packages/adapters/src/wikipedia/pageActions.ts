@@ -3,8 +3,9 @@
 // Code, not data: remote config may disable entries, never add them.
 // Default deny: an element gets an action only if no blocked category applies
 // AND an allowlist entry matches it.
+import { langFromHost } from "./identity.js";
 
-export type PageActionKind = "article-link" | "local-toggle" | "audio";
+export type PageActionKind = "wiki-link" | "local-toggle" | "audio";
 
 export type BlockedReason =
   | "form" // inside a <form>
@@ -12,6 +13,7 @@ export type BlockedReason =
   | "editable" // a text input, select, textarea or contenteditable
   | "account-or-edit" // watch, edit, thank, rollback, undo, log in/out, preferences…
   | "special-page" // any Special: page, which include log in/out, preferences and the watchlist
+  | "media" // a Media: link, straight to a file
   | "leaves-wiki"; // a link to another site
 
 export type PageActionDecision =
@@ -21,19 +23,20 @@ export type PageActionDecision =
 type AllowRule = { kind: PageActionKind; matches: (el: Element, page: URL) => boolean };
 
 /**
- * M1 (PR H): main-namespace article links only, Section 5.13's first row; the game
- * follows them with location.assign(path) after the service worker acknowledges
- * (Section 7.3). Local show/hide toggles and audio players come in M2, with their
- * safety tests.
+ * Links to pages of the same edition, Section 5.13's first row (ADR-024, decision 7:
+ * any namespace but Special: and Media:); the game follows them with
+ * location.assign(path) after the service worker acknowledges (Section 7.3). Local
+ * show/hide toggles and audio players come in M2, with their safety tests.
  */
 const ALLOWLIST: readonly AllowRule[] = [
-  { kind: "article-link", matches: (el, page) => mainNamespacePath(el, page) !== null },
+  { kind: "wiki-link", matches: (el, page) => wikiPath(el, page) !== null },
 ];
 
-// Wikipedia's account and editing controls, by their stable IDs and classes.
+// Wikipedia's account and editing controls, by their stable IDs and classes. (The
+// talk tab is a page view like any other: ADR-024, decision 7.)
 const ACCOUNT_OR_EDIT_SELECTOR = [
   "#p-personal", "#pt-login", "#pt-logout", "#pt-createaccount", "#pt-preferences", "#pt-watchlist",
-  "#ca-edit", "#ca-ve-edit", "#ca-viewsource", "#ca-watch", "#ca-unwatch", "#ca-history", "#ca-talk",
+  "#ca-edit", "#ca-ve-edit", "#ca-viewsource", "#ca-watch", "#ca-unwatch", "#ca-history",
   "#ca-move", "#ca-delete", "#ca-protect", ".mw-editsection", ".mw-watchlink", ".mw-thanks-thank-link",
   ".mw-rollback-link", ".mw-history-undo",
 ].join(", ");
@@ -55,16 +58,40 @@ const linkReason = (el: Element, page: URL): BlockedReason | null => {
   if ([...url.searchParams.keys()].some((k) => /action$/i.test(k)) || url.pathname.startsWith("/w/")) {
     return "account-or-edit";
   }
-  // The whole special namespace, however it's spelled or encoded. Its canonical
-  // name works on every wiki; localized names (Spezial:) come with other languages.
+  // The special and media namespaces, however they're spelled or encoded: their
+  // canonical names work on every wiki, their local names on their own edition.
   let path = url.pathname;
   try {
     path = decodeURIComponent(path);
   } catch {
     return "leaves-wiki"; // malformed encoding: treat as unsafe
   }
-  if (/^\/wiki\/special:/i.test(path)) return "special-page";
+  if (!path.startsWith("/wiki/")) return null;
+  const prefix = namespaceOf(path.slice("/wiki/".length));
+  if (prefix === null) return null;
+  const names = LOCAL_NAMES[langFromHost(page.host) ?? ""];
+  if (prefix === "special" || names?.special.includes(prefix)) return "special-page";
+  if (prefix === "media" || names?.media.includes(prefix)) return "media";
   return null;
+};
+
+/** A title's namespace-like prefix, lowercased with spaces ("user talk"), or null when it has none. */
+const namespaceOf = (title: string): string | null => {
+  const colon = title.indexOf(":");
+  return colon > 0 ? title.slice(0, colon).replace(/_/g, " ").trim().toLowerCase() : null;
+};
+
+/**
+ * The special and media namespaces' local names and aliases, lowercased, per edition:
+ * read from each edition's siteinfo (2026-12-10) or its pages. English has only the
+ * canonical names. An edition not listed here can't tell a namespace from a title
+ * with a colon, so its colon titles aren't followed (default deny).
+ */
+const LOCAL_NAMES: Readonly<Record<string, { special: readonly string[]; media: readonly string[] }>> = {
+  en: { special: [], media: [] },
+  de: { special: ["spezial"], media: ["medium"] },
+  he: { special: ["מיוחד", "מי"], media: ["מדיה"] },
+  ja: { special: ["特別"], media: ["メディア"] },
 };
 
 /** The blocked categories, checked before every action (Section 5.13). */
@@ -80,26 +107,18 @@ export const blockedReason = (el: Element, page: URL): BlockedReason | null => {
   return linkReason(el, page);
 };
 
-// English Wikipedia's namespaces besides the main one, canonical names and aliases
-// (the game is English-only in Season 0; other languages add their localized names).
-const OTHER_NAMESPACES = new Set([
-  "talk", "user", "user talk", "wikipedia", "wikipedia talk", "wp", "wt", "project", "project talk", "file", "file talk",
-  "image", "image talk", "media", "mediawiki", "mediawiki talk", "template", "template talk", "help", "help talk",
-  "category", "category talk", "portal", "portal talk", "draft", "draft talk", "timedtext", "timedtext talk",
-  "module", "module talk", "special", "event", "event talk", "mos", "h", "cat", "p", "t", "u", "ut", "mos talk",
-]);
-
 /** The longest title path kept, characters. */
 const PATH_MAX = 512;
-/** An encoded article path: /wiki/ and a title, nothing that could leave the path (protocol's snapshot schema checks the same). */
+/** An encoded page path: /wiki/ and a title, nothing that could leave the path (protocol's snapshot schema checks the same). */
 const ARTICLE_PATH = /^\/wiki\/[^\s?#<>"'\\]+$/;
 
 /**
- * A link's main-namespace article path ("/wiki/Kettle"), never a full URL, or null:
- * a link on this wiki that no blocked category applies to, to /wiki/ and a title in
- * the main namespace (ADR-023, decision 6). Fragments and queries are dropped.
+ * A link's page path ("/wiki/Kettle", "/wiki/Talk:Kettle"), never a full URL, or
+ * null: a link on this edition that no blocked category applies to, to /wiki/ and a
+ * title in any namespace but Special: and Media: (ADR-024, decision 7), with no
+ * query. Fragments are dropped.
  */
-export const mainNamespacePath = (el: Element, page: URL): string | null => {
+export const wikiPath = (el: Element, page: URL): string | null => {
   const anchor = el.closest("a[href]");
   const href = anchor?.getAttribute("href");
   if (!anchor || !href || href.startsWith("#") || blockedReason(anchor, page)) return null;
@@ -112,8 +131,8 @@ export const mainNamespacePath = (el: Element, page: URL): string | null => {
     return null;
   }
   if (title === "") return null;
-  const colon = title.indexOf(":");
-  if (colon > 0 && OTHER_NAMESPACES.has(title.slice(0, colon).replace(/_/g, " ").trim().toLowerCase())) return null;
+  // An edition whose namespace names we don't know: a colon title might be a special page.
+  if (namespaceOf(title) !== null && !LOCAL_NAMES[langFromHost(page.host) ?? ""]) return null;
   return url.pathname.length <= PATH_MAX && ARTICLE_PATH.test(url.pathname) ? url.pathname : null;
 };
 

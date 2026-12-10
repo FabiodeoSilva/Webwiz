@@ -53,6 +53,10 @@ type Element = DefaultTreeAdapterMap["element"];
 
 export const FIXTURES_DIR = fileURLToPath(new URL("../../packages/test-fixtures/", import.meta.url));
 const ORIGIN = "https://en.wikipedia.org";
+/** An edition's origin: "https://de.wikipedia.org". */
+const originOf = (lang: string) => `https://${lang}.wikipedia.org`;
+/** An edition code as Wikipedia's hosts spell it. */
+const LANG = /^[a-z][a-z0-9-]{1,11}$/;
 /** Pause between page captures: requests to Wikipedia stay rare (CLAUDE.md). */
 const FETCH_GAP_MS = 2_000;
 const USER_AGENT = `WebWizard-fixture-capture/0.1 (test fixtures for a browser game; read-only${process.env["WIKIMEDIA_CONTACT"] ? `; ${process.env["WIKIMEDIA_CONTACT"]}` : ""})`;
@@ -77,17 +81,24 @@ export type Skin = "vector-2022" | "vector" | "minerva";
 export type PairEntry = Omit<PageEntry, "stylesheets">;
 /** The revision before a captured one, content only, for S11's revision test: `newRev` is the captured revision it pairs with. */
 export type RevisionEntry = PairEntry & { newRev: number };
-export type Manifest = { pages: PageEntry[]; pairs?: PairEntry[]; skins?: PageEntry[]; revisions?: RevisionEntry[]; resources: Record<string, string> };
+/**
+ * `others`: pages outside Season 0's English article set, for ADR-024's decision 7:
+ * other editions and other namespaces (talk, category), legacy engine, Vector 2022.
+ * Not in the normalization goldens, S11 or the start-up limits (their anchors resolve
+ * at most medium until an edition has goldens).
+ */
+export type Manifest = { pages: PageEntry[]; pairs?: PairEntry[]; skins?: PageEntry[]; revisions?: RevisionEntry[]; others?: PageEntry[]; resources: Record<string, string> };
 
 /** The page view of an article in one engine and skin, the way a reader asks for it. */
-export const pageUrl = (title: string, engine: Engine, skin: Skin = "vector-2022"): string => {
+export const pageUrl = (title: string, engine: Engine, skin: Skin = "vector-2022", lang = "en"): string => {
+  const origin = originOf(lang);
   const path = `/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}`;
   const parsoid = `useparsoid=${engine === "parsoid" ? 1 : 0}`;
   // The mobile site: Wikipedia retired the en.m. host (it redirects here); the main
   // host serves the mobile skin, with MobileFrontend's rewrites, on ?useformat=mobile.
-  if (skin === "minerva") return `${ORIGIN}${path}?useformat=mobile&${parsoid}`;
-  if (skin === "vector") return `${ORIGIN}${path}?useskin=vector&${parsoid}`;
-  return `${ORIGIN}${path}?${parsoid}`;
+  if (skin === "minerva") return `${origin}${path}?useformat=mobile&${parsoid}`;
+  if (skin === "vector") return `${origin}${path}?useskin=vector&${parsoid}`;
+  return `${origin}${path}?${parsoid}`;
 };
 
 const isElement = (n: Node): n is Element => "tagName" in n;
@@ -148,15 +159,15 @@ export const attribution = (m: Manifest): string =>
     "",
     "The pages in `pages/` are copies of Wikipedia articles, saved by `tools/fixture-capture` as test fixtures.",
     "Their text is by Wikipedia's contributors and licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/);",
-    "the history of each revision lists its authors. Scripts were removed; images were not saved. The pages in `pairs/` keep only the article content; those in `skins/` are other skins of the same revisions (legacy Vector, and the mobile site); those in `revisions/` are the article content of an earlier revision. Wikipedia is a trademark of the Wikimedia Foundation.",
+    "the history of each revision lists its authors. Scripts were removed; images were not saved. The pages in `pairs/` keep only the article content; those in `skins/` are other skins of the same revisions (legacy Vector, and the mobile site); those in `revisions/` are the article content of an earlier revision; those in `others/` are pages of other editions and namespaces. Wikipedia is a trademark of the Wikimedia Foundation.",
     "",
-    "| Article | Revision | Engines | Captured |",
+    "| Page | Revision | Engines | Captured |",
     "| --- | --- | --- | --- |",
     // One row per article and revision; both engines' captures share it.
     ...[
-      ...[...m.pages, ...(m.pairs ?? []), ...(m.skins ?? []), ...(m.revisions ?? [])]
+      ...[...m.pages, ...(m.pairs ?? []), ...(m.skins ?? []), ...(m.revisions ?? []), ...(m.others ?? [])]
         .reduce((rows, p) => {
-          const key = `${p.pageName}\u0000${p.rev}`;
+          const key = `${p.lang}\u0000${p.pageName}\u0000${p.rev}`;
           rows.set(key, [...(rows.get(key) ?? []), p]);
           return rows;
         }, new Map<string, PairEntry[]>())
@@ -166,7 +177,7 @@ export const attribution = (m: Manifest): string =>
       .sort((a, b) => a.p.pageName.localeCompare(b.p.pageName))
       .map(
         ({ p, engines }) =>
-          `| [${p.title}](${ORIGIN}/wiki/${encodeURIComponent(p.pageName)}) | [${p.rev}](${ORIGIN}/w/index.php?oldid=${p.rev}) (page ${p.pageId}) | ${engines} | ${p.capturedAt.slice(0, 10)} |`,
+          `| [${p.title}](${originOf(p.lang)}/wiki/${encodeURIComponent(p.pageName)}) | [${p.rev}](${originOf(p.lang)}/w/index.php?oldid=${p.rev}) (page ${p.pageId}) | ${engines} | ${p.capturedAt.slice(0, 10)} |`,
       ),
     "",
   ].join("\n");
@@ -178,8 +189,8 @@ export const attribution = (m: Manifest): string =>
  */
 export type Staged<E> = { entry: E; commit: () => void };
 
-export const capture = async (title: string, manifest: Manifest, engine: Engine = "legacy", skin: Skin = "vector-2022"): Promise<Staged<PageEntry>> => {
-  const url = pageUrl(title, engine, skin);
+export const capture = async (title: string, manifest: Manifest, engine: Engine = "legacy", skin: Skin = "vector-2022", lang = "en", other = false): Promise<Staged<PageEntry>> => {
+  const url = pageUrl(title, engine, skin, lang);
   const doc = parse(await fetchText(url));
   const config = stripScripts(doc);
   if (!config) throw new Error(`${title}: no inline MediaWiki config script (is this an article page?)`);
@@ -209,6 +220,20 @@ export const capture = async (title: string, manifest: Manifest, engine: Engine 
   const safeName = pageName.replace(/[^A-Za-z0-9_().-]/g, "_");
   const fileName = safeName === pageName ? safeName : `${safeName}-${createHash("sha1").update(pageName).digest("hex").slice(0, 8)}`;
   const html = serialize(doc);
+  if (other) {
+    // Another edition or namespace (ADR-024, decision 7): a list of its own.
+    const file = `others/${lang}/${fileName}.html.gz`;
+    const entry: PageEntry = { lang, title: displayTitle, pageName, pageId, rev, engine, url, file, stylesheets, capturedAt: new Date().toISOString() };
+    return {
+      entry,
+      commit: () => {
+        saveResources();
+        writeGz(file, html);
+        manifest.others = [...(manifest.others ?? []).filter((p) => !(p.lang === lang && p.pageName === pageName)), entry];
+      },
+    };
+  }
+  if (lang !== "en") throw new Error(`${title}: pages of other editions are captured with --other`);
   if (skin !== "vector-2022") {
     // Another skin: main checks it's at its Vector 2022 page's revision before saving.
     const file = `skins/en/${fileName}.${skin}${engine === "parsoid" ? ".parsoid" : ""}.html.gz`;
@@ -353,13 +378,19 @@ const main = async () => {
   if (contentOnly) args.splice(args.indexOf("--content-only"), 1);
   const revisions = args.includes("--revisions");
   if (revisions) args.splice(args.indexOf("--revisions"), 1);
+  const other = args.includes("--other");
+  if (other) args.splice(args.indexOf("--other"), 1);
+  const langAt = args.indexOf("--lang");
+  const lang = langAt >= 0 ? args.splice(langAt, 2)[1] ?? "" : "en";
   const engines: Engine[] = choice === "both" ? ["legacy", "parsoid"] : choice === "legacy" || choice === "parsoid" ? [choice] : [];
   const skins: Skin[] =
     skinChoice === "all" ? ["vector-2022", "vector", "minerva"] : skinChoice === "vector-2022" || skinChoice === "vector" || skinChoice === "minerva" ? [skinChoice] : [];
   // `--revisions` pairs with the saved legacy capture: an engine, a skin or `--content-only` beside it would be ignored.
   const revisionsAlone = !revisions || (at < 0 && skinAt < 0 && !contentOnly);
-  if (args.length === 0 || engines.length === 0 || skins.length === 0 || (contentOnly && skinChoice !== "vector-2022") || !revisionsAlone) {
-    throw new Error("Usage: pnpm capture [--content-only] [--engine legacy|parsoid|both] [--skin vector-2022|vector|minerva|all] <Title> [<Title>...], or pnpm capture --revisions <Title> [<Title>...]");
+  // `--other` (another edition or namespace) is legacy Vector 2022 only, full pages.
+  const otherAlone = !other || (choice === "legacy" && skinChoice === "vector-2022" && !contentOnly && !revisions);
+  if (args.length === 0 || engines.length === 0 || skins.length === 0 || (contentOnly && skinChoice !== "vector-2022") || !revisionsAlone || !otherAlone || !LANG.test(lang) || (lang !== "en" && !other)) {
+    throw new Error("Usage: pnpm capture [--content-only] [--engine legacy|parsoid|both] [--skin vector-2022|vector|minerva|all] <Title> [<Title>...], or pnpm capture --revisions <Title> [<Title>...], or pnpm capture --other --engine legacy [--lang <edition>] <Title> [<Title>...]");
   }
   const manifest = loadManifest();
   const pause = () => new Promise((r) => setTimeout(r, FETCH_GAP_MS));
@@ -367,6 +398,7 @@ const main = async () => {
     manifest.revisions?.sort((a, b) => a.pageName.localeCompare(b.pageName));
     manifest.pages.sort((a, b) => a.pageName.localeCompare(b.pageName));
     manifest.pairs?.sort((a, b) => a.pageName.localeCompare(b.pageName) || a.engine.localeCompare(b.engine));
+    manifest.others?.sort((a, b) => a.lang.localeCompare(b.lang) || a.pageName.localeCompare(b.pageName));
     manifest.skins?.sort((a, b) => a.pageName.localeCompare(b.pageName) || (a.skin ?? "").localeCompare(b.skin ?? "") || a.engine.localeCompare(b.engine));
     writeFileSync(join(FIXTURES_DIR, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
     writeFileSync(join(FIXTURES_DIR, "ATTRIBUTION.md"), attribution(manifest));
@@ -389,7 +421,7 @@ const main = async () => {
       staged = [];
       for (const skin of skins) {
         for (const engine of engines) {
-          const item = contentOnly ? await captureContent(title, manifest, engine) : await capture(title, manifest, engine, skin);
+          const item = contentOnly ? await captureContent(title, manifest, engine) : await capture(title, manifest, engine, skin, lang, other);
           staged.push({ skin, item });
           console.log(`read ${item.entry.pageName} (${engine}, ${skin}${contentOnly ? ", content only" : ""}): page ${item.entry.pageId}, revision ${item.entry.rev}`);
           await pause();

@@ -20,12 +20,8 @@
     "description": "Toast when the player uses a link to another site (extension doc, Section 5.13). They can pause and click it normally."
   },
   "toastPortalSealed": {
-    "message": "This door stays shut: the wizard only walks into other articles.",
-    "description": "Toast when the player uses a link the game won't follow: a special page, another namespace (talk, files, categories), or an editing or account link (Section 5.13)."
-  },
-  "toastOtherEdition": {
-    "message": "For now, the wizard only travels the English edition of the Great Library.",
-    "description": "Toast when the player summons the game on another language edition (Season 0 is English only)."
+    "message": "This door stays shut: the wizard walks into pages, not special pages, media files or editing.",
+    "description": "Toast when the player uses a link the game won't follow: a special page, a media file, or an editing or account link (Section 5.13; ADR-024, decision 7)."
   },
   "tuningTitle": {
     "message": "Tuning (S1 playtest)",

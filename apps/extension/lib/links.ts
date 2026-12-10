@@ -11,7 +11,7 @@
 // and navigates only after its acknowledgment, so the item is never lost.
 //
 // Touch is read from layout, so a press is handled in the task after the frame.
-import { decidePageAction, mainNamespacePath, type PageBox } from "@webwiz/adapters";
+import { decidePageAction, wikiPath, type PageBox } from "@webwiz/adapters";
 import { codePointStart, LINK_TEXT_MAX, type Item } from "@webwiz/protocol";
 import type { Wizard } from "@webwiz/sim";
 import type { LinkProp } from "./props";
@@ -109,7 +109,7 @@ export const createLinkTravel = (o: LinkTravelOptions) => {
     );
   };
 
-  /** A link prop: its href was checked against the allowlist's rules when it was lifted (mainNamespacePath). */
+  /** A link prop: its href was checked against the allowlist's rules when it was lifted (wikiPath). */
   const useProp = (prop: LinkProp) => {
     if (prop.href === null) {
       last = { touched: "prop", outcome: "blocked", reason: "not-allowlisted", path: null };
@@ -121,7 +121,7 @@ export const createLinkTravel = (o: LinkTravelOptions) => {
 
   const usePage = (el: Element) => {
     const decision = decidePageAction(el, page());
-    const path = decision.allowed && decision.kind === "article-link" ? mainNamespacePath(el, page()) : null;
+    const path = decision.allowed && decision.kind === "wiki-link" ? wikiPath(el, page()) : null;
     if (path === null) {
       const reason = decision.allowed ? "not-allowlisted" : decision.reason;
       last = { touched: "page", outcome: "blocked", reason, path: null };

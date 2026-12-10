@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium, test as base, type BrowserContext, type Page, type Worker } from "@playwright/test";
-import { findPage, pageHtml, resource, type Skin } from "@webwiz/test-fixtures";
+import { findOther, findPage, pageHtml, resource, type Skin } from "@webwiz/test-fixtures";
 import type { GameStatus } from "../lib/game-instance";
 import type { Item } from "@webwiz/protocol";
 
@@ -47,7 +47,10 @@ export const serveWikipedia = async (context: BrowserContext): Promise<void> => 
     const parsed = new URL(url);
     const engine = parsed.searchParams.get("useparsoid") === "1" ? "parsoid" : "legacy";
     const skin = parsed.searchParams.get("useformat") === "mobile" ? "minerva" : parsed.searchParams.get("useskin") === "vector" ? "vector" : "vector-2022";
-    const captured = name ? findPage(name, engine, skin) : undefined;
+    // Another edition or namespace (ADR-024, decision 7): by the host's edition and the title.
+    const lang = /^([a-z][a-z0-9-]*)\.wikipedia\.org$/.exec(parsed.host)?.[1] ?? "en";
+    const other = name && engine === "legacy" && skin === "vector-2022" ? findOther(lang, name) : undefined;
+    const captured = other ?? (name && lang === "en" ? findPage(name, engine, skin) : undefined);
     if (captured) {
       await route.fulfill({ contentType: "text/html; charset=utf-8", body: pageHtml(captured) });
       return;

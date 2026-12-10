@@ -13,7 +13,7 @@
 //
 // The hit test reads layout, so a grab press is handled in the task after the frame
 // (with the scan), never inside the frame (ADR-019).
-import { anchorAt, createClassifier, elementOf, graphemeStarts, liftableAt, liftableAtAnchor, mainNamespacePath, readPage, textStyleOf, type GrabTarget, type Reading, type TextStyle } from "@webwiz/adapters";
+import { anchorAt, createClassifier, elementOf, graphemeStarts, liftableAt, liftableAtAnchor, wikiPath, readPage, textStyleOf, type GrabTarget, type Reading, type TextStyle } from "@webwiz/adapters";
 import { ABILITIES, type GrabGranularity, type PropPhysics } from "@webwiz/content";
 import {
   blockRef,
@@ -241,7 +241,7 @@ export const createProps = (o: PropsOptions) => {
       case "heading":
         return { kind: "heading", text: clip(t.text ?? ""), role: t.el.localName === "h2" ? "h2" : "h3", ...styleOf(t.el), w, h };
       case "link": {
-        const href = mainNamespacePath(t.el, new URL(o.win.location.href));
+        const href = wikiPath(t.el, new URL(o.win.location.href));
         return { kind: "link", text: clip(t.text ?? ""), role: "link", ...(href !== null ? { href } : {}), ...styleOf(t.el), w, h };
       }
       case "word": {

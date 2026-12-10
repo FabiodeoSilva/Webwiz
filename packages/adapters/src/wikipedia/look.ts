@@ -23,7 +23,7 @@ export const safeFamily = (family: string): string | null => {
   return out !== "" && out.length <= FAMILY_MAX ? out : null;
 };
 
-type StyleLike = Pick<CSSStyleDeclaration, "fontFamily" | "fontSize" | "fontWeight" | "fontStyle" | "color">;
+type StyleLike = Pick<CSSStyleDeclaration, "fontFamily" | "fontSize" | "fontWeight" | "fontStyle" | "color"> & { direction?: string };
 
 /** The closed style record from a computed style, or null. */
 export const textStyleOf = (cs: StyleLike): TextStyle | null => {
@@ -31,5 +31,7 @@ export const textStyleOf = (cs: StyleLike): TextStyle | null => {
   const sizePx = Math.round(parseFloat(cs.fontSize) * 100) / 100;
   const weight = Number(cs.fontWeight);
   if (family === null || !(sizePx >= 1 && sizePx <= 200) || !Number.isInteger(weight) || weight < 1 || weight > 1000 || !COLOR.test(cs.color)) return null;
-  return { family, sizePx, weight, italic: cs.fontStyle !== "normal", color: cs.color };
+  const style: TextStyle = { family, sizePx, weight, italic: cs.fontStyle !== "normal", color: cs.color };
+  // The source's direction (ADR-024, decision 7): right-to-left text stays right to left.
+  return cs.direction === "rtl" ? { ...style, dir: "rtl" } : style;
 };
