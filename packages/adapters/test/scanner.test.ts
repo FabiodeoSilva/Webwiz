@@ -2,7 +2,7 @@
 // fake clock: frames end within their budget, and a slow unit never stalls the scan.
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
-import { createScanner, type Box, type TextLayout } from "../src/index.js";
+import { REST_BLOCK_BASE, createPageScanner, createScanner, type Box, type TextLayout } from "../src/index.js";
 
 const page = (paragraphs: number) => {
   const win = new Window({ url: "https://en.wikipedia.org/wiki/X", width: 1280, height: 800 });
@@ -195,5 +195,60 @@ describe("rescans keep what didn't move (liveness, week 3 review)", () => {
     scanner.setDensity("C");
     while (!scanner.step(2, "playing")) clock.t += 16;
     expect(charReads).toBeGreaterThan(0);
+  });
+});
+
+describe("the whole page (ADR-024, decision 6)", () => {
+  const withChrome = () => {
+    const p = page(5);
+    const header = p.doc.createElement("header");
+    const menu = p.doc.createElement("p");
+    menu.textContent = "Main menu and tools";
+    header.appendChild(menu);
+    p.doc.body.insertBefore(header, p.root);
+    const hidden = p.doc.createElement("p"); // a laid-out hidden menu (Vector's tools): no surfaces
+    hidden.textContent = "Related changes";
+    hidden.style.visibility = "hidden";
+    p.doc.body.insertBefore(hidden, p.root);
+    const footer = p.doc.createElement("p");
+    footer.textContent = "This page was last edited";
+    p.doc.body.appendChild(footer);
+    return p;
+  };
+
+  it("scans the article first, and the rest of the body only once playable, numbered apart", () => {
+    const { win, doc, root } = withChrome();
+    const clock = { t: 0 };
+    const scanner = createPageScanner({ doc, win, root, body: doc.body, density: "A", now: () => clock.t, layout: fakeLayout(clock, () => 0.01) });
+    const steps = (phase: "loading" | "playing") => {
+      for (let f = 0; f < 5000; f++) {
+        const done = scanner.step(4, phase);
+        clock.t += 16;
+        if (done || (phase === "loading" && scanner.restStarted)) return done;
+      }
+      throw new Error("never finished");
+    };
+    expect(steps("loading")).toBe(false); // the article is done; the rest waits
+    const article = scanner.levelInput().platforms.filter((p) => p.kind === "line");
+    expect(article.length).toBeGreaterThan(0);
+    expect(article.every((p) => p.blockId < REST_BLOCK_BASE)).toBe(true);
+    expect(scanner.step(4, "loading")).toBe(false);
+    expect(scanner.levelInput().platforms.filter((p) => p.kind === "line")).toHaveLength(article.length); // nothing more while loading
+
+    scanner.takeNew();
+    expect(steps("playing")).toBe(true);
+    const rest = scanner.takeNew().filter((p) => p.blockId >= REST_BLOCK_BASE);
+    expect(new Set(rest.map((p) => p.blockId)).size).toBe(2); // the header's paragraph and the footer's, never the article's again
+    expect(scanner.levelInput().platforms.filter((p) => p.kind === "line")).toHaveLength(article.length + rest.length);
+  });
+
+  it("without a body, is the article's scanner", () => {
+    const { win, doc, root } = withChrome();
+    const clock = { t: 0 };
+    const scanner = createPageScanner({ doc, win, root, body: null, density: "A", now: () => clock.t, layout: fakeLayout(clock, () => 0.01) });
+    let done = false;
+    for (let f = 0; f < 5000 && !done; f++, clock.t += 16) done = scanner.step(4, "loading");
+    expect(done).toBe(true);
+    expect(scanner.levelInput().platforms.every((p) => p.blockId < REST_BLOCK_BASE)).toBe(true);
   });
 });

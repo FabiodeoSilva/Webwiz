@@ -478,8 +478,11 @@ export const REPLACED_SELECTOR = "img, video, canvas, iframe, object, embed, aud
 /** Elements whose box is block-level by default: the candidates whose computed style is read. */
 export const BOX_SELECTOR =
   "div, p, section, article, aside, header, footer, nav, main, figure, figcaption, blockquote, pre, hr, ul, ol, dl, dd, dt, li, table, caption, thead, tbody, tfoot, tr, td, th, h1, h2, h3, h4, h5, h6, center, details, summary, fieldset, form, address";
-/** Candidates read per unit of work. */
-const BOX_BATCH = 8;
+/**
+ * Candidates read per unit of work: one, its measured cost (ADR-024, decision 6;
+ * it was eight, which made the boxes pass look eight times cheaper than it is).
+ */
+const BOX_BATCH = 1;
 
 export type GeometryMode = "visible" | "semantic";
 /** Which geometry a preset uses (S1 round 1, rulings 1 and 5): A visible surfaces; B and C tag-based. */
@@ -493,6 +496,15 @@ export type ScannerOptions = {
   /** A clock for the per-frame budget (performance.now in the page). */
   now: () => number;
   layout?: TextLayout<Node>;
+  /** An element under `root` left out, with everything in it (the article, which has its own scanner; ADR-024, decision 6). */
+  skip?: Element;
+  /** Added to every block's index in the platforms' `blockId`, so two scanners' blocks never share one. */
+  blockBase?: number;
+  /**
+   * Skip text and boxes whose computed visibility is `hidden` or `collapse` (one counted style read each): the page
+   * around the article has laid-out hidden menus (Vector's tools menu) that must not become surfaces.
+   */
+  visibleOnly?: boolean;
 };
 
 export type Scanner = {
@@ -579,7 +591,14 @@ export const createScanner = (o: ScannerOptions): Scanner => {
       return raw.contentBoxes(el);
     },
   };
-  const normalizer = createNormalizer(toNormTree(o.root), { spans: true });
+  const normalizer = createNormalizer(toNormTree(o.root, o.skip ?? null), { spans: true });
+  const skipped = (el: Element) => o.skip !== undefined && o.skip.contains(el);
+  const invisible = (el: Element): boolean => {
+    if (!o.visibleOnly) return false;
+    layoutReads++; // a computed style, counted like the boxes pass's
+    const v = o.win.getComputedStyle(el).visibility;
+    return v === "hidden" || v === "collapse";
+  };
   const elementOf = (b: NormBlock<Node>) => b.el as Element;
   const inSolid = (el: Element) => {
     if (geometryOf(density) === "visible") return false; // text has its own lines wherever it is
@@ -689,7 +708,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
         .map((box) => ({ box, start: 0, end: b.text.length }));
       useDensity = "B";
     }
-    const options = { blockId: b.index, textLength: b.text.length, density: useDensity, scrollX: 0, scrollY: 0 };
+    const options = { blockId: (o.blockBase ?? 0) + b.index, textLength: b.text.length, density: useDensity, scrollX: 0, scrollY: 0 };
     const found = geometryOf(density) === "visible" && b.spans ? visiblePlatforms(groupLines(parts), parts, options) : blockPlatforms(groupLines(parts), options);
     const clipped =
       geometryOf(density) === "visible"
@@ -709,7 +728,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
     }
     if (geometryOf(density) === "visible") {
       if (boxElements === null) {
-        boxElements = Array.from(o.root.querySelectorAll(`${REPLACED_SELECTOR}, ${BOX_SELECTOR}`)).filter((el) => el.localName !== "svg" || !el.parentElement?.closest("svg"));
+        boxElements = Array.from(o.root.querySelectorAll(`${REPLACED_SELECTOR}, ${BOX_SELECTOR}`)).filter((el) => (el.localName !== "svg" || !el.parentElement?.closest("svg")) && !skipped(el));
         layoutReads += 2;
         pageBackground = pageBackgroundOf();
         pageWidth = Math.max(o.doc.documentElement.scrollWidth, o.win.innerWidth); // the wider: the page may be narrower than the view
@@ -720,6 +739,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
         for (; boxCursor < end; boxCursor++) {
           const el = boxElements[boxCursor] as Element;
           if (el.closest("svg") && el.localName !== "svg") continue;
+          if (invisible(el)) continue;
           if (el.matches(REPLACED_SELECTOR)) {
             layoutReads++;
             const r = toDoc(el.getBoundingClientRect());
@@ -736,12 +756,13 @@ export const createScanner = (o: ScannerOptions): Scanner => {
       }
     } else {
       if (solidElements === null) {
-        solidElements = Array.from(o.root.querySelectorAll(SOLID_SELECTOR)).filter((el) => !el.parentElement?.closest(SOLID_SELECTOR));
+        solidElements = Array.from(o.root.querySelectorAll(SOLID_SELECTOR)).filter((el) => !el.parentElement?.closest(SOLID_SELECTOR) && !skipped(el));
         return true;
       }
       if (solidCursor < solidElements.length) {
         layoutReads++;
         const el = solidElements[solidCursor++] as Element;
+        if (invisible(el)) return true;
         const r = toDoc(el.getBoundingClientRect());
         if (r.right > r.left && r.bottom > r.top) addSolid({ x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top, blockId: -1 }, el);
         return true;
@@ -750,6 +771,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
     if (placeCursor < textBlocks.length) {
       const b = textBlocks[placeCursor++] as NormBlock<Node>;
       if (inSolid(elementOf(b))) return true; // text inside figures, tables and code gets no platforms
+      if (invisible(elementOf(b))) return true; // laid out but not shown: no surfaces
       layoutReads++;
       const r = elementOf(b).getBoundingClientRect();
       const rect = { top: r.top + o.win.scrollY, bottom: r.bottom + o.win.scrollY, left: r.left + o.win.scrollX, right: r.right + o.win.scrollX };

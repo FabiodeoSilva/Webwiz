@@ -11,6 +11,16 @@ const page = () => {
   return readPage(doc.querySelector(".mw-parser-output") as Element);
 };
 
+describe("the rest of the page (ADR-024, decision 6)", () => {
+  it("reads everything under body except the article, which has its own reading", () => {
+    const html = `<!doctype html><html><body><header><p>Main menu</p></header><div id="c"><div class="mw-parser-output"><p>Article text.</p></div></div><footer><p>Privacy policy</p></footer></body></html>`;
+    const doc = new new Window().DOMParser().parseFromString(html, "text/html") as unknown as Document;
+    const article = doc.querySelector(".mw-parser-output") as Element;
+    expect(readPage(doc.body, article).blocks.map((b) => b.text)).toEqual(["Main menu", "Privacy policy"]);
+    expect(readPage(article).blocks.map((b) => b.text)).toEqual(["Article text."]);
+  });
+});
+
 describe("exact anchors", () => {
   it("read the article into blocks mapped to the live DOM", () => {
     const r = page();

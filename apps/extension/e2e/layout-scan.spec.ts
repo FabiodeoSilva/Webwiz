@@ -11,10 +11,15 @@ type Level = { platforms: Platform[]; solids: Solid[]; width: number; height: nu
 const scanned = async (sw: Parameters<typeof gameStatus>[0], url: string) => {
   await expect.poll(async () => {
     const s = (await gameStatus(sw, url))?.scan;
-    return s !== undefined && s.total > 0 && s.scanned === s.total;
+    return s !== undefined && s.complete;
   }, { timeout: 20_000 }).toBe(true); // the whole page: seconds at the play budget on a slow machine
   return (await gameCall<Level>(sw, url, "level")) as Level;
 };
+
+/** Blocks of the rest of the page are numbered from here (adapters' REST_BLOCK_BASE; ADR-024, decision 6). */
+const REST_BLOCK_BASE = 1_000_000;
+/** The article's own text: the column and line-order checks below are about it, not the page around it. */
+const inArticle = (p: Platform) => p.blockId >= 0 && p.blockId < REST_BLOCK_BASE;
 
 const byBlock = (platforms: Platform[]) => {
   const map = new Map<number, Platform[]>();
@@ -49,12 +54,13 @@ for (const page of manifest().pages) {
       expect(level.platforms.filter((p) => insideSolid(p, level.solids))).toEqual([]);
       expect(level.contentEmPx).toBeGreaterThan(10);
 
-      // Every platform lies inside the article's column.
+      // Every platform of the article's text lies inside its column (the rest of the page has its own).
       const col = await tab.evaluate(() => {
         const r = document.querySelector("#mw-content-text .mw-parser-output")!.getBoundingClientRect();
         return { left: r.left + scrollX, right: r.right + scrollX, top: r.top + scrollY, bottom: r.bottom + scrollY };
       });
-      for (const p of level.platforms) {
+      expect(level.platforms.some((p) => !inArticle(p)), "the rest of the page is scanned too").toBe(true);
+      for (const p of level.platforms.filter(inArticle)) {
         expect(p.x0).toBeGreaterThanOrEqual(col.left - 1);
         expect(p.x1).toBeLessThanOrEqual(col.right + 1);
         expect(p.y).toBeGreaterThanOrEqual(col.top - 1);
@@ -73,10 +79,13 @@ for (const page of manifest().pages) {
       // Thin drawn lines are one-way rules (ADR-023, decision 4): no characters, checked here and set aside.
       const rules = scannedA.platforms.filter((p) => p.kind === "rule");
       expect(rules.every((p) => p.blockId === -1 && p.charStart === 0 && p.charEnd === 0 && p.x1 > p.x0)).toBe(true);
-      const level = { ...scannedA, platforms: scannedA.platforms.filter((p) => p.kind !== "rule") };
+      const lines_ = scannedA.platforms.filter((p) => p.kind !== "rule");
+      expect(lines_.filter((p) => insideSolid(p, scannedA.solids))).toEqual([]);
+      // The line checks are about the article's text; the page around it has its own layout.
+      const level = { ...scannedA, platforms: lines_.filter(inArticle) };
       await gameCall(serviceWorker, url, "setDensity", "B");
       await expect.poll(async () => (await gameStatus(serviceWorker, url))?.scan.density).toBe("B");
-      const blockLevel = await scanned(serviceWorker, url);
+      const blockLevel = await scanned(serviceWorker, url).then((l) => ({ ...l, platforms: l.platforms.filter(inArticle) }));
 
       expect(level.platforms.every((p) => p.kind === "line")).toBe(true);
       // Every block has at least one line; some wrap (a list page's items are mostly one line each).

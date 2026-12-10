@@ -174,7 +174,7 @@ describe("summon and dismiss", () => {
 });
 
 describe("page.style: holes (ADR-023)", () => {
-  const IMG = "#mw-content-text > *:nth-child(1) > *:nth-child(7)";
+  const IMG = "body > *:nth-child(1) > *:nth-child(7)";
   it("inserts the new stylesheet before removing the old, for the active game's tab", async () => {
     const { b, c } = setup();
     b.openTab(1);

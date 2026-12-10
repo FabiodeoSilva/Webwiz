@@ -83,6 +83,8 @@ type Prop = {
   /** The page position its messages fall back on: its target's anchor, or where it arrived. */
   anchor: Anchor;
   from: PropFrom;
+  /** Lifted from the rest of the page around the article (ADR-024, decision 6): no saved anchor, so it never travels. */
+  outside: boolean;
   /** As an item (Section 7.1): kept through links, so it arrives as the same item. */
   item: { id: string; acquiredAt: number; source: SavedSource | null };
   body: number | null;
@@ -183,6 +185,10 @@ export const createProps = (o: PropsOptions) => {
   let emPx = 16;
 
   const read = (): Reading => (reading ??= readPage(o.root));
+  /** The rest of the page around the article (ADR-024, decision 6): for grabs there only, never saved. */
+  let restReading: Reading | null = null;
+  const readRest = (): Reading => (restReading ??= readPage(o.doc.body, o.root));
+  const readingOf = (p: { outside: boolean }): Reading => (p.outside ? readRest() : read());
 
   const ensurePhysics = (): Physics | null => {
     if (!physics && level) {
@@ -216,7 +222,7 @@ export const createProps = (o: PropsOptions) => {
   let looked = false;
 
   /** The snapshot of a grab target (ADR-008): its kind, text and size, never its HTML. */
-  const snapshotOf = (t: GrabTarget): PropSnapshot | null => {
+  const snapshotOf = (t: GrabTarget, r: Reading = read()): PropSnapshot | null => {
     const w = t.box.w / emPx;
     const h = t.box.h / emPx;
     if (!(w > 0 && h > 0)) return null;
@@ -239,7 +245,7 @@ export const createProps = (o: PropsOptions) => {
         return { kind: "link", text: clip(t.text ?? ""), role: "link", ...(href !== null ? { href } : {}), ...styleOf(t.el), w, h };
       }
       case "word": {
-        const at = elementOf(read(), t.anchor); // the element the word's text is in (a bold run, say)
+        const at = elementOf(r, t.anchor); // the element the word's text is in (a bold run, say)
         return { kind: "word", text: clip(t.text ?? ""), role: "body", ...(at ? styleOf(at) : {}), w, h };
       }
     }
@@ -280,10 +286,17 @@ export const createProps = (o: PropsOptions) => {
     const p = ensurePhysics();
     if (!p || p.props().length >= o.physics.maxDynamicProps) return null;
     if (!ABILITIES.wizard.grabs.includes(grain)) return null;
-    const target = liftableAt(read(), classifier, o.root, { x, y }, grain); // E takes a word, a click a character (ADR-024, decision 3)
+    // E takes a word, a click a character (ADR-024, decision 3); the article first, then the rest of the page (decision 6).
+    let outside = false;
+    let target = liftableAt(read(), classifier, o.root, { x, y }, grain);
+    if (!target && o.doc.body) {
+      target = liftableAt(readRest(), classifier, o.doc.body, { x, y }, grain);
+      outside = target !== null;
+    }
     if (!target || taken(target.box)) return null;
+    const r = outside ? readRest() : read();
     // Every displaced element leaves a hole; one that can't be matched exactly isn't lifted.
-    const why = holes.refusal(target, read());
+    const why = holes.refusal(target, r);
     if (why) {
       if (why === "unmatched") o.refused();
       return null;
@@ -292,7 +305,7 @@ export const createProps = (o: PropsOptions) => {
       lookOfPage();
       looked = true;
     }
-    const snapshot = snapshotOf(target);
+    const snapshot = snapshotOf(target, r);
     if (!snapshot) return null;
     const prop: Prop = {
       obj: `${LOCAL_OBJECT_PREFIX}p${nextObj++}`,
@@ -303,6 +316,7 @@ export const createProps = (o: PropsOptions) => {
       target,
       anchor: target.anchor,
       from: "page",
+      outside,
       item: { id: itemId(o.win), acquiredAt: Date.now(), source: null },
       body: null,
       view: null,
@@ -347,6 +361,7 @@ export const createProps = (o: PropsOptions) => {
       target,
       anchor,
       from: "link",
+      outside: false,
       item: { id: item.id, acquiredAt: item.acquiredAt, source: item.source },
       body: null,
       view: null,
@@ -387,7 +402,7 @@ export const createProps = (o: PropsOptions) => {
       if (first) {
         const target = prop.target;
         if (target) {
-          prop.hole = holes.open(target, read());
+          prop.hole = holes.open(target, readingOf(prop));
           if (prop.hole === null && prop.from === "link") {
             prop.target = null; // its spot changed meanwhile: it stays an item from elsewhere
           } else if (prop.hole === null) {
@@ -397,7 +412,7 @@ export const createProps = (o: PropsOptions) => {
             return;
           }
         }
-        if (prop.from === "page" && prop.target) prop.item.source = sourceOf(prop.target);
+        if (prop.from === "page" && prop.target && !prop.outside) prop.item.source = sourceOf(prop.target);
         prop.view = createPropView(o.layer, lookOf(prop));
         const w = wizardAt;
         const at = prop.from === "page" && prop.target
@@ -541,6 +556,7 @@ export const createProps = (o: PropsOptions) => {
     /** A content change: the page's text may have moved between blocks. */
     textChanged() {
       reading = null;
+      restReading = null;
     },
     /** E, R or a click in the reach ring (ADR-024, decision 1): handled in the task after the frame. */
     press(wizard: Wizard, press: Press) {
@@ -688,7 +704,7 @@ export const createProps = (o: PropsOptions) => {
         const s = physics.prop(again.body);
         return { x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h };
       }
-      const target = liftableAt(read(), classifier, o.root, { x, y }, grain);
+      const target = liftableAt(read(), classifier, o.root, { x, y }, grain) ?? (o.doc.body ? liftableAt(readRest(), classifier, o.doc.body, { x, y }, grain) : null);
       return target && !taken(target.box) ? target.box : null;
     },
     /** Link props in the simulation whose box meets `box` (grown by `slack` px): touched by the wizard, or clicked (`withHeld`). */

@@ -12,7 +12,7 @@
 //   change, where it was, to land again: block numbers may have shifted).
 // - Pauses while the tab is hidden, and while the pause menu is open (the loop
 //   stops and input is freed); keys are released when the window loses focus.
-import { createScanner, type Scanner } from "@webwiz/adapters";
+import { createPageScanner, type PageScanner } from "@webwiz/adapters";
 import type { PlatformDensity, Tuning } from "@webwiz/content";
 import { DEFAULT_BINDINGS } from "@webwiz/content";
 import { createCommandLog } from "@webwiz/effects";
@@ -73,7 +73,9 @@ export type PlayStatus = {
   wizard: { x: number; y: number; onGround: boolean; ground: string | null };
   steps: number;
   camera: "attached" | "detached";
-  scan: { density: PlatformDensity; scanned: number; total: number; maxStepMs: number };
+  /** `restStarted`: the article is scanned and the rest of the page has begun (ADR-024, decision 6).
+   *  `complete`: both are scanned and the level in play holds everything. */
+  scan: { density: PlatformDensity; scanned: number; total: number; maxStepMs: number; restStarted: boolean; complete: boolean };
   playing: boolean;
   /** The pause menu stopped the loop (M1 PR F). */
   paused: boolean;
@@ -116,8 +118,9 @@ export type PlayStatus = {
 export const startPlay = (o: PlayOptions) => {
   const { doc, win, disposables } = o;
   let tuning = o.tuning;
-  const makeScanner = (density: PlatformDensity): Scanner =>
-    createScanner({ doc, win, root: o.root, density, now: () => win.performance.now() });
+  // The whole page (ADR-024, decision 6): the article first, the rest of the body once playable.
+  const makeScanner = (density: PlatformDensity): PageScanner =>
+    createPageScanner({ doc, win, root: o.root, body: doc.body, density, now: () => win.performance.now() });
 
   const ctorStart = win.performance.now();
   let scanner = makeScanner(tuning.density);
@@ -182,7 +185,7 @@ export const startPlay = (o: PlayOptions) => {
   const reducedMotion = win.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
   /** The level in play: the last complete scan (a rescan in progress has only part of one). */
-  let levelInPlay: ReturnType<Scanner["levelInput"]> | null = null;
+  let levelInPlay: ReturnType<PageScanner["levelInput"]> | null = null;
 
   /** Placeholders follow the page after a rescan (measured in the task after the frame). */
   let relayoutProps = false;
@@ -237,12 +240,15 @@ export const startPlay = (o: PlayOptions) => {
     if (growing) {
       if ((!world || swapPending) && (done || enoughToPlay())) {
         scanner.takeNew(); // already in the level built now
+        scanner.takeNewSolids();
         swapIn(buildLevel(scanner.levelInput()));
         swapPending = false;
         renormalized = false;
       } else if (world && !swapPending) {
         const fresh = scanner.takeNew();
         if (fresh.length > 0) world.level.addPlatforms(fresh);
+        const solids = scanner.takeNewSolids(); // the rest of the page's, once its boxes are read
+        if (solids.length > 0) world.level.addSolids(solids);
       }
       if (!done) return;
       growing = false;
@@ -546,7 +552,7 @@ export const startPlay = (o: PlayOptions) => {
         : { x: o.spawn.x, y: o.spawn.y, onGround: false, ground: null },
       steps: frameNo,
       camera: camera.mode,
-      scan: { density: scanner.density, ...scanner.progress },
+      scan: { density: scanner.density, ...scanner.progress, restStarted: scanner.restStarted, complete: !scanning },
       playing: world !== null,
       paused,
       held,

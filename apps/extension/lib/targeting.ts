@@ -11,6 +11,7 @@ import {
   INSPECT_CSS_PROPERTIES,
   INSPECT_FALLBACK_PREFIX,
   INSPECT_MESSAGE_PREFIX,
+  IMAGE_PREFERENCE_PX,
   MAX_TARGETS,
   TARGET_KINDS,
   TARGET_REACH_PX,
@@ -75,6 +76,8 @@ export const createTargeting = (o: TargetingOptions) => {
   let last: { x: number; y: number; at: number } | null = null;
   let stale = true;
   let wantCycle = false;
+  /** The player picked the selection with Tab: it stays while in reach. Otherwise the nearest target is selected. */
+  let chosen = false;
   let wantInspect = false;
 
   const selectedIndex = () => (selected ? targets.findIndex((t) => t.el === selected) : -1);
@@ -179,15 +182,20 @@ export const createTargeting = (o: TargetingOptions) => {
           wizard: { x: w.x, y: w.y, w: w.w, h: w.h },
           reachPx: r,
           kinds: TARGET_KINDS,
+          prefer: { kinds: ["image"], px: IMAGE_PREFERENCE_PX },
           max: MAX_TARGETS,
         });
-        if (selectedIndex() < 0) selected = targets[0]?.el ?? null;
+        if (selectedIndex() < 0) chosen = false;
+        if (!chosen) selected = targets[0]?.el ?? null; // follows the nearest (ADR-024, decision 6: an image he walks up to)
         aim = true;
       }
       if (wantCycle) {
         wantCycle = false;
         aim = true;
-        if (targets.length > 0) selected = targets[(selectedIndex() + 1) % targets.length]?.el ?? null;
+        if (targets.length > 0) {
+          selected = targets[(selectedIndex() + 1) % targets.length]?.el ?? null;
+          chosen = true;
+        }
       }
       if (aim) aimOutline(w, targets[selectedIndex()]); // hit tests only when something changed
       show();
