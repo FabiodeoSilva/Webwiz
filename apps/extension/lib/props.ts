@@ -117,6 +117,8 @@ export type PropsStatus = {
     item: string;
   }[];
   grabs: GrabRecord[];
+  /** The prop in hand last drawn: over how many frames, and how far it drifted from its place over the drawn wizard, px. */
+  carry: { frames: number; maxDriftPx: number } | null;
   statics: { alive: number; wanted: number };
   holes: HolesStatus;
 };
@@ -401,6 +403,11 @@ export const createProps = (o: PropsOptions) => {
   };
 
   /** Where a put-down prop's centre goes: just in front of the wizard's feet, its bottom on his line, inside the page. */
+  /** Where a prop in hand is centred: over the wizard's head (his box's top centre, 2 px above). */
+  const carryAt = (w: { x: number; y: number; w: number }, p: Prop) => ({ x: w.x + w.w / 2, y: w.y - p.size.h / 2 - 2 });
+  /** How far the drawn prop in hand has moved relative to the drawn wizard since it was taken (end-to-end checks: 0). */
+  let carryDrift: { obj: ObjectId; first: { x: number; y: number }; frames: number; max: number } | null = null;
+
   const placeAt = (w: Wizard, prop: Prop): { x: number; y: number } => {
     const half = prop.size.w / 2;
     const x = w.x + w.w / 2 + w.facing * (w.w / 2 + half + PLACE_GAP_PX);
@@ -554,7 +561,10 @@ export const createProps = (o: PropsOptions) => {
       if (!physics) return;
       for (const p of props.values()) {
         // Still in the hand while a throw waits for its answer: a kinematic body left alone keeps its last velocity.
-        if ((p.phase === "carried" || p.phase === "throwing") && p.body !== null) physics.carry(p.body, wizard.x + wizard.w / 2, wizard.y - p.size.h / 2 - 2);
+        if ((p.phase === "carried" || p.phase === "throwing") && p.body !== null) {
+          const at = carryAt(wizard, p);
+          physics.carry(p.body, at.x, at.y);
+        }
       }
       if (props.size > 0) physics.step();
       /** Healing waits until nothing else is in the hole: the wizard, or another prop (ADR-023). */
@@ -592,11 +602,22 @@ export const createProps = (o: PropsOptions) => {
     landedOn(body: number, speed: number) {
       physics?.push(body, speed);
     },
-    /** Draws every prop where it is now. */
-    draw() {
+    /**
+     * Draws every prop where it is now. A prop in hand is drawn from the wizard as drawn
+     * (the frame's interpolated position), so it never lags him by a step; its kinematic
+     * body follows only for collisions (ADR-024, decision 3).
+     */
+    draw(drawn: { x: number; y: number; w: number; h: number }) {
       for (const p of props.values()) {
         if (!p.view) continue;
-        if (p.float) {
+        if ((p.phase === "carried" || p.phase === "throwing") && p.body !== null) {
+          const at = carryAt(drawn, p);
+          p.view.moveTo(at.x, at.y, 0);
+          const off = { x: at.x - drawn.x, y: at.y - drawn.y };
+          if (!carryDrift || carryDrift.obj !== p.obj) carryDrift = { obj: p.obj, first: off, frames: 0, max: 0 };
+          carryDrift.frames++;
+          carryDrift.max = Math.max(carryDrift.max, Math.hypot(off.x - carryDrift.first.x, off.y - carryDrift.first.y));
+        } else if (p.float) {
           const { from, to } = p.float;
           const k = Math.min(1, p.float.t);
           p.view.moveTo(from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k, 0);
@@ -682,6 +703,7 @@ export const createProps = (o: PropsOptions) => {
         };
       }),
       grabs: grabs.map((g) => ({ ...g })),
+      carry: carryDrift ? { frames: carryDrift.frames, maxDriftPx: carryDrift.max } : null,
       statics: physics?.statics() ?? { alive: 0, wanted: 0 },
       holes: holes.status(),
     }),

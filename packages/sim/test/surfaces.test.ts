@@ -44,8 +44,30 @@ const PHYS: PropPhysics = {
 };
 const level = (input: Partial<LevelInput> = {}) => buildLevel({ platforms: [], solids: [], width: 2000, height: 3000, contentEmPx: 14, ...input });
 const feet = (w: World) => w.wizard.y + w.wizard.h;
-/** A prop's top edge: x0..x1 at y, moved by (dx, dy) this step. */
-const surface = (id: number, x0: number, x1: number, y: number, dx = 0, dy = 0, vx = dx / FIXED_DT, vy = dy / FIXED_DT): PropSurface => ({ id, x0, x1, y, yBefore: y - dy, dx, vx, vy });
+/** A flat prop's top edge: x0..x1 at y, moved by (dx, dy) this step. */
+const surface = (id: number, x0: number, x1: number, y: number, dx = 0, dy = 0, vx = dx / FIXED_DT, vy = dy / FIXED_DT): PropSurface => ({
+  id,
+  edge: [
+    [x0, y],
+    [x1, y],
+  ],
+  dx,
+  dy,
+  vx,
+  vy,
+});
+/** A still prop's upper edge through these points, left to right (a tilted prop: one or two segments). */
+const edge = (id: number, ...points: [number, number][]): PropSurface => ({ id, edge: points, dx: 0, dy: 0, vx: 0, vy: 0 });
+/** The edge's height under x (between its points), as the controller should read it. */
+const heightAt = (q: PropSurface, x: number): number => {
+  for (let i = 1; i < q.edge.length; i++) {
+    const [ax, ay] = q.edge[i - 1]!;
+    const [bx, by] = q.edge[i]!;
+    if (x >= ax && x <= bx) return ay + ((by - ay) * (x - ax)) / (bx - ax);
+  }
+  return NaN;
+};
+const top = (q: PropSurface) => Math.min(...q.edge.map(([, y]) => y));
 /** Steps with a surface that moves by (dx, dy) each step from where it starts. */
 const ride = (world: World, steps: number, start: PropSurface, commands: (i: number) => Command[] = () => []) => {
   const events: StepEvent[] = [];
@@ -53,7 +75,7 @@ const ride = (world: World, steps: number, start: PropSurface, commands: (i: num
   for (let i = 0; i < steps; i++) {
     world.surfaces = [s];
     events.push(...step(world, commands(i), FIXED_DT));
-    s = { ...s, x0: s.x0 + s.dx, x1: s.x1 + s.dx, yBefore: s.y, y: s.y + (s.y - s.yBefore) };
+    s = { ...s, edge: s.edge.map(([x, y]) => [x + s.dx, y + s.dy] as const) };
   }
   return { events, last: s };
 };
@@ -78,7 +100,7 @@ describe("props as surfaces", () => {
     const x = world.wizard.x;
     const { last } = ride(world, 30, surface(3, 80, 160, 400, 2, 6)); // 120 px/s sideways, 360 px/s down
     expect(world.wizard.onGround).toBe(true);
-    expect(feet(world)).toBeCloseTo(last.yBefore, 6);
+    expect(feet(world)).toBeCloseTo(top(last) - last.dy, 6); // where the edge was at the last step's start, moved since
     expect(world.wizard.x).toBeCloseTo(x + 60, 6);
   });
 
@@ -132,6 +154,51 @@ describe("props as surfaces", () => {
   });
 });
 
+describe("sloped props (ADR-024, decision 3)", () => {
+  const TAN20 = Math.tan((20 * Math.PI) / 180);
+  const TAN60 = Math.tan((60 * Math.PI) / 180);
+
+  it("keeps the feet on a prop tilted 20° while walking up it: no gap over 1 px", () => {
+    const ramp = edge(3, [80, 400], [380, 400 - 300 * TAN20]);
+    const world = createWorld(level(), TUNING, { x: 100, y: 300 });
+    ride(world, 40, ramp);
+    expect(world.wizard.ground).toEqual({ kind: "prop", id: 3 });
+    let worst = 0;
+    for (let i = 0; i < 50; i++) {
+      world.surfaces = [ramp];
+      step(world, [{ t: "move", x: 1 }], FIXED_DT);
+      if (world.wizard.x + world.wizard.w / 2 > 370) break;
+      expect(world.wizard.ground).toEqual({ kind: "prop", id: 3 });
+      worst = Math.max(worst, Math.abs(feet(world) - heightAt(ramp, world.wizard.x + world.wizard.w / 2)));
+    }
+    expect(worst).toBeLessThanOrEqual(1);
+    expect(feet(world)).toBeLessThan(400 - 40); // he climbed
+  });
+
+  it("follows both segments of a tilted box's upper edge, over its highest corner", () => {
+    const box = edge(4, [80, 420], [200, 380], [260, 400]);
+    const world = createWorld(level(), TUNING, { x: 90, y: 300 });
+    ride(world, 40, box);
+    let worst = 0;
+    for (let i = 0; i < 80 && world.wizard.x + world.wizard.w / 2 < 250; i++) {
+      world.surfaces = [box];
+      step(world, [{ t: "move", x: 1 }], FIXED_DT);
+      expect(world.wizard.ground).toEqual({ kind: "prop", id: 4 });
+      worst = Math.max(worst, Math.abs(feet(world) - heightAt(box, world.wizard.x + world.wizard.w / 2)));
+    }
+    expect(worst).toBeLessThanOrEqual(1);
+  });
+
+  it("can't stand on a slope steeper than 50°: at 60° he slides off", () => {
+    const steep = edge(5, [100, 400], [160, 400 - 60 * TAN60]);
+    const floor = { x0: 0, x1: 2000, y: 500, blockId: 0, charStart: 0, charEnd: 9, kind: "line" } as const;
+    const world = createWorld(level({ platforms: [floor] }), TUNING, { x: 121, y: 250 });
+    ride(world, 120, steep);
+    expect(world.wizard.ground).toEqual({ kind: "platform", id: 0 });
+    expect(feet(world)).toBeCloseTo(500, 6);
+  });
+});
+
 describe("thin rules", () => {
   it("are one-way: jumped up through from below, then stood on", () => {
     const rule = { x0: 0, x1: 600, y: 420, blockId: -1, charStart: 0, charEnd: 0, kind: "rule" } as const;
@@ -155,14 +222,34 @@ describe("the physics' prop surfaces", () => {
     const [s] = p.surfaces();
     const st = p.prop(a);
     expect(s!.id).toBe(a);
-    expect(s!.y).toBeLessThanOrEqual(st.y - 10 + 1e-6);
-    expect(s!.y).toBeGreaterThan(s!.yBefore); // falling
-    expect(s!.x1 - s!.x0).toBeGreaterThanOrEqual(80 - 1e-6);
+    expect(top(s!)).toBeLessThanOrEqual(st.y - 10 + 1e-6);
+    expect(s!.dy).toBeGreaterThan(0); // falling
+    expect(s!.edge.at(-1)![0] - s!.edge[0]![0]).toBeGreaterThanOrEqual(80 - 1e-6);
     const b = p.addProp({ kind: "word", x: 600, y: 200, w: 80, h: 20 })!;
     p.carry(b, 600, 150);
     p.step();
     expect(p.surfaces().map((q) => q.id)).toEqual([a]); // a carried prop isn't a surface
   });
+  it("gives a tilted prop's upper edge as two segments split at its highest corner; a flat one as one", () => {
+    const p = phys();
+    const flat = p.addProp({ kind: "word", x: 300, y: 200, w: 80, h: 20 })!;
+    const tilted = p.addProp({ kind: "word", x: 700, y: 200, w: 80, h: 20 })!;
+    p.placeProp(flat, 300, 200);
+    p.placeProp(tilted, 700, 200, (20 * Math.PI) / 180);
+    const [a, b] = p.surfaces();
+    expect(a!.edge).toHaveLength(2);
+    expect(a!.edge[0]![1]).toBeCloseTo(a!.edge[1]![1], 6);
+    expect(b!.edge).toHaveLength(3);
+    const ys = b!.edge.map(([, y]) => y);
+    expect(Math.min(...ys)).toBe(ys[1]); // the middle point is the highest corner
+    expect(b!.edge[0]![0]).toBeLessThan(b!.edge[1]![0]);
+    expect(b!.edge[1]![0]).toBeLessThan(b!.edge[2]![0]);
+    // The long side rises at 20°.
+    const [l, m] = [b!.edge[0]!, b!.edge[1]!];
+    const slopes = [Math.abs((m[1] - l[1]) / (m[0] - l[0])), Math.abs((b!.edge[2]![1] - m[1]) / (b!.edge[2]![0] - m[0]))];
+    expect(Math.min(...slopes)).toBeCloseTo(Math.tan((20 * Math.PI) / 180), 6);
+  });
+
   it("a push wakes a resting prop and moves it down", () => {
     const p = phys();
     const a = p.addProp({ kind: "word", x: 300, y: 560, w: 80, h: 20 })!;

@@ -11,7 +11,7 @@
 //
 // Layout is read here (rects, selectors), so every call runs in the task after the
 // frame (ADR-019).
-import { textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
+import { graphemeStarts, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
 import { HOLE_HIGHLIGHT, HOLE_SELECTOR, MAX_HIDDEN_ELEMENTS } from "@webwiz/protocol";
 import { createHoleCatcher, type DocumentLayer, type HoleCatcher, type PageBox } from "@webwiz/render";
 import type { HoleRect, Level } from "@webwiz/sim";
@@ -33,7 +33,8 @@ export type HolesOptions = {
 /** Why a grab leaves no hole: nothing on the page matches it exactly, or too many elements are already hidden. */
 export type Refusal = "unmatched" | "limit";
 
-export type HolesStatus = { open: number; hidden: number; text: number; refused: number; sheet: boolean };
+/** Open holes by kind; `textChars`: how many characters (graphemes) each text hole leaves, never the text. */
+export type HolesStatus = { open: number; hidden: number; text: number; textChars: number[]; refused: number; sheet: boolean };
 
 const union = (rects: readonly HoleRect[]): PageBox | null => {
   if (rects.length === 0) return null;
@@ -225,6 +226,7 @@ export const createHoles = (o: HolesOptions) => {
       open: holes.size,
       hidden: [...holes.values()].filter((h) => h.source.kind === "element").length,
       text: [...holes.values()].filter((h) => h.source.kind === "text").length,
+      textChars: [...holes.values()].flatMap((h) => (h.source.kind === "text" ? [graphemeStarts(h.source.ranges.map((r) => r.toString()).join("")).length] : [])),
       refused,
       sheet: sheet !== null,
     }),
