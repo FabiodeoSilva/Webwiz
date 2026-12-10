@@ -2,7 +2,7 @@
 // they follow key positions on any keyboard layout. Data only; players' own
 // bindings will live in storage.sync.
 
-export type Action = "left" | "right" | "jump" | "crouch" | "recenter" | "grab";
+export type Action = "left" | "right" | "jump" | "crouch" | "recenter" | "grab" | "cycle" | "inspect";
 
 export const DEFAULT_BINDINGS: Readonly<Record<string, Action>> = {
   ArrowLeft: "left",
@@ -16,6 +16,9 @@ export const DEFAULT_BINDINGS: Readonly<Record<string, Action>> = {
   KeyS: "crouch",
   KeyC: "recenter",
   KeyE: "grab",
+  // Targeting (ADR-021, decision 3): Tab cycles the selected target, Q inspects it.
+  Tab: "cycle",
+  KeyQ: "inspect",
 };
 
 /** Playtest build only (S1): the tuning panel and the level inspector. */

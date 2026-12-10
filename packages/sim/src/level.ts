@@ -2,7 +2,7 @@
 // adapter's layout scan produces it; the controller (and, in slice 3, Planck's
 // static bodies) read it. World units are CSS pixels in document coordinates.
 
-export type PlatformKind = "line" | "block-top";
+export type PlatformKind = "line" | "block-top" | "rule";
 
 /** A one-way platform: a horizontal edge the wizard can land on from above. */
 export type PlatformInput = {
@@ -13,7 +13,7 @@ export type PlatformInput = {
   blockId: number;
   charStart: number;
   charEnd: number;
-  /** A line of text (presets A and C) or a block's top edge (preset B). */
+  /** A line of text (presets A and C), a block's top edge (preset B), or a thin drawn rule (ADR-023, decision 4: blockId −1, no characters). */
   kind: PlatformKind;
 };
 export type Platform = PlatformInput & { readonly id: number };
@@ -21,6 +21,12 @@ export type Platform = PlatformInput & { readonly id: number };
 /** A solid box: images, figures, the infobox, tables, code blocks. */
 export type SolidInput = { x: number; y: number; w: number; h: number; blockId: number };
 export type Solid = SolidInput & { readonly id: number };
+
+/**
+ * A hole's rectangle (ADR-023, decision 2): where a grabbed element was, in document
+ * px. It cuts the platforms it crosses at their height and takes out a solid it covers.
+ */
+export type HoleRect = { x: number; y: number; w: number; h: number };
 
 export type LevelInput = {
   platforms: readonly PlatformInput[];
@@ -48,7 +54,22 @@ export type Level = {
    * never change, so the wizard's ground stays valid.
    */
   addPlatforms(inputs: readonly PlatformInput[]): void;
+  /** Cuts a grabbed element's rectangles out of the level (ADR-023); a hole with the same id is replaced. */
+  addHole(id: number, rects: readonly HoleRect[]): void;
+  /** Heals a hole: its surfaces come back. */
+  removeHole(id: number): void;
+  /** The spans of a platform not under a hole, left to right (the whole platform when none). */
+  piecesOf(p: Platform): [number, number][];
+  /** Whether a platform has a hole in it. */
+  holed(p: Platform): boolean;
+  /** Changes with every hole added or removed (physics rebuilds its platform bodies). */
+  holesVersion(): number;
 };
+
+/** How far above a platform a hole's rectangle may start and still cut it, px. */
+const HOLE_TOLERANCE_PX = 2;
+/** How far a hole's rectangle may fall short of a solid's box and still take it out, px. */
+const HOLE_COVER_SLACK_PX = 1;
 
 /** Uniform grid cells of about 256 px (Section 5.5). */
 export const CELL_PX = 256;
@@ -89,6 +110,27 @@ export const buildLevel = (input: LevelInput): Level => {
     platformGrid.add(p.id, p.x0, p.y, p.x1, p.y);
   };
   for (const p of platforms) platformGrid.add(p.id, p.x0, p.y, p.x1, p.y);
+  // Holes, in the order they were made (Map order), so the result never depends on timing.
+  const holes = new Map<number, readonly HoleRect[]>();
+  let version = 0;
+  const cutting = (p: Platform): [number, number][] => {
+    const spans: [number, number][] = [];
+    for (const rects of holes.values()) {
+      for (const r of rects) {
+        if (r.x < p.x1 && r.x + r.w > p.x0 && r.y - HOLE_TOLERANCE_PX <= p.y && p.y <= r.y + r.h) spans.push([Math.max(p.x0, r.x), Math.min(p.x1, r.x + r.w)]);
+      }
+    }
+    return spans.sort((a, b) => a[0] - b[0]);
+  };
+  const covered = (s: Solid) => {
+    for (const rects of holes.values()) {
+      for (const r of rects) {
+        const k = HOLE_COVER_SLACK_PX;
+        if (r.x <= s.x + k && r.y <= s.y + k && r.x + r.w >= s.x + s.w - k && r.y + r.h >= s.y + s.h - k) return true;
+      }
+    }
+    return false;
+  };
   for (const s of solids) solidGrid.add(s.id, s.x, s.y, s.x + s.w, s.y + s.h);
   return {
     platforms,
@@ -105,7 +147,28 @@ export const buildLevel = (input: LevelInput): Level => {
       solidGrid
         .candidates(x0, y0, x1, y1)
         .map((id) => solids[id] as Solid)
-        .filter((s) => s.x + s.w >= x0 && s.x <= x1 && s.y + s.h >= y0 && s.y <= y1),
+        .filter((s) => s.x + s.w >= x0 && s.x <= x1 && s.y + s.h >= y0 && s.y <= y1 && (holes.size === 0 || !covered(s))),
     addPlatforms: (inputs) => inputs.forEach(addPlatform),
+    addHole: (id, rects) => {
+      holes.delete(id);
+      holes.set(id, rects.map((r) => ({ ...r })));
+      version++;
+    },
+    removeHole: (id) => {
+      if (holes.delete(id)) version++;
+    },
+    piecesOf: (p) => {
+      if (holes.size === 0) return [[p.x0, p.x1]];
+      const pieces: [number, number][] = [];
+      let at = p.x0;
+      for (const [a, b] of cutting(p)) {
+        if (a > at) pieces.push([at, a]);
+        at = Math.max(at, b);
+      }
+      if (at < p.x1) pieces.push([at, p.x1]);
+      return pieces;
+    },
+    holed: (p) => holes.size > 0 && cutting(p).length > 0,
+    holesVersion: () => version,
   };
 };

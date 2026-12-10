@@ -24,15 +24,15 @@
     "description": "S1 playtest build only: the tuning panel."
   },
   "tuningDensityA": {
-    "message": "A: every line",
+    "message": "A: visible surfaces (default)",
     "description": "S1 playtest build only: the tuning panel."
   },
   "tuningDensityB": {
-    "message": "B: block tops",
+    "message": "B: block tops (semantic)",
     "description": "S1 playtest build only: the tuning panel."
   },
   "tuningDensityC": {
-    "message": "C: lines, fall-through at speed",
+    "message": "C: lines, fall-through at speed (semantic)",
     "description": "S1 playtest build only: the tuning panel."
   },
   "tuningReset": {
@@ -52,7 +52,15 @@
     "description": "S1 playtest build only: the tuning panel."
   },
   "tuning_runSpeed": {
-    "message": "Run speed (px/s)",
+    "message": "Top run speed (px/s)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_walkSpeed": {
+    "message": "Walk speed (px/s)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_runRampTime": {
+    "message": "Run-up from walk to top speed (s)",
     "description": "S1 playtest build only: the tuning panel."
   },
   "tuning_groundAccel": {
@@ -69,6 +77,10 @@
   },
   "tuning_gravity": {
     "message": "Gravity (px/s²)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_fallGravityMultiplier": {
+    "message": "Gravity while falling (× gravity)",
     "description": "S1 playtest build only: the tuning panel."
   },
   "tuning_jumpSpeed": {
@@ -95,6 +107,18 @@
     "message": "Fall-through speed, preset C (px/s)",
     "description": "S1 playtest build only: the tuning panel."
   },
+  "tuning_airJumps": {
+    "message": "Jumps in the air (double jump: 1)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_holeFeetFraction": {
+    "message": "Feet over a hole (share of width)",
+    "description": "S1 playtest build only: the tuning panel. Gaps narrower than this share of the wizard's width are walked over."
+  },
+  "tuning_healAfter": {
+    "message": "Seconds before a hole heals",
+    "description": "S1 playtest build only: the tuning panel. A thrown prop rests this long, then floats home once its hole is clear."
+  },
   "tuning_wizardWidth": {
     "message": "Wizard width (px)",
     "description": "S1 playtest build only: the tuning panel."
@@ -102,5 +126,109 @@
   "tuning_wizardHeight": {
     "message": "Wizard height (px)",
     "description": "S1 playtest build only: the tuning panel."
+  },
+  "kind_paragraph": {
+    "message": "Paragraph",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_heading": {
+    "message": "Heading",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_image": {
+    "message": "Image",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_link": {
+    "message": "Link",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_list": {
+    "message": "List",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_table": {
+    "message": "Table",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_infobox": {
+    "message": "Infobox",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_code": {
+    "message": "Code",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_quote": {
+    "message": "Quote",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_figure": {
+    "message": "Figure",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_caption": {
+    "message": "Caption",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_control": {
+    "message": "Control",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_media": {
+    "message": "Media player",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_math": {
+    "message": "Formula",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_navigation": {
+    "message": "Navigation box",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_note": {
+    "message": "Note",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_citation": {
+    "message": "Citation",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_rule": {
+    "message": "Divider",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_image_map": {
+    "message": "Image map",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "kind_unknown": {
+    "message": "Something odd",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
+  },
+  "inspectFallback_paper": {
+    "message": "Paper. Words pressed flat into a page; stand on them, they hold.",
+    "description": "Inspect card: the fallback line for this material, until the writers room's texts arrive (ADR-021, decision 4)."
+  },
+  "inspectFallback_stone": {
+    "message": "Stone. A heading, heavy as a lintel. It tells the page where the rooms are.",
+    "description": "Inspect card: the fallback line for this material, until the writers room's texts arrive (ADR-021, decision 4)."
+  },
+  "inspectFallback_glass": {
+    "message": "Glass. A picture, cut from a pane somewhere in the stacks. Handle with care.",
+    "description": "Inspect card: the fallback line for this material, until the writers room's texts arrive (ADR-021, decision 4)."
+  },
+  "inspectFallback_rope": {
+    "message": "Rope. A link, tied to another shelf of the Great Library. Pull it to travel.",
+    "description": "Inspect card: the fallback line for this material, until the writers room's texts arrive (ADR-021, decision 4)."
+  },
+  "inspectFallback_crate": {
+    "message": "A crate. Something the Library packed away and hasn't labelled yet.",
+    "description": "Inspect card: the fallback line for this material, until the writers room's texts arrive (ADR-021, decision 4)."
+  },
+  "kind_notice": {
+    "message": "Notice",
+    "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
   }
 }

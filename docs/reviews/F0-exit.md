@@ -2,20 +2,28 @@
 
 **Date:** 2026-12-08 · **Against:** extension doc, Section 16.1 (exit gate) · **Plan:** `docs/plans/M1.md`, step A (group 1)
 
-Three of the four exit items are met; **S1's first playtest round is the only one open.** Item 4's ADR statuses were accepted as proposed by the architect on 2026-12-08 and are recorded in both ADR docs.
+**All four exit items are met.** S1's first round was played and reported by the owner on 2026-12-08 (item 1). Item 4's ADR statuses were accepted as proposed by the architect on 2026-12-08 and are recorded in both ADR docs.
 
 CI evidence: `main` at bbb7abc, [run 48079579739](https://github.com/FabiodeoSilva/Webwiz/actions/runs/48079579739) (7 of 7 jobs green, full S11 matrix), and `main` at 7250059, [run 48088939056](https://github.com/FabiodeoSilva/Webwiz/actions/runs/48088939056) (green). Answers 3 and 5 were first run in CI on [#52](https://github.com/FabiodeoSilva/Webwiz/pull/52) ([run 48084921003](https://github.com/FabiodeoSilva/Webwiz/actions/runs/48084921003)), and land with step A on `m1/g1`. Since ADR-022 the stable pooling applies to the nightly `timing` project; the PR lane keeps the counted checks.
 
 | Exit item | State |
 |---|---|
-| 1. S1 round 1 played, recorded, and a provisional default preset picked | **Open** |
+| 1. S1 round 1 played, recorded, and a provisional default preset picked | **Met** (2026-12-08) |
 | 2. Walking skeleton through slice 3 green in CI; latency at a real 250 ms; zero tunneling pass-throughs | **Met** |
 | 3. S4, S5 and S11 pass; normalization frozen | **Met** |
 | 4. ADR-011–015 accepted or revised; ADR-001, 005 and 007 accepted where their spikes passed | **Met** (2026-12-08) |
 
-## 1. S1 round 1 (open)
+## 1. S1 round 1 (met)
 
-The playtest build (`webwiz-s1-playtest`, a CI artifact), the three presets and the 35-minute script with its recording sheet are ready in `docs/playtest/S1.md`. No session is recorded yet. It closes when the owner reports the round, the provisional preset and its reasons are recorded in `docs/playtest/S1.md`, and the preset becomes the default in `packages/content/src/tuning.ts` (currently B). That is plan PR K, which waits for the round; preset B stays the default until then (architect, 2026-12-08).
+The owner played round 1 on the playtest build (`docs/playtest/S1.md`) and reported it on 2026-12-08. The architect's rulings on the results, recorded in `docs/playtest/S1.md`, section 6:
+
+1. **Visible-surface geometry** (amends Section 5.5 and ADR-010): geometry comes from what is drawn, not from tags. Text lines are trimmed to the glyphs; rules and borders become thin solids; replaced elements and boxes with a visible background or border become solids; grouping elements that draw nothing have no geometry. Tags still decide material and abilities.
+2. **Camera** (amends ADR-007's camera row): continuous vertical follow on a critically damped spring, the wizard about 40% from the top, a look-ahead when falling, no stepping.
+3. **Movement tuning:** a faster fall than rise, a run that builds up from walk, Down alone drops through a one-way platform, and an `airJumps` setting (default 0).
+4. **Plan step C** becomes visible-surface geometry plus tier-1 materials and abilities by tag, with S10's coverage gate.
+5. **Tag-based geometry stays** as presets B and C, selectable in the tuning panel: a future "semantic mode".
+
+**Provisional default: preset A, built on visible-surface geometry.** B and C keep tag-based geometry and stay in the tuning panel. It lands in group 2 with ruling 1, replacing B in `packages/content/src/tuning.ts`. S1 round 2 compares glyph-trimmed lines with per-word segments.
 
 ## 2. Walking skeleton through slice 3 (met)
 

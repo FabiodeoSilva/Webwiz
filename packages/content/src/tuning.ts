@@ -6,15 +6,22 @@
 export type PlatformDensity = "A" | "B" | "C";
 
 export type Tuning = {
-  /** A: every line; B: block tops; C: every line, fall-through at speed (Section 5.5). */
+  /** A: visible surfaces (the default); B: block tops; C: every line, fall-through at speed. B and C are the semantic mode (Section 5.5). */
   density: PlatformDensity;
   wizardWidth: number;
   wizardHeight: number;
-  runSpeed: number; // px/s
+  /** Speed when a direction is first held, px/s. */
+  walkSpeed: number;
+  /** Top speed, px/s, reached after runRampTime of holding a direction. */
+  runSpeed: number;
+  /** Seconds of holding one direction to go from walkSpeed to runSpeed. */
+  runRampTime: number;
   groundAccel: number; // px/s²
   airAccel: number; // px/s²
   groundFriction: number; // px/s², slowing with no input on the ground
   gravity: number; // px/s²
+  /** Gravity is multiplied by this while falling (S1 round 1: falls feel heavier than rises). */
+  fallGravityMultiplier: number;
   jumpSpeed: number; // px/s, upward
   /** Upward speed is multiplied by this when jump is released early (variable jump height). */
   jumpCut: number;
@@ -23,39 +30,57 @@ export type Tuning = {
   jumpBuffer: number; // s before landing that a jump press is remembered
   /** Preset C: while falling faster than this, line platforms are passed through. */
   fallThroughSpeed: number; // px/s
+  /** Extra jumps in the air before landing again (0: none; a double jump is 1). */
+  airJumps: number;
+  /** The middle part of the wizard's width that must stand on something where a hole cuts a surface: narrower gaps are walked over (ADR-023). */
+  holeFeetFraction: number;
+  /** Seconds a thrown prop rests before it floats home and its hole heals (ADR-023: once the hole is clear). */
+  healAfter: number;
 };
 
-/** Starting values for S1 (wizard 18 × 44 px per Section 5.7; the rest to be tuned). */
+/** Values for S1 (wizard 18 × 44 px per Section 5.7); round 1's rulings: fall gravity × 1.7, top speed about +30% after a 0.4 s run-up. */
 export const DEFAULT_TUNING: Tuning = {
-  density: "B",
+  density: "A",
   wizardWidth: 18,
   wizardHeight: 44,
-  runSpeed: 220,
+  walkSpeed: 220,
+  runSpeed: 290, // +32%: "about 30%", on the panel slider's 10 px/s steps
+  runRampTime: 0.4,
   groundAccel: 2400,
   airAccel: 1400,
   groundFriction: 2600,
   gravity: 2200,
+  fallGravityMultiplier: 1.7,
   jumpSpeed: 720,
   jumpCut: 0.45,
   maxFallSpeed: 1100,
   coyoteTime: 0.1,
   jumpBuffer: 0.12,
   fallThroughSpeed: 650,
+  airJumps: 0,
+  holeFeetFraction: 0.6,
+  healAfter: 15,
 };
 
 /** The numeric tuning values, in the order the S1 tuning panel lists them. */
 export const TUNING_FIELDS = [
   "runSpeed",
+  "walkSpeed",
+  "runRampTime",
   "groundAccel",
   "airAccel",
   "groundFriction",
   "gravity",
+  "fallGravityMultiplier",
   "jumpSpeed",
   "jumpCut",
   "maxFallSpeed",
   "coyoteTime",
   "jumpBuffer",
   "fallThroughSpeed",
+  "airJumps",
+  "holeFeetFraction",
+  "healAfter",
   "wizardWidth",
   "wizardHeight",
 ] as const satisfies readonly (keyof Tuning)[];
@@ -65,16 +90,22 @@ export type TuningField = (typeof TUNING_FIELDS)[number];
 /** Slider ranges for the S1 tuning panel: wide enough to explore, narrow enough to stay playable. */
 export const TUNING_RANGES: Readonly<Record<TuningField, { min: number; max: number; step: number }>> = {
   runSpeed: { min: 60, max: 600, step: 10 },
+  walkSpeed: { min: 60, max: 600, step: 10 },
+  runRampTime: { min: 0, max: 2, step: 0.05 },
   groundAccel: { min: 200, max: 8000, step: 100 },
   airAccel: { min: 200, max: 8000, step: 100 },
   groundFriction: { min: 200, max: 8000, step: 100 },
   gravity: { min: 400, max: 6000, step: 50 },
+  fallGravityMultiplier: { min: 1, max: 3, step: 0.05 },
   jumpSpeed: { min: 200, max: 1600, step: 10 },
   jumpCut: { min: 0.1, max: 1, step: 0.05 },
   maxFallSpeed: { min: 200, max: 3000, step: 50 },
   coyoteTime: { min: 0, max: 0.3, step: 0.01 },
   jumpBuffer: { min: 0, max: 0.3, step: 0.01 },
   fallThroughSpeed: { min: 100, max: 2000, step: 25 },
+  airJumps: { min: 0, max: 3, step: 1 },
+  holeFeetFraction: { min: 0.1, max: 1, step: 0.05 },
+  healAfter: { min: 2, max: 60, step: 1 },
   wizardWidth: { min: 10, max: 40, step: 1 },
   wizardHeight: { min: 24, max: 80, step: 1 },
 };

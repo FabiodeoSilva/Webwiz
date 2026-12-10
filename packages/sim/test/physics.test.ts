@@ -14,6 +14,7 @@ const DEFAULT_PROP_PHYSICS: PropPhysics = {
   staticMarginPx: 160,
   maxStaticBodies: 300,
   maxDynamicProps: 30,
+  hitSpeedMin: 150,
 };
 const GRAVITY_PX = 2200;
 
@@ -251,5 +252,74 @@ describe("prop physics (Section 5.8)", () => {
     p.setLevel(level([line(700)])); // the text moved down 200 px
     run(p, 120);
     expect(Math.abs(p.prop(id).y + 8 - 700)).toBeLessThan(1.5);
+  });
+  describe("hits (ADR-021, decision 2; plan E)", () => {
+    const drain = (p: ReturnType<typeof setup>, steps: number) => {
+      const all: ReturnType<ReturnType<typeof setup>["takeHits"]> = [];
+      for (let i = 0; i < steps; i++) {
+        p.step();
+        all.push(...p.takeHits());
+      }
+      return all;
+    };
+
+    it("reports one hit when a dropped prop lands on a line: where, on what, how fast", () => {
+      const p = setup(level([line(500, 0, 1000, 7)]));
+      const id = p.addProp({ kind: "word", x: 300, y: 400, w: 40, h: 16 })!;
+      p.throwProp(id, 0, 0);
+      const hits = drain(p, 120);
+      expect(hits).toHaveLength(1);
+      const [hit] = hits;
+      expect(hit).toMatchObject({ prop: id, on: "platform", id: 0, blockId: 7 });
+      expect(hit!.x).toBeCloseTo(300, 0);
+      expect(hit!.y).toBe(500);
+      expect(hit!.speed).toBeGreaterThan(400); // ~92 px of fall at 2200 px/s²
+    });
+
+    it("reports a hit on a solid at the face it met", () => {
+      const p = setup(level([], [{ x: 600, y: 0, w: 100, h: 2000, blockId: -1 }]));
+      const id = p.addProp({ kind: "image", x: 500, y: 1900, w: 40, h: 40 })!;
+      p.throwProp(id, 1000, 0);
+      const hits = drain(p, 60).filter((h) => h.on === "solid");
+      expect(hits).toHaveLength(1);
+      expect(hits[0]).toMatchObject({ prop: id, on: "solid", id: 0, blockId: -1 });
+      expect(hits[0]!.x).toBe(600);
+      expect(hits[0]!.y).toBeGreaterThan(1850);
+    });
+
+    it("reports nothing for a soft touch, a line passed from below, or the page's walls", () => {
+      const p = setup(level([line(500), line(300, 0, 1000)]));
+      const soft = p.addProp({ kind: "word", x: 100, y: 492 - 1, w: 40, h: 16 })!; // 1 px above the line
+      p.throwProp(soft, 0, 0);
+      const up = p.addProp({ kind: "word", x: 600, y: 480, w: 40, h: 16 })!;
+      p.throwProp(up, 0, -1100); // rises through the line at 300, falls back onto it
+      const wall = p.addProp({ kind: "word", x: 900, y: 200, w: 40, h: 16 })!;
+      p.throwProp(wall, 1400, 0);
+      const hits = drain(p, 180);
+      expect(hits.filter((h) => h.prop === soft)).toEqual([]);
+      // The rising prop hits the line at 300 only on its way down.
+      expect(hits.filter((h) => h.prop === up).map((h) => h.y)).toEqual([300]);
+      expect(hits.every((h) => h.on !== ("wall" as string))).toBe(true);
+    });
+
+    it("drops hits nobody takes past the buffer's size", () => {
+      const p = setup(level([line(500)]));
+      for (let i = 0; i < 20; i++) {
+        const id = p.addProp({ kind: "word", x: 30 + i * 45, y: 300, w: 40, h: 16 })!;
+        p.throwProp(id, 0, 0);
+      }
+      run(p, 120);
+      expect(p.takeHits()).toHaveLength(16);
+      expect(p.takeHits()).toEqual([]);
+    });
+
+    it("is deterministic", () => {
+      const once = () => {
+        const p = setup(level([line(500), line(300, 200, 600)], [{ x: 600, y: 400, w: 80, h: 100, blockId: -1 }]), 3);
+        [0, 1, 2].forEach((i) => p.throwProp(p.addProp({ kind: "word", x: 100 + i * 200, y: 100, w: 40, h: 16 })!, 300 - i * 150, -200));
+        return JSON.stringify(drain(p, 240));
+      };
+      expect(once()).toBe(once());
+    });
   });
 });

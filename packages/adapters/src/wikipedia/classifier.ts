@@ -1,14 +1,16 @@
 // The element classifier (extension doc, Section 5.4.1; ADR-010), minimal form for
 // slice 3: profiles from content's declarative rules, on contact and cached, and
 // what a grab at a point would lift. The MVP lifts headings, images, links and
-// single words of paragraph text.
+// paragraph text; how much of the text depends on the character's grab granularity
+// (ADR-023, decision 5): a grapheme, the word under the point, or the whole element
+// (paragraph text never more than a word). Images are lifted whole.
 //
 // Only what the reading holds can be lifted: a grab needs a source anchor to heal
 // to and to save (ADR-008), so text normalization skips (citation markers, edit
 // links, navigation boxes) is never liftable.
 import { blockRef, type Anchor } from "@webwiz/protocol";
-import type { Ability, ClassifierRule, Material, ProfileGeometry } from "@webwiz/sim";
-import { anchorAt, boxOf, textBreaks, type PageBox, type PagePoint, type Reading } from "./anchors.js";
+import type { Ability, ClassifierRule, GrabGranularity, Material, ProfileGeometry } from "@webwiz/sim";
+import { anchorAt, boxOf, elementOf, textBreaks, type PageBox, type PagePoint, type Reading } from "./anchors.js";
 import { graphemeStarts } from "./grapheme.js";
 
 export type ElementProfile = {
@@ -34,20 +36,39 @@ export type GrabTarget = {
   anchor: Anchor;
   /** Its text as the page shows it (headings, links, words); null for images. */
   text: string | null;
+  /**
+   * The characters lifted, in their block's normalized text, when less than the whole
+   * element is lifted (a word or a grapheme; `textPieces` finds them on the page).
+   */
+  word?: { start: number; end: number };
 };
 
 export const createClassifier = (rules: readonly ClassifierRule[]) => {
-  const byTag = new Map<string, ElementProfile>();
+  // Per tag, the rules that could match it, in rule order: those naming the tag and
+  // those naming no tag. Elements of a tag no rule names try only the tagless rules.
+  const anyTag = rules.filter((r) => !r.tags);
+  const byTag = new Map<string, ClassifierRule[]>();
+  for (const rule of rules) for (const tag of rule.tags ?? []) byTag.set(tag, rules.filter((r) => !r.tags || r.tags.includes(tag)));
+  const profiles = new Map<ClassifierRule, ElementProfile>();
   for (const rule of rules) {
-    const { tags, ...profile } = rule;
-    for (const tag of tags) if (!byTag.has(tag)) byTag.set(tag, profile);
+    const { tags: _t, classes: _c, roles: _r, ...profile } = rule;
+    profiles.set(rule, profile);
   }
+  const matches = (rule: ClassifierRule, el: Element): boolean => {
+    if (rule.classes && !rule.classes.some((c) => el.classList.contains(c))) return false;
+    if (rule.roles) {
+      const role = el.getAttribute("role");
+      if (!role || !rule.roles.includes(role)) return false;
+    }
+    return true;
+  };
   const cache = new WeakMap<Element, ElementProfile>();
   /** The element's profile, classified the first time it's asked for, then cached. */
   const profileOf = (el: Element): ElementProfile => {
     let p = cache.get(el);
     if (!p) {
-      p = byTag.get(el.localName) ?? UNKNOWN;
+      const rule = (byTag.get(el.localName) ?? anyTag).find((r) => matches(r, el));
+      p = rule ? profiles.get(rule)! : UNKNOWN;
       cache.set(el, p);
     }
     return p;
@@ -98,11 +119,69 @@ export const wordAround = (text: string, offset: number): { start: number; end: 
   return null;
 };
 
+/** How much of an element's text a grab lifts: the rule's `lift` caps the character's granularity. */
+const textUnit = (profile: ElementProfile, grab: GrabGranularity): GrabGranularity =>
+  profile.lift === "word" && grab === "element" ? "word" : grab;
+
+/**
+ * The grapheme or word under a text anchor, kept to the element's own text (a word
+ * running out of a link stops at the link's end): its characters in the block's
+ * normalized text, its box on the line under the point, and its text. Null when the
+ * point isn't on a word (a space, punctuation) or the text isn't the element's.
+ */
+const textPart = (reading: Reading, el: Element, anchor: Anchor, unit: "character" | "word"): { start: number; end: number; box: PageBox; text: string } | null => {
+  if (anchor.kind !== "text") return null;
+  const found = reading.table.resolve(anchor.block);
+  const block = found.index === null ? undefined : reading.blocks[found.index];
+  if (!block) return null;
+  const word = wordAround(block.text, anchor.offset);
+  if (!word) return null;
+  const starts = graphemeStarts(block.text, textBreaks(block));
+  const own = (g: number) => {
+    const at = elementOf(reading, { ...anchor, offset: g });
+    return at !== null && el.contains(at);
+  };
+  // The graphemes of the word, each [start, end), kept to a run around the point inside the element.
+  const graphemes: [number, number][] = [];
+  for (let i = 0; i < starts.length; i++) {
+    const g = starts[i]!;
+    const end = Math.min(starts[i + 1] ?? block.text.length, word.end);
+    if (g >= word.start && g < word.end) graphemes.push([g, end]);
+  }
+  const at = graphemes.findIndex(([g, end]) => anchor.offset >= g && anchor.offset < end);
+  if (at < 0 || !own(graphemes[at]![0])) return null;
+  let lo = at;
+  let hi = at;
+  if (unit === "word") {
+    while (lo > 0 && own(graphemes[lo - 1]![0])) lo--;
+    while (hi < graphemes.length - 1 && own(graphemes[hi + 1]![0])) hi++;
+  }
+  // The box: its graphemes on the line under the point.
+  const line = boxOf(reading, anchor);
+  if (!line) return null;
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let y0 = Infinity;
+  let y1 = -Infinity;
+  for (let i = lo; i <= hi; i++) {
+    const b = boxOf(reading, { ...anchor, offset: graphemes[i]![0] });
+    if (!b || b.w <= 0 || b.y + b.h < line.y || b.y > line.y + line.h) continue;
+    x0 = Math.min(x0, b.x);
+    x1 = Math.max(x1, b.x + b.w);
+    y0 = Math.min(y0, b.y);
+    y1 = Math.max(y1, b.y + b.h);
+  }
+  if (!(x1 > x0)) return null;
+  const start = graphemes[lo]![0];
+  const end = graphemes[hi]![1];
+  return { start, end, box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, text: block.text.slice(start, end) };
+};
+
 /**
  * What a grab at a document point would lift, or null: the innermost element under
  * the point with the liftable ability, inside the article and the reading.
  */
-export const liftableAt = (reading: Reading, classifier: Classifier, root: Element, point: PagePoint): GrabTarget | null => {
+export const liftableAt = (reading: Reading, classifier: Classifier, root: Element, point: PagePoint, grab: GrabGranularity): GrabTarget | null => {
   const doc = reading.doc;
   const s = scrollOf(doc);
   const cx = point.x - s.x;
@@ -128,31 +207,12 @@ export const liftableAt = (reading: Reading, classifier: Classifier, root: Eleme
   const anchor = anchorAt(reading, point);
   if (!anchor) return null;
 
-  if (profile.lift === "word") {
-    if (anchor.kind !== "text") return null;
-    const found = reading.table.resolve(anchor.block);
-    const block = found.index === null ? undefined : reading.blocks[found.index];
-    if (!block) return null;
-    const word = wordAround(block.text, anchor.offset);
-    if (!word) return null;
-    // The word's box: its graphemes on the line under the point.
-    const line = boxOf(reading, anchor);
-    if (!line) return null;
-    let x0 = Infinity;
-    let x1 = -Infinity;
-    let y0 = Infinity;
-    let y1 = -Infinity;
-    for (const g of graphemeStarts(block.text, textBreaks(block))) {
-      if (g < word.start || g >= word.end) continue;
-      const b = boxOf(reading, { ...anchor, offset: g });
-      if (!b || b.w <= 0 || b.y + b.h < line.y || b.y > line.y + line.h) continue;
-      x0 = Math.min(x0, b.x);
-      x1 = Math.max(x1, b.x + b.w);
-      y0 = Math.min(y0, b.y);
-      y1 = Math.max(y1, b.y + b.h);
-    }
-    if (!(x1 > x0)) return null;
-    return { kind: "word", el, box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, anchor, text: block.text.slice(word.start, word.end) };
+  const unit = textUnit(profile, grab);
+  if (unit !== "element") {
+    const part = textPart(reading, el, anchor, unit);
+    if (!part) return null;
+    const kind: GrabKind = profile.lift === "word" ? "word" : (profile.kind as GrabKind);
+    return { kind, el, box: part.box, anchor, text: part.text, word: { start: part.start, end: part.end } };
   }
 
   const kind = profile.kind as GrabKind;

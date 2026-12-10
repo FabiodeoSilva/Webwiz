@@ -10,7 +10,9 @@
 // centre at least half its height above the line, and one that reaches the line's
 // height beside its end goes under it, as a one-way line allows. A throw whose start would
 // overlap a solid (text lines inside a table or an infobox) is skipped: a prop
-// can't be there, and Planck would push it out in any direction.
+// can't be there, and Planck would push it out in any direction. A throw lands if
+// it comes to rest over its line or over another line piece at the same height:
+// visible surfaces split a line where a solid, a wide gap or a table cell cuts it.
 import { DEFAULT_PROP_PHYSICS, DEFAULT_TUNING, type PropKind } from "@webwiz/content";
 import { seededRng } from "@webwiz/protocol";
 import { buildLevel, createPhysics, type LevelInput, type Physics, type Platform } from "@webwiz/sim";
@@ -26,6 +28,8 @@ export const ANGLES_DEG = [0, 30, 60] as const;
 /** The most room above a line a throw starts from, px (lines are about 22 px apart). */
 const MAX_DROP_PX = 64;
 const MAX_STEPS = 60;
+/** Lines at least this wide count toward the landing check: on narrower ones (table cells), a 60° throw from an end overshoots by design. */
+export const WIDE_LINE_PX = 120;
 
 type Size = (typeof PROP_SIZES)[number];
 type Outcome = "through" | "landed" | "other";
@@ -36,8 +40,11 @@ export type TunnelingResult = {
   throws: number;
   passThroughs: number;
   landed: number;
-  /** Bounced off or slid past the line's end before settling on it. */
+  /** Bounced off, or slid past the end of the line and its pieces, before settling. */
   other: number;
+  /** Throws onto lines at least WIDE_LINE_PX wide, and how many of them landed (the landing check). */
+  wideThrows: number;
+  wideLanded: number;
   /** Throws not made: the start would overlap a solid. */
   skippedInSolid: number;
   examples: { platform: number; size: string; angle: number; y: number; start: { x: number; y: number }; throwIndex: number }[];
@@ -48,7 +55,7 @@ export const measureTunneling = (input: LevelInput, seed = 1): TunnelingResult =
   const rng = seededRng(seed);
   const physics = createPhysics({ level, physics: DEFAULT_PROP_PHYSICS, gravityPx: DEFAULT_TUNING.gravity, rng: seededRng(seed + 1) });
   const speed = physics.speedCapPx;
-  const r: TunnelingResult = { speedPx: speed, lines: 0, throws: 0, passThroughs: 0, landed: 0, other: 0, skippedInSolid: 0, examples: [] };
+  const r: TunnelingResult = { speedPx: speed, lines: 0, throws: 0, passThroughs: 0, landed: 0, other: 0, wideThrows: 0, wideLanded: 0, skippedInSolid: 0, examples: [] };
   const covered = new Set<number>();
 
   for (const size of PROP_SIZES) {
@@ -79,8 +86,14 @@ export const measureTunneling = (input: LevelInput, seed = 1): TunnelingResult =
         }
         covered.add(p.id);
         r.throws++;
-        const outcome = throwAt(physics, p, size, cx, cy, vx, vy);
-        if (outcome === "landed") r.landed++;
+        const row = level.platformsIn(-1e6, p.y - 1, 1e6, p.y + 1).filter((q) => q.kind === "line" && Math.abs(q.y - p.y) < 1);
+        const outcome = throwAt(physics, p, row, size, cx, cy, vx, vy);
+        const wide = p.x1 - p.x0 >= WIDE_LINE_PX;
+        if (wide) r.wideThrows++;
+        if (outcome === "landed") {
+          r.landed++;
+          if (wide) r.wideLanded++;
+        }
         else if (outcome === "other") r.other++;
         else {
           r.passThroughs++;
@@ -103,10 +116,11 @@ const halfExtents = (s: State) => ({
 const overlaps = (s: State, p: Platform) => s.x + halfExtents(s).x > p.x0 && s.x - halfExtents(s).x < p.x1;
 const bottomOf = (s: State) => s.y + halfExtents(s).y;
 
-const throwAt = (physics: Physics, p: Platform, size: Size, cx: number, cy: number, vx: number, vy: number): Outcome => {
+const throwAt = (physics: Physics, p: Platform, row: readonly Platform[], size: Size, cx: number, cy: number, vx: number, vy: number): Outcome => {
   const id = physics.addProp({ kind: size.kind, x: cx, y: cy, w: size.w, h: size.h });
   if (id === null) throw new Error("no room for a prop");
   physics.throwProp(id, vx, vy);
+  const onRow = (x: number) => row.some((q) => x >= q.x0 && x <= q.x1);
   try {
     let onTop = false; // the last step had the prop over the line, its bottom on or above it
     for (let i = 0; i < MAX_STEPS; i++) {
@@ -117,11 +131,11 @@ const throwAt = (physics: Physics, p: Platform, size: Size, cx: number, cy: numb
       // and is still over the line. A prop that reached the line's height beside its end
       // goes under it, as a one-way line allows.
       if (s.y > p.y) return onTop && over ? "through" : "other";
-      if (s.sleeping) return over ? "landed" : "other";
+      if (s.sleeping) return onRow(s.x) ? "landed" : "other";
       onTop = overlaps(s, p) && bottomOf(s) <= p.y + ON_TOP_TOLERANCE_PX;
     }
     const s = physics.prop(id);
-    return s.x >= p.x0 && s.x <= p.x1 ? "landed" : "other"; // on the line, still sliding
+    return onRow(s.x) ? "landed" : "other"; // on the line, still sliding
   } finally {
     physics.removeProp(id);
   }

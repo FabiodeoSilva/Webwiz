@@ -2,7 +2,7 @@
 // joins the layout scan, the sim, input, drawing and the camera.
 //
 // - Each animation frame: scan within its budget; run fixed 1/60 s steps (at most
-//   5); draw the wizard between the last two steps; let the camera nudge.
+//   5); draw the wizard between the last two steps; let the camera follow.
 // - The sim starts once the first scan is complete (under a second on the longest
 //   fixture), so the wizard never falls through platforms not scanned yet.
 // - Rescans: a layout change (resize, zoom, images, fonts, the page's appearance
@@ -18,8 +18,10 @@ import { createCommandLog } from "@webwiz/effects";
 import type { Disposables } from "@webwiz/platform";
 import { initialCamera, planCamera, type ScreenLayer } from "@webwiz/render";
 import { FIXED_DT, buildLevel, createWorld, fixedSteps, reanchor, step, type Level, type World } from "@webwiz/sim";
-import { createKeyInput, isTyping } from "./input";
+import { createKeyInput, heldAtGrab, isTyping } from "./input";
 import type { Props, PropsStatus } from "./props";
+import type { HitReactions, ReactionsStatus } from "./reactions";
+import type { Targeting, TargetingStatus } from "./targeting";
 
 /**
  * Scanning per frame (Section 9; ruling 4 on the week 2 report): up to 8 ms a
@@ -52,6 +54,11 @@ export type PlayOptions = {
   guard(work: () => void): void;
   /** Grab, carry, throw and heal (Section 5.8). */
   props: Props;
+  /** Hints, the selected target and inspect (Section 5.11). */
+  targeting: Targeting;
+  reactions: HitReactions;
+  /** Elements in the document layer now (ADR-021, decision 10: at most 100 while playing). */
+  layerElements(): number;
 };
 
 export type RescanTrigger = "resize" | "rootResize" | "image" | "fonts" | "appearance" | "content";
@@ -91,6 +98,10 @@ export type PlayStatus = {
     maxGameWork: { steps: number; draws: number };
   };
   props: PropsStatus;
+  targeting: TargetingStatus;
+  reactions: ReactionsStatus;
+  /** The document layer's element count now and the most seen while playing (ADR-021, decision 10). */
+  layer: { elements: number; maxElements: number };
 };
 
 export const startPlay = (o: PlayOptions) => {
@@ -166,8 +177,10 @@ export const startPlay = (o: PlayOptions) => {
 
   /** Placeholders follow the page after a rescan (measured in the task after the frame). */
   let relayoutProps = false;
+  let maxLayerElements = 0;
   const swapIn = (level: Level) => {
     o.props.setLevel(level);
+    o.targeting.invalidate();
     if (!world) {
       world = createWorld(level, tuning, o.spawn);
       playableAfterMs = win.performance.now() - startedAt;
@@ -267,47 +280,65 @@ export const startPlay = (o: PlayOptions) => {
       const commands = i === 0 ? input.drain() : [];
       for (const c of commands) log.push(frameNo, c);
       prev = { x: world.wizard.x, y: world.wizard.y };
-      step(world, commands, FIXED_DT);
-      if (commands.some((c) => c.t === "grab")) o.props.press(world.wizard, world.held);
+      const grabHeld = heldAtGrab(world.held, commands);
+      // Planck steps the props first; the controller then reads this step's prop surfaces (ADR-023, decision 3).
       o.props.step(world.wizard);
+      world.surfaces = o.props.surfaces();
+      for (const e of step(world, commands, FIXED_DT)) if (e.t === "landedOnProp") o.props.landedOn(e.prop, e.speed);
+      if (grabHeld) o.props.press(world.wizard, grabHeld);
+      o.reactions.queue(o.props.takeHits(), world.level);
       frameNo++;
     }
     const w = world.wizard;
-    o.draw(prev.x + (w.x - prev.x) * plan.alpha, prev.y + (w.y - prev.y) * plan.alpha);
+    drawn = { x: prev.x + (w.x - prev.x) * plan.alpha, y: prev.y + (w.y - prev.y) * plan.alpha };
+    o.draw(drawn.x, drawn.y);
     o.props.draw();
     drawsThisFrame++;
   };
 
-  const cameraWork = (view: { scrollX: number; scrollY: number; width: number; height: number }) => {
+  /** The camera's scroll for this frame, applied in the task after it. */
+  let pendingScroll: { left: number; top: number; behavior: "instant"; from: { x: number; y: number } } | null = null;
+  const applyScroll = () => {
+    const to = pendingScroll;
+    pendingScroll = null;
+    if (!to) return;
+    // Planned from where the page was last known to be: if something else scrolled it
+    // since (a link to a section, a page script), drop this one and plan again from there.
+    if (viewport.scrollX !== to.from.x || viewport.scrollY !== to.from.y) return;
+    win.scrollTo({ left: to.left, top: to.top, behavior: to.behavior });
+    // It lands where we asked, until the next read confirms it (the page clamps).
+    viewport.scrollX = to.left;
+    viewport.scrollY = to.top;
+    viewportStale = true;
+  };
+  /** Where the wizard was drawn this frame: the camera follows what the player sees. */
+  let drawn: { x: number; y: number } | null = null;
+  const cameraWork = (view: { scrollX: number; scrollY: number; width: number; height: number }, dt: number) => {
     if (!world) return;
     // The player scrolled and the viewport hasn't been read since (it's read after the
     // frame): planning now would see the wizard where it was, still in view, and take the
     // page back. Wait a frame, keeping the player's scroll.
     if (userScrolled && viewportStale) return;
-    const now = win.performance.now();
     const w = world.wizard;
     const result = planCamera(camera, {
-      wizard: { x: w.x, y: w.y, w: w.w, h: w.h },
+      wizard: { x: drawn?.x ?? w.x, y: drawn?.y ?? w.y, w: w.w, h: w.h },
+      wizardVy: w.vy,
       view,
       doc: { width: world.level.width, height: world.level.height },
-      now,
+      dt,
       userScrolled,
       reducedMotion,
       recenter,
     });
+    // Re-attached (C, or the wizard back in the middle): scroll input from before no
+    // longer counts, so the camera's own next scrolls aren't taken for the player's.
+    if (camera.mode === "detached" && result.state.mode === "attached") userInputAt = Number.NEGATIVE_INFINITY;
     camera = result.state;
     recenter = false;
     userScrolled = false;
-    if (result.scrollTo) {
-      win.scrollTo(result.scrollTo);
-      // An instant scroll lands where we asked, until the read after the frame confirms
-      // it (the page clamps); a smooth one moves over frames, read after each.
-      if (result.scrollTo.behavior === "instant") {
-        viewport.scrollX = result.scrollTo.left;
-        viewport.scrollY = result.scrollTo.top;
-      }
-      viewportStale = true;
-    }
+    // Scrolled in the task after the frame, where the page is laid out: a scroll from
+    // inside the frame, after drawing, would force a layout (ADR-019).
+    if (result.scrollTo) pendingScroll = { ...result.scrollTo, from: { x: view.scrollX, y: view.scrollY } };
     o.screen.pointTo(result.arrow);
   };
 
@@ -315,15 +346,31 @@ export const startPlay = (o: PlayOptions) => {
   // laid the page out: its reads then cost nothing extra. From inside the frame,
   // the first read after any change (an image loaded, the window resized) would
   // pay for laying out the whole article.
+  // At most one task waits at a time: two back to back (one slipped past the next
+  // frame, which posted another) let the second read right after the first's
+  // writes, with no rendering between, and that read forces a layout.
   const afterFrame = new MessageChannel();
+  let afterFramePosted = false;
+  const postAfterFrame = () => {
+    if (afterFramePosted) return;
+    afterFramePosted = true;
+    afterFrame.port2.postMessage(0);
+  };
   afterFrame.port1.onmessage = () =>
     o.guard(() => {
+      afterFramePosted = false;
       if (viewportStale) readViewport();
+      applyScroll(); // first, while nothing has changed the page since it was laid out
       if (scanning) scanWork();
       if (o.props.hasPending()) o.props.afterFrame();
       if (relayoutProps && !scanning) {
         relayoutProps = false;
         o.props.relayout();
+      }
+      if (world) {
+        o.targeting.afterFrame(world.wizard, world.level);
+        if (o.reactions.due()) o.reactions.afterFrame();
+        maxLayerElements = Math.max(maxLayerElements, o.layerElements());
       }
     });
   disposables.add(() => {
@@ -335,11 +382,15 @@ export const startPlay = (o: PlayOptions) => {
     o.guard(() => {
       const elapsed = last === null ? 0 : (t - last) / 1000;
       last = t;
-      if (scanning || viewportStale || o.props.hasPending() || relayoutProps) afterFrame.port2.postMessage(0);
+      const posted = scanning || viewportStale || o.props.hasPending() || relayoutProps || (world !== null && o.targeting.due(world.wizard));
+      if (posted) postAfterFrame();
       const t0 = win.performance.now();
       drawsThisFrame = 0;
       simWork(elapsed);
-      cameraWork(viewport);
+      // Hits from this frame's steps: their elements are found after the frame.
+      if (!posted && o.reactions.due()) postAfterFrame();
+      cameraWork(viewport, elapsed);
+      if (!posted && !o.reactions.due() && pendingScroll) postAfterFrame();
       if (world) {
         const ms = win.performance.now() - t0;
         maxFrameMs = Math.max(maxFrameMs, ms);
@@ -371,6 +422,8 @@ export const startPlay = (o: PlayOptions) => {
     e.stopPropagation();
     if (down) keysTaken++;
     if (down && action === "recenter") recenter = true;
+    if (down && action === "cycle") o.targeting.cycle();
+    if (down && action === "inspect") o.targeting.inspect();
   };
   disposables.listen(win, "keydown", onKey(true), { capture: true });
   disposables.listen(win, "keyup", onKey(false), { capture: true });
@@ -489,6 +542,9 @@ export const startPlay = (o: PlayOptions) => {
         maxGameWork: { ...gameWork },
       },
       props: o.props.status(),
+      targeting: o.targeting.status(),
+      reactions: o.reactions.status(),
+      layer: { elements: o.layerElements(), maxElements: maxLayerElements },
     }),
     // The level in play: the growing one, or the last complete one.
     level: () => (growing && !swapPending ? scanner.levelInput() : (levelInPlay ?? scanner.levelInput())),
@@ -503,6 +559,8 @@ export const startPlay = (o: PlayOptions) => {
       }
       if (densityChanged) api.setDensity(tuning.density);
     },
+    /** The element the scan made a solid from (hit reactions). */
+    solidOwner: (box: { x: number; y: number; w: number; h: number }): Element | null => scanner.solidOwner(box),
     setDensity: (density: PlatformDensity) => {
       tuning = { ...tuning, density };
       if (world) world.tuning = tuning;
@@ -513,6 +571,22 @@ export const startPlay = (o: PlayOptions) => {
       focusY = null;
     },
     commandLog: () => log.entries(),
+    /** The movement values in play (live in the S1 tuning panel). */
+    tuning: (): Tuning => tuning,
+    /** End-to-end builds only: the grab key with crouch held, as if pressed now: drops what's carried where it is (reaction tests). */
+    drop: (): boolean => {
+      if (!world) return false;
+      o.props.press(world.wizard, { x: 0, crouch: true, jump: false });
+      return true;
+    },
+    /** End-to-end builds only: puts the wizard at a document point, falling (targeting tests). */
+    place: (x: number, y: number): boolean => {
+      if (!world) return false;
+      Object.assign(world.wizard, { x, y, vx: 0, vy: 0, onGround: false, ground: null, anchor: null });
+      prev = { x, y };
+      o.targeting.invalidate();
+      return true;
+    },
   };
   return api;
 };

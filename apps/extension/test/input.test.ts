@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_BINDINGS } from "@webwiz/content";
-import { createKeyInput, isDismissKey } from "../lib/input";
+import { createKeyInput, heldAtGrab, isDismissKey } from "../lib/input";
 
 const el = (tag: string, attrs: Record<string, string> = {}) => ({
   tagName: tag.toUpperCase(),
@@ -37,7 +37,9 @@ describe("keys → commands (Section 5.11)", () => {
     const input = createKeyInput(DEFAULT_BINDINGS);
     expect(press(input, "ArrowRight")).toBe("right");
     press(input, "ArrowRight"); // auto-repeat
-    expect(press(input, "KeyQ")).toBeNull(); // unbound: the page keeps it
+    expect(press(input, "KeyX")).toBeNull(); // unbound: the page keeps it
+    expect(press(input, "KeyQ")).toBe("inspect"); // targeting keys queue no sim command
+    expect(press(input, "Tab")).toBe("cycle");
     expect(input.drain()).toEqual([{ t: "move", x: 1 }]);
     expect(input.drain()).toEqual([]);
     release(input, "ArrowRight");
@@ -94,5 +96,20 @@ describe("keys → commands (Section 5.11)", () => {
     const input = createKeyInput(DEFAULT_BINDINGS);
     expect(press(input, "KeyC")).toBe("recenter");
     expect(input.drain()).toEqual([]);
+  });
+});
+
+describe("the keys held at a grab press (plan E)", () => {
+  const idle = { x: 0 as const, jump: false, crouch: false };
+  it("is the held state when the press came, not after the frame's later keys", () => {
+    const input = createKeyInput(DEFAULT_BINDINGS);
+    input.key("ArrowDown", true);
+    input.key("KeyE", true);
+    input.key("ArrowDown", false);
+    expect(heldAtGrab(idle, input.drain())).toEqual({ x: 0, jump: false, crouch: true });
+  });
+  it("is null without a press, and keeps what was held before the frame", () => {
+    expect(heldAtGrab(idle, [{ t: "move", x: 1 }])).toBeNull();
+    expect(heldAtGrab({ x: 1, jump: true, crouch: false }, [{ t: "grab" }])).toEqual({ x: 1, jump: true, crouch: false });
   });
 });

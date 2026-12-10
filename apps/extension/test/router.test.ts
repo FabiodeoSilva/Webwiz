@@ -11,7 +11,8 @@ const fakeCoordinator = () =>
     gameReady: vi.fn(async () => undefined),
     gameDismissed: vi.fn(async () => undefined),
     relayPageLoaded: vi.fn(async () => true),
-  }) as unknown as Coordinator & Record<"gameReady" | "gameDismissed" | "relayPageLoaded", ReturnType<typeof vi.fn>>;
+    pageStyle: vi.fn(async () => true),
+  }) as unknown as Coordinator & Record<"gameReady" | "gameDismissed" | "relayPageLoaded" | "pageStyle", ReturnType<typeof vi.fn>>;
 
 describe("message router: every message is checked first (Section 10.1)", () => {
   it.each([
@@ -31,6 +32,24 @@ describe("message router: every message is checked first (Section 10.1)", () => 
     ["text", "game.ready"],
   ])("refuses %s", async (_name, msg) => {
     expect(await handleMessage(msg, sender, RUNTIME, fakeCoordinator())).toEqual({ ok: false, error: "invalid" });
+  });
+
+  const IMG = "#mw-content-text > *:nth-child(1) > *:nth-child(7) > *:nth-child(1)";
+  it("dispatches page.style with exact structural selectors only (ADR-023)", async () => {
+    const c = fakeCoordinator();
+    expect(await handleMessage({ v: 1, t: "page.style", hidden: [IMG], previous: null }, sender, RUNTIME, c)).toEqual({ ok: true, data: null });
+    expect(c.pageStyle).toHaveBeenCalledWith(4, [IMG], null);
+    for (const bad of [
+      "body { display: none }",
+      "#mw-content-text img",
+      `${IMG} } * { visibility: hidden`,
+      "#mw-content-text > *:nth-child(0)",
+      "#mw-content-text",
+    ]) {
+      expect(await handleMessage({ v: 1, t: "page.style", hidden: [bad], previous: null }, sender, RUNTIME, c)).toEqual({ ok: false, error: "invalid" });
+    }
+    expect(await handleMessage({ v: 1, t: "page.style", hidden: Array(65).fill(IMG), previous: null }, sender, RUNTIME, c)).toEqual({ ok: false, error: "invalid" });
+    expect(c.pageStyle).toHaveBeenCalledTimes(1);
   });
 
   it("dispatches game.ready with the sender's tab and the page", async () => {

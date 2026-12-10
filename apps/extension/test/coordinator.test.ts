@@ -18,6 +18,7 @@ const fakeBrowser = () => {
   const injected: number[] = [];
   const relayInjected: number[] = [];
   const sent: [number, unknown][] = [];
+  const styles: ["insert" | "remove", number, string][] = [];
   /** Runs just before the worker checks a tab's game state: a dismissal racing game.ready. */
   const hooks: { beforeStateCheck?: (tabId: number) => void; afterSet?: () => Promise<void> } = {};
   const dismiss = (tabId: number) => {
@@ -63,6 +64,12 @@ const fakeBrowser = () => {
         registered = registered.filter((r) => !ids.includes(r.id));
       },
       getRegisteredContentScripts: async (filter) => registered.filter((r) => !filter || filter.ids.includes(r.id)),
+      insertCSS: async ({ target, css }) => {
+        styles.push(["insert", target.tabId, css]);
+      },
+      removeCSS: async ({ target, css }) => {
+        styles.push(["remove", target.tabId, css]);
+      },
     },
     storage: {
       session: {
@@ -104,6 +111,7 @@ const fakeBrowser = () => {
     injected,
     relayInjected,
     sent,
+    styles,
     openTab,
     relayRegistered: () => registered.some((r) => r.id === RELAY_ID),
   };
@@ -154,6 +162,35 @@ describe("summon and dismiss", () => {
     await c.gameDismissed(1);
     expect(stored(b)).toBeNull();
     expect(b.relayRegistered()).toBe(false);
+  });
+});
+
+describe("page.style: holes (ADR-023)", () => {
+  const IMG = "#mw-content-text > *:nth-child(1) > *:nth-child(7)";
+  it("inserts the new stylesheet before removing the old, for the active game's tab", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    await c.gameReady(1, page(7));
+    expect(await c.pageStyle(1, [], null)).toBe(true);
+    expect(await c.pageStyle(1, [IMG], [])).toBe(true);
+    expect(b.styles.map(([op, tab, css]) => [op, tab, css.includes(IMG)])).toEqual([
+      ["insert", 1, false],
+      ["insert", 1, true],
+      ["remove", 1, false],
+    ]);
+    expect(b.styles[0]![2]).toContain("::highlight(ww-hole)");
+    expect(b.styles[1]![2]).toContain(`${IMG} { visibility: hidden !important; }`);
+    expect(b.styles[1]![2]).not.toContain("display");
+  });
+
+  it("removes in any tab, but inserts only for the active game", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    b.openTab(2);
+    await c.gameReady(1, page(7));
+    expect(await c.pageStyle(2, [IMG], null)).toBe(false);
+    expect(await c.pageStyle(2, null, [IMG])).toBe(true);
+    expect(b.styles.map(([op, tab]) => [op, tab])).toEqual([["remove", 2]]);
   });
 });
 

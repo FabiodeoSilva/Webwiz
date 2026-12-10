@@ -20,17 +20,23 @@ const TUNING: Tuning = {
   density: "A",
   wizardWidth: 18,
   wizardHeight: 44,
-  runSpeed: 220,
+  walkSpeed: 220,
+  runSpeed: 220, // no run-up here; "running up to run speed" sets its own
+  runRampTime: 0.4,
   groundAccel: 2400,
   airAccel: 1400,
   groundFriction: 2600,
   gravity: 2200,
+  fallGravityMultiplier: 1, // even gravity here; "falling faster than rising" sets its own
   jumpSpeed: 720,
   jumpCut: 0.45,
   maxFallSpeed: 1100,
   coyoteTime: 0.1,
   jumpBuffer: 0.12,
   fallThroughSpeed: 650,
+  airJumps: 0,
+  holeFeetFraction: 0.6,
+  healAfter: 15,
 };
 
 const line = (x0: number, x1: number, y: number, blockId = 0, charStart = 0, charEnd = 100) =>
@@ -106,6 +112,21 @@ describe("running", () => {
     expect(world.wizard.vx).toBe(0);
   });
 
+  it("runs up from walk speed to run speed over runRampTime of holding (S1 round 1)", () => {
+    const tuning = { ...TUNING, walkSpeed: 220, runSpeed: 286, runRampTime: 0.4 };
+    const world = createWorld(level({ platforms: [line(0, 5000, 500)], width: 6000 }), tuning, { x: 100, y: 400 });
+    run(world, 1);
+    run(world, 0.1, [{ t: "move", x: 1 }]);
+    expect(world.wizard.vx).toBeGreaterThan(200);
+    expect(world.wizard.vx).toBeLessThan(250); // still near walk speed
+    run(world, 0.4);
+    expect(world.wizard.vx).toBe(286);
+    // Turning round starts the run-up again.
+    run(world, 0.25, [{ t: "move", x: -1 }]);
+    expect(world.wizard.vx).toBeLessThan(-200);
+    expect(world.wizard.vx).toBeGreaterThan(-270); // not back at -286 yet
+  });
+
   it("faces the way it last moved", () => {
     const world = standingOn(500);
     run(world, 0.2, [{ t: "move", x: -1 }]);
@@ -136,6 +157,17 @@ describe("jumping", () => {
     expect(height).toBeLessThan((720 * 720) / (2 * 2200) + 8);
   });
 
+  it("falls faster than it rises: gravity times fallGravityMultiplier on the way down (S1 round 1)", () => {
+    const world = createWorld(level({ height: 1e5 }), { ...TUNING, fallGravityMultiplier: 1.7 }, { x: 100, y: 0 });
+    run(world, 0.1);
+    expect(world.wizard.vy).toBeCloseTo(2200 * 1.7 * 0.1, 6);
+    const up = standingOn(1000);
+    step(up, [{ t: "jump", down: true }], FIXED_DT);
+    const v0 = up.wizard.vy;
+    step(up, [], FIXED_DT);
+    expect(up.wizard.vy - v0).toBeCloseTo(2200 * FIXED_DT, 6); // rising: plain gravity
+  });
+
   it("jumps lower when the key is released early (variable jump height)", () => {
     expect(apex(standingOn(1000), 0.08)).toBeLessThan(apex(standingOn(1000), null) * 0.6);
   });
@@ -146,6 +178,35 @@ describe("jumping", () => {
     const events = run(world, 0.1, [{ t: "jump", down: false }]);
     expect(run(world, FIXED_DT, [{ t: "jump", down: true }])).not.toContainEqual({ t: "jumped" });
     expect(events).not.toContainEqual({ t: "jumped" });
+  });
+});
+
+describe("double jump (airJumps, S1 round 1)", () => {
+  const jumpsInAir = (airJumps: number) => {
+    const world = createWorld(level({ platforms: [line(0, 1000, 1000)] }), { ...TUNING, airJumps }, { x: 100, y: 900 });
+    run(world, 1);
+    run(world, 0.2, [{ t: "jump", down: true }]);
+    let jumped = 0;
+    for (let i = 0; i < 3; i++) {
+      run(world, FIXED_DT, [{ t: "jump", down: false }]);
+      if (run(world, FIXED_DT, [{ t: "jump", down: true }]).some((e) => e.t === "jumped")) jumped++;
+    }
+    return { world, jumped };
+  };
+
+  it("jumps once more in the air per airJumps, and not without them", () => {
+    expect(jumpsInAir(0).jumped).toBe(0);
+    expect(jumpsInAir(1).jumped).toBe(1);
+    expect(jumpsInAir(2).jumped).toBe(2);
+  });
+
+  it("gets its air jumps back on landing", () => {
+    const { world } = jumpsInAir(1);
+    run(world, 3, [{ t: "jump", down: false }]);
+    expect(world.wizard.onGround).toBe(true);
+    run(world, 0.2, [{ t: "jump", down: true }]);
+    run(world, FIXED_DT, [{ t: "jump", down: false }]);
+    expect(run(world, FIXED_DT, [{ t: "jump", down: true }])).toContainEqual({ t: "jumped" });
   });
 });
 
@@ -231,6 +292,17 @@ describe("dropping through", () => {
     expect(bottom(world)).toBe(976);
   });
 
+  it("drops through a line with down alone, and only once per press (S1 round 1)", () => {
+    const world = createWorld(level({ platforms: [line(0, 1000, 1000), line(0, 1000, 976), line(0, 1000, 952)] }), TUNING, { x: 100, y: 850 });
+    run(world, 1);
+    expect(bottom(world)).toBe(952);
+    run(world, 1, [{ t: "crouch", down: true }]);
+    expect(bottom(world)).toBe(976); // still held: it stays on the next line
+    run(world, FIXED_DT, [{ t: "crouch", down: false }]);
+    run(world, 1, [{ t: "crouch", down: true }]);
+    expect(bottom(world)).toBe(1000);
+  });
+
   it("can't drop through the page bottom or a solid", () => {
     const world = createWorld(level({ height: 800 }), TUNING, { x: 100, y: 700 });
     run(world, 1);
@@ -238,6 +310,9 @@ describe("dropping through", () => {
       { t: "crouch", down: true },
       { t: "jump", down: true },
     ]);
+    expect(bottom(world)).toBe(800);
+    run(world, FIXED_DT, [{ t: "crouch", down: false }, { t: "jump", down: false }]);
+    run(world, 1, [{ t: "crouch", down: true }]);
     expect(bottom(world)).toBe(800);
   });
 });

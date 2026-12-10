@@ -22,6 +22,8 @@ export const handleMessage = async (raw: unknown, sender: Sender, runtimeId: str
       case "game.toggle":
         await coordinator.gameDismissed(tabId);
         return { ok: true, data: null };
+      case "page.style":
+        return (await coordinator.pageStyle(tabId, msg.hidden, msg.previous)) ? { ok: true, data: null } : { ok: false, error: "stale" };
       case "relay.pageLoaded":
         // stale: no game is active, so that page's relay stops listening (ADR-016).
         return (await coordinator.relayPageLoaded(sender)) ? { ok: true, data: null } : { ok: false, error: "stale" };

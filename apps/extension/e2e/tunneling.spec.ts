@@ -7,7 +7,7 @@
 import { manifest, pageHtml } from "@webwiz/test-fixtures";
 import type { LevelInput } from "@webwiz/sim";
 import { articleUrl, expect, gameCall, gameStatus, test, toggleGame } from "./fixtures";
-import { measureTunneling } from "./support/tunneling";
+import { measureTunneling, WIDE_LINE_PX } from "./support/tunneling";
 
 const LONGEST = [...manifest().pages.filter((p) => p.engine === "legacy")]
   .sort((a, b) => pageHtml(b).length - pageHtml(a).length)
@@ -33,13 +33,13 @@ for (const name of LONGEST) {
     const r = measureTunneling(level);
     console.log(
       `${name} tunneling at ${r.speedPx.toFixed(0)} px/s: ${r.passThroughs} pass-throughs in ${r.throws} throws onto ${r.lines} lines ` +
-        `(landed ${r.landed}, bounced or slid off ${r.other}; ${r.skippedInSolid} not thrown, starting inside a solid)`,
+        `(landed ${r.landed}, bounced or slid off ${r.other}; on lines ≥ ${WIDE_LINE_PX} px ${r.wideLanded} of ${r.wideThrows}; ${r.skippedInSolid} not thrown, starting inside a solid)`,
     );
     // On a pass-through, keep the scanned Level: the measurement replays exactly from it.
     if (r.passThroughs > 0) await info.attach(`${name}-level.json`, { body: JSON.stringify(level), contentType: "application/json" });
     expect(r.examples).toEqual([]);
     expect(r.passThroughs).toBe(0);
     expect(r.throws).toBeGreaterThan(1000);
-    expect(r.landed / r.throws).toBeGreaterThan(0.75); // most throws really hit their lines
+    expect(r.wideLanded / r.wideThrows).toBeGreaterThan(0.75); // most throws onto lines wider than a table cell really hit them
   });
 }

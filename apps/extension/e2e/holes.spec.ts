@@ -1,0 +1,143 @@
+// Holes (ADR-023, plan step E2; owner ruling 2026-12-09: every displaced element
+// leaves a hole). A grabbed word turns transparent where it was, its line is cut so
+// the wizard falls through, a catcher takes clicks on the spot, and it heals once
+// the hole is clear. A grabbed image is hidden with its space kept. After dismiss,
+// the restore gate's two new checks pass (no `ww-` highlights; styles back) and the
+// DOM is byte-identical.
+import type { Page, Worker } from "@playwright/test";
+import { articleUrl, expect, gameCall, gameStatus, pageLooks, serialize, test, toggleGame } from "./fixtures";
+
+const TOASTER = articleUrl("Toaster");
+const status = async (sw: Worker) => (await gameStatus(sw, TOASTER))!;
+type Rect = { x: number; y: number; w: number; h: number };
+
+/** Dark pixels (any channel under 128) in a document-px rect, as a share of its pixels. */
+const ink = async (page: Page, r: Rect): Promise<number> => {
+  const scroll = await page.evaluate(() => ({ x: scrollX, y: scrollY }));
+  // "hide" (the default) leaves style="" on every <input>, which breaks the byte-identical check.
+  const png = await page.screenshot({ clip: { x: r.x - scroll.x, y: r.y - scroll.y, width: r.w, height: r.h }, caret: "initial" });
+  return page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const c = new OffscreenCanvas(img.width, img.height);
+    const g = c.getContext("2d")!;
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, img.width, img.height).data;
+    let dark = 0;
+    for (let i = 0; i < d.length; i += 4) if (Math.min(d[i]!, d[i + 1]!, d[i + 2]!) < 128) dark++;
+    return dark / (d.length / 4);
+  }, png.toString("base64"));
+};
+
+/** No `ww-` entry in the page's highlight registry (shared with our isolated world). */
+const ourHighlights = (page: Page) => page.evaluate(() => [...CSS.highlights.keys()].filter((k) => String(k).startsWith("ww-")).length);
+
+const summon = async (page: Page, sw: Worker) => {
+  await toggleGame(sw, TOASTER);
+  await expect.poll(async () => (await gameStatus(sw, TOASTER))?.wizard.ground, { timeout: 10_000 }).toBe("platform");
+};
+
+test("a grabbed word leaves a hole: invisible, cut, its clicks caught; it heals once clear; restore is exact", async ({ context, serviceWorker }) => {
+  test.setTimeout(90_000);
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(TOASTER);
+  // A plain word of at least 8 letters in running text (wider than the wizard's feet box), on screen.
+  const word = await page.evaluate(() => {
+    for (const p of document.querySelectorAll(".mw-parser-output > p")) {
+      const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+        if (n.parentElement !== p) continue;
+        const m = /[A-Za-z]{8,}/.exec(n.data);
+        if (!m) continue;
+        const r = document.createRange();
+        r.setStart(n, m.index);
+        r.setEnd(n, m.index + m[0].length);
+        p.scrollIntoView({ block: "center" });
+        const b = r.getClientRects()[0]!;
+        return { text: m[0], x: b.left + scrollX, y: b.top + scrollY, w: b.width, h: b.height };
+      }
+    }
+    throw new Error("no long word");
+  });
+  const before = await serialize(page);
+  const looks = await pageLooks(page);
+  const inkBefore = await ink(page, word);
+  expect(inkBefore).toBeGreaterThan(0.05);
+
+  await summon(page, serviceWorker);
+  await gameCall(serviceWorker, TOASTER, "setHealAfter", 3);
+  // Stand on the word, then take it from under his feet.
+  await gameCall(serviceWorker, TOASTER, "placeWizard", { x: word.x + word.w / 2 - 9, y: word.y - 60 });
+  await expect.poll(async () => (await status(serviceWorker)).wizard.onGround).toBe(true);
+  const standingY = (await status(serviceWorker)).wizard.y;
+  expect(standingY).toBeLessThan(word.y + word.h);
+  expect(await gameCall(serviceWorker, TOASTER, "grabAt", { x: word.x + word.w / 2, y: word.y + word.h / 2 })).not.toBeNull();
+  await expect.poll(async () => (await status(serviceWorker)).props.props[0]?.phase).toBe("carried");
+
+  // The hole: text hidden through our highlight, its line cut (he falls), clicks caught.
+  expect((await status(serviceWorker)).props.holes).toMatchObject({ open: 1, text: 1, hidden: 0, sheet: true });
+  expect(await ourHighlights(page)).toBe(1);
+  await expect.poll(async () => (await status(serviceWorker)).wizard.y, { timeout: 5_000 }).toBeGreaterThan(standingY + 10);
+  // Move him off the spot (he's taller than a line), then look: the word is gone.
+  await gameCall(serviceWorker, TOASTER, "placeWizard", { x: word.x + word.w + 120, y: word.y - 200 });
+  await expect.poll(() => ink(page, word)).toBeLessThan(inkBefore * 0.25);
+  const caught = await page.evaluate(({ x, y }) => {
+    const hit = document.elementFromPoint(x - scrollX, y - scrollY);
+    return !!hit && !document.getElementById("mw-content-text")!.contains(hit);
+  }, { x: word.x + word.w / 2, y: word.y + word.h / 2 });
+  expect(caught).toBe(true);
+
+  // Throw it away; it rests, floats home after 3 s once the hole is clear, and the word is back.
+  await page.keyboard.press("KeyE");
+  await expect.poll(async () => (await status(serviceWorker)).props.props.length, { timeout: 30_000, intervals: [250] }).toBe(0);
+  expect((await status(serviceWorker)).props.holes).toMatchObject({ open: 0, sheet: false });
+  await expect.poll(() => ink(page, word)).toBeGreaterThan(inkBefore * 0.8);
+  expect(await ourHighlights(page)).toBe(1); // the (now empty) highlight stays registered until teardown
+
+  await toggleGame(serviceWorker, TOASTER); // dismiss
+  await expect.poll(() => ourHighlights(page)).toBe(0);
+  await expect.poll(() => serialize(page)).toBe(before);
+  await expect.poll(() => pageLooks(page)).toBe(looks);
+});
+
+test("a grabbed image is hidden with its space kept; dismissing while carrying restores it", async ({ context, serviceWorker }) => {
+  test.setTimeout(60_000);
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(TOASTER);
+  const img = await page.evaluate(async () => {
+    const el = document.querySelector<HTMLImageElement>(".mw-parser-output figure img")!;
+    el.scrollIntoView({ block: "center" });
+    await el.decode().catch(() => undefined);
+    const b = el.getBoundingClientRect();
+    return { x: b.left + b.width / 2 + scrollX, y: b.top + b.height / 2 + scrollY, left: b.left + scrollX, top: b.top + scrollY, h: b.height };
+  });
+  const before = await serialize(page);
+  const looks = await pageLooks(page);
+  const look = () => page.evaluate(() => {
+    const el = document.querySelector(".mw-parser-output figure img")!;
+    return { visibility: getComputedStyle(el).visibility, height: el.getBoundingClientRect().height };
+  });
+  expect((await look()).visibility).toBe("visible");
+
+  await summon(page, serviceWorker);
+  // The camera follows the wizard: bring him beside the image so it's on screen for the hit test.
+  await gameCall(serviceWorker, TOASTER, "placeWizard", { x: img.left - 40, y: img.top });
+  await expect.poll(async () => (await status(serviceWorker)).wizard.onGround).toBe(true);
+  await page.evaluate((y) => window.scrollTo(0, y - 300), img.top);
+  const shown = (await look()).height; // after loading: the first read can precede the image's own size
+  const got = await gameCall(serviceWorker, TOASTER, "grabAt", { x: img.x, y: img.y });
+  expect(got, JSON.stringify((await status(serviceWorker)).props.holes)).not.toBeNull();
+  await expect.poll(async () => (await status(serviceWorker)).props.props[0]?.phase).toBe("carried");
+  await expect.poll(async () => (await look()).visibility).toBe("hidden");
+  expect((await look()).height).toBeCloseTo(shown, 0); // never display: none
+  expect((await status(serviceWorker)).props.holes).toMatchObject({ open: 1, hidden: 1, refused: 0, sheet: true });
+
+  await toggleGame(serviceWorker, TOASTER); // dismiss while carrying
+  await expect.poll(async () => (await look()).visibility).toBe("visible");
+  expect(await ourHighlights(page)).toBe(0);
+  await expect.poll(() => serialize(page)).toBe(before);
+  await expect.poll(() => pageLooks(page)).toBe(looks);
+});

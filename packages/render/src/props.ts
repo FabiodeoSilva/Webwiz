@@ -1,14 +1,17 @@
-// Props drawn from their snapshots, and the "missing" placeholder (extension doc,
-// Section 5.8; ADR-008). One drawing path: a prop is our own element, styled by
+// Props drawn from their snapshots, and the click-catchers over holes (extension
+// doc, Section 5.8; ADR-008, ADR-023). One drawing path: a prop is our own element, styled by
 // our stylesheet with the page's body font and text and link colors (sampled once
-// per page), filled with textContent; no page HTML ever enters the layer. Images
-// use an <img> on upload.wikimedia.org only.
+// per page) or, for text, its source's own font and color; filled with textContent,
+// and selectable. No page HTML ever enters the layer. Images
+// use an <img> on Wikimedia's own media hosts only (upload. and thumb.wikimedia.org).
 import type { DocumentLayer } from "./document-layer.js";
 
 export type PropRole = "h2" | "h3" | "body" | "link" | "crate";
 
+/** A text prop's own look (ADR-023, decision 6), already checked to be a closed, safe record. */
+export type PropTextStyle = { family: string; sizePx: number; weight: number; italic: boolean; color: string };
 /** What a prop looks like: its snapshot, in px for this page. */
-export type PropLook = { role: PropRole; text?: string; imageSrc?: string; w: number; h: number };
+export type PropLook = { role: PropRole; text?: string; imageSrc?: string; style?: PropTextStyle; w: number; h: number };
 export type PageLook = { font: string; text: string; link: string; emPx: number };
 export type PageBox = { x: number; y: number; w: number; h: number };
 
@@ -23,14 +26,8 @@ const CSS = `
 .prop.h3 { font-size: calc(var(--ww-em) * 1.2); font-weight: bold; }
 .prop.link { color: var(--ww-link); }
 .prop img { width: 100%; height: 100%; display: block; }
-.missing {
-  position: absolute; top: 0; left: 0; box-sizing: border-box;
-  background: repeating-linear-gradient(135deg, #2c2466 0 6px, #4b3f9e 6px 12px);
-  outline: 2px dashed #f5d76e; outline-offset: -2px;
-  animation: ww-static 0.6s steps(3) infinite;
-}
-@keyframes ww-static { 50% { filter: brightness(1.25); } }
-@media (prefers-reduced-motion: reduce) { .missing { animation: none; } }
+.prop.text { pointer-events: auto; user-select: text; -webkit-user-select: text; cursor: text; }
+.catcher { position: absolute; top: 0; left: 0; background: transparent; pointer-events: auto; }
 `;
 
 const styled = new WeakSet<ShadowRoot>();
@@ -52,10 +49,13 @@ export const setPageLook = (layer: DocumentLayer, look: PageLook): void => {
   s.setProperty("--ww-em", `${look.emPx}px`);
 };
 
-const isUploadUrl = (src: string): boolean => {
+/** Wikimedia's own media hosts: originals on upload., article thumbnails on thumb. (CLAUDE.md Rule 12). */
+export const IMAGE_HOSTS: readonly string[] = ["upload.wikimedia.org", "thumb.wikimedia.org"];
+
+export const isImageUrl = (src: string): boolean => {
   try {
     const u = new URL(src);
-    return u.protocol === "https:" && u.host === "upload.wikimedia.org";
+    return u.protocol === "https:" && IMAGE_HOSTS.includes(u.host);
   } catch {
     return false;
   }
@@ -72,13 +72,23 @@ export const createPropView = (layer: DocumentLayer, look: PropLook): PropView =
   el.style.width = `${look.w}px`;
   el.style.height = `${look.h}px`;
   if (look.imageSrc !== undefined) {
-    if (!isUploadUrl(look.imageSrc)) throw new Error("createPropView: images load from upload.wikimedia.org only");
+    if (!isImageUrl(look.imageSrc)) throw new Error("createPropView: images load from Wikimedia's media hosts only");
     const img = doc.createElement("img");
     img.alt = "";
     img.src = look.imageSrc;
     el.appendChild(img);
   } else {
+    // Text props draw selectable text (ADR-023, decision 6): the layer stays click-through everywhere else.
+    el.classList.add("text");
     el.textContent = look.text ?? "";
+    if (look.style) {
+      const s = el.style;
+      s.setProperty("font-family", look.style.family);
+      s.setProperty("font-size", `${look.style.sizePx}px`);
+      s.setProperty("font-weight", String(look.style.weight));
+      s.setProperty("font-style", look.style.italic ? "italic" : "normal");
+      s.setProperty("color", look.style.color);
+    }
   }
   layer.root.appendChild(el);
   return {
@@ -90,13 +100,16 @@ export const createPropView = (layer: DocumentLayer, look: PropLook): PropView =
   };
 };
 
-export type Placeholder = { el: HTMLElement; moveTo(box: PageBox): void; destroy(): void };
+export type HoleCatcher = { el: HTMLElement; moveTo(box: PageBox): void; destroy(): void };
 
-/** The opaque "missing" placeholder over a taken element's spot: it reads as "this was taken". */
-export const createPlaceholder = (layer: DocumentLayer, box: PageBox): Placeholder => {
+/**
+ * A transparent catcher over a hole (ADR-023, decision 2): it takes the clicks there,
+ * so the invisible link isn't followed and the invisible text isn't selected.
+ */
+export const createHoleCatcher = (layer: DocumentLayer, box: PageBox): HoleCatcher => {
   ensureStyle(layer);
   const el = layer.root.ownerDocument.createElement("div");
-  el.className = "missing";
+  el.className = "catcher";
   layer.root.appendChild(el);
   const moveTo = (b: PageBox) => {
     el.style.width = `${b.w}px`;
