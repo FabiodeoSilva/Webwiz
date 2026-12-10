@@ -13,8 +13,8 @@
 //
 // The hit test reads layout, so a grab press is handled in the task after the frame
 // (with the scan), never inside the frame (ADR-019).
-import { anchorAt, createClassifier, elementOf, liftableAt, liftableAtAnchor, mainNamespacePath, readPage, textStyleOf, type GrabTarget, type Reading, type TextStyle } from "@webwiz/adapters";
-import { ABILITIES, type PropPhysics } from "@webwiz/content";
+import { anchorAt, createClassifier, elementOf, graphemeStarts, liftableAt, liftableAtAnchor, mainNamespacePath, readPage, textStyleOf, type GrabTarget, type Reading, type TextStyle } from "@webwiz/adapters";
+import { ABILITIES, type GrabGranularity, type PropPhysics } from "@webwiz/content";
 import {
   blockRef,
   codePointStart,
@@ -40,6 +40,28 @@ export const LOCAL_OBJECT_PREFIX = "l:";
 const HEAL_FLOAT_S = 0.5;
 /** How far in front of the wizard a grab reaches, px. */
 const REACH_PX = 14;
+/** A throw toward the pointer goes at this share of the speed cap (ADR-024, decision 1). */
+const THROW_SHARE = 0.75;
+/** A put-down prop stands this far in front of the wizard, and this far above his line (it settles onto it), px. */
+const PLACE_GAP_PX = 2;
+const PLACE_LIFT_PX = 0.5;
+
+type Point = { x: number; y: number };
+/** How a throw goes: toward a document point, forward, or let go where it is. */
+type Throw = Point | "forward" | "drop";
+/**
+ * A press (ADR-024, decision 1): E grabs the outlined word at `at` (or throws toward
+ * `aim`); a click in the reach ring grabs at its point (or throws toward it); R puts
+ * down; "drop" lets go where it is (end-to-end builds).
+ */
+/** How much a carried-in text item took when it was grabbed: one grapheme is a character, else a word (an element lifts whole either way). */
+const grainOf = (s: PropSnapshot): "character" | "word" => (s.text !== undefined && s.text.length > 0 && graphemeStarts(s.text).length === 1 ? "character" : "word");
+
+export type Press =
+  | { kind: "grab"; at: Point | null; aim: Point | null }
+  | { kind: "click"; at: Point; grain: "character" | "word" }
+  | { kind: "putDown" }
+  | { kind: "drop" };
 const SNAPSHOT_TEXT_MAX = 200;
 const STEP_S = 1 / 60;
 
@@ -74,8 +96,26 @@ type Prop = {
 export type GrabRecord = { obj: ObjectId; kind: string; requestedAt: number; answeredAt: number | null; granted: boolean | null };
 
 export type PropsStatus = {
-  /** Each prop: its centre (document px) while in the simulation, its sampled style, and whether it has a link path; never its text. */
-  props: { obj: ObjectId; phase: PropPhase; ownership: number; kind: string; at: { x: number; y: number } | null; style: TextStyle | null; linked: boolean; from: PropFrom; home: boolean; item: string }[];
+  /**
+   * Each prop: its centre and angle (document px, radians) while in the simulation, its
+   * size, how many characters (graphemes) of text it carries, its sampled style, and
+   * whether it has a link path; never its text.
+   */
+  props: {
+    obj: ObjectId;
+    phase: PropPhase;
+    ownership: number;
+    kind: string;
+    at: { x: number; y: number } | null;
+    angle: number | null;
+    size: { w: number; h: number };
+    chars: number;
+    style: TextStyle | null;
+    linked: boolean;
+    from: PropFrom;
+    home: boolean;
+    item: string;
+  }[];
   grabs: GrabRecord[];
   statics: { alive: number; wanted: number };
   holes: HolesStatus;
@@ -129,7 +169,7 @@ export const createProps = (o: PropsOptions) => {
   let level: Level | null = null;
   let nextObj = 1;
   let disposed = false;
-  let pendingGrab: { wizard: Wizard; held: { x: number; crouch: boolean; jump: boolean } } | null = null;
+  let pendingPress: { wizard: Wizard; press: Press } | null = null;
   /** An item carried in through a link, waiting for the first level to be taken in hand (M1 PR H). */
   let arriving: Item | null = null;
   let wizardAt: Wizard | null = null;
@@ -216,7 +256,7 @@ export const createProps = (o: PropsOptions) => {
   };
 
   /** Grab what's at a document point: a resting prop of ours, else the page. Returns what was requested. */
-  const grabAt = (x: number, y: number): ObjectId | null => {
+  const grabAt = (x: number, y: number, grain: GrabGranularity = "word"): ObjectId | null => {
     if (disposed || carried() || arriving) return null;
     const again = restingAt(x, y);
     if (again) {
@@ -226,7 +266,8 @@ export const createProps = (o: PropsOptions) => {
     }
     const p = ensurePhysics();
     if (!p || p.props().length >= o.physics.maxDynamicProps) return null;
-    const target = liftableAt(read(), classifier, o.root, { x, y }, ABILITIES.wizard.grab); // the wizard grabs words (ADR-023, decision 5)
+    if (!ABILITIES.wizard.grabs.includes(grain)) return null;
+    const target = liftableAt(read(), classifier, o.root, { x, y }, grain); // E takes a word, a click a character (ADR-024, decision 3)
     if (!target || taken(target.box)) return null;
     // Every displaced element leaves a hole; one that can't be matched exactly isn't lifted.
     const why = holes.refusal(target, read());
@@ -274,7 +315,7 @@ export const createProps = (o: PropsOptions) => {
     let target: GrabTarget | null = null;
     const src = item.source;
     if (src.lang === o.page.lang && src.pageId === o.page.pageId) {
-      const t = liftableAtAnchor(read(), classifier, o.root, src.anchor, ABILITIES.wizard.grab);
+      const t = liftableAtAnchor(read(), classifier, o.root, src.anchor, grainOf(item.snapshot));
       if (t && !taken(t.box) && !holes.refusal(t, read()) && sameThing(snapshotOf(t), item.snapshot)) target = t;
     }
     const w = wizardAt;
@@ -359,12 +400,40 @@ export const createProps = (o: PropsOptions) => {
     return { role: s.role, text, ...(s.style ? { style: s.style } : {}), ...prop.size };
   };
 
-  const throwCarried = (wizard: Wizard, held: { crouch: boolean; jump: boolean }) => {
+  /** Where a put-down prop's centre goes: just in front of the wizard's feet, its bottom on his line, inside the page. */
+  const placeAt = (w: Wizard, prop: Prop): { x: number; y: number } => {
+    const half = prop.size.w / 2;
+    const x = w.x + w.w / 2 + w.facing * (w.w / 2 + half + PLACE_GAP_PX);
+    const width = level?.width ?? Infinity;
+    return { x: Math.min(Math.max(x, half), width - half), y: w.y + w.h - prop.size.h / 2 - PLACE_LIFT_PX };
+  };
+
+  /**
+   * The launch of a throw (ADR-024, decision 1): toward the pointer when there's an
+   * aim, else forward; "drop" lets go where it is (end-to-end builds).
+   */
+  const launchOf = (wizard: Wizard, from: { x: number; y: number }, how: Throw): { vx: number; vy: number } => {
+    const cap = physics!.speedCapPx;
+    if (how === "drop") return { vx: 0, vy: 0 };
+    if (how !== "forward") {
+      const dx = how.x - from.x;
+      const dy = how.y - from.y;
+      const d = Math.hypot(dx, dy);
+      if (d >= 1) return { vx: (dx / d) * cap * THROW_SHARE, vy: (dy / d) * cap * THROW_SHARE };
+    }
+    return { vx: wizard.facing * cap * 0.7, vy: -cap * 0.3 };
+  };
+
+  /**
+   * Let go of what's carried, through the room (throw.request → confirmed): thrown
+   * (`how`), or put down upright at the wizard's feet, resting on his line (`place`).
+   */
+  const release = (wizard: Wizard, how: Throw | "place") => {
     const prop = carried();
     if (!prop || prop.phase !== "carried" || prop.body === null || !physics) return;
-    const cap = physics.speedCapPx;
-    const v = held.crouch ? { vx: 0, vy: 0 } : held.jump ? { vx: wizard.facing * cap * 0.15, vy: -cap * 0.8 } : { vx: wizard.facing * cap * 0.7, vy: -cap * 0.3 };
     const s = physics.prop(prop.body);
+    const v = how === "place" ? { vx: 0, vy: 0 } : launchOf(wizard, s, how);
+    const spot = how === "place" ? placeAt(wizard, prop) : null;
     const here = anchorAt(read(), { x: s.x, y: s.y + s.h / 2 + 2 }) ?? prop.anchor;
     const predicted: Rest = { on: prop.anchor };
     prop.phase = "throwing";
@@ -384,7 +453,8 @@ export const createProps = (o: PropsOptions) => {
           prop.phase = "carried"; // stale: still ours in the hand
           return;
         }
-        physics!.throwProp(prop.body!, v.vx, v.vy);
+        if (spot) physics!.placeProp(prop.body!, spot.x, spot.y);
+        else physics!.throwProp(prop.body!, v.vx, v.vy);
         prop.phase = "flying";
       });
   };
@@ -438,11 +508,11 @@ export const createProps = (o: PropsOptions) => {
     textChanged() {
       reading = null;
     },
-    /** The grab key: throw what's carried, or grab what's in reach (in the task after the frame). */
-    press(wizard: Wizard, held: { x: number; crouch: boolean; jump: boolean }) {
-      pendingGrab = { wizard: { ...wizard }, held: { ...held } };
+    /** E, R or a click in the reach ring (ADR-024, decision 1): handled in the task after the frame. */
+    press(wizard: Wizard, press: Press) {
+      pendingPress = { wizard: { ...wizard }, press };
     },
-    hasPending: () => pendingGrab !== null || (arriving !== null && level !== null),
+    hasPending: () => pendingPress !== null || (arriving !== null && level !== null),
     /** The task after the frame: the hit test reads layout here, never inside the frame. */
     afterFrame() {
       if (arriving && level && !disposed) {
@@ -450,14 +520,23 @@ export const createProps = (o: PropsOptions) => {
         arriving = null;
         arrive(item);
       }
-      const press = pendingGrab;
-      pendingGrab = null;
-      if (!press || disposed) return;
-      const w = press.wizard;
+      const pending = pendingPress;
+      pendingPress = null;
+      if (!pending || disposed) return;
+      const { wizard: w, press } = pending;
       if (carried()) {
-        throwCarried(w, press.held);
+        if (press.kind === "putDown") release(w, "place");
+        else if (press.kind === "drop") release(w, "drop");
+        else if (press.kind === "click") release(w, press.at);
+        else release(w, press.aim ?? "forward");
         return;
       }
+      if (press.kind === "click") {
+        grabAt(press.at.x, press.at.y, press.grain);
+        return;
+      }
+      if (press.kind !== "grab") return;
+      if (press.at && grabAt(press.at.x, press.at.y, "word")) return; // what the outline shows (ADR-024, decision 2)
       const front = w.x + w.w / 2 + w.facing * (w.w / 2 + REACH_PX);
       const middle = w.x + w.w / 2;
       for (const [x, y] of [
@@ -531,8 +610,8 @@ export const createProps = (o: PropsOptions) => {
     relayout() {
       holes.relayout();
     },
-    /** End-to-end builds: grab at a document point, as if it were in reach. */
-    grabAt,
+    /** End-to-end builds: grab at a document point, as if it were in reach (a word, unless asked otherwise). */
+    grabAt: (x: number, y: number, grain?: GrabGranularity) => grabAt(x, y, grain),
     /** The item carried in through a link (game.ready's reply): taken in hand once the first level is in. */
     arrive(item: Item) {
       if (!disposed) arriving = item;
@@ -547,12 +626,35 @@ export const createProps = (o: PropsOptions) => {
       if (!p || p.phase !== "carried" || !p.item.source) return null;
       return { id: p.item.id, snapshot: p.snapshot, source: p.item.source, held: true, acquiredAt: p.item.acquiredAt, origin: "local", season: "s0" };
     },
-    /** Link props in the simulation whose box meets `box` (grown by `slack` px): touched by the wizard. */
-    linksTouching(box: PageBox, slack: number): LinkProp[] {
+    /** The held prop, when it's a link (V travels through it): null otherwise. */
+    heldLink(): LinkProp | null {
+      const p = carried();
+      if (!p || p.phase !== "carried" || p.snapshot.kind !== "link" || p.body === null || !physics) return null;
+      const s = physics.prop(p.body);
+      return { obj: p.obj, href: p.snapshot.href ?? null, text: p.snapshot.text ?? "", box: { x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h } };
+    },
+    /**
+     * What a grab at a document point would take, without taking it: its box, for the
+     * outline (ADR-024, decision 2). Reads layout: in the task after the frame only.
+     */
+    preview(x: number, y: number, grain: GrabGranularity): PageBox | null {
+      if (disposed || !ABILITIES.wizard.grabs.includes(grain)) return null;
+      const again = restingAt(x, y);
+      if (again && physics && again.body !== null) {
+        const s = physics.prop(again.body);
+        return { x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h };
+      }
+      const target = liftableAt(read(), classifier, o.root, { x, y }, grain);
+      return target && !taken(target.box) ? target.box : null;
+    },
+    /** Link props in the simulation whose box meets `box` (grown by `slack` px): touched by the wizard, or clicked (`withHeld`). */
+    linksTouching(box: PageBox, slack: number, withHeld: boolean): LinkProp[] {
       if (!physics) return [];
       const out: LinkProp[] = [];
+      const inHand = carried();
       for (const p of props.values()) {
         if (p.snapshot.kind !== "link" || p.body === null) continue;
+        if (p === inHand && !withHeld) continue; // F never takes the held prop (ADR-024, decision 1)
         const s = physics.prop(p.body);
         const b = { x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h };
         if (b.x - slack > box.x + box.w || b.x + b.w + slack < box.x || b.y - slack > box.y + box.h || b.y + b.h + slack < box.y) continue;
@@ -569,6 +671,9 @@ export const createProps = (o: PropsOptions) => {
           ownership: p.ownership,
           kind: p.snapshot.kind,
           at: s ? { x: s.x, y: s.y } : null,
+          angle: s ? s.angle : null,
+          size: { ...p.size },
+          chars: p.snapshot.text ? graphemeStarts(p.snapshot.text).length : 0,
           style: p.snapshot.style ?? null,
           linked: p.snapshot.href !== undefined,
           from: p.from,

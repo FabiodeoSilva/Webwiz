@@ -1,5 +1,5 @@
 // The element-count gate (ADR-021, decision 10; plan D): the document layer never holds
-// more than 100 elements while playing. On the longest fixture, with hints showing and
+// more than 100 elements while playing. On the longest fixture, with the outline and the reach ring showing and
 // props thrown around (each prop is a view plus a click-catcher over its hole), the most the layer
 // held at any after-frame check stays within the budget.
 import { articleUrl, expect, gameCall, gameStatus, test, toggleGame } from "./fixtures";
@@ -45,7 +45,7 @@ test("the document layer holds at most 100 elements while playing (United States
   expect(thrown, "props thrown").toBe(THROWS);
   await page.waitForTimeout(1500);
   const s = (await gameStatus(serviceWorker, US))!;
-  console.log(`United_States: document layer held at most ${s.layer.maxElements} elements (now ${s.layer.elements}); ${s.props.props.length} props, ${s.targeting.hints.length} hints`);
+  console.log(`United_States: document layer held at most ${s.layer.maxElements} elements (now ${s.layer.elements}); ${s.props.props.length} props, ${s.targeting.targets.length} targets`);
   expect(s.props.props.length).toBeGreaterThanOrEqual(THROWS);
   expect(s.layer.maxElements).toBeGreaterThan(THROWS * 2);
   expect(s.layer.maxElements, "elements in the document layer while playing").toBeLessThanOrEqual(MAX_ELEMENTS);

@@ -20,7 +20,8 @@ export const isPauseKey = (event: { key: string; isComposing?: boolean }, active
 
 /**
  * Keys → commands. Each key event updates which actions are held; a change in
- * the derived input (direction, jump, crouch) queues a command at once, so a tap
+ * the derived input (direction, jump, down: the sim's crouch command, which only
+ * drops through) queues a command at once, so a tap
  * that starts and ends within one frame still reaches the sim. drain() hands the
  * queue to the next fixed step.
  */
@@ -33,7 +34,7 @@ export const createKeyInput = (bindings: Readonly<Record<string, Action>>) => {
   const sync = () => {
     const holding = (a: Action) => [...held.values()].includes(a);
     const last = directions.at(-1);
-    const next = { x: (last === "left" ? -1 : last === "right" ? 1 : 0) as -1 | 0 | 1, jump: holding("jump"), crouch: holding("crouch") };
+    const next = { x: (last === "left" ? -1 : last === "right" ? 1 : 0) as -1 | 0 | 1, jump: holding("jump"), crouch: holding("drop") };
     if (next.x !== current.x) queue.push({ t: "move", x: next.x });
     if (next.jump !== current.jump) queue.push({ t: "jump", down: next.jump });
     if (next.crouch !== current.crouch) queue.push({ t: "crouch", down: next.crouch });
@@ -74,21 +75,3 @@ export const createKeyInput = (bindings: Readonly<Record<string, Action>>) => {
 };
 
 export type KeyInput = ReturnType<typeof createKeyInput>;
-
-type Held = { x: -1 | 0 | 1; jump: boolean; crouch: boolean };
-
-/**
- * The keys held when the grab key was pressed, from the held state before this step
- * and the commands queued before the press: a crouch tapped together with the press
- * (both in one frame) still makes a drop. Null when there's no press.
- */
-export const heldAtGrab = (before: Held, commands: readonly Command[]): Held | null => {
-  const held = { ...before };
-  for (const c of commands) {
-    if (c.t === "grab") return held;
-    if (c.t === "move") held.x = c.x;
-    else if (c.t === "crouch") held.crouch = c.down;
-    else if (c.t === "jump") held.jump = c.down;
-  }
-  return null;
-};

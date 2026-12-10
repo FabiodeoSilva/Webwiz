@@ -179,7 +179,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
   w.jumpBuffer = pressed ? t.jumpBuffer : Math.max(0, w.jumpBuffer - dt);
   w.coyote = w.onGround ? t.coyoteTime : Math.max(0, w.coyote - dt);
 
-  // 2. Drop through a platform (down pressed, alone or with jump), or jump.
+  // 2. Drop through a platform (a down press; down does nothing else, ADR-024 decision 1), or jump.
   const dropThrough = () => {
     if (w.ground?.kind === "prop") w.droppingProp = w.ground.id;
     else if (w.ground?.kind === "platform") w.droppingThrough = w.ground.id;
@@ -203,10 +203,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
       w.jumpBuffer = 0;
       events.push({ t: "jumped" });
     };
-    if (held.crouch) {
-      if (w.onGround) dropThrough();
-      w.jumpBuffer = 0; // down + jump never jumps
-    } else if (w.onGround || w.coyote > 0) jump();
+    if (w.onGround || w.coyote > 0) jump();
     else if (pressed && w.airJumpsLeft > 0) {
       w.airJumpsLeft--;
       jump();

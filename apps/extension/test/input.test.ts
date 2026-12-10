@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_BINDINGS } from "@webwiz/content";
-import { createKeyInput, heldAtGrab, isPauseKey } from "../lib/input";
+import { createKeyInput, isPauseKey } from "../lib/input";
 
 const el = (tag: string, attrs: Record<string, string> = {}) => ({
   tagName: tag.toUpperCase(),
@@ -99,17 +99,21 @@ describe("keys → commands (Section 5.11)", () => {
   });
 });
 
-describe("the keys held at a grab press (plan E)", () => {
-  const idle = { x: 0 as const, jump: false, crouch: false };
-  it("is the held state when the press came, not after the frame's later keys", () => {
+describe("one key, one meaning (ADR-024, decision 1)", () => {
+  const press = (input: ReturnType<typeof createKeyInput>, code: string) => input.key(code, true);
+  it("makes a grab command for E, and none for R, V or F (handled outside the sim)", () => {
     const input = createKeyInput(DEFAULT_BINDINGS);
-    input.key("ArrowDown", true);
-    input.key("KeyE", true);
-    input.key("ArrowDown", false);
-    expect(heldAtGrab(idle, input.drain())).toEqual({ x: 0, jump: false, crouch: true });
+    expect(press(input, "KeyE")).toBe("grab");
+    expect(input.drain()).toEqual([{ t: "grab" }]);
+    expect(press(input, "KeyR")).toBe("putDown");
+    expect(press(input, "KeyV")).toBe("travel");
+    expect(press(input, "KeyF")).toBe("interact");
+    expect(input.drain()).toEqual([]);
   });
-  it("is null without a press, and keeps what was held before the frame", () => {
-    expect(heldAtGrab(idle, [{ t: "move", x: 1 }])).toBeNull();
-    expect(heldAtGrab({ x: 1, jump: true, crouch: false }, [{ t: "grab" }])).toEqual({ x: 1, jump: true, crouch: false });
+  it("makes S drop only: no combo with E", () => {
+    const input = createKeyInput(DEFAULT_BINDINGS);
+    input.key("KeyS", true);
+    input.key("KeyE", true);
+    expect(input.drain()).toEqual([{ t: "crouch", down: true }, { t: "grab" }]);
   });
 });

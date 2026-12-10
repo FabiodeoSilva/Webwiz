@@ -283,13 +283,17 @@
     "message": "Jump",
     "description": "Pause menu (M1 PR F). Controls."
   },
-  "control_crouch": {
-    "message": "Crouch, or drop through a ledge",
-    "description": "Pause menu (M1 PR F). Controls."
+  "control_drop": {
+    "message": "Drop through the ledge you stand on",
+    "description": "Pause menu (M1 PR F). Controls (ADR-024, decision 1)."
   },
   "control_grab": {
-    "message": "Grab or throw (with Down: drop)",
-    "description": "Pause menu (M1 PR F). Controls."
+    "message": "Grab the outlined word, or throw (toward the pointer)",
+    "description": "Pause menu (M1 PR F). Controls (ADR-024, decision 1)."
+  },
+  "control_putDown": {
+    "message": "Put down at your feet",
+    "description": "Pause menu (M1 PR F). Controls (ADR-024, decision 1)."
   },
   "control_cycle": {
     "message": "Next target",
@@ -300,12 +304,32 @@
     "description": "Pause menu (M1 PR F). Controls."
   },
   "control_interact": {
-    "message": "Use the link you touch",
-    "description": "Pause menu (M1 PR F). Controls. Interact: follow a link the wizard touches (M1 PR H)."
+    "message": "Follow the page link you touch",
+    "description": "Pause menu (M1 PR F). Controls (ADR-024, decision 1). Never the held prop."
+  },
+  "control_travel": {
+    "message": "Travel through the link you hold",
+    "description": "Pause menu (M1 PR F). Controls (ADR-024, decision 1)."
   },
   "control_recenter": {
     "message": "Bring the camera back",
     "description": "Pause menu (M1 PR F). Controls."
+  },
+  "control_click": {
+    "message": "Grab a character near you, or throw toward it",
+    "description": "Pause menu (M1 PR F). Controls (ADR-024, decision 1). Mouse, inside the reach ring."
+  },
+  "control_doubleClick": {
+    "message": "Grab a word near you",
+    "description": "Pause menu (M1 PR F). Controls (ADR-024, decision 1). Mouse, inside the reach ring."
+  },
+  "keyClick": {
+    "message": "Click",
+    "description": "Pause menu. Name of a single mouse click."
+  },
+  "keyDoubleClick": {
+    "message": "Double-click",
+    "description": "Pause menu. Name of a mouse double click."
   },
   "control_pause": {
     "message": "Pause, or resume",

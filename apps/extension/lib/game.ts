@@ -9,7 +9,7 @@
 // that the player dismissed it (game.toggle); the worker then registers or
 // unregisters the relay (ADR-016). Page hide tears our layers down but never ends
 // the game: the relay brings it back on the next article or a back/forward restore.
-// Following a link (F on a touched link, or a click on a link prop; Section 7.3)
+// Following a link (F on a touched page link, V or a click on a link prop; Section 7.3)
 // sends game.linkUsed with the item in hand and navigates after the worker's
 // acknowledgment; game.ready's reply hands that item to the next page's game.
 import { contentRoot, isEligibleArticle, isSupportedEdition, readPageIdentity } from "@webwiz/adapters";
@@ -31,6 +31,7 @@ import { isPauseKey } from "./input";
 import { createLinkTravel } from "./links";
 import { startPlay } from "./play";
 import { createProps } from "./props";
+import { createReach } from "./reach";
 import { createHitReactions } from "./reactions";
 import { createTargeting } from "./targeting";
 import { mountPlaytestTools } from "./playtest";
@@ -202,6 +203,18 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       refused: () => targeting.notice(i18n?.getMessage("toastGrabRefused") || "toastGrabRefused", TOAST_MS),
     });
     disposables.add(() => props.dispose());
+    // The reach ring (ADR-024, decision 1): the mouse grabs and throws near the wizard.
+    // It answers once the pause menu exists (play draws before the menu is made).
+    let menuClosed = (): boolean => false;
+    const reach = createReach({
+      win,
+      layer,
+      disposables,
+      now: () => win.performance.now(),
+      scroll: () => play?.scroll() ?? { x: 0, y: 0 },
+      active: () => menuClosed(),
+      click: (at, grain) => play.click(at, grain),
+    });
     const targeting = createTargeting({
       win,
       root: contentRoot(doc) as Element,
@@ -211,6 +224,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       classifier: props.classifier,
       t: (key) => i18n?.getMessage(key) ?? "",
       now: () => win.performance.now(),
+      preview: (x, y, grain) => props.preview(x, y, grain),
+      pointerInRing: () => reach.inRing(),
     });
     disposables.add(() => targeting.dispose());
     const reactions = createHitReactions({
@@ -227,7 +242,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       win,
       root: contentRoot(doc) as Element,
       heldItem: () => props.heldItem(),
-      linksTouching: (box, slack) => props.linksTouching(box, slack),
+      linksTouching: (box, slack, withHeld) => props.linksTouching(box, slack, withHeld),
+      heldLink: () => props.heldLink(),
       linkUsed: async (linkText, held) => {
         const reply = await ask({ v: 1, t: "game.linkUsed", linkText, held });
         return isRes(reply, isNull) && reply.ok;
@@ -246,7 +262,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       (event) => {
         const e = event as MouseEvent;
         if (menu.view() !== null || e.button !== 0) return;
-        const [prop] = props.linksTouching({ x: e.pageX, y: e.pageY, w: 0, h: 0 }, 1);
+        const [prop] = props.linksTouching({ x: e.pageX, y: e.pageY, w: 0, h: 0 }, 1, true);
         if (!prop) return;
         e.preventDefault();
         e.stopPropagation();
@@ -266,7 +282,11 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       spawn,
       disposables,
       screen,
-      draw: (x, y) => wizard.moveTo(x, y),
+      draw: (x, y, w, h) => {
+        wizard.moveTo(x, y);
+        reach.moveTo(x + w / 2, y + h / 2);
+      },
+      aim: () => reach.aim(),
       // Frames run outside this start-up's try, so each one ends the game on a crash itself.
       guard: (work) => startOrTeardown(work, crashed),
       props,
@@ -309,6 +329,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       },
     );
     disposables.add(() => menu.destroy());
+    menuClosed = () => menu.view() === null;
     const pause = () => {
       play.pause();
       menu.open();
@@ -344,7 +365,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       // End-to-end builds only: grab at a document point, as if it were in reach.
       ...(import.meta.env.MODE === "e2e"
         ? {
-            grabAt: (p: { x: number; y: number }) => props.grabAt(p.x, p.y),
+            grabAt: (p: { x: number; y: number; grain?: "character" | "word" | "element" }) => props.grabAt(p.x, p.y, p.grain),
             placeWizard: (p: { x: number; y: number }) => play.place(p.x, p.y),
             dropCarried: () => play.drop(),
             setHealAfter: (s: number) => play.setTuning({ ...play.tuning(), healAfter: s }),
