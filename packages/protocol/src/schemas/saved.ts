@@ -29,7 +29,7 @@ const cssColor = z
 // A file name on the wiki: no path separators or characters titles can't hold.
 const fileName = z.string().regex(/^[^/\\#<>[\]|{}\u0000-\u001f]{1,255}$/);
 
-// A main-namespace article path (ADR-023, decision 6), never a full URL: /wiki/ and
+// A page path (ADR-023, decision 6; any namespace since ADR-024, decision 7), never a full URL: /wiki/ and
 // an encoded title, nothing that could leave the path.
 const articlePath = z.string().max(512).regex(/^\/wiki\/[^\s?#<>"'\\]+$/);
 /**
@@ -46,6 +46,8 @@ const propStyle = z.strictObject({
   weight: z.int().min(1).max(1000),
   italic: z.boolean(),
   color: cssColor,
+  /** Right to left (Hebrew, Arabic) when the source's text is; absent for left to right (ADR-024, decision 7). Additive. */
+  dir: z.literal("rtl").optional(),
 });
 
 const SNAPSHOT_TEXT_MAX = 200;

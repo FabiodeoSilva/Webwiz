@@ -83,7 +83,7 @@ test("blocked links show their toast and do nothing", async ({ context, serviceW
 
   for (const [selector, reason, toast] of [
     ['a.external[href^="https://"]', "leaves-wiki", "toastPortalOutside"],
-    ['a[href^="/wiki/File:"]', "not-allowlisted", "toastPortalSealed"],
+    ['a[href^="/wiki/Special:BookSources"]', "special-page", "toastPortalSealed"],
   ] as const) {
     await interactWith(page, serviceWorker, TOASTER, selector);
     await expect.poll(async () => (await status(serviceWorker, TOASTER)).links.last?.reason).toBe(reason);

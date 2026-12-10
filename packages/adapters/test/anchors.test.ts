@@ -58,8 +58,8 @@ describe("exact anchors", () => {
 
   // Fake geometry (happy-dom lays nothing out): every raw character is 10 px wide at
   // x = its offset × 10 in its text node, the second space of a run collapsed (0 px).
-  const withBoxes = (html: string) => {
-    const doc = new new Window().DOMParser().parseFromString(`<!doctype html><html><body><div class="mw-parser-output">${html}</div></body></html>`, "text/html") as unknown as Document;
+  const withBoxes = (html: string, url?: string) => {
+    const doc = new new Window(url ? { url } : {}).DOMParser().parseFromString(`<!doctype html><html><body><div class="mw-parser-output">${html}</div></body></html>`, "text/html") as unknown as Document;
     const range = doc.createRange();
     Object.getPrototypeOf(range).getClientRects = function (this: Range) {
       // happy-dom's setEnd moves the start too: read the character before the end
@@ -109,6 +109,15 @@ describe("exact anchors", () => {
     // Step 1 finds the block by its name at high; its text changed, so the offset is medium.
     const named = { ...after, table: { ...after.table, resolve: () => ({ index: 1, confidence: "high" as const, step: 1 as const }) } };
     expect(locateAnchor(named, made)).toMatchObject({ confidence: "medium", relocated: true });
+  });
+
+  it("resolve at most medium on an edition without goldens (ADR-024, decision 7)", () => {
+    const html = `<h2>Tiere</h2><p>Faule Hunde und ein Fuchs.</p>`;
+    const de = withBoxes(html, "https://de.wikipedia.org/wiki/Tiere");
+    const made = { kind: "text" as const, block: blockRef(de.blocks[1]!), offset: 2 };
+    expect(de.table.resolve(made.block)).toMatchObject({ confidence: "high" });
+    expect(locateAnchor(de, made)).toMatchObject({ confidence: "medium", relocated: false });
+    expect(locateAnchor(withBoxes(html, "https://en.wikipedia.org/wiki/Animals"), made)).toMatchObject({ confidence: "high" });
   });
 });
 

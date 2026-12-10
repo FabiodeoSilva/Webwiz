@@ -288,7 +288,18 @@
     "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.pygments%2CwikimediaBadges%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.relatedArticles.styles%7Cext.tmh.player.styles%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cmediawiki.hlist%7Cmediawiki.skins.legacy%7Cmobile.init.styles%7Cskins.minerva.codex.styles%7Cskins.minerva.content.styles.images%7Cskins.minerva.icons%2Cstyles%7Cwikibase.client.init&only=styles&skin=minerva": "resources/293b9329c2357fdd.css.gz",
     "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.skins.legacy%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/7c866aed7ba14811.css.gz",
     "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cjquery.makeCollapsible.styles%7Cmediawiki.skins.legacy%7Cskins.vector.styles.legacy%7Cwikibase.client.init&only=styles&skin=vector": "resources/98d52235b2bccfd5.css.gz",
-    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.relatedArticles.styles%7Cext.wikimediamessages.styles%7Cmediawiki.hlist%7Cmediawiki.skins.legacy%7Cmobile.init.styles%7Cskins.minerva.codex.styles%7Cskins.minerva.content.styles.images%7Cskins.minerva.icons%2Cstyles%7Cwikibase.client.init&only=styles&skin=minerva": "resources/9e8cb77263710b32.css.gz"
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.relatedArticles.styles%7Cext.wikimediamessages.styles%7Cmediawiki.hlist%7Cmediawiki.skins.legacy%7Cmobile.init.styles%7Cskins.minerva.codex.styles%7Cskins.minerva.content.styles.images%7Cskins.minerva.icons%2Cstyles%7Cwikibase.client.init&only=styles&skin=minerva": "resources/9e8cb77263710b32.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.discussionTools.init.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.widgets.styles%7Coojs-ui-core.icons%2Cstyles%7Coojs-ui.styles.icons-interactions%2Cindicators%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles&only=styles&skin=vector-2022": "resources/cc98b45c110caacd.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.categoryTree.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cmediawiki.action.styles%7Cmediawiki.helplink%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/27c40e2f30b5babf.css.gz",
+    "https://he.wikipedia.org/w/load.php?lang=he&modules=ext.3d.styles%7Cext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.relatedArticles.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cmediawiki.page.gallery.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/59cc34aa15362e28.css.gz",
+    "https://he.wikipedia.org/w/load.php?lang=he&modules=ext.gadget.ExternalLinkIcon&only=styles&skin=vector-2022": "resources/126ed2128dc8137f.css.gz",
+    "https://he.wikipedia.org/w/load.php?lang=he&modules=site.styles&only=styles&skin=vector-2022": "resources/b6e1f3f6cf0a8207.css.gz",
+    "https://ja.wikipedia.org/w/load.php?lang=ja&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/1770b9b19dae81e7.css.gz",
+    "https://ja.wikipedia.org/w/load.php?lang=ja&modules=ext.gadget.PDFLinkIcon%2CRedirectColor&only=styles&skin=vector-2022": "resources/bce4f96f9d1f9c3a.css.gz",
+    "https://ja.wikipedia.org/w/load.php?lang=ja&modules=site.styles&only=styles&skin=vector-2022": "resources/e8aae4e71247ae74.css.gz",
+    "https://de.wikipedia.org/w/load.php?lang=de&modules=ext.cite.styles%7Cext.flaggedRevs.basic%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cmediawiki.codex.messagebox.styles%7Cmediawiki.page.gallery.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/ef6082d7bfc30656.css.gz",
+    "https://de.wikipedia.org/w/load.php?lang=de&modules=ext.gadget.citeRef%2CdefaultPlainlinks%2Cdewiki-logo%2CdewikiCommonHide%2CdewikiCommonLayout%2CdewikiCommonStyle%2CdewikiDarkmode&only=styles&skin=vector-2022": "resources/be25aea39a34597c.css.gz",
+    "https://de.wikipedia.org/w/load.php?lang=de&modules=site.styles&only=styles&skin=vector-2022": "resources/8dac59c52f21e291.css.gz"
   },
   "pairs": [
     {
@@ -1999,6 +2010,86 @@
       "url": "https://en.wikipedia.org/w/index.php?title=Water&oldid=1389087431&direction=prev&useparsoid=0",
       "file": "revisions/en/Water.1389074734.html.gz",
       "capturedAt": "2026-12-08T05:30:22.316Z"
+    }
+  ],
+  "others": [
+    {
+      "lang": "de",
+      "title": "Wasserkocher",
+      "pageName": "Wasserkocher",
+      "pageId": 606236,
+      "rev": 272751175,
+      "engine": "legacy",
+      "url": "https://de.wikipedia.org/wiki/Wasserkocher?useparsoid=0",
+      "file": "others/de/Wasserkocher.html.gz",
+      "stylesheets": [
+        "https://de.wikipedia.org/w/load.php?lang=de&modules=ext.cite.styles%7Cext.flaggedRevs.basic%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cmediawiki.codex.messagebox.styles%7Cmediawiki.page.gallery.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://de.wikipedia.org/w/load.php?lang=de&modules=ext.gadget.citeRef%2CdefaultPlainlinks%2Cdewiki-logo%2CdewikiCommonHide%2CdewikiCommonLayout%2CdewikiCommonStyle%2CdewikiDarkmode&only=styles&skin=vector-2022",
+        "https://de.wikipedia.org/w/load.php?lang=de&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-10T02:39:46.573Z"
+    },
+    {
+      "lang": "en",
+      "title": "Kitchenware",
+      "pageName": "Category:Kitchenware",
+      "pageId": 1424804,
+      "rev": 1344184429,
+      "engine": "legacy",
+      "url": "https://en.wikipedia.org/wiki/Category%3AKitchenware?useparsoid=0",
+      "file": "others/en/Category_Kitchenware-4942e9b6.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.categoryTree.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cmediawiki.action.styles%7Cmediawiki.helplink%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-10T02:39:04.343Z"
+    },
+    {
+      "lang": "en",
+      "title": "Kettle",
+      "pageName": "Talk:Kettle",
+      "pageId": 4670708,
+      "rev": 1357463584,
+      "engine": "legacy",
+      "url": "https://en.wikipedia.org/wiki/Talk%3AKettle?useparsoid=0",
+      "file": "others/en/Talk_Kettle-992f6f51.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.discussionTools.init.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.widgets.styles%7Coojs-ui-core.icons%2Cstyles%7Coojs-ui.styles.icons-interactions%2Cindicators%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-10T02:39:02.058Z"
+    },
+    {
+      "lang": "he",
+      "title": "קומקום",
+      "pageName": "קומקום",
+      "pageId": 214827,
+      "rev": 44119656,
+      "engine": "legacy",
+      "url": "https://he.wikipedia.org/wiki/%D7%A7%D7%95%D7%9E%D7%A7%D7%95%D7%9D?useparsoid=0",
+      "file": "others/he/______-5864d360.html.gz",
+      "stylesheets": [
+        "https://he.wikipedia.org/w/load.php?lang=he&modules=ext.3d.styles%7Cext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.relatedArticles.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cmediawiki.page.gallery.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://he.wikipedia.org/w/load.php?lang=he&modules=ext.gadget.ExternalLinkIcon&only=styles&skin=vector-2022",
+        "https://he.wikipedia.org/w/load.php?lang=he&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-10T02:39:40.060Z"
+    },
+    {
+      "lang": "ja",
+      "title": "やかん",
+      "pageName": "やかん",
+      "pageId": 365227,
+      "rev": 111060007,
+      "engine": "legacy",
+      "url": "https://ja.wikipedia.org/wiki/%E3%82%84%E3%81%8B%E3%82%93?useparsoid=0",
+      "file": "others/ja/___-8eeb7f54.html.gz",
+      "stylesheets": [
+        "https://ja.wikipedia.org/w/load.php?lang=ja&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://ja.wikipedia.org/w/load.php?lang=ja&modules=ext.gadget.PDFLinkIcon%2CRedirectColor&only=styles&skin=vector-2022",
+        "https://ja.wikipedia.org/w/load.php?lang=ja&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-10T02:39:43.365Z"
     }
   ]
 }

@@ -12,7 +12,7 @@
 // Following a link (F on a touched page link, V or a click on a link prop; Section 7.3)
 // sends game.linkUsed with the item in hand and navigates after the worker's
 // acknowledgment; game.ready's reply hands that item to the next page's game.
-import { contentRoot, isEligibleArticle, isSupportedEdition, readPageIdentity } from "@webwiz/adapters";
+import { contentRoot, isEligiblePage, readPageIdentity } from "@webwiz/adapters";
 import { CLASSIFIER_RULES, DEFAULT_BINDINGS, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING } from "@webwiz/content";
 import { createBridge, createDisposables, type Bridge, type RuntimeLike } from "@webwiz/platform";
 import { LocalRoomAuthority, isArrival, isPush, isRes, isShortcut, withLatency, type Item, type LatencyMs, type PageRef } from "@webwiz/protocol";
@@ -36,7 +36,7 @@ import { createHitReactions } from "./reactions";
 import { createTargeting } from "./targeting";
 import { mountPlaytestTools } from "./playtest";
 
-export type StartResult = "started" | "already-running" | "ineligible" | "other-edition" | "no-identity" | "orphaned";
+export type StartResult = "started" | "already-running" | "ineligible" | "no-identity" | "orphaned";
 
 /** How long a toast stays (Section 5.2, step 3). */
 export const TOAST_MS = 4000;
@@ -87,13 +87,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
 
   const doc = win.document;
   // Toasts for these cases come with the screen layer (Section 5.2, step 3).
-  if (!isEligibleArticle(doc)) return "ineligible";
-  // Season 0 is English only (week 4 ruling 1): a toast, then nothing of ours is left.
-  if (!isSupportedEdition(win.location.host)) {
-    // Each summon injects game.js again: one toast at a time, the newest restarting its time.
-    toast(win, message("toastOtherEdition"));
-    return "other-edition";
-  }
+  // Any page in normal view, every edition and namespace (ADR-024, decision 7).
+  if (!isEligiblePage(doc)) return "ineligible";
   const page = readPageIdentity(doc, new URL(win.location.href));
   if (!page) return "no-identity";
   // No extension context (updated or removed since injection, Section 7.4): nothing to report to.

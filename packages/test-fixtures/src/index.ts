@@ -25,7 +25,11 @@ export type Skin = "vector-2022" | "vector" | "minerva";
 export type FixturePair = Omit<FixturePage, "stylesheets" | "skin">;
 /** S11's revision test: the article content of the revision before `newRev`, a captured legacy revision (page or pair). */
 export type FixtureRevision = FixturePair & { newRev: number };
-export type FixtureManifest = { pages: FixturePage[]; pairs?: FixturePair[]; skins?: FixturePage[]; revisions?: FixtureRevision[]; resources: Record<string, string> };
+/**
+ * `others`: other editions and namespaces (ADR-024, decision 7), legacy Vector 2022;
+ * outside the goldens, S11 and the start-up limits.
+ */
+export type FixtureManifest = { pages: FixturePage[]; pairs?: FixturePair[]; skins?: FixturePage[]; revisions?: FixtureRevision[]; others?: FixturePage[]; resources: Record<string, string> };
 
 const root = new URL("../", import.meta.url);
 const readGz = (relative: string): string => gunzipSync(readFileSync(new URL(relative, root))).toString("utf8");
@@ -71,6 +75,9 @@ export const findPage = (pageName: string, engine: Engine = "legacy", skin: Skin
   skin === "vector-2022"
     ? manifest().pages.find((p) => p.pageName === pageName && p.engine === engine)
     : manifest().skins?.find((p) => p.pageName === pageName && p.engine === engine && p.skin === skin);
+
+/** A page of another edition or namespace, by edition and page name (ADR-024, decision 7). */
+export const findOther = (lang: string, pageName: string): FixturePage | undefined => manifest().others?.find((p) => p.lang === lang && p.pageName === pageName);
 
 /** A saved stylesheet, by the absolute URL the page links to, or null. */
 export const resource = (url: string): string | null => {

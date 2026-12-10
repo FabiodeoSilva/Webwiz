@@ -154,10 +154,18 @@ test("holding a link prop, F follows the page link the wizard touches, not the h
     throw new Error("no second paragraph link");
   }, held.href);
   await standOn(serviceWorker, { x: other.x - WIZARD.w / 2, y: other.top - WIZARD.h - 10 });
-  // Whichever page link that is (its allowlist decides; links.spec covers following), it's the page's.
-  await page.route("**/*", (route) => (route.request().isNavigationRequest() ? route.abort() : route.fallback()));
+  // Whichever page link that is (its allowlist decides; links.spec covers following), it's the page's:
+  // blocked, or followed to a page other than the held link's (a stand-in page, so the navigation lands).
+  await page.route("**/*", (route) =>
+    route.request().isNavigationRequest() && route.request().url() !== TOASTER
+      ? route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Elsewhere</title><p>Another page.</p>" })
+      : route.fallback());
   await page.keyboard.press("KeyF");
-  await expect.poll(async () => (await gameStatus(serviceWorker, TOASTER))?.links.last?.touched).toBe("page");
+  await expect.poll(async () =>
+    page.url() !== TOASTER
+      ? !page.url().endsWith(held.href)
+      : ((await gameStatus(serviceWorker, TOASTER).catch(() => null))?.links.last?.touched === "page"), // mid-navigation: not yet
+  ).toBe(true);
 });
 
 test("holding a link prop, V travels through it", async ({ context, serviceWorker }) => {
