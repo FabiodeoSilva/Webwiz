@@ -698,3 +698,42 @@ describe("where items live (M2 S3): resting items come back to the bag when the 
     expect(await rested(b)).toEqual([{ ...item("it-5"), held: false }]);
   });
 });
+
+describe("game.resume (M2 N1): a page back from the back/forward cache", () => {
+  const items = async (b: ReturnType<typeof setup>["b"]) => ((b.local.get("inventory") as { items: unknown[] } | undefined)?.items ?? []);
+  it("resumes this tab's game: the page is the game's again, what rested elsewhere is back in the bag, the hand comes back", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    await c.gameReady(1, page(7));
+    expect(await c.held(1, item("it-5"))).toBe(true);
+    await c.gameReady(1, page(8)); // a link, the item in hand
+    expect(await c.inventory.rest(1, "it-5")).toMatchObject({ ok: true }); // put down on page 8
+    // Back: page 7 comes from the cache.
+    expect(await c.gameResume(1, page(7))).toMatchObject({ held: null });
+    expect(await items(b)).toEqual([{ ...item("it-5"), held: false }]);
+    expect(stored(b)).toMatchObject({ tabId: 1, startedAt: 1_000, lastPage: page(7) });
+    // Taken in hand again, then Forward: page 8 resumes holding it.
+    expect(await c.held(1, item("it-5"))).toBe(true);
+    expect(await c.gameResume(1, page(8))).toMatchObject({ held: { id: "it-5" } });
+  });
+
+  it("answers null after the game ended, and starts nothing", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    await c.gameReady(1, page(7));
+    await c.endGame();
+    expect(await c.gameResume(1, page(7))).toBeNull();
+    expect(stored(b)).toBeNull();
+    expect(b.relayRegistered()).toBe(false);
+  });
+
+  it("answers null when the game moved to another tab meanwhile, and leaves it there", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    b.openTab(2);
+    await c.gameReady(1, page(7));
+    await c.gameReady(2, page(9));
+    expect(await c.gameResume(1, page(7))).toBeNull();
+    expect(stored(b)).toMatchObject({ tabId: 2, lastPage: page(9) });
+  });
+});

@@ -82,7 +82,7 @@ test("a fault in a frame tears down, says the wizard tripped, and the page is by
 test.describe("with the back/forward cache, as players have it", () => {
   test.use({ backForwardCache: true });
 
-  test("navigating away tears down before the page goes: it leaves byte-identical", async ({ context, serviceWorker }) => {
+  test("a page left in the cache restores byte-identical when it comes back to a game that ended", async ({ context, serviceWorker }) => {
     const page = await context.newPage();
     await page.goto(KETTLE);
     const before = await serialize(page);
@@ -99,10 +99,11 @@ test.describe("with the back/forward cache, as players have it", () => {
     await toggleGame(serviceWorker, whistle);
     await expect.poll(() => workerState(serviceWorker)).toMatchObject({ registered: [], activeGame: null });
 
-    // The cache keeps the document exactly as it left: what the page hide's teardown left behind.
+    // The cache kept the page with its game paused (M2 N1); back, the game hears it
+    // ended (game.resume answers null) and tears down: the page restores.
     await page.goBack({ waitUntil: "commit" });
     expect(await page.evaluate(() => (window as unknown as { __kept?: number }).__kept)).toBe(1);
-    expect(await serialize(page)).toBe(before);
+    await expect.poll(() => serialize(page), { timeout: 15_000 }).toBe(before);
     expect(await pageLooks(page)).toBe(looks);
     expect(await gameStatus(serviceWorker, KETTLE)).toBeNull();
   });

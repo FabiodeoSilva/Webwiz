@@ -35,6 +35,12 @@ export const ReqSchema = z.discriminatedUnion("t", [
   /** The game started on an eligible article: the worker records it as the active game (ADR-016). */
   // page is null on a special page: it has no page identity (ADR-024, amendment 1).
   z.strictObject({ v, t: z.literal("game.ready"), page: PageRefSchema.nullable() }),
+  /**
+   * The page came back from the back/forward cache with its game paused (Section 7.4):
+   * the worker answers as for game.ready if the game is still this tab's, or null if
+   * it ended or moved to another tab meanwhile. It never starts a game.
+   */
+  z.strictObject({ v, t: z.literal("game.resume"), page: PageRefSchema.nullable() }),
   z.strictObject({ v, t: z.literal("game.toggle") }),
   /** The pause menu's Controls: which shortcut summons and dismisses the game (chrome.commands is the worker's). */
   z.strictObject({ v, t: z.literal("game.shortcut") }),
