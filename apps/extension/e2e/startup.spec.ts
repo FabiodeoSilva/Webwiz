@@ -46,6 +46,15 @@ const UNIT_LIMIT: Record<string, number> = {
   "Toaster/parsoid": 1661, // 1,107
   "United_States/legacy": 11934, // 7,956
   "United_States/parsoid": 12072, // 8,048
+  // M2 S3's kitchen walk, calibrated 2026-12-10 the same way (10 runs × 5 summons, local Chromium).
+  "Blender_(appliance)/legacy": 1274, // 849
+  "Bread_machine/legacy": 894, // 596
+  "Coffeemaker/legacy": 1259, // 839
+  "Deep_fryer/legacy": 1065, // 710
+  "Food_processor/legacy": 759, // 506
+  "Juicer/legacy": 863, // 575
+  "Rice_cooker/legacy": 1302, // 868
+  "Waffle_iron/legacy": 1103, // 735
 };
 
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;

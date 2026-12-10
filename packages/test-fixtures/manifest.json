@@ -2,6 +2,36 @@
   "pages": [
     {
       "lang": "en",
+      "title": "Blender (appliance)",
+      "pageName": "Blender_(appliance)",
+      "pageId": 555505,
+      "rev": 1388627424,
+      "engine": "legacy",
+      "url": "https://en.wikipedia.org/wiki/Blender_(appliance)?useparsoid=0",
+      "file": "pages/en/Blender_(appliance).html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-10T18:47:34.668Z"
+    },
+    {
+      "lang": "en",
+      "title": "Bread machine",
+      "pageName": "Bread_machine",
+      "pageId": 1093416,
+      "rev": 1372004679,
+      "engine": "legacy",
+      "url": "https://en.wikipedia.org/wiki/Bread_machine?useparsoid=0",
+      "file": "pages/en/Bread_machine.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.skins.legacy%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-10T18:47:43.462Z"
+    },
+    {
+      "lang": "en",
       "title": "Chinese characters",
       "pageName": "Chinese_characters",
       "pageId": 91231,
@@ -14,6 +44,36 @@
         "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
       ],
       "capturedAt": "2026-12-02T20:45:13.337Z"
+    },
+    {
+      "lang": "en",
+      "title": "Coffeemaker",
+      "pageName": "Coffeemaker",
+      "pageId": 30860428,
+      "rev": 1363857674,
+      "engine": "legacy",
+      "url": "https://en.wikipedia.org/wiki/Coffeemaker?useparsoid=0",
+      "file": "pages/en/Coffeemaker.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-10T18:47:32.424Z"
+    },
+    {
+      "lang": "en",
+      "title": "Deep fryer",
+      "pageName": "Deep_fryer",
+      "pageId": 1055651,
+      "rev": 1384417791,
+      "engine": "legacy",
+      "url": "https://en.wikipedia.org/wiki/Deep_fryer?useparsoid=0",
+      "file": "pages/en/Deep_fryer.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-10T18:47:41.202Z"
     },
     {
       "lang": "en",
@@ -32,6 +92,21 @@
     },
     {
       "lang": "en",
+      "title": "Food processor",
+      "pageName": "Food_processor",
+      "pageId": 1001475,
+      "rev": 1386105098,
+      "engine": "legacy",
+      "url": "https://en.wikipedia.org/wiki/Food_processor?useparsoid=0",
+      "file": "pages/en/Food_processor.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-10T18:47:39.004Z"
+    },
+    {
+      "lang": "en",
       "title": "Hebrew alphabet",
       "pageName": "Hebrew_alphabet",
       "pageId": 13446,
@@ -44,6 +119,21 @@
         "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
       ],
       "capturedAt": "2026-12-02T20:45:05.431Z"
+    },
+    {
+      "lang": "en",
+      "title": "Juicer",
+      "pageName": "Juicer",
+      "pageId": 283610,
+      "rev": 1387845048,
+      "engine": "legacy",
+      "url": "https://en.wikipedia.org/wiki/Juicer?useparsoid=0",
+      "file": "pages/en/Juicer.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-10T18:47:36.842Z"
     },
     {
       "lang": "en",
@@ -197,6 +287,21 @@
     },
     {
       "lang": "en",
+      "title": "Rice cooker",
+      "pageName": "Rice_cooker",
+      "pageId": 375313,
+      "rev": 1377306245,
+      "engine": "legacy",
+      "url": "https://en.wikipedia.org/wiki/Rice_cooker?useparsoid=0",
+      "file": "pages/en/Rice_cooker.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-10T18:47:45.659Z"
+    },
+    {
+      "lang": "en",
       "title": "Toaster",
       "pageName": "Toaster",
       "pageId": 242672,
@@ -254,6 +359,21 @@
         "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
       ],
       "capturedAt": "2026-12-02T16:10:11.252Z"
+    },
+    {
+      "lang": "en",
+      "title": "Waffle iron",
+      "pageName": "Waffle_iron",
+      "pageId": 1394809,
+      "rev": 1379703852,
+      "engine": "legacy",
+      "url": "https://en.wikipedia.org/wiki/Waffle_iron?useparsoid=0",
+      "file": "pages/en/Waffle_iron.html.gz",
+      "stylesheets": [
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.page.gallery.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022",
+        "https://en.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=vector-2022"
+      ],
+      "capturedAt": "2026-12-10T18:47:47.956Z"
     }
   ],
   "resources": {
@@ -303,7 +423,9 @@
     "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.advancedSearch.initialstyles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cmediawiki.codex.messagebox.styles%7Cmediawiki.helplink%2Cspecial%7Cmediawiki.special.search.styles%7Cmediawiki.widgets.SearchInputWidget.styles%7Cmediawiki.widgets.styles%7Coojs-ui-core.icons%2Cstyles%7Coojs-ui.styles.indicators%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles&only=styles&skin=vector-2022": "resources/f53fb5ead2de20b6.css.gz",
     "https://en.wikipedia.org/w/load.php?lang=en&modules=codex-styles%7Cext.flaggedRevs.basic%7Cext.ores.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.feedlink%2Chelplink%7Cmediawiki.interface.helpers.linker.styles%7Cmediawiki.interface.helpers.styles%7Cmediawiki.rcfilters.filters.base.styles%7Cmediawiki.special.changeslist%7Cmediawiki.special.changeslist.legend%7Cmediawiki.widgets.styles%7Coojs-ui-core.icons%2Cstyles%7Coojs-ui.styles.indicators%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.miscStyles&only=styles&skin=vector-2022": "resources/5952bb84940658da.css.gz",
     "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.webauthn.passwordlessLogin.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles&only=styles&skin=vector-2022": "resources/302c6f1878667062.css.gz",
-    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.advancedSearch.initialstyles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cmediawiki.codex.messagebox.styles%7Cmediawiki.helplink%2Cspecial%7Cmediawiki.pager.codex.styles%7Cmediawiki.special.search.interwikiwidget.styles%7Cmediawiki.special.search.styles%7Cmediawiki.widgets.SearchInputWidget.styles%7Cmediawiki.widgets.styles%7Coojs-ui-core.icons%2Cstyles%7Coojs-ui.styles.icons-wikimedia%2Cindicators%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles&only=styles&skin=vector-2022": "resources/bfdd0185ce9637a8.css.gz"
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.advancedSearch.initialstyles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.tmh.player.styles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cmediawiki.codex.messagebox.styles%7Cmediawiki.helplink%2Cspecial%7Cmediawiki.pager.codex.styles%7Cmediawiki.special.search.interwikiwidget.styles%7Cmediawiki.special.search.styles%7Cmediawiki.widgets.SearchInputWidget.styles%7Cmediawiki.widgets.styles%7Coojs-ui-core.icons%2Cstyles%7Coojs-ui.styles.icons-wikimedia%2Cindicators%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles&only=styles&skin=vector-2022": "resources/bfdd0185ce9637a8.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediaBadges%7Cext.wikimediaBadges.ulsV2%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/bf53c21393e13d76.css.gz",
+    "https://en.wikipedia.org/w/load.php?lang=en&modules=ext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.uls.interlanguage%7Cext.visualEditor.desktopArticleTarget.noscript%7Cext.wikimediamessages.styles%7Cjquery.makeCollapsible.styles%7Cmediawiki.page.gallery.styles%7Cskins.vector.icons%2Cstyles%7Cskins.vector.search.codex.styles%7Cwikibase.client.init&only=styles&skin=vector-2022": "resources/dbd1f6cedecb97d6.css.gz"
   },
   "pairs": [
     {

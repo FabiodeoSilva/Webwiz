@@ -16,8 +16,10 @@ the history of each revision lists its authors. Scripts were removed; images wer
 | [Bitcoin](https://en.wikipedia.org/wiki/Bitcoin) | [1385908436](https://en.wikipedia.org/w/index.php?oldid=1385908436) (page 28249265) | legacy | 2026-12-08 |
 | [Black hole](https://en.wikipedia.org/wiki/Black_hole) | [1388698856](https://en.wikipedia.org/w/index.php?oldid=1388698856) (page 4650) | legacy, parsoid | 2026-12-02 |
 | [Black hole](https://en.wikipedia.org/wiki/Black_hole) | [1388698524](https://en.wikipedia.org/w/index.php?oldid=1388698524) (page 4650) | legacy | 2026-12-08 |
+| [Blender (appliance)](https://en.wikipedia.org/wiki/Blender_(appliance)) | [1388627424](https://en.wikipedia.org/w/index.php?oldid=1388627424) (page 555505) | legacy | 2026-12-10 |
 | [Bread](https://en.wikipedia.org/wiki/Bread) | [1388334812](https://en.wikipedia.org/w/index.php?oldid=1388334812) (page 36969) | legacy, parsoid | 2026-12-02 |
 | [Bread](https://en.wikipedia.org/wiki/Bread) | [1385492909](https://en.wikipedia.org/w/index.php?oldid=1385492909) (page 36969) | legacy | 2026-12-08 |
+| [Bread machine](https://en.wikipedia.org/wiki/Bread_machine) | [1372004679](https://en.wikipedia.org/w/index.php?oldid=1372004679) (page 1093416) | legacy | 2026-12-10 |
 | [Caffeine](https://en.wikipedia.org/wiki/Caffeine) | [1388407086](https://en.wikipedia.org/w/index.php?oldid=1388407086) (page 6868) | legacy, parsoid | 2026-12-02 |
 | [Caffeine](https://en.wikipedia.org/wiki/Caffeine) | [1387562849](https://en.wikipedia.org/w/index.php?oldid=1387562849) (page 6868) | legacy | 2026-12-08 |
 | [Cat](https://en.wikipedia.org/wiki/Cat) | [1389213409](https://en.wikipedia.org/w/index.php?oldid=1389213409) (page 6678) | legacy, parsoid | 2026-12-02 |
@@ -29,10 +31,12 @@ the history of each revision lists its authors. Scripts were removed; images wer
 | [Chinese characters](https://en.wikipedia.org/wiki/Chinese_characters) | [1385757599](https://en.wikipedia.org/w/index.php?oldid=1385757599) (page 91231) | legacy | 2026-12-08 |
 | [Coffee](https://en.wikipedia.org/wiki/Coffee) | [1388337545](https://en.wikipedia.org/w/index.php?oldid=1388337545) (page 604727) | legacy, parsoid | 2026-12-02 |
 | [Coffee](https://en.wikipedia.org/wiki/Coffee) | [1386713577](https://en.wikipedia.org/w/index.php?oldid=1386713577) (page 604727) | legacy | 2026-12-08 |
+| [Coffeemaker](https://en.wikipedia.org/wiki/Coffeemaker) | [1363857674](https://en.wikipedia.org/w/index.php?oldid=1363857674) (page 30860428) | legacy | 2026-12-10 |
 | [Cricket](https://en.wikipedia.org/wiki/Cricket) | [1388182023](https://en.wikipedia.org/w/index.php?oldid=1388182023) (page 25675557) | legacy, parsoid | 2026-12-02 |
 | [Cricket](https://en.wikipedia.org/wiki/Cricket) | [1388011475](https://en.wikipedia.org/w/index.php?oldid=1388011475) (page 25675557) | legacy | 2026-12-08 |
 | [Cyrillic script](https://en.wikipedia.org/wiki/Cyrillic_script) | [1387910799](https://en.wikipedia.org/w/index.php?oldid=1387910799) (page 5639) | legacy, parsoid | 2026-12-02 |
 | [Cyrillic script](https://en.wikipedia.org/wiki/Cyrillic_script) | [1387908740](https://en.wikipedia.org/w/index.php?oldid=1387908740) (page 5639) | legacy | 2026-12-08 |
+| [Deep fryer](https://en.wikipedia.org/wiki/Deep_fryer) | [1384417791](https://en.wikipedia.org/w/index.php?oldid=1384417791) (page 1055651) | legacy | 2026-12-10 |
 | [Devanagari](https://en.wikipedia.org/wiki/Devanagari) | [1389037907](https://en.wikipedia.org/w/index.php?oldid=1389037907) (page 8968) | legacy, parsoid | 2026-12-02 |
 | [Devanagari](https://en.wikipedia.org/wiki/Devanagari) | [1389027370](https://en.wikipedia.org/w/index.php?oldid=1389027370) (page 8968) | legacy | 2026-12-08 |
 | [Dinosaur](https://en.wikipedia.org/wiki/Dinosaur) | [1389076469](https://en.wikipedia.org/w/index.php?oldid=1389076469) (page 8311) | legacy, parsoid | 2026-12-02 |
@@ -41,6 +45,7 @@ the history of each revision lists its authors. Scripts were removed; images wer
 | [Emoji](https://en.wikipedia.org/wiki/Emoji) | [1388630991](https://en.wikipedia.org/w/index.php?oldid=1388630991) (page 513844) | legacy | 2026-12-08 |
 | [Euler's identity](https://en.wikipedia.org/wiki/Euler's_identity) | [1388094100](https://en.wikipedia.org/w/index.php?oldid=1388094100) (page 46740) | legacy, parsoid | 2026-12-02 |
 | [Euler's identity](https://en.wikipedia.org/wiki/Euler's_identity) | [1388029107](https://en.wikipedia.org/w/index.php?oldid=1388029107) (page 46740) | legacy | 2026-12-08 |
+| [Food processor](https://en.wikipedia.org/wiki/Food_processor) | [1386105098](https://en.wikipedia.org/w/index.php?oldid=1386105098) (page 1001475) | legacy | 2026-12-10 |
 | [Fourier transform](https://en.wikipedia.org/wiki/Fourier_transform) | [1387638169](https://en.wikipedia.org/w/index.php?oldid=1387638169) (page 52247) | legacy, parsoid | 2026-12-02 |
 | [Fourier transform](https://en.wikipedia.org/wiki/Fourier_transform) | [1387598041](https://en.wikipedia.org/w/index.php?oldid=1387598041) (page 52247) | legacy | 2026-12-08 |
 | [Go (game)](https://en.wikipedia.org/wiki/Go_(game)) | [1389247118](https://en.wikipedia.org/w/index.php?oldid=1389247118) (page 64971) | legacy, parsoid | 2026-12-02 |
@@ -55,6 +60,7 @@ the history of each revision lists its authors. Scripts were removed; images wer
 | [Hebrew alphabet](https://en.wikipedia.org/wiki/Hebrew_alphabet) | [1386026678](https://en.wikipedia.org/w/index.php?oldid=1386026678) (page 13446) | legacy | 2026-12-08 |
 | [HTML](https://en.wikipedia.org/wiki/HTML) | [1388615579](https://en.wikipedia.org/w/index.php?oldid=1388615579) (page 13191) | legacy, parsoid | 2026-12-02 |
 | [HTML](https://en.wikipedia.org/wiki/HTML) | [1388522746](https://en.wikipedia.org/w/index.php?oldid=1388522746) (page 13191) | legacy | 2026-12-08 |
+| [Juicer](https://en.wikipedia.org/wiki/Juicer) | [1387845048](https://en.wikipedia.org/w/index.php?oldid=1387845048) (page 283610) | legacy | 2026-12-10 |
 | [Kettle](https://en.wikipedia.org/wiki/Kettle) | [1388540512](https://en.wikipedia.org/w/index.php?oldid=1388540512) (page 953864) | legacy, parsoid | 2026-12-02 |
 | [Kettle](https://en.wikipedia.org/wiki/Kettle) | [1385166954](https://en.wikipedia.org/w/index.php?oldid=1385166954) (page 953864) | legacy | 2026-12-08 |
 | [Kyoto](https://en.wikipedia.org/wiki/Kyoto) | [1388917574](https://en.wikipedia.org/w/index.php?oldid=1388917574) (page 37652) | legacy, parsoid | 2026-12-02 |
@@ -89,6 +95,7 @@ the history of each revision lists its authors. Scripts were removed; images wer
 | [Pythagorean theorem](https://en.wikipedia.org/wiki/Pythagorean_theorem) | [1383677129](https://en.wikipedia.org/w/index.php?oldid=1383677129) (page 26513034) | legacy | 2026-12-08 |
 | [Python (programming language)](https://en.wikipedia.org/wiki/Python_(programming_language)) | [1388965083](https://en.wikipedia.org/w/index.php?oldid=1388965083) (page 23862) | legacy, parsoid | 2026-12-02 |
 | [Python (programming language)](https://en.wikipedia.org/wiki/Python_(programming_language)) | [1388945236](https://en.wikipedia.org/w/index.php?oldid=1388945236) (page 23862) | legacy | 2026-12-08 |
+| [Rice cooker](https://en.wikipedia.org/wiki/Rice_cooker) | [1377306245](https://en.wikipedia.org/w/index.php?oldid=1377306245) (page 375313) | legacy | 2026-12-10 |
 | [Riemann hypothesis](https://en.wikipedia.org/wiki/Riemann_hypothesis) | [1389210930](https://en.wikipedia.org/w/index.php?oldid=1389210930) (page 19344125) | legacy, parsoid | 2026-12-02 |
 | [Riemann hypothesis](https://en.wikipedia.org/wiki/Riemann_hypothesis) | [1389210495](https://en.wikipedia.org/w/index.php?oldid=1389210495) (page 19344125) | legacy | 2026-12-08 |
 | [Sahara](https://en.wikipedia.org/wiki/Sahara) | [1388642104](https://en.wikipedia.org/w/index.php?oldid=1388642104) (page 325363) | legacy, parsoid | 2026-12-02 |
@@ -106,6 +113,7 @@ the history of each revision lists its authors. Scripts were removed; images wer
 | [United States](https://en.wikipedia.org/wiki/United_States) | [1389235554](https://en.wikipedia.org/w/index.php?oldid=1389235554) (page 3434750) | legacy | 2026-12-08 |
 | [Volcano](https://en.wikipedia.org/wiki/Volcano) | [1383463954](https://en.wikipedia.org/w/index.php?oldid=1383463954) (page 32571) | legacy, parsoid | 2026-12-02 |
 | [Volcano](https://en.wikipedia.org/wiki/Volcano) | [1380352685](https://en.wikipedia.org/w/index.php?oldid=1380352685) (page 32571) | legacy | 2026-12-08 |
+| [Waffle iron](https://en.wikipedia.org/wiki/Waffle_iron) | [1379703852](https://en.wikipedia.org/w/index.php?oldid=1379703852) (page 1394809) | legacy | 2026-12-10 |
 | [Wasserkocher](https://de.wikipedia.org/wiki/Wasserkocher) | [272751175](https://de.wikipedia.org/w/index.php?oldid=272751175) (page 606236) | legacy | 2026-12-10 |
 | [Water](https://en.wikipedia.org/wiki/Water) | [1389087431](https://en.wikipedia.org/w/index.php?oldid=1389087431) (page 33306) | legacy, parsoid | 2026-12-02 |
 | [Water](https://en.wikipedia.org/wiki/Water) | [1389074734](https://en.wikipedia.org/w/index.php?oldid=1389074734) (page 33306) | legacy | 2026-12-08 |

@@ -4,16 +4,23 @@
 // main suite at 1280 and 360 px; the full matrix, every layout per page, engine and skin),
 // out of 200 sampled anchors per layout. A ceiling is that most plus a margin of
 // max(2, 10%), so a category never seen allows 2. Raise a number only with the
-// change that causes it, in the same PR, saying why.
+// change that causes it, in the same PR, saying why. Pages captured later (M2 S3's
+// kitchen walk) were measured where they were added: one seeded run per width, locally.
 export type Excluded = Record<"hidden" | "boundary" | "invisible" | "unspaced" | "collapsed" | "covered", number>;
 
 const ceiling = (most: number) => most + Math.max(2, Math.ceil(most * 0.1));
 
 /** e2e/anchors.spec.ts, by "page/engine". */
 export const MAIN_SUITE_MOST: Record<string, Excluded> = {
+  "Blender_(appliance)/legacy": { hidden: 1, boundary: 0, invisible: 0, unspaced: 0, collapsed: 3, covered: 0 },
+  "Bread_machine/legacy": { hidden: 0, boundary: 0, invisible: 0, unspaced: 0, collapsed: 2, covered: 2 },
   "Chinese_characters/legacy": { hidden: 0, boundary: 0, invisible: 0, unspaced: 0, collapsed: 2, covered: 0 },
+  "Coffeemaker/legacy": { hidden: 0, boundary: 0, invisible: 0, unspaced: 0, collapsed: 5, covered: 1 },
+  "Deep_fryer/legacy": { hidden: 0, boundary: 0, invisible: 0, unspaced: 0, collapsed: 2, covered: 1 },
   "Emoji/legacy": { hidden: 0, boundary: 0, invisible: 0, unspaced: 0, collapsed: 5, covered: 3 },
+  "Food_processor/legacy": { hidden: 1, boundary: 0, invisible: 0, unspaced: 0, collapsed: 5, covered: 1 },
   "Hebrew_alphabet/legacy": { hidden: 0, boundary: 3, invisible: 0, unspaced: 1, collapsed: 1, covered: 1 },
+  "Juicer/legacy": { hidden: 0, boundary: 0, invisible: 0, unspaced: 0, collapsed: 1, covered: 1 },
   "Kettle/legacy": { hidden: 0, boundary: 0, invisible: 0, unspaced: 0, collapsed: 6, covered: 1 },
   "Kettle/parsoid": { hidden: 0, boundary: 0, invisible: 0, unspaced: 0, collapsed: 6, covered: 1 },
   "List_of_tea_companies/legacy": { hidden: 0, boundary: 0, invisible: 0, unspaced: 0, collapsed: 0, covered: 0 },
@@ -24,10 +31,12 @@ export const MAIN_SUITE_MOST: Record<string, Excluded> = {
   "Photosynthesis/parsoid": { hidden: 0, boundary: 0, invisible: 0, unspaced: 0, collapsed: 2, covered: 2 },
   "Pythagorean_theorem/legacy": { hidden: 0, boundary: 0, invisible: 0, unspaced: 0, collapsed: 2, covered: 1 },
   "Pythagorean_theorem/parsoid": { hidden: 0, boundary: 0, invisible: 0, unspaced: 0, collapsed: 2, covered: 1 },
+  "Rice_cooker/legacy": { hidden: 0, boundary: 0, invisible: 0, unspaced: 0, collapsed: 9, covered: 0 },
   "Toaster/legacy": { hidden: 4, boundary: 0, invisible: 0, unspaced: 0, collapsed: 4, covered: 0 },
   "Toaster/parsoid": { hidden: 4, boundary: 0, invisible: 0, unspaced: 0, collapsed: 4, covered: 1 },
   "United_States/legacy": { hidden: 2, boundary: 0, invisible: 0, unspaced: 0, collapsed: 3, covered: 1 },
   "United_States/parsoid": { hidden: 2, boundary: 0, invisible: 0, unspaced: 0, collapsed: 3, covered: 2 },
+  "Waffle_iron/legacy": { hidden: 0, boundary: 0, invisible: 0, unspaced: 0, collapsed: 3, covered: 0 },
 };
 
 /** e2e/anchors-matrix.spec.ts, by "page/engine/skin". */
