@@ -24,7 +24,10 @@ export type GhostStatus = {
 /** The bag (M2 S2): closed, opening (its record asked for), open, taking an item out; the ids drawn; a stow under way. */
 export type BagStatus = { state: "closed" | "opening" | "open" | "taking"; shown: string[]; stowing: boolean };
 
-export type GameStatus = PlayStatus & { page: PageRef | null; menu: PauseView | null; bag: BagStatus; ghost: GhostStatus };
+/** The back/forward cache (M2 N1): how often this page's game went into it, and how often it resumed after the worker's answer. */
+export type CacheStatus = { stored: number; resumed: number };
+
+export type GameStatus = PlayStatus & { page: PageRef | null; menu: PauseView | null; bag: BagStatus; ghost: GhostStatus; cache: CacheStatus };
 
 export type GameInstance = {
   dismiss(): void;

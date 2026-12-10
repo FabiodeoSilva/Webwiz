@@ -133,6 +133,11 @@ export const createLinkTravel = (o: LinkTravelOptions) => {
   };
 
   return {
+    /** Back from the back/forward cache (M2 N1): the link followed was left behind, so links can be followed again. */
+    resumed() {
+      travelling = false;
+      pending = null;
+    },
     /** The interact key (inside the frame): handled after it. */
     press(wizard: Wizard) {
       if (!travelling) pending = { ...wizard };

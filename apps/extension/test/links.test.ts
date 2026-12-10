@@ -54,3 +54,22 @@ describe("F and V (ADR-024, decision 1)", () => {
     expect(went).toEqual(["/wiki/Kettle"]);
   });
 });
+
+describe("back from the back/forward cache (M2 N1)", () => {
+  it("a page that followed a link follows links again once resumed", async () => {
+    const { links, went } = setup({ held: true, resting: true });
+    links.travelHeld();
+    await Promise.resolve();
+    expect(went).toEqual(["/wiki/Kettle"]);
+    // The page went into the cache mid-travel; nothing follows until it resumes.
+    links.press(WIZARD);
+    links.afterFrame();
+    await Promise.resolve();
+    expect(went).toEqual(["/wiki/Kettle"]);
+    links.resumed();
+    links.press(WIZARD);
+    links.afterFrame();
+    await Promise.resolve();
+    expect(went).toEqual(["/wiki/Kettle", "/wiki/Tea"]);
+  });
+});

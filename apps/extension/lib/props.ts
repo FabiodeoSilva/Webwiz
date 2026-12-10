@@ -618,6 +618,15 @@ export const createProps = (o: PropsOptions) => {
     flight.vy = s.vy;
   };
 
+  /** A prop leaves the page and the hands: its hole closes, and the room lets the object go. */
+  const removeProp = (p: Prop) => {
+    p.view?.destroy();
+    if (p.body !== null) physics?.removeProp(p.body);
+    if (p.hole !== null) holes.close(p.hole);
+    props.delete(p.obj);
+    void o.room.heal({ obj: p.obj });
+  };
+
   const heal = (prop: Prop) => {
     prop.phase = "healing";
     void o.room.heal({ obj: prop.obj }).then((res) => {
@@ -808,12 +817,25 @@ export const createProps = (o: PropsOptions) => {
     stowCarried(itemId: string): boolean {
       const p = carried();
       if (!p || p.phase !== "carried" || p.item.id !== itemId) return false;
-      p.view?.destroy();
-      if (p.body !== null) physics?.removeProp(p.body);
-      if (p.hole !== null) holes.close(p.hole);
-      props.delete(p.obj);
-      void o.room.heal({ obj: p.obj });
+      removeProp(p);
       return true;
+    },
+    /**
+     * Back from the back/forward cache (M2 N1, Section 7.4): this page matches the Store
+     * again. Items carried in that aren't in hand went back to the bag meanwhile, so
+     * they leave the page; a prop in hand that the Store no longer holds leaves the
+     * hands, its hole closing. The Store's hand, if this page doesn't hold it, comes in
+     * as an arrival does. Homed props lying on the page stay: they were never saved.
+     */
+    reconcile(held: Item | null) {
+      if (disposed) return;
+      arriving = null;
+      for (const p of [...props.values()]) {
+        const inHand = p.phase === "carried" || p.phase === "throwing" || p.phase === "reaching";
+        if (inHand && held !== null && p.item.id === held.id) continue;
+        if (inHand || p.target === null) removeProp(p);
+      }
+      if (held && !carried()) arriving = held;
     },
     /** The held prop, when it's a link (V travels through it): null otherwise. */
     heldLink(): LinkProp | null {

@@ -186,11 +186,26 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
    * link followed with F or V, a mouse click, Back, a reload), it arrives held.
    * `page` is null on a special page, which has no identity (ADR-024, amendment 1).
    */
-  const gameReady = async (tabId: number, page: PageRef | null): Promise<Arrival> => {
-    const written = store.write((current): ActiveGame => {
+  const gameReady = (tabId: number, page: PageRef | null): Promise<Arrival> => arrive(tabId, page, false) as Promise<Arrival>;
+
+  /**
+   * A page came back from the back/forward cache with its game paused (M2 N1,
+   * Section 7.4): the same as game.ready while the game is still this tab's; null,
+   * changing nothing, if it ended or moved to another tab while the page was away.
+   */
+  const gameResume = (tabId: number, page: PageRef | null): Promise<Arrival | null> => arrive(tabId, page, true);
+
+  const arrive = async (tabId: number, page: PageRef | null, resume: boolean): Promise<Arrival | null> => {
+    const written = store.write((current): ActiveGame | typeof UNCHANGED => {
+      if (resume && current?.tabId !== tabId) return UNCHANGED; // never starts a game, nor takes one back
       if (!current) return { tabId, startedAt: now(), hp: STARTING_HP, spawn: { kind: "top" }, lastPage: page };
       return { ...current, tabId, lastPage: page };
     });
+    if (resume) {
+      const res = await written;
+      if (!res.ok) throw new Error("activeGame: stale after retries");
+      if (res.value?.tabId !== tabId) return null;
+    }
     // The relay registers alongside the write, not after it: a link followed now
     // would otherwise load its page before the registration and lose the game
     // (relay.spec, "a link followed before the worker has handled game.ready").
@@ -339,6 +354,7 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
   return {
     toggleGame,
     gameReady,
+    gameResume,
     linkUsed,
     held,
     gameDismissed,

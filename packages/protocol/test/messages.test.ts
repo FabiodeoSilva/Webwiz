@@ -38,6 +38,8 @@ describe("requests: game → service worker", () => {
   it.each([
     { v: 1, t: "game.ready", page: { lang: "en", pageId: 242672, rev: 1387199350 } },
     { v: 1, t: "game.ready", page: null },
+    { v: 1, t: "game.resume", page: { lang: "en", pageId: 242672, rev: 1387199350 } },
+    { v: 1, t: "game.resume", page: null },
     { v: 1, t: "game.toggle" },
     { v: 1, t: "game.shortcut" },
     { v: 1, t: "relay.pageLoaded" },
@@ -67,6 +69,7 @@ describe("requests: game → service worker", () => {
     ["no version", { t: "game.toggle" }],
     ["game.ready without the page identity", { v: 1, t: "game.ready" }],
     ["game.ready with a bad page identity", { v: 1, t: "game.ready", page: { lang: "en", pageId: 0, rev: 1 } }],
+    ["game.resume without the page identity", { v: 1, t: "game.resume" }],
     ["relay.pageLoaded carrying data", { v: 1, t: "relay.pageLoaded", url: "https://en.wikipedia.org/wiki/X" }],
     ["an unknown type", { v: 1, t: "game.explode" }],
     ["messages the docs don't define yet", { v: 1, t: "progress.update", patch: {} }],

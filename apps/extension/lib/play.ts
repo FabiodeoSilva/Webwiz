@@ -91,6 +91,8 @@ export type PlayStatus = {
   playing: boolean;
   /** The pause menu stopped the loop (M1 PR F). */
   paused: boolean;
+  /** The page is in the back/forward cache, or back and waiting for the Store (M2 N1). */
+  parked: boolean;
   /** Waiting at the edge of the scanned part of the page (ruling 3). */
   held: boolean;
   /** The first scan is still adding to the level in play. */
@@ -443,6 +445,12 @@ export const startPlay = (o: PlayOptions) => {
   };
   /** The pause menu is open: no frames, no keys of ours (Section 2.3). */
   let paused = false;
+  /**
+   * The page is in the back/forward cache, or back from it and waiting for the Store
+   * (M2 N1, Section 7.4): no frames and no keys, apart from any pause, so showing the
+   * tab again can't start the loop before the game is reconciled.
+   */
+  let parked = false;
   /** End-to-end builds only: the next frame throws, to test the restore after a crash. */
   let faultArmed = false;
   const resume = () => {
@@ -457,7 +465,7 @@ export const startPlay = (o: PlayOptions) => {
   // Input (Section 5.11): bound keys are ours, unless focus is in a text field or a
   // browser shortcut is meant (Ctrl, Alt, Meta). Key-ups always count, so nothing sticks.
   const onKey = (down: boolean) => (event: Event) => {
-    if (paused) return; // input is freed: every key is the page's (key-ups too: nothing is held)
+    if (paused || parked) return; // input is freed: every key is the page's (key-ups too: nothing is held)
     const e = event as KeyboardEvent;
     // Focus inside our own screen layer (the playtest tuning panel's sliders) counts as typing too.
     const typing = isTyping(doc.activeElement) || doc.activeElement === o.screen.host;
@@ -485,7 +493,7 @@ export const startPlay = (o: PlayOptions) => {
   disposables.listen(doc, "visibilitychange", () => {
     input.releaseAll();
     if (doc.visibilityState === "hidden") win.cancelAnimationFrame(raf);
-    else if (!paused) resume();
+    else if (!paused && !parked) resume();
   });
   // Only the player's own scrolling detaches the camera: not ours, and not the
   // browser's (scroll anchoring moves the page when content above changes size).
@@ -581,6 +589,7 @@ export const startPlay = (o: PlayOptions) => {
       scan: { density: scanner.density, ...scanner.progress, restStarted: scanner.restStarted, complete: !scanning },
       playing: world !== null,
       paused,
+      parked,
       held,
       growing,
       keysTaken,
@@ -645,7 +654,20 @@ export const startPlay = (o: PlayOptions) => {
     unpause: () => {
       if (!paused) return;
       paused = false;
-      if (doc.visibilityState !== "hidden") resume();
+      if (doc.visibilityState !== "hidden" && !parked) resume();
+    },
+    /** Holds the loop while the page is in the back/forward cache (M2 N1), whatever the pause menu does. */
+    park: () => {
+      if (parked) return;
+      parked = true;
+      win.cancelAnimationFrame(raf);
+      input.releaseAll();
+    },
+    /** Lets the loop go again once the game is reconciled, unless paused or hidden. */
+    unpark: () => {
+      if (!parked) return;
+      parked = false;
+      if (doc.visibilityState !== "hidden" && !paused) resume();
     },
     /** End-to-end builds only: makes the next frame throw. */
     fault: () => {
@@ -655,7 +677,7 @@ export const startPlay = (o: PlayOptions) => {
     scroll: () => ({ x: viewport.scrollX, y: viewport.scrollY }),
     /** A click in the reach ring (ADR-024, decision 1): grab there, or throw toward it. */
     click: (at: { x: number; y: number }, grain: "character" | "word"): void => {
-      if (world && !paused) o.props.press(world.wizard, { kind: "click", at, grain });
+      if (world && !paused && !parked) o.props.press(world.wizard, { kind: "click", at, grain });
     },
     /** End-to-end builds only: lets go of what's carried where it is (reaction tests). */
     drop: (): boolean => {

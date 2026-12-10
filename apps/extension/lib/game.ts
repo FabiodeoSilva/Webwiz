@@ -1,14 +1,16 @@
 // The game's start-up (extension doc, Section 5.2): idempotency check,
 // eligibility, page identity, the document layer with a placeholder wizard, the
-// pause menu (Escape), and teardown on dismiss, page hide, a move to another tab,
+// pause menu (Escape), and teardown on dismiss, an unload, a move to another tab,
 // or a crash ("The wizard tripped"). Every
 // element and listener goes through one Disposables registry, so the page is left
 // exactly as it was.
 //
 // The game tells the service worker it started (game.ready, with its page), and
 // that the player dismissed it (game.toggle); the worker then registers or
-// unregisters the relay (ADR-016). Page hide tears our layers down but never ends
-// the game: the relay brings it back on the next article or a back/forward restore.
+// unregisters the relay (ADR-016). An unload tears our layers down but never ends
+// the game: the relay brings it to the next article. A page going into the
+// back/forward cache keeps its game, paused, and resumes it on the way back once the
+// worker agrees (game.resume, M2 N1).
 // Following a link (F on a touched page link, V or a click on a link prop; Section 7.3)
 // sends game.linkUsed with the item in hand and navigates after the worker's
 // acknowledgment; game.ready's reply hands that item to the next page's game.
@@ -30,6 +32,7 @@ import {
   type CommandLogEntry,
   type ConsentState,
   type GhostRun,
+  type Arrival,
   type Item,
   type LatencyMs,
   type PageRef,
@@ -72,6 +75,8 @@ const LINK_CLICK_WAIT_MS = 350;
 const MIN_GHOST_RUN_MS = 3000;
 /** The toast on screen, kept across injections in the isolated world. */
 const TOAST_KEY = "__webwizToast";
+/** game.resume's reply: the arrival, or null when the game ended or moved to another tab (M2 N1). */
+const isArrivalOrNull = (x: unknown): x is Arrival | null => x === null || isArrival(x);
 
 const randomId = (): string => {
   const bytes = crypto.getRandomValues(new Uint8Array(6));
@@ -191,8 +196,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
   let commandsNow: () => readonly CommandLogEntry[] = () => [];
   /**
    * The game ends here (Escape, the toolbar, a crash): mark the page, tear down,
-   * and tell the worker, which forgets the game and unregisters the relay. A page
-   * hide and a move to another tab only tear down: the game goes on elsewhere.
+   * and tell the worker, which forgets the game and unregisters the relay. An
+   * unload and a move to another tab only tear down: the game goes on elsewhere.
    */
   const end = () => {
     registry[GAME_ENDED_KEY] = true;
@@ -225,7 +230,6 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     const observer = new ResizeObserver(() => layer.resize());
     observer.observe(doc.body);
     disposables.add(() => observer.disconnect());
-    disposables.listen(win, "pagehide", teardown);
 
     // The worker stops this game when the wizard moves to another tab.
     disposables.add(
@@ -252,12 +256,14 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     });
     const i18n = chromeI18n();
     // S12: this visit is recorded as a ghost run, kept on the device when the game leaves the page.
-    const recorder = page ? createGhostRecorder({ page, widthPx: win.innerWidth, recordedAt: Date.now() }) : null;
-    disposables.add(() => {
+    const newRecorder = () => (page ? createGhostRecorder({ page, widthPx: win.innerWidth, recordedAt: Date.now() }) : null);
+    let recorder = newRecorder();
+    const saveRun = () => {
       if (!recorder) return; // a special page: nothing is recorded
       const run = recorder.run();
       if (run && recorder.frames() * GHOST_FRAME_MS >= MIN_GHOST_RUN_MS) tell({ v: 1, t: "ghost.save", run });
-    });
+    };
+    disposables.add(saveRun);
     /** The level in play, for anchors from the level (set each frame). */
     let levelNow: Level | null = null;
     const props = createProps({
@@ -651,6 +657,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         ...play.status(),
         menu: menu.view(),
         bag: { state: bagState, shown: bag.shown(), stowing },
+        cache: { ...cache },
         ghost: { recording: recorder ? { bytes: recorder.bytes(), full: recorder.full, frames: recorder.frames() } : null, replay: replay?.status() ?? null },
       }),
       level: () => play.level(),
@@ -671,6 +678,42 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     };
     disposables.add(() => {
       delete registry[GAME_INSTANCE_KEY];
+    });
+
+    // The back/forward cache (M2 N1, Section 7.4). A page going into the cache keeps
+    // its game, paused: its run so far is saved, the bag closes. Coming back, the game
+    // asks the worker (game.resume) before it plays again: if the game ended or moved
+    // to another tab meanwhile, it tears down here (the page restores); otherwise the
+    // props match the Store's hand again and play goes on. A page that unloads tears down.
+    let resumeAsked = 0;
+    const cache = { stored: 0, resumed: 0 };
+    disposables.listen(win, "pagehide", (event) => {
+      if (!(event as PageTransitionEvent).persisted) {
+        teardown();
+        return;
+      }
+      resumeAsked++;
+      cache.stored++;
+      play.park();
+      closeBag();
+      saveRun();
+      recorder = newRecorder();
+    });
+    disposables.listen(win, "pageshow", (event) => {
+      if (!(event as PageTransitionEvent).persisted) return;
+      const asked = ++resumeAsked;
+      void ask({ v: 1, t: "game.resume", page }).then((reply) => {
+        if (gone || asked !== resumeAsked) return;
+        if (!isRes(reply, isArrivalOrNull) || !reply.ok || reply.data === null) {
+          teardown(); // ended, moved to another tab, or no answer: this page restores
+          return;
+        }
+        props.reconcile(reply.data.held);
+        links.resumed();
+        sharesStats = reply.data.consent.telemetry;
+        cache.resumed++;
+        play.unpark();
+      });
     });
     announce(
       page,
