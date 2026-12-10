@@ -5,11 +5,17 @@ import { createPauseMenu, createScreenLayer, type PauseMenuStrings } from "../sr
 const STRINGS: PauseMenuStrings = {
   title: "Paused",
   resume: "Resume",
+  echo: "Race your echo",
   controls: "Controls",
   privacy: "Privacy",
   dismiss: "Dismiss the wizard",
   back: "Back",
-  privacyLine: "Nothing leaves your browser.",
+  privacyIntro: "Share anonymous stats to help the wizard.",
+  statsSwitch: "Share play stats",
+  crashSwitch: "Send crash reports",
+  consentTitle: "Before you play",
+  consentIntro: "Both stay off unless you turn them on.",
+  consentContinue: "Play",
   bindings: [
     ["Move left", "← / A"],
     ["Pause", "Esc"],
@@ -26,12 +32,13 @@ beforeEach(() => {
 
 const setup = () => {
   const screen = createScreenLayer(doc, "ww-s1");
-  const actions = { resume: vi.fn(), dismiss: vi.fn(), controlsOpened: vi.fn() };
+  const actions = { resume: vi.fn(), echo: vi.fn(), dismiss: vi.fn(), controlsOpened: vi.fn(), consentChanged: vi.fn(), consentAnswered: vi.fn() };
   const menu = createPauseMenu(screen, STRINGS, actions);
   const panel = screen.root.querySelector(".pause") as HTMLElement;
   const buttons = () => [...panel.querySelectorAll("button")].filter((b) => !b.closest("[hidden]"));
   const focused = () => (doc.activeElement === screen.host ? (screen.root as unknown as { activeElement: Element | null }).activeElement : doc.activeElement);
-  return { screen, actions, menu, panel, buttons, focused };
+  const switches = () => [...panel.querySelectorAll<HTMLInputElement>("input[role=switch]")].filter((b) => !b.closest("[hidden]"));
+  return { screen, actions, menu, panel, buttons, switches, focused };
 };
 
 describe("pause menu (M1 PR F; ADR-021, decision 6)", () => {
@@ -47,19 +54,21 @@ describe("pause menu (M1 PR F; ADR-021, decision 6)", () => {
     expect(panel.querySelector(`#${panel.getAttribute("aria-labelledby")}`)?.textContent).toBe("Paused");
   });
 
-  it("offers Resume, Controls, Privacy and Dismiss, and moves focus to Resume", () => {
+  it("offers Resume, Controls, Privacy, Race your echo and Dismiss, and moves focus to Resume", () => {
     const { menu, buttons, focused } = setup();
     menu.open();
-    expect(buttons().map((b) => b.textContent)).toEqual(["Resume", "Controls", "Privacy", "Dismiss the wizard"]);
+    expect(buttons().map((b) => b.textContent)).toEqual(["Resume", "Controls", "Privacy", "Race your echo", "Dismiss the wizard"]);
     expect(focused()).toBe(buttons()[0]);
   });
 
-  it("calls resume and dismiss from their buttons", () => {
+  it("calls resume, echo and dismiss from their buttons", () => {
     const { menu, buttons, actions } = setup();
     menu.open();
     buttons()[0]!.click();
     expect(actions.resume).toHaveBeenCalledOnce();
     buttons()[3]!.click();
+    expect(actions.echo).toHaveBeenCalledOnce();
+    buttons()[4]!.click();
     expect(actions.dismiss).toHaveBeenCalledOnce();
   });
 
@@ -80,12 +89,39 @@ describe("pause menu (M1 PR F; ADR-021, decision 6)", () => {
     expect(focused()?.textContent).toBe("Controls");
   });
 
-  it("shows the privacy stub", () => {
-    const { menu, buttons, panel } = setup();
+  it("shows the two consent switches in Privacy, as they stand, and reports a change (M1 PR I)", () => {
+    const { menu, buttons, switches, panel, actions } = setup();
+    menu.setConsent({ telemetry: false, crashReports: true });
     menu.open();
     buttons()[2]!.click();
     expect(menu.view()).toBe("privacy");
-    expect(panel.querySelector(".privacy p")?.textContent).toBe("Nothing leaves your browser.");
+    expect(panel.querySelector(".privacy p")?.textContent).toBe("Share anonymous stats to help the wizard.");
+    const [stats, crashes] = switches();
+    expect([stats!.checked, crashes!.checked]).toEqual([false, true]);
+    expect(stats!.closest("label")?.textContent).toBe("Share play stats");
+    stats!.click();
+    expect(actions.consentChanged).toHaveBeenCalledWith(true, true);
+    expect(actions.consentAnswered).not.toHaveBeenCalled();
+  });
+
+  it("opens the consent card with both switches off; Play and Esc both answer it (M1 PR I)", () => {
+    const { menu, buttons, switches, panel, actions } = setup();
+    menu.openConsent();
+    expect(menu.view()).toBe("consent");
+    expect(panel.querySelector("h2")?.textContent).toBe("Before you play");
+    expect(switches().map((s) => s.checked)).toEqual([false, false]);
+    switches()[1]!.click();
+    expect(actions.consentChanged).not.toHaveBeenCalled(); // the card answers once, when it closes
+    buttons().at(-1)!.click(); // Play resumes, like Resume; the game then closes the menu
+    expect(actions.resume).toHaveBeenCalledTimes(1);
+    menu.close();
+    expect(actions.consentAnswered).toHaveBeenCalledWith(false, true);
+    expect(menu.view()).toBe(null);
+    menu.openConsent();
+    menu.close(); // Esc: the switches as they stand
+    expect(actions.consentAnswered).toHaveBeenLastCalledWith(false, true);
+    menu.open();
+    expect(panel.querySelector("h2")?.textContent).toBe("Paused");
   });
 
   it("keeps Tab inside the menu, both ways", () => {
@@ -97,7 +133,7 @@ describe("pause menu (M1 PR F; ADR-021, decision 6)", () => {
       return e;
     };
     expect(tab(true).defaultPrevented).toBe(true);
-    expect(focused()).toBe(buttons()[3]);
+    expect(focused()).toBe(buttons()[4]);
     expect(tab().defaultPrevented).toBe(true);
     expect(focused()).toBe(buttons()[0]);
     void panel;

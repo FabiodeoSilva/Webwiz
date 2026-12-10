@@ -3,6 +3,7 @@
 // the hand-written guards from the default entry, so Zod never ships in game.js
 // (CLAUDE.md rule 7).
 export * from "./crash.js";
+export * from "./ghost.js";
 export * from "./messages.js";
 export * from "./metrics.js";
 export * from "./positions.js";

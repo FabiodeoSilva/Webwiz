@@ -6,6 +6,7 @@ export type { ObjectId, Rest } from "./schemas/rest.js";
 export type { ActiveGame, Item, PageRef, PropSnapshot, SavedSource } from "./schemas/saved.js";
 export type { Consent, Inventory, Push, Req } from "./schemas/messages.js";
 export type { MetricSample } from "./schemas/metrics.js";
+export type { GhostEvent, GhostRun } from "./schemas/ghost.js";
 export type { ScrubbedReport } from "./schemas/crash.js";
 export type {
   Carry,

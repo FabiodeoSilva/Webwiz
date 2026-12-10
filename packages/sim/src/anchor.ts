@@ -1,6 +1,6 @@
 // The ground anchor (extension doc, Section 5.7): which characters the wizard
 // stands on, so it can be re-placed on the same word after a rescan.
-import type { Level, Platform } from "./level.js";
+import type { Level, Platform, PlatformInput } from "./level.js";
 import type { World } from "./world.js";
 
 export type GroundAnchor = { blockId: number; charOffset: number };
@@ -13,7 +13,7 @@ export const anchorOn = (p: Platform, centreX: number): GroundAnchor => {
 };
 
 /** Where a character sits along a platform. Multiplies first, so whole numbers stay exact. */
-const xOf = (p: Platform, charOffset: number): number =>
+export const xOf = (p: PlatformInput, charOffset: number): number =>
   p.charEnd > p.charStart ? p.x0 + ((charOffset - p.charStart) * (p.x1 - p.x0)) / (p.charEnd - p.charStart) : p.x0;
 
 /**

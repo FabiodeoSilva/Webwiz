@@ -16,6 +16,7 @@ import { createPageScanner, type PageScanner } from "@webwiz/adapters";
 import type { PlatformDensity, Tuning } from "@webwiz/content";
 import { DEFAULT_BINDINGS } from "@webwiz/content";
 import { createCommandLog } from "@webwiz/effects";
+import type { BlockRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
 import { initialCamera, planCamera, WIZARD_SIZE, type ScreenLayer } from "@webwiz/render";
 import { FIXED_DT, buildLevel, createWorld, fixedSteps, reanchor, step, type Level, type World } from "@webwiz/sim";
@@ -42,6 +43,13 @@ const USER_SCROLL_MS = 1000;
 /** Keys that scroll the page and that the game doesn't bind. */
 const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End"]);
 
+/**
+ * Play frames per frame-time sample: about 10 s at 60 fps. Each window sends its
+ * slowest frame's bucket (the closed list's `frame_ms_bucket`), so a session of a
+ * few minutes sends a few dozen samples, and a stutter is never averaged away.
+ */
+export const FRAME_SAMPLE_WINDOW = 600;
+
 export type PlayOptions = {
   doc: Document;
   win: Window;
@@ -65,6 +73,10 @@ export type PlayOptions = {
   links: LinkTravel;
   /** Elements in the document layer now (ADR-021, decision 10: at most 100 while playing). */
   layerElements(): number;
+  /** The slowest game frame of each window of FRAME_SAMPLE_WINDOW play frames (stats, M1 PR I). */
+  sampleFrame?(ms: number): void;
+  /** Each play frame, after the steps and the camera, with the frame's time (S12: record the run, draw an echo). */
+  ghost?(t: number, world: World): void;
 };
 
 export type RescanTrigger = "resize" | "rootResize" | "image" | "fonts" | "appearance" | "content";
@@ -394,6 +406,8 @@ export const startPlay = (o: PlayOptions) => {
     afterFrame.port1.close();
   });
 
+  let sampleFrames = 0;
+  let sampleMs = 0;
   const frame = (t: number) => {
     o.guard(() => {
       if (faultArmed) {
@@ -412,8 +426,15 @@ export const startPlay = (o: PlayOptions) => {
       cameraWork(viewport, elapsed);
       if (!posted && !o.reactions.due() && pendingScroll) postAfterFrame();
       if (world) {
+        o.ghost?.(t, world);
         const ms = win.performance.now() - t0;
         maxFrameMs = Math.max(maxFrameMs, ms);
+        sampleMs = Math.max(sampleMs, ms);
+        if (++sampleFrames >= FRAME_SAMPLE_WINDOW) {
+          o.sampleFrame?.(sampleMs);
+          sampleFrames = 0;
+          sampleMs = 0;
+        }
         if (gameFrames.length < MAX_FRAME_RECORDS) gameFrames.push(ms);
         gameWork.draws = Math.max(gameWork.draws, drawsThisFrame);
       }
@@ -596,6 +617,11 @@ export const startPlay = (o: PlayOptions) => {
     },
     /** The element the scan made a solid from (hit reactions). */
     solidOwner: (box: { x: number; y: number; w: number; h: number }): Element | null => scanner.solidOwner(box),
+    /** The article's blocks by platform blockId and back (S12: a ghost run's positions from the level). */
+    blocks: {
+      refOf: (blockId: number) => scanner.blockRefOf(blockId),
+      idOf: (ref: BlockRef) => scanner.blockIdOf(ref),
+    },
     setDensity: (density: PlatformDensity) => {
       tuning = { ...tuning, density };
       if (world) world.tuning = tuning;

@@ -5,6 +5,7 @@
 import { requireBuild } from "./build-output.ts";
 import { checkBundleSize } from "./bundle-size.ts";
 import { checkCodegen } from "./codegen.ts";
+import { checkEndpoint } from "./endpoint.ts";
 import { checkFixtureSize } from "./fixture-size.ts";
 import { checkPermissions } from "./permissions.ts";
 import { checkPlaytestTools } from "./playtest-tools.ts";
@@ -21,6 +22,7 @@ const results: [string, string[]][] = [
   ["No WebAssembly or remote code", checkRemoteCode()],
   ["No code generation in the game", checkCodegen()],
   ["No playtest tools in production", checkPlaytestTools()],
+  ["Telemetry endpoint empty", checkEndpoint()],
   ["Fixture size", fixtures.problems],
 ];
 

@@ -240,6 +240,16 @@ describe("the whole page (ADR-024, decision 6)", () => {
     const rest = scanner.takeNew().filter((p) => p.blockId >= REST_BLOCK_BASE);
     expect(new Set(rest.map((p) => p.blockId)).size).toBe(2); // the header's paragraph and the footer's, never the article's again
     expect(scanner.levelInput().platforms.filter((p) => p.kind === "line")).toHaveLength(article.length + rest.length);
+
+    // S12: a platform's block as a BlockRef and back, the article's only (a run resolves against the article).
+    const first = article[0]!;
+    const ref = scanner.blockRefOf(first.blockId)!;
+    expect(ref.quote).toBe("Paragraph 0 Paragraph 0 ");
+    expect(scanner.blockIdOf(ref)).toBe(first.blockId);
+    expect(scanner.blockIdOf({ ...ref, ord: 77 })).toBe(first.blockId); // a block is its text hash and copy
+    expect(scanner.blockIdOf({ ...ref, fp: ref.fp + 1 })).toBeNull();
+    expect(scanner.blockRefOf(rest[0]!.blockId)).toBeNull();
+    expect(scanner.blockRefOf(-1)).toBeNull();
   });
 
   it("without a body, is the article's scanner", () => {

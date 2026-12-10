@@ -47,7 +47,7 @@ test("Esc pauses: the loop stops and keys are the page's; Esc resumes", async ({
   await toggleGame(serviceWorker, KETTLE);
 });
 
-test("the menu by keyboard: Controls shows the keys and the shortcut, Privacy the stub, Back, Resume", async ({ context, serviceWorker }) => {
+test("the menu by keyboard: Controls shows the keys and the shortcut, Privacy the consent switches, Back, Resume", async ({ context, serviceWorker }) => {
   const page = await context.newPage();
   await page.goto(KETTLE);
   const before = await serialize(page);
@@ -77,16 +77,18 @@ test("the menu by keyboard: Controls shows the keys and the shortcut, Privacy th
   await page.keyboard.press("Tab"); // focus came back to Controls; the next is Privacy
   await page.keyboard.press("Enter");
   expect(await view()).toBe("privacy");
-  expect(await texts()).toContain(t("pausePrivacyStub"));
+  expect(await texts()).toContain(t("pausePrivacyIntro"));
+  expect(await texts()).toContain(t("consentStats"));
+  expect(await texts()).toContain(t("consentCrashes"));
   await page.keyboard.press("Enter"); // Back
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Shift+Tab"); // Privacy → Controls → Resume
   await page.keyboard.press("Enter");
   expect(await gameStatus(serviceWorker, KETTLE)).toMatchObject({ paused: false, menu: null });
 
-  // Tab stays in the menu: four Tabs from Resume come back to it.
+  // Tab stays in the menu: five Tabs from Resume come back to it.
   await page.keyboard.press("Escape");
-  for (let i = 0; i < 4; i++) await page.keyboard.press("Tab");
+  for (let i = 0; i < 5; i++) await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   expect(await gameStatus(serviceWorker, KETTLE)).toMatchObject({ paused: false, menu: null });
 

@@ -106,6 +106,9 @@ export const createPageScanner = (o: PageScannerOptions): PageScanner => {
       return article.geometry;
     },
     solidOwner: (box) => article.solidOwner(box) ?? rest?.solidOwner(box) ?? null,
+    // The article's blocks only: a run's anchors resolve against the article's text (ADR-001).
+    blockRefOf: (blockId) => (blockId < REST_BLOCK_BASE ? article.blockRefOf(blockId) : null),
+    blockIdOf: (ref) => article.blockIdOf(ref),
     get progress() {
       const a = article.progress;
       const r = rest?.progress ?? { scanned: 0, total: 0, maxStepMs: 0 };

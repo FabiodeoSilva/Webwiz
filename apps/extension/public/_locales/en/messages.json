@@ -247,6 +247,10 @@
     "message": "Resume",
     "description": "Pause menu (M1 PR F)."
   },
+  "pauseEcho": {
+    "message": "Race your echo",
+    "description": "Pause menu: replays your last run on this page as a translucent echo beside you (S12)."
+  },
   "pauseControls": {
     "message": "Controls",
     "description": "Pause menu (M1 PR F)."
@@ -263,9 +267,9 @@
     "message": "Back",
     "description": "Pause menu (M1 PR F)."
   },
-  "pausePrivacyStub": {
-    "message": "Choices about sharing play stats and crash reports arrive in a later update. Until then, nothing about your play leaves your browser.",
-    "description": "Pause menu (M1 PR F). The Privacy view until the consent switches land."
+  "pausePrivacyIntro": {
+    "message": "Anonymous play stats and crash reports help make the wizard better. They never include the pages you read, what's on them, or anything you type.",
+    "description": "Pause menu, Privacy (M1 PR I): above the two switches."
   },
   "control_left": {
     "message": "Move left",
@@ -364,5 +368,33 @@
         "example": "Ctrl+Shift+X"
       }
     }
+  },
+  "consentTitle": {
+    "message": "Before you play",
+    "description": "Consent card on the first summon (M1 PR I): its title."
+  },
+  "consentIntro": {
+    "message": "You can share anonymous play stats (how long you play, how smoothly the game runs) and crash reports. They never include the pages you read, what's on them, or anything you type. Both stay off unless you turn them on, and you can change them anytime: press Esc, then Privacy.",
+    "description": "Consent card on the first summon (M1 PR I)."
+  },
+  "consentStats": {
+    "message": "Share anonymous play stats",
+    "description": "Consent switch, on the card and in the pause menu's Privacy (M1 PR I)."
+  },
+  "consentCrashes": {
+    "message": "Send crash reports",
+    "description": "Consent switch, on the card and in the pause menu's Privacy (M1 PR I)."
+  },
+  "consentContinue": {
+    "message": "Play",
+    "description": "Consent card's button (M1 PR I): closes the card with the switches as set."
+  },
+  "echoLabel": {
+    "message": "Your echo",
+    "description": "Label over the echo: a replay of your own last run on this page (S12; echoes are always labeled)."
+  },
+  "toastNoEcho": {
+    "message": "No echo here yet: play a while, and your run is kept when you leave the page.",
+    "description": "Toast when Race your echo finds no saved run for this page (S12)."
   }
 }

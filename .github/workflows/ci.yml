@@ -83,6 +83,14 @@ jobs:
           name: pr-results
           path: apps/extension/test-results
           retention-days: 7
+      # S12 (M1 plan J): the echo replayed at 768, 1280 and 1920 px, screenshots and video, for testers.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: s12-replays
+          path: apps/extension/s12-replays
+          if-no-files-found: ignore
+          retention-days: 30
 
   # ── Nightly: heavy and timing suites on main, only when main changed ────────────
   nightly:

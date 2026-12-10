@@ -1,5 +1,7 @@
 // The pause menu (M1 PR F; ADR-021, decision 6; extension doc, Section 2.3) on
-// the screen layer: Resume, Controls, Privacy, Dismiss. Esc opens it and moves
+// the screen layer: Resume, Controls, Privacy, Dismiss. Privacy holds the two
+// consent switches; the same panel shows the consent card on the first summon
+// (M1 PR I), answered once when it closes, by its button or by Esc. Esc opens it and moves
 // focus into it, because the player asked; Tab stays inside it while it's open,
 // and closing it gives focus back to what had it. It takes clicks (the rest of
 // the screen layer doesn't) but covers nothing else: while paused the page is
@@ -25,30 +27,48 @@ const CSS = `
 .pause dl { margin: 0 0 12px; display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
 .pause dd { margin: 0; font-family: ui-monospace, monospace; text-align: right; }
 .pause p { margin: 0 0 12px; }
+.pause label { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; cursor: pointer; }
+.pause input[role=switch] { width: 18px; height: 18px; margin: 0; accent-color: #f5d76e; cursor: pointer; }
+.pause input[role=switch]:focus-visible { outline: 2px solid #f5d76e; outline-offset: 2px; }
 [hidden] { display: none !important; }
 `;
 
 export type PauseMenuStrings = {
   title: string;
   resume: string;
+  /** Race the echo of your last run on this page (S12). */
+  echo: string;
   controls: string;
   privacy: string;
   dismiss: string;
   back: string;
-  /** The Privacy view's text until the consent switches land (PR I). */
-  privacyLine: string;
+  /** Above the switches in Privacy. */
+  privacyIntro: string;
+  statsSwitch: string;
+  crashSwitch: string;
+  /** The consent card on the first summon (M1 PR I). */
+  consentTitle: string;
+  consentIntro: string;
+  consentContinue: string;
   /** What each action does and its keys, in order. */
   bindings: readonly (readonly [action: string, keys: string])[];
 };
 
 export type PauseMenuActions = {
   resume(): void;
+  /** Race your echo: the game replays your last run here and plays on (S12). */
+  echo(): void;
   dismiss(): void;
   /** Controls opened: the caller asks for the shortcut, then calls setShortcut. */
   controlsOpened(): void;
+  /** A switch changed in Privacy. */
+  consentChanged(telemetry: boolean, crashReports: boolean): void;
+  /** The consent card closed, by its button or Esc: the switches as they stand. */
+  consentAnswered(telemetry: boolean, crashReports: boolean): void;
 };
 
-export type PauseView = "main" | "controls" | "privacy";
+export type PauseView = "main" | "controls" | "privacy" | "consent";
+export type ConsentSwitches = { telemetry: boolean; crashReports: boolean };
 
 export type PauseMenu = {
   open(): void;
@@ -57,6 +77,10 @@ export type PauseMenu = {
   view(): PauseView | null;
   /** The line under the controls about the summon shortcut. */
   setShortcut(text: string): void;
+  /** The consent switches as the worker has them. */
+  setConsent(state: ConsentSwitches): void;
+  /** Opens the consent card, both switches off unless already on. */
+  openConsent(): void;
   destroy(): void;
 };
 
@@ -107,8 +131,23 @@ export const createPauseMenu = (screen: ScreenLayer, strings: PauseMenuStrings, 
     opener = privacyButton;
     show("privacy");
   });
+  /** A pair of switches: Privacy's report each change; the card's report once, on close. */
+  const switchPair = (onChange: (() => void) | null) => {
+    const one = (text: string) => {
+      const input = make("input");
+      input.type = "checkbox";
+      input.setAttribute("role", "switch");
+      if (onChange) input.addEventListener("change", onChange);
+      const label = make("label");
+      label.append(input, doc.createTextNode(text));
+      return { input, label };
+    };
+    return { stats: one(strings.statsSwitch), crashes: one(strings.crashSwitch) };
+  };
+  const privacySwitches = switchPair(() => actions.consentChanged(privacySwitches.stats.input.checked, privacySwitches.crashes.input.checked));
+  const cardSwitches = switchPair(null);
   views.main = make("div", "main");
-  views.main.append(button(strings.resume, () => actions.resume()), controlsButton, privacyButton, button(strings.dismiss, () => actions.dismiss()));
+  views.main.append(button(strings.resume, () => actions.resume()), controlsButton, privacyButton, button(strings.echo, () => actions.echo()), button(strings.dismiss, () => actions.dismiss()));
 
   views.controls = make("div", "controls");
   const list = make("dl");
@@ -117,32 +156,51 @@ export const createPauseMenu = (screen: ScreenLayer, strings: PauseMenuStrings, 
   views.controls.append(list, shortcut, button(strings.back, back));
 
   views.privacy = make("div", "privacy");
-  views.privacy.append(make("p", undefined, strings.privacyLine), button(strings.back, back));
+  views.privacy.append(make("p", undefined, strings.privacyIntro), privacySwitches.stats.label, privacySwitches.crashes.label, button(strings.back, back));
 
-  panel.append(title, views.main, views.controls, views.privacy);
+  views.consent = make("div", "consent");
+  // Its button resumes, like Resume: the caller closes the menu, which answers the card.
+  views.consent.append(make("p", undefined, strings.consentIntro), cardSwitches.stats.label, cardSwitches.crashes.label, button(strings.consentContinue, () => actions.resume()));
+
+  panel.append(title, views.main, views.controls, views.privacy, views.consent);
   screen.root.append(style, panel);
 
   // Tab stays in the menu: from the last button to the first, and back.
   panel.addEventListener("keydown", (e) => {
     if (e.key !== "Tab" || current === null) return;
-    const buttons = [...views[current].querySelectorAll("button")];
+    const buttons = [...views[current].querySelectorAll<HTMLElement>("button, input")];
     const active = (screen.root as unknown as { activeElement: Element | null }).activeElement;
     const edge = e.shiftKey ? buttons[0] : buttons.at(-1);
-    if (active !== edge && buttons.includes(active as HTMLButtonElement)) return;
+    if (active !== edge && buttons.includes(active as HTMLElement)) return;
     e.preventDefault();
     (e.shiftKey ? buttons.at(-1) : buttons[0])?.focus();
   });
 
-  return {
+  const openAt = (view: PauseView) => {
+    if (current !== null) return;
+    before = doc.activeElement;
+    panel.hidden = false;
+    opener = null;
+    title.textContent = view === "consent" ? strings.consentTitle : strings.title;
+    show(view);
+  };
+
+  const menu: PauseMenu = {
     open() {
-      if (current !== null) return;
-      before = doc.activeElement;
-      panel.hidden = false;
-      opener = null;
-      show("main");
+      openAt("main");
+    },
+    openConsent() {
+      cardSwitches.stats.input.checked = privacySwitches.stats.input.checked;
+      cardSwitches.crashes.input.checked = privacySwitches.crashes.input.checked;
+      openAt("consent");
     },
     close() {
       if (current === null) return;
+      if (current === "consent") {
+        const answer = { telemetry: cardSwitches.stats.input.checked, crashReports: cardSwitches.crashes.input.checked };
+        menu.setConsent(answer);
+        actions.consentAnswered(answer.telemetry, answer.crashReports);
+      }
       current = null;
       panel.hidden = true;
       const back = before as HTMLElement | null;
@@ -154,9 +212,14 @@ export const createPauseMenu = (screen: ScreenLayer, strings: PauseMenuStrings, 
     setShortcut(text) {
       shortcut.textContent = text;
     },
+    setConsent(state) {
+      privacySwitches.stats.input.checked = state.telemetry;
+      privacySwitches.crashes.input.checked = state.crashReports;
+    },
     destroy() {
       style.remove();
       panel.remove();
     },
   };
+  return menu;
 };

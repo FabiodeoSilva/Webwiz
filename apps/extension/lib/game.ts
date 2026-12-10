@@ -12,10 +12,28 @@
 // Following a link (F on a touched page link, V or a click on a link prop; Section 7.3)
 // sends game.linkUsed with the item in hand and navigates after the worker's
 // acknowledgment; game.ready's reply hands that item to the next page's game.
-import { contentRoot, isEligiblePage, readPageIdentity } from "@webwiz/adapters";
+import { boxOf, contentRoot, isEligiblePage, readPageIdentity, skinOf } from "@webwiz/adapters";
 import { CLASSIFIER_RULES, DEFAULT_BINDINGS, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING } from "@webwiz/content";
+import { browserOf, createGhostRecorder, osOf, scrubCrash } from "@webwiz/effects";
 import { createBridge, createDisposables, type Bridge, type RuntimeLike } from "@webwiz/platform";
-import { LocalRoomAuthority, isArrival, isPush, isRes, isShortcut, withLatency, type Item, type LatencyMs, type PageRef } from "@webwiz/protocol";
+import {
+  GHOST_FRAME_MS,
+  LocalRoomAuthority,
+  frameMsBucket,
+  isArrival,
+  isGhostRuns,
+  isPush,
+  isRes,
+  isShortcut,
+  withLatency,
+  type CommandLogEntry,
+  type ConsentState,
+  type GhostRun,
+  type Item,
+  type LatencyMs,
+  type PageRef,
+} from "@webwiz/protocol";
+import type { Level } from "@webwiz/sim";
 import {
   WIZARD_SIZE,
   createDocumentLayer,
@@ -27,6 +45,7 @@ import {
 } from "@webwiz/render";
 import { controlsList, shortcutLine } from "./controls";
 import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type GameInstance } from "./game-instance";
+import { anchorNear, createGhostReplay, ghostPosOf, type GhostReplay } from "./ghost";
 import { isPauseKey } from "./input";
 import { createLinkTravel } from "./links";
 import { startPlay } from "./play";
@@ -42,6 +61,8 @@ export type StartResult = "started" | "already-running" | "ineligible" | "no-ide
 export const TOAST_MS = 4000;
 /** How long a click on a link prop waits for a second click (a double click selects its text), ms. */
 const LINK_CLICK_WAIT_MS = 350;
+/** A run shorter than this isn't kept: a summon and a dismissal leave no echo (S12), ms. */
+const MIN_GHOST_RUN_MS = 3000;
 /** The toast on screen, kept across injections in the isolated world. */
 const TOAST_KEY = "__webwizToast";
 
@@ -67,6 +88,22 @@ const defaultBridge = (): Bridge =>
   createBridge(() => (globalThis as unknown as { chrome?: { runtime?: RuntimeLike } }).chrome?.runtime);
 
 const isNull = (x: unknown): x is null => x === null;
+
+type Runtime = { id?: string; getManifest?: () => { version?: string } };
+type UserAgentData = { brands?: { brand: string; version: string }[]; platform?: string };
+/** The scrubbed report for a crash (Section 10.3): closed fields only, no error message, no page data. */
+const crashReport = (error: unknown, commands: readonly CommandLogEntry[], density: "A" | "B" | "C", doc: Document) => {
+  const runtime = (globalThis as unknown as { chrome?: { runtime?: Runtime } }).chrome?.runtime;
+  const ua = (globalThis as unknown as { navigator?: { userAgentData?: UserAgentData } }).navigator?.userAgentData;
+  const version = runtime?.getManifest?.().version ?? "0";
+  return scrubCrash({
+    error,
+    extensionId: runtime?.id ?? "",
+    where: "game",
+    commands,
+    env: { ext: /^\d+(\.\d+){0,3}$/.test(version) ? version : "0", browser: browserOf(ua?.brands), os: osOf(ua?.platform ?? ""), skin: skinOf(doc), density },
+  });
+};
 
 type I18n = { getMessage(key: string, substitutions?: string | string[]): string };
 const chromeI18n = (): I18n | undefined => (globalThis as unknown as { chrome?: { i18n?: I18n } }).chrome?.i18n;
@@ -122,15 +159,22 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       return null;
     }
   };
-  /** game.ready: the worker records the game and hands over the item carried in through a link (Section 7.3). */
-  const announce = (page: PageRef, arrived: (item: Item) => void) =>
+  /** game.ready: the worker records the game, hands over the item in hand (Section 7.3) and says where consent stands. */
+  const announce = (page: PageRef, arrived: (item: Item) => void, consent: (state: ConsentState) => void) =>
     void ask({ v: 1, t: "game.ready", page }).then((reply) => {
       if (!isRes(reply, isArrival) || !reply.ok) {
         console.warn("[web wizard] the service worker refused", "game.ready", reply);
         return;
       }
       if (reply.data.held) arrived(reply.data.held);
+      consent(reply.data.consent);
     });
+  /** Whether the player shares play stats: the game sends frame buckets only then (M1 PR I). */
+  let sharesStats = false;
+  /** The density being played, for the crash report; set once play starts. */
+  let densityNow: () => "A" | "B" | "C" = () => DEFAULT_TUNING.density;
+  /** The commands before a crash, for the report; set once play starts. */
+  let commandsNow: () => readonly CommandLogEntry[] = () => [];
   /**
    * The game ends here (Escape, the toolbar, a crash): mark the page, tear down,
    * and tell the worker, which forgets the game and unregisters the relay. A page
@@ -141,8 +185,16 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     teardown();
     tell({ v: 1, t: "game.toggle" });
   };
-  /** A crash ends the game like a dismissal, then says so (M1 PR F). */
-  const crashed = () => {
+  /**
+   * A crash ends the game like a dismissal, then says so (M1 PR F). Its scrubbed
+   * report goes first; the worker keeps it only with consent (Section 10.3).
+   */
+  const crashed = (error?: unknown) => {
+    try {
+      tell({ v: 1, t: "crash.report", report: crashReport(error, commandsNow(), densityNow(), doc) });
+    } catch {
+      // a report that can't be built is not sent; the game still ends
+    }
     end();
     toast(win, message("toastTripped"));
   };
@@ -180,6 +232,14 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       delay: (ms) => new Promise<void>((resolve) => win.setTimeout(resolve, ms)),
     });
     const i18n = chromeI18n();
+    // S12: this visit is recorded as a ghost run, kept on the device when the game leaves the page.
+    const recorder = createGhostRecorder({ page, widthPx: win.innerWidth, recordedAt: Date.now() });
+    disposables.add(() => {
+      const run = recorder.run();
+      if (run && recorder.frames() * GHOST_FRAME_MS >= MIN_GHOST_RUN_MS) tell({ v: 1, t: "ghost.save", run });
+    });
+    /** The level in play, for anchors from the level (set each frame). */
+    let levelNow: Level | null = null;
     const props = createProps({
       doc,
       page,
@@ -197,6 +257,13 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       // Nothing on the page matches it exactly, so it stays (ADR-023, as built E2): say so.
       refused: () => targeting.notice(i18n?.getMessage("toastGrabRefused") || "toastGrabRefused", TOAST_MS),
       held: (item) => tell({ v: 1, t: "game.held", held: item }),
+      observe: {
+        grabbed: (t, grab, snapshot) => recorder.event(t, { kind: "grab", grab, snapshot }),
+        thrown: (t, msg) => recorder.event(t, { kind: "throw", throw: msg }),
+        settled: (t, msg) => recorder.event(t, { kind: "settle", settle: msg }),
+        healed: (t, msg) => recorder.event(t, { kind: "heal", heal: msg }),
+        anchorNear: (x, y) => (levelNow ? anchorNear(levelNow, play.blocks, x, y) : null),
+      },
     });
     disposables.add(() => props.dispose());
     // The reach ring (ADR-024, decision 1): the mouse grabs and throws near the wizard.
@@ -270,6 +337,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       },
       { capture: true },
     );
+    densityNow = () => play.tuning().density;
+    commandsNow = () => play.commandLog();
     const play = startPlay({
       doc,
       win,
@@ -290,7 +359,49 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       reactions,
       links,
       layerElements: () => [...layer.root.querySelectorAll("*")].filter((el) => el.localName !== "style").length,
+      // One frame-time sample per window of play, only for a player who shares stats (M1 PR I).
+      sampleFrame: (ms) => {
+        if (sharesStats) tell({ v: 1, t: "telemetry.count", metric: "frame_ms_bucket", value: frameMsBucket(ms) });
+      },
+      // S12: a position for the run every 100 ms, and the echo if one is replaying.
+      ghost: (t, world) => {
+        levelNow = world.level;
+        if (recorder.due(t)) recorder.position(t, ghostPosOf(world.wizard, world.level, play.blocks));
+        replay?.frame(t, world.level);
+      },
     });
+
+    // Race your echo (S12): the last run on this page, replayed beside the player.
+    let replay: GhostReplay | null = null;
+    disposables.add(() => replay?.destroy());
+    const replayRun = (run: GhostRun) => {
+      replay?.destroy();
+      const tuning = play.tuning();
+      replay = createGhostReplay({
+        run,
+        layer,
+        label: message("echoLabel"),
+        blocks: play.blocks,
+        size: { w: tuning.wizardWidth, h: tuning.wizardHeight },
+        gravityPx: tuning.gravity,
+        start: win.performance.now(),
+        // An element's box (an image) isn't on the level's lines: the page's reading places it.
+        fallback: (a) => {
+          const b = boxOf(props.reading(), a);
+          return b ? { x: b.x + b.w / 2, y: b.y } : null;
+        },
+      });
+    };
+    let echoAsked = 0;
+    const raceEcho = () => {
+      const asked = ++echoAsked;
+      void ask({ v: 1, t: "ghost.list", page }).then((reply) => {
+        if (asked !== echoAsked || registry[GAME_INSTANCE_KEY] === undefined) return;
+        const run = isRes(reply, isGhostRuns) && reply.ok ? reply.data.runs[0] : undefined;
+        if (run) replayRun(run);
+        else targeting.notice(message("toastNoEcho"), TOAST_MS);
+      });
+    };
 
     // The pause menu (Section 2.3; ADR-021, decision 6): Esc stops the loop, frees
     // input and opens the menu; Esc again, or Resume, closes it and plays on.
@@ -300,16 +411,28 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       {
         title: message("pauseTitle"),
         resume: message("pauseResume"),
+        echo: message("pauseEcho"),
         controls: message("pauseControls"),
         privacy: message("pausePrivacy"),
         dismiss: message("pauseDismiss"),
         back: message("pauseBack"),
-        privacyLine: message("pausePrivacyStub"),
+        privacyIntro: message("pausePrivacyIntro"),
+        statsSwitch: message("consentStats"),
+        crashSwitch: message("consentCrashes"),
+        consentTitle: message("consentTitle"),
+        consentIntro: message("consentIntro"),
+        consentContinue: message("consentContinue"),
         bindings: controlsList(DEFAULT_BINDINGS, message),
       },
       {
         resume: () => unpause(),
+        echo: () => {
+          unpause();
+          raceEcho();
+        },
         dismiss: () => end(),
+        consentChanged: (telemetry, crashReports) => setConsent(telemetry, crashReports),
+        consentAnswered: (telemetry, crashReports) => setConsent(telemetry, crashReports),
         // Read each time: the player may have changed it at chrome://extensions/shortcuts meanwhile.
         controlsOpened: () => {
           const asked = ++shortcutAsked;
@@ -325,6 +448,10 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       },
     );
     disposables.add(() => menu.destroy());
+    const setConsent = (telemetry: boolean, crashReports: boolean) => {
+      sharesStats = telemetry;
+      tell({ v: 1, t: "consent.set", telemetry, crashReports });
+    };
     menuClosed = () => menu.view() === null;
     const pause = () => {
       play.pause();
@@ -355,7 +482,12 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
 
     registry[GAME_INSTANCE_KEY] = {
       dismiss: end,
-      status: () => ({ page, ...play.status(), menu: menu.view() }),
+      status: () => ({
+        page,
+        ...play.status(),
+        menu: menu.view(),
+        ghost: { recording: { bytes: recorder.bytes(), full: recorder.full, frames: recorder.frames() }, replay: replay?.status() ?? null },
+      }),
       level: () => play.level(),
       setDensity: (density) => play.setDensity(density),
       // End-to-end builds only: grab at a document point, as if it were in reach.
@@ -366,28 +498,43 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
             dropCarried: () => play.drop(),
             setHealAfter: (s: number) => play.setTuning({ ...play.tuning(), healAfter: s }),
             injectFault: () => play.fault(),
+            ghostRun: () => recorder.run(),
+            replayRun: (run: GhostRun) => replayRun(run),
+            raceEcho: () => raceEcho(),
           }
         : {}),
     };
     disposables.add(() => {
       delete registry[GAME_INSTANCE_KEY];
     });
-    announce(page, (item) => props.arrive(item));
+    announce(
+      page,
+      (item) => props.arrive(item),
+      (consent) => {
+        sharesStats = consent.telemetry;
+        menu.setConsent(consent);
+        // The first summon asks (ADR-021, decision 7): the game waits behind the card, and plays whatever the answer.
+        if (!consent.asked && menu.view() === null) {
+          play.pause();
+          menu.openConsent();
+        }
+      },
+    );
     return "started" as const;
   }, crashed);
 };
 
 /**
- * Runs `start`; if it throws, tears down (a crash always removes our layers,
- * Section 1.2) and rethrows the crash. If teardown fails too, both errors are
+ * Runs `start`; if it throws, tears down with the crash (a crash always removes
+ * our layers, Section 1.2; the crash makes the report, M1 PR I) and rethrows it. If teardown fails too, both errors are
  * thrown together, the crash first, so the real cause is never hidden.
  */
-export const startOrTeardown = <T>(start: () => T, teardown: () => void): T => {
+export const startOrTeardown = <T>(start: () => T, teardown: (crash: unknown) => void): T => {
   try {
     return start();
   } catch (crash) {
     try {
-      teardown();
+      teardown(crash);
     } catch (cleanupError) {
       throw new AggregateError([crash, cleanupError], "Game start-up crashed, and teardown failed too");
     }
