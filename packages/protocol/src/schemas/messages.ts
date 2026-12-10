@@ -32,7 +32,8 @@ const TelemetryCountSchema = z
 /** Game → service worker. */
 export const ReqSchema = z.discriminatedUnion("t", [
   /** The game started on an eligible article: the worker records it as the active game (ADR-016). */
-  z.strictObject({ v, t: z.literal("game.ready"), page: PageRefSchema }),
+  // page is null on a special page: it has no page identity (ADR-024, amendment 1).
+  z.strictObject({ v, t: z.literal("game.ready"), page: PageRefSchema.nullable() }),
   z.strictObject({ v, t: z.literal("game.toggle") }),
   /** The pause menu's Controls: which shortcut summons and dismisses the game (chrome.commands is the worker's). */
   z.strictObject({ v, t: z.literal("game.shortcut") }),

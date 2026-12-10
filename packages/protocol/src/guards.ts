@@ -203,10 +203,10 @@ export const isSavedSource = (x: unknown): x is SavedSource => {
 };
 
 export const isItem = (x: unknown): x is Item =>
-  hasShape(x, ["id", "snapshot", "source", "held", "acquiredAt", "origin", "season"]) &&
+  hasShape(x, ["id", "snapshot", "held", "acquiredAt", "origin", "season"], ["source"]) &&
   isToken(x["id"]) &&
   isPropSnapshot(x["snapshot"]) &&
-  isSavedSource(x["source"]) &&
+  optional(x["source"], isSavedSource) &&
   typeof x["held"] === "boolean" &&
   isInt(x["acquiredAt"], 0, Number.MAX_SAFE_INTEGER) &&
   x["origin"] === "local" &&

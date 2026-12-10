@@ -29,13 +29,15 @@ describe("fixture manifest", () => {
     const attribution = readFileSync(new URL("../ATTRIBUTION.md", import.meta.url), "utf8");
     expect(attribution).toContain("CC BY-SA 4.0");
     for (const p of [...m.pages, ...(m.pairs ?? []), ...(m.skins ?? []), ...(m.revisions ?? []), ...(m.others ?? [])]) expect(attribution).toContain(`oldid=${p.rev}`);
+    // Special pages have no revision: by address and capture date.
+    for (const p of m.specials ?? []) expect(attribution).toContain(`/wiki/${encodeURIComponent(p.pageName)}) | special page, no revision | ${p.engine} | ${p.capturedAt.slice(0, 10)} |`);
   });
 
   it("lists every saved page once, and saves no page it doesn't list", () => {
-    const listed = [...m.pages, ...(m.pairs ?? []), ...(m.skins ?? []), ...(m.revisions ?? []), ...(m.others ?? [])].map((p) => p.file);
+    const listed = [...m.pages, ...(m.pairs ?? []), ...(m.skins ?? []), ...(m.revisions ?? []), ...(m.others ?? []), ...(m.specials ?? [])].map((p) => p.file);
     expect(new Set(listed).size).toBe(listed.length);
     const otherDirs = [...new Set((m.others ?? []).map((p) => `others/${p.lang}`))];
-    const saved = ["pages/en", "pairs/en", "skins/en", "revisions/en", ...otherDirs].flatMap((dir) =>
+    const saved = ["pages/en", "pairs/en", "skins/en", "revisions/en", "specials/en", ...otherDirs].flatMap((dir) =>
       existsSync(new URL(`../${dir}/`, import.meta.url)) ? readdirSync(new URL(`../${dir}/`, import.meta.url)).map((f) => `${dir}/${f}`) : [],
     );
     expect(saved.sort()).toEqual([...listed].sort());
@@ -118,6 +120,28 @@ describe.each((m.others ?? []).map((p) => [`${p.lang}: ${p.pageName}`, p] as con
 
   it("has every stylesheet it links saved", () => {
     // Saved, whatever their size (an edition's own site styles can be a line).
+    for (const css of page.stylesheets) expect(resource(css), css).not.toBeNull();
+  });
+});
+
+// ADR-024, amendment 1: special pages, with no page ID or revision.
+describe.each((m.specials ?? []).map((p) => [p.pageName, p] as const))("special page %s", (_name, page) => {
+  const html = pageHtml(page);
+  const found = scripts(parse(html));
+
+  it("keeps exactly one script: MediaWiki's inline config, with page ID 0 and a canonical name", () => {
+    expect(found).toHaveLength(1);
+    expect(found[0]?.text).toContain(`"wgArticleId":0`);
+    expect(found[0]?.text).toMatch(/"wgCanonicalSpecialPageName":"[A-Za-z]+"/);
+    expect(page).toMatchObject({ lang: "en", pageId: 0, rev: 0, engine: "legacy" });
+  });
+
+  it("is a special page in normal view", () => {
+    expect(html).toMatch(/<body class="[^"]*\bns-special\b[^"]*"/);
+    expect(html).toMatch(/<body class="[^"]*\baction-view\b[^"]*"/);
+  });
+
+  it("has every stylesheet it links saved", () => {
     for (const css of page.stylesheets) expect(resource(css), css).not.toBeNull();
   });
 });

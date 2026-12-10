@@ -25,7 +25,7 @@ test.describe("the relay (ADR-016)", () => {
 
     await toggleGame(serviceWorker, KETTLE);
     await expect.poll(async () => (await workerState(serviceWorker)).registered).toEqual(["relay"]);
-    expect((await workerState(serviceWorker)).activeGame?.lastPage.pageId).toBe(4212345);
+    expect((await workerState(serviceWorker)).activeGame?.lastPage?.pageId).toBe(4212345);
 
     await pressMenu(page, "dismiss");
     await expect.poll(async () => workerState(serviceWorker)).toMatchObject({ registered: [], activeGame: null });
@@ -43,8 +43,8 @@ test.describe("the relay (ADR-016)", () => {
     await expect.poll(async () => (await workerState(serviceWorker)).registered).toEqual(["relay"]);
 
     await page.goto(WHISTLE);
-    await expect.poll(async () => (await gameStatus(serviceWorker, WHISTLE))?.page.pageId).toBe(4212346);
-    await expect.poll(async () => (await workerState(serviceWorker)).activeGame?.lastPage.pageId).toBe(4212346);
+    await expect.poll(async () => (await gameStatus(serviceWorker, WHISTLE))?.page?.pageId).toBe(4212346);
+    await expect.poll(async () => (await workerState(serviceWorker)).activeGame?.lastPage?.pageId).toBe(4212346);
     expect(await htmlChildren(page)).toBe(WITH_GAME);
   });
 
@@ -96,12 +96,12 @@ test.describe("the relay (ADR-016)", () => {
     const first = await context.newPage();
     await first.goto(KETTLE);
     await toggleGame(serviceWorker, KETTLE);
-    await expect.poll(async () => (await workerState(serviceWorker)).activeGame?.lastPage.pageId).toBe(4212345);
+    await expect.poll(async () => (await workerState(serviceWorker)).activeGame?.lastPage?.pageId).toBe(4212345);
 
     const second = await context.newPage();
     await second.goto(WHISTLE);
     await toggleGame(serviceWorker, WHISTLE);
-    await expect.poll(async () => (await workerState(serviceWorker)).activeGame?.lastPage.pageId).toBe(4212346);
+    await expect.poll(async () => (await workerState(serviceWorker)).activeGame?.lastPage?.pageId).toBe(4212346);
     await expect.poll(() => htmlChildren(first)).toBe(2); // game.stop reached the first tab
     expect(await gameStatus(serviceWorker, KETTLE)).toBeNull();
     expect(await htmlChildren(second)).toBe(WITH_GAME);
@@ -115,9 +115,9 @@ test.describe("the relay (ADR-016)", () => {
     await expect.poll(async () => (await workerState(serviceWorker)).registered).toEqual(["relay"]);
 
     await page.goto(WHISTLE);
-    await expect.poll(async () => (await gameStatus(serviceWorker, WHISTLE))?.page.pageId).toBe(4212346);
+    await expect.poll(async () => (await gameStatus(serviceWorker, WHISTLE))?.page?.pageId).toBe(4212346);
     await page.goBack();
-    await expect.poll(async () => (await gameStatus(serviceWorker, KETTLE))?.page.pageId).toBe(4212345);
+    await expect.poll(async () => (await gameStatus(serviceWorker, KETTLE))?.page?.pageId).toBe(4212345);
     expect((await workerState(serviceWorker)).registered).toEqual(["relay"]);
   });
 
@@ -154,10 +154,10 @@ test.describe("the relay with the back/forward cache (ADR-016)", () => {
     await expect.poll(async () => (await workerState(serviceWorker)).registered).toEqual(["relay"]);
 
     await page.goto(WHISTLE);
-    await expect.poll(async () => (await gameStatus(serviceWorker, WHISTLE))?.page.pageId).toBe(4212346);
+    await expect.poll(async () => (await gameStatus(serviceWorker, WHISTLE))?.page?.pageId).toBe(4212346);
     await page.goBack({ waitUntil: "commit" });
     expect(await restored(page)).toBe(true); // really from the cache, where no content script runs again
-    await expect.poll(async () => (await gameStatus(serviceWorker, KETTLE))?.page.pageId).toBe(4212345);
+    await expect.poll(async () => (await gameStatus(serviceWorker, KETTLE))?.page?.pageId).toBe(4212345);
   });
 
   test("a link followed before the worker has handled game.ready still leaves the summon page its relay", async ({ context, serviceWorker }) => {
@@ -175,10 +175,10 @@ test.describe("the relay with the back/forward cache (ADR-016)", () => {
     });
     await page.goto(WHISTLE);
     await busy;
-    await expect.poll(async () => (await gameStatus(serviceWorker, WHISTLE))?.page.pageId).toBe(4212346);
+    await expect.poll(async () => (await gameStatus(serviceWorker, WHISTLE))?.page?.pageId).toBe(4212346);
     await page.goBack({ waitUntil: "commit" });
     expect(await restored(page)).toBe(true);
-    await expect.poll(async () => (await gameStatus(serviceWorker, KETTLE))?.page.pageId).toBe(4212345);
+    await expect.poll(async () => (await gameStatus(serviceWorker, KETTLE))?.page?.pageId).toBe(4212345);
   });
 
   test("after the game ends, each page from it wakes the worker once at most", async ({ context, serviceWorker }) => {
@@ -187,7 +187,7 @@ test.describe("the relay with the back/forward cache (ADR-016)", () => {
     await keep(page);
     await toggleGame(serviceWorker, KETTLE);
     await page.goto(WHISTLE);
-    await expect.poll(async () => (await gameStatus(serviceWorker, WHISTLE))?.page.pageId).toBe(4212346);
+    await expect.poll(async () => (await gameStatus(serviceWorker, WHISTLE))?.page?.pageId).toBe(4212346);
     await keep(page);
     await pressMenu(page, "dismiss");
     await expect.poll(async () => (await workerState(serviceWorker)).registered).toEqual([]);

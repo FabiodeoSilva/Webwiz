@@ -12,6 +12,7 @@
 //
 // Touch is read from layout, so a press is handled in the task after the frame.
 import { decidePageAction, wikiPath, type PageBox } from "@webwiz/adapters";
+import { EDITION_NAMESPACES } from "@webwiz/content";
 import { codePointStart, LINK_TEXT_MAX, type Item } from "@webwiz/protocol";
 import type { Wizard } from "@webwiz/sim";
 import type { LinkProp } from "./props";
@@ -120,8 +121,8 @@ export const createLinkTravel = (o: LinkTravelOptions) => {
   };
 
   const usePage = (el: Element) => {
-    const decision = decidePageAction(el, page());
-    const path = decision.allowed && decision.kind === "wiki-link" ? wikiPath(el, page()) : null;
+    const decision = decidePageAction(el, page(), EDITION_NAMESPACES);
+    const path = decision.allowed && decision.kind === "wiki-link" ? wikiPath(el, page(), EDITION_NAMESPACES) : null;
     if (path === null) {
       const reason = decision.allowed ? "not-allowlisted" : decision.reason;
       last = { touched: "page", outcome: "blocked", reason, path: null };

@@ -1,0 +1,9 @@
+{
+  "name": "@webwiz/namespaces",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "namespaces": "node namespaces.ts"
+  }
+}

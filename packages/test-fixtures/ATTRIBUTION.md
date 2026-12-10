@@ -2,7 +2,7 @@
 
 The pages in `pages/` are copies of Wikipedia articles, saved by `tools/fixture-capture` as test fixtures.
 Their text is by Wikipedia's contributors and licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/);
-the history of each revision lists its authors. Scripts were removed; images were not saved. The pages in `pairs/` keep only the article content; those in `skins/` are other skins of the same revisions (legacy Vector, and the mobile site); those in `revisions/` are the article content of an earlier revision; those in `others/` are pages of other editions and namespaces. Wikipedia is a trademark of the Wikimedia Foundation.
+the history of each revision lists its authors. Scripts were removed; images were not saved. The pages in `pairs/` keep only the article content; those in `skins/` are other skins of the same revisions (legacy Vector, and the mobile site); those in `revisions/` are the article content of an earlier revision; those in `others/` are pages of other editions and namespaces; those in `specials/` are special pages (listings and forms with no revision of their own), as they showed on the date given. Wikipedia is a trademark of the Wikimedia Foundation.
 
 | Page | Revision | Engines | Captured |
 | --- | --- | --- | --- |
@@ -111,3 +111,6 @@ the history of each revision lists its authors. Scripts were removed; images wer
 | [Water](https://en.wikipedia.org/wiki/Water) | [1389074734](https://en.wikipedia.org/w/index.php?oldid=1389074734) (page 33306) | legacy | 2026-12-08 |
 | [קומקום](https://he.wikipedia.org/wiki/%D7%A7%D7%95%D7%9E%D7%A7%D7%95%D7%9D) | [44119656](https://he.wikipedia.org/w/index.php?oldid=44119656) (page 214827) | legacy | 2026-12-10 |
 | [やかん](https://ja.wikipedia.org/wiki/%E3%82%84%E3%81%8B%E3%82%93) | [111060007](https://ja.wikipedia.org/w/index.php?oldid=111060007) (page 365227) | legacy | 2026-12-10 |
+| [RecentChanges](https://en.wikipedia.org/wiki/Special%3ARecentChanges) | special page, no revision | legacy | 2026-12-10 |
+| [Search](https://en.wikipedia.org/wiki/Special%3ASearch) | special page, no revision | legacy | 2026-12-10 |
+| [UserLogin](https://en.wikipedia.org/wiki/Special%3AUserLogin) | special page, no revision | legacy | 2026-12-10 |

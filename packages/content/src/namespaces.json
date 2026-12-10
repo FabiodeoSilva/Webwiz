@@ -1,0 +1,10 @@
+{
+ "source": "each edition's siteinfo, read by tools/namespaces",
+ "generated": "2026-12-10",
+ "editions": {
+  "de": {"special": ["spezial"], "media": ["medium"]},
+  "en": {"special": [], "media": []},
+  "he": {"special": ["מי", "מיוחד"], "media": ["מדיה"]},
+  "ja": {"special": ["特別"], "media": ["メディア"]}
+ }
+}

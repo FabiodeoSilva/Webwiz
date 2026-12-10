@@ -33,14 +33,14 @@ type DocPropSnapshot = {
 type DocItem = {
   id: string;
   snapshot: DocPropSnapshot;
-  source: {
+  source?: {
     lang: string;
     pageId: number;
     rev: number;
     normVersion: number;
     anchor: Anchor;
     context?: { before: string; after: string } | undefined;
-  };
+  } | undefined;
   held: boolean;
   acquiredAt: number;
   origin: "local";
@@ -52,7 +52,7 @@ type DocActiveGame = {
   hp: number;
   questStep?: string | undefined;
   spawn: { kind: "top" } | { kind: "fromLink"; linkText: string };
-  lastPage: { lang: string; pageId: number; rev: number };
+  lastPage: { lang: string; pageId: number; rev: number } | null;
   held?: DocItem | undefined;
 };
 
@@ -87,6 +87,21 @@ describe("types match the extension doc", () => {
     expectTypeOf<PropSnapshot>().toEqualTypeOf<DocPropSnapshot>();
     expectTypeOf<Item>().toEqualTypeOf<DocItem>();
     expectTypeOf<ActiveGame>().toEqualTypeOf<DocActiveGame>();
+  });
+});
+
+describe("special pages (ADR-024, amendment 1)", () => {
+  it("an item lifted on a special page has no source, and is still an item", () => {
+    const { source: _none, ...fromSpecial } = item;
+    expect(ItemSchema.safeParse(fromSpecial).success).toBe(true);
+  });
+
+  it("a game on a special page has no last page", () => {
+    expect(ActiveGameSchema.safeParse({ ...game, lastPage: null }).success).toBe(true);
+  });
+
+  it("PageRef keeps its minimum of 1", () => {
+    expect(PageRefSchema.safeParse({ lang: "en", pageId: 0, rev: 1 }).success).toBe(false);
   });
 });
 
@@ -202,7 +217,7 @@ describe("Item", () => {
   });
 
   it("carries normVersion, copies and context in its source (M1 PR G)", () => {
-    const src = item.source;
+    const src = item.source!;
     const box = { ...src, anchor: { kind: "box" as const, block, u: 0.5, v: 0.5 } };
     const { context: _c, ...boxNoContext } = box;
     expect(ItemSchema.safeParse({ ...item, source: boxNoContext }).success).toBe(true);

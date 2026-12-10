@@ -3,7 +3,18 @@
 import { readFileSync } from "node:fs";
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
-import { blockedReason, decidePageAction, wikiPath } from "../src/index.js";
+import { blockedReason, decidePageAction, wikiPath, type EditionNamespaces } from "../src/index.js";
+
+/**
+ * A few editions' names, as content/namespaces.json spells them (every edition's table
+ * is checked in the extension's tests, which may read content).
+ */
+const NS: EditionNamespaces = {
+  en: { special: [], media: [] },
+  de: { special: ["spezial"], media: ["medium"] },
+  he: { special: ["מי", "מיוחד"], media: ["מדיה"] },
+  ja: { special: ["特別"], media: ["メディア"] },
+};
 
 const page = new URL("https://en.wikipedia.org/wiki/Clockwork_kettle");
 const html = readFileSync(new URL("./pages/controls.html", import.meta.url), "utf8");
@@ -27,10 +38,10 @@ describe("page-action safety gate", () => {
   });
 
   it("allows nothing outside the allowlist, on every element: in M1, links to pages of this edition only", () => {
-    const allowed = all.filter((el) => decidePageAction(el, page).allowed);
+    const allowed = all.filter((el) => decidePageAction(el, page, NS).allowed);
     for (const el of allowed) {
-      expect(decidePageAction(el, page), el.localName).toEqual({ allowed: true, kind: "wiki-link" });
-      expect(wikiPath(el, page), el.localName).not.toBeNull();
+      expect(decidePageAction(el, page, NS), el.localName).toEqual({ allowed: true, kind: "wiki-link" });
+      expect(wikiPath(el, page, NS), el.localName).not.toBeNull();
     }
     const label = (el: Element) => (el.id ? `${el.localName}#${el.id}` : `${el.parentElement?.localName}#${el.parentElement?.id} > ${el.localName}`);
     expect(allowed.map(label)).toEqual(ALLOWED_ON_CONTROLS_PAGE);
@@ -59,14 +70,14 @@ describe("page-action safety gate", () => {
     ["js-link", "leaves-wiki"],
     ["special-random", "special-page"],
   ])("blocks #%s as %s", (id, reason) => {
-    expect(blockedReason(byId(id), page)).toBe(reason);
-    expect(decidePageAction(byId(id), page)).toEqual({ allowed: false, reason });
+    expect(blockedReason(byId(id), page, NS)).toBe(reason);
+    expect(decidePageAction(byId(id), page, NS)).toEqual({ allowed: false, reason });
   });
 
   it("checks the element's enclosing link, not just the element itself", () => {
     const inner = doc.createElement("span");
     byId("external-link").appendChild(inner as never);
-    expect(blockedReason(inner as unknown as Element, page)).toBe("leaves-wiki");
+    expect(blockedReason(inner as unknown as Element, page, NS)).toBe("leaves-wiki");
   });
 
   it.each([
@@ -79,14 +90,14 @@ describe("page-action safety gate", () => {
   ])("blocks %s", (_name, href, reason) => {
     const a = doc.createElement("a");
     a.setAttribute("href", href);
-    expect(blockedReason(a as unknown as Element, page)).toBe(reason);
+    expect(blockedReason(a as unknown as Element, page, NS)).toBe(reason);
   });
 
   it("allows a link to a main-namespace article, and anything inside it", () => {
-    expect(decidePageAction(byId("article-link"), page)).toEqual({ allowed: true, kind: "wiki-link" });
+    expect(decidePageAction(byId("article-link"), page, NS)).toEqual({ allowed: true, kind: "wiki-link" });
     const inner = doc.createElement("b");
     byId("article-link").appendChild(inner as never);
-    expect(decidePageAction(inner as unknown as Element, page)).toEqual({ allowed: true, kind: "wiki-link" });
+    expect(decidePageAction(inner as unknown as Element, page, NS)).toEqual({ allowed: true, kind: "wiki-link" });
   });
 
   it.each([
@@ -98,7 +109,7 @@ describe("page-action safety gate", () => {
   ])("allows a link to %s (ADR-024, decision 7: every namespace)", (_name, href) => {
     const a = doc.createElement("a");
     a.setAttribute("href", href);
-    expect(decidePageAction(a as unknown as Element, page)).toEqual({ allowed: true, kind: "wiki-link" });
+    expect(decidePageAction(a as unknown as Element, page, NS)).toEqual({ allowed: true, kind: "wiki-link" });
   });
 
   it.each([
@@ -107,7 +118,7 @@ describe("page-action safety gate", () => {
   ])("blocks %s", (_name, href, reason) => {
     const a = doc.createElement("a");
     a.setAttribute("href", href);
-    expect(decidePageAction(a as unknown as Element, page)).toEqual({ allowed: false, reason });
+    expect(decidePageAction(a as unknown as Element, page, NS)).toEqual({ allowed: false, reason });
   });
 
   it.each([
@@ -123,7 +134,7 @@ describe("page-action safety gate", () => {
   ])("on %s, blocks %s as %s: local names of the special and media namespaces, other editions", (at, href, reason) => {
     const a = doc.createElement("a");
     a.setAttribute("href", href);
-    expect(decidePageAction(a as unknown as Element, new URL(at))).toEqual({ allowed: false, reason });
+    expect(decidePageAction(a as unknown as Element, new URL(at), NS)).toEqual({ allowed: false, reason });
   });
 
   it.each([
@@ -135,7 +146,7 @@ describe("page-action safety gate", () => {
   ])("on %s, follows %s: %s", (at, href, allowed) => {
     const a = doc.createElement("a");
     a.setAttribute("href", href);
-    expect(decidePageAction(a as unknown as Element, new URL(at)).allowed).toBe(allowed);
+    expect(decidePageAction(a as unknown as Element, new URL(at), NS).allowed).toBe(allowed);
   });
 
   it.each([
@@ -144,14 +155,14 @@ describe("page-action safety gate", () => {
   ])("denies a link to %s by default", (_name, href) => {
     const a = doc.createElement("a");
     a.setAttribute("href", href);
-    expect(decidePageAction(a as unknown as Element, page)).toEqual({ allowed: false, reason: "not-allowlisted" });
+    expect(decidePageAction(a as unknown as Element, page, NS)).toEqual({ allowed: false, reason: "not-allowlisted" });
   });
 
   it.each(["collapse-toggle", "audio-button", "footnote", "not-editable", "plain-button"])(
     "leaves #%s to the allowlist, which denies it until M2",
     (id) => {
-      expect(blockedReason(byId(id), page)).toBeNull();
-      expect(decidePageAction(byId(id), page)).toEqual({ allowed: false, reason: "not-allowlisted" });
+      expect(blockedReason(byId(id), page, NS)).toBeNull();
+      expect(decidePageAction(byId(id), page, NS)).toEqual({ allowed: false, reason: "not-allowlisted" });
     },
   );
 });
@@ -164,17 +175,17 @@ describe("wikiPath (ADR-023, decision 6; ADR-024, decision 7)", () => {
     return a as unknown as Element;
   };
   it("keeps a page's path, in any namespace, never the full URL, without fragment or query", () => {
-    expect(wikiPath(link("/wiki/Talk:Kettle"), page)).toBe("/wiki/Talk:Kettle");
-    expect(wikiPath(link("/wiki/Category:Kitchen"), page)).toBe("/wiki/Category:Kitchen");
-    expect(wikiPath(link("/wiki/Kettle"), page)).toBe("/wiki/Kettle");
-    expect(wikiPath(link("/wiki/Kettle#History"), page)).toBe("/wiki/Kettle");
-    expect(wikiPath(link("https://en.wikipedia.org/wiki/Star_Wars:_Episode_IV"), page)).toBe("/wiki/Star_Wars:_Episode_IV");
-    expect(wikiPath(link("/wiki/Caf%C3%A9"), page)).toBe("/wiki/Caf%C3%A9");
+    expect(wikiPath(link("/wiki/Talk:Kettle"), page, NS)).toBe("/wiki/Talk:Kettle");
+    expect(wikiPath(link("/wiki/Category:Kitchen"), page, NS)).toBe("/wiki/Category:Kitchen");
+    expect(wikiPath(link("/wiki/Kettle"), page, NS)).toBe("/wiki/Kettle");
+    expect(wikiPath(link("/wiki/Kettle#History"), page, NS)).toBe("/wiki/Kettle");
+    expect(wikiPath(link("https://en.wikipedia.org/wiki/Star_Wars:_Episode_IV"), page, NS)).toBe("/wiki/Star_Wars:_Episode_IV");
+    expect(wikiPath(link("/wiki/Caf%C3%A9"), page, NS)).toBe("/wiki/Caf%C3%A9");
   });
   it("refuses special and media pages, other sites, edits, queries and fragments alone", () => {
     for (const href of ["/wiki/Media:Toaster.jpg", "/wiki/Special:Random", "/wiki/special:random",
       "https://example.com/wiki/Kettle", "//en.wikipedia.org.evil.example/wiki/Kettle", "/w/index.php?title=Kettle&action=edit", "/wiki/Kettle?action=edit", "#cite_note-1", "/wiki/", "/wiki/%E0%A4%A"]) {
-      expect(wikiPath(link(href), page), href).toBeNull();
+      expect(wikiPath(link(href), page, NS), href).toBeNull();
     }
   });
 });

@@ -12,8 +12,8 @@
 // Following a link (F on a touched page link, V or a click on a link prop; Section 7.3)
 // sends game.linkUsed with the item in hand and navigates after the worker's
 // acknowledgment; game.ready's reply hands that item to the next page's game.
-import { boxOf, contentRoot, isEligiblePage, readPageIdentity, skinOf } from "@webwiz/adapters";
-import { CLASSIFIER_RULES, DEFAULT_BINDINGS, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING } from "@webwiz/content";
+import { boxOf, contentRoot, isEligiblePage, isSpecialPage, readPageIdentity, skinOf, specialPageOf } from "@webwiz/adapters";
+import { CLASSIFIER_RULES, CLOSED_SPECIAL_PAGES, DEFAULT_BINDINGS, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING } from "@webwiz/content";
 import { browserOf, createGhostRecorder, osOf, scrubCrash } from "@webwiz/effects";
 import { createBridge, createDisposables, type Bridge, type RuntimeLike } from "@webwiz/platform";
 import {
@@ -55,7 +55,11 @@ import { createHitReactions } from "./reactions";
 import { createTargeting } from "./targeting";
 import { mountPlaytestTools } from "./playtest";
 
-export type StartResult = "started" | "already-running" | "ineligible" | "no-identity" | "orphaned";
+export type StartResult = "started" | "already-running" | "ineligible" | "closed" | "no-identity" | "orphaned";
+
+/** A special page whose content is an account or settings form, or one with no readable name (ADR-024, amendment 1). */
+const isClosedSpecialPage = (name: string | null): boolean =>
+  name === null || CLOSED_SPECIAL_PAGES.some((closed) => closed.toLowerCase() === name.toLowerCase());
 
 /** How long a toast stays (Section 5.2, step 3). */
 export const TOAST_MS = 4000;
@@ -126,8 +130,15 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
   // Toasts for these cases come with the screen layer (Section 5.2, step 3).
   // Any page in normal view, every edition and namespace (ADR-024, decision 7).
   if (!isEligiblePage(doc)) return "ineligible";
-  const page = readPageIdentity(doc, new URL(win.location.href));
-  if (!page) return "no-identity";
+  // Special pages play with no identity, so nothing is saved, recorded or anchored
+  // there; an account or settings form turns the wizard away (ADR-024, amendment 1).
+  const special = isSpecialPage(doc);
+  if (special && isClosedSpecialPage(specialPageOf(doc))) {
+    toast(win, message("toastPageClosed"));
+    return "closed";
+  }
+  const page = special ? null : readPageIdentity(doc, new URL(win.location.href));
+  if (!special && !page) return "no-identity";
   // No extension context (updated or removed since injection, Section 7.4): nothing to report to.
   if (!bridge.alive()) return "orphaned";
 
@@ -160,7 +171,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     }
   };
   /** game.ready: the worker records the game, hands over the item in hand (Section 7.3) and says where consent stands. */
-  const announce = (page: PageRef, arrived: (item: Item) => void, consent: (state: ConsentState) => void) =>
+  const announce = (page: PageRef | null, arrived: (item: Item) => void, consent: (state: ConsentState) => void) =>
     void ask({ v: 1, t: "game.ready", page }).then((reply) => {
       if (!isRes(reply, isArrival) || !reply.ok) {
         console.warn("[web wizard] the service worker refused", "game.ready", reply);
@@ -233,8 +244,9 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     });
     const i18n = chromeI18n();
     // S12: this visit is recorded as a ghost run, kept on the device when the game leaves the page.
-    const recorder = createGhostRecorder({ page, widthPx: win.innerWidth, recordedAt: Date.now() });
+    const recorder = page ? createGhostRecorder({ page, widthPx: win.innerWidth, recordedAt: Date.now() }) : null;
     disposables.add(() => {
+      if (!recorder) return; // a special page: nothing is recorded
       const run = recorder.run();
       if (run && recorder.frames() * GHOST_FRAME_MS >= MIN_GHOST_RUN_MS) tell({ v: 1, t: "ghost.save", run });
     });
@@ -258,10 +270,10 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       refused: () => targeting.notice(i18n?.getMessage("toastGrabRefused") || "toastGrabRefused", TOAST_MS),
       held: (item) => tell({ v: 1, t: "game.held", held: item }),
       observe: {
-        grabbed: (t, grab, snapshot) => recorder.event(t, { kind: "grab", grab, snapshot }),
-        thrown: (t, msg) => recorder.event(t, { kind: "throw", throw: msg }),
-        settled: (t, msg) => recorder.event(t, { kind: "settle", settle: msg }),
-        healed: (t, msg) => recorder.event(t, { kind: "heal", heal: msg }),
+        grabbed: (t, grab, snapshot) => recorder?.event(t, { kind: "grab", grab, snapshot }),
+        thrown: (t, msg) => recorder?.event(t, { kind: "throw", throw: msg }),
+        settled: (t, msg) => recorder?.event(t, { kind: "settle", settle: msg }),
+        healed: (t, msg) => recorder?.event(t, { kind: "heal", heal: msg }),
         anchorNear: (x, y) => (levelNow ? anchorNear(levelNow, play.blocks, x, y) : null),
       },
     });
@@ -366,7 +378,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       // S12: a position for the run every 100 ms, and the echo if one is replaying.
       ghost: (t, world) => {
         levelNow = world.level;
-        if (recorder.due(t)) recorder.position(t, ghostPosOf(world.wizard, world.level, play.blocks));
+        if (recorder?.due(t)) recorder.position(t, ghostPosOf(world.wizard, world.level, play.blocks));
         replay?.frame(t, world.level);
       },
     });
@@ -395,6 +407,10 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     let echoAsked = 0;
     const raceEcho = () => {
       const asked = ++echoAsked;
+      if (!page) {
+        targeting.notice(message("toastNoEchoKept"), TOAST_MS); // a special page keeps no runs
+        return;
+      }
       void ask({ v: 1, t: "ghost.list", page }).then((reply) => {
         if (asked !== echoAsked || registry[GAME_INSTANCE_KEY] === undefined) return;
         const run = isRes(reply, isGhostRuns) && reply.ok ? reply.data.runs[0] : undefined;
@@ -486,7 +502,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         page,
         ...play.status(),
         menu: menu.view(),
-        ghost: { recording: { bytes: recorder.bytes(), full: recorder.full, frames: recorder.frames() }, replay: replay?.status() ?? null },
+        ghost: { recording: recorder ? { bytes: recorder.bytes(), full: recorder.full, frames: recorder.frames() } : null, replay: replay?.status() ?? null },
       }),
       level: () => play.level(),
       setDensity: (density) => play.setDensity(density),
@@ -498,7 +514,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
             dropCarried: () => play.drop(),
             setHealAfter: (s: number) => play.setTuning({ ...play.tuning(), healAfter: s }),
             injectFault: () => play.fault(),
-            ghostRun: () => recorder.run(),
+            ghostRun: () => recorder?.run() ?? null,
             replayRun: (run: GhostRun) => replayRun(run),
             raceEcho: () => raceEcho(),
           }

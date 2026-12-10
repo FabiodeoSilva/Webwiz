@@ -1,6 +1,6 @@
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
-import { isEligiblePage, langFromHost, readPageIdentity } from "../src/index.js";
+import { isEligiblePage, isSpecialPage, langFromHost, readPageIdentity, specialPageOf } from "../src/index.js";
 
 const parse = (html: string, url = "https://en.wikipedia.org/wiki/Clockwork_kettle") =>
   new new Window({ url }).DOMParser().parseFromString(html, "text/html") as unknown as Document;
@@ -101,13 +101,12 @@ describe("isEligiblePage (Section 5.2; ADR-024, decision 7)", () => {
     ["a talk page", "mediawiki ns-1 ns-talk action-view"],
     ["a category", "mediawiki ns-14 ns-subject action-view skin-vector-2022"],
     ["a user page", "mediawiki ns-2 ns-subject action-view"],
+    ["a special page (ADR-024, amendment 1)", "mediawiki ns--1 ns-special action-view"],
   ])("accepts %s: every namespace in normal view", (_name, classes) => {
     expect(isEligiblePage(body(classes))).toBe(true);
   });
 
   it.each([
-    // No page ID, which every game's page identity needs (pending a ruling).
-    ["a special page", "mediawiki ns--1 ns-special action-view"],
     ["the editor", "mediawiki ns-0 action-edit"],
     ["the history", "mediawiki ns-0 action-history"],
     ["a page with no MediaWiki classes", ""],
@@ -116,3 +115,28 @@ describe("isEligiblePage (Section 5.2; ADR-024, decision 7)", () => {
   });
 });
 
+
+describe("special pages (ADR-024, amendment 1)", () => {
+  // Special:Search's config: page ID 0, and the canonical name whatever the edition calls it.
+  const SPECIAL = `<script>RLCONF={"wgCanonicalNamespace":"Special","wgCanonicalSpecialPageName":"Search","wgNamespaceNumber":-1,"wgPageName":"Spezial:Suche","wgArticleId":0,"wgCurRevisionId":0,"wgRevisionId":0,"wgIsArticle":false};</script>`;
+  const special = parse(`<html><head>${SPECIAL}</head><body class="mediawiki ns--1 ns-special action-view"></body></html>`, "https://de.wikipedia.org/wiki/Spezial:Suche");
+
+  it("is a special page with its canonical name, and no page identity", () => {
+    expect(isSpecialPage(special)).toBe(true);
+    expect(specialPageOf(special)).toBe("Search");
+    expect(readPageIdentity(special, new URL("https://de.wikipedia.org/wiki/Spezial:Suche"))).toBeNull();
+  });
+
+  it("an article is no special page and has no special name", () => {
+    const doc = parse(`<html><head>${RLCONF}</head><body class="mediawiki ns-0 action-view"></body></html>`);
+    expect(isSpecialPage(doc)).toBe(false);
+    expect(specialPageOf(doc)).toBeNull();
+  });
+
+  it("reads only the head's config, and only a plain name", () => {
+    const inBody = parse(`<html><head></head><body class="ns-special">${SPECIAL}</body></html>`);
+    expect(specialPageOf(inBody)).toBeNull();
+    const odd = parse(`<html><head>${SPECIAL.replace('"Search"', '"Se<arch"')}</head><body></body></html>`);
+    expect(specialPageOf(odd)).toBeNull();
+  });
+});
