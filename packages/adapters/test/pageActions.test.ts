@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
-import { blockedReason, decidePageAction, wikiPath, type EditionNamespaces } from "../src/index.js";
+import { blockedReason, decidePageAction, toggleOf, wikiPath, type EditionNamespaces } from "../src/index.js";
 
 /**
  * A few editions' names, as content/namespaces.json spells them (every edition's table
@@ -23,9 +23,18 @@ const all = [...doc.querySelectorAll("*")] as unknown as Element[];
 /**
  * Every element of the controls page the allowlist lets through: the "Read" tab
  * (the article itself, harmless), the article link and the file page's link (a
- * page view in another namespace: ADR-024, decision 7).
+ * page view in another namespace: ADR-024, decision 7); and, since M2 A1, the
+ * article's two show/hide toggles (a link-like one and a button), with what's inside them.
  */
-const ALLOWED_ON_CONTROLS_PAGE = ["li#ca-view > a", "a#article-link", "a#file-link"];
+const ALLOWED_ON_CONTROLS_PAGE = [
+  "li#ca-view > a",
+  "a#article-link",
+  "a#file-link",
+  "caption# > span",
+  "a#collapse-toggle",
+  "button#button-toggle",
+  "button#button-toggle > span",
+];
 const byId = (id: string) => {
   const el = doc.getElementById(id);
   if (!el) throw new Error(`no #${id} in the controls page`);
@@ -37,10 +46,15 @@ describe("page-action safety gate", () => {
     expect(all.length).toBeGreaterThan(50);
   });
 
-  it("allows nothing outside the allowlist, on every element: in M1, links to pages of this edition only", () => {
+  it("allows nothing outside the allowlist, on every element: links to pages of this edition, and the article's show/hide toggles (M2 A1)", () => {
     const allowed = all.filter((el) => decidePageAction(el, page, NS).allowed);
     for (const el of allowed) {
-      expect(decidePageAction(el, page, NS), el.localName).toEqual({ allowed: true, kind: "wiki-link" });
+      const decision = decidePageAction(el, page, NS);
+      if (decision.allowed && decision.kind === "local-toggle") {
+        expect(toggleOf(el, page, NS), el.localName).not.toBeNull();
+        continue;
+      }
+      expect(decision, el.localName).toEqual({ allowed: true, kind: "wiki-link" });
       expect(wikiPath(el, page, NS), el.localName).not.toBeNull();
     }
     const label = (el: Element) => (el.id ? `${el.localName}#${el.id}` : `${el.parentElement?.localName}#${el.parentElement?.id} > ${el.localName}`);
@@ -69,6 +83,14 @@ describe("page-action safety gate", () => {
     ["other-wiki", "leaves-wiki"],
     ["js-link", "leaves-wiki"],
     ["special-random", "special-page"],
+    // Inside show/hide toggles (M2 A1): every blocked category still wins.
+    ["toggle-in-form", "form"],
+    ["toggle-submit", "submit"],
+    ["toggle-input", "editable"],
+    ["toggle-editable", "editable"],
+    ["toggle-edit", "account-or-edit"],
+    ["toggle-outside-link", "leaves-wiki"],
+    ["toggle-special", "special-page"],
   ])("blocks #%s as %s", (id, reason) => {
     expect(blockedReason(byId(id), page, NS)).toBe(reason);
     expect(decidePageAction(byId(id), page, NS)).toEqual({ allowed: false, reason });
@@ -158,8 +180,37 @@ describe("page-action safety gate", () => {
     expect(decidePageAction(a as unknown as Element, page, NS)).toEqual({ allowed: false, reason: "not-allowlisted" });
   });
 
-  it.each(["collapse-toggle", "audio-button", "footnote", "not-editable", "plain-button"])(
-    "leaves #%s to the allowlist, which denies it until M2",
+  it.each(["collapse-toggle", "button-toggle"])("allows #%s as a show/hide toggle (M2 A1), and anything inside it; the toggle itself is what's pressed", (id) => {
+    expect(decidePageAction(byId(id), page, NS)).toEqual({ allowed: true, kind: "local-toggle" });
+    const toggle = byId(id).closest(".mw-collapsible-toggle");
+    expect(toggleOf(byId(id), page, NS)).toBe(toggle);
+    for (const inner of byId(id).querySelectorAll("*")) expect(toggleOf(inner, page, NS)).toBe(toggle);
+  });
+
+  it.each([
+    ["toggle-orphan", "a toggle with nothing to show or hide"],
+    ["toggle-outside-article", "a toggle outside the article (the sidebar, the header)"],
+  ])("denies #%s: %s", (id) => {
+    expect(toggleOf(byId(id), page, NS)).toBeNull();
+    expect(decidePageAction(byId(id), page, NS)).toEqual({ allowed: false, reason: "not-allowlisted" });
+  });
+
+  it("denies a toggle that is itself a submit button, from anything inside it", () => {
+    const box = doc.createElement("div");
+    box.className = "mw-collapsible";
+    const button = doc.createElement("button"); // no type: a submit button
+    button.className = "mw-collapsible-toggle";
+    const text = doc.createElement("span");
+    button.appendChild(text);
+    box.appendChild(button);
+    doc.querySelector(".mw-parser-output")!.appendChild(box);
+    expect(toggleOf(text as unknown as Element, page, NS)).toBeNull();
+    expect(decidePageAction(text as unknown as Element, page, NS)).toEqual({ allowed: false, reason: "not-allowlisted" });
+    box.remove();
+  });
+
+  it.each(["audio-button", "footnote", "not-editable", "plain-button"])(
+    "leaves #%s to the allowlist, which denies it",
     (id) => {
       expect(blockedReason(byId(id), page, NS)).toBeNull();
       expect(decidePageAction(byId(id), page, NS)).toEqual({ allowed: false, reason: "not-allowlisted" });

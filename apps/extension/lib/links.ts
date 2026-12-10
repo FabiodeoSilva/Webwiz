@@ -10,19 +10,26 @@
 // nothing. Following tells the worker first (game.linkUsed, with the item in hand)
 // and navigates only after its acknowledgment, so the item is never lost.
 //
+// Since M2 A1, F also presses the article's show/hide toggles (Section 5.13's second
+// row): the touched toggle gets click(), as the player's own press, and the page's
+// script shows or hides the box; the level rescans from its observers (Section 5.5).
+//
 // Touch is read from layout, so a press is handled in the task after the frame.
-import { decidePageAction, wikiPath, type PageBox } from "@webwiz/adapters";
+import { decidePageAction, toggleOf, wikiPath, type PageBox } from "@webwiz/adapters";
 import { EDITION_NAMESPACES } from "@webwiz/content";
 import { codePointStart, LINK_TEXT_MAX, type Item } from "@webwiz/protocol";
 import type { Wizard } from "@webwiz/sim";
 import type { LinkProp } from "./props";
+
+/** MediaWiki's show/hide controls (M2 A1); the allowlist decides which may be pressed. */
+const TOGGLES = ".mw-collapsible-toggle";
 
 /** How far around the wizard a link still counts as touched, px (a link prop carried overhead sits 2 px above). */
 const TOUCH_SLACK_PX = 4;
 
 export type LinkTravelStatus = {
   /** The last interact: what it found and what came of it. */
-  last: { touched: "page" | "prop" | null; outcome: "followed" | "blocked" | "refused" | "nothing"; reason: string | null; path: string | null } | null;
+  last: { touched: "page" | "prop" | null; outcome: "followed" | "toggled" | "blocked" | "refused" | "nothing"; reason: string | null; path: string | null } | null;
   travelling: boolean;
 };
 
@@ -73,6 +80,10 @@ export const createLinkTravel = (o: LinkTravelOptions) => {
     const hands = { x: w.x + w.w / 2 - sx, y: w.y + w.h * 0.4 - sy };
     const out: Touched[] = [];
     const range = o.win.document.createRange();
+    for (const toggle of o.root.querySelectorAll(TOGGLES)) {
+      const r = toggle.getBoundingClientRect();
+      if (overlaps(r, box)) out.push({ kind: "page", el: toggle, distance: distanceTo(r, hands.x, hands.y) });
+    }
     for (const a of o.root.querySelectorAll("a[href]")) {
       if (a.getAttribute("href")?.startsWith("#")) continue; // a place on this page (a footnote): not travel
       const bounds = a.getBoundingClientRect();
@@ -122,6 +133,12 @@ export const createLinkTravel = (o: LinkTravelOptions) => {
 
   const usePage = (el: Element) => {
     const decision = decidePageAction(el, page(), EDITION_NAMESPACES);
+    if (decision.allowed && decision.kind === "local-toggle") {
+      // The player's key press: the page's own script shows or hides the box.
+      (toggleOf(el, page(), EDITION_NAMESPACES) as HTMLElement | null)?.click();
+      last = { touched: "page", outcome: "toggled", reason: null, path: null };
+      return;
+    }
     const path = decision.allowed && decision.kind === "wiki-link" ? wikiPath(el, page(), EDITION_NAMESPACES) : null;
     if (path === null) {
       const reason = decision.allowed ? "not-allowlisted" : decision.reason;
