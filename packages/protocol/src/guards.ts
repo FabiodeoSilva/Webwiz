@@ -18,6 +18,7 @@ import {
   SKINS,
   STACK_FILES,
 } from "./crash.js";
+import { checkGhostRun, GHOST_RUNS_PER_PAGE, GHOST_VERSION, MAX_GHOST_BLOCKS, MAX_GHOST_EVENTS, MAX_GHOST_WIDTH_PX } from "./ghost.js";
 import { FRAME_MS_BUCKETS, MAX_COUNT, MAX_SESSION_S } from "./metrics.js";
 import {
   AIR_REANCHOR_LIMIT_EM,
@@ -28,12 +29,14 @@ import {
   QUOTE_MAX_UTF16_UNITS,
   SPEED_CAP_EM_S,
 } from "./limits.js";
-import { MESSAGES_VERSION, RES_ERRORS, SHORTCUT_MAX, type Arrival, type ConsentState, type Res, type Shortcut } from "./messages.js";
+import { MESSAGES_VERSION, RES_ERRORS, SHORTCUT_MAX, type Arrival, type ConsentState, type GhostRuns, type Res, type Shortcut } from "./messages.js";
 import type {
   Anchor,
   BlockRef,
   Carry,
   Correct,
+  GhostEvent,
+  GhostRun,
   GrabGranted,
   GrabRequest,
   Heal,
@@ -259,6 +262,42 @@ export const isPush = (x: unknown): x is Push => {
 };
 
 /** Reply to game.ready (M1): the item carried in through a link, or null. */
+const isGhostEvent = (x: unknown): x is GhostEvent => {
+  if (!isObj(x) || !isMs(x["t"])) return false;
+  switch (x["kind"]) {
+    case "grab":
+      return hasShape(x, ["t", "kind", "grab", "snapshot"]) && isGrabGranted(x["grab"]) && isPropSnapshot(x["snapshot"]);
+    case "throw":
+      return hasShape(x, ["t", "kind", "throw"]) && isThrow(x["throw"]);
+    case "settle":
+      return hasShape(x, ["t", "kind", "settle"]) && isSettle(x["settle"]);
+    case "heal":
+      return hasShape(x, ["t", "kind", "heal"]) && isHeal(x["heal"]);
+    default:
+      return false;
+  }
+};
+
+/** A ghost run (S12): each field's shape, then the format's own rules (size, frames, block IDs). */
+export const isGhostRun = (x: unknown): x is GhostRun =>
+  hasShape(x, ["v", "page", "recordedAt", "widthPx", "blocks", "frames", "events"]) &&
+  x["v"] === GHOST_VERSION &&
+  isPageRef(x["page"]) &&
+  isInt(x["recordedAt"], 0, Number.MAX_SAFE_INTEGER) &&
+  isInt(x["widthPx"], 1, MAX_GHOST_WIDTH_PX) &&
+  Array.isArray(x["blocks"]) &&
+  x["blocks"].length <= MAX_GHOST_BLOCKS &&
+  x["blocks"].every(isBlockRef) &&
+  isString(x["frames"]) &&
+  Array.isArray(x["events"]) &&
+  x["events"].length <= MAX_GHOST_EVENTS &&
+  x["events"].every(isGhostEvent) &&
+  checkGhostRun(x as GhostRun) === null;
+
+/** Reply to ghost.list. */
+export const isGhostRuns = (x: unknown): x is GhostRuns =>
+  hasShape(x, ["runs"]) && Array.isArray(x["runs"]) && x["runs"].length <= GHOST_RUNS_PER_PAGE && x["runs"].every(isGhostRun);
+
 export const isConsentState = (x: unknown): x is ConsentState =>
   hasShape(x, ["telemetry", "crashReports", "asked"]) && typeof x["telemetry"] === "boolean" && typeof x["crashReports"] === "boolean" && typeof x["asked"] === "boolean";
 export const isArrival = (x: unknown): x is Arrival => hasShape(x, ["held", "consent"]) && (x["held"] === null || isItem(x["held"])) && isConsentState(x["consent"]);

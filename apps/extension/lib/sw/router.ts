@@ -2,11 +2,11 @@
 // before anything else: it must come from this extension, from a tab showing a
 // Wikipedia page, and match the schema. Zod is fine here: this is the service
 // worker, never game.js (CLAUDE.md rule 7).
-import type { Arrival, Res, Shortcut } from "@webwiz/protocol";
+import type { Arrival, GhostRuns, Res, Shortcut } from "@webwiz/protocol";
 import { MetricSampleSchema, ReqSchema } from "@webwiz/protocol/schemas";
 import { isWikipediaUrl, type Coordinator, type Sender } from "./coordinator";
 
-export const handleMessage = async (raw: unknown, sender: Sender, runtimeId: string, coordinator: Coordinator): Promise<Res<Arrival | Shortcut | null>> => {
+export const handleMessage = async (raw: unknown, sender: Sender, runtimeId: string, coordinator: Coordinator): Promise<Res<Arrival | Shortcut | GhostRuns | null>> => {
   const tabId = sender.tab?.id;
   if (sender.id !== runtimeId || tabId === undefined || !isWikipediaUrl(sender.url ?? sender.tab?.url)) {
     return { ok: false, error: "invalid" };
@@ -39,6 +39,11 @@ export const handleMessage = async (raw: unknown, sender: Sender, runtimeId: str
       case "consent.set":
         await coordinator.setConsent(msg.telemetry, msg.crashReports);
         return { ok: true, data: null };
+      case "ghost.save":
+        // Any of our game's tabs: a dismiss from the shortcut ends the record before the game saves its run.
+        return (await coordinator.saveGhost(msg.run)) ? { ok: true, data: null } : { ok: false, error: "stale" };
+      case "ghost.list":
+        return { ok: true, data: { runs: await coordinator.ghostRuns(msg.page) } };
       case "telemetry.count": {
         // The game sends frame buckets only; the worker counts summons, carried items
         // and session lengths itself, so the game can't double them. Dropped without consent.

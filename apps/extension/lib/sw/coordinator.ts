@@ -27,6 +27,7 @@ import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type GameStatus } from "../game-inst
 import { createActiveGameStore, type SessionArea } from "./active-game";
 import { UNCHANGED } from "./record-queue";
 import { ensureRelay, removeRelay, type ScriptingRegistry } from "./relay-registration";
+import { createGhosts } from "./ghosts";
 import { createTelemetry, type TelemetryApi } from "./telemetry";
 
 type ScriptResult = { result?: unknown };
@@ -97,6 +98,7 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
   // The write queues live in this instance (Section 7.2), never in a module variable.
   const store = createActiveGameStore(api.storage.session);
   const telemetry = createTelemetry({ local: api.storage.local, ...target }, now);
+  const ghosts = createGhosts(api.storage.local);
   const readActive = async () => (await store.current()).value;
   /** Counters for the end-to-end suite (ADR-016 action item 3: one wake per page load at most). */
   const stats = { relayMessages: 0 };
@@ -330,6 +332,9 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     /** A sample from the game: only frame buckets come from there (the worker counts the rest). */
     gameSample: telemetry.count,
     crash: telemetry.crash,
+    /** Ghost runs (S12): kept on the device, the last 3 per page. */
+    saveGhost: ghosts.save,
+    ghostRuns: ghosts.list,
   };
 };
 
