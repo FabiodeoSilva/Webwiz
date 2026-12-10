@@ -201,6 +201,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       send: tell,
       // Nothing on the page matches it exactly, so it stays (ADR-023, as built E2): say so.
       refused: () => targeting.notice(i18n?.getMessage("toastGrabRefused") || "toastGrabRefused", TOAST_MS),
+      held: (item) => tell({ v: 1, t: "game.held", held: item }),
     });
     disposables.add(() => props.dispose());
     // The reach ring (ADR-024, decision 1): the mouse grabs and throws near the wizard.

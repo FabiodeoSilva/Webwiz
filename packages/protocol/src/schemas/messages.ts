@@ -38,6 +38,8 @@ export const ReqSchema = z.discriminatedUnion("t", [
   z.strictObject({ v, t: z.literal("game.claim"), confirm: z.boolean() }),
   /** Before following a link (Section 7.3): the item in the wizard's hands goes with it, or null. */
   z.strictObject({ v, t: z.literal("game.linkUsed"), linkText: utf16Max(LINK_TEXT_MAX), held: ItemSchema.nullable() }),
+  /** What's in the wizard's hands, on every confirmed grab and after a throw or put down (null): kept through any navigation (ADR-024, decision 4). */
+  z.strictObject({ v, t: z.literal("game.held"), held: ItemSchema.nullable() }),
   z.strictObject({ v, t: z.literal("game.state"), hp: z.number().min(0).optional(), questStep: token().optional() }),
   z.strictObject({ v, t: z.literal("inventory.get") }),
   z.strictObject({ v, t: z.literal("inventory.add"), item: ItemSchema, expectedRev: rev }),

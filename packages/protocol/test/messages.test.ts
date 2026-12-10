@@ -43,6 +43,8 @@ describe("requests: game → service worker", () => {
     { v: 1, t: "game.claim", confirm: true },
     { v: 1, t: "game.linkUsed", linkText: "Steam whistle", held: null },
     { v: 1, t: "game.linkUsed", linkText: "Kettle", held: item },
+    { v: 1, t: "game.held", held: item },
+    { v: 1, t: "game.held", held: null },
     { v: 1, t: "game.state", hp: 80 },
     { v: 1, t: "game.state", questStep: "q1:start" },
     { v: 1, t: "game.state" },
@@ -78,6 +80,8 @@ describe("requests: game → service worker", () => {
     ["game.shortcut carrying data", { v: 1, t: "game.shortcut", name: "toggle-game" }],
     ["overlong link text", { v: 1, t: "game.linkUsed", linkText: "x".repeat(201), held: null }],
     ["a link used without saying what it carries", { v: 1, t: "game.linkUsed", linkText: "Kettle" }],
+    ["what's in hand, unsaid", { v: 1, t: "game.held" }],
+    ["an invalid item in hand", { v: 1, t: "game.held", held: { ...item, held: "yes" } }],
     ["a link used carrying an invalid item", { v: 1, t: "game.linkUsed", linkText: "Kettle", held: { ...item, held: "yes" } }],
   ])("rejects %s", (_name, msg) => {
     expect(ReqSchema.safeParse(msg).success).toBe(false);

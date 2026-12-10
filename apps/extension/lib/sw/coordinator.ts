@@ -157,15 +157,14 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
   };
 
   /**
-   * The game started on an eligible article in the sender's tab. Hands over the
-   * item carried in through a link, clearing it in the same write, so it arrives
-   * once (M1 PR H): a reload or a later page starts empty-handed.
+   * The game started on an eligible article in the sender's tab. Returns the item
+   * in hand and keeps it (ADR-024, decision 4): whatever brought the page here (a
+   * link followed with F or V, a mouse click, Back, a reload), it arrives held.
    */
   const gameReady = async (tabId: number, page: PageRef): Promise<Arrival> => {
     const written = store.write((current): ActiveGame => {
       if (!current) return { tabId, startedAt: now(), hp: STARTING_HP, spawn: { kind: "top" }, lastPage: page };
-      const { held: _handedOver, ...rest } = current;
-      return { ...rest, tabId, lastPage: page };
+      return { ...current, tabId, lastPage: page };
     });
     // The relay registers alongside the write, not after it: a link followed now
     // would otherwise load its page before the registration and lose the game
@@ -206,6 +205,21 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
       recorded = true;
       const { held: _previous, ...rest } = current;
       return { ...rest, spawn: { kind: "fromLink", linkText }, ...(held ? { held } : {}) };
+    });
+    return res.ok && recorded;
+  };
+
+  /**
+   * What's in hand (ADR-024, decision 4): written on every confirmed grab, cleared
+   * (null) after a throw or put down. False from any other tab.
+   */
+  const held = async (tabId: number, item: Item | null): Promise<boolean> => {
+    let recorded = false;
+    const res = await store.write((current) => {
+      if (current?.tabId !== tabId) return UNCHANGED;
+      recorded = true;
+      const { held: _previous, ...rest } = current;
+      return item ? { ...rest, held: item } : rest;
     });
     return res.ok && recorded;
   };
@@ -279,7 +293,7 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     return (res?.result as GameStatus | null | undefined) ?? null;
   };
 
-  return { toggleGame, gameReady, linkUsed, gameDismissed, pageStyle, relayPageLoaded, installed, endGame, inject, gameStatus, shortcut, stats };
+  return { toggleGame, gameReady, linkUsed, held, gameDismissed, pageStyle, relayPageLoaded, installed, endGame, inject, gameStatus, shortcut, stats };
 };
 
 export type Coordinator = ReturnType<typeof createCoordinator>;

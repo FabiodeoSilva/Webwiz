@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { chromium, test as base, type BrowserContext, type Page, type Worker } from "@playwright/test";
 import { findPage, pageHtml, resource, type Skin } from "@webwiz/test-fixtures";
 import type { GameStatus } from "../lib/game-instance";
+import type { Item } from "@webwiz/protocol";
 
 export type ExtensionOptions = {
   extensionPath: string;
@@ -134,7 +135,7 @@ export const gameStatus = (sw: Worker, url: string) => callHook<GameStatus | nul
 /** Injects game.js directly, bypassing the toggle. */
 export const injectGame = (sw: Worker, url: string) => callHook<void>(sw, url, "inject");
 
-type ActiveGameRecord = { tabId: number; lastPage: { lang: string; pageId: number; rev: number } } | null;
+type ActiveGameRecord = { tabId: number; lastPage: { lang: string; pageId: number; rev: number }; held?: Item } | null;
 
 /** The worker's view: registered content-script IDs, the active game, and relay messages handled. */
 export const workerState = (sw: Worker): Promise<{ registered: string[]; activeGame: ActiveGameRecord; relayMessages: number }> =>
