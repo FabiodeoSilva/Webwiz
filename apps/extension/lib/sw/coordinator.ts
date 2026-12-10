@@ -22,11 +22,12 @@
 // before the check is caught by the check (the page carries the mark a game
 // leaves when it ends); one that comes after finds the record and ends the game
 // itself.
-import { holeStylesheet, type ActiveGame, type Arrival, type Item, type PageRef } from "@webwiz/protocol";
+import { holeStylesheet, MAX_SESSION_S, type ActiveGame, type Arrival, type Item, type PageRef } from "@webwiz/protocol";
 import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type GameStatus } from "../game-instance";
 import { createActiveGameStore, type SessionArea } from "./active-game";
 import { UNCHANGED } from "./record-queue";
 import { ensureRelay, removeRelay, type ScriptingRegistry } from "./relay-registration";
+import { createTelemetry, type TelemetryApi } from "./telemetry";
 
 type ScriptResult = { result?: unknown };
 export type CoordinatorApi = {
@@ -40,7 +41,7 @@ export type CoordinatorApi = {
     insertCSS(injection: { target: { tabId: number }; css: string }): Promise<void>;
     removeCSS(injection: { target: { tabId: number }; css: string }): Promise<void>;
   };
-  storage: { session: SessionArea };
+  storage: { session: SessionArea; local: SessionArea };
   /** The shortcuts Chrome assigned; no permission needed (the manifest declares the command). */
   commands: { getAll(): Promise<{ name?: string; shortcut?: string }[]> };
   tabs: {
@@ -88,9 +89,14 @@ export const isWikipediaUrl = (url: string | undefined): boolean => {
   }
 };
 
-export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.now) => {
-  // The write queue lives in this instance (Section 7.2), never in a module variable.
+/** Where batches go: production ships the endpoint empty (M1 PR I), so nothing is sent. */
+export type TelemetryTarget = Pick<TelemetryApi, "endpoint" | "fetch">;
+const NOWHERE: TelemetryTarget = { endpoint: "", fetch: () => Promise.resolve({ ok: false }) };
+
+export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.now, target: TelemetryTarget = NOWHERE) => {
+  // The write queues live in this instance (Section 7.2), never in a module variable.
   const store = createActiveGameStore(api.storage.session);
+  const telemetry = createTelemetry({ local: api.storage.local, ...target }, now);
   const readActive = async () => (await store.current()).value;
   /** Counters for the end-to-end suite (ADR-016 action item 3: one wake per page load at most). */
   const stats = { relayMessages: 0 };
@@ -108,6 +114,12 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     if (!res.ok) throw new Error("activeGame: stale after retries"); // nothing else writes it; see record-queue.ts
     if (res.value !== null) return false;
     await removeRelay(api.scripting);
+    if (res.previous !== null) {
+      // A game ended: its length, and a batch (M1 PR I).
+      const seconds = Math.min(MAX_SESSION_S, Math.max(0, Math.floor((now() - res.previous.startedAt) / 1000)));
+      await telemetry.count({ metric: "session_length_s", value: seconds });
+      await telemetry.flush();
+    }
     return true;
   };
 
@@ -173,7 +185,14 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     // next page reads the record only after it (record-queue, `current`).
     const [res] = await Promise.all([written, ensureRelay(api.scripting)]);
     if (!res.ok) throw new Error("activeGame: stale after retries"); // a relay left registered finds no game and removes itself
-    const arrival: Arrival = { held: res.previous?.held ?? null };
+    if (res.previous === null) {
+      // A summon (link travel and reloads keep the record): what waited goes first.
+      await telemetry.flush();
+      await telemetry.count({ metric: "summons", value: 1 });
+    } else if (res.previous.held && res.previous.lastPage.pageId !== page.pageId) {
+      await telemetry.count({ metric: "items_carried", value: 1 }); // arrived on another page holding it
+    }
+    const arrival: Arrival = { held: res.previous?.held ?? null, consent: await telemetry.state() };
     // Only once the move is in storage: the wizard moves here, the old tab's game
     // stops. A closed old tab is fine.
     if (res.previous && res.previous.tabId !== tabId) {
@@ -187,7 +206,7 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
       // at all, a dismissal already cleared it, possibly before ensureRelay above
       // registered the relay again, so the relay still has to go.
       await endGame(tabId);
-      return { held: null };
+      return { held: null, consent: arrival.consent };
     }
     return arrival;
   };
@@ -293,7 +312,25 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     return (res?.result as GameStatus | null | undefined) ?? null;
   };
 
-  return { toggleGame, gameReady, linkUsed, held, gameDismissed, pageStyle, relayPageLoaded, installed, endGame, inject, gameStatus, shortcut, stats };
+  return {
+    toggleGame,
+    gameReady,
+    linkUsed,
+    held,
+    gameDismissed,
+    pageStyle,
+    relayPageLoaded,
+    installed,
+    endGame,
+    inject,
+    gameStatus,
+    shortcut,
+    stats,
+    setConsent: telemetry.setConsent,
+    /** A sample from the game: only frame buckets come from there (the worker counts the rest). */
+    gameSample: telemetry.count,
+    crash: telemetry.crash,
+  };
 };
 
 export type Coordinator = ReturnType<typeof createCoordinator>;

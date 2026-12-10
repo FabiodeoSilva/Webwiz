@@ -28,7 +28,7 @@ import {
   QUOTE_MAX_UTF16_UNITS,
   SPEED_CAP_EM_S,
 } from "./limits.js";
-import { MESSAGES_VERSION, RES_ERRORS, SHORTCUT_MAX, type Arrival, type Res, type Shortcut } from "./messages.js";
+import { MESSAGES_VERSION, RES_ERRORS, SHORTCUT_MAX, type Arrival, type ConsentState, type Res, type Shortcut } from "./messages.js";
 import type {
   Anchor,
   BlockRef,
@@ -259,7 +259,9 @@ export const isPush = (x: unknown): x is Push => {
 };
 
 /** Reply to game.ready (M1): the item carried in through a link, or null. */
-export const isArrival = (x: unknown): x is Arrival => hasShape(x, ["held"]) && (x["held"] === null || isItem(x["held"]));
+export const isConsentState = (x: unknown): x is ConsentState =>
+  hasShape(x, ["telemetry", "crashReports", "asked"]) && typeof x["telemetry"] === "boolean" && typeof x["crashReports"] === "boolean" && typeof x["asked"] === "boolean";
+export const isArrival = (x: unknown): x is Arrival => hasShape(x, ["held", "consent"]) && (x["held"] === null || isItem(x["held"])) && isConsentState(x["consent"]);
 
 export const isShortcut = (x: unknown): x is Shortcut =>
   hasShape(x, ["shortcut"]) && typeof x["shortcut"] === "string" && x["shortcut"].length <= SHORTCUT_MAX;

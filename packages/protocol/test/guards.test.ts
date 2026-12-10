@@ -112,7 +112,15 @@ const CASES: Case[] = [
   ["isPropSnapshot", G.isPropSnapshot, S.PropSnapshotSchema, snapshots],
   ["isSavedSource", G.isSavedSource, S.SavedSourceSchema, sources],
   ["isItem", G.isItem, S.ItemSchema, [item, { ...item, snapshot: snapshots[2], source: sources[1], held: false, acquiredAt: 0 }]],
-  ["isArrival", G.isArrival, S.ArrivalSchema, [{ held: null }, { held: item }]],
+  [
+    "isArrival",
+    G.isArrival,
+    S.ArrivalSchema,
+    [
+      { held: null, consent: { telemetry: false, crashReports: false, asked: false } },
+      { held: item, consent: { telemetry: true, crashReports: false, asked: true } },
+    ],
+  ],
   ["isShortcut", G.isShortcut, S.ShortcutSchema, [{ shortcut: "Ctrl+Shift+X" }, { shortcut: "" }]],
   [
     "isRes(isPageRef)",

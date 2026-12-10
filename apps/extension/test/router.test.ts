@@ -8,14 +8,18 @@ const page = { lang: "en", pageId: 242672, rev: 1387199350 };
 
 const fakeCoordinator = () =>
   ({
-    gameReady: vi.fn(async () => ({ held: null })),
+    gameReady: vi.fn(async () => ({ held: null, consent: { telemetry: false, crashReports: false, asked: false } })),
     linkUsed: vi.fn(async () => true),
     held: vi.fn(async () => true),
     gameDismissed: vi.fn(async () => undefined),
     relayPageLoaded: vi.fn(async () => true),
     pageStyle: vi.fn(async () => true),
     shortcut: vi.fn(async () => "Ctrl+Shift+X"),
-  }) as unknown as Coordinator & Record<"gameReady" | "linkUsed" | "held" | "gameDismissed" | "relayPageLoaded" | "pageStyle" | "shortcut", ReturnType<typeof vi.fn>>;
+    crash: vi.fn(async () => undefined),
+    setConsent: vi.fn(async () => undefined),
+    gameSample: vi.fn(async () => undefined),
+  }) as unknown as Coordinator &
+    Record<"gameReady" | "linkUsed" | "held" | "gameDismissed" | "relayPageLoaded" | "pageStyle" | "shortcut" | "crash" | "setConsent" | "gameSample", ReturnType<typeof vi.fn>>;
 
 describe("message router: every message is checked first (Section 10.1)", () => {
   it.each([
@@ -60,7 +64,7 @@ describe("message router: every message is checked first (Section 10.1)", () => 
 
   it("dispatches game.ready with the sender's tab and the page", async () => {
     const c = fakeCoordinator();
-    expect(await handleMessage({ v: 1, t: "game.ready", page }, sender, RUNTIME, c)).toEqual({ ok: true, data: { held: null } });
+    expect(await handleMessage({ v: 1, t: "game.ready", page }, sender, RUNTIME, c)).toEqual({ ok: true, data: { held: null, consent: { telemetry: false, crashReports: false, asked: false } } });
     expect(c.gameReady).toHaveBeenCalledWith(4, page);
   });
 
@@ -90,7 +94,7 @@ describe("message router: every message is checked first (Section 10.1)", () => 
     expect(c.relayPageLoaded).toHaveBeenCalledWith(sender);
   });
 
-  it("accepts a valid crash report and drops it: no consent can exist before the Store (slice 4)", async () => {
+  it("passes a valid crash report on (the worker keeps it only with consent) and refuses any other shape", async () => {
     const report = {
       v: 1,
       where: "game",
@@ -102,7 +106,24 @@ describe("message router: every message is checked first (Section 10.1)", () => 
     const c = fakeCoordinator();
     expect(await handleMessage({ v: 1, t: "crash.report", report }, sender, RUNTIME, c)).toEqual({ ok: true, data: null });
     expect(await handleMessage({ v: 1, t: "crash.report", report: { ...report, message: "Toaster" } }, sender, RUNTIME, c)).toEqual({ ok: false, error: "invalid" });
+    expect(c.crash).toHaveBeenCalledTimes(1);
     expect([c.gameReady, c.gameDismissed, c.relayPageLoaded].every((f) => f.mock.calls.length === 0)).toBe(true);
+  });
+
+  it("passes consent.set on", async () => {
+    const c = fakeCoordinator();
+    expect(await handleMessage({ v: 1, t: "consent.set", telemetry: true, crashReports: false }, sender, RUNTIME, c)).toEqual({ ok: true, data: null });
+    expect(c.setConsent).toHaveBeenCalledWith(true, false);
+  });
+
+  it("takes only frame buckets from the game, in the closed list's bounds", async () => {
+    const c = fakeCoordinator();
+    expect(await handleMessage({ v: 1, t: "telemetry.count", metric: "frame_ms_bucket", value: 16 }, sender, RUNTIME, c)).toEqual({ ok: true, data: null });
+    expect(c.gameSample).toHaveBeenCalledWith({ metric: "frame_ms_bucket", value: 16 });
+    for (const [metric, value] of [["frame_ms_bucket", 17], ["summons", 1], ["session_length_s", 60], ["items_carried", 1]] as const) {
+      expect(await handleMessage({ v: 1, t: "telemetry.count", metric, value }, sender, RUNTIME, c)).toEqual({ ok: false, error: "invalid" });
+    }
+    expect(c.gameSample).toHaveBeenCalledTimes(1);
   });
 
   it("answers a relay with stale once no game is active, so it stops reporting", async () => {

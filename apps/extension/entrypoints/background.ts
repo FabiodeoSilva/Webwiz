@@ -3,6 +3,7 @@ import { defineBackground } from "wxt/utils/define-background";
 import { GAME_ENDED_KEY, GAME_INSTANCE_KEY } from "../lib/game-instance";
 import { readActiveGame } from "../lib/sw/active-game";
 import { createCoordinator, type CoordinatorApi } from "../lib/sw/coordinator";
+import { telemetryEndpoint } from "../lib/sw/endpoint";
 import { registerListeners, type ListenerApi } from "../lib/sw/listeners";
 import { handleMessage } from "../lib/sw/router";
 
@@ -10,7 +11,7 @@ export default defineBackground({
   type: "module",
   main() {
     const api = browser as unknown as CoordinatorApi;
-    const coordinator = createCoordinator(api);
+    const coordinator = createCoordinator(api, Date.now, { endpoint: telemetryEndpoint(), fetch: (url, init) => fetch(url, init) });
     // Synchronous, at the top of start-up: an event that wakes the worker is
     // missed if its listener is added later (extension doc, Section 6.1).
     registerListeners(browser as unknown as ListenerApi, {
