@@ -7,11 +7,23 @@ import type { ExtensionOptions } from "./e2e/fixtures";
 export default defineConfig<ExtensionOptions>({
   testDir: "e2e",
   fullyParallel: false,
-  workers: 1,
-  reporter: process.env["CI"] ? "github" : "list",
+  // Two workers (plan A0: kept after three green PR-lane runs in a row at the group 1 checkpoint).
+  // Wall-clock runs (timing, startup:reference) pass --workers=1. PW_WORKERS overrides.
+  workers: Number(process.env["PW_WORKERS"] ?? 2),
+  // Quiet output (ADR-022, decision 6): one dot per test, failures in full.
+  reporter: process.env["CI"] ? [["github"], ["dot"]] : "dot",
+  // Locally, measurement logs stay out of the output (ADR-022: quiet output); PW_VERBOSE=1 shows them. CI keeps them.
+  quiet: !process.env["CI"] && !process.env["PW_VERBOSE"],
   use: { trace: "off" },
   projects: [
     { name: "e2e", testIgnore: [/playtest\.spec\.ts/, /anchors-matrix\.spec\.ts/, /startup\.spec\.ts/, /tunneling\.spec\.ts/], use: { extensionPath: ".output/chrome-mv3-e2e", expectedLatencyMs: 0 } },
+    // The latency core (ADR-022): the specs that cross the authority, at 250 ms, in the
+    // pull-request lane. The whole suite at 250 ms ("latency-250") runs nightly.
+    { name: "latency-250-core", testMatch: /(latency|grab|relay|zero-idle-cost)\.spec\.ts/, use: { extensionPath: ".output/latency-250/chrome-mv3-e2e", expectedLatencyMs: 250 } },
+    // Wall-clock percentiles (ADR-022, decision 3): the @timing tests again with their time
+    // budgets asserted. Nightly only, in its own run with one worker; every other project
+    // runs the same tests with only their counted checks.
+    { name: "timing", grep: /@timing/, testIgnore: [/playtest\.spec\.ts/, /anchors-matrix\.spec\.ts/, /startup\.spec\.ts/, /tunneling\.spec\.ts/], use: { extensionPath: ".output/chrome-mv3-e2e", expectedLatencyMs: 0, timing: true } },
     { name: "latency-250", testIgnore: [/playtest\.spec\.ts/, /anchors-matrix\.spec\.ts/, /startup\.spec\.ts/, /tunneling\.spec\.ts/], use: { extensionPath: ".output/latency-250/chrome-mv3-e2e", expectedLatencyMs: 250 } },
     // S11's layout matrix (ADR-020): its own CI job, beside this suite (`pnpm test:matrix`).
     // fullyParallel so --shard splits its tests, not files (it's one file); still one worker.

@@ -16,7 +16,7 @@ const MIN_GAME_FRAMES = 1_000;
 const pct = (xs: number[], q: number) => [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.ceil(xs.length * q) - 1)] as number;
 type TraceEvent = { name: string; dur?: number; args?: { beginData?: { stackTrace?: { url: string }[] } } };
 
-test("the longest fixture runs at 50 fps or more while playing, within the frame budgets", async ({ context, serviceWorker }) => {
+test("the longest fixture runs at 50 fps or more while playing, within the frame budgets", { tag: "@timing" }, async ({ context, serviceWorker, timing }) => {
   test.setTimeout(120_000);
   const url = articleUrl(LONGEST_FIXTURE);
   const page = await context.newPage();
@@ -102,11 +102,15 @@ test("the longest fixture runs at 50 fps or more while playing, within the frame
       `game frame over ${g.length} frames: p95 ${pct(g, 0.95).toFixed(2)} ms, p99 ${pct(g, 0.99).toFixed(2)} ms, max ${Math.max(...g).toFixed(2)} ms; ` +
       `most in a frame: ${perf.maxGameWork.steps} steps, ${perf.maxGameWork.draws} draws; forced layouts from game.js: ${forced.length}; minor collections in 3 s of traced play: ${collections}`,
   );
-  expect(framesPerSecond).toBeGreaterThanOrEqual(50);
   // Summon → playable is gated in startup.spec.ts (ADR-019 amendment 1: a median of 5 summons).
   expect(g.length).toBeGreaterThanOrEqual(MIN_GAME_FRAMES);
-  expect(pct(g, 0.95)).toBeLessThanOrEqual(5);
-  expect(pct(g, 0.99)).toBeLessThanOrEqual(8);
+  // Wall clock: nightly and on the reference machine only (ADR-022, decision 3).
+  if (timing) {
+    expect(framesPerSecond).toBeGreaterThanOrEqual(50);
+    expect(pct(g, 0.95)).toBeLessThanOrEqual(5);
+    expect(pct(g, 0.99)).toBeLessThanOrEqual(8);
+  }
+  // Counted, every run (ADR-019): work per frame and no forced layout.
   expect(perf.maxGameWork.steps).toBeLessThanOrEqual(5);
   expect(perf.maxGameWork.draws).toBeLessThanOrEqual(1);
   expect(forced).toHaveLength(0);

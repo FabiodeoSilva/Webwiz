@@ -8,11 +8,12 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 
 ## Source of truth
 
-- `docs/architecture/WebWizard_Extension_Architecture.md` (v0.12): how the extension is built, ADR-005 to ADR-010, ADR-016 to ADR-021, spikes, CI gates, build order.
+- `docs/plans/M1.md`: the current plan, PR by PR, written by the architect. Build it; don't re-plan it.
+- `docs/architecture/WebWizard_Extension_Architecture.md` (v0.13): how the extension is built, ADR-005 to ADR-010 and ADR-016 to ADR-022, spikes, CI gates, build order.
 - `docs/architecture/WebWizard_Architecture_ADRs.md` (v1.9): cross-cutting decisions, ADR-001 to ADR-004 and ADR-011 to ADR-015.
+- **Read by section, never a whole doc** (they're about 290 KB together): `pnpm doc --index` lists every section; `pnpm doc "ADR-016"` or `pnpm doc "5.8"` prints one.
 - The extension doc wins on implementation detail; the ADR doc wins on cross-cutting decisions.
-- If the work needs something the docs don't cover, or would contradict them, stop and ask, or propose the doc or ADR change in the same PR. Don't invent architecture in code.
-- When code changes behavior the docs describe, update the docs in the same PR.
+- If the work needs something the docs don't cover, or would contradict them, stop and ask, or propose the doc change in the same PR. Don't invent architecture in code.
 
 ## Non-negotiable rules
 
@@ -33,25 +34,17 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 
 ## Current work (M1)
 
-F0 is merged (reports in the F0 week docs): normalization v1 frozen at `NORM_VERSION` 5, slice 3 built. M1, in this order (ADR-021's action items):
-
-1. **Finish F0:** the week 6 answers still open (3: the `Date.now` stub test for Planck; 5: the scan-frame test pooled until its sample is stable), and the F0 exit review against Section 16.1, with S1 round 1 open.
-2. **The default shortcut**, checked against Chrome's shortcuts and Wikipedia's Alt+Shift access keys.
-3. **Every element responds:** classifier tier 1 for everything, the four MVP materials, S10's coverage gate; hints, the selected target (Tab), inspect (Q), hit reactions; the element-count gate.
-4. **The pause menu** (Esc) and full restore on crash and navigation.
-5. **Link travel, basic:** touch a main-namespace link (F) and arrive holding one item in `activeGame`; saved anchors with context, the revision, `normVersion` and `copies`.
-6. **Consent and stats** end to end to a test sink; the production endpoint stays empty.
-7. **Spike S12,** ghost runs, local only; then S1's preset as the default.
-
-M2 (the Store, inventory in `local`, the other page actions, back/forward cache, updates, the badges notice) and M3 (combat) come after.
+F0 is merged: normalization v1 frozen at `NORM_VERSION` 5, slice 3 built; S1's first playtest round is with the owner. M1 follows `docs/plans/M1.md` in order: A0 (lean CI follow-ups), A (finish F0), B (shortcut), C (classifier tier 1), D (hints, selection, inspect), E (hit reactions), F (pause menu, restore), G (saved-anchor fields), H (link travel with a held item), I (consent and stats), J (S12 ghost runs), K (S1 preset, M1 exit review). M2 and M3 come after.
 
 **Not in M1:** servers, accounts, payments, chat, the Safari app, the browser version, sites other than Wikipedia.
 
 ## CI gates (must stay green)
 
-Zero idle cost · restore (fixture DOM byte-identical after dismiss) · import rules · `game.js` ≤ 400 KB gzipped · frame budget (≥ 50 fps on the longest fixture) · start-up (scan units before playable within each fixture's limit; the median of 5 summons fails CI only above 1,000 ms, and 500 ms is checked with `pnpm startup:reference` before each tester build) · page-action safety · latency (end-to-end at 250 ms) · telemetry (closed list, no page identifiers) · required permissions unchanged · normalization goldens match `normVersion` · S11 anchor invariance (text across skins; the layout matrix: pairwise on PRs, full on `main`).
+Zero idle cost · restore (fixture DOM byte-identical after dismiss) · import rules · `game.js` ≤ 400 KB gzipped · frame budget · start-up (scan units within each fixture's limit; time guard 1,000 ms in CI, 500 ms on the reference machine) · page-action safety · latency (the authority round trip at 250 ms) · telemetry (closed list, no page identifiers) · required permissions unchanged · no code generation · normalization goldens match `normVersion` · S11 anchor invariance.
 
-Never skip, disable or loosen a gate to get a build through. Fix the cause, or ask.
+**Lanes (ADR-022):** a PR that is ready for review runs every deterministic gate in one job (the end-to-end suite at 0 ms, the latency core at 250 ms, start-up at 0 ms; S11 pairwise and tunneling only when their code changes). The nightly lane runs the heavy and timing suites on `main`; the weekly lane runs S11's full matrix. Docs-only PRs and drafts run nothing; pushes to `main` run nothing.
+
+Never skip, disable or loosen a gate to get a build through. Fix the cause, or ask. **A red nightly comes first:** fix or explain it before merging anything else.
 
 ## Stack
 
@@ -76,24 +69,15 @@ tools/                   level-inspector, tuning-panel, fixture-capture
 
 ## Commands
 
-Fill these in as the scripts land, and keep them current:
-
-- `pnpm install`
-- `pnpm dev`: WXT development build with hot reload
-- `pnpm build`: production build of the extension
-- `pnpm test`: unit, golden and gate tests (Vitest), through Turborepo
-- `pnpm test:e2e`: Playwright with the unpacked extension, at 0 and 250 ms of latency
-- `pnpm test:latency`: the end-to-end suite at 250 ms only (its own CI job; the gates job runs the 0 ms half)
-- `pnpm lint`: ESLint, including the import rules
-- `pnpm typecheck`: TypeScript in every package (`sim` and `protocol` compile without the DOM library)
-- `pnpm gates`: permissions, bundle budget, no WebAssembly or remote code (needs `pnpm build` first)
-- `pnpm test:startup`: the start-up gate (Playwright) at 0 and 250 ms, its own CI job
-- `pnpm startup:reference`: the start-up gate with the 500 ms median limit, run on the reference machine before each tester build (ADR-019 amendment 2)
-- `pnpm test:tunneling`: slice 3f's tunneling measurement (Playwright scans the longest fixtures, the throws run in Node), in CI's start-up job
-- `pnpm test:matrix`: S11's layout matrix (Playwright); pairwise by default, the full matrix with `S11_MATRIX=full`
-- `pnpm check`: lint, typecheck, test, build and gates; `pnpm test:e2e`, `pnpm test:startup` and `pnpm test:matrix` cover the rest of the CI gates
-- `pnpm capture [--engine legacy|parsoid|both] [--content-only] [--skin ...] [--revisions] <Title> [<Title>...]`: save Wikipedia pages as fixtures in `packages/test-fixtures`, both HTML engines by default; `--content-only` keeps only the article content, for S5 pairs; `--skin vector|minerva|all` adds legacy Vector and the mobile skin, for S11; `--revisions` saves the revision before each captured legacy page, for S11's revision test (page views anonymous; contact details only from `WIKIMEDIA_CONTACT`)
-- `pnpm --filter @webwiz/protocol golden:update`: regenerate normalization goldens, only after bumping `NORM_VERSION`
+- `pnpm install` · `pnpm dev` (WXT, hot reload) · `pnpm build` (production)
+- **`pnpm verify`: the pull-request lane, locally, with quiet output. Run it before marking a PR ready.**
+- `pnpm doc --index` · `pnpm doc "<heading>"`: read the docs by section
+- `pnpm check`: lint, typecheck, unit tests, build, gates (no browser)
+- `pnpm test` (Vitest through Turborepo) · `pnpm lint` · `pnpm typecheck` · `pnpm gates` (after `pnpm build`)
+- `pnpm test:e2e` (0 and 250 ms, whole suite) · `pnpm test:latency` · `pnpm test:startup` · `pnpm test:tunneling` · `pnpm test:matrix` (pairwise; `S11_MATRIX=full` for all 360 layouts)
+- `pnpm startup:reference`: start-up against 500 ms, on the reference machine before each tester build
+- `pnpm capture [--engine legacy|parsoid|both] [--content-only] [--skin vector|minerva|all] [--revisions] <Title>...`: fixtures, never edited by hand (anonymous page views; contact from `WIKIMEDIA_CONTACT`)
+- `pnpm --filter @webwiz/protocol golden:update`: only after an approved `NORM_VERSION` bump
 
 ## Testing notes
 
@@ -102,8 +86,14 @@ Fill these in as the scripts land, and keep them current:
 - Requests to Wikipedia's API send an `Api-User-Agent` header, stay rare, and are cached per page and revision.
 - To load the unpacked extension, use the Chrome at `$CHROME_PATH` in cloud sessions, or Playwright's Chromium locally.
 
-## Working agreements
+## Working agreements (ADR-022)
 
-- Small PRs: one contract or slice at a time, with every gate green.
+- **Build now, test at checkpoints** (`docs/plans/M1.md`): inside a group, step PRs go into the group branch with `pnpm check` only; at the group's checkpoint, `pnpm verify` and the full suite run, then the group merges into `main`. `main` only receives fully tested groups.
+- **Local first:** open PRs as drafts; run `pnpm verify`; mark ready when it's green. CI runs once per ready PR. No empty commits to retrigger CI: ask the owner to rerun it.
+- **One PR per plan step,** stacks at most two deep. **The PR description is the change log:** what changed, a "Decisions" list, and anything the architect must rule on. Don't bump doc versions or add change-log entries; the architect consolidates the docs at each milestone's end. Docs record decisions; add "as built" notes only where behavior differs from the doc.
+- **Decide or ask:** decide anything reversible inside the docs and list it under "Decisions". Ask the architect only when a change is irreversible (saved formats, the protocol, normalization, permissions, the telemetry list), contradicts the docs, or changes a gate's threshold.
+- **Keep output small:** quiet reporters (`--reporter=dot`, `--output-logs=errors-only`); `gh run view --log-failed | grep -E "Error|✘|expect" | head`; never paste whole logs.
+- **Review to risk:** before marking ready, review your own diff against the 14 rules; a full code review once per milestone. Prove a new gate once by planting its violation; don't re-prove unchanged gates.
+- **Reports: one page,** per finished plan group or when blocked, as a Claude Doc: status from GitHub (merged, open, CI, the last nightly), decisions needed with a recommendation each, new risks, and measurements only when a budget moved more than 10% or failed. Link PRs instead of listing what landed.
 - Tests first for `protocol` and `sim`; they run in Node and must be deterministic.
-- Keep this file short. Add a rule here only if it applies to every session; details belong in the docs.
+- Keep this file short. Add a rule here only if it applies to every session.

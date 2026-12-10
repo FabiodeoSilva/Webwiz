@@ -96,7 +96,7 @@ Two consequences follow:
 
 ## ADR-001: Positions based on page meaning
 
-**Status:** Proposed · **Date:** 2026-11-30 · **Deciders:** Project owner, lead engineer
+**Status:** Accepted by the architect on the F0 exit review (2026-12-08) · **Date:** 2026-11-30 · **Deciders:** Project owner, lead engineer
 
 ### Context
 
@@ -591,7 +591,7 @@ Three shells mean three release pipelines and three sets of platform rules. That
 
 ## ADR-011: Who owns game state, and what Season 0 progress becomes
 
-**Status:** Owner decision accepted (Season 0 carries over as badges only, 2026-12-01); the rest Proposed · **Date:** 2026-12-01 · **Deciders:** Project owner, lead engineer
+**Status:** Owner decision accepted (Season 0 carries over as badges only, 2026-12-01); the rest accepted by the architect on the F0 exit review (2026-12-08) · **Date:** 2026-12-01 · **Deciders:** Project owner, lead engineer
 
 ### Context
 
@@ -672,7 +672,7 @@ The local authority adds a layer and asynchronous code paths to a game that coul
 
 ## ADR-012: How players meet: meeting places, events, echoes and haunts
 
-**Status:** Proposed · **Date:** 2026-12-01 · **Deciders:** Project owner, lead engineer, game designer
+**Status:** Accepted as direction by the architect on the F0 exit review (2026-12-08); details before multiplayer · **Date:** 2026-12-01 · **Deciders:** Project owner, lead engineer, game designer
 
 ### Context
 
@@ -880,7 +880,7 @@ Open chat is where much of the social fun lives, and where most of the risk and 
 
 ## ADR-014: Platform contracts: store identity, permissions and Wikimedia
 
-**Status:** Proposed · **Date:** 2026-12-01 · **Deciders:** Project owner, lead engineer
+**Status:** Accepted by the architect on the F0 exit review (2026-12-08) · **Date:** 2026-12-01 · **Deciders:** Project owner, lead engineer
 
 ### Context
 
@@ -936,7 +936,7 @@ Freezing permissions means future features (other sites) ask players for access 
 
 ## ADR-015: Money: cosmetics only
 
-**Status:** Owner decision accepted (cosmetics only, 2026-12-01); storefront details Proposed · **Date:** 2026-12-01 · **Deciders:** Project owner, lead engineer
+**Status:** Owner decision accepted (cosmetics only, 2026-12-01); the principle accepted by the architect on the F0 exit review (2026-12-08); storefront details Proposed · **Date:** 2026-12-01 · **Deciders:** Project owner, lead engineer
 
 ### Context
 

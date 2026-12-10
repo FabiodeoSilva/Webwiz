@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { PropPhysics } from "@webwiz/content";
 import { seededRng } from "@webwiz/protocol";
 import { buildLevel, type PlatformInput, type SolidInput } from "../src/level.js";
@@ -28,21 +28,35 @@ const run = (p: ReturnType<typeof setup>, steps: number) => {
   for (let i = 0; i < steps; i++) p.step();
 };
 
+/** Five seeded throws over 240 steps; the trace is every prop's state after each step. */
+const scenario = (seed: number) => {
+  const p = setup(level([line(500), line(300, 200, 600), line(700)], [{ x: 600, y: 400, w: 80, h: 100, blockId: 1 }]), seed);
+  const ids = [0, 1, 2, 3, 4].map((i) => p.addProp({ kind: "word", x: 100 + i * 150, y: 100, w: 40, h: 16 })!);
+  ids.forEach((id, i) => p.throwProp(id, 300 - i * 150, -200 + i * 60));
+  const trace: string[] = [];
+  for (let i = 0; i < 240; i++) {
+    p.step();
+    trace.push(JSON.stringify(p.props()));
+  }
+  return trace;
+};
+
 describe("prop physics (Section 5.8)", () => {
   it("is deterministic: the same seed and inputs give the same states, byte for byte", () => {
-    const scenario = (seed: number) => {
-      const p = setup(level([line(500), line(300, 200, 600), line(700)], [{ x: 600, y: 400, w: 80, h: 100, blockId: 1 }]), seed);
-      const ids = [0, 1, 2, 3, 4].map((i) => p.addProp({ kind: "word", x: 100 + i * 150, y: 100, w: 40, h: 16 })!);
-      ids.forEach((id, i) => p.throwProp(id, 300 - i * 150, -200 + i * 60));
-      const trace: string[] = [];
-      for (let i = 0; i < 240; i++) {
-        p.step();
-        trace.push(JSON.stringify(p.props()));
-      }
-      return trace;
-    };
     expect(scenario(7)).toEqual(scenario(7));
     expect(scenario(7)).not.toEqual(scenario(8)); // the throw's spin comes from the generator
+  });
+
+  it("ignores Planck's profiling clock: a constant Date.now gives the same trace (rule 3's exception)", () => {
+    const real = scenario(7);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(0);
+    try {
+      const frozen = scenario(7);
+      expect(clock).toHaveBeenCalled(); // Planck does read the clock, so the stub is exercised
+      expect(frozen).toEqual(real);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("lands a dropped prop on a line from above, and it settles to sleep", () => {
