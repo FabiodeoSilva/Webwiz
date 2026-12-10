@@ -52,6 +52,12 @@ export const ReqSchema = z.discriminatedUnion("t", [
   z.strictObject({ v, t: z.literal("inventory.take"), itemId: token(), expectedRev: rev }),
   /** The hand into the bag (M2 S1). */
   z.strictObject({ v, t: z.literal("inventory.stow"), expectedRev: rev }),
+  /**
+   * The item in hand, put down or thrown on a page it has no home on (M2 S3): it rests
+   * there, back in the bag once the wizard leaves. Like game.held, a hand write from the
+   * active game's confirmed state, with no rev; "full" when it would have no room to come back.
+   */
+  z.strictObject({ v, t: z.literal("inventory.rest"), itemId: token() }),
   /** A finished ghost run (S12): the worker keeps the last 3 per page in local storage; nothing is sent. */
   z.strictObject({ v, t: z.literal("ghost.save"), run: GhostRunSchema }),
   /** This page's ghost runs, newest first (reply: GhostRuns). */

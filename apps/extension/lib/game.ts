@@ -245,6 +245,11 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       latencyMs,
       delay: (ms) => new Promise<void>((resolve) => win.setTimeout(resolve, ms)),
     });
+    // The Store (M2 S1–S3) through the same interface and round trip: the worker decides.
+    const store = withLatency(createStoreClient(ask), {
+      latencyMs,
+      delay: (ms) => new Promise<void>((resolve) => win.setTimeout(resolve, ms)),
+    });
     const i18n = chromeI18n();
     // S12: this visit is recorded as a ghost run, kept on the device when the game leaves the page.
     const recorder = page ? createGhostRecorder({ page, widthPx: win.innerWidth, recordedAt: Date.now() }) : null;
@@ -272,6 +277,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       // Nothing on the page matches it exactly, so it stays (ADR-023, as built E2): say so.
       refused: () => targeting.notice(i18n?.getMessage("toastGrabRefused") || "toastGrabRefused", TOAST_MS),
       held: (item) => tell({ v: 1, t: "game.held", held: item }),
+      rest: (itemId) => store.restHeld(itemId),
+      restRefused: () => targeting.notice(message("toastRestFull"), TOAST_MS),
       observe: {
         grabbed: (t, grab, snapshot) => recorder?.event(t, { kind: "grab", grab, snapshot }),
         thrown: (t, msg) => recorder?.event(t, { kind: "throw", throw: msg }),
@@ -484,10 +491,6 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     // The bag (M2 S2): I opens it with empty hands, or stows what's held; it pauses
     // the loop like the pause menu. Every change goes through the Store (the worker)
     // at its rev, and the game shows it only once confirmed (ADR-011).
-    const store = withLatency(createStoreClient(ask), {
-      latencyMs,
-      delay: (ms) => new Promise<void>((resolve) => win.setTimeout(resolve, ms)),
-    });
     let bagState: BagStatus["state"] = "closed";
     let stowing = false;
     /** Bumped on every open and close: a reply to an older one is dropped. */

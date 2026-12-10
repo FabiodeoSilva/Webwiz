@@ -16,6 +16,8 @@ import {
   META_KEY,
   putInHand,
   removeItem,
+  restHand,
+  returnResting,
   SCHEMA_VERSION,
   stowHand,
   takeInHand,
@@ -104,6 +106,25 @@ export const createInventory = (local: SessionArea, now: () => number) => {
     remove: (itemId: string, expectedRev: number) => request((items) => removeItem(items, itemId), expectedRev),
     take: (itemId: string, expectedRev: number) => request((items) => takeInHand(items, itemId), expectedRev),
     stow: (expectedRev: number) => request(stowHand, expectedRev),
+    /** The hand left resting on the page (M2 S3): a hand write, at whatever rev the record has. */
+    async rest(itemId: string): Promise<Res<{ rev: number }>> {
+      await ready();
+      let refused: "invalid" | "full" | null = null;
+      const res = await store.write((items) => {
+        const next = restHand(items, itemId);
+        if (next.ok) return next.items;
+        refused = next.error;
+        return UNCHANGED;
+      });
+      if (!res.ok) return { ok: false, error: "stale" };
+      return refused ? { ok: false, error: refused } : { ok: true, data: { rev: res.rev } };
+    },
+    /** The wizard left the page (a game started anywhere, or ended): what rested there is back in the bag. */
+    async returnResting(): Promise<void> {
+      await ready();
+      const res = await store.write((items) => (items.some((i) => i.resting) ? returnResting(items) : UNCHANGED));
+      if (!res.ok) throw new Error("inventory: stale after retries"); // only the one worker writes it
+    },
     /**
      * What the game confirmed is in hand (null: thrown or put down). Returns what
      * was in hand before, or "full" when a different item was in hand and the bag

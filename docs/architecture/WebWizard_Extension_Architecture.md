@@ -743,6 +743,7 @@ type Item = {
   // and a text anchor has context: { before, after } (≤ 16 UTF-16 units each). protocol's savedSource builds it.
   // As built (M1 K2): source is optional; an item lifted on a special page has none (ADR-024, amendment 1).
   held: boolean;
+  resting?: true;                                                    // as built (M2 S3): left on a page it has no home on; never with held
   acquiredAt: number;
   origin: "local";                                                   // Season 0: never economy data (ADR-011)
   season: "s0";
@@ -778,6 +779,16 @@ type Item = {
   - *Nothing is optimistic: the game's requests go through `SaveAuthority` (`lib/store.ts`, the worker's messages, replies checked with protocol's `isInventory` and `isRev` guards; the latency build wraps it in `withLatency`), and the bag shows a change only once the Store confirms it. A take answered `stale` reads the record again and redraws the bag. While a take waits, I and Esc are ignored, so the bag can't close on an item the Store already moved to the hand. A stow reads the rev first and retries up to 3 times (a `stale` answer, or a hand that `game.held` hasn't written yet); a full bag answers with a toast and the item stays in hand. The hands are locked meanwhile (`props.lockHands`), so nothing already in the bag can be thrown.*
   - *A confirmed stow takes the prop out of the hands and off the page: its view and body go, its hole closes, and the room lets the object go (`heal`). A taken item arrives in hand as a link arrival does (`props.arrive`): on its own page it finds its spot and leaves its hole there; anywhere else it has no home.*
 
+- *As built (M2 S3), where items live:*
+  - *An item put down or thrown on its own page heals home as before; the throw clears the hand (`game.held` null) and the item leaves the Store.*
+  - *One put down or thrown where it has no home (a prop with no target here: carried in through a link, or taken from the bag away from its page) rests on that page: `resting: true` on the item, out of the hand and out of the bag view (`bagOf`), still in the record. The game asks the Store first (`inventory.rest`, `SaveAuthority.restHeld`, a hand write from the active tab like `game.held`, with no rev), then the room's throw. A room refusal puts it back in the Store's hand; a Store refusal (`full`) keeps it in hand, with a toast.*
+  - *Resting items count toward the 40, so there's always room for them to come back: `restHand` answers `full` with 40 out of hand. The 40 now counts the bag and the resting items together (`isConsistentInventory`, `addToBag`, `stowHand`, `putInHand`).*
+  - *They come back to the bag (`returnResting`) whenever the worker sees the wizard leave: on every `game.ready` (a link, a reload, any navigation the relay follows, a summon in another tab) and when the game ends. A closed tab or a crash leaves them resting until the next `game.ready`, which brings them back. Nothing is ever lost.*
+  - *Grabbed again on the page, a resting item goes back to the hand (`putInHand` takes it from wherever it is). It can't be taken from the bag or stowed while it rests.*
+  - *Back on its own page, a bagged item's hole stays closed: holes are cut only for props in play, and a stow closes its hole at once (S2).*
+  - *`resting` is an optional field on the saved item. `schemaVersion` stays 2: no build has saved a version 2 record without it, and version 2 records without it read as before.*
+  - *The write queue's read-back now compares records as data, whatever the key order (`canonical` in `record-queue.ts`). An item gaining `resting` was written, read back with its keys in the schema's order, judged "different", retried, and refused by its own second application. Older updates happened to keep the schema's key order.*
+
 ### 7.3 Following a link with the wizard
 
 ```
@@ -807,7 +818,7 @@ location.assign(link.href)  (only after the ok)
   - *Interact is **F**. The touched link is the nearest to the wizard's hands among page links whose line boxes (`Range.getClientRects`) meet the wizard's box, 4 px of slack, and link props whose box does. A click on a link prop follows it too, and the page under it gets no click. The click waits 350 ms first: a double click, or a click that ends a text selection, selects the prop's text instead (ADR-023, as built E3).*
   - *What goes along is the prop in hand, granted and not being thrown, as an `Item` with its saved anchor (`savedSource`, computed at the grant). Empty hands send `held: null`.*
   - *`game.ready`'s reply is `{ held: Item | null }`. The new page's game takes the item in hand through the room authority, like a grab, once the first level is in.*
-  - *Back on the item's own page (same language and page ID), it finds its spot again from the saved anchor (`liftableAtAnchor`, on screen or not) and, if the kind and text still match, opens its hole there and heals home as usual. The item is never on the page twice. Anywhere else it has no home: thrown, it rests where it lands until it's grabbed again or the wizard leaves without it, and then it's gone (one held item, ADR-021 decision 5; the M2 Store keeps items).*
+  - *Back on the item's own page (same language and page ID), it finds its spot again from the saved anchor (`liftableAtAnchor`, on screen or not) and, if the kind and text still match, opens its hole there and heals home as usual. The item is never on the page twice. Anywhere else it has no home: thrown, it rests where it lands until it's grabbed again or the wizard leaves without it, and then it's gone (one held item, ADR-021 decision 5; the M2 Store keeps items).* *As built (M2 S3, replacing #83 decision 3): it's no longer gone. It rests there until the wizard leaves the page, then it's back in the bag (Section 7.2).*
   - *An image from another page draws its file name in a frame, until drawing images from file names arrives with the Store (M2).*
   - *A refused `linkUsed` (another tab holds the game) navigates nowhere.*
   - *Not built yet: the toast and pause on an ineligible destination (the game just doesn't start there, as on any ineligible page).*
@@ -845,6 +856,8 @@ type Req =                                                    // game → servic
   | { v: 1; t: "inventory.remove"; itemId: string; expectedRev: number }
   | { v: 1; t: "inventory.setHeld"; itemId: string | null; expectedRev: number }   // as built (M2 S1): replaced by
                                                               // inventory.take { itemId, expectedRev } and inventory.stow { expectedRev }
+  | { v: 1; t: "inventory.rest"; itemId: string }             // as built (M2 S3): the hand left resting on a page it has no
+                                                              // home on; reply { rev }, or "full" / "invalid" (Section 7.2)
   | { v: 1; t: "progress.update"; patch: ProgressPatch }
   | { v: 1; t: "telemetry.count"; metric: MetricName; value: number }   // dropped if no consent
   | { v: 1; t: "crash.report"; report: ScrubbedReport }                 // dropped if no consent

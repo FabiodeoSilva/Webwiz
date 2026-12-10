@@ -2,8 +2,10 @@
 // in local storage, holds the hand and the bag: the hand is the one item with
 // `held: true`, the bag is every other item. Keeping both in one record makes a
 // move between them one write, so an item lives in exactly one place and can't
-// be duplicated or lost between two records. An item put down on a page is in
-// neither: it rests there, outside the Store (M2 S3 brings it back to the bag).
+// be duplicated or lost between two records. An item put down on a page it has no
+// home on rests there (`resting: true`, M2 S3): out of the hand and out of the bag
+// view, still in the record, and back in the bag once the wizard leaves the page.
+// One put down on its own page heals home and leaves the Store.
 //
 // Pure functions over the item list: the service worker applies them inside its
 // write queue, with `expectedRev` for the game's requests (Section 7.2).
@@ -21,20 +23,28 @@ export const SCHEMA_VERSION = 2;
 export type InventoryChange = { ok: true; items: Item[] } | { ok: false; error: "invalid" | "full" };
 
 export const handOf = (items: readonly Item[]): Item | null => items.find((i) => i.held) ?? null;
-export const bagOf = (items: readonly Item[]): Item[] => items.filter((i) => !i.held);
+/** The bag as the player sees it: neither in hand nor resting on the page. */
+export const bagOf = (items: readonly Item[]): Item[] => items.filter((i) => !i.held && !i.resting);
+/** Items left on the page the game is on (M2 S3): they come back to the bag when the wizard leaves. */
+export const restingOf = (items: readonly Item[]): Item[] => items.filter((i) => i.resting === true);
+/** Out of hand: the bag and the resting items, which need its room to come back (M2 S3). */
+const outOfHand = (items: readonly Item[]): Item[] => items.filter((i) => !i.held);
 
 const has = (items: readonly Item[], id: string) => items.some((i) => i.id === id);
-const bagged = (i: Item): Item => ({ ...i, held: false });
-const inHand = (i: Item): Item => ({ ...i, held: true });
+const bagged = ({ resting: _r, ...i }: Item): Item => ({ ...i, held: false });
+const inHand = ({ resting: _r, ...i }: Item): Item => ({ ...i, held: true });
 
-/** At most one in hand, every id once, at most MAX_BAG_ITEMS in the bag. */
+/** At most one in hand, never resting in hand, every id once, at most MAX_BAG_ITEMS out of hand. */
 export const isConsistentInventory = (items: readonly Item[]): boolean =>
-  items.filter((i) => i.held).length <= 1 && new Set(items.map((i) => i.id)).size === items.length && bagOf(items).length <= MAX_BAG_ITEMS;
+  items.filter((i) => i.held).length <= 1 &&
+  items.every((i) => !(i.held && i.resting)) &&
+  new Set(items.map((i) => i.id)).size === items.length &&
+  outOfHand(items).length <= MAX_BAG_ITEMS;
 
 /** A new item into the bag. */
 export const addToBag = (items: readonly Item[], item: Item): InventoryChange => {
   if (has(items, item.id)) return { ok: false, error: "invalid" };
-  if (bagOf(items).length >= MAX_BAG_ITEMS) return { ok: false, error: "full" };
+  if (outOfHand(items).length >= MAX_BAG_ITEMS) return { ok: false, error: "full" };
   return { ok: true, items: [...items, bagged(item)] };
 };
 
@@ -44,21 +54,21 @@ export const removeItem = (items: readonly Item[], id: string): InventoryChange 
 
 /** A bagged item into the hand; what was in hand goes to the bag in its place. */
 export const takeInHand = (items: readonly Item[], id: string): InventoryChange => {
-  if (!items.some((i) => i.id === id && !i.held)) return { ok: false, error: "invalid" };
+  if (!bagOf(items).some((i) => i.id === id)) return { ok: false, error: "invalid" };
   return { ok: true, items: items.map((i) => (i.id === id ? inHand(i) : i.held ? bagged(i) : i)) };
 };
 
 /** The hand into the bag. */
 export const stowHand = (items: readonly Item[]): InventoryChange => {
   if (!handOf(items)) return { ok: false, error: "invalid" };
-  if (bagOf(items).length >= MAX_BAG_ITEMS) return { ok: false, error: "full" };
-  return { ok: true, items: items.map(bagged) };
+  if (outOfHand(items).length >= MAX_BAG_ITEMS) return { ok: false, error: "full" };
+  return { ok: true, items: items.map((i) => (i.held ? bagged(i) : i)) };
 };
 
 /**
  * What the game confirmed is in hand (game.held, game.linkUsed): the item, or null
- * after a throw or put down (it rests on the page). An item already kept, in the
- * bag or in hand, moves to the hand; a different item in hand goes to the bag.
+ * after a homed item's throw or put down (it heals home). An item already kept, in
+ * the bag, in hand or resting, moves to the hand; a different item in hand goes to the bag.
  */
 export const putInHand = (items: readonly Item[], item: Item | null): InventoryChange => {
   const rest = items.filter((i) => !i.held && i.id !== item?.id);
@@ -70,3 +80,16 @@ export const putInHand = (items: readonly Item[], item: Item | null): InventoryC
   }
   return { ok: true, items: [...rest, inHand(item)] };
 };
+
+/**
+ * The item in hand, left on a page it has no home on (M2 S3): it rests there, out of
+ * the hand and out of the bag view. "full" when it would have no room to come back.
+ */
+export const restHand = (items: readonly Item[], id: string): InventoryChange => {
+  if (handOf(items)?.id !== id) return { ok: false, error: "invalid" };
+  if (outOfHand(items).length >= MAX_BAG_ITEMS) return { ok: false, error: "full" };
+  return { ok: true, items: items.map((i) => (i.held ? { ...i, held: false, resting: true as const } : i)) };
+};
+
+/** The wizard left the page (a new page, a reload, the game's end): everything resting comes back to the bag. */
+export const returnResting = (items: readonly Item[]): Item[] => items.map((i) => (i.resting ? bagged(i) : i));

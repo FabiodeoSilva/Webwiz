@@ -28,6 +28,7 @@ import {
   type ObjectId,
   type PageRef,
   type PropSnapshot,
+  type Res,
   type Rest,
   type RoomAuthority,
   type SavedSource,
@@ -192,6 +193,14 @@ export type PropsOptions = {
   refused(): void;
   /** game.held to the worker (ADR-024, decision 4): the item on every confirmed grab, null after a throw or put down. */
   held(item: Item | null): void;
+  /**
+   * The held item, about to be left on a page it has no home on (M2 S3): the Store
+   * marks it resting, so it comes back to the bag when the wizard leaves. Asked before
+   * the room's throw; a refusal ("full": no room to come back) keeps it in hand.
+   */
+  rest(itemId: string): Promise<Res<{ rev: number }>>;
+  /** A put down or throw kept in hand: the bag has no room for it to come back to. */
+  restRefused(): void;
   /** Confirmed room messages, for a ghost run (S12). */
   observe?: PropObserver;
 };
@@ -534,6 +543,10 @@ export const createProps = (o: PropsOptions) => {
     const spot = how === "place" ? placeAt(wizard, prop) : null;
     const here = anchorAt(read(), { x: s.x, y: s.y + s.h / 2 + 2 }) ?? prop.anchor;
     const predicted: Rest = { on: prop.anchor };
+    // No home on this page (M2 S3): it rests here, in the Store first, and comes back
+    // to the bag when the wizard leaves. A homed prop heals home instead. (Read while
+    // it's still "carried": heldItem() is only for a prop in hand.)
+    const kept = prop.target === null ? heldItem() : null;
     prop.phase = "throwing";
     const msg: ThrowMsg = {
       obj: prop.obj,
@@ -544,20 +557,31 @@ export const createProps = (o: PropsOptions) => {
       rest: predicted,
       flightMs: 0,
     };
-    void o.room
-      .throw(msg)
-      .then((res) => {
-        if (disposed || prop.phase !== "throwing") return;
-        if (!res.ok) {
-          prop.phase = "carried"; // stale: still ours in the hand
-          return;
-        }
-        o.held(null); // out of the hands: the next page starts empty-handed
-        if (spot) physics!.placeProp(prop.body!, spot.x, spot.y);
-        else physics!.throwProp(prop.body!, v.vx, v.vy);
-        prop.phase = "flying";
-        if (o.observe) prop.flight = { t0: o.now(), msg, keyframes: [], vy: 0 };
-      });
+    const allowed: Promise<boolean> = kept
+      ? o.rest(kept.id).then((r) => {
+          if (r.ok) return true;
+          if (!disposed && prop.phase === "throwing") {
+            prop.phase = "carried";
+            if (r.error === "full") o.restRefused();
+          }
+          return false;
+        })
+      : Promise.resolve(true);
+    void allowed.then(async (go) => {
+      if (!go || disposed || prop.phase !== "throwing") return;
+      const res = await o.room.throw(msg);
+      if (disposed || prop.phase !== "throwing") return;
+      if (!res.ok) {
+        prop.phase = "carried"; // stale: still ours in the hand
+        if (kept) o.held(kept); // and in the Store's hand again
+        return;
+      }
+      if (!kept) o.held(null); // out of the hands: the next page starts empty-handed (a resting item already left them)
+      if (spot) physics!.placeProp(prop.body!, spot.x, spot.y);
+      else physics!.throwProp(prop.body!, v.vx, v.vy);
+      prop.phase = "flying";
+      if (o.observe) prop.flight = { t0: o.now(), msg, keyframes: [], vy: 0 };
+    });
   };
 
   /** Where a resting prop is, as a Rest: the text or element under its bottom edge. */

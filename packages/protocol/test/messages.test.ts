@@ -54,6 +54,7 @@ describe("requests: game → service worker", () => {
     { v: 1, t: "inventory.remove", itemId: "item-1", expectedRev: 3 },
     { v: 1, t: "inventory.take", itemId: "item-1", expectedRev: 4 },
     { v: 1, t: "inventory.stow", expectedRev: 4 },
+    { v: 1, t: "inventory.rest", itemId: "it-1a2b" },
     { v: 1, t: "telemetry.count", metric: "summons", value: 1 },
     { v: 1, t: "telemetry.count", metric: "frame_ms_bucket", value: 33 },
     { v: 1, t: "consent.set", telemetry: true, crashReports: false },
