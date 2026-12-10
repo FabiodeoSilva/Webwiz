@@ -59,8 +59,15 @@ const grabAndDrop = async (page: Page, sw: Worker, w: Found, kind: string) => {
   return (await status(sw)).props.props.at(-1)!;
 };
 
-/** Double-clicks the prop's text and copies it. */
-const copyAt = async (page: Page, at: { x: number; y: number }) => {
+/**
+ * Double-clicks the prop's text and copies it. The wizard steps away first: inside his
+ * reach ring a double click grabs a word (ADR-024, decision 1), so text is selected
+ * outside it.
+ */
+const copyAt = async (page: Page, sw: Worker, at: { x: number; y: number }) => {
+  const away = at.x > 640 ? at.x - 400 : at.x + 400;
+  await gameCall(sw, TOASTER, "placeWizard", { x: away, y: at.y - 80 });
+  await expect.poll(async () => (await status(sw)).wizard.onGround).toBe(true);
   await page.evaluate((y) => window.scrollTo(0, y - 400), at.y);
   const view = await page.evaluate(() => ({ x: scrollX, y: scrollY }));
   await page.mouse.dblclick(at.x - view.x, at.y - view.y);
@@ -83,13 +90,13 @@ test("the wizard grabs words: a paragraph word and a link word draw in their sou
   expect(word.style).toEqual({ ...plain.style, family: word.style!.family });
   expect(plain.style.family.replace(/["']/g, "")).toContain(word.style!.family.replace(/["']/g, "").split(",")[0]!.trim());
   expect(word.linked).toBe(false);
-  expect(await copyAt(page, word.at!)).toBe(plain.text);
+  expect(await copyAt(page, serviceWorker, word.at!)).toBe(plain.text);
 
   const linked = await findWord(page, ".mw-parser-output > p a[href^='/wiki/']:not([href*=':'])", "^[A-Za-z]{5,}$");
   const link = await grabAndDrop(page, serviceWorker, linked, "link");
   expect(link.linked).toBe(true);
   expect(link.style!.color).toBe(linked.style.color); // the link's own color
-  expect(await copyAt(page, link.at!)).toBe(linked.text);
+  expect(await copyAt(page, serviceWorker, link.at!)).toBe(linked.text);
 
   await toggleGame(serviceWorker, TOASTER);
   await expect.poll(() => serialize(page)).toBe(before);
@@ -108,7 +115,7 @@ test("a grab on a heading takes the word under the point, not the whole heading"
   const first = await findWord(page, ".mw-parser-output h2", "^[A-Za-z]{3,}(?= [A-Za-z])");
   const heading = await grabAndDrop(page, serviceWorker, first, "heading");
   expect(heading.style!.sizePx).toBeCloseTo(first.style.sizePx, 1);
-  expect(await copyAt(page, heading.at!)).toBe(first.text);
+  expect(await copyAt(page, serviceWorker, heading.at!)).toBe(first.text);
   await toggleGame(serviceWorker, TOASTER);
   await expect.poll(() => serialize(page)).toBe(before);
 });

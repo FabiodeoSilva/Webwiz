@@ -4,8 +4,11 @@
 // locale file (rule 14); arrows and letters are shown as themselves.
 import type { Action } from "@webwiz/content";
 
-/** In the order the menu lists them; Esc (pause) is the game's own key, after them. */
-const ORDER: readonly Action[] = ["left", "right", "jump", "crouch", "grab", "cycle", "inspect", "interact", "recenter"];
+/**
+ * In the order the menu lists them (ADR-024, decision 1's table); the mouse in the
+ * reach ring, then Esc (pause, the game's own key), after them.
+ */
+const ORDER: readonly Action[] = ["left", "right", "jump", "drop", "grab", "putDown", "interact", "travel", "inspect", "cycle", "recenter"];
 const ARROWS: Readonly<Record<string, string>> = { ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓" };
 /** Keys with a name in the locale file. */
 const NAMED: Readonly<Record<string, string>> = { Space: "keySpace", Tab: "keyTab", Escape: "keyEsc" };
@@ -28,7 +31,12 @@ export const controlsList = (bindings: Readonly<Record<string, Action>>, t: T): 
       .map(([code]) => keyLabel(code, t))
       .join(" / "),
   ]).filter(([, keys]) => keys !== "");
-  return [...rows, [t("control_pause"), keyLabel("Escape", t)]];
+  return [
+    ...rows,
+    [t("control_click"), t("keyClick")],
+    [t("control_doubleClick"), t("keyDoubleClick")],
+    [t("control_pause"), keyLabel("Escape", t)],
+  ];
 };
 
 /** The line about the summon shortcut: the one assigned, or how to set one if Chrome assigned none. */

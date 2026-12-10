@@ -178,12 +178,20 @@ const textPart = (reading: Reading, el: Element, anchor: Anchor, unit: "characte
 };
 
 /**
+ * The page's topmost element at a viewport point. Our layers are hosts on <html>
+ * (ADR-007); the reach ring takes pointer events (ADR-024, decision 1), so the hit
+ * test looks past any element hung on <html> other than <body>.
+ */
+export const pageElementAt = (doc: Document, x: number, y: number): Element | null =>
+  doc.elementsFromPoint(x, y).find((el) => el.parentElement !== doc.documentElement || el === doc.body) ?? null;
+
+/**
  * What a grab at a document point would lift, or null: the innermost element under
  * the point with the liftable ability, inside the article and the reading.
  */
 export const liftableAt = (reading: Reading, classifier: Classifier, root: Element, point: PagePoint, grab: GrabGranularity): GrabTarget | null => {
   const s = scrollOf(reading.doc);
-  const hit = reading.doc.elementFromPoint(point.x - s.x, point.y - s.y); // our layers take no pointer events, so this is the page
+  const hit = pageElementAt(reading.doc, point.x - s.x, point.y - s.y);
   return hit ? liftableFrom(reading, classifier, root, hit, point, grab) : null;
 };
 

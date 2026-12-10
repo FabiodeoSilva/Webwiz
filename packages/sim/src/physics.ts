@@ -402,6 +402,19 @@ export const createPhysics = (opts: PhysicsOptions) => {
     prop.body.setAwake(true);
   };
 
+  /** Put down (ADR-024, decision 1): a dynamic prop at (x, y) px, upright and still, to rest where it's placed. */
+  const placeProp = (id: number, x: number, y: number): void => {
+    const prop = get(id);
+    prop.mode = "flying";
+    prop.body.setType("dynamic");
+    prop.body.setBullet(false);
+    prop.body.setTransform({ x: m(x), y: m(y) }, 0);
+    prop.body.setLinearVelocity({ x: 0, y: 0 });
+    prop.body.setAngularVelocity(0);
+    prop.body.setAwake(true);
+    posesAtStepStart.delete(id);
+  };
+
   /** Heal or drop: the prop leaves the simulation. */
   const removeProp = (id: number): void => {
     const prop = get(id);
@@ -498,6 +511,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     addProp,
     carry,
     throwProp,
+    placeProp,
     removeProp,
     step,
     surfaces,

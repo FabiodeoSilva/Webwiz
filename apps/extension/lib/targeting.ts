@@ -1,19 +1,22 @@
-// Targeting (extension doc, Section 5.11; ADR-021, decisions 3, 4 and 10): affordance
-// hints on up to 10 elements in reach, nearest first; one selected target, named in
-// the HUD; Tab cycles; Q opens the inspect card for the selected target.
+// Targeting (extension doc, Section 5.11; ADR-021, decisions 3 and 4; ADR-024, decision
+// 2): the elements in reach, nearest first; one selected target, named in the HUD; Tab
+// cycles; Q opens the inspect card for the selected target. One outline marks what E
+// would grab: the word (or element) of the selected target nearest the wizard's hands;
+// while the pointer is in the reach ring, the character under it instead.
 //
 // Everything here reads layout (boxes, computed styles), so it runs in the task after
 // the frame, never inside the frame (ADR-019). The frame only asks whether it's due.
 import { targetsInReach, type Classifier, type Reading, type Target } from "@webwiz/adapters";
 import {
-  HINT_REACH_PX,
   INSPECT_CSS_PROPERTIES,
   INSPECT_FALLBACK_PREFIX,
   INSPECT_MESSAGE_PREFIX,
-  MAX_HINTS,
+  MAX_TARGETS,
   TARGET_KINDS,
+  TARGET_REACH_PX,
+  type GrabGranularity,
 } from "@webwiz/content";
-import { createHints, createHud, type DocumentLayer, type InspectCard, type ScreenLayer } from "@webwiz/render";
+import { createHud, createOutline, type DocumentLayer, type InspectCard, type PageBox, type ScreenLayer } from "@webwiz/render";
 import type { Level, Wizard } from "@webwiz/sim";
 
 /** Targets are looked for again when the wizard has moved this far, px, or this long has passed, ms. */
@@ -23,13 +26,18 @@ const REFRESH_MS = 250;
 const NAME_CHARS = 40;
 const VALUE_CHARS = 60;
 
+type Point = { x: number; y: number };
+
 export type TargetingStatus = {
-  hints: { kind: string; tag: string }[];
+  /** The elements in reach, nearest first (Tab walks them). */
+  targets: { kind: string; tag: string }[];
   selected: { kind: string; tag: string; name: string } | null;
   card: InspectCard | null;
   announced: string;
   /** The short message on screen now (a refused grab), or null. */
   notice: string | null;
+  /** What the one outline marks: what E grabs ("word"), the character under the pointer, or the selected element when nothing in it can be grabbed. */
+  outline: { box: PageBox; of: "word" | "character" | "element" } | null;
 };
 
 export type TargetingOptions = {
@@ -42,6 +50,10 @@ export type TargetingOptions = {
   /** A localized string (rule 14); empty when the locale has no such message. */
   t: (key: string) => string;
   now: () => number;
+  /** What a grab at a document point would take (its box), or null; reads layout. */
+  preview(x: number, y: number, grain: GrabGranularity): PageBox | null;
+  /** The pointer, when it's in the reach ring (document px), or null. */
+  pointerInRing(): Point | null;
 };
 
 const clip = (s: string, n: number) => {
@@ -50,8 +62,12 @@ const clip = (s: string, n: number) => {
 };
 
 export const createTargeting = (o: TargetingOptions) => {
-  const hints = createHints(o.layer, MAX_HINTS);
+  const outline = createOutline(o.layer);
   const hud = createHud(o.screen);
+  let outlined: TargetingStatus["outline"] = null;
+  /** Where E grabs: the point of the outlined word in the selected target, or null. */
+  let grabPoint: Point | null = null;
+  let pointerSeen: Point | null = null;
   let targets: Target[] = [];
   let selected: Element | null = null;
   let card: InspectCard | null = null;
@@ -81,12 +97,40 @@ export const createTargeting = (o: TargetingOptions) => {
     };
   };
 
+  /** The point in a box nearest to `p`, nudged inside so the hit test lands in it. */
+  const nearestIn = (b: PageBox, p: Point): Point => ({
+    x: Math.min(Math.max(p.x, b.x + 1), b.x + b.w - 1),
+    y: Math.min(Math.max(p.y, b.y + 1), b.y + b.h - 1),
+  });
+
+  /** The word E would grab in the selected target, nearest the hands; the pointer's character wins while it's in the ring. */
+  const aimOutline = (w: Wizard, target: Target | undefined) => {
+    grabPoint = null;
+    const pointer = o.pointerInRing();
+    pointerSeen = pointer;
+    if (pointer) {
+      const box = o.preview(pointer.x, pointer.y, "character");
+      if (box) {
+        outlined = { box, of: "character" };
+        return;
+      }
+    }
+    if (!target) {
+      outlined = null;
+      return;
+    }
+    const hands = { x: w.x + w.w / 2 + w.facing * (w.w / 2), y: w.y + w.h * 0.4 };
+    const at = nearestIn(target.box, hands);
+    const box = o.preview(at.x, at.y, "word");
+    if (box) {
+      grabPoint = at;
+      outlined = { box, of: "word" };
+    } else outlined = { box: target.box, of: "element" };
+  };
+
   const show = () => {
     const i = selectedIndex();
-    hints.show(
-      targets.map((t) => t.box),
-      i,
-    );
+    outline.show(outlined?.box ?? null);
     const target = i >= 0 ? targets[i] : undefined;
     hud.select(target ? nameOf(target) : null);
     if (card && cardFor !== selected) {
@@ -100,6 +144,8 @@ export const createTargeting = (o: TargetingOptions) => {
     /** Is a search due (the frame asks; the work happens after it)? */
     due(w: Wizard): boolean {
       if (stale || wantCycle || wantInspect || !last) return true;
+      const p = o.pointerInRing();
+      if (p?.x !== pointerSeen?.x || p?.y !== pointerSeen?.y) return true;
       return Math.abs(w.x - last.x) >= MOVE_PX || Math.abs(w.y - last.y) >= MOVE_PX || o.now() - last.at >= REFRESH_MS;
     },
     /** The layout changed (a rescan swapped in): look again. */
@@ -112,13 +158,17 @@ export const createTargeting = (o: TargetingOptions) => {
     inspect() {
       wantInspect = true;
     },
+    /** Where E grabs now (the outlined word's point), or null: read inside the frame, so no layout. */
+    grabPoint: (): Point | null => grabPoint,
     /** The task after the frame: find what's in reach, apply Tab and Q, draw. */
     afterFrame(w: Wizard, level: Level) {
       const now = o.now();
+      const pointer = o.pointerInRing();
+      let aim = pointer?.x !== pointerSeen?.x || pointer?.y !== pointerSeen?.y;
       if (stale || !last || Math.abs(w.x - last.x) >= MOVE_PX || Math.abs(w.y - last.y) >= MOVE_PX || now - last.at >= REFRESH_MS) {
         last = { x: w.x, y: w.y, at: now };
         stale = false;
-        const r = HINT_REACH_PX;
+        const r = TARGET_REACH_PX;
         const near = level.platformsIn(w.x - r, w.y - r, w.x + w.w + r, w.y + w.h + r);
         targets = targetsInReach({
           reading: o.reading(),
@@ -129,14 +179,17 @@ export const createTargeting = (o: TargetingOptions) => {
           wizard: { x: w.x, y: w.y, w: w.w, h: w.h },
           reachPx: r,
           kinds: TARGET_KINDS,
-          max: MAX_HINTS,
+          max: MAX_TARGETS,
         });
         if (selectedIndex() < 0) selected = targets[0]?.el ?? null;
+        aim = true;
       }
       if (wantCycle) {
         wantCycle = false;
+        aim = true;
         if (targets.length > 0) selected = targets[(selectedIndex() + 1) % targets.length]?.el ?? null;
       }
+      if (aim) aimOutline(w, targets[selectedIndex()]); // hit tests only when something changed
       show();
       if (wantInspect) {
         wantInspect = false;
@@ -157,11 +210,12 @@ export const createTargeting = (o: TargetingOptions) => {
       const i = selectedIndex();
       const target = i >= 0 ? targets[i] : undefined;
       return {
-        hints: targets.map((t) => ({ kind: t.profile.kind, tag: t.el.localName })),
+        targets: targets.map((t) => ({ kind: t.profile.kind, tag: t.el.localName })),
         selected: target ? { kind: target.profile.kind, tag: target.el.localName, name: nameOf(target) } : null,
         card,
         announced: hud.announced(),
         notice: hud.noticeShown(),
+        outline: outlined,
       };
     },
     /** A short message on the HUD (it owns the screen layer's HUD): a refused grab. */
@@ -169,7 +223,7 @@ export const createTargeting = (o: TargetingOptions) => {
       hud.notice(text, ms);
     },
     dispose() {
-      hints.destroy();
+      outline.destroy();
       hud.destroy();
     },
   };

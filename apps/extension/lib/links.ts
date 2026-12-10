@@ -1,8 +1,9 @@
-// Link travel (extension doc, Sections 5.11, 5.13 and 7.3; M1 PR H). Interact (F)
-// uses the link the wizard touches: its box overlaps the link's line boxes
-// (Range.getClientRects, so a wrapped link counts by each line), or a link prop's
-// box. The nearest to the wizard's hands wins. A click on a link prop does the
-// same (ADR-023, decision 6).
+// Link travel (extension doc, Sections 5.11, 5.13 and 7.3; M1 PR H; ADR-024, decision
+// 1). Interact (F) uses the link the wizard touches: its box overlaps the link's line
+// boxes (Range.getClientRects, so a wrapped link counts by each line), or a link
+// prop's box, never the held prop. The nearest to the wizard's hands wins. V travels
+// through the held link prop; a click on a link prop does the same (ADR-023,
+// decision 6).
 //
 // Only the allowlist decides (adapters/wikipedia/pageActions.ts): a link to a
 // main-namespace article is followed; anything else shows its toast and does
@@ -29,7 +30,9 @@ export type LinkTravelOptions = {
   root: Element;
   /** The item in the wizard's hands, or null. */
   heldItem(): Item | null;
-  linksTouching(box: PageBox, slack: number): LinkProp[];
+  linksTouching(box: PageBox, slack: number, withHeld: boolean): LinkProp[];
+  /** The held prop, when it's a link. */
+  heldLink(): LinkProp | null;
   /** game.linkUsed to the worker: resolves true once it has recorded it. */
   linkUsed(linkText: string, held: Item | null): Promise<boolean>;
   /** A short message on the HUD. */
@@ -78,7 +81,7 @@ export const createLinkTravel = (o: LinkTravelOptions) => {
       if (lines.length === 0) continue;
       out.push({ kind: "page", el: a, distance: Math.min(...lines.map((r) => distanceTo(r, hands.x, hands.y))) });
     }
-    for (const prop of o.linksTouching({ x: w.x, y: w.y, w: w.w, h: w.h }, s)) {
+    for (const prop of o.linksTouching({ x: w.x, y: w.y, w: w.w, h: w.h }, s, false)) {
       const r = { left: prop.box.x - sx, top: prop.box.y - sy, right: prop.box.x + prop.box.w - sx, bottom: prop.box.y + prop.box.h - sy };
       out.push({ kind: "prop", prop, distance: distanceTo(r, hands.x, hands.y) });
     }
@@ -146,6 +149,13 @@ export const createLinkTravel = (o: LinkTravelOptions) => {
       }
       if (first.kind === "page") usePage(first.el);
       else useProp(first.prop);
+    },
+    /** V: travel through the held link prop; with no link in hand, nothing. */
+    travelHeld() {
+      if (travelling) return;
+      const prop = o.heldLink();
+      if (prop) useProp(prop);
+      else last = { touched: null, outcome: "nothing", reason: null, path: null };
     },
     /** A click on a link prop (ADR-023, decision 6). */
     click(prop: LinkProp) {

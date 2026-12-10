@@ -16,10 +16,17 @@ describe("pause menu controls (M1 PR F)", () => {
     expect(["ArrowLeft", "KeyA", "Space", "Tab", "Escape"].map((c) => keyLabel(c, t))).toEqual(["←", "A", "Space", "Tab", "Esc"]);
   });
 
-  it("lists every bound action with all its keys, then pause", () => {
+  it("lists every bound action with all its keys, then the mouse in the reach ring, then pause (ADR-024, decision 1)", () => {
     const rows = controlsList(DEFAULT_BINDINGS, t);
     const bound = new Set(Object.values(DEFAULT_BINDINGS));
-    expect(rows).toHaveLength(bound.size + 1);
+    expect(rows).toHaveLength(bound.size + 3);
+    expect(rows.find(([a]) => a === t("control_drop"))?.[1]).toBe("↓ / S");
+    expect(rows.find(([a]) => a === t("control_putDown"))?.[1]).toBe("R");
+    expect(rows.find(([a]) => a === t("control_travel"))?.[1]).toBe("V");
+    expect(rows.slice(-3, -1)).toEqual([
+      [t("control_click"), t("keyClick")],
+      [t("control_doubleClick"), t("keyDoubleClick")],
+    ]);
     expect(rows[0]).toEqual([t("control_left"), "← / A"]);
     expect(rows.find(([a]) => a === t("control_jump"))?.[1]).toBe("↑ / W / Space");
     expect(rows.at(-1)).toEqual([t("control_pause"), "Esc"]);
