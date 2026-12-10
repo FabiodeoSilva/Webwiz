@@ -676,3 +676,25 @@ describe("the Store's requests (M2 S1): writes from the active game's tab only",
     expect(await c.gameReady(1, page(9))).toMatchObject({ held: item("it-5") });
   });
 });
+
+describe("where items live (M2 S3): resting items come back to the bag when the wizard leaves", () => {
+  const rested = async (b: ReturnType<typeof setup>["b"]) => ((b.local.get("inventory") as { items: unknown[] } | undefined)?.items ?? []);
+  it("on the next game.ready (a link, a reload, another page) and when the game ends; rest from the active tab only", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    b.openTab(2);
+    await c.gameReady(1, page(7));
+    expect(await c.held(1, item("it-5"))).toBe(true);
+    expect(await c.inventory.rest(2, "it-5")).toEqual({ ok: false, error: "stale" });
+    expect(await c.inventory.rest(1, "it-5")).toMatchObject({ ok: true });
+    expect(await rested(b)).toEqual([{ ...item("it-5"), held: false, resting: true }]);
+    // The next page: back in the bag, and nothing arrives in hand.
+    expect(await c.gameReady(1, page(8))).toMatchObject({ held: null });
+    expect(await rested(b)).toEqual([{ ...item("it-5"), held: false }]);
+    // Grabbed again from the bag, left resting, then the game ends: back in the bag.
+    expect(await c.held(1, item("it-5"))).toBe(true);
+    expect(await c.inventory.rest(1, "it-5")).toMatchObject({ ok: true });
+    await c.endGame();
+    expect(await rested(b)).toEqual([{ ...item("it-5"), held: false }]);
+  });
+});

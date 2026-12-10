@@ -28,6 +28,8 @@ export type SaveAuthority = {
   takeItem(itemId: string, expectedRev: number): Promise<Res<{ rev: number }>>;
   /** The hand into the bag; "full" when the bag holds MAX_BAG_ITEMS (M2 S1). */
   stowHeld(expectedRev: number): Promise<Res<{ rev: number }>>;
+  /** The hand left resting on a page it has no home on; back in the bag when the wizard leaves (M2 S3). */
+  restHeld(itemId: string): Promise<Res<{ rev: number }>>;
 };
 
 export type ObjectState = "home" | "held" | "flying" | "resting";

@@ -43,6 +43,7 @@ const authority = (inv: InventoryStore): SaveAuthority => ({
   removeItem: (id, rev) => inv.remove(id, rev),
   takeItem: (id, rev) => inv.take(id, rev),
   stowHeld: (rev) => inv.stow(rev),
+  restHeld: (id) => inv.rest(id),
 });
 const data = <T>(r: Res<T>): T => {
   if (!r.ok) throw new Error(`expected ok, got ${r.error}`);
@@ -217,5 +218,33 @@ describe("quarantine (Section 7.2)", () => {
     expect(local.data.get("quarantine:42")).toEqual(raw);
     expect(local.data.has("inventory")).toBe(false);
     expect(data(await inv.add(item("n"), 0)).rev).toBe(1);
+  });
+});
+
+describe.each([0, 250] as const)("an item left on a page it has no home on, at %i ms (M2 S3)", (latencyMs) => {
+  it("rests out of hand and out of the bag, then comes back when the wizard leaves", { timeout: 20_000 }, async () => {
+    const inv = createInventory(area(), () => 7);
+    const a = withLatency(authority(inv), { latencyMs, delay: (ms) => new Promise((r) => setTimeout(r, ms)) });
+    expect(await inv.setHand({ ...item("it-h"), held: true })).toMatchObject({ ok: true });
+    expect(await a.restHeld("it-x")).toEqual({ ok: false, error: "invalid" }); // not in hand
+    const { rev } = data(await a.restHeld("it-h"));
+    const there = data(await a.getInventory());
+    expect(there.rev).toBe(rev);
+    expect(there.items).toEqual([{ ...item("it-h"), resting: true }]);
+    expect(await inv.held()).toBeNull();
+    expect(await a.takeItem("it-h", rev)).toEqual({ ok: false, error: "invalid" }); // on the page, not in the bag
+    await inv.returnResting();
+    expect(data(await a.getInventory()).items).toEqual([item("it-h")]);
+    await inv.returnResting(); // nothing resting: no write
+    expect(data(await a.getInventory()).rev).toBe(rev + 1);
+  });
+  it("refuses with no room to come back", { timeout: 20_000 }, async () => {
+    const inv = createInventory(area(), () => 7);
+    const a = withLatency(authority(inv), { latencyMs, delay: (ms) => new Promise((r) => setTimeout(r, ms)) });
+    let rev = 0;
+    for (let i = 0; i < 40; i++) rev = data(await a.addItem(item(`it-${i}`), rev)).rev;
+    expect(await inv.setHand({ ...item("it-h"), held: true })).toMatchObject({ ok: true });
+    expect(await a.restHeld("it-h")).toEqual({ ok: false, error: "full" });
+    expect((await inv.held())?.id).toBe("it-h");
   });
 });

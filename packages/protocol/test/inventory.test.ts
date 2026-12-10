@@ -9,6 +9,9 @@ import {
   isConsistentInventory,
   putInHand,
   removeItem,
+  restHand,
+  restingOf,
+  returnResting,
   stowHand,
   takeInHand,
   type Item,
@@ -23,7 +26,8 @@ const item = (id: string, held = false): Item => ({
   origin: "local",
   season: "s0",
 });
-const ids = (items: readonly Item[]) => items.map((i) => `${i.id}${i.held ? "*" : ""}`);
+const ids = (items: readonly Item[]) => items.map((i) => `${i.id}${i.held ? "*" : ""}${i.resting ? "~" : ""}`);
+const resting = (id: string): Item => ({ ...item(id), resting: true });
 const bagFull = () => Array.from({ length: MAX_BAG_ITEMS }, (_, i) => item(`b${i}`));
 const ok = (r: ReturnType<typeof addToBag>) => {
   if (!r.ok) throw new Error(`expected ok, got ${r.error}`);
@@ -120,5 +124,52 @@ describe("consistency", () => {
     expect(InventorySchema.safeParse({ rev: 3, items: [item("a", true), item("b", true)] }).success).toBe(false);
     expect(InventorySchema.safeParse({ rev: 3, items: [item("a"), item("a")] }).success).toBe(false);
     expect(InventorySchema.safeParse({ rev: 3, items: bagFull().concat(item("x")) }).success).toBe(false);
+  });
+});
+
+describe("resting on a page (M2 S3)", () => {
+  it("a homeless item left on a page rests there: out of hand, not in the bag", () => {
+    const items = ok(restHand([item("a", true), item("b")], "a"));
+    expect(ids(items)).toEqual(["a~", "b"]);
+    expect(handOf(items)).toBeNull();
+    expect(ids(bagOf(items))).toEqual(["b"]);
+    expect(ids(restingOf(items))).toEqual(["a~"]);
+    expect(isConsistentInventory(items)).toBe(true);
+  });
+  it("only the item in hand can be left resting", () => {
+    expect(restHand([item("a", true)], "b")).toEqual({ ok: false, error: "invalid" });
+    expect(restHand([item("a")], "a")).toEqual({ ok: false, error: "invalid" });
+  });
+  it("needs room to come back: resting items count toward the bag's 40", () => {
+    expect(restHand([...bagFull(), item("a", true)], "a")).toEqual({ ok: false, error: "full" });
+    const almost = [...bagFull().slice(1), resting("r")];
+    expect(addToBag(almost, item("n"))).toEqual({ ok: false, error: "full" });
+    expect(stowHand([...almost, item("h", true)])).toEqual({ ok: false, error: "full" });
+    expect(putInHand([...almost, item("h", true)], item("x"))).toEqual({ ok: false, error: "full" });
+  });
+  it("comes back to the bag when the wizard leaves the page: never lost", () => {
+    const back = returnResting([resting("a"), item("b"), resting("c"), item("h", true)]);
+    expect(ids(back)).toEqual(["a", "b", "c", "h*"]);
+    expect(back.every((i) => !("resting" in i))).toBe(true);
+    expect(returnResting([item("b")])).toEqual([item("b")]);
+  });
+  it("grabbed again, it moves to the hand: never twice", () => {
+    const items = ok(putInHand([resting("a"), item("b")], item("a", true)));
+    expect(ids(items)).toEqual(["b", "a*"]);
+    expect(items.every((i) => !("resting" in i))).toBe(true);
+  });
+  it("can't be taken from the bag or stowed while it rests on the page", () => {
+    expect(takeInHand([resting("a")], "a")).toEqual({ ok: false, error: "invalid" });
+    expect(stowHand([resting("a")])).toEqual({ ok: false, error: "invalid" });
+  });
+  it("a throw or put down of a homed item still removes it (it heals home); resting ones stay", () => {
+    expect(ids(ok(putInHand([item("h", true), resting("r")], null)))).toEqual(["r~"]);
+  });
+  it("is consistent only out of hand, and with 40 at most out of hand", () => {
+    expect(isConsistentInventory([{ ...item("a", true), resting: true }])).toBe(false);
+    expect(isConsistentInventory([...bagFull(), resting("r")])).toBe(false);
+    expect(isConsistentInventory([...bagFull().slice(1), resting("r"), item("h", true)])).toBe(true);
+    expect(InventorySchema.safeParse({ rev: 1, items: [{ ...item("a", true), resting: true }] }).success).toBe(false);
+    expect(InventorySchema.safeParse({ rev: 1, items: [resting("a")] }).success).toBe(true);
   });
 });

@@ -117,6 +117,8 @@ export const ItemSchema = z.strictObject({
    */
   source: SavedSourceSchema.optional(),
   held: z.boolean(),
+  /** Left on a page it has no home on (M2 S3): back in the bag when the wizard leaves. Never with `held`. */
+  resting: z.literal(true).optional(),
   acquiredAt: timestampMs,
   /** Season 0: never economy data (ADR-011). */
   origin: z.literal("local"),

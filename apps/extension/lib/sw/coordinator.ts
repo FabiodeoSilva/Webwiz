@@ -121,6 +121,7 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     const res = await store.write((game) => (game === null || (tabId !== undefined && game.tabId !== tabId) ? UNCHANGED : null));
     if (!res.ok) throw new Error("activeGame: stale after retries"); // nothing else writes it; see record-queue.ts
     if (res.value !== null) return false;
+    await inventory.returnResting(); // the wizard left: what rested on the page is back in the bag (M2 S3)
     await removeRelay(api.scripting);
     if (res.previous !== null) {
       // A game ended: its length, and a batch (M1 PR I).
@@ -197,6 +198,9 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     // next page reads the record only after it (record-queue, `current`).
     const [res] = await Promise.all([written, ensureRelay(api.scripting)]);
     if (!res.ok) throw new Error("activeGame: stale after retries"); // a relay left registered finds no game and removes itself
+    // A game starting anywhere means the wizard left the page he was on (a link, a
+    // reload, another tab): what rested there is back in the bag (M2 S3).
+    await inventory.returnResting();
     // The hand is in the Store (M2 S1): it outlives the game and the browser session.
     const hand = await inventory.held();
     if (res.previous === null) {
@@ -259,6 +263,7 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     remove: async (tabId: number, itemId: string, expectedRev: number) => ((await holdsGame(tabId)) ? inventory.remove(itemId, expectedRev) : STALE),
     take: async (tabId: number, itemId: string, expectedRev: number) => ((await holdsGame(tabId)) ? inventory.take(itemId, expectedRev) : STALE),
     stow: async (tabId: number, expectedRev: number) => ((await holdsGame(tabId)) ? inventory.stow(expectedRev) : STALE),
+    rest: async (tabId: number, itemId: string) => ((await holdsGame(tabId)) ? inventory.rest(itemId) : STALE),
   };
 
   /**

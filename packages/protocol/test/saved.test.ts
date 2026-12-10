@@ -42,6 +42,7 @@ type DocItem = {
     context?: { before: string; after: string } | undefined;
   } | undefined;
   held: boolean;
+  resting?: true | undefined;
   acquiredAt: number;
   origin: "local";
   season: "s0";

@@ -110,6 +110,29 @@ describe("the write queue (extension doc, Section 7.2)", () => {
     expect(res).toMatchObject({ ok: false, reason: "stale" });
   });
 
+  it("reads a write back as itself whatever the key order its codec decodes to (M2 S3)", async () => {
+    // A codec that, like Zod, gives keys in its own order: { a, b } whatever was written.
+    const ordered: RecordCodec<Record<string, number>> = {
+      key: "pair",
+      decode: (raw) => {
+        const r = raw as { rev: number; v: { a?: number; b?: number } };
+        return { rev: r.rev, value: { ...(r.v.a !== undefined ? { a: r.v.a } : {}), ...(r.v.b !== undefined ? { b: r.v.b } : {}) } };
+      },
+      encode: ({ rev, value }) => ({ rev, v: value }),
+      empty: {},
+    };
+    const { area, sets } = fakeArea();
+    const q = createRecordQueue(area, ordered);
+    let applied = 0;
+    const res = await q.write(() => {
+      applied++;
+      return { b: 2, a: 1 };
+    });
+    expect(res).toMatchObject({ ok: true, rev: 1 });
+    expect(applied).toBe(1); // not re-applied to its own result
+    expect(sets()).toBe(1);
+  });
+
   it("writes nothing for an update that returns UNCHANGED", async () => {
     const { area, sets } = fakeArea();
     const q = createRecordQueue(area, codec);

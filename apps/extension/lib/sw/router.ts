@@ -64,6 +64,8 @@ export const handleMessage = async (raw: unknown, sender: Sender, runtimeId: str
         return await coordinator.inventory.take(tabId, msg.itemId, msg.expectedRev);
       case "inventory.stow":
         return await coordinator.inventory.stow(tabId, msg.expectedRev);
+      case "inventory.rest":
+        return await coordinator.inventory.rest(tabId, msg.itemId);
       default:
         // Progress arrives later (its payload isn't specified yet).
         return { ok: false, error: "internal" };

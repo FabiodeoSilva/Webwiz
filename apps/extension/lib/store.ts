@@ -21,5 +21,6 @@ export const createStoreClient = (ask: (request: unknown) => Promise<unknown>): 
     removeItem: (itemId: string, expectedRev: number) => rev({ v: 1, t: "inventory.remove", itemId, expectedRev }),
     takeItem: (itemId: string, expectedRev: number) => rev({ v: 1, t: "inventory.take", itemId, expectedRev }),
     stowHeld: (expectedRev: number) => rev({ v: 1, t: "inventory.stow", expectedRev }),
+    restHeld: (itemId: string) => rev({ v: 1, t: "inventory.rest", itemId }),
   };
 };

@@ -480,5 +480,9 @@
   "toastBagUnavailable": {
     "message": "The bag can't be reached right now. Try again in a moment.",
     "description": "The bag (M2 S2). Toast when the Store didn't answer."
+  },
+  "toastRestFull": {
+    "message": "Your bag is full, so this can't be left here: it would have nowhere to come back to. It stays in your hands.",
+    "description": "Where items live (M2 S3). Toast when an item with no home on this page can't be put down or thrown because the bag has no room for it to return to."
   }
 }
