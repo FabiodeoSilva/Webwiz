@@ -92,7 +92,7 @@ test.describe("the relay (ADR-016)", () => {
     await expect.poll(async () => workerState(serviceWorker)).toMatchObject({ registered: [], activeGame: null });
   });
 
-  test("summoning in a second tab moves the wizard there", async ({ context, serviceWorker }) => {
+  test("summoning in a second tab moves the wizard there, once the player brings him (M2 N3)", async ({ context, serviceWorker }) => {
     const first = await context.newPage();
     await first.goto(KETTLE);
     await toggleGame(serviceWorker, KETTLE);
@@ -101,6 +101,8 @@ test.describe("the relay (ADR-016)", () => {
     const second = await context.newPage();
     await second.goto(WHISTLE);
     await toggleGame(serviceWorker, WHISTLE);
+    await expect.poll(async () => (await gameStatus(serviceWorker, WHISTLE))?.menu, { timeout: 15_000 }).toBe("claim");
+    await second.keyboard.press("Enter"); // Bring him here
     await expect.poll(async () => (await workerState(serviceWorker)).activeGame?.lastPage?.pageId).toBe(4212346);
     await expect.poll(() => htmlChildren(first)).toBe(2); // game.stop reached the first tab
     expect(await gameStatus(serviceWorker, KETTLE)).toBeNull();

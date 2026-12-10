@@ -27,7 +27,9 @@ export type BagStatus = { state: "closed" | "opening" | "open" | "taking"; shown
 /** The back/forward cache (M2 N1): how often this page's game went into it, and how often it resumed after the worker's answer. */
 export type CacheStatus = { stored: number; resumed: number };
 
-export type GameStatus = PlayStatus & { page: PageRef | null; menu: PauseView | null; bag: BagStatus; ghost: GhostStatus; cache: CacheStatus };
+/** Once-per-profile notices this game showed (M2 N3). */
+export type NoticesStatus = { shown: string[] };
+export type GameStatus = PlayStatus & { page: PageRef | null; menu: PauseView | null; bag: BagStatus; ghost: GhostStatus; cache: CacheStatus; notices: NoticesStatus };
 
 export type GameInstance = {
   dismiss(): void;
