@@ -20,7 +20,10 @@ class LazyElement {
   #classes: string[] | null = null;
   #attrs: Record<string, string> | null = null;
   #children: NormNode<Node>[] | null = null;
-  constructor(readonly ref: Element) {}
+  constructor(
+    readonly ref: Element,
+    readonly skip: Element | null,
+  ) {}
   get tag(): string {
     return (this.#tag ??= this.ref.tagName.toLowerCase());
   }
@@ -54,7 +57,8 @@ class LazyElement {
     if (this.#children === null) {
       const children: NormNode<Node>[] = [];
       for (let child = this.ref.firstChild; child; child = child.nextSibling) {
-        const c = convert(child);
+        if (child === this.skip) continue; // the subtree another reading covers (ADR-024, decision 6)
+        const c = convert(child, this.skip);
         if (c) children.push(c);
       }
       this.#children = children;
@@ -63,10 +67,11 @@ class LazyElement {
   }
 }
 
-const convert = (node: Node): NormNode<Node> | null => {
+const convert = (node: Node, skip: Element | null): NormNode<Node> | null => {
   if (node.nodeType === TEXT_NODE) return { type: "text", text: node.nodeValue ?? "", ref: node };
   if (node.nodeType !== ELEMENT_NODE) return null; // comments and the like carry no text
-  return new LazyElement(node as Element);
+  return new LazyElement(node as Element, skip);
 };
 
-export const toNormTree = (root: Element): NormNode<Node> => new LazyElement(root);
+/** The tree under `root`; with `skip`, without that element and everything in it (the rest of the page around the article). */
+export const toNormTree = (root: Element, skip: Element | null = null): NormNode<Node> => new LazyElement(root, skip);

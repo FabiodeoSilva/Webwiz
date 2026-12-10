@@ -27,24 +27,25 @@ const REPORTED = ["United_States", "List_of_tea_companies"];
 // code, not raising a number. A fixture missing here fails, so a new one is calibrated
 // in its own PR.
 const UNIT_LIMIT: Record<string, number> = {
-  // Calibrated 2026-12-08 (10 runs × 5 summons, local Chromium): the most seen, then the limit.
-  "Chinese_characters/legacy": 3791, // 2,527
-  "Emoji/legacy": 3324, // 2,216
-  "Hebrew_alphabet/legacy": 8615, // 5,743
-  "Kettle/legacy": 1713, // 1,142
-  "Kettle/parsoid": 1631, // 1,087
-  "List_of_tea_companies/legacy": 1848, // 1,232
-  "List_of_tea_companies/parsoid": 1850, // 1,233
-  "Mount_Everest/legacy": 5204, // 3,469
-  "Mount_Everest/parsoid": 5387, // 3,591
-  "Photosynthesis/legacy": 3000, // 2,000
-  "Photosynthesis/parsoid": 3120, // 2,080
-  "Pythagorean_theorem/legacy": 3672, // 2,448
-  "Pythagorean_theorem/parsoid": 3684, // 2,456
-  "Toaster/legacy": 1694, // 1,129
-  "Toaster/parsoid": 1274, // 849
-  "United_States/legacy": 8231, // 5,487
-  "United_States/parsoid": 8277, // 5,518
+  // Calibrated 2026-12-10 (10 runs × 5 summons, local Chromium), with the boxes pass at one
+  // unit per element (ADR-024, decision 6; it was eight): the most seen, then the limit.
+  "Chinese_characters/legacy": 7830, // 5,220
+  "Emoji/legacy": 5124, // 3,416
+  "Hebrew_alphabet/legacy": 14342, // 9,561
+  "Kettle/legacy": 1250, // 833
+  "Kettle/parsoid": 1268, // 845
+  "List_of_tea_companies/legacy": 2301, // 1,534
+  "List_of_tea_companies/parsoid": 2355, // 1,570
+  "Mount_Everest/legacy": 9210, // 6,140
+  "Mount_Everest/parsoid": 9533, // 6,355
+  "Photosynthesis/legacy": 4592, // 3,061
+  "Photosynthesis/parsoid": 4647, // 3,098
+  "Pythagorean_theorem/legacy": 4208, // 2,805
+  "Pythagorean_theorem/parsoid": 4286, // 2,857
+  "Toaster/legacy": 1637, // 1,091
+  "Toaster/parsoid": 1661, // 1,107
+  "United_States/legacy": 11934, // 7,956
+  "United_States/parsoid": 12072, // 8,048
 };
 
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;

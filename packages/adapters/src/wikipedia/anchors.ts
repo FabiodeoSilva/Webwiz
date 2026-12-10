@@ -14,8 +14,9 @@ export type PageBox = { x: number; y: number; w: number; h: number };
 /** One reading of the article: its blocks, mapped to the live DOM, and a resolver over them. */
 export type Reading = { readonly blocks: readonly NormBlock<Node>[]; readonly table: BlockTable; readonly doc: Document };
 
-export const readPage = (root: Element): Reading => {
-  const blocks = normalize(toNormTree(root), { spans: true });
+/** The page's reading under `root`; with `skip`, without that subtree (the rest of the page around the article; ADR-024, decision 6). */
+export const readPage = (root: Element, skip: Element | null = null): Reading => {
+  const blocks = normalize(toNormTree(root, skip), { spans: true });
   return { blocks, table: blockTable(blocks), doc: root.ownerDocument };
 };
 

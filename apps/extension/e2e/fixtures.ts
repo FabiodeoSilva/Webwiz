@@ -90,7 +90,8 @@ export const serialize = (page: Page): Promise<string> =>
 export const pageLooks = (page: Page): Promise<string> =>
   page.evaluate(() => {
     const ours = [...CSS.highlights.keys()].filter((k) => String(k).startsWith("ww-"));
-    const els = [...document.querySelectorAll("#mw-content-text :is(img, a, h2, h3), #mw-content-text p:nth-of-type(-n+5)")];
+    // The article, and the page around it (ADR-024, decision 6: holes anywhere in body).
+    const els = [...document.querySelectorAll("#mw-content-text :is(img, a, h2, h3), #mw-content-text p:nth-of-type(-n+5), body :is(header, nav, footer, #footer, #p-views, .vector-toc, #mw-panel) a")];
     const looks = els.map((el) => {
       const c = getComputedStyle(el);
       return `${c.visibility} ${c.color} ${c.textDecorationLine}`;

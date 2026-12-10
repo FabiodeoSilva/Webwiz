@@ -150,11 +150,11 @@ test("a grab that can't be matched exactly is refused with a toast, and nothing 
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(TOASTER);
   // Arrange a target no exact selector can reach: an image nested past the selector's
-  // 48 levels. (The test's own change to the page, made before the game starts.)
+  // 64 levels from body. (The test's own change to the page, made before the game starts.)
   const img = await page.evaluate(async () => {
     const el = document.querySelector<HTMLImageElement>(".mw-parser-output figure img")!;
     let inner: Element = el;
-    for (let i = 0; i < 50; i++) {
+    for (let i = 0; i < 70; i++) {
       const span = document.createElement("span");
       inner.replaceWith(span);
       span.append(inner);

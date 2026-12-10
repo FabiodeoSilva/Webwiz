@@ -73,4 +73,22 @@ describe("targets in reach (Section 5.11)", () => {
     expect(targetsInReach({ ...q, solidsNear: true }).map((t) => t.el.id)).toEqual(["p1", "img"]);
     expect(targetsInReach({ ...q, solidsNear: true, max: 1 })).toHaveLength(1);
   });
+
+  it("ranks images first within their preference distance, and ahead of anything else at a tie (ADR-024, decision 6)", () => {
+    const { root, reading } = page();
+    const q = {
+      reading, classifier: createClassifier(RULES), root,
+      blockIds: [blockOf(reading, "p1"), blockOf(reading, "h")],
+      solidsNear: true,
+      wizard: { x: 420, y: 40, w: 18, h: 44 }, // the paragraph is 20 px away, the image 62 px
+      reachPx: 96, kinds: ["heading", "paragraph", "link", "image"], max: 10,
+    };
+    expect(targetsInReach(q).map((t) => t.el.id)).toEqual(["p1", "h", "img"]);
+    expect(targetsInReach({ ...q, prefer: { kinds: ["image"], px: 48 } }).map((t) => t.el.id)).toEqual(["img", "p1", "h"]);
+    // Standing on it: the image and a link both touch the wizard; the image wins the tie.
+    const on = { ...q, blockIds: [blockOf(reading, "p1")], wizard: { x: 40, y: 0, w: 480, h: 40 } };
+    expect(targetsInReach({ ...on, prefer: { kinds: ["image"], px: 48 } }).map((t) => t.el.id)[0]).toBe("img");
+    expect(targetsInReach(on).map((t) => t.el.id)[0]).toBe("a1");
+    expect(targetsInReach({ ...q, prefer: { kinds: ["image"], px: 48 } })[0]!.distance).toBe(62); // the real gap is kept
+  });
 });
