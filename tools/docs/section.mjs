@@ -15,6 +15,7 @@ const DOCS = [
   ["extension", "docs/architecture/WebWizard_Extension_Architecture.md"],
   ["adrs", "docs/architecture/WebWizard_Architecture_ADRs.md"],
   ["adr-023", "docs/architecture/ADR-023-holes-and-tangible-props.md"],
+  ["adr-024", "docs/architecture/ADR-024-everything-is-playable.md"],
 ];
 
 function sections(path) {
