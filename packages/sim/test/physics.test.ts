@@ -199,6 +199,22 @@ describe("prop physics (Section 5.8)", () => {
     expect(p.prop(id)).toMatchObject({ x: expect.closeTo(160, 5), y: expect.closeTo(80, 5) });
   });
 
+  it("puts a carried prop down upright, at rest, standing on the line (ADR-024, decision 1)", () => {
+    const p = setup();
+    const id = p.addProp({ kind: "word", x: 100, y: 100, w: 40, h: 16 })!;
+    p.carry(id, 160, 80);
+    p.step();
+    p.placeProp(id, 300, 500 - 8);
+    expect(p.prop(id)).toMatchObject({ x: 300, y: 492, angle: 0, vx: 0, vy: 0 });
+    expect(p.prop(id).mode).not.toBe("carried");
+    run(p, 120);
+    const s = p.prop(id);
+    expect(s.x).toBeCloseTo(300, 0);
+    expect(Math.abs(s.y + s.h / 2 - 500)).toBeLessThan(1.5);
+    expect(Math.abs(s.angle)).toBeLessThan(0.01);
+    expect(s.mode).toBe("resting");
+  });
+
   it("caps a throw at the lower of throwSpeedMax and the ADR-001 speed cap", () => {
     const p = setup();
     expect(p.speedCapPx).toBe(Math.min(DEFAULT_PROP_PHYSICS.throwSpeedMax, 511 * 14));

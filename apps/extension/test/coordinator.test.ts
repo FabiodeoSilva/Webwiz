@@ -174,7 +174,7 @@ describe("summon and dismiss", () => {
 });
 
 describe("page.style: holes (ADR-023)", () => {
-  const IMG = "#mw-content-text > *:nth-child(1) > *:nth-child(7)";
+  const IMG = "body > *:nth-child(1) > *:nth-child(7)";
   it("inserts the new stylesheet before removing the old, for the active game's tab", async () => {
     const { b, c } = setup();
     b.openTab(1);
@@ -287,8 +287,9 @@ describe("game.linkUsed: following a link with the item in hand (Section 7.3; M1
     expect(await c.linkUsed(1, "Kettle", item("it-1"))).toBe(true);
     expect(stored(b)).toMatchObject({ spawn: { kind: "fromLink", linkText: "Kettle" }, held: item("it-1") });
     expect(await c.gameReady(1, page(8))).toEqual({ held: item("it-1") });
-    expect(stored(b)).not.toHaveProperty("held");
-    expect(await c.gameReady(1, page(8))).toEqual({ held: null }); // a reload: nothing arrives twice
+    // Kept while held (ADR-024, decision 4): a reload or a Back brings it again.
+    expect(stored(b)).toMatchObject({ held: item("it-1") });
+    expect(await c.gameReady(1, page(8))).toEqual({ held: item("it-1") });
   });
 
   it("empty hands clear an item left from before", async () => {
@@ -308,6 +309,32 @@ describe("game.linkUsed: following a link with the item in hand (Section 7.3; M1
     b.openTab(2);
     await c.gameReady(1, page(7));
     expect(await c.linkUsed(2, "Kettle", item("it-1"))).toBe(false);
+    expect(stored(b)).not.toHaveProperty("held");
+  });
+});
+
+describe("game.held: what's in hand, kept through any navigation (ADR-024, decision 4)", () => {
+  it("a grant writes it and the next page's game.ready returns it; a throw clears it", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    await c.gameReady(1, page(7));
+    expect(await c.held(1, item("it-2"))).toBe(true);
+    expect(stored(b)).toMatchObject({ held: item("it-2"), spawn: { kind: "top" } });
+    expect(await c.gameReady(1, page(9))).toEqual({ held: item("it-2") }); // a mouse click on a link
+    expect(await c.gameReady(1, page(7))).toEqual({ held: item("it-2") }); // and Back
+    expect(await c.held(1, null)).toBe(true);
+    expect(stored(b)).not.toHaveProperty("held");
+    expect(await c.gameReady(1, page(9))).toEqual({ held: null });
+  });
+
+  it("is refused from a tab that doesn't hold the game, and with no game at all", async () => {
+    const { b, c } = setup();
+    expect(await c.held(1, item("it-2"))).toBe(false);
+    expect(stored(b)).toBeNull();
+    b.openTab(1);
+    b.openTab(2);
+    await c.gameReady(1, page(7));
+    expect(await c.held(2, item("it-2"))).toBe(false);
     expect(stored(b)).not.toHaveProperty("held");
   });
 });

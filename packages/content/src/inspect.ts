@@ -1,9 +1,24 @@
 // Targeting and inspect (extension doc, Sections 5.4.1 and 5.11; ADR-021, decisions 3, 4
 // and 10). Data only.
-/** Affordance hints: at most this many at a time, nearest first (Section 5.11; ADR-021 decision 10). */
-export const MAX_HINTS = 10;
+/** Targets in reach that Tab cycles through: at most this many, nearest first (Section 5.11). */
+export const MAX_TARGETS = 10;
 /** An element is in reach when its box is within this distance of the wizard's box, px. */
-export const HINT_REACH_PX = 96;
+export const TARGET_REACH_PX = 96;
+/**
+ * Images rank as if this much nearer than they are, and ahead of text at a tie
+ * (ADR-024, decision 6): standing on one or beside it, E takes the image, not a
+ * word next to it. As far as the reach, because a floated figure's margins put the
+ * text beside it 58 to 84 px away on the fixtures. Tab still cycles to everything
+ * else in reach, and the reach ring's clicks take characters and words.
+ */
+export const IMAGE_PREFERENCE_PX = TARGET_REACH_PX;
+/**
+ * The reach ring (ADR-024, decision 1): a circle around the wizard's centre that takes
+ * the mouse; its radius is the grab reach, from the wizard's centre, px.
+ */
+export const REACH_RING_PX = 118;
+/** E throws toward the pointer when the mouse moved this recently, else forward, ms. */
+export const AIM_RECENT_MS = 2000;
 
 /**
  * Kinds that can be hinted, selected and inspected. Layout containers, inline

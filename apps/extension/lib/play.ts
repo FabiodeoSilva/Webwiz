@@ -12,14 +12,14 @@
 //   change, where it was, to land again: block numbers may have shifted).
 // - Pauses while the tab is hidden, and while the pause menu is open (the loop
 //   stops and input is freed); keys are released when the window loses focus.
-import { createScanner, type Scanner } from "@webwiz/adapters";
+import { createPageScanner, type PageScanner } from "@webwiz/adapters";
 import type { PlatformDensity, Tuning } from "@webwiz/content";
 import { DEFAULT_BINDINGS } from "@webwiz/content";
 import { createCommandLog } from "@webwiz/effects";
 import type { Disposables } from "@webwiz/platform";
-import { initialCamera, planCamera, type ScreenLayer } from "@webwiz/render";
+import { initialCamera, planCamera, WIZARD_SIZE, type ScreenLayer } from "@webwiz/render";
 import { FIXED_DT, buildLevel, createWorld, fixedSteps, reanchor, step, type Level, type World } from "@webwiz/sim";
-import { createKeyInput, heldAtGrab, isTyping } from "./input";
+import { createKeyInput, isTyping } from "./input";
 import type { Props, PropsStatus } from "./props";
 import type { LinkTravel, LinkTravelStatus } from "./links";
 import type { HitReactions, ReactionsStatus } from "./reactions";
@@ -50,13 +50,15 @@ export type PlayOptions = {
   spawn: { x: number; y: number };
   disposables: Disposables;
   screen: ScreenLayer;
-  /** Draws the wizard at a document position. */
-  draw(x: number, y: number): void;
+  /** Draws the wizard at a document position (its box is w × h). */
+  draw(x: number, y: number, w: number, h: number): void;
+  /** Where a throw aims: the pointer if the mouse moved lately, else null (forward). */
+  aim(): { x: number; y: number } | null;
   /** Runs one frame's work; a crash in it ends the game. */
   guard(work: () => void): void;
   /** Grab, carry, throw and heal (Section 5.8). */
   props: Props;
-  /** Hints, the selected target and inspect (Section 5.11). */
+  /** The selected target, the one outline and inspect (Section 5.11). */
   targeting: Targeting;
   reactions: HitReactions;
   /** Interact: the touched link (M1 PR H). */
@@ -71,7 +73,9 @@ export type PlayStatus = {
   wizard: { x: number; y: number; onGround: boolean; ground: string | null };
   steps: number;
   camera: "attached" | "detached";
-  scan: { density: PlatformDensity; scanned: number; total: number; maxStepMs: number };
+  /** `restStarted`: the article is scanned and the rest of the page has begun (ADR-024, decision 6).
+   *  `complete`: both are scanned and the level in play holds everything. */
+  scan: { density: PlatformDensity; scanned: number; total: number; maxStepMs: number; restStarted: boolean; complete: boolean };
   playing: boolean;
   /** The pause menu stopped the loop (M1 PR F). */
   paused: boolean;
@@ -114,8 +118,9 @@ export type PlayStatus = {
 export const startPlay = (o: PlayOptions) => {
   const { doc, win, disposables } = o;
   let tuning = o.tuning;
-  const makeScanner = (density: PlatformDensity): Scanner =>
-    createScanner({ doc, win, root: o.root, density, now: () => win.performance.now() });
+  // The whole page (ADR-024, decision 6): the article first, the rest of the body once playable.
+  const makeScanner = (density: PlatformDensity): PageScanner =>
+    createPageScanner({ doc, win, root: o.root, body: doc.body, density, now: () => win.performance.now() });
 
   const ctorStart = win.performance.now();
   let scanner = makeScanner(tuning.density);
@@ -180,7 +185,7 @@ export const startPlay = (o: PlayOptions) => {
   const reducedMotion = win.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
   /** The level in play: the last complete scan (a rescan in progress has only part of one). */
-  let levelInPlay: ReturnType<Scanner["levelInput"]> | null = null;
+  let levelInPlay: ReturnType<PageScanner["levelInput"]> | null = null;
 
   /** Placeholders follow the page after a rescan (measured in the task after the frame). */
   let relayoutProps = false;
@@ -235,12 +240,15 @@ export const startPlay = (o: PlayOptions) => {
     if (growing) {
       if ((!world || swapPending) && (done || enoughToPlay())) {
         scanner.takeNew(); // already in the level built now
+        scanner.takeNewSolids();
         swapIn(buildLevel(scanner.levelInput()));
         swapPending = false;
         renormalized = false;
       } else if (world && !swapPending) {
         const fresh = scanner.takeNew();
         if (fresh.length > 0) world.level.addPlatforms(fresh);
+        const solids = scanner.takeNewSolids(); // the rest of the page's, once its boxes are read
+        if (solids.length > 0) world.level.addSolids(solids);
       }
       if (!done) return;
       growing = false;
@@ -287,19 +295,19 @@ export const startPlay = (o: PlayOptions) => {
       const commands = i === 0 ? input.drain() : [];
       for (const c of commands) log.push(frameNo, c);
       prev = { x: world.wizard.x, y: world.wizard.y };
-      const grabHeld = heldAtGrab(world.held, commands);
+      const grabbed = commands.some((c) => c.t === "grab");
       // Planck steps the props first; the controller then reads this step's prop surfaces (ADR-023, decision 3).
       o.props.step(world.wizard);
       world.surfaces = o.props.surfaces();
       for (const e of step(world, commands, FIXED_DT)) if (e.t === "landedOnProp") o.props.landedOn(e.prop, e.speed);
-      if (grabHeld) o.props.press(world.wizard, grabHeld);
+      if (grabbed) o.props.press(world.wizard, { kind: "grab", at: o.targeting.grabPoint(), aim: o.aim() });
       o.reactions.queue(o.props.takeHits(), world.level);
       frameNo++;
     }
     const w = world.wizard;
     drawn = { x: prev.x + (w.x - prev.x) * plan.alpha, y: prev.y + (w.y - prev.y) * plan.alpha };
-    o.draw(drawn.x, drawn.y);
-    o.props.draw();
+    o.draw(drawn.x, drawn.y, w.w, w.h);
+    o.props.draw({ x: drawn.x, y: drawn.y, w: w.w, h: w.h });
     drawsThisFrame++;
   };
 
@@ -422,7 +430,7 @@ export const startPlay = (o: PlayOptions) => {
     raf = win.requestAnimationFrame(frame);
   };
   disposables.add(() => win.cancelAnimationFrame(raf));
-  o.draw(o.spawn.x, o.spawn.y);
+  o.draw(o.spawn.x, o.spawn.y, WIZARD_SIZE.w, WIZARD_SIZE.h);
   resume();
 
   // Input (Section 5.11): bound keys are ours, unless focus is in a text field or a
@@ -442,10 +450,17 @@ export const startPlay = (o: PlayOptions) => {
     if (down && action === "cycle") o.targeting.cycle();
     if (down && action === "inspect") o.targeting.inspect();
     if (down && action === "interact" && world) o.links.press(world.wizard);
+    if (down && action === "putDown" && world) o.props.press(world.wizard, { kind: "putDown" });
+    if (down && action === "travel") o.links.travelHeld();
   };
   disposables.listen(win, "keydown", onKey(true), { capture: true });
   disposables.listen(win, "keyup", onKey(false), { capture: true });
   disposables.listen(win, "blur", () => input.releaseAll());
+  // Focus moving into a page input (the search box) releases the keyboard: a key held
+  // on the way stops moving the wizard (ADR-024, decision 7).
+  disposables.listen(doc, "focusin", (e) => {
+    if (isTyping(e.target as Element | null)) input.releaseAll();
+  }, { capture: true });
   disposables.listen(doc, "visibilitychange", () => {
     input.releaseAll();
     if (doc.visibilityState === "hidden") win.cancelAnimationFrame(raf);
@@ -542,7 +557,7 @@ export const startPlay = (o: PlayOptions) => {
         : { x: o.spawn.x, y: o.spawn.y, onGround: false, ground: null },
       steps: frameNo,
       camera: camera.mode,
-      scan: { density: scanner.density, ...scanner.progress },
+      scan: { density: scanner.density, ...scanner.progress, restStarted: scanner.restStarted, complete: !scanning },
       playing: world !== null,
       paused,
       held,
@@ -610,10 +625,16 @@ export const startPlay = (o: PlayOptions) => {
     fault: () => {
       faultArmed = true;
     },
-    /** End-to-end builds only: the grab key with crouch held, as if pressed now: drops what's carried where it is (reaction tests). */
+    /** The page's scroll as last read after a frame (no layout read). */
+    scroll: () => ({ x: viewport.scrollX, y: viewport.scrollY }),
+    /** A click in the reach ring (ADR-024, decision 1): grab there, or throw toward it. */
+    click: (at: { x: number; y: number }, grain: "character" | "word"): void => {
+      if (world && !paused) o.props.press(world.wizard, { kind: "click", at, grain });
+    },
+    /** End-to-end builds only: lets go of what's carried where it is (reaction tests). */
     drop: (): boolean => {
       if (!world) return false;
-      o.props.press(world.wizard, { x: 0, crouch: true, jump: false });
+      o.props.press(world.wizard, { kind: "drop" });
       return true;
     },
     /** End-to-end builds only: puts the wizard at a document point, falling (targeting tests). */

@@ -402,6 +402,19 @@ export const createPhysics = (opts: PhysicsOptions) => {
     prop.body.setAwake(true);
   };
 
+  /** Put down (ADR-024, decision 1): a dynamic prop at (x, y) px, still and upright (or at `angle`), to rest where it's placed. */
+  const placeProp = (id: number, x: number, y: number, angle = 0): void => {
+    const prop = get(id);
+    prop.mode = "flying";
+    prop.body.setType("dynamic");
+    prop.body.setBullet(false);
+    prop.body.setTransform({ x: m(x), y: m(y) }, angle);
+    prop.body.setLinearVelocity({ x: 0, y: 0 });
+    prop.body.setAngularVelocity(0);
+    prop.body.setAwake(true);
+    posesAtStepStart.delete(id);
+  };
+
   /** Heal or drop: the prop leaves the simulation. */
   const removeProp = (id: number): void => {
     const prop = get(id);
@@ -449,19 +462,40 @@ export const createPhysics = (opts: PhysicsOptions) => {
     return { hw: (w * c + h * sn) / 2, hh: (w * sn + h * c) / 2 };
   };
 
-  /** Every uncarried prop's top edge, in id order (a carried prop isn't a surface). */
+  /**
+   * The upper edge of a w × h box centred at (x, y), turned by `angle`: left to right
+   * through its highest corner (ADR-024, decision 3). Level, it's the top side.
+   */
+  const upperEdge = (x: number, y: number, w: number, h: number, angle: number): (readonly [number, number])[] => {
+    const c = Math.cos(angle);
+    const sn = Math.sin(angle);
+    if (Math.abs(sn) < 1e-9 || Math.abs(c) < 1e-9) {
+      const { hw, hh } = halfBounds(w, h, angle);
+      return [
+        [x - hw, y - hh],
+        [x + hw, y - hh],
+      ];
+    }
+    const corners = ([[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]] as const).map(
+      ([u, v]) => [x + u * c - v * sn, y + u * sn + v * c] as const,
+    );
+    const left = corners.reduce((a, b) => (b[0] < a[0] ? b : a));
+    const right = corners.reduce((a, b) => (b[0] > a[0] ? b : a));
+    const high = corners.reduce((a, b) => (b[1] < a[1] ? b : a));
+    return [left, high, right];
+  };
+
+  /** Every uncarried prop's upper edge, in id order (a carried prop isn't a surface). */
   const surfaces = (): PropSurface[] => {
     const out: PropSurface[] = [];
     for (const prop of [...props.values()].sort((a, b) => a.id - b.id)) {
       if (prop.mode === "carried") continue;
       const c = prop.body.getPosition();
       const v = prop.body.getLinearVelocity();
-      const angle = prop.body.getAngle();
-      const { hw, hh } = halfBounds(prop.w, prop.h, angle);
       const x = px(c.x);
       const y = px(c.y);
-      const start = posesAtStepStart.get(prop.id)?.now ?? { x, y, angle };
-      out.push({ id: prop.id, x0: x - hw, x1: x + hw, y: y - hh, yBefore: start.y - halfBounds(prop.w, prop.h, start.angle).hh, dx: x - start.x, vx: px(v.x), vy: px(v.y) });
+      const start = posesAtStepStart.get(prop.id)?.now ?? { x, y, angle: 0 };
+      out.push({ id: prop.id, edge: upperEdge(x, y, prop.w, prop.h, prop.body.getAngle()), dx: x - start.x, dy: y - start.y, vx: px(v.x), vy: px(v.y) });
     }
     return out;
   };
@@ -498,6 +532,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     addProp,
     carry,
     throwProp,
+    placeProp,
     removeProp,
     step,
     surfaces,

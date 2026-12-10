@@ -26,6 +26,8 @@ export type TargetQuery = {
   wizard: Box;
   reachPx: number;
   kinds: readonly string[];
+  /** Kinds ranked as if `px` nearer, and first at a tie (ADR-024, decision 6: images are easy to grab). */
+  prefer?: { kinds: readonly string[]; px: number };
   max: number;
 };
 
@@ -85,6 +87,11 @@ export const targetsInReach = (q: TargetQuery): Target[] => {
   }
   // Nearest first; at the same distance (overlapping the wizard), the smaller box: the
   // link before the paragraph holding it, the paragraph before its table.
-  found.sort((a, b) => a.distance - b.distance || a.box.w * a.box.h - b.box.w * b.box.h);
+  // Preferred kinds (images) count as `prefer.px` nearer and go first at a tie.
+  const preferred = new Set(q.prefer?.kinds ?? []);
+  const shift = q.prefer?.px ?? 0;
+  const rank = (t: Target) => (preferred.has(t.profile.kind) ? Math.max(0, t.distance - shift) : t.distance);
+  const first = (t: Target) => (preferred.has(t.profile.kind) ? 0 : 1);
+  found.sort((a, b) => rank(a) - rank(b) || first(a) - first(b) || a.box.w * a.box.h - b.box.w * b.box.h);
   return found.slice(0, q.max);
 };

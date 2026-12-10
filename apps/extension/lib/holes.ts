@@ -11,13 +11,10 @@
 //
 // Layout is read here (rects, selectors), so every call runs in the task after the
 // frame (ADR-019).
-import { textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
+import { graphemeStarts, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
 import { HOLE_HIGHLIGHT, HOLE_SELECTOR, MAX_HIDDEN_ELEMENTS } from "@webwiz/protocol";
 import { createHoleCatcher, type DocumentLayer, type HoleCatcher, type PageBox } from "@webwiz/render";
 import type { HoleRect, Level } from "@webwiz/sim";
-
-/** The element whose id roots every hidden element's selector. */
-const ARTICLE_ROOT_ID = "mw-content-text";
 
 type Source = { kind: "text"; ranges: Range[] } | { kind: "element"; el: Element; selector: string };
 type Hole = { id: number; source: Source; rects: HoleRect[]; catcher: HoleCatcher };
@@ -33,7 +30,8 @@ export type HolesOptions = {
 /** Why a grab leaves no hole: nothing on the page matches it exactly, or too many elements are already hidden. */
 export type Refusal = "unmatched" | "limit";
 
-export type HolesStatus = { open: number; hidden: number; text: number; refused: number; sheet: boolean };
+/** Open holes by kind; `textChars`: how many characters (graphemes) each text hole leaves, never the text. */
+export type HolesStatus = { open: number; hidden: number; text: number; textChars: number[]; refused: number; sheet: boolean };
 
 const union = (rects: readonly HoleRect[]): PageBox | null => {
   if (rects.length === 0) return null;
@@ -57,16 +55,16 @@ export const createHoles = (o: HolesOptions) => {
 
   const toPage = (r: DOMRect): HoleRect => ({ x: r.left + o.win.scrollX, y: r.top + o.win.scrollY, w: r.width, h: r.height });
 
-  /** Child positions from the article root: matches exactly this element, checked before use. */
+  /** Child positions from `body` (ADR-024, decision 6: the whole page): matches exactly this element, checked before use. */
   const selectorOf = (el: Element): string | null => {
-    const root = o.doc.getElementById(ARTICLE_ROOT_ID);
+    const root = o.doc.body;
     if (!root?.contains(el) || el === root) return null;
     const steps: string[] = [];
     for (let e: Element = el; e !== root; e = e.parentElement!) {
       if (!e.parentElement) return null;
       steps.unshift(`*:nth-child(${[...e.parentElement.children].indexOf(e) + 1})`);
     }
-    const selector = `#${ARTICLE_ROOT_ID} > ${steps.join(" > ")}`;
+    const selector = `body > ${steps.join(" > ")}`;
     if (!HOLE_SELECTOR.test(selector)) return null;
     const found = o.doc.querySelectorAll(selector);
     return found.length === 1 && found[0] === el ? selector : null;
@@ -225,6 +223,7 @@ export const createHoles = (o: HolesOptions) => {
       open: holes.size,
       hidden: [...holes.values()].filter((h) => h.source.kind === "element").length,
       text: [...holes.values()].filter((h) => h.source.kind === "text").length,
+      textChars: [...holes.values()].flatMap((h) => (h.source.kind === "text" ? [graphemeStarts(h.source.ranges.map((r) => r.toString()).join("")).length] : [])),
       refused,
       sheet: sheet !== null,
     }),

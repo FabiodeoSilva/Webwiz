@@ -107,12 +107,30 @@ const imageAnchor = (reading: Reading, img: Element, cx: number, cy: number): An
 
 const visibleText = (el: Element): string => (el.textContent ?? "").replace(/\s+/g, " ").trim();
 
-let segmenter: Intl.Segmenter | undefined;
+/** Word segmenters by language tag; "" is the browser's default (an unknown or malformed tag). */
+const segmenters = new Map<string, Intl.Segmenter>();
+const wordSegmenter = (lang: string): Intl.Segmenter => {
+  let found = segmenters.get(lang);
+  if (found) return found;
+  try {
+    found = new Intl.Segmenter(lang || undefined, { granularity: "word" });
+  } catch {
+    found = wordSegmenter(""); // a tag Intl can't read (RangeError): the default rules
+  }
+  segmenters.set(lang, found);
+  return found;
+};
 
-/** The word of a block's normalized text around `offset`: [start, end), or null on a space or punctuation. */
-export const wordAround = (text: string, offset: number): { start: number; end: number } | null => {
-  segmenter ??= new Intl.Segmenter("en", { granularity: "word" });
-  for (const seg of segmenter.segment(text)) {
+/** The language of an element's text: its nearest `lang`, which ends at `<html lang>` (ADR-024, decision 7). */
+export const langOf = (el: Element): string => el.closest("[lang]")?.getAttribute("lang")?.trim() ?? "";
+
+/**
+ * The word of a block's normalized text around `offset`: [start, end), or null on a
+ * space or punctuation. Words are found in the text's language (`lang`, a BCP 47
+ * tag): Chinese and Japanese have no spaces between words.
+ */
+export const wordAround = (text: string, offset: number, lang = "en"): { start: number; end: number } | null => {
+  for (const seg of wordSegmenter(lang).segment(text)) {
     if (offset < seg.index || offset >= seg.index + seg.segment.length) continue;
     return seg.isWordLike ? { start: seg.index, end: seg.index + seg.segment.length } : null;
   }
@@ -134,7 +152,7 @@ const textPart = (reading: Reading, el: Element, anchor: Anchor, unit: "characte
   const found = reading.table.resolve(anchor.block);
   const block = found.index === null ? undefined : reading.blocks[found.index];
   if (!block) return null;
-  const word = wordAround(block.text, anchor.offset);
+  const word = wordAround(block.text, anchor.offset, langOf(el));
   if (!word) return null;
   const starts = graphemeStarts(block.text, textBreaks(block));
   const own = (g: number) => {
@@ -178,12 +196,20 @@ const textPart = (reading: Reading, el: Element, anchor: Anchor, unit: "characte
 };
 
 /**
+ * The page's topmost element at a viewport point. Our layers are hosts on <html>
+ * (ADR-007); the reach ring takes pointer events (ADR-024, decision 1), so the hit
+ * test looks past any element hung on <html> other than <body>.
+ */
+export const pageElementAt = (doc: Document, x: number, y: number): Element | null =>
+  doc.elementsFromPoint(x, y).find((el) => el.parentElement !== doc.documentElement || el === doc.body) ?? null;
+
+/**
  * What a grab at a document point would lift, or null: the innermost element under
  * the point with the liftable ability, inside the article and the reading.
  */
 export const liftableAt = (reading: Reading, classifier: Classifier, root: Element, point: PagePoint, grab: GrabGranularity): GrabTarget | null => {
   const s = scrollOf(reading.doc);
-  const hit = reading.doc.elementFromPoint(point.x - s.x, point.y - s.y); // our layers take no pointer events, so this is the page
+  const hit = pageElementAt(reading.doc, point.x - s.x, point.y - s.y);
   return hit ? liftableFrom(reading, classifier, root, hit, point, grab) : null;
 };
 

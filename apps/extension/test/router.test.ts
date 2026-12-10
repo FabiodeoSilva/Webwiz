@@ -10,11 +10,12 @@ const fakeCoordinator = () =>
   ({
     gameReady: vi.fn(async () => ({ held: null })),
     linkUsed: vi.fn(async () => true),
+    held: vi.fn(async () => true),
     gameDismissed: vi.fn(async () => undefined),
     relayPageLoaded: vi.fn(async () => true),
     pageStyle: vi.fn(async () => true),
     shortcut: vi.fn(async () => "Ctrl+Shift+X"),
-  }) as unknown as Coordinator & Record<"gameReady" | "linkUsed" | "gameDismissed" | "relayPageLoaded" | "pageStyle" | "shortcut", ReturnType<typeof vi.fn>>;
+  }) as unknown as Coordinator & Record<"gameReady" | "linkUsed" | "held" | "gameDismissed" | "relayPageLoaded" | "pageStyle" | "shortcut", ReturnType<typeof vi.fn>>;
 
 describe("message router: every message is checked first (Section 10.1)", () => {
   it.each([
@@ -36,17 +37,20 @@ describe("message router: every message is checked first (Section 10.1)", () => 
     expect(await handleMessage(msg, sender, RUNTIME, fakeCoordinator())).toEqual({ ok: false, error: "invalid" });
   });
 
-  const IMG = "#mw-content-text > *:nth-child(1) > *:nth-child(7) > *:nth-child(1)";
-  it("dispatches page.style with exact structural selectors only (ADR-023)", async () => {
+  const IMG = "body > *:nth-child(1) > *:nth-child(7) > *:nth-child(1)";
+  it("dispatches page.style with exact structural selectors from body only (ADR-023; ADR-024, decision 6)", async () => {
     const c = fakeCoordinator();
     expect(await handleMessage({ v: 1, t: "page.style", hidden: [IMG], previous: null }, sender, RUNTIME, c)).toEqual({ ok: true, data: null });
     expect(c.pageStyle).toHaveBeenCalledWith(4, [IMG], null);
     for (const bad of [
       "body { display: none }",
       "#mw-content-text img",
+      "body img",
       `${IMG} } * { visibility: hidden`,
-      "#mw-content-text > *:nth-child(0)",
-      "#mw-content-text",
+      "body > *:nth-child(0)",
+      "body",
+      "#mw-content-text > *:nth-child(1)", // the old root: paths start at body now (ADR-024, decision 6)
+      `body${" > *:nth-child(1)".repeat(65)}`,
     ]) {
       expect(await handleMessage({ v: 1, t: "page.style", hidden: [bad], previous: null }, sender, RUNTIME, c)).toEqual({ ok: false, error: "invalid" });
     }
@@ -66,6 +70,15 @@ describe("message router: every message is checked first (Section 10.1)", () => 
     expect(await handleMessage(msg, sender, RUNTIME, c)).toEqual({ ok: true, data: null });
     expect(c.linkUsed).toHaveBeenCalledWith(4, "Kettle", null);
     c.linkUsed.mockResolvedValueOnce(false);
+    expect(await handleMessage(msg, sender, RUNTIME, c)).toEqual({ ok: false, error: "stale" });
+  });
+
+  it("dispatches game.held, and answers stale when the sender's tab doesn't hold the game", async () => {
+    const c = fakeCoordinator();
+    const msg = { v: 1, t: "game.held", held: null };
+    expect(await handleMessage(msg, sender, RUNTIME, c)).toEqual({ ok: true, data: null });
+    expect(c.held).toHaveBeenCalledWith(4, null);
+    c.held.mockResolvedValueOnce(false);
     expect(await handleMessage(msg, sender, RUNTIME, c)).toEqual({ ok: false, error: "stale" });
   });
 

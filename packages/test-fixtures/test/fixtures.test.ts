@@ -28,13 +28,14 @@ describe("fixture manifest", () => {
   it("names every page in ATTRIBUTION.md with its revision (CC BY-SA 4.0)", () => {
     const attribution = readFileSync(new URL("../ATTRIBUTION.md", import.meta.url), "utf8");
     expect(attribution).toContain("CC BY-SA 4.0");
-    for (const p of [...m.pages, ...(m.pairs ?? []), ...(m.skins ?? []), ...(m.revisions ?? [])]) expect(attribution).toContain(`oldid=${p.rev}`);
+    for (const p of [...m.pages, ...(m.pairs ?? []), ...(m.skins ?? []), ...(m.revisions ?? []), ...(m.others ?? [])]) expect(attribution).toContain(`oldid=${p.rev}`);
   });
 
   it("lists every saved page once, and saves no page it doesn't list", () => {
-    const listed = [...m.pages, ...(m.pairs ?? []), ...(m.skins ?? []), ...(m.revisions ?? [])].map((p) => p.file);
+    const listed = [...m.pages, ...(m.pairs ?? []), ...(m.skins ?? []), ...(m.revisions ?? []), ...(m.others ?? [])].map((p) => p.file);
     expect(new Set(listed).size).toBe(listed.length);
-    const saved = ["pages/en", "pairs/en", "skins/en", "revisions/en"].flatMap((dir) =>
+    const otherDirs = [...new Set((m.others ?? []).map((p) => `others/${p.lang}`))];
+    const saved = ["pages/en", "pairs/en", "skins/en", "revisions/en", ...otherDirs].flatMap((dir) =>
       existsSync(new URL(`../${dir}/`, import.meta.url)) ? readdirSync(new URL(`../${dir}/`, import.meta.url)).map((f) => `${dir}/${f}`) : [],
     );
     expect(saved.sort()).toEqual([...listed].sort());
@@ -96,5 +97,27 @@ describe.each([...m.pages, ...(m.skins ?? [])].map((p) => [`${p.pageName}${p.ski
       expect(existsSync(new URL(`../${m.resources[css]}`, import.meta.url))).toBe(true);
       expect(resource(css)?.length).toBeGreaterThan(100);
     }
+  });
+});
+
+// ADR-024, decision 7: other editions and namespaces, in the game's normal view.
+describe.each((m.others ?? []).map((p) => [`${p.lang}: ${p.pageName}`, p] as const))("other page %s", (_name, page) => {
+  const html = pageHtml(page);
+  const found = scripts(parse(html));
+
+  it("keeps exactly one script: MediaWiki's inline config, with this page's identity", () => {
+    expect(found).toHaveLength(1);
+    expect(found[0]?.text).toContain(`"wgArticleId":${page.pageId}`);
+    expect(found[0]?.text).toContain(`"wgCurRevisionId":${page.rev}`);
+  });
+
+  it("is a page in normal view, from its own edition", () => {
+    expect(html).toMatch(/<body class="[^"]*\baction-view\b[^"]*"/);
+    expect(page.url.startsWith(`https://${page.lang}.wikipedia.org/wiki/`)).toBe(true);
+  });
+
+  it("has every stylesheet it links saved", () => {
+    // Saved, whatever their size (an edition's own site styles can be a line).
+    for (const css of page.stylesheets) expect(resource(css), css).not.toBeNull();
   });
 });

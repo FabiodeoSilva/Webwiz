@@ -20,7 +20,8 @@ export type Shortcut = { shortcut: string };
 /** The longest link text sent with game.linkUsed. */
 export const LINK_TEXT_MAX = 200;
 /**
- * Reply to game.ready (M1, Section 7.3): the item the wizard carried in through a
- * link, or null. The worker clears it as it hands it over, so it arrives once.
+ * Reply to game.ready (M1, Section 7.3): the item in the wizard's hands, or null.
+ * The worker keeps it while it's held (ADR-024, decision 4), so a reload or Back
+ * brings it again; game.held with null clears it after a throw or put down.
  */
 export type Arrival = { held: Item | null };

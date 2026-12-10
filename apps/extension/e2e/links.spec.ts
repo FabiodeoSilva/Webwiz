@@ -2,7 +2,7 @@
 // at 0 ms and, in the latency build, 250 ms. Interact (F) on a touched link to a
 // main-namespace article tells the worker (game.linkUsed, with the item in hand) and
 // navigates only after it acknowledged; the relay brings the game to the next page,
-// where the wizard appears holding the same item. Back on the item's own page, it
+// where the wizard appears holding the same item, kept in activeGame while held. Back on the item's own page, it
 // takes its hole again, so it is never on the page twice. Blocked links show their
 // toast and do nothing.
 import { readFileSync } from "node:fs";
@@ -60,7 +60,7 @@ test("Toaster → Kettle holding a heading, then back: the same item, never lost
   expect(there.props.holes.open).toBe(0); // it has no home here
   const record = (await workerState(serviceWorker)).activeGame;
   expect(record).toMatchObject({ spawn: { kind: "fromLink", linkText: "Kettle" } });
-  expect(record).not.toHaveProperty("held"); // handed over once: a reload starts empty-handed
+  expect(record).toMatchObject({ held: { id: held.item } }); // kept while held (ADR-024, decision 4)
 
   // Back to Toaster: the same item, home again, so its hole opens and the heading isn't there twice.
   await playing(page, serviceWorker, KETTLE);
@@ -83,7 +83,7 @@ test("blocked links show their toast and do nothing", async ({ context, serviceW
 
   for (const [selector, reason, toast] of [
     ['a.external[href^="https://"]', "leaves-wiki", "toastPortalOutside"],
-    ['a[href^="/wiki/File:"]', "not-allowlisted", "toastPortalSealed"],
+    ['a[href^="/wiki/Special:BookSources"]', "special-page", "toastPortalSealed"],
   ] as const) {
     await interactWith(page, serviceWorker, TOASTER, selector);
     await expect.poll(async () => (await status(serviceWorker, TOASTER)).links.last?.reason).toBe(reason);

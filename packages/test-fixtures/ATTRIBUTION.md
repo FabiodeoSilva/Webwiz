@@ -2,9 +2,9 @@
 
 The pages in `pages/` are copies of Wikipedia articles, saved by `tools/fixture-capture` as test fixtures.
 Their text is by Wikipedia's contributors and licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/);
-the history of each revision lists its authors. Scripts were removed; images were not saved. The pages in `pairs/` keep only the article content; those in `skins/` are other skins of the same revisions (legacy Vector, and the mobile site); those in `revisions/` are the article content of an earlier revision. Wikipedia is a trademark of the Wikimedia Foundation.
+the history of each revision lists its authors. Scripts were removed; images were not saved. The pages in `pairs/` keep only the article content; those in `skins/` are other skins of the same revisions (legacy Vector, and the mobile site); those in `revisions/` are the article content of an earlier revision; those in `others/` are pages of other editions and namespaces. Wikipedia is a trademark of the Wikimedia Foundation.
 
-| Article | Revision | Engines | Captured |
+| Page | Revision | Engines | Captured |
 | --- | --- | --- | --- |
 | [Amazon River](https://en.wikipedia.org/wiki/Amazon_River) | [1385819361](https://en.wikipedia.org/w/index.php?oldid=1385819361) (page 1701) | legacy, parsoid | 2026-12-02 |
 | [Amazon River](https://en.wikipedia.org/wiki/Amazon_River) | [1383931063](https://en.wikipedia.org/w/index.php?oldid=1383931063) (page 1701) | legacy | 2026-12-08 |
@@ -22,6 +22,7 @@ the history of each revision lists its authors. Scripts were removed; images wer
 | [Caffeine](https://en.wikipedia.org/wiki/Caffeine) | [1387562849](https://en.wikipedia.org/w/index.php?oldid=1387562849) (page 6868) | legacy | 2026-12-08 |
 | [Cat](https://en.wikipedia.org/wiki/Cat) | [1389213409](https://en.wikipedia.org/w/index.php?oldid=1389213409) (page 6678) | legacy, parsoid | 2026-12-02 |
 | [Cat](https://en.wikipedia.org/wiki/Cat) | [1388826146](https://en.wikipedia.org/w/index.php?oldid=1388826146) (page 6678) | legacy | 2026-12-08 |
+| [Kitchenware](https://en.wikipedia.org/wiki/Category%3AKitchenware) | [1344184429](https://en.wikipedia.org/w/index.php?oldid=1344184429) (page 1424804) | legacy | 2026-12-10 |
 | [Chess](https://en.wikipedia.org/wiki/Chess) | [1386796066](https://en.wikipedia.org/w/index.php?oldid=1386796066) (page 5134) | legacy, parsoid | 2026-12-02 |
 | [Chess](https://en.wikipedia.org/wiki/Chess) | [1384616189](https://en.wikipedia.org/w/index.php?oldid=1384616189) (page 5134) | legacy | 2026-12-08 |
 | [Chinese characters](https://en.wikipedia.org/wiki/Chinese_characters) | [1386170335](https://en.wikipedia.org/w/index.php?oldid=1386170335) (page 91231) | legacy, parsoid | 2026-12-02 |
@@ -92,6 +93,7 @@ the history of each revision lists its authors. Scripts were removed; images wer
 | [Riemann hypothesis](https://en.wikipedia.org/wiki/Riemann_hypothesis) | [1389210495](https://en.wikipedia.org/w/index.php?oldid=1389210495) (page 19344125) | legacy | 2026-12-08 |
 | [Sahara](https://en.wikipedia.org/wiki/Sahara) | [1388642104](https://en.wikipedia.org/w/index.php?oldid=1388642104) (page 325363) | legacy, parsoid | 2026-12-02 |
 | [Sahara](https://en.wikipedia.org/wiki/Sahara) | [1380508422](https://en.wikipedia.org/w/index.php?oldid=1380508422) (page 325363) | legacy | 2026-12-08 |
+| [Kettle](https://en.wikipedia.org/wiki/Talk%3AKettle) | [1357463584](https://en.wikipedia.org/w/index.php?oldid=1357463584) (page 4670708) | legacy | 2026-12-10 |
 | [The Beatles](https://en.wikipedia.org/wiki/The_Beatles) | [1389134430](https://en.wikipedia.org/w/index.php?oldid=1389134430) (page 29812) | legacy, parsoid | 2026-12-02 |
 | [The Beatles](https://en.wikipedia.org/wiki/The_Beatles) | [1388894883](https://en.wikipedia.org/w/index.php?oldid=1388894883) (page 29812) | legacy | 2026-12-08 |
 | [Toaster](https://en.wikipedia.org/wiki/Toaster) | [1387199350](https://en.wikipedia.org/w/index.php?oldid=1387199350) (page 242672) | legacy, parsoid | 2026-12-02 |
@@ -104,5 +106,8 @@ the history of each revision lists its authors. Scripts were removed; images wer
 | [United States](https://en.wikipedia.org/wiki/United_States) | [1389235554](https://en.wikipedia.org/w/index.php?oldid=1389235554) (page 3434750) | legacy | 2026-12-08 |
 | [Volcano](https://en.wikipedia.org/wiki/Volcano) | [1383463954](https://en.wikipedia.org/w/index.php?oldid=1383463954) (page 32571) | legacy, parsoid | 2026-12-02 |
 | [Volcano](https://en.wikipedia.org/wiki/Volcano) | [1380352685](https://en.wikipedia.org/w/index.php?oldid=1380352685) (page 32571) | legacy | 2026-12-08 |
+| [Wasserkocher](https://de.wikipedia.org/wiki/Wasserkocher) | [272751175](https://de.wikipedia.org/w/index.php?oldid=272751175) (page 606236) | legacy | 2026-12-10 |
 | [Water](https://en.wikipedia.org/wiki/Water) | [1389087431](https://en.wikipedia.org/w/index.php?oldid=1389087431) (page 33306) | legacy, parsoid | 2026-12-02 |
 | [Water](https://en.wikipedia.org/wiki/Water) | [1389074734](https://en.wikipedia.org/w/index.php?oldid=1389074734) (page 33306) | legacy | 2026-12-08 |
+| [קומקום](https://he.wikipedia.org/wiki/%D7%A7%D7%95%D7%9E%D7%A7%D7%95%D7%9D) | [44119656](https://he.wikipedia.org/w/index.php?oldid=44119656) (page 214827) | legacy | 2026-12-10 |
+| [やかん](https://ja.wikipedia.org/wiki/%E3%82%84%E3%81%8B%E3%82%93) | [111060007](https://ja.wikipedia.org/w/index.php?oldid=111060007) (page 365227) | legacy | 2026-12-10 |

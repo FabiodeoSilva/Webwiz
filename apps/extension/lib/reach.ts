@@ -1,0 +1,104 @@
+// The mouse near the wizard (ADR-024, decision 1). The reach ring is ours: inside
+// it a click grabs the character under the pointer, a double click its word, and a
+// click while holding throws toward the pointer. Outside it the layer stays
+// click-through, so the page keeps its own mouse (links, selection), and nothing of
+// the page's is ever prevented.
+//
+// The pointer is followed with a passive listener only; its document position is its
+// last viewport position plus the scroll play last read after a frame, so nothing here
+// reads layout (ADR-019).
+import { AIM_RECENT_MS, REACH_RING_PX } from "@webwiz/content";
+import type { Disposables } from "@webwiz/platform";
+import { createReachRing, type DocumentLayer } from "@webwiz/render";
+
+type Point = { x: number; y: number };
+
+/** How long a click waits for a second one (a double click grabs the word), ms. */
+export const RING_CLICK_WAIT_MS = 350;
+
+export type ReachOptions = {
+  win: Window;
+  layer: DocumentLayer;
+  disposables: Disposables;
+  now: () => number;
+  /** The page's scroll as last read after a frame (never read here: the frame mustn't force layout). */
+  scroll(): Point;
+  /** Clicks count only while playing (not while the pause menu is open). */
+  active(): boolean;
+  /** A click in the ring, at a document point: a character, or (double click) its word. */
+  click(at: Point, grain: "character" | "word"): void;
+};
+
+export const createReach = (o: ReachOptions) => {
+  const { win } = o;
+  const ring = createReachRing(o.layer, REACH_RING_PX);
+  o.disposables.add(() => ring.destroy());
+  /** The pointer in the viewport, and when it last moved; null once it leaves the window. */
+  let client: (Point & { at: number }) | null = null;
+  let centre: Point | null = null;
+
+  const pointer = (): Point | null => {
+    if (!client) return null;
+    const s = o.scroll();
+    return { x: client.x + s.x, y: client.y + s.y };
+  };
+  const inRing = (): Point | null => {
+    const p = pointer();
+    if (!p || !centre) return null;
+    return Math.hypot(p.x - centre.x, p.y - centre.y) <= REACH_RING_PX ? p : null;
+  };
+  const update = () => ring.setShown(o.active() && inRing() !== null);
+
+  o.disposables.listen(
+    win,
+    "pointermove",
+    (event) => {
+      const e = event as PointerEvent;
+      client = { x: e.clientX, y: e.clientY, at: o.now() };
+      update();
+    },
+    { passive: true, capture: true },
+  );
+  o.disposables.listen(
+    win.document.documentElement,
+    "pointerleave",
+    () => {
+      client = null;
+      update();
+    },
+    { passive: true },
+  );
+
+  // Clicks on anything of ours inside the ring (the ring, or a hole's catcher in it);
+  // a single click waits out the double-click time.
+  let timer = 0;
+  o.disposables.add(() => win.clearTimeout(timer));
+  o.disposables.listen(o.layer.root, "click", (event) => {
+    const e = event as MouseEvent;
+    const at = { x: e.pageX, y: e.pageY };
+    if (!centre || Math.hypot(at.x - centre.x, at.y - centre.y) > REACH_RING_PX) return; // a catcher's own, outside
+    e.stopPropagation(); // ours: the page's listeners don't hear a click it never got
+    if (!o.active() || e.button !== 0) return;
+    win.clearTimeout(timer);
+    if (e.detail >= 2) {
+      o.click(at, "word");
+      return;
+    }
+    timer = win.setTimeout(() => o.click(at, "character"), RING_CLICK_WAIT_MS);
+  });
+
+  return {
+    /** Centres the ring on the wizard's drawn centre (inside the frame: writes only). */
+    moveTo(cx: number, cy: number) {
+      centre = { x: cx, y: cy };
+      ring.moveTo(cx, cy);
+      update();
+    },
+    /** The pointer, when it's in the ring (document px). */
+    inRing,
+    /** Where E throws: the pointer, if the mouse moved in the last 2 s (ADR-024, decision 1). */
+    aim: (): Point | null => (client && o.now() - client.at <= AIM_RECENT_MS ? pointer() : null),
+  };
+};
+
+export type Reach = ReturnType<typeof createReach>;

@@ -13,11 +13,12 @@
 //
 // The hit test reads layout, so a grab press is handled in the task after the frame
 // (with the scan), never inside the frame (ADR-019).
-import { anchorAt, createClassifier, elementOf, liftableAt, liftableAtAnchor, mainNamespacePath, readPage, textStyleOf, type GrabTarget, type Reading, type TextStyle } from "@webwiz/adapters";
-import { ABILITIES, type PropPhysics } from "@webwiz/content";
+import { anchorAt, createClassifier, elementOf, graphemeStarts, liftableAt, liftableAtAnchor, wikiPath, readPage, textStyleOf, type GrabTarget, type Reading, type TextStyle } from "@webwiz/adapters";
+import { ABILITIES, type GrabGranularity, type PropPhysics } from "@webwiz/content";
 import {
   blockRef,
   codePointStart,
+  isImageSrc,
   savedSource,
   seededRng,
   type Anchor,
@@ -40,6 +41,28 @@ export const LOCAL_OBJECT_PREFIX = "l:";
 const HEAL_FLOAT_S = 0.5;
 /** How far in front of the wizard a grab reaches, px. */
 const REACH_PX = 14;
+/** A throw toward the pointer goes at this share of the speed cap (ADR-024, decision 1). */
+const THROW_SHARE = 0.75;
+/** A put-down prop stands this far in front of the wizard, and this far above his line (it settles onto it), px. */
+const PLACE_GAP_PX = 2;
+const PLACE_LIFT_PX = 0.5;
+
+type Point = { x: number; y: number };
+/** How a throw goes: toward a document point, forward, or let go where it is. */
+type Throw = Point | "forward" | "drop";
+/**
+ * A press (ADR-024, decision 1): E grabs the outlined word at `at` (or throws toward
+ * `aim`); a click in the reach ring grabs at its point (or throws toward it); R puts
+ * down; "drop" lets go where it is (end-to-end builds).
+ */
+/** How much a carried-in text item took when it was grabbed: one grapheme is a character, else a word (an element lifts whole either way). */
+const grainOf = (s: PropSnapshot): "character" | "word" => (s.text !== undefined && s.text.length > 0 && graphemeStarts(s.text).length === 1 ? "character" : "word");
+
+export type Press =
+  | { kind: "grab"; at: Point | null; aim: Point | null }
+  | { kind: "click"; at: Point; grain: "character" | "word" }
+  | { kind: "putDown" }
+  | { kind: "drop" };
 const SNAPSHOT_TEXT_MAX = 200;
 const STEP_S = 1 / 60;
 
@@ -60,6 +83,8 @@ type Prop = {
   /** The page position its messages fall back on: its target's anchor, or where it arrived. */
   anchor: Anchor;
   from: PropFrom;
+  /** Lifted from the rest of the page around the article (ADR-024, decision 6): no saved anchor, so it never travels. */
+  outside: boolean;
   /** As an item (Section 7.1): kept through links, so it arrives as the same item. */
   item: { id: string; acquiredAt: number; source: SavedSource | null };
   body: number | null;
@@ -74,9 +99,31 @@ type Prop = {
 export type GrabRecord = { obj: ObjectId; kind: string; requestedAt: number; answeredAt: number | null; granted: boolean | null };
 
 export type PropsStatus = {
-  /** Each prop: its centre (document px) while in the simulation, its sampled style, and whether it has a link path; never its text. */
-  props: { obj: ObjectId; phase: PropPhase; ownership: number; kind: string; at: { x: number; y: number } | null; style: TextStyle | null; linked: boolean; from: PropFrom; home: boolean; item: string }[];
+  /**
+   * Each prop: its centre and angle (document px, radians) while in the simulation, its
+   * size, how many characters (graphemes) of text it carries, its sampled style, and
+   * whether it has a link path; never its text.
+   */
+  props: {
+    obj: ObjectId;
+    phase: PropPhase;
+    ownership: number;
+    kind: string;
+    at: { x: number; y: number } | null;
+    angle: number | null;
+    size: { w: number; h: number };
+    chars: number;
+    style: TextStyle | null;
+    linked: boolean;
+    from: PropFrom;
+    home: boolean;
+    item: string;
+    /** How it draws: its picture, or text (an image saved without one draws its file name). */
+    look: "image" | "text" | null;
+  }[];
   grabs: GrabRecord[];
+  /** The prop in hand last drawn: over how many frames, and how far it drifted from its place over the drawn wizard, px. */
+  carry: { frames: number; maxDriftPx: number } | null;
   statics: { alive: number; wanted: number };
   holes: HolesStatus;
 };
@@ -102,6 +149,8 @@ export type PropsOptions = {
   send(message: unknown): void;
   /** A grab was refused because nothing on the page matches it exactly (the player gets a toast). */
   refused(): void;
+  /** game.held to the worker (ADR-024, decision 4): the item on every confirmed grab, null after a throw or put down. */
+  held(item: Item | null): void;
 };
 
 const fileNameOf = (src: string): string | undefined => {
@@ -129,13 +178,17 @@ export const createProps = (o: PropsOptions) => {
   let level: Level | null = null;
   let nextObj = 1;
   let disposed = false;
-  let pendingGrab: { wizard: Wizard; held: { x: number; crouch: boolean; jump: boolean } } | null = null;
+  let pendingPress: { wizard: Wizard; press: Press } | null = null;
   /** An item carried in through a link, waiting for the first level to be taken in hand (M1 PR H). */
   let arriving: Item | null = null;
   let wizardAt: Wizard | null = null;
   let emPx = 16;
 
   const read = (): Reading => (reading ??= readPage(o.root));
+  /** The rest of the page around the article (ADR-024, decision 6): for grabs there only, never saved. */
+  let restReading: Reading | null = null;
+  const readRest = (): Reading => (restReading ??= readPage(o.doc.body, o.root));
+  const readingOf = (p: { outside: boolean }): Reading => (p.outside ? readRest() : read());
 
   const ensurePhysics = (): Physics | null => {
     if (!physics && level) {
@@ -169,7 +222,7 @@ export const createProps = (o: PropsOptions) => {
   let looked = false;
 
   /** The snapshot of a grab target (ADR-008): its kind, text and size, never its HTML. */
-  const snapshotOf = (t: GrabTarget): PropSnapshot | null => {
+  const snapshotOf = (t: GrabTarget, r: Reading = read()): PropSnapshot | null => {
     const w = t.box.w / emPx;
     const h = t.box.h / emPx;
     if (!(w > 0 && h > 0)) return null;
@@ -177,16 +230,22 @@ export const createProps = (o: PropsOptions) => {
       case "image": {
         const src = (t.el as HTMLImageElement).currentSrc || (t.el as HTMLImageElement).src;
         const file = isImageUrl(src) ? fileNameOf(src) : undefined;
-        return file ? { kind: "image", imageFile: file, role: "body", w, h } : null;
+        if (!file) return null;
+        // Its picture goes along (ADR-024, decision 5): another page draws the image, not its name.
+        const el = t.el as HTMLImageElement;
+        const img = isImageSrc(src) && el.naturalWidth >= 1 && el.naturalHeight >= 1 && el.naturalWidth <= 100_000 && el.naturalHeight <= 100_000
+          ? { img: { src, w: el.naturalWidth, h: el.naturalHeight } }
+          : {};
+        return { kind: "image", imageFile: file, role: "body", ...img, w, h };
       }
       case "heading":
         return { kind: "heading", text: clip(t.text ?? ""), role: t.el.localName === "h2" ? "h2" : "h3", ...styleOf(t.el), w, h };
       case "link": {
-        const href = mainNamespacePath(t.el, new URL(o.win.location.href));
+        const href = wikiPath(t.el, new URL(o.win.location.href));
         return { kind: "link", text: clip(t.text ?? ""), role: "link", ...(href !== null ? { href } : {}), ...styleOf(t.el), w, h };
       }
       case "word": {
-        const at = elementOf(read(), t.anchor); // the element the word's text is in (a bold run, say)
+        const at = elementOf(r, t.anchor); // the element the word's text is in (a bold run, say)
         return { kind: "word", text: clip(t.text ?? ""), role: "body", ...(at ? styleOf(at) : {}), w, h };
       }
     }
@@ -216,7 +275,7 @@ export const createProps = (o: PropsOptions) => {
   };
 
   /** Grab what's at a document point: a resting prop of ours, else the page. Returns what was requested. */
-  const grabAt = (x: number, y: number): ObjectId | null => {
+  const grabAt = (x: number, y: number, grain: GrabGranularity = "word"): ObjectId | null => {
     if (disposed || carried() || arriving) return null;
     const again = restingAt(x, y);
     if (again) {
@@ -226,10 +285,18 @@ export const createProps = (o: PropsOptions) => {
     }
     const p = ensurePhysics();
     if (!p || p.props().length >= o.physics.maxDynamicProps) return null;
-    const target = liftableAt(read(), classifier, o.root, { x, y }, ABILITIES.wizard.grab); // the wizard grabs words (ADR-023, decision 5)
+    if (!ABILITIES.wizard.grabs.includes(grain)) return null;
+    // E takes a word, a click a character (ADR-024, decision 3); the article first, then the rest of the page (decision 6).
+    let outside = false;
+    let target = liftableAt(read(), classifier, o.root, { x, y }, grain);
+    if (!target && o.doc.body) {
+      target = liftableAt(readRest(), classifier, o.doc.body, { x, y }, grain);
+      outside = target !== null;
+    }
     if (!target || taken(target.box)) return null;
+    const r = outside ? readRest() : read();
     // Every displaced element leaves a hole; one that can't be matched exactly isn't lifted.
-    const why = holes.refusal(target, read());
+    const why = holes.refusal(target, r);
     if (why) {
       if (why === "unmatched") o.refused();
       return null;
@@ -238,7 +305,7 @@ export const createProps = (o: PropsOptions) => {
       lookOfPage();
       looked = true;
     }
-    const snapshot = snapshotOf(target);
+    const snapshot = snapshotOf(target, r);
     if (!snapshot) return null;
     const prop: Prop = {
       obj: `${LOCAL_OBJECT_PREFIX}p${nextObj++}`,
@@ -249,6 +316,7 @@ export const createProps = (o: PropsOptions) => {
       target,
       anchor: target.anchor,
       from: "page",
+      outside,
       item: { id: itemId(o.win), acquiredAt: Date.now(), source: null },
       body: null,
       view: null,
@@ -274,7 +342,7 @@ export const createProps = (o: PropsOptions) => {
     let target: GrabTarget | null = null;
     const src = item.source;
     if (src.lang === o.page.lang && src.pageId === o.page.pageId) {
-      const t = liftableAtAnchor(read(), classifier, o.root, src.anchor, ABILITIES.wizard.grab);
+      const t = liftableAtAnchor(read(), classifier, o.root, src.anchor, grainOf(item.snapshot));
       if (t && !taken(t.box) && !holes.refusal(t, read()) && sameThing(snapshotOf(t), item.snapshot)) target = t;
     }
     const w = wizardAt;
@@ -293,6 +361,7 @@ export const createProps = (o: PropsOptions) => {
       target,
       anchor,
       from: "link",
+      outside: false,
       item: { id: item.id, acquiredAt: item.acquiredAt, source: item.source },
       body: null,
       view: null,
@@ -302,6 +371,17 @@ export const createProps = (o: PropsOptions) => {
     };
     props.set(prop.obj, prop);
     request(prop, true);
+  };
+
+  /**
+   * What the wizard holds, as an item, to carry through a link (Section 7.3): only
+   * a prop in hand, granted and not being thrown; null with empty hands, or when the
+   * thing held has no saved anchor (its block isn't in the reading).
+   */
+  const heldItem = (): Item | null => {
+    const p = carried();
+    if (!p || p.phase !== "carried" || !p.item.source) return null;
+    return { id: p.item.id, snapshot: p.snapshot, source: p.item.source, held: true, acquiredAt: p.item.acquiredAt, origin: "local", season: "s0" };
   };
 
   /** grab.request → grab.granted: only then is anything lifted. */
@@ -322,7 +402,7 @@ export const createProps = (o: PropsOptions) => {
       if (first) {
         const target = prop.target;
         if (target) {
-          prop.hole = holes.open(target, read());
+          prop.hole = holes.open(target, readingOf(prop));
           if (prop.hole === null && prop.from === "link") {
             prop.target = null; // its spot changed meanwhile: it stays an item from elsewhere
           } else if (prop.hole === null) {
@@ -332,7 +412,7 @@ export const createProps = (o: PropsOptions) => {
             return;
           }
         }
-        if (prop.from === "page" && prop.target) prop.item.source = sourceOf(prop.target);
+        if (prop.from === "page" && prop.target && !prop.outside) prop.item.source = sourceOf(prop.target);
         prop.view = createPropView(o.layer, lookOf(prop));
         const w = wizardAt;
         const at = prop.from === "page" && prop.target
@@ -341,13 +421,16 @@ export const createProps = (o: PropsOptions) => {
         prop.body = p.addProp({ kind: prop.snapshot.kind, x: at.x, y: at.y, w: prop.size.w, h: prop.size.h });
       }
       prop.phase = "carried";
+      // Kept through any navigation from now on (ADR-024, decision 4): a mouse click on a link, Back, a reload.
+      const item = heldItem();
+      if (item) o.held(item);
     });
   };
 
   /**
    * How a prop draws: from its snapshot (ADR-008). An image lifted here shows the
-   * page's own image; one from another page has only its file name (M1 PR H: drawing
-   * images from file names comes with the Store, M2), so it shows that, framed.
+   * page's own image; one from another page shows the picture its snapshot carries
+   * (ADR-024, decision 5), and only one saved without it shows its file name, framed.
    */
   const lookOf = (prop: Prop) => {
     const s = prop.snapshot;
@@ -355,16 +438,50 @@ export const createProps = (o: PropsOptions) => {
       const img = prop.target.el as HTMLImageElement;
       return { role: s.role, imageSrc: img.currentSrc || img.src, ...prop.size };
     }
+    if (s.kind === "image" && s.img) return { role: s.role, imageSrc: s.img.src, ...prop.size };
     const text = s.kind === "image" ? (s.imageFile ?? "").replace(/_/g, " ") : (s.text ?? "");
     return { role: s.role, text, ...(s.style ? { style: s.style } : {}), ...prop.size };
   };
 
-  const throwCarried = (wizard: Wizard, held: { crouch: boolean; jump: boolean }) => {
+  /** Where a put-down prop's centre goes: just in front of the wizard's feet, its bottom on his line, inside the page. */
+  /** Where a prop in hand is centred: over the wizard's head (his box's top centre, 2 px above). */
+  const carryAt = (w: { x: number; y: number; w: number }, p: Prop) => ({ x: w.x + w.w / 2, y: w.y - p.size.h / 2 - 2 });
+  /** How far the drawn prop in hand has moved relative to the drawn wizard since it was taken (end-to-end checks: 0). */
+  let carryDrift: { obj: ObjectId; first: { x: number; y: number }; frames: number; max: number } | null = null;
+
+  const placeAt = (w: Wizard, prop: Prop): { x: number; y: number } => {
+    const half = prop.size.w / 2;
+    const x = w.x + w.w / 2 + w.facing * (w.w / 2 + half + PLACE_GAP_PX);
+    const width = level?.width ?? Infinity;
+    return { x: Math.min(Math.max(x, half), width - half), y: w.y + w.h - prop.size.h / 2 - PLACE_LIFT_PX };
+  };
+
+  /**
+   * The launch of a throw (ADR-024, decision 1): toward the pointer when there's an
+   * aim, else forward; "drop" lets go where it is (end-to-end builds).
+   */
+  const launchOf = (wizard: Wizard, from: { x: number; y: number }, how: Throw): { vx: number; vy: number } => {
+    const cap = physics!.speedCapPx;
+    if (how === "drop") return { vx: 0, vy: 0 };
+    if (how !== "forward") {
+      const dx = how.x - from.x;
+      const dy = how.y - from.y;
+      const d = Math.hypot(dx, dy);
+      if (d >= 1) return { vx: (dx / d) * cap * THROW_SHARE, vy: (dy / d) * cap * THROW_SHARE };
+    }
+    return { vx: wizard.facing * cap * 0.7, vy: -cap * 0.3 };
+  };
+
+  /**
+   * Let go of what's carried, through the room (throw.request → confirmed): thrown
+   * (`how`), or put down upright at the wizard's feet, resting on his line (`place`).
+   */
+  const release = (wizard: Wizard, how: Throw | "place") => {
     const prop = carried();
     if (!prop || prop.phase !== "carried" || prop.body === null || !physics) return;
-    const cap = physics.speedCapPx;
-    const v = held.crouch ? { vx: 0, vy: 0 } : held.jump ? { vx: wizard.facing * cap * 0.15, vy: -cap * 0.8 } : { vx: wizard.facing * cap * 0.7, vy: -cap * 0.3 };
     const s = physics.prop(prop.body);
+    const v = how === "place" ? { vx: 0, vy: 0 } : launchOf(wizard, s, how);
+    const spot = how === "place" ? placeAt(wizard, prop) : null;
     const here = anchorAt(read(), { x: s.x, y: s.y + s.h / 2 + 2 }) ?? prop.anchor;
     const predicted: Rest = { on: prop.anchor };
     prop.phase = "throwing";
@@ -384,7 +501,9 @@ export const createProps = (o: PropsOptions) => {
           prop.phase = "carried"; // stale: still ours in the hand
           return;
         }
-        physics!.throwProp(prop.body!, v.vx, v.vy);
+        o.held(null); // out of the hands: the next page starts empty-handed
+        if (spot) physics!.placeProp(prop.body!, spot.x, spot.y);
+        else physics!.throwProp(prop.body!, v.vx, v.vy);
         prop.phase = "flying";
       });
   };
@@ -437,12 +556,13 @@ export const createProps = (o: PropsOptions) => {
     /** A content change: the page's text may have moved between blocks. */
     textChanged() {
       reading = null;
+      restReading = null;
     },
-    /** The grab key: throw what's carried, or grab what's in reach (in the task after the frame). */
-    press(wizard: Wizard, held: { x: number; crouch: boolean; jump: boolean }) {
-      pendingGrab = { wizard: { ...wizard }, held: { ...held } };
+    /** E, R or a click in the reach ring (ADR-024, decision 1): handled in the task after the frame. */
+    press(wizard: Wizard, press: Press) {
+      pendingPress = { wizard: { ...wizard }, press };
     },
-    hasPending: () => pendingGrab !== null || (arriving !== null && level !== null),
+    hasPending: () => pendingPress !== null || (arriving !== null && level !== null),
     /** The task after the frame: the hit test reads layout here, never inside the frame. */
     afterFrame() {
       if (arriving && level && !disposed) {
@@ -450,14 +570,23 @@ export const createProps = (o: PropsOptions) => {
         arriving = null;
         arrive(item);
       }
-      const press = pendingGrab;
-      pendingGrab = null;
-      if (!press || disposed) return;
-      const w = press.wizard;
+      const pending = pendingPress;
+      pendingPress = null;
+      if (!pending || disposed) return;
+      const { wizard: w, press } = pending;
       if (carried()) {
-        throwCarried(w, press.held);
+        if (press.kind === "putDown") release(w, "place");
+        else if (press.kind === "drop") release(w, "drop");
+        else if (press.kind === "click") release(w, press.at);
+        else release(w, press.aim ?? "forward");
         return;
       }
+      if (press.kind === "click") {
+        grabAt(press.at.x, press.at.y, press.grain);
+        return;
+      }
+      if (press.kind !== "grab") return;
+      if (press.at && grabAt(press.at.x, press.at.y, "word")) return; // what the outline shows (ADR-024, decision 2)
       const front = w.x + w.w / 2 + w.facing * (w.w / 2 + REACH_PX);
       const middle = w.x + w.w / 2;
       for (const [x, y] of [
@@ -475,7 +604,10 @@ export const createProps = (o: PropsOptions) => {
       if (!physics) return;
       for (const p of props.values()) {
         // Still in the hand while a throw waits for its answer: a kinematic body left alone keeps its last velocity.
-        if ((p.phase === "carried" || p.phase === "throwing") && p.body !== null) physics.carry(p.body, wizard.x + wizard.w / 2, wizard.y - p.size.h / 2 - 2);
+        if ((p.phase === "carried" || p.phase === "throwing") && p.body !== null) {
+          const at = carryAt(wizard, p);
+          physics.carry(p.body, at.x, at.y);
+        }
       }
       if (props.size > 0) physics.step();
       /** Healing waits until nothing else is in the hole: the wizard, or another prop (ADR-023). */
@@ -513,11 +645,22 @@ export const createProps = (o: PropsOptions) => {
     landedOn(body: number, speed: number) {
       physics?.push(body, speed);
     },
-    /** Draws every prop where it is now. */
-    draw() {
+    /**
+     * Draws every prop where it is now. A prop in hand is drawn from the wizard as drawn
+     * (the frame's interpolated position), so it never lags him by a step; its kinematic
+     * body follows only for collisions (ADR-024, decision 3).
+     */
+    draw(drawn: { x: number; y: number; w: number; h: number }) {
       for (const p of props.values()) {
         if (!p.view) continue;
-        if (p.float) {
+        if ((p.phase === "carried" || p.phase === "throwing") && p.body !== null) {
+          const at = carryAt(drawn, p);
+          p.view.moveTo(at.x, at.y, 0);
+          const off = { x: at.x - drawn.x, y: at.y - drawn.y };
+          if (!carryDrift || carryDrift.obj !== p.obj) carryDrift = { obj: p.obj, first: off, frames: 0, max: 0 };
+          carryDrift.frames++;
+          carryDrift.max = Math.max(carryDrift.max, Math.hypot(off.x - carryDrift.first.x, off.y - carryDrift.first.y));
+        } else if (p.float) {
           const { from, to } = p.float;
           const k = Math.min(1, p.float.t);
           p.view.moveTo(from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k, 0);
@@ -531,8 +674,8 @@ export const createProps = (o: PropsOptions) => {
     relayout() {
       holes.relayout();
     },
-    /** End-to-end builds: grab at a document point, as if it were in reach. */
-    grabAt,
+    /** End-to-end builds: grab at a document point, as if it were in reach (a word, unless asked otherwise). */
+    grabAt: (x: number, y: number, grain?: GrabGranularity) => grabAt(x, y, grain),
     /** The item carried in through a link (game.ready's reply): taken in hand once the first level is in. */
     arrive(item: Item) {
       if (!disposed) arriving = item;
@@ -542,17 +685,36 @@ export const createProps = (o: PropsOptions) => {
      * a prop in hand, granted and not being thrown; null with empty hands, or when the
      * thing held has no saved anchor (its block isn't in the reading).
      */
-    heldItem(): Item | null {
+    heldItem: (): Item | null => heldItem(),
+    /** The held prop, when it's a link (V travels through it): null otherwise. */
+    heldLink(): LinkProp | null {
       const p = carried();
-      if (!p || p.phase !== "carried" || !p.item.source) return null;
-      return { id: p.item.id, snapshot: p.snapshot, source: p.item.source, held: true, acquiredAt: p.item.acquiredAt, origin: "local", season: "s0" };
+      if (!p || p.phase !== "carried" || p.snapshot.kind !== "link" || p.body === null || !physics) return null;
+      const s = physics.prop(p.body);
+      return { obj: p.obj, href: p.snapshot.href ?? null, text: p.snapshot.text ?? "", box: { x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h } };
     },
-    /** Link props in the simulation whose box meets `box` (grown by `slack` px): touched by the wizard. */
-    linksTouching(box: PageBox, slack: number): LinkProp[] {
+    /**
+     * What a grab at a document point would take, without taking it: its box, for the
+     * outline (ADR-024, decision 2). Reads layout: in the task after the frame only.
+     */
+    preview(x: number, y: number, grain: GrabGranularity): PageBox | null {
+      if (disposed || !ABILITIES.wizard.grabs.includes(grain)) return null;
+      const again = restingAt(x, y);
+      if (again && physics && again.body !== null) {
+        const s = physics.prop(again.body);
+        return { x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h };
+      }
+      const target = liftableAt(read(), classifier, o.root, { x, y }, grain) ?? (o.doc.body ? liftableAt(readRest(), classifier, o.doc.body, { x, y }, grain) : null);
+      return target && !taken(target.box) ? target.box : null;
+    },
+    /** Link props in the simulation whose box meets `box` (grown by `slack` px): touched by the wizard, or clicked (`withHeld`). */
+    linksTouching(box: PageBox, slack: number, withHeld: boolean): LinkProp[] {
       if (!physics) return [];
       const out: LinkProp[] = [];
+      const inHand = carried();
       for (const p of props.values()) {
         if (p.snapshot.kind !== "link" || p.body === null) continue;
+        if (p === inHand && !withHeld) continue; // F never takes the held prop (ADR-024, decision 1)
         const s = physics.prop(p.body);
         const b = { x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h };
         if (b.x - slack > box.x + box.w || b.x + b.w + slack < box.x || b.y - slack > box.y + box.h || b.y + b.h + slack < box.y) continue;
@@ -569,14 +731,19 @@ export const createProps = (o: PropsOptions) => {
           ownership: p.ownership,
           kind: p.snapshot.kind,
           at: s ? { x: s.x, y: s.y } : null,
+          angle: s ? s.angle : null,
+          size: { ...p.size },
+          chars: p.snapshot.text ? graphemeStarts(p.snapshot.text).length : 0,
           style: p.snapshot.style ?? null,
           linked: p.snapshot.href !== undefined,
           from: p.from,
           home: p.target !== null,
           item: p.item.id,
+          look: p.view === null ? null : "imageSrc" in lookOf(p) ? "image" : "text",
         };
       }),
       grabs: grabs.map((g) => ({ ...g })),
+      carry: carryDrift ? { frames: carryDrift.frames, maxDriftPx: carryDrift.max } : null,
       statics: physics?.statics() ?? { alive: 0, wanted: 0 },
       holes: holes.status(),
     }),

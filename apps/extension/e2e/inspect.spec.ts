@@ -1,4 +1,4 @@
-// Plan D (ADR-021, decisions 3, 4 and 10): affordance hints on up to 10 elements in
+// Plan D (ADR-021, decisions 3, 4 and 10; ADR-024, decision 2): up to 10 targets in
 // reach, nearest first; one selected target named in the HUD; Tab cycles; Q opens the
 // inspect card, announced in the live region. On Toaster: a heading, an image, a link
 // and a table (the infobox, Toaster's one content table). The page is never changed.
@@ -26,7 +26,7 @@ const near = (page: Page, selector: string) =>
 
 const status = async (sw: Worker) => (await gameStatus(sw, TOASTER))!;
 
-test("hints, Tab and the inspect card on a heading, an image, a link and a table", async ({ context, serviceWorker, expectedLatencyMs }, info) => {
+test("targets, Tab and the inspect card on a heading, an image, a link and a table", async ({ context, serviceWorker, expectedLatencyMs }, info) => {
   test.skip(expectedLatencyMs > 0, "targeting doesn't go through the authority");
   test.skip(info.project.name === "timing");
   test.setTimeout(120_000);
@@ -41,14 +41,14 @@ test("hints, Tab and the inspect card on a heading, an image, a link and a table
     await gameCall(serviceWorker, TOASTER, "placeWizard", await near(page, want.selector));
     // Let it land first: with visible surfaces it may fall past several lines, and what's in reach moves with it.
     await expect.poll(async () => (await status(serviceWorker)).wizard.onGround, { timeout: 5000 }).toBe(true);
-    await expect.poll(async () => (await status(serviceWorker)).targeting.hints.some((h) => h.tag === want.tag && h.kind === want.kind), { message: `a ${want.kind} hinted` }).toBe(true);
+    await expect.poll(async () => (await status(serviceWorker)).targeting.targets.some((h) => h.tag === want.tag && h.kind === want.kind), { message: `a ${want.kind} in reach` }).toBe(true);
     const s = await status(serviceWorker);
-    expect(s.targeting.hints.length).toBeLessThanOrEqual(10);
-    // Tab until the wanted target is selected (the hints are nearest first; Tab walks them).
+    expect(s.targeting.targets.length).toBeLessThanOrEqual(10);
+    // Tab until the wanted target is selected (the targets are nearest first; Tab walks them).
     for (let i = 0; i < 10 && !((await status(serviceWorker)).targeting.selected?.tag === want.tag && (await status(serviceWorker)).targeting.selected?.kind === want.kind); i++) {
       const at = (await status(serviceWorker)).targeting.selected?.name;
       await page.keyboard.press("Tab");
-      await expect.poll(async () => (await status(serviceWorker)).targeting.selected?.name !== at || (await status(serviceWorker)).targeting.hints.length < 2).toBe(true);
+      await expect.poll(async () => (await status(serviceWorker)).targeting.selected?.name !== at || (await status(serviceWorker)).targeting.targets.length < 2).toBe(true);
     }
     const sel = (await status(serviceWorker)).targeting.selected!;
     expect(sel, `${want.kind} selected`).toMatchObject({ tag: want.tag, kind: want.kind });

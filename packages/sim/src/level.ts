@@ -54,6 +54,8 @@ export type Level = {
    * never change, so the wizard's ground stays valid.
    */
   addPlatforms(inputs: readonly PlatformInput[]): void;
+  /** Adds solids found later (the rest of the page, scanned after playable; ADR-024, decision 6). */
+  addSolids(inputs: readonly SolidInput[]): void;
   /** Cuts a grabbed element's rectangles out of the level (ADR-023); a hole with the same id is replaced. */
   addHole(id: number, rects: readonly HoleRect[]): void;
   /** Heals a hole: its surfaces come back. */
@@ -132,6 +134,11 @@ export const buildLevel = (input: LevelInput): Level => {
     return false;
   };
   for (const s of solids) solidGrid.add(s.id, s.x, s.y, s.x + s.w, s.y + s.h);
+  const addSolid = (input: SolidInput) => {
+    const s: Solid = { ...input, id: solids.length };
+    solids.push(s);
+    solidGrid.add(s.id, s.x, s.y, s.x + s.w, s.y + s.h);
+  };
   return {
     platforms,
     solids,
@@ -149,6 +156,7 @@ export const buildLevel = (input: LevelInput): Level => {
         .map((id) => solids[id] as Solid)
         .filter((s) => s.x + s.w >= x0 && s.x <= x1 && s.y + s.h >= y0 && s.y <= y1 && (holes.size === 0 || !covered(s))),
     addPlatforms: (inputs) => inputs.forEach(addPlatform),
+    addSolids: (inputs) => inputs.forEach(addSolid),
     addHole: (id, rects) => {
       holes.delete(id);
       holes.set(id, rects.map((r) => ({ ...r })));

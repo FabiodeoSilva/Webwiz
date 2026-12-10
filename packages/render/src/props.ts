@@ -9,7 +9,7 @@ import type { DocumentLayer } from "./document-layer.js";
 export type PropRole = "h2" | "h3" | "body" | "link" | "crate";
 
 /** A text prop's own look (ADR-023, decision 6), already checked to be a closed, safe record. */
-export type PropTextStyle = { family: string; sizePx: number; weight: number; italic: boolean; color: string };
+export type PropTextStyle = { family: string; sizePx: number; weight: number; italic: boolean; color: string; dir?: "rtl" };
 /** What a prop looks like: its snapshot, in px for this page. */
 export type PropLook = { role: PropRole; text?: string; imageSrc?: string; style?: PropTextStyle; w: number; h: number };
 export type PageLook = { font: string; text: string; link: string; emPx: number };
@@ -88,6 +88,7 @@ export const createPropView = (layer: DocumentLayer, look: PropLook): PropView =
       s.setProperty("font-weight", String(look.style.weight));
       s.setProperty("font-style", look.style.italic ? "italic" : "normal");
       s.setProperty("color", look.style.color);
+      if (look.style.dir === "rtl") el.dir = "rtl"; // the source's direction (ADR-024, decision 7)
     }
   }
   layer.root.appendChild(el);

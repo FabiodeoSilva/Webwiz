@@ -29,17 +29,23 @@ export type { Command };
  */
 export type PropSurface = {
   id: number;
-  x0: number;
-  x1: number;
-  /** The top edge now, and where it was at the step's start. */
-  y: number;
-  yBefore: number;
-  /** Its centre's sideways move this step, px. */
+  /**
+   * The upper edge now, left to right, px: two points for a level prop, three for a
+   * tilted one (split at its highest corner; ADR-024, decision 3).
+   */
+  edge: readonly (readonly [number, number])[];
+  /** Its centre's move this step, px: the edge at the step's start was `edge` moved back by it. */
   dx: number;
+  dy: number;
   /** Velocity, px/s. */
   vx: number;
   vy: number;
 };
+
+/** Slopes steeper than this can't be stood on: the wizard slides off (ADR-024, decision 3). */
+export const MAX_SLOPE = Math.tan((50 * Math.PI) / 180);
+/** How fast a too-steep slope pushes the wizard off it, sideways, px/s. */
+const SLIDE_PX_S = 160;
 
 /** landedOnProp: the caller pushes that prop down a little (physics.push), so it wobbles. */
 export type StepEvent = { t: "jumped" } | { t: "landed" } | { t: "landedOnProp"; prop: number; speed: number };
@@ -136,6 +142,27 @@ const landable = (world: World, p: Platform): boolean => {
 const surfaceOf = (world: World, id: number): PropSurface | undefined => world.surfaces.find((q) => q.id === id);
 
 /**
+ * Where the wizard's feet meet a prop's upper edge: the segment under the foot centre
+ * (kept to the edge's ends while the feet still overlap it). Null when the feet aren't
+ * over it; `steep` when that segment is too steep to stand on (its downhill side: −1 or 1).
+ */
+const footing = (w: Wizard, q: PropSurface): { y: number; steep: -1 | 0 | 1 } | null => {
+  const first = q.edge[0];
+  const last = q.edge[q.edge.length - 1];
+  if (!first || !last || !feetOver(w, first[0], last[0])) return null;
+  const x = clamp(w.x + w.w / 2, first[0], last[0]);
+  for (let i = 1; i < q.edge.length; i++) {
+    const [ax, ay] = q.edge[i - 1]!;
+    const [bx, by] = q.edge[i]!;
+    if (x > bx && i < q.edge.length - 1) continue;
+    const slope = bx > ax ? (by - ay) / (bx - ax) : 0;
+    const y = ay + slope * (x - ax);
+    return { y, steep: Math.abs(slope) > MAX_SLOPE ? (slope > 0 ? -1 : 1) : 0 };
+  }
+  return null;
+};
+
+/**
  * How far apart feet and a surface may be and still touch. Landing sets y = surface − h,
  * and (surface − h) + h doesn't always give the surface back exactly in floating point
  * (10.7 − 44 + 44 ≠ 10.7), so exact comparisons would drop the wizard through.
@@ -179,7 +206,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
   w.jumpBuffer = pressed ? t.jumpBuffer : Math.max(0, w.jumpBuffer - dt);
   w.coyote = w.onGround ? t.coyoteTime : Math.max(0, w.coyote - dt);
 
-  // 2. Drop through a platform (down pressed, alone or with jump), or jump.
+  // 2. Drop through a platform (a down press; down does nothing else, ADR-024 decision 1), or jump.
   const dropThrough = () => {
     if (w.ground?.kind === "prop") w.droppingProp = w.ground.id;
     else if (w.ground?.kind === "platform") w.droppingThrough = w.ground.id;
@@ -203,10 +230,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
       w.jumpBuffer = 0;
       events.push({ t: "jumped" });
     };
-    if (held.crouch) {
-      if (w.onGround) dropThrough();
-      w.jumpBuffer = 0; // down + jump never jumps
-    } else if (w.onGround || w.coyote > 0) jump();
+    if (w.onGround || w.coyote > 0) jump();
     else if (pressed && w.airJumpsLeft > 0) {
       w.airJumpsLeft--;
       jump();
@@ -246,10 +270,13 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
   // 5. Still supported after moving sideways? Walking off an edge starts a fall.
   if (w.onGround && w.ground?.kind === "prop") {
     const under = surfaceOf(world, w.ground.id);
-    if (under && feetOver(w, under.x0, under.x1)) w.y = under.y - w.h; // it moved: so does he
+    const foot = under ? footing(w, under) : null;
+    if (foot && foot.steep === 0) w.y = foot.y - w.h; // it moved, or he walked along its slope: so does he
     else {
+      if (foot) w.vx += foot.steep * SLIDE_PX_S; // too steep: he slides off, downhill
       w.onGround = false;
       w.ground = null;
+      if (under) w.droppingProp = under.id; // and falls past it rather than landing on it again
     }
   } else if (w.onGround) {
     const support = supportAt(world);
@@ -286,9 +313,11 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
       }
       let onProp: PropSurface | null = null;
       for (const q of world.surfaces) {
-        if (q.id === w.droppingProp || !feetOver(w, q.x0, q.x1)) continue;
-        if (feet <= q.yBefore + TOUCH_PX && newFeet >= q.y && (!land || q.y < land.y)) {
-          land = { y: q.y, ground: { kind: "prop", id: q.id } };
+        if (q.id === w.droppingProp) continue;
+        const foot = footing(w, q);
+        if (!foot || foot.steep !== 0) continue; // too steep to land on
+        if (feet <= foot.y - q.dy + TOUCH_PX && newFeet >= foot.y && (!land || foot.y < land.y)) {
+          land = { y: foot.y, ground: { kind: "prop", id: q.id } };
           onProp = q;
         }
       }
@@ -314,7 +343,8 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
 
   if (w.droppingProp !== null) {
     const through = surfaceOf(world, w.droppingProp);
-    if (!through || w.y + w.h > through.y + TOUCH_PX) w.droppingProp = null;
+    const below = through ? Math.max(...through.edge.map(([, y]) => y)) : 0;
+    if (!through || w.y + w.h > below + TOUCH_PX) w.droppingProp = null; // below its lowest point
   }
 
   // 8. The ground anchor: which characters the wizard stands on.

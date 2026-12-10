@@ -25,7 +25,8 @@ type DocPropSnapshot = {
   label?: string | undefined;
   colors?: { fg: string; bg: string } | undefined;
   href?: string | undefined;
-  style?: { family: string; sizePx: number; weight: number; italic: boolean; color: string } | undefined;
+  style?: { family: string; sizePx: number; weight: number; italic: boolean; color: string; dir?: "rtl" | undefined } | undefined;
+  img?: { src: string; w: number; h: number } | undefined;
   w: number;
   h: number;
 };
@@ -108,6 +109,11 @@ describe("PropSnapshot (ADR-008)", () => {
   it.each([
     ["a heading", heading],
     ["an image", { kind: "image", imageFile: "Brass kettle.png", role: "body", w: 12, h: 9 }],
+    [
+      "an image with its picture (ADR-024, decision 5)",
+      { kind: "image", imageFile: "Toaster.jpg", role: "body", img: { src: "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Toaster.jpg/250px-Toaster.jpg", w: 250, h: 188 }, w: 12, h: 9 },
+    ],
+    ["an image from the thumbnail host", { kind: "image", imageFile: "A.png", role: "body", img: { src: "https://thumb.wikimedia.org/x/A.png", w: 1, h: 1 }, w: 1, h: 1 }],
     ["a link", { kind: "link", text: "electricity", role: "link", w: 4, h: 1 }],
     ["a word", { kind: "word", text: "toaster", role: "body", w: 3.2, h: 1 }],
     [
@@ -133,15 +139,31 @@ describe("PropSnapshot (ADR-008)", () => {
         h: 1.4,
       },
     ],
+    ["a right-to-left word (ADR-024, decision 7)", { kind: "word", text: "קומקום", role: "body", style: { ...STYLE, dir: "rtl" }, w: 3, h: 1 }],
   ])("accepts %s", (_name, snapshot) => {
     expect(PropSnapshotSchema.parse(snapshot)).toEqual(snapshot);
   });
 
-  it.each([
+  it.each<readonly [string, unknown]>([
+    ["a direction other than rtl", { kind: "word", text: "x", role: "body", style: { ...STYLE, dir: "ltr" }, w: 1, h: 1 }],
     ["text over 200 UTF-16 units", { ...heading, text: "x".repeat(201) }],
     ["a zero width", { ...heading, w: 0 }],
     ["an infinite height", { ...heading, h: Number.POSITIVE_INFINITY }],
     ["an image without a file", { kind: "image", role: "body", w: 1, h: 1 }],
+    ...(
+      [
+        ["an image src over http", "http://upload.wikimedia.org/a.png"],
+        ["an image src on another host", "https://example.org/a.png"],
+        ["an image src on a look-alike host", "https://upload.wikimedia.org.example.org/a.png"],
+        ["an image src with a port", "https://upload.wikimedia.org:8443/a.png"],
+        ["an image src with credentials", "https://user@upload.wikimedia.org/a.png"],
+        ["an image src as a data URL", "data:image/png;base64,AAAA"],
+        ["an image src with a quote", 'https://upload.wikimedia.org/a".png'],
+        ["an image src over 2048 units", `https://upload.wikimedia.org/${"a".repeat(2048)}`],
+      ] as const
+    ).map(([name, src]) => [name, { kind: "image", imageFile: "A.png", role: "body", img: { src, w: 1, h: 1 }, w: 1, h: 1 }] as const),
+    ["an img on a word", { kind: "word", text: "a", role: "body", img: { src: "https://upload.wikimedia.org/a.png", w: 1, h: 1 }, w: 1, h: 1 }],
+    ["an img of zero width", { kind: "image", imageFile: "A.png", role: "body", img: { src: "https://upload.wikimedia.org/a.png", w: 0, h: 1 }, w: 1, h: 1 }],
     ["a crate role on a heading", { ...heading, role: "crate" }],
     ["a crate without the crate role", { kind: "crate", role: "body", label: "<p>", w: 1, h: 1 }],
     ["a label outside a crate", { ...heading, label: "<h2>" }],

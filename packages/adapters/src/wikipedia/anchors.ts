@@ -7,6 +7,7 @@
 import { blockRef, blockTable, normalize, resolveOffset, type Anchor, type BlockTable, type Confidence, type NormBlock, type TextSpan } from "@webwiz/protocol";
 import { toNormTree } from "./dom-tree.js";
 import { graphemeAt, snapToGrapheme } from "./grapheme.js";
+import { langFromHost } from "./identity.js";
 
 export type PagePoint = { x: number; y: number };
 export type PageBox = { x: number; y: number; w: number; h: number };
@@ -14,8 +15,9 @@ export type PageBox = { x: number; y: number; w: number; h: number };
 /** One reading of the article: its blocks, mapped to the live DOM, and a resolver over them. */
 export type Reading = { readonly blocks: readonly NormBlock<Node>[]; readonly table: BlockTable; readonly doc: Document };
 
-export const readPage = (root: Element): Reading => {
-  const blocks = normalize(toNormTree(root), { spans: true });
+/** The page's reading under `root`; with `skip`, without that subtree (the rest of the page around the article; ADR-024, decision 6). */
+export const readPage = (root: Element, skip: Element | null = null): Reading => {
+  const blocks = normalize(toNormTree(root, skip), { spans: true });
   return { blocks, table: blockTable(blocks), doc: root.ownerDocument };
 };
 
@@ -73,6 +75,12 @@ export const textBreaks = (block: NormBlock<Node>): readonly number[] => {
   return out;
 };
 
+/** Whether an element is drawn: `visibility: hidden` and `collapse` are laid out but not shown. */
+const shown = (doc: Document, el: Element): boolean => {
+  const v = doc.defaultView?.getComputedStyle(el).visibility;
+  return v !== "hidden" && v !== "collapse";
+};
+
 /**
  * The block character under a document point, snapped to a whole grapheme; a box
  * anchor for a block without text (a figure); null outside every block.
@@ -95,8 +103,11 @@ export const anchorAt = (reading: Reading, point: PagePoint): Anchor | null => {
     if (!hasArea(rect) || cy < rect.top - 0.5 || cy > rect.bottom + 0.5) continue;
     const a = area(rect);
     const lines = (block.spans ?? []).some((s) => spanRects(range, s).some((r) => contains(r, cx, cy)));
+    const inBox = contains(rect, cx, cy);
+    // Laid out but not shown (a closed menu's items, over the content): never under the point.
+    if ((lines || inBox) && !shown(reading.doc, el)) continue;
     if (lines && block.text && (!textHit || a < textHit.area)) textHit = { block, area: a };
-    if (contains(rect, cx, cy) && (!boxHit || a < boxHit.area)) boxHit = { block, area: a, rect };
+    if (inBox && (!boxHit || a < boxHit.area)) boxHit = { block, area: a, rect };
   }
   const block = textHit?.block ?? (boxHit && boxHit.block.text && boxHit.block.spans?.length ? boxHit.block : undefined);
   if (block) {
@@ -207,10 +218,28 @@ export type Located = { box: PageBox | null; confidence: Exclude<Confidence, "lo
 /**
  * Resolves an anchor in this reading: null when its block is lost. A text anchor
  * whose block's text changed follows the quote (`resolveOffset`), snapped to a whole
- * grapheme here, and is at most medium confidence. The box is null when the block
- * isn't laid out.
+ * grapheme here, and is at most medium confidence; so is any anchor on an edition
+ * without goldens. The box is null when the block isn't laid out.
  */
 export const locateAnchor = (reading: Reading, anchor: Anchor): Located | null => {
+  const located = locateUncapped(reading, anchor);
+  return located && !hasGoldens(reading) && located.confidence === "high" ? { ...located, confidence: "medium" } : located;
+};
+
+/**
+ * The editions whose normalization has golden files and passes S11. Normalization's
+ * code doesn't depend on the language, but on any other edition a saved anchor
+ * resolves at most medium until it does (ADR-024, decision 7).
+ */
+export const GOLDEN_EDITIONS: readonly string[] = ["en"];
+
+const hasGoldens = (reading: Reading): boolean => {
+  // The game runs on Wikipedia hosts only; a document elsewhere (a test's) isn't capped.
+  const lang = langFromHost(reading.doc.defaultView?.location.host ?? "");
+  return lang === null || GOLDEN_EDITIONS.includes(lang);
+};
+
+const locateUncapped = (reading: Reading, anchor: Anchor): Located | null => {
   const found = reading.table.resolve(anchor.block);
   if (found.index === null) return null;
   const block = reading.blocks[found.index];

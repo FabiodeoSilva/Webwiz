@@ -3,7 +3,7 @@
 import type { ClassifierRule } from "@webwiz/sim";
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
-import { createClassifier, wordAround } from "../src/index.js";
+import { createClassifier, langOf, wordAround } from "../src/index.js";
 
 // content's rules, as the game passes them in (adapters can't import content).
 const CLASSIFIER_RULES: readonly ClassifierRule[] = [
@@ -88,5 +88,32 @@ describe("wordAround", () => {
 
   it.each([3, 29, 30, 39])("finds none on a space or punctuation (offset %i)", (offset) => {
     expect(wordAround(text, offset)).toBeNull();
+  });
+  // ADR-024, decision 7: words in the page's language.
+  it("finds a word in Japanese, which has no spaces between words", () => {
+    const ja = "やかんは湯を沸かすための調理器具である。";
+    const w = wordAround(ja, 0, "ja")!;
+    expect(w.start).toBe(0);
+    expect(w.end).toBeGreaterThan(0);
+    expect(w.end).toBeLessThan(ja.indexOf("。"));
+  });
+
+  it("finds a word in Hebrew, right to left in display, in logical order in the text", () => {
+    const he = "קומקום הוא כלי לחימום מים";
+    const w = wordAround(he, 2, "he")!;
+    expect(he.slice(w.start, w.end)).toBe("קומקום");
+  });
+
+  it("reads a tag Intl can't parse with the default rules", () => {
+    const w = wordAround(text, 5, "not a tag!")!;
+    expect(text.slice(w.start, w.end)).toBe("toaster’s");
+  });
+});
+
+describe("langOf", () => {
+  it("is the nearest lang, ending at the document's", () => {
+    const doc = new (new Window().DOMParser)().parseFromString('<html lang="de"><body><p id="a">x<span lang="ja" id="b">y</span></p></body></html>', "text/html");
+    expect(langOf(doc.getElementById("a") as unknown as Element)).toBe("de");
+    expect(langOf(doc.getElementById("b") as unknown as Element)).toBe("ja");
   });
 });

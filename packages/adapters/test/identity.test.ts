@@ -1,6 +1,6 @@
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
-import { isEligibleArticle, isSupportedEdition, langFromHost, readPageIdentity } from "../src/index.js";
+import { isEligiblePage, langFromHost, readPageIdentity } from "../src/index.js";
 
 const parse = (html: string, url = "https://en.wikipedia.org/wiki/Clockwork_kettle") =>
   new new Window({ url }).DOMParser().parseFromString(html, "text/html") as unknown as Document;
@@ -90,31 +90,29 @@ describe("readPageIdentity: from the page's inline config (Section 5.3)", () => 
   });
 });
 
-describe("isEligibleArticle (Section 5.2)", () => {
+describe("isEligiblePage (Section 5.2; ADR-024, decision 7)", () => {
   const body = (classes: string) => parse(`<html><body class="${classes}"></body></html>`);
 
   it("accepts a main-namespace article in normal view", () => {
-    expect(isEligibleArticle(body("mediawiki ltr ns-0 ns-subject page-Toaster action-view skin-vector-2022"))).toBe(true);
+    expect(isEligiblePage(body("mediawiki ltr ns-0 ns-subject page-Toaster action-view skin-vector-2022"))).toBe(true);
   });
 
   it.each([
     ["a talk page", "mediawiki ns-1 ns-talk action-view"],
+    ["a category", "mediawiki ns-14 ns-subject action-view skin-vector-2022"],
+    ["a user page", "mediawiki ns-2 ns-subject action-view"],
+  ])("accepts %s: every namespace in normal view", (_name, classes) => {
+    expect(isEligiblePage(body(classes))).toBe(true);
+  });
+
+  it.each([
+    // No page ID, which every game's page identity needs (pending a ruling).
     ["a special page", "mediawiki ns--1 ns-special action-view"],
     ["the editor", "mediawiki ns-0 action-edit"],
     ["the history", "mediawiki ns-0 action-history"],
     ["a page with no MediaWiki classes", ""],
   ])("rejects %s", (_name, classes) => {
-    expect(isEligibleArticle(body(classes))).toBe(false);
+    expect(isEligiblePage(body(classes))).toBe(false);
   });
 });
 
-describe("isSupportedEdition (week 4 ruling 1: Season 0 is English only)", () => {
-  it("accepts the English edition, the old mobile host included", () => {
-    expect(isSupportedEdition("en.wikipedia.org")).toBe(true);
-    expect(isSupportedEdition("en.m.wikipedia.org")).toBe(true);
-  });
-  it("turns every other edition away, right-to-left ones included", () => {
-    for (const host of ["de.wikipedia.org", "he.wikipedia.org", "ar.wikipedia.org", "simple.wikipedia.org", "www.wikipedia.org", "en.wikipedia.org.example.com", "wikipedia.org"])
-      expect(isSupportedEdition(host), host).toBe(false);
-  });
-});

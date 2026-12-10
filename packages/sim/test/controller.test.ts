@@ -264,30 +264,22 @@ describe("coyote time and jump buffering", () => {
 });
 
 describe("dropping through", () => {
-  it("drops through a line with down + jump and lands on the next", () => {
+  it("jumps when jump is pressed with down held: down only drops (ADR-024, decision 1)", () => {
     const world = createWorld(level({ platforms: [line(0, 1000, 1000), line(0, 1000, 976)] }), TUNING, { x: 100, y: 900 });
     run(world, 1);
     expect(bottom(world)).toBe(976);
-    const events = run(world, 1, [
-      { t: "crouch", down: true },
-      { t: "jump", down: true },
-    ]);
-    expect(events).not.toContainEqual({ t: "jumped" });
-    expect(bottom(world)).toBe(1000);
+    run(world, 1, [{ t: "crouch", down: true }]);
+    expect(bottom(world)).toBe(1000); // the press dropped through
+    const events = run(world, FIXED_DT, [{ t: "jump", down: true }]);
+    expect(events).toContainEqual({ t: "jumped" });
   });
 
   it("can land on the same line again once below it", () => {
     const world = createWorld(level({ platforms: [line(0, 1000, 1000), line(0, 1000, 976)] }), TUNING, { x: 100, y: 900 });
     run(world, 1);
-    run(world, 1, [
-      { t: "crouch", down: true },
-      { t: "jump", down: true },
-    ]);
+    run(world, 1, [{ t: "crouch", down: true }]);
     expect(bottom(world)).toBe(1000);
-    run(world, 1.5, [
-      { t: "crouch", down: false },
-      { t: "jump", down: false },
-    ]);
+    run(world, 1.5, [{ t: "crouch", down: false }]);
     run(world, 1.5, [{ t: "jump", down: true }]); // up through 976 again, and back down onto it
     expect(bottom(world)).toBe(976);
   });
@@ -306,12 +298,9 @@ describe("dropping through", () => {
   it("can't drop through the page bottom or a solid", () => {
     const world = createWorld(level({ height: 800 }), TUNING, { x: 100, y: 700 });
     run(world, 1);
-    run(world, 1, [
-      { t: "crouch", down: true },
-      { t: "jump", down: true },
-    ]);
+    run(world, 1, [{ t: "crouch", down: true }]);
     expect(bottom(world)).toBe(800);
-    run(world, FIXED_DT, [{ t: "crouch", down: false }, { t: "jump", down: false }]);
+    run(world, FIXED_DT, [{ t: "crouch", down: false }]);
     run(world, 1, [{ t: "crouch", down: true }]);
     expect(bottom(world)).toBe(800);
   });
@@ -360,10 +349,7 @@ describe("preset C: fall-through at speed", () => {
     const world = createWorld(level({ platforms: lines }), { ...TUNING, density: "C", fallThroughSpeed: 400 }, { x: 100, y: 600 - 44 - 1 });
     run(world, 0.5);
     expect(bottom(world)).toBe(600);
-    run(world, 0.5, [
-      { t: "crouch", down: true },
-      { t: "jump", down: true },
-    ]);
+    run(world, 0.5, [{ t: "crouch", down: true }]);
     expect(bottom(world)).toBe(624);
   });
 

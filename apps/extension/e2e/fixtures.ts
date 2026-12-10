@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium, test as base, type BrowserContext, type Page, type Worker } from "@playwright/test";
-import { findPage, pageHtml, resource, type Skin } from "@webwiz/test-fixtures";
+import { findOther, findPage, pageHtml, resource, type Skin } from "@webwiz/test-fixtures";
 import type { GameStatus } from "../lib/game-instance";
+import type { Item } from "@webwiz/protocol";
 
 export type ExtensionOptions = {
   extensionPath: string;
@@ -46,7 +47,10 @@ export const serveWikipedia = async (context: BrowserContext): Promise<void> => 
     const parsed = new URL(url);
     const engine = parsed.searchParams.get("useparsoid") === "1" ? "parsoid" : "legacy";
     const skin = parsed.searchParams.get("useformat") === "mobile" ? "minerva" : parsed.searchParams.get("useskin") === "vector" ? "vector" : "vector-2022";
-    const captured = name ? findPage(name, engine, skin) : undefined;
+    // Another edition or namespace (ADR-024, decision 7): by the host's edition and the title.
+    const lang = /^([a-z][a-z0-9-]*)\.wikipedia\.org$/.exec(parsed.host)?.[1] ?? "en";
+    const other = name && engine === "legacy" && skin === "vector-2022" ? findOther(lang, name) : undefined;
+    const captured = other ?? (name && lang === "en" ? findPage(name, engine, skin) : undefined);
     if (captured) {
       await route.fulfill({ contentType: "text/html; charset=utf-8", body: pageHtml(captured) });
       return;
@@ -89,7 +93,8 @@ export const serialize = (page: Page): Promise<string> =>
 export const pageLooks = (page: Page): Promise<string> =>
   page.evaluate(() => {
     const ours = [...CSS.highlights.keys()].filter((k) => String(k).startsWith("ww-"));
-    const els = [...document.querySelectorAll("#mw-content-text :is(img, a, h2, h3), #mw-content-text p:nth-of-type(-n+5)")];
+    // The article, and the page around it (ADR-024, decision 6: holes anywhere in body).
+    const els = [...document.querySelectorAll("#mw-content-text :is(img, a, h2, h3), #mw-content-text p:nth-of-type(-n+5), body :is(header, nav, footer, #footer, #p-views, .vector-toc, #mw-panel) a")];
     const looks = els.map((el) => {
       const c = getComputedStyle(el);
       return `${c.visibility} ${c.color} ${c.textDecorationLine}`;
@@ -134,7 +139,7 @@ export const gameStatus = (sw: Worker, url: string) => callHook<GameStatus | nul
 /** Injects game.js directly, bypassing the toggle. */
 export const injectGame = (sw: Worker, url: string) => callHook<void>(sw, url, "inject");
 
-type ActiveGameRecord = { tabId: number; lastPage: { lang: string; pageId: number; rev: number } } | null;
+type ActiveGameRecord = { tabId: number; lastPage: { lang: string; pageId: number; rev: number }; held?: Item } | null;
 
 /** The worker's view: registered content-script IDs, the active game, and relay messages handled. */
 export const workerState = (sw: Worker): Promise<{ registered: string[]; activeGame: ActiveGameRecord; relayMessages: number }> =>

@@ -198,7 +198,7 @@ The rules below are v1 (`normVersion` 5: version 2 added the fingerprint finaliz
 
 **Formulas (the architect's ruling on week 4, built with `normVersion` 5 in week 5):** each `math` element normalizes to one U+FFFC (OBJECT REPLACEMENT CHARACTER) in its block's text, whatever it holds; offsets inside a formula aren't addressable: a point inside one gives the anchor of that one character, whose box is the whole formula. A formula displayed alone (in a `dd`, outside any block) carries no anchor, as before. Golden case `formula` (both engines).
 
-**Scope of the freeze:** normalization v1 covers the English edition (Season 0 is English only: week 4 rulings, 1). Right-to-left editions come in Season 1, after S5, S11 and the layout scan pass on Hebrew and Arabic pages.
+**Scope of the freeze:** normalization v1 covers the English edition (Season 0 is English only: week 4 rulings, 1). Right-to-left editions come in Season 1, after S5, S11 and the layout scan pass on Hebrew and Arabic pages. *As built (M1 P5, ADR-024 decision 7): every edition plays; the freeze still covers English only, so anchors on other editions resolve at most medium until each has goldens.*
 
 **Known gaps in the draft, for S5 and S11 to settle:** definition-list text (`dd`, `dt`, the common indented lines) isn't a block; infobox images have no block of their own; `File:` is matched only by its English name.
 

@@ -29,9 +29,14 @@ const cssColor = z
 // A file name on the wiki: no path separators or characters titles can't hold.
 const fileName = z.string().regex(/^[^/\\#<>[\]|{}\u0000-\u001f]{1,255}$/);
 
-// A main-namespace article path (ADR-023, decision 6), never a full URL: /wiki/ and
+// A page path (ADR-023, decision 6; any namespace since ADR-024, decision 7), never a full URL: /wiki/ and
 // an encoded title, nothing that could leave the path.
 const articlePath = z.string().max(512).regex(/^\/wiki\/[^\s?#<>"'\\]+$/);
+/**
+ * An image's own picture (ADR-024, decision 5): https, on exactly Wikimedia's two
+ * image hosts (rule 12), no port or credentials, nothing that could leave a URL.
+ */
+const imageSrc = z.string().max(2048).regex(/^https:\/\/(?:upload|thumb)\.wikimedia\.org\/[^\s"'<>\\]+$/);
 
 // A text prop's look, sampled from the source's computed style (ADR-023, decision 6).
 // Closed: it ends up in our stylesheet, so a family is names, quotes, commas and spaces only.
@@ -41,6 +46,8 @@ const propStyle = z.strictObject({
   weight: z.int().min(1).max(1000),
   italic: z.boolean(),
   color: cssColor,
+  /** Right to left (Hebrew, Arabic) when the source's text is; absent for left to right (ADR-024, decision 7). Additive. */
+  dir: z.literal("rtl").optional(),
 });
 
 const SNAPSHOT_TEXT_MAX = 200;
@@ -63,6 +70,8 @@ export const PropSnapshotSchema = z
     href: articlePath.optional(),
     /** Text props (headings, links, words): the source's font and color. */
     style: propStyle.optional(),
+    /** Images only: the picture drawn (its currentSrc) and its natural size, px. Additive; nothing persists it until M2. */
+    img: z.strictObject({ src: imageSrc, w: z.int().positive().max(100_000), h: z.int().positive().max(100_000) }).optional(),
     /** Size in content em. */
     w: z.number().positive(),
     h: z.number().positive(),
@@ -75,6 +84,7 @@ export const PropSnapshotSchema = z
     }
     if (s.href !== undefined && s.kind !== "link") ctx.addIssue({ code: "custom", message: "href is for links only" });
     if (s.style !== undefined && !(s.kind === "heading" || s.kind === "link" || s.kind === "word")) ctx.addIssue({ code: "custom", message: "style is for text props only" });
+    if (s.img !== undefined && s.kind !== "image") ctx.addIssue({ code: "custom", message: "img is for images only" });
     if (s.kind === "image" && s.imageFile === undefined) ctx.addIssue({ code: "custom", message: "images need imageFile" });
   });
 export type PropSnapshot = z.infer<typeof PropSnapshotSchema>;
@@ -124,8 +134,9 @@ export const ActiveGameSchema = z.strictObject({
   ]),
   lastPage: PageRefSchema,
   /**
-   * The item the wizard carried through a link (M1, ADR-021 decision 5): written
-   * with game.linkUsed, handed to the next page's game.ready and cleared there.
+   * The item in the wizard's hands (M1, ADR-021 decision 5; ADR-024 decision 4):
+   * written with game.held on every confirmed grab and with game.linkUsed, kept
+   * through any navigation, cleared by game.held null after a throw or put down.
    */
   held: ItemSchema.optional(),
 });

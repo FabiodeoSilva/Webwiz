@@ -20,6 +20,8 @@ export const handleMessage = async (raw: unknown, sender: Sender, runtimeId: str
         return { ok: true, data: await coordinator.gameReady(tabId, msg.page) };
       case "game.linkUsed":
         return (await coordinator.linkUsed(tabId, msg.linkText, msg.held)) ? { ok: true, data: null } : { ok: false, error: "stale" };
+      case "game.held":
+        return (await coordinator.held(tabId, msg.held)) ? { ok: true, data: null } : { ok: false, error: "stale" };
       case "game.toggle":
         await coordinator.gameDismissed(tabId);
         return { ok: true, data: null };

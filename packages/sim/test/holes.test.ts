@@ -89,6 +89,17 @@ describe("the level's holes", () => {
   });
 });
 
+describe("solids found after the level was built (ADR-024, decision 6: the rest of the page joins after playable)", () => {
+  it("are found like the first ones, and the wizard lands on one", () => {
+    const world = createWorld(level({ platforms: [line(0, 1000, 700)] }), TUNING, { x: 100, y: 400 });
+    world.level.addSolids([{ x: 0, y: 500, w: 400, h: 40, blockId: -1 }]);
+    expect(world.level.solidsIn(0, 450, 400, 520).map((s) => s.id)).toEqual([0]);
+    expect(world.level.solids).toHaveLength(1);
+    run(world, 1);
+    expect(feet(world)).toBeCloseTo(500);
+  });
+});
+
 describe("the wizard and holes", () => {
   const standing = (x: number) => {
     const world = createWorld(level({ platforms: [line(0, 1000, 500), line(0, 1000, 700)] }), TUNING, { x, y: 400 });
