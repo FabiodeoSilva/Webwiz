@@ -1,6 +1,6 @@
 // Special pages (ADR-024, amendment 1): they play with no page identity. On
 // Special:Search and Special:RecentChanges the game starts, an item is grabbed, and it
-// travels to an article in the wizard's hands; nothing is written to `local` storage
+// travels to an article in the wizard's hands; nothing with a page identity is saved (the Store keeps the hand, M2 S1)
 // on the special page (no ghost run, no saved anchor). Special:UserLogin is an
 // account form: the game turns away with its toast and starts nothing.
 import { readFileSync } from "node:fs";
@@ -59,7 +59,7 @@ const CASES = [
 ] as const;
 
 for (const { name, kind, grain, point } of CASES) {
-  test(`Special:${name.split("?")[0]}: plays with no identity, a ${kind} travels to an article, and nothing is written to local storage`, async ({ context, serviceWorker }) => {
+  test(`Special:${name.split("?")[0]}: plays with no identity, a ${kind} travels to an article, and nothing with a page identity is saved`, async ({ context, serviceWorker }) => {
     test.setTimeout(90_000);
     const url = specialUrl(name);
     const page = await context.newPage();
@@ -81,9 +81,13 @@ for (const { name, kind, grain, point } of CASES) {
     const held = (await status(serviceWorker, url)).props.props[0]!;
     expect(held).toMatchObject({ kind, from: "page" });
     // Held with no source: there's no page to anchor it to.
-    await expect.poll(async () => (await workerState(serviceWorker)).activeGame?.held?.id).toBe(held.item);
-    expect((await workerState(serviceWorker)).activeGame?.held).not.toHaveProperty("source");
-    expect(await localStorage(serviceWorker)).toEqual(before);
+    await expect.poll(async () => (await workerState(serviceWorker)).held?.id).toBe(held.item);
+    expect((await workerState(serviceWorker)).held).not.toHaveProperty("source");
+    // The only local write is the Store's (M2 S1: the hand lives there, and `meta` on its first use):
+    // an item with no source and no page data. Nothing with a page identity is saved (owner, 2026-12-10).
+    const after = await localStorage(serviceWorker);
+    const changed = Object.keys({ ...before, ...after }).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
+    expect(changed.filter((k) => k !== "inventory" && k !== "meta")).toEqual([]);
 
     // Any navigation keeps the item in hand (ADR-024, decision 4): it arrives on the article.
     await page.goto(TOASTER);
@@ -92,7 +96,7 @@ for (const { name, kind, grain, point } of CASES) {
     expect(arrived.page).toMatchObject({ lang: "en" });
     expect(arrived.props.props).toHaveLength(1);
     expect(arrived.props.props[0]).toMatchObject({ kind, from: "link", home: false, item: held.item });
-    // The special page left nothing in local storage: no ghost run of it, no saved anchor.
+    // The special page saved nothing with a page identity: no ghost run of it, no saved anchor.
     const ghosts = (await localStorage(serviceWorker))["ghostRuns"] as { pages?: unknown[] } | undefined;
     expect(ghosts?.pages ?? []).toEqual((before["ghostRuns"] as { pages?: unknown[] } | undefined)?.pages ?? []);
     await toggleGame(serviceWorker, TOASTER);

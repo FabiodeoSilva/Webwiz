@@ -24,7 +24,10 @@ export type SaveAuthority = {
   getInventory(): Promise<Res<Inventory>>;
   addItem(item: Item, expectedRev: number): Promise<Res<{ rev: number }>>;
   removeItem(itemId: string, expectedRev: number): Promise<Res<{ rev: number }>>;
-  setHeld(itemId: string | null, expectedRev: number): Promise<Res<{ rev: number }>>;
+  /** A bagged item into the hand; what was in hand goes to the bag (M2 S1). */
+  takeItem(itemId: string, expectedRev: number): Promise<Res<{ rev: number }>>;
+  /** The hand into the bag; "full" when the bag holds MAX_BAG_ITEMS (M2 S1). */
+  stowHeld(expectedRev: number): Promise<Res<{ rev: number }>>;
 };
 
 export type ObjectState = "home" | "held" | "flying" | "resting";

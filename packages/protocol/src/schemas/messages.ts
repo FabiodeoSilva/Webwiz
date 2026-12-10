@@ -7,6 +7,7 @@
 
 import { GHOST_RUNS_PER_PAGE } from "../ghost.js";
 import { HOLE_SELECTOR, MAX_HIDDEN_ELEMENTS } from "../holes.js";
+import { isConsistentInventory, MAX_BAG_ITEMS, SCHEMA_VERSION } from "../inventory.js";
 import { LINK_TEXT_MAX, RES_ERRORS, MESSAGES_VERSION, SHORTCUT_MAX } from "../messages.js";
 import { METRIC_NAMES } from "../metrics.js";
 import { ScrubbedReportSchema } from "./crash.js";
@@ -47,7 +48,10 @@ export const ReqSchema = z.discriminatedUnion("t", [
   z.strictObject({ v, t: z.literal("inventory.get") }),
   z.strictObject({ v, t: z.literal("inventory.add"), item: ItemSchema, expectedRev: rev }),
   z.strictObject({ v, t: z.literal("inventory.remove"), itemId: token(), expectedRev: rev }),
-  z.strictObject({ v, t: z.literal("inventory.setHeld"), itemId: token().nullable(), expectedRev: rev }),
+  /** A bagged item into the hand; what was in hand goes to the bag (M2 S1). */
+  z.strictObject({ v, t: z.literal("inventory.take"), itemId: token(), expectedRev: rev }),
+  /** The hand into the bag (M2 S1). */
+  z.strictObject({ v, t: z.literal("inventory.stow"), expectedRev: rev }),
   /** A finished ghost run (S12): the worker keeps the last 3 per page in local storage; nothing is sent. */
   z.strictObject({ v, t: z.literal("ghost.save"), run: GhostRunSchema }),
   /** This page's ghost runs, newest first (reply: GhostRuns). */
@@ -87,7 +91,13 @@ export const ArrivalSchema = z.strictObject({ held: ItemSchema.nullable(), conse
 /** Reply to game.shortcut. */
 export const ShortcutSchema = z.strictObject({ shortcut: z.string().max(SHORTCUT_MAX) });
 /** Reply to inventory.get, and the `inventory` record in storage (Section 7.1). */
-export const InventorySchema = z.strictObject({ rev, items: z.array(ItemSchema) });
+export const InventorySchema = z
+  .strictObject({ rev, items: z.array(ItemSchema).max(MAX_BAG_ITEMS + 1) })
+  // One in hand at most, every id once, at most 40 in the bag (M2 S1): a record that breaks these is corrupt.
+  .refine((inv) => isConsistentInventory(inv.items), { message: "one hand, unique ids, at most 40 in the bag" });
+
+/** `meta` in local storage (Section 7.1): the saved data's format version. */
+export const MetaSchema = z.strictObject({ schemaVersion: z.int().min(1).max(SCHEMA_VERSION) });
 export type Inventory = z.infer<typeof InventorySchema>;
 
 /** The `consent` record in storage (Section 7.1). */

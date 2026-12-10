@@ -7,7 +7,8 @@ import type { Item } from "./schemas/saved.js";
 
 export const MESSAGES_VERSION = 1;
 
-export const RES_ERRORS = ["stale", "invalid", "locked", "internal"] as const;
+/** `full`: the bag already holds MAX_BAG_ITEMS (M2 S1). */
+export const RES_ERRORS = ["stale", "invalid", "locked", "full", "internal"] as const;
 export type ResError = (typeof RES_ERRORS)[number];
 
 /** A reply: `{ ok: true, data }` or `{ ok: false, error }`. */
@@ -24,6 +25,8 @@ export const LINK_TEXT_MAX = 200;
  * Reply to game.ready (M1, Section 7.3): the item in the wizard's hands, or null.
  * The worker keeps it while it's held (ADR-024, decision 4), so a reload or Back
  * brings it again; game.held with null clears it after a throw or put down.
+ * Since M2 S1 the hand lives in the `inventory` record, in local storage, so it
+ * also survives closing the browser and ending the game.
  * It also carries the consent state, for the consent card and the pause menu's Privacy.
  */
 export type Arrival = { held: Item | null; consent: ConsentState };

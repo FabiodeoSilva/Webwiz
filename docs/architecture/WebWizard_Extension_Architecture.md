@@ -703,6 +703,7 @@ type ActiveGame = {
 ```
 
 - *As built (M1, plan K2): `lastPage` is `null` while the game is on a special page, which has no page identity (ADR-024, amendment 1); `game.ready`'s `page` is nullable the same way.*
+- *As built (M2 S1): `activeGame` no longer holds the item in hand; the hand lives in `inventory` (Section 7.1), so it outlives the game and the browser session. A summon arrives holding whatever is in hand.*
 
 - **Stored in `storage.session`,** written only by the service worker. That area isn't exposed to content scripts by default.
 - **Stored as `{ rev, game }`** and written only through the write queue (Section 7.2): `rev` rises on every write, and ending the game stores `game: null` at the next revision rather than removing the key, so a write computed from an older record can't land after it. The worker acts on a change (the old tab's `game.stop`, the relay) only after the write resolved.
@@ -764,6 +765,12 @@ type Item = {
 - **The HUD updates optimistically** and rolls back on `stale`.
 - **Migrations** run in `onInstalled` and on startup.
 - **Corrupt data** is copied to `quarantine:<timestamp>` and reset to defaults.
+- *As built (M2 S1):*
+  - *`inventory` is `{ rev, items }`: the hand is the one item with `held: true`, the bag every other item, at most 40 (`MAX_BAG_ITEMS`), so the record holds at most 41. Hand and bag share one record, so every move between them is one write and an item can't be in two places. The rules are pure functions in `protocol/inventory.ts` (`addToBag`, `removeItem`, `takeInHand`, `stowHand`, `putInHand`); `lib/sw/inventory.ts` applies them in the write queue. The game's requests carry `expectedRev`; `game.held` and `game.linkUsed` write the hand from the record as it stands (the active tab's confirmed grab is the authority). Every Store write needs the active game's tab; reads don't.*
+  - *`take` with an item in hand swaps the two (nothing is dropped, even with a full bag); `stow` with a full bag, `add` to a full bag and a grab while holding with a full bag answer `full` (a new `Res` error).*
+  - *Migrations run in `onInstalled` and before the Store's first read in each worker instance, not from an `onStartup` listener (the zero-idle-cost list stays as it is). `meta` absent reads as version 1 (M1 kept none); 1 → 2 moves nothing. A `meta` newer than the build is left alone; unreadable `meta` is quarantined.*
+  - *Quarantine is built for `inventory` and `meta` (`RecordQueueOptions.quarantineAt`); other records are still only removed when corrupt.*
+  - *Two tabs reach the one worker, so their writes share one queue; unit tests run 2 tabs × 25 seeded requests at once on interleaving storage and check that no item is lost or duplicated. Two worker instances on one storage aren't guarded beyond the read-back (record-queue.ts): Chrome runs one.*
 
 ### 7.3 Following a link with the wizard
 
@@ -830,7 +837,8 @@ type Req =                                                    // game → servic
   | { v: 1; t: "inventory.get" }
   | { v: 1; t: "inventory.add"; item: Item; expectedRev: number }
   | { v: 1; t: "inventory.remove"; itemId: string; expectedRev: number }
-  | { v: 1; t: "inventory.setHeld"; itemId: string | null; expectedRev: number }
+  | { v: 1; t: "inventory.setHeld"; itemId: string | null; expectedRev: number }   // as built (M2 S1): replaced by
+                                                              // inventory.take { itemId, expectedRev } and inventory.stow { expectedRev }
   | { v: 1; t: "progress.update"; patch: ProgressPatch }
   | { v: 1; t: "telemetry.count"; metric: MetricName; value: number }   // dropped if no consent
   | { v: 1; t: "crash.report"; report: ScrubbedReport }                 // dropped if no consent
@@ -840,6 +848,7 @@ type Req =                                                    // game → servic
   | { v: 1; t: "relay.pageLoaded" };                         // from the relay, not the game (ADR-016)
 
 type Res<T> = { ok: true; data: T } | { ok: false; error: "stale" | "invalid" | "locked" | "internal" };
+                                                              // as built (M2 S1): also "full" (the bag holds 40)
 
 type Push =                                                   // service worker → game
   | { v: 1; t: "game.stop"; reason: "dismiss" | "moved" | "update" }

@@ -141,6 +141,9 @@ const NOT_ASKED = { telemetry: false, crashReports: false, asked: false };
 
 /** The game in the stored activeGame record ({ rev, game }), or null. */
 const stored = (b: { session: Map<string, unknown> }): unknown => (b.session.get("activeGame") as { game?: unknown } | undefined)?.game ?? null;
+/** The item in hand in the Store (M2 S1), or null. */
+const hand = (b: { local: Map<string, unknown> }): unknown =>
+  (b.local.get("inventory") as { items?: { held: boolean }[] } | undefined)?.items?.find((i) => i.held) ?? null;
 
 const setup = () => {
   const b = fakeBrowser();
@@ -309,10 +312,12 @@ describe("game.linkUsed: following a link with the item in hand (Section 7.3; M1
     b.openTab(1);
     await c.gameReady(1, page(7));
     expect(await c.linkUsed(1, "Kettle", item("it-1"))).toBe(true);
-    expect(stored(b)).toMatchObject({ spawn: { kind: "fromLink", linkText: "Kettle" }, held: item("it-1") });
+    expect(stored(b)).toMatchObject({ spawn: { kind: "fromLink", linkText: "Kettle" } });
+    expect(stored(b)).not.toHaveProperty("held"); // the hand is in the Store (M2 S1)
+    expect(hand(b)).toEqual(item("it-1"));
     expect(await c.gameReady(1, page(8))).toEqual({ held: item("it-1"), consent: NOT_ASKED });
     // Kept while held (ADR-024, decision 4): a reload or a Back brings it again.
-    expect(stored(b)).toMatchObject({ held: item("it-1") });
+    expect(hand(b)).toEqual(item("it-1"));
     expect(await c.gameReady(1, page(8))).toEqual({ held: item("it-1"), consent: NOT_ASKED });
   });
 
@@ -322,7 +327,7 @@ describe("game.linkUsed: following a link with the item in hand (Section 7.3; M1
     await c.gameReady(1, page(7));
     await c.linkUsed(1, "Kettle", item("it-1"));
     expect(await c.linkUsed(1, "Toaster", null)).toBe(true);
-    expect(stored(b)).not.toHaveProperty("held");
+    expect(hand(b)).toBeNull();
   });
 
   it("is refused from a tab that doesn't hold the game, and with no game at all", async () => {
@@ -333,7 +338,7 @@ describe("game.linkUsed: following a link with the item in hand (Section 7.3; M1
     b.openTab(2);
     await c.gameReady(1, page(7));
     expect(await c.linkUsed(2, "Kettle", item("it-1"))).toBe(false);
-    expect(stored(b)).not.toHaveProperty("held");
+    expect(hand(b)).toBeNull();
   });
 });
 
@@ -343,11 +348,12 @@ describe("game.held: what's in hand, kept through any navigation (ADR-024, decis
     b.openTab(1);
     await c.gameReady(1, page(7));
     expect(await c.held(1, item("it-2"))).toBe(true);
-    expect(stored(b)).toMatchObject({ held: item("it-2"), spawn: { kind: "top" } });
+    expect(stored(b)).toMatchObject({ spawn: { kind: "top" } });
+    expect(hand(b)).toEqual(item("it-2"));
     expect(await c.gameReady(1, page(9))).toEqual({ held: item("it-2"), consent: NOT_ASKED }); // a mouse click on a link
     expect(await c.gameReady(1, page(7))).toEqual({ held: item("it-2"), consent: NOT_ASKED }); // and Back
     expect(await c.held(1, null)).toBe(true);
-    expect(stored(b)).not.toHaveProperty("held");
+    expect(hand(b)).toBeNull();
     expect(await c.gameReady(1, page(9))).toEqual({ held: null, consent: NOT_ASKED });
   });
 
@@ -359,7 +365,7 @@ describe("game.held: what's in hand, kept through any navigation (ADR-024, decis
     b.openTab(2);
     await c.gameReady(1, page(7));
     expect(await c.held(2, item("it-2"))).toBe(false);
-    expect(stored(b)).not.toHaveProperty("held");
+    expect(hand(b)).toBeNull();
   });
 });
 
@@ -648,5 +654,25 @@ describe("stats the worker counts itself (M1 PR I)", () => {
     await c.endGame(1);
     expect(posts).toEqual([]);
     expect(b.local.get("telemetryBuffer")).toBeUndefined();
+  });
+});
+
+describe("the Store's requests (M2 S1): writes from the active game's tab only", () => {
+  it("answers stale to another tab and to no game; reads from any tab", async () => {
+    const { b, c } = setup();
+    const bagged = { ...item("it-5"), held: false };
+    expect(await c.inventory.add(1, bagged, 0)).toEqual({ ok: false, error: "stale" }); // no game
+    b.openTab(1);
+    b.openTab(2);
+    await c.gameReady(1, page(7));
+    expect(await c.inventory.add(2, bagged, 0)).toEqual({ ok: false, error: "stale" });
+    expect(await c.inventory.add(1, bagged, 0)).toEqual({ ok: true, data: { rev: 1 } });
+    expect(await c.inventory.take(2, "it-5", 1)).toEqual({ ok: false, error: "stale" });
+    expect(await c.inventory.take(1, "it-5", 1)).toEqual({ ok: true, data: { rev: 2 } });
+    expect(hand(b)).toEqual(item("it-5"));
+    expect(await c.inventory.get()).toMatchObject({ rev: 2, items: [item("it-5")] });
+    // The hand outlives the game: the next summon arrives holding it (M2 S1).
+    await c.endGame();
+    expect(await c.gameReady(1, page(9))).toMatchObject({ held: item("it-5") });
   });
 });
