@@ -16,6 +16,7 @@ import { createPageScanner, type PageScanner } from "@webwiz/adapters";
 import type { PlatformDensity, Tuning } from "@webwiz/content";
 import { DEFAULT_BINDINGS } from "@webwiz/content";
 import { createCommandLog } from "@webwiz/effects";
+import type { BlockRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
 import { initialCamera, planCamera, WIZARD_SIZE, type ScreenLayer } from "@webwiz/render";
 import { FIXED_DT, buildLevel, createWorld, fixedSteps, reanchor, step, type Level, type World } from "@webwiz/sim";
@@ -74,6 +75,8 @@ export type PlayOptions = {
   layerElements(): number;
   /** The slowest game frame of each window of FRAME_SAMPLE_WINDOW play frames (stats, M1 PR I). */
   sampleFrame?(ms: number): void;
+  /** Each play frame, after the steps and the camera, with the frame's time (S12: record the run, draw an echo). */
+  ghost?(t: number, world: World): void;
 };
 
 export type RescanTrigger = "resize" | "rootResize" | "image" | "fonts" | "appearance" | "content";
@@ -423,6 +426,7 @@ export const startPlay = (o: PlayOptions) => {
       cameraWork(viewport, elapsed);
       if (!posted && !o.reactions.due() && pendingScroll) postAfterFrame();
       if (world) {
+        o.ghost?.(t, world);
         const ms = win.performance.now() - t0;
         maxFrameMs = Math.max(maxFrameMs, ms);
         sampleMs = Math.max(sampleMs, ms);
@@ -613,6 +617,11 @@ export const startPlay = (o: PlayOptions) => {
     },
     /** The element the scan made a solid from (hit reactions). */
     solidOwner: (box: { x: number; y: number; w: number; h: number }): Element | null => scanner.solidOwner(box),
+    /** The article's blocks by platform blockId and back (S12: a ghost run's positions from the level). */
+    blocks: {
+      refOf: (blockId: number) => scanner.blockRefOf(blockId),
+      idOf: (ref: BlockRef) => scanner.blockIdOf(ref),
+    },
     setDensity: (density: PlatformDensity) => {
       tuning = { ...tuning, density };
       if (world) world.tuning = tuning;

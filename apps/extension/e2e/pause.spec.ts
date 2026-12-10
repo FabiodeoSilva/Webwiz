@@ -86,9 +86,9 @@ test("the menu by keyboard: Controls shows the keys and the shortcut, Privacy th
   await page.keyboard.press("Enter");
   expect(await gameStatus(serviceWorker, KETTLE)).toMatchObject({ paused: false, menu: null });
 
-  // Tab stays in the menu: four Tabs from Resume come back to it.
+  // Tab stays in the menu: five Tabs from Resume come back to it.
   await page.keyboard.press("Escape");
-  for (let i = 0; i < 4; i++) await page.keyboard.press("Tab");
+  for (let i = 0; i < 5; i++) await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   expect(await gameStatus(serviceWorker, KETTLE)).toMatchObject({ paused: false, menu: null });
 

@@ -22,6 +22,8 @@ export type ExtensionOptions = {
    * project and on the reference machine.
    */
   timing: boolean;
+  /** Records the context as video at this viewport size, into `dir` (S12's replays for testers); null for none. */
+  filmed: { dir: string; width: number; height: number } | null;
 };
 
 const PAGES = new URL("./pages/", import.meta.url).pathname;
@@ -195,7 +197,7 @@ export const pierceTexts = async (context: BrowserContext, page: Page): Promise<
 };
 
 /** The pause menu's buttons, in order: Esc focuses the first, Tab moves down. */
-export const MENU = ["resume", "controls", "privacy", "dismiss"] as const;
+export const MENU = ["resume", "controls", "privacy", "echo", "dismiss"] as const;
 
 /** Opens the pause menu with Esc and presses one of its buttons, keyboard only. */
 export const pressMenu = async (page: Page, button: (typeof MENU)[number]): Promise<void> => {
@@ -216,13 +218,15 @@ export const test = base.extend<ExtensionOptions & { context: BrowserContext; se
   expectedLatencyMs: [0, { option: true }],
   backForwardCache: [false, { option: true }],
   timing: [false, { option: true }],
-  context: async ({ extensionPath, backForwardCache }, use) => {
+  filmed: [null, { option: true }],
+  context: async ({ extensionPath, backForwardCache, filmed }, use) => {
     const path = resolve(extensionPath);
     if (!existsSync(join(path, "manifest.json"))) throw new Error(`No e2e build at ${path}: run \`pnpm build:e2e\`.`);
     const context = await chromium.launchPersistentContext("", {
       channel: "chromium",
       args: [`--disable-extensions-except=${path}`, `--load-extension=${path}`],
       ...(backForwardCache ? { ignoreDefaultArgs: ["--disable-back-forward-cache"] } : {}),
+      ...(filmed ? { viewport: { width: filmed.width, height: filmed.height }, recordVideo: { dir: filmed.dir, size: { width: filmed.width, height: filmed.height } } } : {}),
     });
     await serveWikipedia(context);
     await use(context);

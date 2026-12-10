@@ -64,6 +64,7 @@ describe("the ghost recorder", () => {
     r.position(t + 1000, on(1, 1));
     r.event(t + 1000, { kind: "heal", heal: { obj: "l:p1" } });
     expect(ghostPositions(r.run()!).length).toBe(frames); // full: nothing more
+    expect(r.frames()).toBe(frames);
     expect(r.run()!.events).toEqual([]);
   });
 

@@ -20,6 +20,27 @@ const CSS = `
   border-left: 14px solid transparent; border-right: 14px solid transparent;
   border-bottom: 20px solid #2c2466;
 }
+.remote {
+  position: absolute; top: 0; left: 0;
+  will-change: transform;
+  border-radius: 6px 6px 3px 3px;
+  opacity: 0.45;
+}
+.remote.echo { background: #6aa9b8; box-shadow: 0 0 0 2px #e8f4f7; outline: 1px dashed #2f6f7e; outline-offset: 2px; }
+.remote.live { background: #4b3f9e; box-shadow: 0 0 0 2px #f5d76e; }
+.remote::after {
+  content: attr(data-label); position: absolute; left: 50%; bottom: calc(100% + 8px);
+  transform: translateX(-50%); white-space: nowrap;
+  font: 600 11px/1.4 system-ui, sans-serif; color: #1d4a55;
+  background: rgba(255, 255, 255, 0.85); border-radius: 3px; padding: 0 4px;
+}
+.echo-prop {
+  position: absolute; top: 0; left: 0; max-width: 16em; overflow: hidden;
+  white-space: nowrap; text-overflow: ellipsis; will-change: transform;
+  font: 12px/1.3 system-ui, sans-serif; color: #1d4a55;
+  background: rgba(232, 244, 247, 0.7); border: 1px dashed #2f6f7e; border-radius: 3px; padding: 0 3px;
+  opacity: 0.6;
+}
 `;
 
 export type DocumentLayer = {
