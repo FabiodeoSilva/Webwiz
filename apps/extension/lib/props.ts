@@ -34,7 +34,7 @@ import {
   type Settle,
   type Throw as ThrowMsg,
 } from "@webwiz/protocol";
-import { createPropView, isImageUrl, setPageLook, type DocumentLayer, type PageBox, type PropView } from "@webwiz/render";
+import { createPropView, isImageUrl, setPageLook, type DocumentLayer, type PageBox, type PageLook, type PropLook, type PropView } from "@webwiz/render";
 import { createPhysics, type ClassifierRule, type Hit, type Level, type Physics, type PropSurface, type Wizard } from "@webwiz/sim";
 import { createHoles, type HolesStatus } from "./holes";
 
@@ -74,6 +74,22 @@ export type PropPhase = "reaching" | "carried" | "throwing" | "flying" | "settli
 
 /** Where a prop came from: this page, or another one, carried in through a link (M1 PR H). */
 export type PropFrom = "page" | "link";
+
+/**
+ * How a kept item draws from its snapshot alone (ADR-008), at this page's em size:
+ * its picture, or for an image saved without one its file name; text in its own style.
+ * The bag's cells (M2 S2) and props from other pages draw this way.
+ */
+export const itemLook = (s: PropSnapshot, emPx: number): PropLook => {
+  const size = { w: s.w * emPx, h: s.h * emPx };
+  if (s.kind === "image" && s.img) return { role: s.role, imageSrc: s.img.src, ...size };
+  const text = s.kind === "image" ? (s.imageFile ?? "").replace(/_/g, " ") : (s.text ?? "");
+  return { role: s.role, text, ...(s.style ? { style: s.style } : {}), ...size };
+};
+
+/** An item's name for people (the bag's labels, the live region): its text, its file name, or its crate label. */
+export const itemName = (s: PropSnapshot): string =>
+  (s.kind === "image" ? (s.imageFile ?? "").replace(/_/g, " ") : s.kind === "crate" ? (s.label ?? "") : (s.text ?? "")).trim() || s.kind;
 
 type Prop = {
   obj: ObjectId;
@@ -206,6 +222,8 @@ export const createProps = (o: PropsOptions) => {
   let nextObj = 1;
   let disposed = false;
   let pendingPress: { wizard: Wizard; press: Press } | null = null;
+  /** While the Store stows the held item (M2 S2), presses are dropped: nothing thrown that's already in the bag. */
+  let handsLocked = false;
   /** An item carried in through a link, waiting for the first level to be taken in hand (M1 PR H). */
   let arriving: Item | null = null;
   let wizardAt: Wizard | null = null;
@@ -244,9 +262,11 @@ export const createProps = (o: PropsOptions) => {
     const p = o.root.querySelector("p") ?? o.root;
     const a = o.root.querySelector("p a[href]") ?? p;
     const cs = o.win.getComputedStyle(p);
-    setPageLook(o.layer, { font: cs.fontFamily, text: cs.color, link: o.win.getComputedStyle(a).color, emPx: parseFloat(cs.fontSize) || 16 });
+    pageLookNow = { font: cs.fontFamily, text: cs.color, link: o.win.getComputedStyle(a).color, emPx: parseFloat(cs.fontSize) || 16 };
+    setPageLook(o.layer, pageLookNow);
   };
   let looked = false;
+  let pageLookNow: PageLook | null = null;
 
   /** The snapshot of a grab target (ADR-008): its kind, text and size, never its HTML. */
   const snapshotOf = (t: GrabTarget, r: Reading = read()): PropSnapshot | null => {
@@ -470,9 +490,7 @@ export const createProps = (o: PropsOptions) => {
       const img = prop.target.el as HTMLImageElement;
       return { role: s.role, imageSrc: img.currentSrc || img.src, ...prop.size };
     }
-    if (s.kind === "image" && s.img) return { role: s.role, imageSrc: s.img.src, ...prop.size };
-    const text = s.kind === "image" ? (s.imageFile ?? "").replace(/_/g, " ") : (s.text ?? "");
-    return { role: s.role, text, ...(s.style ? { style: s.style } : {}), ...prop.size };
+    return { ...itemLook(s, emPx), ...prop.size };
   };
 
   /** Where a put-down prop's centre goes: just in front of the wizard's feet, its bottom on his line, inside the page. */
@@ -625,7 +643,7 @@ export const createProps = (o: PropsOptions) => {
       }
       const pending = pendingPress;
       pendingPress = null;
-      if (!pending || disposed) return;
+      if (!pending || disposed || handsLocked) return; // the hand is on its way into the bag (M2 S2)
       const { wizard: w, press } = pending;
       if (carried()) {
         if (press.kind === "putDown") release(w, "place");
@@ -740,6 +758,39 @@ export const createProps = (o: PropsOptions) => {
      * thing held has no saved anchor (its block isn't in the reading).
      */
     heldItem: (): Item | null => heldItem(),
+    /** Whether the hands are busy: a grab waiting for its answer, a prop in hand, or one being thrown. */
+    handsBusy: (): boolean => carried() !== undefined,
+    /** Whether a prop is in hand, granted and not being thrown. */
+    holdsProp: (): boolean => carried()?.phase === "carried",
+    /** Locks the hands while the held item goes into the bag (M2 S2): no grab, throw or put down meanwhile. */
+    lockHands(lock: boolean) {
+      handsLocked = lock;
+    },
+    /** How a kept item draws on this page (the bag, M2 S2). */
+    itemLook: (item: Item): PropLook => itemLook(item.snapshot, emPx),
+    /** The page's body font and colors, as the props draw with them (sampled now if no grab has yet). */
+    pageLook(): PageLook | null {
+      if (!looked) {
+        lookOfPage();
+        looked = true;
+      }
+      return pageLookNow;
+    },
+    /**
+     * The held item went into the bag (M2 S2, confirmed by the Store): the prop leaves
+     * the hands and the page, its hole closes, and the room lets the object go. False
+     * if that item isn't in hand any more.
+     */
+    stowCarried(itemId: string): boolean {
+      const p = carried();
+      if (!p || p.phase !== "carried" || p.item.id !== itemId) return false;
+      p.view?.destroy();
+      if (p.body !== null) physics?.removeProp(p.body);
+      if (p.hole !== null) holes.close(p.hole);
+      props.delete(p.obj);
+      void o.room.heal({ obj: p.obj });
+      return true;
+    },
     /** The held prop, when it's a link (V travels through it): null otherwise. */
     heldLink(): LinkProp | null {
       const p = carried();

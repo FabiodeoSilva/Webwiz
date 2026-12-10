@@ -21,7 +21,10 @@ export type GhostStatus = {
 
 /** `menu`: the pause menu's view, or null while playing (M1 PR F). */
 /** `page`: null on a special page, which has no identity (ADR-024, amendment 1). */
-export type GameStatus = PlayStatus & { page: PageRef | null; menu: PauseView | null; ghost: GhostStatus };
+/** The bag (M2 S2): closed, opening (its record asked for), open, taking an item out; the ids drawn; a stow under way. */
+export type BagStatus = { state: "closed" | "opening" | "open" | "taking"; shown: string[]; stowing: boolean };
+
+export type GameStatus = PlayStatus & { page: PageRef | null; menu: PauseView | null; bag: BagStatus; ghost: GhostStatus };
 
 export type GameInstance = {
   dismiss(): void;

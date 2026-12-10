@@ -23,6 +23,7 @@ describe("pause menu controls (M1 PR F)", () => {
     expect(rows.find(([a]) => a === t("control_drop"))?.[1]).toBe("↓ / S");
     expect(rows.find(([a]) => a === t("control_putDown"))?.[1]).toBe("R");
     expect(rows.find(([a]) => a === t("control_travel"))?.[1]).toBe("V");
+    expect(rows.find(([a]) => a === t("control_bag"))?.[1]).toBe("I"); // M2 S2
     expect(rows.slice(-3, -1)).toEqual([
       [t("control_click"), t("keyClick")],
       [t("control_doubleClick"), t("keyDoubleClick")],

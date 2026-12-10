@@ -15,7 +15,8 @@ export type PropLook = { role: PropRole; text?: string; imageSrc?: string; style
 export type PageLook = { font: string; text: string; link: string; emPx: number };
 export type PageBox = { x: number; y: number; w: number; h: number };
 
-const CSS = `
+/** How props look, shared with the bag's cells (M2 S2). */
+export const PROP_CSS = `
 .prop {
   position: absolute; top: 0; left: 0; box-sizing: border-box;
   will-change: transform; white-space: nowrap; overflow: hidden;
@@ -27,6 +28,9 @@ const CSS = `
 .prop.link { color: var(--ww-link); }
 .prop img { width: 100%; height: 100%; display: block; }
 .prop.text { pointer-events: auto; user-select: text; -webkit-user-select: text; cursor: text; }
+`;
+
+const CSS = `${PROP_CSS}
 .catcher { position: absolute; top: 0; left: 0; background: transparent; pointer-events: auto; }
 `;
 
@@ -63,16 +67,17 @@ export const isImageUrl = (src: string): boolean => {
 
 export type PropView = { el: HTMLElement; moveTo(cx: number, cy: number, angle: number): void; destroy(): void };
 
-/** A prop drawn from its snapshot; positioned by its centre, document px. */
-export const createPropView = (layer: DocumentLayer, look: PropLook): PropView => {
-  ensureStyle(layer);
-  const doc = layer.root.ownerDocument;
-  const el = doc.createElement("div");
+/**
+ * Draws a look into `el`: our own element, filled with textContent or a Wikimedia
+ * <img>. The bag's cells draw with it too (M2 S2), so an item looks the same there.
+ */
+export const drawLook = (el: HTMLElement, look: PropLook): void => {
+  const doc = el.ownerDocument;
   el.className = `prop ${look.role}`;
   el.style.width = `${look.w}px`;
   el.style.height = `${look.h}px`;
   if (look.imageSrc !== undefined) {
-    if (!isImageUrl(look.imageSrc)) throw new Error("createPropView: images load from Wikimedia's media hosts only");
+    if (!isImageUrl(look.imageSrc)) throw new Error("drawLook: images load from Wikimedia's media hosts only");
     const img = doc.createElement("img");
     img.alt = "";
     img.src = look.imageSrc;
@@ -91,6 +96,13 @@ export const createPropView = (layer: DocumentLayer, look: PropLook): PropView =
       if (look.style.dir === "rtl") el.dir = "rtl"; // the source's direction (ADR-024, decision 7)
     }
   }
+};
+
+/** A prop drawn from its snapshot; positioned by its centre, document px. */
+export const createPropView = (layer: DocumentLayer, look: PropLook): PropView => {
+  ensureStyle(layer);
+  const el = layer.root.ownerDocument.createElement("div");
+  drawLook(el, look);
   layer.root.appendChild(el);
   return {
     el,
