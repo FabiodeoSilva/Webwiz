@@ -737,3 +737,27 @@ describe("game.resume (M2 N1): a page back from the back/forward cache", () => {
     expect(stored(b)).toMatchObject({ tabId: 2, lastPage: page(9) });
   });
 });
+
+describe("an update (M2 N2): the hand goes back to the bag, then the game ends", () => {
+  const items = async (b: ReturnType<typeof setup>["b"]) => ((b.local.get("inventory") as { items: unknown[] } | undefined)?.items ?? []);
+  it("stows the item in hand, clears the game and the relay", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    await c.gameReady(1, page(7));
+    expect(await c.held(1, item("it-5"))).toBe(true);
+    await c.installed();
+    expect(await items(b)).toEqual([{ ...item("it-5"), held: false }]);
+    expect(stored(b)).toBeNull();
+    expect(b.relayRegistered()).toBe(false);
+  });
+
+  it("with the bag full, the item stays in hand: kept, and back in hand at the next summon", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    const full = Array.from({ length: 40 }, (_, n) => ({ ...item(`it-b${n}`), held: false }));
+    b.local.set("inventory", { rev: 1, items: [...full, item("it-5")] });
+    await c.installed();
+    expect((await items(b)).filter((i) => (i as { held: boolean }).held)).toEqual([item("it-5")]);
+    expect(await c.gameReady(1, page(7))).toMatchObject({ held: { id: "it-5" } });
+  });
+});
