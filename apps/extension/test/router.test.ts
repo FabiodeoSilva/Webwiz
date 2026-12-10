@@ -8,11 +8,13 @@ const page = { lang: "en", pageId: 242672, rev: 1387199350 };
 
 const fakeCoordinator = () =>
   ({
-    gameReady: vi.fn(async () => undefined),
+    gameReady: vi.fn(async () => ({ held: null })),
+    linkUsed: vi.fn(async () => true),
     gameDismissed: vi.fn(async () => undefined),
     relayPageLoaded: vi.fn(async () => true),
     pageStyle: vi.fn(async () => true),
-  }) as unknown as Coordinator & Record<"gameReady" | "gameDismissed" | "relayPageLoaded" | "pageStyle", ReturnType<typeof vi.fn>>;
+    shortcut: vi.fn(async () => "Ctrl+Shift+X"),
+  }) as unknown as Coordinator & Record<"gameReady" | "linkUsed" | "gameDismissed" | "relayPageLoaded" | "pageStyle" | "shortcut", ReturnType<typeof vi.fn>>;
 
 describe("message router: every message is checked first (Section 10.1)", () => {
   it.each([
@@ -54,8 +56,17 @@ describe("message router: every message is checked first (Section 10.1)", () => 
 
   it("dispatches game.ready with the sender's tab and the page", async () => {
     const c = fakeCoordinator();
-    expect(await handleMessage({ v: 1, t: "game.ready", page }, sender, RUNTIME, c)).toEqual({ ok: true, data: null });
+    expect(await handleMessage({ v: 1, t: "game.ready", page }, sender, RUNTIME, c)).toEqual({ ok: true, data: { held: null } });
     expect(c.gameReady).toHaveBeenCalledWith(4, page);
+  });
+
+  it("dispatches game.linkUsed, and answers stale when the sender's tab doesn't hold the game", async () => {
+    const c = fakeCoordinator();
+    const msg = { v: 1, t: "game.linkUsed", linkText: "Kettle", held: null };
+    expect(await handleMessage(msg, sender, RUNTIME, c)).toEqual({ ok: true, data: null });
+    expect(c.linkUsed).toHaveBeenCalledWith(4, "Kettle", null);
+    c.linkUsed.mockResolvedValueOnce(false);
+    expect(await handleMessage(msg, sender, RUNTIME, c)).toEqual({ ok: false, error: "stale" });
   });
 
   it("dispatches game.toggle and relay.pageLoaded", async () => {
@@ -85,6 +96,10 @@ describe("message router: every message is checked first (Section 10.1)", () => 
     const c = fakeCoordinator();
     c.relayPageLoaded.mockResolvedValueOnce(false);
     expect(await handleMessage({ v: 1, t: "relay.pageLoaded" }, sender, RUNTIME, c)).toEqual({ ok: false, error: "stale" });
+  });
+
+  it("answers game.shortcut with the assigned shortcut", async () => {
+    expect(await handleMessage({ v: 1, t: "game.shortcut" }, sender, RUNTIME, fakeCoordinator())).toEqual({ ok: true, data: { shortcut: "Ctrl+Shift+X" } });
   });
 
   it("answers internal for valid messages not handled yet", async () => {

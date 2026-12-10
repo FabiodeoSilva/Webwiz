@@ -26,6 +26,10 @@ const fakeBrowser = () => {
     ended.add(tabId);
   };
 
+  const commands: { name?: string; shortcut?: string }[] = [
+    { name: "_execute_action", shortcut: "" },
+    { name: "toggle-game", shortcut: "Ctrl+Shift+X" },
+  ];
   const api: CoordinatorApi = {
     scripting: {
       executeScript: async (injection) => {
@@ -85,6 +89,9 @@ const fakeBrowser = () => {
         },
       },
     },
+    commands: {
+      getAll: async () => commands.map((c) => ({ ...c })),
+    },
     tabs: {
       get: async (tabId) => {
         const tab = tabs.get(tabId);
@@ -112,6 +119,7 @@ const fakeBrowser = () => {
     relayInjected,
     sent,
     styles,
+    commands,
     openTab,
     relayRegistered: () => registered.some((r) => r.id === RELAY_ID),
   };
@@ -216,7 +224,7 @@ describe("game.ready", () => {
     const { b, c } = setup();
     b.openTab(1);
     await b.api.scripting.registerContentScripts([{ id: RELAY_ID } as never]);
-    await expect(c.gameReady(1, page(1))).resolves.toBeUndefined();
+    await expect(c.gameReady(1, page(1))).resolves.toEqual({ held: null });
     expect(b.relayRegistered()).toBe(true);
   });
 
@@ -256,8 +264,51 @@ describe("game.ready", () => {
     const { b, c } = setup();
     b.openTab(2);
     await c.gameReady(1, page(1)); // tab 1 never existed as far as tabs.get knows
-    await expect(c.gameReady(2, page(2))).resolves.toBeUndefined();
+    await expect(c.gameReady(2, page(2))).resolves.toEqual({ held: null });
     expect(stored(b)).toMatchObject({ tabId: 2 });
+  });
+});
+
+const item = (id: string) => ({
+  id,
+  snapshot: { kind: "heading" as const, text: "History", role: "h2" as const, w: 6, h: 1.5 },
+  source: { ...page(7), normVersion: 2, anchor: { kind: "box" as const, block: { fp: 1, occ: 0, sec: 2, ord: 4, quote: "History", copies: 1 }, u: 0, v: 0 } },
+  held: true,
+  acquiredAt: 1_000,
+  origin: "local" as const,
+  season: "s0" as const,
+});
+
+describe("game.linkUsed: following a link with the item in hand (Section 7.3; M1 PR H)", () => {
+  it("records where to appear and the item, then the next page's game.ready hands it over once", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    await c.gameReady(1, page(7));
+    expect(await c.linkUsed(1, "Kettle", item("it-1"))).toBe(true);
+    expect(stored(b)).toMatchObject({ spawn: { kind: "fromLink", linkText: "Kettle" }, held: item("it-1") });
+    expect(await c.gameReady(1, page(8))).toEqual({ held: item("it-1") });
+    expect(stored(b)).not.toHaveProperty("held");
+    expect(await c.gameReady(1, page(8))).toEqual({ held: null }); // a reload: nothing arrives twice
+  });
+
+  it("empty hands clear an item left from before", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    await c.gameReady(1, page(7));
+    await c.linkUsed(1, "Kettle", item("it-1"));
+    expect(await c.linkUsed(1, "Toaster", null)).toBe(true);
+    expect(stored(b)).not.toHaveProperty("held");
+  });
+
+  it("is refused from a tab that doesn't hold the game, and with no game at all", async () => {
+    const { b, c } = setup();
+    expect(await c.linkUsed(1, "Kettle", item("it-1"))).toBe(false);
+    expect(stored(b)).toBeNull();
+    b.openTab(1);
+    b.openTab(2);
+    await c.gameReady(1, page(7));
+    expect(await c.linkUsed(2, "Kettle", item("it-1"))).toBe(false);
+    expect(stored(b)).not.toHaveProperty("held");
   });
 });
 
@@ -367,7 +418,7 @@ describe("the relay in the summon page (back/forward cache, ADR-016)", () => {
     b.openTab(1);
     await c.toggleGame(1);
     b.hooks.beforeStateCheck = (tabId) => b.unscriptable.add(tabId);
-    await expect(c.gameReady(1, page(1))).resolves.toBeUndefined();
+    await expect(c.gameReady(1, page(1))).resolves.toEqual({ held: null });
     expect(stored(b)).toMatchObject({ tabId: 1 });
   });
 });
@@ -471,6 +522,18 @@ describe("robustness", () => {
     expect(dismiss).toHaveBeenCalledOnce();
     delete g["__probeTest"];
     expect(probe.func("__probeTest")).toBe("absent");
+  });
+});
+
+describe("shortcut (the pause menu's Controls)", () => {
+  it("reports the toggle command's shortcut, and empty when Chrome assigned none", async () => {
+    const b = fakeBrowser();
+    const c = createCoordinator(b.api);
+    expect(await c.shortcut()).toBe("Ctrl+Shift+X");
+    b.commands[1]!.shortcut = "";
+    expect(await c.shortcut()).toBe("");
+    b.commands.splice(1, 1);
+    expect(await c.shortcut()).toBe("");
   });
 });
 

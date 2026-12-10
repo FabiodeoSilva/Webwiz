@@ -2,6 +2,8 @@
 // (extension doc, Section 8). The Zod schemas, which the service worker uses to
 // validate every message, are in schemas/messages.ts.
 
+import type { Item } from "./schemas/saved.js";
+
 export const MESSAGES_VERSION = 1;
 
 export const RES_ERRORS = ["stale", "invalid", "locked", "internal"] as const;
@@ -9,3 +11,16 @@ export type ResError = (typeof RES_ERRORS)[number];
 
 /** A reply: `{ ok: true, data }` or `{ ok: false, error }`. */
 export type Res<T> = { ok: true; data: T } | { ok: false; error: ResError };
+
+/** The longest shortcut text Chrome reports (it names a few keys). */
+export const SHORTCUT_MAX = 64;
+/** Reply to game.shortcut: the shortcut assigned to summon or dismiss, "" if none (Chrome drops a clashing one). */
+export type Shortcut = { shortcut: string };
+
+/** The longest link text sent with game.linkUsed. */
+export const LINK_TEXT_MAX = 200;
+/**
+ * Reply to game.ready (M1, Section 7.3): the item the wizard carried in through a
+ * link, or null. The worker clears it as it hands it over, so it arrives once.
+ */
+export type Arrival = { held: Item | null };

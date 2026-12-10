@@ -18,7 +18,8 @@ const airOffset = z.number().gt(-AIR_REANCHOR_LIMIT_EM).lt(AIR_REANCHOR_LIMIT_EM
 const airSpeed = z.number().min(-SPEED_CAP_EM_S).max(SPEED_CAP_EM_S);
 
 /** Layer 2: a block, identified by content with backup clues. */
-export const BlockRefSchema = z.strictObject({
+export const BlockRefSchema = z
+  .strictObject({
   /** 53-bit hash of the block's normalized text. */
   fp: hash53,
   /** Which copy, if identical text appears twice. */
@@ -31,7 +32,14 @@ export const BlockRefSchema = z.strictObject({
   quote: utf16Max(QUOTE_MAX_UTF16_UNITS),
   /** Stable name when one exists: "file:Toaster.jpg", "infobox:Inventor", "heading:History". */
   key: z.string().min(1).optional(),
-});
+  /**
+   * How many blocks had this text when the ref was saved (M1 PR G): on every saved
+   * ref, 1 included. Step 2 stays high only while the page has that many. A ref made
+   * and resolved in one reading leaves it off.
+   */
+  copies: z.int().min(1).max(MAX_BLOCKS_PER_ARTICLE).optional(),
+})
+  .refine((r) => r.copies === undefined || r.occ < r.copies, { message: "occ must be below copies" });
 export type BlockRef = z.infer<typeof BlockRefSchema>;
 
 /** Layer 3: a spot inside a block. */

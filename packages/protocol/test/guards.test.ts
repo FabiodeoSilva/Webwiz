@@ -41,11 +41,24 @@ const ground = { mode: "ground", at: textAnchor, facing: -1 };
 const air = { mode: "air", ref: boxAnchor, dx: -1.5, dy: 3, vx: 12, vy: -40 };
 const rests = [{ on: textAnchor }, { onObject: "obj-2", dx: 0.5, dy: -1 }, { margin: "right", near: block, dy: 2 }];
 const keyframe = { at: textAnchor, t: 250, kind: "bounce" };
+const style = { family: "'Linux Libertine', Georgia, serif", sizePx: 28.8, weight: 400, italic: false, color: "rgb(0, 0, 0)" };
+const snapshots = [
+  { kind: "heading", text: "History", role: "h2", style, w: 8, h: 1.8 },
+  { kind: "link", text: "Kettle", role: "link", href: "/wiki/Kettle", style: { ...style, italic: true, color: "rgba(51, 102, 204, 0.5)" }, w: 3, h: 1 },
+  { kind: "image", imageFile: "Toaster.jpg", role: "body", w: 10, h: 7.5 },
+  { kind: "crate", role: "crate", label: "table: Specifications", colors: { fg: "rgb(1, 2, 3)", bg: "rgb(250, 250, 250)" }, w: 4, h: 4 },
+];
+const counted = { ...block, copies: 1 };
+const sources = [
+  { lang: "en", pageId: 30654, rev: 1250000000, normVersion: 2, anchor: { kind: "text", block: counted, offset: 4 }, context: { before: "The ", after: "toaster is a sma" } },
+  { lang: "en", pageId: 30654, rev: 1250000000, normVersion: 2, anchor: { kind: "box", block: { ...blockKeyed, occ: 1, copies: 2 }, u: 0, v: 0.5 } },
+];
+const item = { id: "it-1a2b", snapshot: snapshots[0], source: sources[0], held: true, acquiredAt: 1765000000000, origin: "local", season: "s0" };
 
 type Case = [name: string, guard: (x: unknown) => boolean, schema: { safeParse(x: unknown): { success: boolean } }, samples: unknown[]];
 
 const CASES: Case[] = [
-  ["isBlockRef", G.isBlockRef, S.BlockRefSchema, [block, blockKeyed]],
+  ["isBlockRef", G.isBlockRef, S.BlockRefSchema, [block, blockKeyed, { ...block, occ: 1, copies: 2 }]],
   ["isAnchor", G.isAnchor, S.AnchorSchema, [textAnchor, boxAnchor]],
   ["isPos", G.isPos, S.PosSchema, [ground, air]],
   ["isObjectId", G.isObjectId, S.ObjectIdSchema, ["obj-1", "h:12:0"]],
@@ -94,6 +107,11 @@ const CASES: Case[] = [
       { v: 1, where: "worker", errorClass: "Other", frames: [], commands: [], env: { ext: "1", browser: { family: "other", major: 0 }, os: "other", skin: "other", density: "A" } },
     ],
   ],
+  ["isPropSnapshot", G.isPropSnapshot, S.PropSnapshotSchema, snapshots],
+  ["isSavedSource", G.isSavedSource, S.SavedSourceSchema, sources],
+  ["isItem", G.isItem, S.ItemSchema, [item, { ...item, snapshot: snapshots[2], source: sources[1], held: false, acquiredAt: 0 }]],
+  ["isArrival", G.isArrival, S.ArrivalSchema, [{ held: null }, { held: item }]],
+  ["isShortcut", G.isShortcut, S.ShortcutSchema, [{ shortcut: "Ctrl+Shift+X" }, { shortcut: "" }]],
   [
     "isRes(isPageRef)",
     (x) => G.isRes(x, G.isPageRef),

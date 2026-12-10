@@ -3,7 +3,7 @@
 // event with a listener wakes the worker, so only events a player causes (or
 // install and browser start), and messages from our own scripts, may have one.
 // Never a browsing event such as tabs.onUpdated (ADR-016).
-import { isWikipediaUrl, type Sender } from "./coordinator";
+import { TOGGLE_COMMAND, isWikipediaUrl, type Sender } from "./coordinator";
 
 type Tab = { id?: number; url?: string };
 
@@ -30,7 +30,7 @@ export const registerListeners = (api: ListenerApi, handlers: ListenerHandlers):
   };
   api.action.onClicked.addListener(toggle);
   api.commands.onCommand.addListener((command, tab) => {
-    if (command === "toggle-game") toggle(tab);
+    if (command === TOGGLE_COMMAND) toggle(tab);
   });
   api.runtime.onInstalled.addListener(() => {
     // Defaults, migrations and the first-run consent screen arrive with the Store (M1/M2).

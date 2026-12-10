@@ -1,7 +1,7 @@
 // Skeleton slice 1 (CLAUDE.md, F0 week 1): toolbar click → inject → read the page
 // ID from the page → draw a placeholder wizard in the document layer → Esc
 // dismisses → page byte-identical (that last step is restore.spec.ts).
-import { articleUrl, expect, gameStatus, htmlChildren, WITH_GAME, injectGame, test, toggleGame } from "./fixtures";
+import { articleUrl, expect, gameStatus, htmlChildren, WITH_GAME, injectGame, pressMenu, test, toggleGame } from "./fixtures";
 
 test("a toolbar click summons the wizard, with the page's identity", async ({ context, serviceWorker }) => {
   const url = articleUrl("Clockwork_kettle");
@@ -69,7 +69,7 @@ test("the document layer is one closed, click-through host on <html>", async ({ 
   expect(await link.evaluate((a) => document.elementFromPoint(a.getBoundingClientRect().x + 2, a.getBoundingClientRect().y + 2) === a)).toBe(true);
 });
 
-test("Escape dismisses, but not while typing in the search box", async ({ context, serviceWorker }) => {
+test("Escape pauses, but not while typing in the search box; Dismiss in the menu ends the game", async ({ context, serviceWorker }) => {
   const url = articleUrl("Steam_whistle");
   const page = await context.newPage();
   await page.goto(url);
@@ -77,10 +77,10 @@ test("Escape dismisses, but not while typing in the search box", async ({ contex
 
   await page.locator("#searchInput").focus();
   await page.keyboard.press("Escape");
-  expect(await gameStatus(serviceWorker, url)).not.toBeNull();
+  expect(await gameStatus(serviceWorker, url)).toMatchObject({ paused: false, menu: null });
 
   await page.locator("#searchInput").blur();
-  await page.keyboard.press("Escape");
+  await pressMenu(page, "dismiss");
   expect(await gameStatus(serviceWorker, url)).toBeNull();
   expect(await htmlChildren(page)).toBe(2);
 });

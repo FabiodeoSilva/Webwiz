@@ -163,6 +163,36 @@ export const gameCall = <R>(sw: Worker, url: string, method: string, arg?: unkno
     [url, method, arg ?? null] as const,
   ) as Promise<R>;
 
+/**
+ * Every text node in the document, closed shadow roots included (DevTools DOM with
+ * pierce): how tests read what our layers show, such as a toast or the pause menu.
+ */
+export const pierceTexts = async (context: BrowserContext, page: Page): Promise<string[]> => {
+  const cdp = await context.newCDPSession(page);
+  try {
+    const { root } = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
+    const all: string[] = [];
+    const walk = (n: { nodeValue?: string; nodeType: number; children?: unknown[]; shadowRoots?: unknown[] }) => {
+      if (n.nodeType === 3 && n.nodeValue) all.push(n.nodeValue);
+      for (const c of [...(n.children ?? []), ...(n.shadowRoots ?? [])]) walk(c as typeof n);
+    };
+    walk(root as never);
+    return all;
+  } finally {
+    await cdp.detach();
+  }
+};
+
+/** The pause menu's buttons, in order: Esc focuses the first, Tab moves down. */
+export const MENU = ["resume", "controls", "privacy", "dismiss"] as const;
+
+/** Opens the pause menu with Esc and presses one of its buttons, keyboard only. */
+export const pressMenu = async (page: Page, button: (typeof MENU)[number]): Promise<void> => {
+  await page.keyboard.press("Escape");
+  for (let i = 0; i < MENU.indexOf(button); i++) await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+};
+
 /** How many elements <html> holds while a game runs: <head>, <body>, the document layer and the screen layer. */
 export const WITH_GAME = 4;
 

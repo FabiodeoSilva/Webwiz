@@ -182,12 +182,37 @@ const textPart = (reading: Reading, el: Element, anchor: Anchor, unit: "characte
  * the point with the liftable ability, inside the article and the reading.
  */
 export const liftableAt = (reading: Reading, classifier: Classifier, root: Element, point: PagePoint, grab: GrabGranularity): GrabTarget | null => {
+  const s = scrollOf(reading.doc);
+  const hit = reading.doc.elementFromPoint(point.x - s.x, point.y - s.y); // our layers take no pointer events, so this is the page
+  return hit ? liftableFrom(reading, classifier, root, hit, point, grab) : null;
+};
+
+/**
+ * What a grab of a saved anchor's spot would lift, wherever it is on the page (on
+ * screen or not), or null when the anchor is lost: the target a carried item left
+ * from, found again when it comes back to its page (M1 PR H). The caller checks it's
+ * still the same thing (kind and text).
+ */
+export const liftableAtAnchor = (reading: Reading, classifier: Classifier, root: Element, anchor: Anchor, grab: GrabGranularity): GrabTarget | null => {
+  const box = boxOf(reading, anchor);
+  let hit = elementOf(reading, anchor);
+  if (!box || !hit) return null;
+  const point = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+  if (anchor.kind === "box") {
+    // The block's own element; an image in it is under the spot.
+    const s = scrollOf(reading.doc);
+    const img = [...hit.querySelectorAll("img")].find((el) => holds(el.getBoundingClientRect(), point.x - s.x, point.y - s.y));
+    if (img) hit = img;
+  }
+  return liftableFrom(reading, classifier, root, hit, point, grab);
+};
+
+const liftableFrom = (reading: Reading, classifier: Classifier, root: Element, hit: Element, point: PagePoint, grab: GrabGranularity): GrabTarget | null => {
   const doc = reading.doc;
   const s = scrollOf(doc);
   const cx = point.x - s.x;
   const cy = point.y - s.y;
-  const hit = doc.elementFromPoint(cx, cy); // our layers take no pointer events, so this is the page
-  if (!hit || !root.contains(hit)) return null;
+  if (!root.contains(hit)) return null;
   let el: Element | null = hit;
   let profile: ElementProfile | undefined;
   for (; el && el !== root.parentElement; el = el.parentElement) {

@@ -19,7 +19,7 @@ export default defineConfig<ExtensionOptions>({
     { name: "e2e", testIgnore: [/playtest\.spec\.ts/, /anchors-matrix\.spec\.ts/, /startup\.spec\.ts/, /tunneling\.spec\.ts/], use: { extensionPath: ".output/chrome-mv3-e2e", expectedLatencyMs: 0 } },
     // The latency core (ADR-022): the specs that cross the authority, at 250 ms, in the
     // pull-request lane. The whole suite at 250 ms ("latency-250") runs nightly.
-    { name: "latency-250-core", testMatch: /(latency|grab|relay|zero-idle-cost)\.spec\.ts/, use: { extensionPath: ".output/latency-250/chrome-mv3-e2e", expectedLatencyMs: 250 } },
+    { name: "latency-250-core", testMatch: /(latency|grab|relay|links|zero-idle-cost)\.spec\.ts/, use: { extensionPath: ".output/latency-250/chrome-mv3-e2e", expectedLatencyMs: 250 } },
     // Wall-clock percentiles (ADR-022, decision 3): the @timing tests again with their time
     // budgets asserted. Nightly only, in its own run with one worker; every other project
     // runs the same tests with only their counted checks.

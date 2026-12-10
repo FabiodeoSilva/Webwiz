@@ -22,6 +22,12 @@ const CSS = `
 .card dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 12px; }
 .card dt { font-family: ui-monospace, monospace; opacity: .8; }
 .card dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notice {
+  position: absolute; left: 50%; top: 16px; transform: translateX(-50%); max-width: min(420px, calc(100vw - 32px));
+  padding: 6px 12px; border-radius: 6px; box-sizing: border-box;
+  background: rgba(43, 36, 96, .95); color: #fff; border: 1px solid #f5d76e;
+  font: 13px/1.4 system-ui, sans-serif; text-align: center;
+}
 .live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 [hidden] { display: none !important; }
 `;
@@ -33,6 +39,10 @@ export type Hud = {
   select(name: string | null): void;
   /** Opens the inspect card, or closes it with null; an opened card is announced. */
   inspect(card: InspectCard | null): void;
+  /** Shows a short message at the top for `ms`, and announces it; a newer one replaces it. */
+  notice(text: string, ms: number): void;
+  /** The message on screen now, or null. */
+  noticeShown(): string | null;
   /** What the live region announced last. */
   announced(): string;
   destroy(): void;
@@ -56,10 +66,15 @@ export const createHud = (screen: ScreenLayer): Hud => {
   const line = make("p", "line");
   const list = make("dl");
   card.append(tag, line, list);
+  const note = make("div", "notice");
+  note.setAttribute("aria-hidden", "true"); // the live region carries it for screen readers
+  note.hidden = true;
+  const win = doc.defaultView;
+  let noteTimer: number | undefined;
   const live = make("div", "live");
   live.setAttribute("role", "status");
   live.setAttribute("aria-live", "polite");
-  screen.root.append(style, label, card, live);
+  screen.root.append(style, label, card, note, live);
   let lastName: string | null = null;
   let lastAnnounced = "";
 
@@ -90,9 +105,22 @@ export const createHud = (screen: ScreenLayer): Hud => {
       lastAnnounced = `${next.tag}. ${next.line}`;
       live.textContent = lastAnnounced;
     },
+    notice(text, ms) {
+      if (noteTimer !== undefined) win?.clearTimeout(noteTimer);
+      note.textContent = text;
+      note.hidden = false;
+      lastAnnounced = text;
+      live.textContent = text;
+      noteTimer = win?.setTimeout(() => {
+        noteTimer = undefined;
+        note.hidden = true;
+      }, ms);
+    },
+    noticeShown: () => (note.hidden ? null : note.textContent),
     announced: () => lastAnnounced,
     destroy: () => {
-      for (const el of [style, label, card, live]) el.remove();
+      if (noteTimer !== undefined) win?.clearTimeout(noteTimer);
+      for (const el of [style, label, card, note, live]) el.remove();
     },
   };
 };

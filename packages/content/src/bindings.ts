@@ -2,7 +2,7 @@
 // they follow key positions on any keyboard layout. Data only; players' own
 // bindings will live in storage.sync.
 
-export type Action = "left" | "right" | "jump" | "crouch" | "recenter" | "grab" | "cycle" | "inspect";
+export type Action = "left" | "right" | "jump" | "crouch" | "recenter" | "grab" | "cycle" | "inspect" | "interact";
 
 export const DEFAULT_BINDINGS: Readonly<Record<string, Action>> = {
   ArrowLeft: "left",
@@ -19,6 +19,8 @@ export const DEFAULT_BINDINGS: Readonly<Record<string, Action>> = {
   // Targeting (ADR-021, decision 3): Tab cycles the selected target, Q inspects it.
   Tab: "cycle",
   KeyQ: "inspect",
+  // Interact (Section 5.11): use the link the wizard touches (M1 PR H).
+  KeyF: "interact",
 };
 
 /** Playtest build only (S1): the tuning panel and the level inspector. */

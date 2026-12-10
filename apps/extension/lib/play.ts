@@ -10,7 +10,8 @@
 //   first. Either way the old level stays in play until the new one is complete,
 //   then the wizard is put back on the same character (or, after a content
 //   change, where it was, to land again: block numbers may have shifted).
-// - Pauses while the tab is hidden; keys are released when the window loses focus.
+// - Pauses while the tab is hidden, and while the pause menu is open (the loop
+//   stops and input is freed); keys are released when the window loses focus.
 import { createScanner, type Scanner } from "@webwiz/adapters";
 import type { PlatformDensity, Tuning } from "@webwiz/content";
 import { DEFAULT_BINDINGS } from "@webwiz/content";
@@ -20,6 +21,7 @@ import { initialCamera, planCamera, type ScreenLayer } from "@webwiz/render";
 import { FIXED_DT, buildLevel, createWorld, fixedSteps, reanchor, step, type Level, type World } from "@webwiz/sim";
 import { createKeyInput, heldAtGrab, isTyping } from "./input";
 import type { Props, PropsStatus } from "./props";
+import type { LinkTravel, LinkTravelStatus } from "./links";
 import type { HitReactions, ReactionsStatus } from "./reactions";
 import type { Targeting, TargetingStatus } from "./targeting";
 
@@ -57,6 +59,8 @@ export type PlayOptions = {
   /** Hints, the selected target and inspect (Section 5.11). */
   targeting: Targeting;
   reactions: HitReactions;
+  /** Interact: the touched link (M1 PR H). */
+  links: LinkTravel;
   /** Elements in the document layer now (ADR-021, decision 10: at most 100 while playing). */
   layerElements(): number;
 };
@@ -69,6 +73,8 @@ export type PlayStatus = {
   camera: "attached" | "detached";
   scan: { density: PlatformDensity; scanned: number; total: number; maxStepMs: number };
   playing: boolean;
+  /** The pause menu stopped the loop (M1 PR F). */
+  paused: boolean;
   /** Waiting at the edge of the scanned part of the page (ruling 3). */
   held: boolean;
   /** The first scan is still adding to the level in play. */
@@ -100,6 +106,7 @@ export type PlayStatus = {
   props: PropsStatus;
   targeting: TargetingStatus;
   reactions: ReactionsStatus;
+  links: LinkTravelStatus;
   /** The document layer's element count now and the most seen while playing (ADR-021, decision 10). */
   layer: { elements: number; maxElements: number };
 };
@@ -363,6 +370,7 @@ export const startPlay = (o: PlayOptions) => {
       applyScroll(); // first, while nothing has changed the page since it was laid out
       if (scanning) scanWork();
       if (o.props.hasPending()) o.props.afterFrame();
+      if (o.links.hasPending()) o.links.afterFrame();
       if (relayoutProps && !scanning) {
         relayoutProps = false;
         o.props.relayout();
@@ -380,9 +388,13 @@ export const startPlay = (o: PlayOptions) => {
 
   const frame = (t: number) => {
     o.guard(() => {
+      if (faultArmed) {
+        faultArmed = false;
+        throw new Error("Injected fault (end-to-end builds)");
+      }
       const elapsed = last === null ? 0 : (t - last) / 1000;
       last = t;
-      const posted = scanning || viewportStale || o.props.hasPending() || relayoutProps || (world !== null && o.targeting.due(world.wizard));
+      const posted = scanning || viewportStale || o.props.hasPending() || o.links.hasPending() || relayoutProps || (world !== null && o.targeting.due(world.wizard));
       if (posted) postAfterFrame();
       const t0 = win.performance.now();
       drawsThisFrame = 0;
@@ -400,6 +412,10 @@ export const startPlay = (o: PlayOptions) => {
       raf = win.requestAnimationFrame(frame);
     });
   };
+  /** The pause menu is open: no frames, no keys of ours (Section 2.3). */
+  let paused = false;
+  /** End-to-end builds only: the next frame throws, to test the restore after a crash. */
+  let faultArmed = false;
   const resume = () => {
     win.cancelAnimationFrame(raf);
     last = null;
@@ -412,6 +428,7 @@ export const startPlay = (o: PlayOptions) => {
   // Input (Section 5.11): bound keys are ours, unless focus is in a text field or a
   // browser shortcut is meant (Ctrl, Alt, Meta). Key-ups always count, so nothing sticks.
   const onKey = (down: boolean) => (event: Event) => {
+    if (paused) return; // input is freed: every key is the page's (key-ups too: nothing is held)
     const e = event as KeyboardEvent;
     // Focus inside our own screen layer (the playtest tuning panel's sliders) counts as typing too.
     const typing = isTyping(doc.activeElement) || doc.activeElement === o.screen.host;
@@ -424,6 +441,7 @@ export const startPlay = (o: PlayOptions) => {
     if (down && action === "recenter") recenter = true;
     if (down && action === "cycle") o.targeting.cycle();
     if (down && action === "inspect") o.targeting.inspect();
+    if (down && action === "interact" && world) o.links.press(world.wizard);
   };
   disposables.listen(win, "keydown", onKey(true), { capture: true });
   disposables.listen(win, "keyup", onKey(false), { capture: true });
@@ -431,7 +449,7 @@ export const startPlay = (o: PlayOptions) => {
   disposables.listen(doc, "visibilitychange", () => {
     input.releaseAll();
     if (doc.visibilityState === "hidden") win.cancelAnimationFrame(raf);
-    else resume();
+    else if (!paused) resume();
   });
   // Only the player's own scrolling detaches the camera: not ours, and not the
   // browser's (scroll anchoring moves the page when content above changes size).
@@ -526,6 +544,7 @@ export const startPlay = (o: PlayOptions) => {
       camera: camera.mode,
       scan: { density: scanner.density, ...scanner.progress },
       playing: world !== null,
+      paused,
       held,
       growing,
       keysTaken,
@@ -544,6 +563,7 @@ export const startPlay = (o: PlayOptions) => {
       props: o.props.status(),
       targeting: o.targeting.status(),
       reactions: o.reactions.status(),
+      links: o.links.status(),
       layer: { elements: o.layerElements(), maxElements: maxLayerElements },
     }),
     // The level in play: the growing one, or the last complete one.
@@ -573,6 +593,23 @@ export const startPlay = (o: PlayOptions) => {
     commandLog: () => log.entries(),
     /** The movement values in play (live in the S1 tuning panel). */
     tuning: (): Tuning => tuning,
+    /** Stops the loop and frees input (the pause menu). */
+    pause: () => {
+      if (paused) return;
+      paused = true;
+      win.cancelAnimationFrame(raf);
+      input.releaseAll();
+    },
+    /** Starts the loop again, unless the tab is hidden (it starts when shown). */
+    unpause: () => {
+      if (!paused) return;
+      paused = false;
+      if (doc.visibilityState !== "hidden") resume();
+    },
+    /** End-to-end builds only: makes the next frame throw. */
+    fault: () => {
+      faultArmed = true;
+    },
     /** End-to-end builds only: the grab key with crouch held, as if pressed now: drops what's carried where it is (reaction tests). */
     drop: (): boolean => {
       if (!world) return false;

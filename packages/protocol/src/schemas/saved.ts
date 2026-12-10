@@ -2,6 +2,8 @@
 // (ADR-008, extension doc Section 5.8), inventory items (Section 7.1) and the
 // activeGame record (Section 6.3).
 
+import { CONTEXT_UTF16_UNITS } from "../limits.js";
+import { LINK_TEXT_MAX } from "../messages.js";
 import { AnchorSchema } from "./positions.js";
 import { token, utf16Max } from "./strings.js";
 import { z } from "./zod.js";
@@ -77,12 +79,30 @@ export const PropSnapshotSchema = z
   });
 export type PropSnapshot = z.infer<typeof PropSnapshotSchema>;
 
+/**
+ * A saved anchor (ADR-001's saved anchors; M1 PR G): the page and revision, the
+ * normalization version it was made with, the anchor with its block's copies, and
+ * for a spot in text, about 16 characters on each side of it.
+ */
+export const SavedSourceSchema = z
+  .strictObject({
+    ...PageRefSchema.shape,
+    normVersion: z.int().min(1).max(0xffff),
+    anchor: AnchorSchema,
+    context: z.strictObject({ before: utf16Max(CONTEXT_UTF16_UNITS), after: utf16Max(CONTEXT_UTF16_UNITS) }).optional(),
+  })
+  .superRefine((s, ctx) => {
+    if ((s.anchor.kind === "text") !== (s.context !== undefined)) ctx.addIssue({ code: "custom", message: "context is for text anchors, and they need it" });
+    if (s.anchor.block.copies === undefined) ctx.addIssue({ code: "custom", message: "a saved ref records its copies" });
+  });
+export type SavedSource = z.infer<typeof SavedSourceSchema>;
+
 export const ItemSchema = z.strictObject({
   id: token(),
   /** The only drawing source (ADR-008). */
   snapshot: PropSnapshotSchema,
   /** Where it came from (ADR-001), computed lazily. */
-  source: z.strictObject({ ...PageRefSchema.shape, anchor: AnchorSchema }),
+  source: SavedSourceSchema,
   held: z.boolean(),
   acquiredAt: timestampMs,
   /** Season 0: never economy data (ADR-011). */
@@ -90,8 +110,6 @@ export const ItemSchema = z.strictObject({
   season: z.literal("s0"),
 });
 export type Item = z.infer<typeof ItemSchema>;
-
-const LINK_TEXT_MAX = 200;
 
 export const ActiveGameSchema = z.strictObject({
   tabId: z.int().min(0),
@@ -105,6 +123,11 @@ export const ActiveGameSchema = z.strictObject({
     z.strictObject({ kind: z.literal("fromLink"), linkText: utf16Max(LINK_TEXT_MAX) }),
   ]),
   lastPage: PageRefSchema,
+  /**
+   * The item the wizard carried through a link (M1, ADR-021 decision 5): written
+   * with game.linkUsed, handed to the next page's game.ready and cleared there.
+   */
+  held: ItemSchema.optional(),
 });
 export type ActiveGame = z.infer<typeof ActiveGameSchema>;
 
