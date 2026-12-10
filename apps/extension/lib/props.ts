@@ -18,6 +18,7 @@ import { ABILITIES, type GrabGranularity, type PropPhysics } from "@webwiz/conte
 import {
   blockRef,
   codePointStart,
+  isImageSrc,
   savedSource,
   seededRng,
   type Anchor,
@@ -115,6 +116,8 @@ export type PropsStatus = {
     from: PropFrom;
     home: boolean;
     item: string;
+    /** How it draws: its picture, or text (an image saved without one draws its file name). */
+    look: "image" | "text" | null;
   }[];
   grabs: GrabRecord[];
   /** The prop in hand last drawn: over how many frames, and how far it drifted from its place over the drawn wizard, px. */
@@ -144,6 +147,8 @@ export type PropsOptions = {
   send(message: unknown): void;
   /** A grab was refused because nothing on the page matches it exactly (the player gets a toast). */
   refused(): void;
+  /** game.held to the worker (ADR-024, decision 4): the item on every confirmed grab, null after a throw or put down. */
+  held(item: Item | null): void;
 };
 
 const fileNameOf = (src: string): string | undefined => {
@@ -219,7 +224,13 @@ export const createProps = (o: PropsOptions) => {
       case "image": {
         const src = (t.el as HTMLImageElement).currentSrc || (t.el as HTMLImageElement).src;
         const file = isImageUrl(src) ? fileNameOf(src) : undefined;
-        return file ? { kind: "image", imageFile: file, role: "body", w, h } : null;
+        if (!file) return null;
+        // Its picture goes along (ADR-024, decision 5): another page draws the image, not its name.
+        const el = t.el as HTMLImageElement;
+        const img = isImageSrc(src) && el.naturalWidth >= 1 && el.naturalHeight >= 1 && el.naturalWidth <= 100_000 && el.naturalHeight <= 100_000
+          ? { img: { src, w: el.naturalWidth, h: el.naturalHeight } }
+          : {};
+        return { kind: "image", imageFile: file, role: "body", ...img, w, h };
       }
       case "heading":
         return { kind: "heading", text: clip(t.text ?? ""), role: t.el.localName === "h2" ? "h2" : "h3", ...styleOf(t.el), w, h };
@@ -347,6 +358,17 @@ export const createProps = (o: PropsOptions) => {
     request(prop, true);
   };
 
+  /**
+   * What the wizard holds, as an item, to carry through a link (Section 7.3): only
+   * a prop in hand, granted and not being thrown; null with empty hands, or when the
+   * thing held has no saved anchor (its block isn't in the reading).
+   */
+  const heldItem = (): Item | null => {
+    const p = carried();
+    if (!p || p.phase !== "carried" || !p.item.source) return null;
+    return { id: p.item.id, snapshot: p.snapshot, source: p.item.source, held: true, acquiredAt: p.item.acquiredAt, origin: "local", season: "s0" };
+  };
+
   /** grab.request → grab.granted: only then is anything lifted. */
   const request = (prop: Prop, first: boolean) => {
     const record: GrabRecord = { obj: prop.obj, kind: prop.snapshot.kind, requestedAt: o.now(), answeredAt: null, granted: null };
@@ -384,13 +406,16 @@ export const createProps = (o: PropsOptions) => {
         prop.body = p.addProp({ kind: prop.snapshot.kind, x: at.x, y: at.y, w: prop.size.w, h: prop.size.h });
       }
       prop.phase = "carried";
+      // Kept through any navigation from now on (ADR-024, decision 4): a mouse click on a link, Back, a reload.
+      const item = heldItem();
+      if (item) o.held(item);
     });
   };
 
   /**
    * How a prop draws: from its snapshot (ADR-008). An image lifted here shows the
-   * page's own image; one from another page has only its file name (M1 PR H: drawing
-   * images from file names comes with the Store, M2), so it shows that, framed.
+   * page's own image; one from another page shows the picture its snapshot carries
+   * (ADR-024, decision 5), and only one saved without it shows its file name, framed.
    */
   const lookOf = (prop: Prop) => {
     const s = prop.snapshot;
@@ -398,6 +423,7 @@ export const createProps = (o: PropsOptions) => {
       const img = prop.target.el as HTMLImageElement;
       return { role: s.role, imageSrc: img.currentSrc || img.src, ...prop.size };
     }
+    if (s.kind === "image" && s.img) return { role: s.role, imageSrc: s.img.src, ...prop.size };
     const text = s.kind === "image" ? (s.imageFile ?? "").replace(/_/g, " ") : (s.text ?? "");
     return { role: s.role, text, ...(s.style ? { style: s.style } : {}), ...prop.size };
   };
@@ -460,6 +486,7 @@ export const createProps = (o: PropsOptions) => {
           prop.phase = "carried"; // stale: still ours in the hand
           return;
         }
+        o.held(null); // out of the hands: the next page starts empty-handed
         if (spot) physics!.placeProp(prop.body!, spot.x, spot.y);
         else physics!.throwProp(prop.body!, v.vx, v.vy);
         prop.phase = "flying";
@@ -642,11 +669,7 @@ export const createProps = (o: PropsOptions) => {
      * a prop in hand, granted and not being thrown; null with empty hands, or when the
      * thing held has no saved anchor (its block isn't in the reading).
      */
-    heldItem(): Item | null {
-      const p = carried();
-      if (!p || p.phase !== "carried" || !p.item.source) return null;
-      return { id: p.item.id, snapshot: p.snapshot, source: p.item.source, held: true, acquiredAt: p.item.acquiredAt, origin: "local", season: "s0" };
-    },
+    heldItem: (): Item | null => heldItem(),
     /** The held prop, when it's a link (V travels through it): null otherwise. */
     heldLink(): LinkProp | null {
       const p = carried();
@@ -700,6 +723,7 @@ export const createProps = (o: PropsOptions) => {
           from: p.from,
           home: p.target !== null,
           item: p.item.id,
+          look: p.view === null ? null : "imageSrc" in lookOf(p) ? "image" : "text",
         };
       }),
       grabs: grabs.map((g) => ({ ...g })),

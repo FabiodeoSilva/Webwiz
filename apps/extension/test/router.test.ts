@@ -10,11 +10,12 @@ const fakeCoordinator = () =>
   ({
     gameReady: vi.fn(async () => ({ held: null })),
     linkUsed: vi.fn(async () => true),
+    held: vi.fn(async () => true),
     gameDismissed: vi.fn(async () => undefined),
     relayPageLoaded: vi.fn(async () => true),
     pageStyle: vi.fn(async () => true),
     shortcut: vi.fn(async () => "Ctrl+Shift+X"),
-  }) as unknown as Coordinator & Record<"gameReady" | "linkUsed" | "gameDismissed" | "relayPageLoaded" | "pageStyle" | "shortcut", ReturnType<typeof vi.fn>>;
+  }) as unknown as Coordinator & Record<"gameReady" | "linkUsed" | "held" | "gameDismissed" | "relayPageLoaded" | "pageStyle" | "shortcut", ReturnType<typeof vi.fn>>;
 
 describe("message router: every message is checked first (Section 10.1)", () => {
   it.each([
@@ -66,6 +67,15 @@ describe("message router: every message is checked first (Section 10.1)", () => 
     expect(await handleMessage(msg, sender, RUNTIME, c)).toEqual({ ok: true, data: null });
     expect(c.linkUsed).toHaveBeenCalledWith(4, "Kettle", null);
     c.linkUsed.mockResolvedValueOnce(false);
+    expect(await handleMessage(msg, sender, RUNTIME, c)).toEqual({ ok: false, error: "stale" });
+  });
+
+  it("dispatches game.held, and answers stale when the sender's tab doesn't hold the game", async () => {
+    const c = fakeCoordinator();
+    const msg = { v: 1, t: "game.held", held: null };
+    expect(await handleMessage(msg, sender, RUNTIME, c)).toEqual({ ok: true, data: null });
+    expect(c.held).toHaveBeenCalledWith(4, null);
+    c.held.mockResolvedValueOnce(false);
     expect(await handleMessage(msg, sender, RUNTIME, c)).toEqual({ ok: false, error: "stale" });
   });
 

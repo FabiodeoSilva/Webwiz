@@ -533,6 +533,7 @@ The rules are unchanged from v0.1:
      label?: string;                      // crate only: the element's tag and a short excerpt
      colors?: { fg: string; bg: string }; // crate only: sampled from computed styles
      href?: string;                       // link only: a main-namespace path, "/wiki/Title" (E3, ADR-023)
+     img?: { src: string; w: number; h: number }; // as built (M1 P3; ADR-024, decision 5): image only, its picture
      style?: { family: string; sizePx: number; weight: number; italic: boolean; color: string }; // text only (E3)
      w: number; h: number;                // content em
    };
@@ -627,6 +628,7 @@ PvP is not in the MVP; when it comes, it follows ADR-003.
 - **As built, controls (M1, plan P1; ADR-024, decisions 1 and 2):** one key, one meaning. S/Down only drops through (the sim's `crouch` command keeps its name; down + jump now jumps). E grabs what the one outline shows: the word of the selected target nearest the wizard's hands (the target's box is clamped to the hands' point, then the classifier takes the word there), or throws toward the pointer if it moved in the last 2 s (`AIM_RECENT_MS`), else forward. R puts the held prop down upright, just in front of his feet, its bottom on his line (`placeProp` in the physics wrapper), through the room's throw request with no launch. F follows the page link he touches, never the held prop; V travels through the held link prop. Tab cycles up to 10 targets in reach; the ten dashed hints are gone (`render/outline.ts`, one element). **The reach ring** (`render/reach-ring.ts`, `lib/reach.ts`) is a circle of 118 px around the wizard's drawn centre (`REACH_RING_PX`), first in the document layer, `clip-path: circle()` so it takes pointer events only inside it, drawn faintly while the pointer is in it. A click on anything of ours inside it (the ring, a hole's catcher, a resting text prop) grabs the character under the pointer after 350 ms, a double click its word, and a click while holding throws toward the point; the page's listeners don't hear it. So prop text is selected and copied outside the ring. The pointer is followed with one passive `pointermove` listener; its document position uses the scroll play last read after a frame, so nothing reads layout in a handler (the frame-budget gate caught a `scrollX` read in a scroll listener). The page hit test (`pageElementAt`) skips elements hung on `<html>` other than `<body>`, since the ring now takes pointer events. The controls card lists the table, then the two mouse rows, then Esc.
 
 - **As built, props in play (M1, plan P2; ADR-024, decision 3):** a prop surface is its upper edge, left to right: two points when level, three when tilted (through its highest corner; `upperEdge` in the physics wrapper), with its centre's move this step (`dx`, `dy`). The controller puts the feet on the segment under the foot centre, kept to the edge's ends while the feet still overlap it. A segment steeper than 50° (`MAX_SLOPE`) holds nothing: standing on one, the wizard is pushed downhill at 160 px/s and falls past that prop. A prop in hand is drawn over the wizard's drawn (interpolated) position every frame; its kinematic body follows his simulated position for collisions only. The status reports the drawn prop's drift from that place (0 by construction) and each text hole's length in graphemes, for the end-to-end checks.
+- **As built, travel keeps everything (M1, plan P3; ADR-024, decisions 4 and 5):** every confirmed grab sends `game.held` with the item (a re-grab and an arrival too), and a confirmed throw or put down sends it with null; the worker writes it to `activeGame` through the write queue. An image's snapshot carries its picture (`img`, the `currentSrc` and natural size, only from Wikimedia's two media hosts); an image arriving on another page draws that picture through the same `createPropView` host check, and only an image saved without one draws its file name. The status reports each prop's `look` (`image` or `text`) for the end-to-end checks (`e2e/held.spec.ts`).
 
 ### 5.12 Audio
 
@@ -702,6 +704,7 @@ type ActiveGame = {
 - **Written when the game sends `game.ready`** (with its page), not at the summon itself: only a game that actually started on an eligible article becomes active, and registers the relay (ADR-016).
 - **Kept up to date** from the game's events (health change, quest step, link used), so it's always current. There's no "use exactly once" logic.
 - *As built (M1 PR H; ADR-021, decision 5): `held?: Item` is the item the wizard carries through a link. `game.linkUsed` writes it with the spawn hint (empty hands clear an older one), and the next `game.ready` hands it over and clears it in the same write. That one field is used exactly once, on purpose: a reload, or the page after next, starts empty-handed instead of holding a copy of something already thrown.*
+- *As built (M1 P3; ADR-024, decision 4), superseding the line above: `held` is kept while held. `game.held` writes it on every confirmed grab and clears it (null) on a confirmed throw or put down, and `game.ready` returns it without clearing it. So any navigation (F or V, a plain click on a page link, Back, a reload) arrives holding the item, and on its own page it takes its hole again, never on the page twice. Nothing is copied: once thrown or put down, the record no longer has it.*
 - **One game at a time is enforced by its existence.** Summoning in another tab asks "Move the wizard here?" On confirm, the old tab gets `game.stop` and the record moves. **F0 implements the minimal form:** the move happens without asking (the confirm dialog needs the screen layer's UI).
 
 ---
@@ -742,6 +745,7 @@ type Item = {
   - snapshot `text` and `linkText` up to 200 UTF-16 code units; a crate `label` up to 80
   - `colors` only as `rgb()` or `rgba()`, the form computed styles take, because they end up in our stylesheet
   - `role` is `crate` exactly when `kind` is; `label` and `colors` only on crates; images need `imageFile`, a file name without path characters
+  - *as built (M1 P3):* `img` only on images: `src` up to 2048 characters, `https://` on exactly `upload.wikimedia.org` or `thumb.wikimedia.org` (no port, no credentials, no quotes or spaces), `w` and `h` its natural size in px, whole numbers 1 to 100 000. The game's hand-written guard (`isImageSrc`) and the schema agree on the same cases (`guards.test`)
   - `w` and `h` positive; `id` and `questStep` are tokens (1 to 64 letters, digits, `:`, `_` or `-`), never free text
   - `lang` is a wiki language code (`en`, `simple`, `zh-min-nan`); page and revision IDs are positive integers; `tabId` isn't negative
 - **Season 0 saves carry over as badges only** (ADR-011). Badge eligibility comes from the tester roster on our side, not from these fields, which anyone can edit.
@@ -807,12 +811,14 @@ type Req =                                                    // game → servic
   | { v: 1; t: "game.ready"; page: PageRef }                 // the game started on an eligible article; reply null until
                                                               // the Store (slice 4) returns activeGame, settings, consent.
                                                               // As built (M1 PR H): reply { held: Item | null }, the item
-                                                              // carried in through a link, handed over once
+                                                              // in hand (kept while held, M1 P3)
   | { v: 1; t: "game.toggle" }
   | { v: 1; t: "game.shortcut" }                              // reply { shortcut: string }: the summon shortcut, "" if
                                                               // Chrome assigned none (M1 PR F, the pause menu's Controls)
   | { v: 1; t: "game.claim"; confirm: boolean }               // "move the wizard here?"
   | { v: 1; t: "game.linkUsed"; linkText: string; held: Item | null }   // as built (M1 PR H): the item in hand goes along
+  | { v: 1; t: "game.held"; held: Item | null }             // as built (M1 P3): what's in hand, on every confirmed grab;
+                                                              // null after a throw or put down. Stale from another tab
   | { v: 1; t: "game.state"; hp?: number; questStep?: string }
   | { v: 1; t: "inventory.get" }
   | { v: 1; t: "inventory.add"; item: Item; expectedRev: number }

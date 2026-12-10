@@ -140,6 +140,11 @@ export const isPageRef = (x: unknown): x is PageRef =>
 const CSS_COLOR = /^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0|1|0?\.\d+)\s*)?\)$/;
 const FILE_NAME = /^[^/\\#<>[\]|{}\u0000-\u001f]{1,255}$/;
 const ARTICLE_PATH = /^\/wiki\/[^\s?#<>"'\\]+$/;
+const IMAGE_SRC = /^https:\/\/(?:upload|thumb)\.wikimedia\.org\/[^\s"'<>\\]+$/;
+/** An image prop's picture source (ADR-024, decision 5): https, from Wikimedia's two media hosts only. */
+export const isImageSrc = (x: unknown): x is string => isUtf16Max(x, 2048) && IMAGE_SRC.test(x as string);
+const isImg = (x: unknown): boolean =>
+  hasShape(x, ["src", "w", "h"]) && isImageSrc(x["src"]) && isInt(x["w"], 1, 100_000) && isInt(x["h"], 1, 100_000);
 const FONT_FAMILY = /^[A-Za-z0-9 ,"'_-]{1,200}$/;
 const SNAPSHOT_KINDS = ["heading", "image", "link", "word", "crate"];
 const SNAPSHOT_ROLES = ["h2", "h3", "body", "link", "crate"];
@@ -161,7 +166,7 @@ const isPropStyle = (x: unknown): boolean =>
   isCssColor(x["color"]);
 
 export const isPropSnapshot = (x: unknown): x is PropSnapshot => {
-  if (!hasShape(x, ["kind", "role", "w", "h"], ["text", "imageFile", "label", "colors", "href", "style"])) return false;
+  if (!hasShape(x, ["kind", "role", "w", "h"], ["text", "imageFile", "label", "colors", "href", "style", "img"])) return false;
   const { kind, role } = x;
   const fields =
     SNAPSHOT_KINDS.includes(kind as string) &&
@@ -172,6 +177,7 @@ export const isPropSnapshot = (x: unknown): x is PropSnapshot => {
     optional(x["colors"], (c): c is object => hasShape(c, ["fg", "bg"]) && isCssColor(c["fg"]) && isCssColor(c["bg"])) &&
     optional(x["href"], (h): h is string => isUtf16Max(h, 512) && ARTICLE_PATH.test(h)) &&
     optional(x["style"], (s): s is object => isPropStyle(s)) &&
+    optional(x["img"], (i): i is object => isImg(i)) &&
     isPositive(x["w"]) &&
     isPositive(x["h"]);
   if (!fields) return false;
@@ -180,6 +186,7 @@ export const isPropSnapshot = (x: unknown): x is PropSnapshot => {
   if (!crate && (x["label"] !== undefined || x["colors"] !== undefined)) return false;
   if (x["href"] !== undefined && kind !== "link") return false;
   if (x["style"] !== undefined && !TEXT_KINDS.includes(kind as string)) return false;
+  if (x["img"] !== undefined && kind !== "image") return false;
   return !(kind === "image" && x["imageFile"] === undefined);
 };
 

@@ -46,6 +46,7 @@ const snapshots = [
   { kind: "heading", text: "History", role: "h2", style, w: 8, h: 1.8 },
   { kind: "link", text: "Kettle", role: "link", href: "/wiki/Kettle", style: { ...style, italic: true, color: "rgba(51, 102, 204, 0.5)" }, w: 3, h: 1 },
   { kind: "image", imageFile: "Toaster.jpg", role: "body", w: 10, h: 7.5 },
+  { kind: "image", imageFile: "Toaster.jpg", role: "body", img: { src: "https://upload.wikimedia.org/wikipedia/commons/a/ab/Toaster.jpg", w: 250, h: 188 }, w: 10, h: 7.5 },
   { kind: "crate", role: "crate", label: "table: Specifications", colors: { fg: "rgb(1, 2, 3)", bg: "rgb(250, 250, 250)" }, w: 4, h: 4 },
 ];
 const counted = { ...block, copies: 1 };
@@ -136,5 +137,26 @@ describe("guards agree with the Zod schemas", () => {
     }
     expect(disagreements.slice(0, 5)).toEqual([]);
     expect(checked).toBeGreaterThan(40);
+  });
+});
+
+describe("isPropSnapshot and the schema agree on image sources (ADR-024, decision 5)", () => {
+  it.each([
+    "https://upload.wikimedia.org/wikipedia/commons/a/ab/Toaster.jpg",
+    "https://thumb.wikimedia.org/x/A.png",
+    "http://upload.wikimedia.org/a.png",
+    "https://evil.example/A.png",
+    "https://upload.wikimedia.org.example.org/a.png",
+    "https://thumb.wikimedia.org:444/A.png",
+    "https://user@upload.wikimedia.org/a.png",
+    "https://UPLOAD.wikimedia.org/a.png",
+    "//upload.wikimedia.org/a.png",
+    "data:image/png;base64,AAAA",
+    'https://upload.wikimedia.org/a".png',
+    "https://upload.wikimedia.org/a b.png",
+    `https://upload.wikimedia.org/${"a".repeat(2048)}`,
+  ])("%s", (src) => {
+    const snapshot = { kind: "image", imageFile: "A.png", role: "body", img: { src, w: 1, h: 1 }, w: 1, h: 1 };
+    expect(G.isPropSnapshot(snapshot)).toBe(S.PropSnapshotSchema.safeParse(snapshot).success);
   });
 });
