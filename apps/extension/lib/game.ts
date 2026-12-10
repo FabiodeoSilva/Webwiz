@@ -75,6 +75,8 @@ const LINK_CLICK_WAIT_MS = 350;
 const MIN_GHOST_RUN_MS = 3000;
 /** The toast on screen, kept across injections in the isolated world. */
 const TOAST_KEY = "__webwizToast";
+/** How often a game in play checks that its extension is still there (M2 N2). */
+const ORPHAN_CHECK_MS = 1000;
 /** game.resume's reply: the arrival, or null when the game ended or moved to another tab (M2 N1). */
 const isArrivalOrNull = (x: unknown): x is Arrival | null => x === null || isArrival(x);
 
@@ -120,7 +122,14 @@ const crashReport = (error: unknown, commands: readonly CommandLogEntry[], densi
 type I18n = { getMessage(key: string, substitutions?: string | string[]): string };
 const chromeI18n = (): I18n | undefined => (globalThis as unknown as { chrome?: { i18n?: I18n } }).chrome?.i18n;
 /** A locale string; its key if there's none (tests without the extension). */
-const message = (key: string, substitution?: string): string => chromeI18n()?.getMessage(key, substitution) || key;
+/** A locale text, or its key when there's none, or when the extension is gone (getMessage then throws, M2 N2). */
+const message = (key: string, substitution?: string): string => {
+  try {
+    return chromeI18n()?.getMessage(key, substitution) || key;
+  } catch {
+    return key;
+  }
+};
 
 /** One toast at a time across injections in the isolated world: the newest replaces the last. */
 const toast = (win: Window, text: string): void => {
@@ -152,29 +161,44 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
 
   const disposables = createDisposables();
   const teardown = () => disposables.disposeAll();
-  /** Requests to the worker; an orphaned game (extension updated) tears down instead (Section 7.4). */
+  // Read now: once the extension is updated, its APIs (i18n included) stop answering.
+  const updatedText = message("toastUpdated");
+  let wasOrphaned = false;
+  /**
+   * The extension was updated or removed under the game (M2 N2, Section 7.4): tear
+   * down once and say so. The new worker's onInstalled already put the hand in the bag.
+   */
+  const orphaned = () => {
+    if (wasOrphaned) return;
+    wasOrphaned = true;
+    teardown();
+    toast(win, updatedText);
+  };
+  /** A failed send: the extension is gone (orphaned), or the worker couldn't answer (tear down). */
+  const sendFailed = () => (bridge.alive() ? teardown() : orphaned());
+  /** Requests to the worker; checked before each one: an orphaned game tears down instead (Section 7.4). */
   const tell = (request: unknown): void => {
     if (!bridge.alive()) {
-      teardown();
+      orphaned();
       return;
     }
     void bridge.send(request).then(
       (reply) => {
         if (!isRes(reply, isNull) || !reply.ok) console.warn("[web wizard] the service worker refused", request, reply);
       },
-      () => teardown(),
+      sendFailed,
     );
   };
   /** A request whose reply matters: resolves with the reply, or null when there's none (orphaned: torn down). */
   const ask = async (request: unknown): Promise<unknown> => {
     if (!bridge.alive()) {
-      teardown();
+      orphaned();
       return null;
     }
     try {
       return await bridge.send(request);
     } catch {
-      teardown();
+      sendFailed();
       return null;
     }
   };
@@ -209,6 +233,11 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
    * report goes first; the worker keeps it only with consent (Section 10.3).
    */
   const crashed = (error?: unknown) => {
+    // An extension API throwing because the extension is gone is an update, not a trip (M2 N2).
+    if (!bridge.alive()) {
+      orphaned();
+      return;
+    }
     try {
       tell({ v: 1, t: "crash.report", report: crashReport(error, commandsNow(), densityNow(), doc) });
     } catch {
@@ -227,6 +256,12 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     // Keep the layer the size of the page (Section 5.5's rescan triggers): window
     // size and zoom, and the body changing size when sections collapse or images load.
     disposables.listen(win, "resize", () => layer.resize());
+    // Play may go on with no request to the worker for a long while: an update is
+    // noticed within a second all the same (M2 N2).
+    const watch = win.setInterval(() => {
+      if (!bridge.alive()) orphaned();
+    }, ORPHAN_CHECK_MS);
+    disposables.add(() => win.clearInterval(watch));
     const observer = new ResizeObserver(() => layer.resize());
     observer.observe(doc.body);
     disposables.add(() => observer.disconnect());
@@ -254,7 +289,6 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       latencyMs,
       delay: (ms) => new Promise<void>((resolve) => win.setTimeout(resolve, ms)),
     });
-    const i18n = chromeI18n();
     // S12: this visit is recorded as a ghost run, kept on the device when the game leaves the page.
     const newRecorder = () => (page ? createGhostRecorder({ page, widthPx: win.innerWidth, recordedAt: Date.now() }) : null);
     let recorder = newRecorder();
@@ -281,7 +315,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       healAfterS: () => play?.tuning().healAfter ?? DEFAULT_TUNING.healAfter,
       send: tell,
       // Nothing on the page matches it exactly, so it stays (ADR-023, as built E2): say so.
-      refused: () => targeting.notice(i18n?.getMessage("toastGrabRefused") || "toastGrabRefused", TOAST_MS),
+      refused: () => targeting.notice(message("toastGrabRefused"), TOAST_MS),
       held: (item) => tell({ v: 1, t: "game.held", held: item }),
       rest: (itemId) => store.restHeld(itemId),
       restRefused: () => targeting.notice(message("toastRestFull"), TOAST_MS),
@@ -313,7 +347,10 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       screen,
       reading: () => props.reading(),
       classifier: props.classifier,
-      t: (key) => i18n?.getMessage(key) ?? "",
+      t: (key) => {
+        const text = message(key);
+        return text === key ? "" : text; // no text rather than a key on screen
+      },
       now: () => win.performance.now(),
       preview: (x, y, grain) => props.preview(x, y, grain),
       pointerInRing: () => reach.inRing(),

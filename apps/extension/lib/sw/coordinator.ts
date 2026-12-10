@@ -329,8 +329,9 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
 
   /** The extension was installed or updated: a running game is orphaned anyway (Section 7.4). */
   const installed = async (): Promise<void> => {
-    await endGame();
     await inventory.ready(); // migrations run on install (Section 7.2), and before the Store's first use
+    await inventory.stowOnUpdate(); // the hand goes back to the bag first, so an update loses nothing (M2 N2)
+    await endGame();
   };
 
   /**

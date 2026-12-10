@@ -119,6 +119,20 @@ export const createInventory = (local: SessionArea, now: () => number) => {
       if (!res.ok) return { ok: false, error: "stale" };
       return refused ? { ok: false, error: refused } : { ok: true, data: { rev: res.rev } };
     },
+    /**
+     * An update (M2 N2, Section 7.4): the item in hand goes into the bag, so nothing
+     * waits in a hand whose game is gone. With the bag full it stays in hand, still
+     * kept: the next summon arrives holding it.
+     */
+    async stowOnUpdate(): Promise<void> {
+      await ready();
+      const res = await store.write((items) => {
+        if (!handOf(items)) return UNCHANGED;
+        const next = stowHand(items);
+        return next.ok ? next.items : UNCHANGED;
+      });
+      if (!res.ok) throw new Error("inventory: stale after retries"); // only the one worker writes it
+    },
     /** The wizard left the page (a game started anywhere, or ended): what rested there is back in the bag. */
     async returnResting(): Promise<void> {
       await ready();
