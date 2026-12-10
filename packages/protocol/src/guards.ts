@@ -30,7 +30,7 @@ import {
   SPEED_CAP_EM_S,
 } from "./limits.js";
 import { isConsistentInventory, MAX_BAG_ITEMS } from "./inventory.js";
-import { MESSAGES_VERSION, RES_ERRORS, SHORTCUT_MAX, type Arrival, type ConsentState, type GhostRuns, type Res, type Shortcut } from "./messages.js";
+import { MESSAGES_VERSION, RES_ERRORS, SHORTCUT_MAX, type Arrival, type ConsentState, type Elsewhere, type NoticeShown, type GhostRuns, type Res, type Shortcut } from "./messages.js";
 import type {
   Anchor,
   BlockRef,
@@ -304,6 +304,11 @@ export const isGhostRuns = (x: unknown): x is GhostRuns =>
 export const isConsentState = (x: unknown): x is ConsentState =>
   hasShape(x, ["telemetry", "crashReports", "asked"]) && typeof x["telemetry"] === "boolean" && typeof x["crashReports"] === "boolean" && typeof x["asked"] === "boolean";
 export const isArrival = (x: unknown): x is Arrival => hasShape(x, ["held", "consent"]) && (x["held"] === null || isItem(x["held"])) && isConsentState(x["consent"]);
+
+/** Reply to game.ready while the game runs in another tab (M2 N3). */
+export const isElsewhere = (x: unknown): x is Elsewhere => hasShape(x, ["elsewhere"]) && x["elsewhere"] === true;
+/** Reply to notice.once (M2 N3). */
+export const isNoticeShown = (x: unknown): x is NoticeShown => hasShape(x, ["show"]) && typeof x["show"] === "boolean";
 
 /** Reply to inventory.get (M2 S2): the Store's record, held to the same rules as in storage. */
 export const isInventory = (x: unknown): x is Inventory =>

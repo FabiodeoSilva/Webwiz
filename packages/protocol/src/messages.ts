@@ -30,6 +30,16 @@ export const LINK_TEXT_MAX = 200;
  * It also carries the consent state, for the consent card and the pause menu's Privacy.
  */
 export type Arrival = { held: Item | null; consent: ConsentState };
+/**
+ * Reply to game.ready when the game runs in another tab (M2 N3, Section 6.3): the
+ * worker changed nothing, and the game asks "Bring him here?" before game.claim.
+ */
+export type Elsewhere = { elsewhere: true };
+/** Notices shown once per profile (M2 N3); the closed list the worker keeps answers for. */
+export const NOTICES = ["badges"] as const;
+export type Notice = (typeof NOTICES)[number];
+/** Reply to notice.once: true the first time only. */
+export type NoticeShown = { show: boolean };
 /** Consent as the game sees it (M1 PR I): both switches off until the player turns them on; `asked` once the card was answered. */
 export type ConsentState = { telemetry: boolean; crashReports: boolean; asked: boolean };
 

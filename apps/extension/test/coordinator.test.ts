@@ -255,7 +255,7 @@ describe("game.ready", () => {
     expect(b.relayRegistered()).toBe(true);
   });
 
-  it("from another tab, moves the game there: the old tab gets game.stop", async () => {
+  it("from another tab, once the player brings him (M2 N3), moves the game there: the old tab gets game.stop", async () => {
     const { b, c, tick } = setup();
     b.openTab(1);
     b.openTab(2);
@@ -263,7 +263,8 @@ describe("game.ready", () => {
     await c.gameReady(1, page(1));
     tick(1_000);
     await c.toggleGame(2);
-    await c.gameReady(2, page(2));
+    expect(await c.gameReady(2, page(2))).toEqual({ elsewhere: true });
+    await c.gameClaim(2, true, page(2));
     expect(b.sent).toEqual([[1, { v: 1, t: "game.stop", reason: "moved" }]]);
     expect(b.running.has(1)).toBe(false);
     expect(stored(b)).toMatchObject({ tabId: 2, startedAt: 1_000, lastPage: page(2) });
@@ -278,10 +279,11 @@ describe("game.ready", () => {
     await c.gameReady(1, page(1));
     await c.toggleGame(2);
     let sentWhileWriting: number | undefined;
+    await c.gameReady(2, page(2)); // "Bring him here?"
     b.hooks.afterSet = async () => {
       sentWhileWriting = b.sent.length; // storage.set hasn't resolved yet
     };
-    await c.gameReady(2, page(2));
+    await c.gameClaim(2, true, page(2));
     expect(sentWhileWriting).toBe(0);
     expect(b.sent).toEqual([[1, { v: 1, t: "game.stop", reason: "moved" }]]);
     expect(b.session.get("activeGame")).toMatchObject({ rev: 2, game: { tabId: 2 } });
@@ -696,5 +698,129 @@ describe("where items live (M2 S3): resting items come back to the bag when the 
     expect(await c.inventory.rest(1, "it-5")).toMatchObject({ ok: true });
     await c.endGame();
     expect(await rested(b)).toEqual([{ ...item("it-5"), held: false }]);
+  });
+});
+
+describe("game.resume (M2 N1): a page back from the back/forward cache", () => {
+  const items = async (b: ReturnType<typeof setup>["b"]) => ((b.local.get("inventory") as { items: unknown[] } | undefined)?.items ?? []);
+  it("resumes this tab's game: the page is the game's again, what rested elsewhere is back in the bag, the hand comes back", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    await c.gameReady(1, page(7));
+    expect(await c.held(1, item("it-5"))).toBe(true);
+    await c.gameReady(1, page(8)); // a link, the item in hand
+    expect(await c.inventory.rest(1, "it-5")).toMatchObject({ ok: true }); // put down on page 8
+    // Back: page 7 comes from the cache.
+    expect(await c.gameResume(1, page(7))).toMatchObject({ held: null });
+    expect(await items(b)).toEqual([{ ...item("it-5"), held: false }]);
+    expect(stored(b)).toMatchObject({ tabId: 1, startedAt: 1_000, lastPage: page(7) });
+    // Taken in hand again, then Forward: page 8 resumes holding it.
+    expect(await c.held(1, item("it-5"))).toBe(true);
+    expect(await c.gameResume(1, page(8))).toMatchObject({ held: { id: "it-5" } });
+  });
+
+  it("answers null after the game ended, and starts nothing", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    await c.gameReady(1, page(7));
+    await c.endGame();
+    expect(await c.gameResume(1, page(7))).toBeNull();
+    expect(stored(b)).toBeNull();
+    expect(b.relayRegistered()).toBe(false);
+  });
+
+  it("answers null when the game moved to another tab meanwhile, and leaves it there", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    b.openTab(2);
+    await c.gameReady(1, page(7));
+    await c.gameReady(2, page(9));
+    expect(await c.gameResume(1, page(7))).toBeNull();
+    expect(stored(b)).toMatchObject({ tabId: 2, lastPage: page(9) });
+  });
+});
+
+describe("an update (M2 N2): the hand goes back to the bag, then the game ends", () => {
+  const items = async (b: ReturnType<typeof setup>["b"]) => ((b.local.get("inventory") as { items: unknown[] } | undefined)?.items ?? []);
+  it("stows the item in hand, clears the game and the relay", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    await c.gameReady(1, page(7));
+    expect(await c.held(1, item("it-5"))).toBe(true);
+    await c.installed();
+    expect(await items(b)).toEqual([{ ...item("it-5"), held: false }]);
+    expect(stored(b)).toBeNull();
+    expect(b.relayRegistered()).toBe(false);
+  });
+
+  it("with the bag full, the item stays in hand: kept, and back in hand at the next summon", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    const full = Array.from({ length: 40 }, (_, n) => ({ ...item(`it-b${n}`), held: false }));
+    b.local.set("inventory", { rev: 1, items: [...full, item("it-5")] });
+    await c.installed();
+    expect((await items(b)).filter((i) => (i as { held: boolean }).held)).toEqual([item("it-5")]);
+    expect(await c.gameReady(1, page(7))).toMatchObject({ held: { id: "it-5" } });
+  });
+});
+
+describe("where's my wizard (M2 N3): one game across tabs", () => {
+  const items = async (b: ReturnType<typeof setup>["b"]) => ((b.local.get("inventory") as { items: unknown[] } | undefined)?.items ?? []);
+  const twoGames = async () => {
+    const s = setup();
+    s.b.openTab(1);
+    s.b.openTab(2);
+    await s.c.toggleGame(1);
+    await s.c.gameReady(1, page(1));
+    expect(await s.c.held(1, item("it-5"))).toBe(true);
+    await s.c.toggleGame(2);
+    return s;
+  };
+
+  it("game.ready while the game runs in another tab changes nothing and answers elsewhere", async () => {
+    const { b, c } = await twoGames();
+    const before = structuredClone(b.session.get("activeGame"));
+    expect(await c.gameReady(2, page(2))).toEqual({ elsewhere: true });
+    expect(b.session.get("activeGame")).toEqual(before);
+    expect(b.sent).toEqual([]);
+    expect(b.running.has(1)).toBe(true);
+    expect(hand(b)).toEqual(item("it-5"));
+  });
+
+  it("yes: the game moves here holding the item; the old tab stops; one item, in hand", async () => {
+    const { b, c } = await twoGames();
+    await c.gameReady(2, page(2));
+    expect(await c.gameClaim(2, true, page(2))).toMatchObject({ held: { id: "it-5" } });
+    expect(b.sent).toEqual([[1, { v: 1, t: "game.stop", reason: "moved" }]]);
+    expect(stored(b)).toMatchObject({ tabId: 2, lastPage: page(2) });
+    expect(await items(b)).toEqual([item("it-5")]);
+  });
+
+  it("no: nothing changes, the first tab keeps the wizard", async () => {
+    const { b, c } = await twoGames();
+    await c.gameReady(2, page(2));
+    const before = structuredClone(b.session.get("activeGame"));
+    expect(await c.gameClaim(2, false, page(2))).toBeNull();
+    expect(b.session.get("activeGame")).toEqual(before);
+    expect(b.sent).toEqual([]);
+    expect(b.running.has(1)).toBe(true);
+  });
+
+  it("moves without asking when the old tab's game no longer runs (ended, closed, or on another page)", async () => {
+    for (const leave of ["dismissed", "closed", "navigated"] as const) {
+      const { b, c } = await twoGames();
+      if (leave === "dismissed") b.dismiss(1);
+      if (leave === "closed") b.unscriptable.add(1);
+      if (leave === "navigated") b.running.delete(1);
+      expect(await c.gameReady(2, page(2))).toMatchObject({ held: { id: "it-5" } });
+      expect(stored(b)).toMatchObject({ tabId: 2 });
+    }
+  });
+
+  it("the badges notice: shown once per profile, whichever tab asks", async () => {
+    const { c } = setup();
+    const [first, second] = await Promise.all([c.noticeOnce("badges"), c.noticeOnce("badges")]);
+    expect([first, second].sort()).toEqual([false, true]);
+    expect(await c.noticeOnce("badges")).toBe(false);
   });
 });

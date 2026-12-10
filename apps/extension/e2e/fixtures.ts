@@ -243,6 +243,22 @@ export const launchExtension = async (
   return context;
 };
 
+/**
+ * Reloads the unpacked extension the way an update replaces it (M2 N2): the reload
+ * button of chrome://extensions, in developer mode. (`chrome.runtime.reload()` only
+ * unloads an extension loaded from the command line.) Resolves with the new worker.
+ */
+export const reloadExtension = async (context: BrowserContext): Promise<Worker> => {
+  const next = context.waitForEvent("serviceworker");
+  const page = await context.newPage();
+  await page.goto("chrome://extensions");
+  await page.locator("#devMode").click();
+  await page.locator("#dev-reload-button").click();
+  const worker = await next;
+  await page.close();
+  return worker;
+};
+
 /** The extension's service worker, with the consent card answered (both off) unless asked otherwise. */
 export const workerOf = async (context: BrowserContext, consentAnswered: boolean): Promise<Worker> => {
   const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));

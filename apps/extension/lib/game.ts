@@ -1,14 +1,16 @@
 // The game's start-up (extension doc, Section 5.2): idempotency check,
 // eligibility, page identity, the document layer with a placeholder wizard, the
-// pause menu (Escape), and teardown on dismiss, page hide, a move to another tab,
+// pause menu (Escape), and teardown on dismiss, an unload, a move to another tab,
 // or a crash ("The wizard tripped"). Every
 // element and listener goes through one Disposables registry, so the page is left
 // exactly as it was.
 //
 // The game tells the service worker it started (game.ready, with its page), and
 // that the player dismissed it (game.toggle); the worker then registers or
-// unregisters the relay (ADR-016). Page hide tears our layers down but never ends
-// the game: the relay brings it back on the next article or a back/forward restore.
+// unregisters the relay (ADR-016). An unload tears our layers down but never ends
+// the game: the relay brings it to the next article. A page going into the
+// back/forward cache keeps its game, paused, and resumes it on the way back once the
+// worker agrees (game.resume, M2 N1).
 // Following a link (F on a touched page link, V or a click on a link prop; Section 7.3)
 // sends game.linkUsed with the item in hand and navigates after the worker's
 // acknowledgment; game.ready's reply hands that item to the next page's game.
@@ -22,14 +24,16 @@ import {
   bagOf,
   frameMsBucket,
   isArrival,
+  isElsewhere,
   isGhostRuns,
+  isNoticeShown,
   isPush,
   isRes,
   isShortcut,
   withLatency,
   type CommandLogEntry,
-  type ConsentState,
   type GhostRun,
+  type Arrival,
   type Item,
   type LatencyMs,
   type PageRef,
@@ -66,12 +70,18 @@ const isClosedSpecialPage = (name: string | null): boolean =>
 
 /** How long a toast stays (Section 5.2, step 3). */
 export const TOAST_MS = 4000;
+/** A once-per-profile notice stays longer than a toast: it's read once, so it must be read (M2 N3). */
+export const NOTICE_MS = 8000;
 /** How long a click on a link prop waits for a second click (a double click selects its text), ms. */
 const LINK_CLICK_WAIT_MS = 350;
 /** A run shorter than this isn't kept: a summon and a dismissal leave no echo (S12), ms. */
 const MIN_GHOST_RUN_MS = 3000;
 /** The toast on screen, kept across injections in the isolated world. */
 const TOAST_KEY = "__webwizToast";
+/** How often a game in play checks that its extension is still there (M2 N2). */
+const ORPHAN_CHECK_MS = 1000;
+/** game.resume's reply: the arrival, or null when the game ended or moved to another tab (M2 N1). */
+const isArrivalOrNull = (x: unknown): x is Arrival | null => x === null || isArrival(x);
 
 const randomId = (): string => {
   const bytes = crypto.getRandomValues(new Uint8Array(6));
@@ -115,7 +125,14 @@ const crashReport = (error: unknown, commands: readonly CommandLogEntry[], densi
 type I18n = { getMessage(key: string, substitutions?: string | string[]): string };
 const chromeI18n = (): I18n | undefined => (globalThis as unknown as { chrome?: { i18n?: I18n } }).chrome?.i18n;
 /** A locale string; its key if there's none (tests without the extension). */
-const message = (key: string, substitution?: string): string => chromeI18n()?.getMessage(key, substitution) || key;
+/** A locale text, or its key when there's none, or when the extension is gone (getMessage then throws, M2 N2). */
+const message = (key: string, substitution?: string): string => {
+  try {
+    return chromeI18n()?.getMessage(key, substitution) || key;
+  } catch {
+    return key;
+  }
+};
 
 /** One toast at a time across injections in the isolated world: the newest replaces the last. */
 const toast = (win: Window, text: string): void => {
@@ -147,41 +164,63 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
 
   const disposables = createDisposables();
   const teardown = () => disposables.disposeAll();
-  /** Requests to the worker; an orphaned game (extension updated) tears down instead (Section 7.4). */
+  // Read now: once the extension is updated, its APIs (i18n included) stop answering.
+  const updatedText = message("toastUpdated");
+  let wasOrphaned = false;
+  /**
+   * The extension was updated or removed under the game (M2 N2, Section 7.4): tear
+   * down once and say so. The new worker's onInstalled already put the hand in the bag.
+   */
+  const orphaned = () => {
+    if (wasOrphaned) return;
+    wasOrphaned = true;
+    teardown();
+    toast(win, updatedText);
+  };
+  /** A failed send: the extension is gone (orphaned), or the worker couldn't answer (tear down). */
+  const sendFailed = () => (bridge.alive() ? teardown() : orphaned());
+  /** Requests to the worker; checked before each one: an orphaned game tears down instead (Section 7.4). */
   const tell = (request: unknown): void => {
     if (!bridge.alive()) {
-      teardown();
+      orphaned();
       return;
     }
     void bridge.send(request).then(
       (reply) => {
         if (!isRes(reply, isNull) || !reply.ok) console.warn("[web wizard] the service worker refused", request, reply);
       },
-      () => teardown(),
+      sendFailed,
     );
   };
   /** A request whose reply matters: resolves with the reply, or null when there's none (orphaned: torn down). */
   const ask = async (request: unknown): Promise<unknown> => {
     if (!bridge.alive()) {
-      teardown();
+      orphaned();
       return null;
     }
     try {
       return await bridge.send(request);
     } catch {
-      teardown();
+      sendFailed();
       return null;
     }
   };
-  /** game.ready: the worker records the game, hands over the item in hand (Section 7.3) and says where consent stands. */
-  const announce = (page: PageRef | null, arrived: (item: Item) => void, consent: (state: ConsentState) => void) =>
+  /**
+   * game.ready: the worker records the game, hands over the item in hand (Section 7.3)
+   * and says where consent stands; or, while the game runs in another tab, records
+   * nothing and says so (M2 N3): the player then chooses with the claim card.
+   */
+  const announce = (page: PageRef | null, welcome: (arrival: Arrival) => void, elsewhere: () => void) =>
     void ask({ v: 1, t: "game.ready", page }).then((reply) => {
+      if (isRes(reply, isElsewhere) && reply.ok) {
+        elsewhere();
+        return;
+      }
       if (!isRes(reply, isArrival) || !reply.ok) {
         console.warn("[web wizard] the service worker refused", "game.ready", reply);
         return;
       }
-      if (reply.data.held) arrived(reply.data.held);
-      consent(reply.data.consent);
+      welcome(reply.data);
     });
   /** Whether the player shares play stats: the game sends frame buckets only then (M1 PR I). */
   let sharesStats = false;
@@ -191,8 +230,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
   let commandsNow: () => readonly CommandLogEntry[] = () => [];
   /**
    * The game ends here (Escape, the toolbar, a crash): mark the page, tear down,
-   * and tell the worker, which forgets the game and unregisters the relay. A page
-   * hide and a move to another tab only tear down: the game goes on elsewhere.
+   * and tell the worker, which forgets the game and unregisters the relay. An
+   * unload and a move to another tab only tear down: the game goes on elsewhere.
    */
   const end = () => {
     registry[GAME_ENDED_KEY] = true;
@@ -204,6 +243,11 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
    * report goes first; the worker keeps it only with consent (Section 10.3).
    */
   const crashed = (error?: unknown) => {
+    // An extension API throwing because the extension is gone is an update, not a trip (M2 N2).
+    if (!bridge.alive()) {
+      orphaned();
+      return;
+    }
     try {
       tell({ v: 1, t: "crash.report", report: crashReport(error, commandsNow(), densityNow(), doc) });
     } catch {
@@ -222,10 +266,15 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     // Keep the layer the size of the page (Section 5.5's rescan triggers): window
     // size and zoom, and the body changing size when sections collapse or images load.
     disposables.listen(win, "resize", () => layer.resize());
+    // Play may go on with no request to the worker for a long while: an update is
+    // noticed within a second all the same (M2 N2).
+    const watch = win.setInterval(() => {
+      if (!bridge.alive()) orphaned();
+    }, ORPHAN_CHECK_MS);
+    disposables.add(() => win.clearInterval(watch));
     const observer = new ResizeObserver(() => layer.resize());
     observer.observe(doc.body);
     disposables.add(() => observer.disconnect());
-    disposables.listen(win, "pagehide", teardown);
 
     // The worker stops this game when the wizard moves to another tab.
     disposables.add(
@@ -250,14 +299,15 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       latencyMs,
       delay: (ms) => new Promise<void>((resolve) => win.setTimeout(resolve, ms)),
     });
-    const i18n = chromeI18n();
     // S12: this visit is recorded as a ghost run, kept on the device when the game leaves the page.
-    const recorder = page ? createGhostRecorder({ page, widthPx: win.innerWidth, recordedAt: Date.now() }) : null;
-    disposables.add(() => {
+    const newRecorder = () => (page ? createGhostRecorder({ page, widthPx: win.innerWidth, recordedAt: Date.now() }) : null);
+    let recorder = newRecorder();
+    const saveRun = () => {
       if (!recorder) return; // a special page: nothing is recorded
       const run = recorder.run();
       if (run && recorder.frames() * GHOST_FRAME_MS >= MIN_GHOST_RUN_MS) tell({ v: 1, t: "ghost.save", run });
-    });
+    };
+    disposables.add(saveRun);
     /** The level in play, for anchors from the level (set each frame). */
     let levelNow: Level | null = null;
     const props = createProps({
@@ -275,7 +325,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       healAfterS: () => play?.tuning().healAfter ?? DEFAULT_TUNING.healAfter,
       send: tell,
       // Nothing on the page matches it exactly, so it stays (ADR-023, as built E2): say so.
-      refused: () => targeting.notice(i18n?.getMessage("toastGrabRefused") || "toastGrabRefused", TOAST_MS),
+      refused: () => targeting.notice(message("toastGrabRefused"), TOAST_MS),
       held: (item) => tell({ v: 1, t: "game.held", held: item }),
       rest: (itemId) => store.restHeld(itemId),
       restRefused: () => targeting.notice(message("toastRestFull"), TOAST_MS),
@@ -307,7 +357,10 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       screen,
       reading: () => props.reading(),
       classifier: props.classifier,
-      t: (key) => i18n?.getMessage(key) ?? "",
+      t: (key) => {
+        const text = message(key);
+        return text === key ? "" : text; // no text rather than a key on screen
+      },
       now: () => win.performance.now(),
       preview: (x, y, grain) => props.preview(x, y, grain),
       pointerInRing: () => reach.inRing(),
@@ -448,6 +501,10 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         consentTitle: message("consentTitle"),
         consentIntro: message("consentIntro"),
         consentContinue: message("consentContinue"),
+        claimTitle: message("claimTitle"),
+        claimIntro: message("claimIntro"),
+        claimYes: message("claimYes"),
+        claimNo: message("claimNo"),
         bindings: controlsList(DEFAULT_BINDINGS, message),
       },
       {
@@ -459,6 +516,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         dismiss: () => end(),
         consentChanged: (telemetry, crashReports) => setConsent(telemetry, crashReports),
         consentAnswered: (telemetry, crashReports) => setConsent(telemetry, crashReports),
+        claimAnswered: (bring) => answerClaim(bring),
         // Read each time: the player may have changed it at chrome://extensions/shortcuts meanwhile.
         controlsOpened: () => {
           const asked = ++shortcutAsked;
@@ -579,7 +637,9 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
           if (gone) return;
           if (res.ok) {
             props.stowCarried(item.id);
-            targeting.announce(message("bagStowed", itemName(item.snapshot)));
+            const stowed = message("bagStowed", itemName(item.snapshot));
+            targeting.announce(stowed);
+            noticeOnce("badges", "noticeBadges", stowed);
             return;
           }
           if (res.error === "full") {
@@ -594,6 +654,19 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         if (!gone) props.lockHands(false);
       }
     };
+    /**
+     * A notice shown once per profile (M2 N3): the worker says whether this is the first
+     * time. The live region keeps what it just announced (`after`), the notice behind it.
+     */
+    const noticesShown: string[] = [];
+    const noticeOnce = (notice: "badges", key: string, after: string) =>
+      void ask({ v: 1, t: "notice.once", notice }).then((reply) => {
+        if (gone || !isRes(reply, isNoticeShown) || !reply.ok || !reply.data.show) return;
+        noticesShown.push(notice);
+        const text = message(key);
+        targeting.notice(text, NOTICE_MS);
+        targeting.announce(`${after} ${text}`);
+      });
     const bag = createBag(
       screen,
       {
@@ -623,6 +696,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
           e.stopPropagation();
           if (bagState === "taking") return; // the Store is answering: the bag closes with its answer
           if (bagState !== "closed") closeBag();
+          else if (menu.view() === "claim") answerClaim(false); // Esc on the claim card: leave him
           else if (menu.view() === null) pause();
           else unpause();
           return;
@@ -651,6 +725,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         ...play.status(),
         menu: menu.view(),
         bag: { state: bagState, shown: bag.shown(), stowing },
+        cache: { ...cache },
+        notices: { shown: [...noticesShown] },
         ghost: { recording: recorder ? { bytes: recorder.bytes(), full: recorder.full, frames: recorder.frames() } : null, replay: replay?.status() ?? null },
       }),
       level: () => play.level(),
@@ -672,19 +748,81 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     disposables.add(() => {
       delete registry[GAME_INSTANCE_KEY];
     });
-    announce(
-      page,
-      (item) => props.arrive(item),
-      (consent) => {
-        sharesStats = consent.telemetry;
-        menu.setConsent(consent);
-        // The first summon asks (ADR-021, decision 7): the game waits behind the card, and plays whatever the answer.
-        if (!consent.asked && menu.view() === null) {
-          play.pause();
-          menu.openConsent();
+
+    // The back/forward cache (M2 N1, Section 7.4). A page going into the cache keeps
+    // its game, paused: its run so far is saved, the bag closes. Coming back, the game
+    // asks the worker (game.resume) before it plays again: if the game ended or moved
+    // to another tab meanwhile, it tears down here (the page restores); otherwise the
+    // props match the Store's hand again and play goes on. A page that unloads tears down.
+    let resumeAsked = 0;
+    const cache = { stored: 0, resumed: 0 };
+    disposables.listen(win, "pagehide", (event) => {
+      if (!(event as PageTransitionEvent).persisted) {
+        teardown();
+        return;
+      }
+      resumeAsked++;
+      cache.stored++;
+      play.park();
+      closeBag();
+      saveRun();
+      recorder = newRecorder();
+    });
+    disposables.listen(win, "pageshow", (event) => {
+      if (!(event as PageTransitionEvent).persisted) return;
+      const asked = ++resumeAsked;
+      void ask({ v: 1, t: "game.resume", page }).then((reply) => {
+        if (gone || asked !== resumeAsked) return;
+        if (!isRes(reply, isArrivalOrNull) || !reply.ok || reply.data === null) {
+          teardown(); // ended, moved to another tab, or no answer: this page restores
+          return;
         }
-      },
-    );
+        props.reconcile(reply.data.held);
+        links.resumed();
+        sharesStats = reply.data.consent.telemetry;
+        cache.resumed++;
+        play.unpark();
+      });
+    });
+    const welcome = (arrival: Arrival) => {
+      if (arrival.held) props.arrive(arrival.held);
+      sharesStats = arrival.consent.telemetry;
+      menu.setConsent(arrival.consent);
+      // The first summon asks (ADR-021, decision 7): the game waits behind the card, and plays whatever the answer.
+      if (!arrival.consent.asked && menu.view() === null) {
+        play.pause();
+        menu.openConsent();
+      }
+    };
+    // Where's my wizard (M2 N3): the game runs in another tab, so this one waits behind
+    // the claim card. Yes asks the worker to move it here (the old tab's game stops, the
+    // item in hand comes along); No, Esc, tears this one down and leaves him there.
+    let claiming = false;
+    const answerClaim = (bring: boolean) => {
+      if (!claiming) return;
+      claiming = false;
+      if (!bring) {
+        tell({ v: 1, t: "game.claim", confirm: false, page });
+        teardown();
+        return;
+      }
+      void ask({ v: 1, t: "game.claim", confirm: true, page }).then((reply) => {
+        if (gone) return;
+        if (!isRes(reply, isArrival) || !reply.ok) {
+          teardown(); // the worker couldn't move him: he stays where he is
+          return;
+        }
+        menu.close();
+        welcome(reply.data);
+        if (menu.view() === null) play.unpause();
+      });
+    };
+    announce(page, welcome, () => {
+      if (gone) return;
+      claiming = true;
+      play.pause();
+      menu.openClaim();
+    });
     return "started" as const;
   }, crashed);
 };

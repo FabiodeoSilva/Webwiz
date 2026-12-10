@@ -6,8 +6,10 @@
 //   dismissed (and the game ends), otherwise game.js is injected.
 // - The game sends game.ready with its page identity once it has started on an
 //   eligible article: the worker records the active game and registers the relay.
-//   game.ready from another tab moves the game there (the minimal form of "Move
-//   the wizard here?", Section 6.3): the old tab gets game.stop.
+//   game.ready from another tab while the game still runs in the first changes
+//   nothing and answers "elsewhere": the game asks the player "Bring him here?",
+//   and game.claim with yes moves it (the old tab gets game.stop) (M2 N3, Section
+//   6.3). Where the first tab's game no longer runs, game.ready moves it at once.
 // - The relay reports page loads while a game is active: the game tab's top frame
 //   gets game.js again; a load anywhere else checks that the game tab still exists
 //   and is still on Wikipedia, and ends the game if not.
@@ -22,13 +24,14 @@
 // before the check is caught by the check (the page carries the mark a game
 // leaves when it ends); one that comes after finds the record and ends the game
 // itself.
-import { holeStylesheet, MAX_SESSION_S, type ActiveGame, type Arrival, type Item, type PageRef } from "@webwiz/protocol";
+import { holeStylesheet, MAX_SESSION_S, type ActiveGame, type Arrival, type Elsewhere, type Item, type Notice, type PageRef } from "@webwiz/protocol";
 import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type GameStatus } from "../game-instance";
 import { createActiveGameStore, type SessionArea } from "./active-game";
 import { UNCHANGED } from "./record-queue";
 import { ensureRelay, removeRelay, type ScriptingRegistry } from "./relay-registration";
 import { createGhosts } from "./ghosts";
 import { createInventory } from "./inventory";
+import { createNotices } from "./notices";
 import { createTelemetry, type TelemetryApi } from "./telemetry";
 
 type ScriptResult = { result?: unknown };
@@ -105,6 +108,7 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
   const ghosts = createGhosts(api.storage.local);
   // The Store (M2 S1): the hand and the bag, in local storage.
   const inventory = createInventory(api.storage.local, now);
+  const notices = createNotices(api.storage.local);
   const readActive = async () => (await store.current()).value;
   /** Counters for the end-to-end suite (ADR-016 action item 3: one wake per page load at most). */
   const stats = { relayMessages: 0 };
@@ -186,11 +190,41 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
    * link followed with F or V, a mouse click, Back, a reload), it arrives held.
    * `page` is null on a special page, which has no identity (ADR-024, amendment 1).
    */
-  const gameReady = async (tabId: number, page: PageRef | null): Promise<Arrival> => {
-    const written = store.write((current): ActiveGame => {
+  const gameReady = async (tabId: number, page: PageRef | null): Promise<Arrival | Elsewhere> => {
+    // One game at a time (M2 N3): while it still runs in another tab, the player
+    // chooses (game.claim). A closed tab, an ended game or a tab gone to another
+    // page doesn't hold it: the game moves without asking, as before.
+    const current = await readActive();
+    if (current && current.tabId !== tabId && (await stateIn(current.tabId)) === "running") return { elsewhere: true };
+    return arrive(tabId, page, false) as Promise<Arrival>;
+  };
+
+  /**
+   * The answer to "Bring him here?" (M2 N3): yes moves the game here as game.ready
+   * does, the item in hand with it, and the old tab gets game.stop; no changes
+   * nothing (the asking tab's game tears down by itself).
+   */
+  const gameClaim = async (tabId: number, confirm: boolean, page: PageRef | null): Promise<Arrival | null> =>
+    confirm ? ((await arrive(tabId, page, false)) as Arrival) : null;
+
+  /**
+   * A page came back from the back/forward cache with its game paused (M2 N1,
+   * Section 7.4): the same as game.ready while the game is still this tab's; null,
+   * changing nothing, if it ended or moved to another tab while the page was away.
+   */
+  const gameResume = (tabId: number, page: PageRef | null): Promise<Arrival | null> => arrive(tabId, page, true);
+
+  const arrive = async (tabId: number, page: PageRef | null, resume: boolean): Promise<Arrival | null> => {
+    const written = store.write((current): ActiveGame | typeof UNCHANGED => {
+      if (resume && current?.tabId !== tabId) return UNCHANGED; // never starts a game, nor takes one back
       if (!current) return { tabId, startedAt: now(), hp: STARTING_HP, spawn: { kind: "top" }, lastPage: page };
       return { ...current, tabId, lastPage: page };
     });
+    if (resume) {
+      const res = await written;
+      if (!res.ok) throw new Error("activeGame: stale after retries");
+      if (res.value?.tabId !== tabId) return null;
+    }
     // The relay registers alongside the write, not after it: a link followed now
     // would otherwise load its page before the registration and lose the game
     // (relay.spec, "a link followed before the worker has handled game.ready").
@@ -314,8 +348,9 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
 
   /** The extension was installed or updated: a running game is orphaned anyway (Section 7.4). */
   const installed = async (): Promise<void> => {
-    await endGame();
     await inventory.ready(); // migrations run on install (Section 7.2), and before the Store's first use
+    await inventory.stowOnUpdate(); // the hand goes back to the bag first, so an update loses nothing (M2 N2)
+    await endGame();
   };
 
   /**
@@ -339,6 +374,10 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
   return {
     toggleGame,
     gameReady,
+    gameResume,
+    gameClaim,
+    /** Whether to show a once-per-profile notice: true the first time only (M2 N3). */
+    noticeOnce: (notice: Notice): Promise<boolean> => notices.once(notice),
     linkUsed,
     held,
     gameDismissed,

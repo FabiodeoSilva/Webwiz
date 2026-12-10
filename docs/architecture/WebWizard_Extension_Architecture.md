@@ -712,6 +712,7 @@ type ActiveGame = {
 - *As built (M1 PR H; ADR-021, decision 5): `held?: Item` is the item the wizard carries through a link. `game.linkUsed` writes it with the spawn hint (empty hands clear an older one), and the next `game.ready` hands it over and clears it in the same write. That one field is used exactly once, on purpose: a reload, or the page after next, starts empty-handed instead of holding a copy of something already thrown.*
 - *As built (M1 P3; ADR-024, decision 4), superseding the line above: `held` is kept while held. `game.held` writes it on every confirmed grab and clears it (null) on a confirmed throw or put down, and `game.ready` returns it without clearing it. So any navigation (F or V, a plain click on a page link, Back, a reload) arrives holding the item, and on its own page it takes its hole again, never on the page twice. Nothing is copied: once thrown or put down, the record no longer has it.*
 - **One game at a time is enforced by its existence.** Summoning in another tab asks "Move the wizard here?" On confirm, the old tab gets `game.stop` and the record moves. **F0 implements the minimal form:** the move happens without asking (the confirm dialog needs the screen layer's UI).
+- *As built (M2 N3): the full form.* `game.ready` from another tab, while the game still runs in the tab the record names (the worker probes it), writes nothing and answers `{ elsewhere: true }`. The new tab's game then waits, paused, behind the claim card (a view of the pause menu's panel): "Your wizard is in another tab. Bring him here?" **Bring him here** sends `game.claim { confirm: true, page }`: the worker moves the record exactly as `game.ready` would, the old tab gets `game.stop` "moved", and the reply is the `Arrival`, so the wizard arrives holding the item in hand (the Store's hand; nothing is copied). **Leave him there**, or Esc, sends `game.claim { confirm: false }` (reply null, nothing changes) and tears that tab's game down; the first tab plays on. Where the record's tab no longer runs a game (closed, dismissed, gone to another page, or its page in the back/forward cache), `game.ready` moves the game without asking, as before. `e2e/where.spec.ts` (latency core) checks both answers with two tabs.
 
 ---
 
@@ -727,6 +728,7 @@ type ActiveGame = {
 | `local` | `progress` | Quests, stats |
 | `local` | `consent` | `{ telemetry: boolean, crashReports: boolean, askedAt }`, stored as `{ rev, consent }` (null until the card is answered; M1 PR I) |
 | `local` | `telemetryBuffer` | Pending anonymous counters (only if consented), stored as `{ rev, samples, crashes, added }`: at most 512 samples and 4 scrubbed reports (M1 PR I) |
+| `local` | `notices` | As built (M2 N3): `{ rev, shown: Notice[] }`, the once-per-profile notices already shown, from a closed list (`NOTICES` in protocol; today only `"badges"`) |
 | `local` | `ghostRuns` | Ghost runs (spike S12; ADR-021, decision 8), stored as `{ rev, pages: [{ lang, pageId, runs }] }`: the last 3 runs of each page, newest first, for the 10 pages recorded most recently; at most 64 KB a run. Page IDs are fine here: nothing is sent (M1 PR J) |
 | `sync` | `settings` | Bindings, volume, reduced effects |
 | `session` | `activeGame` | `{ rev, game: ActiveGame \| null }` (Section 6.3) |
@@ -827,7 +829,9 @@ location.assign(link.href)  (only after the ok)
 ### 7.4 Back/forward cache, updates, crashes
 
 - **Back/forward cache:** pause on `pagehide`. Content scripts don't run again on a restored page, so the relay sends `relay.pageLoaded` again on a `pageshow` with `persisted: true`; the re-injection is harmless because injection is idempotent. The summon page gets the relay by injection when the game starts there (ADR-016, amendment 5). The existing instance re-reads `inventory` and `activeGame` before resuming.
+  - *As built (M2 N1):* a `pagehide` with `persisted` parks the game (`play.park`, a hold of its own, so the pause menu and a tab shown again can't start the loop), closes the bag and saves the ghost run so far; a new run starts with the resume. A `pagehide` without it (the page unloads) tears down as before. On `pageshow` with `persisted`, the game asks `game.resume`: the worker answers like `game.ready` (the page becomes the game's `lastPage`, resting items go back to the bag, the hand comes back) while the game is still this tab's, and `null`, changing nothing, if it ended or moved to another tab meanwhile. On `null` the page tears down, which restores it. Otherwise `props.reconcile` matches the page to the Store's hand: carried-in props not in hand leave the page (they are in the bag now), a prop in hand the Store no longer holds leaves the hands and its hole closes, and the Store's hand, if the page doesn't hold it, arrives as through a link. Link travel can follow links again. The relay's `relay.pageLoaded` still injects `game.js`, which finds the instance and stops. M1's teardown on every `pagehide` is gone.
 - **Extension update while playing:** the running script is orphaned and extension APIs start throwing ("Extension context invalidated"). The game checks `chrome.runtime.id` before every bridge call. If it's gone, it tears down and shows "The wizard was updated. Press the toolbar button to continue." The new worker's `onInstalled` unregisters the relay and clears `activeGame`, so nothing of the old game lingers.
+  - *As built (M2 N2):* `onInstalled` first puts the item in hand into the bag (`inventory.stowOnUpdate`; with the bag full it stays in hand, still kept, and the next summon arrives holding it), then ends the game. The game reads its toast text at start, since `chrome.i18n` throws once the extension is gone. It checks `chrome.runtime.id` before every request and, because play can go a long while without one, once a second (`ORPHAN_CHECK_MS`). On loss it tears down once and shows `toastUpdated`. An extension API throwing inside a frame for the same reason ends the game the same way, not as "The wizard tripped". Every `getMessage` call in the game falls back to the key instead of throwing. The e2e test reloads the extension with chrome://extensions' reload button in developer mode, since `chrome.runtime.reload()` only unloads an extension loaded from the command line.
 - **Crash:**
   - error boundary per frame → teardown → "The wizard tripped" toast
   - with consent, a scrubbed crash report, including the last 60 s of commands, which makes the crash reproducible in Node
@@ -843,10 +847,17 @@ type Req =                                                    // game → servic
                                                               // the Store (slice 4) returns activeGame, settings, consent.
                                                               // As built (M1 PR H): reply { held: Item | null }, the item
                                                               // in hand (kept while held, M1 P3)
+  | { v: 1; t: "game.resume"; page: PageRef }                // as built (M2 N1): back from the back/forward cache;
+                                                              // reply as game.ready, or null if the game ended or moved
   | { v: 1; t: "game.toggle" }
   | { v: 1; t: "game.shortcut" }                              // reply { shortcut: string }: the summon shortcut, "" if
                                                               // Chrome assigned none (M1 PR F, the pause menu's Controls)
   | { v: 1; t: "game.claim"; confirm: boolean }               // "move the wizard here?"
+                                                              // as built (M2 N3): { confirm, page: PageRef | null }; asked
+                                                              // after game.ready answered { elsewhere: true }. Reply: the
+                                                              // Arrival (confirm) or null
+  | { v: 1; t: "notice.once"; notice: Notice }                // as built (M2 N3): reply { show: boolean }, true the first
+                                                              // time only (the `notices` record, Section 7.1)
   | { v: 1; t: "game.linkUsed"; linkText: string; held: Item | null }   // as built (M1 PR H): the item in hand goes along
   | { v: 1; t: "game.held"; held: Item | null }             // as built (M1 P3): what's in hand, on every confirmed grab;
                                                               // null after a throw or put down. Stale from another tab

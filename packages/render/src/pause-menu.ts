@@ -50,6 +50,11 @@ export type PauseMenuStrings = {
   consentTitle: string;
   consentIntro: string;
   consentContinue: string;
+  /** The claim card (M2 N3): the game runs in another tab. */
+  claimTitle: string;
+  claimIntro: string;
+  claimYes: string;
+  claimNo: string;
   /** What each action does and its keys, in order. */
   bindings: readonly (readonly [action: string, keys: string])[];
 };
@@ -65,9 +70,11 @@ export type PauseMenuActions = {
   consentChanged(telemetry: boolean, crashReports: boolean): void;
   /** The consent card closed, by its button or Esc: the switches as they stand. */
   consentAnswered(telemetry: boolean, crashReports: boolean): void;
+  /** Yes or No on the claim card; the caller closes the menu (Esc on the card is the caller's No). */
+  claimAnswered(bring: boolean): void;
 };
 
-export type PauseView = "main" | "controls" | "privacy" | "consent";
+export type PauseView = "main" | "controls" | "privacy" | "consent" | "claim";
 export type ConsentSwitches = { telemetry: boolean; crashReports: boolean };
 
 export type PauseMenu = {
@@ -81,6 +88,8 @@ export type PauseMenu = {
   setConsent(state: ConsentSwitches): void;
   /** Opens the consent card, both switches off unless already on. */
   openConsent(): void;
+  /** Opens the claim card (M2 N3): "Bring him here?" */
+  openClaim(): void;
   destroy(): void;
 };
 
@@ -162,7 +171,10 @@ export const createPauseMenu = (screen: ScreenLayer, strings: PauseMenuStrings, 
   // Its button resumes, like Resume: the caller closes the menu, which answers the card.
   views.consent.append(make("p", undefined, strings.consentIntro), cardSwitches.stats.label, cardSwitches.crashes.label, button(strings.consentContinue, () => actions.resume()));
 
-  panel.append(title, views.main, views.controls, views.privacy, views.consent);
+  views.claim = make("div", "claim");
+  views.claim.append(make("p", undefined, strings.claimIntro), button(strings.claimYes, () => actions.claimAnswered(true)), button(strings.claimNo, () => actions.claimAnswered(false)));
+
+  panel.append(title, views.main, views.controls, views.privacy, views.consent, views.claim);
   screen.root.append(style, panel);
 
   // Tab stays in the menu: from the last button to the first, and back.
@@ -181,7 +193,7 @@ export const createPauseMenu = (screen: ScreenLayer, strings: PauseMenuStrings, 
     before = doc.activeElement;
     panel.hidden = false;
     opener = null;
-    title.textContent = view === "consent" ? strings.consentTitle : strings.title;
+    title.textContent = view === "consent" ? strings.consentTitle : view === "claim" ? strings.claimTitle : strings.title;
     show(view);
   };
 
@@ -193,6 +205,9 @@ export const createPauseMenu = (screen: ScreenLayer, strings: PauseMenuStrings, 
       cardSwitches.stats.input.checked = privacySwitches.stats.input.checked;
       cardSwitches.crashes.input.checked = privacySwitches.crashes.input.checked;
       openAt("consent");
+    },
+    openClaim() {
+      openAt("claim");
     },
     close() {
       if (current === null) return;
