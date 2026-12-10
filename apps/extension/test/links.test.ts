@@ -118,3 +118,44 @@ describe("show/hide toggles (M2 A1)", () => {
     expect(t.notices).toEqual(["toastPortalSealed"]);
   });
 });
+
+describe("audio players (M2 A2)", () => {
+  it("F plays the audio player the wizard touches, and pauses it on the next press; never travels", () => {
+    const win = new Window({ url: "https://en.wikipedia.org/wiki/Kettle" });
+    const doc = new win.DOMParser().parseFromString(`<!doctype html><body><div class="mw-parser-output"><figure><span><audio controls data-mw-tmh></audio></span></figure></div></body>`, "text/html") as unknown as Document;
+    const root = doc.querySelector(".mw-parser-output")!;
+    const audio = root.querySelector("audio") as HTMLMediaElement;
+    audio.getBoundingClientRect = () => ({ left: 100, top: 80, right: 330, bottom: 112, width: 230, height: 32, x: 100, y: 80, toJSON: () => ({}) }) as DOMRect;
+    let paused = true;
+    const calls: string[] = [];
+    Object.defineProperty(audio, "paused", { get: () => paused });
+    audio.play = () => {
+      calls.push("play");
+      paused = false;
+      return Promise.resolve();
+    };
+    audio.pause = () => {
+      calls.push("pause");
+      paused = true;
+    };
+    const went: string[] = [];
+    const links = createLinkTravel({
+      win: win as unknown as globalThis.Window,
+      root,
+      heldItem: () => null,
+      linksTouching: () => [],
+      heldLink: () => null,
+      linkUsed: () => Promise.resolve(true),
+      notice: () => undefined,
+      navigate: (path) => went.push(path),
+    });
+    links.press(WIZARD);
+    links.afterFrame();
+    expect(links.status().last).toMatchObject({ touched: "page", outcome: "played" });
+    links.press(WIZARD);
+    links.afterFrame();
+    expect(links.status().last).toMatchObject({ outcome: "paused" });
+    expect(calls).toEqual(["play", "pause"]);
+    expect(went).toEqual([]);
+  });
+});

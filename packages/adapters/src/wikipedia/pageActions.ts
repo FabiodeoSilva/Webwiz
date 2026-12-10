@@ -38,12 +38,13 @@ type AllowRule = { kind: PageActionKind; matches: (el: Element, page: URL, names
  * namespace but Special: and Media:), which the game follows with
  * location.assign(path) after the service worker acknowledges (Section 7.3); and,
  * since M2 A1, the article's show/hide toggles, which it presses with click(). A link
- * inside a toggle is a link: it matches first, or is blocked as one. Audio players
- * come in A2.
+ * inside a toggle is a link: it matches first, or is blocked as one. Since M2 A2,
+ * the article's audio players, which it plays or pauses.
  */
 const ALLOWLIST: readonly AllowRule[] = [
   { kind: "wiki-link", matches: (el, page, names) => wikiPath(el, page, names) !== null },
   { kind: "local-toggle", matches: (el, page, names) => toggleOf(el, page, names) !== null },
+  { kind: "audio", matches: (el, page, names) => audioOf(el, page, names) !== null },
 ];
 
 // Wikipedia's account and editing controls, by their stable IDs and classes. (The
@@ -173,4 +174,18 @@ export const toggleOf = (el: Element, page: URL, names: EditionNamespaces): Elem
     if ((link && !link.startsWith("#")) || blockedReason(inner, page, names) !== null) return null;
   }
   return toggle;
+};
+
+/**
+ * The audio player `el` is (or is inside), the media element to play or pause
+ * (Section 5.13's third row, M2 A2), or null. Only an <audio> inside the article
+ * (`.mw-parser-output`), as MediaWiki serves its players (TimedMediaHandler), and
+ * never one a blocked category covers (a form, an editable area). Video isn't an
+ * audio player. A pronunciation button (Phonos) is, without its page script, a link
+ * to the sound file on another host: it's decided as a link, which leaves the wiki.
+ */
+export const audioOf = (el: Element, page: URL, names: EditionNamespaces): Element | null => {
+  const audio = el.closest("audio");
+  if (!audio || !audio.closest(".mw-parser-output")) return null;
+  return blockedReason(audio, page, names) === null ? audio : null;
 };

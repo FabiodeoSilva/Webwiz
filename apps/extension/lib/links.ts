@@ -13,23 +13,25 @@
 // Since M2 A1, F also presses the article's show/hide toggles (Section 5.13's second
 // row): the touched toggle gets click(), as the player's own press, and the page's
 // script shows or hides the box; the level rescans from its observers (Section 5.5).
+// Since M2 A2, F also plays an audio player in the article (the third row), or pauses
+// it if it's playing: the key press is the user activation that playback needs.
 //
 // Touch is read from layout, so a press is handled in the task after the frame.
-import { decidePageAction, toggleOf, wikiPath, type PageBox } from "@webwiz/adapters";
+import { audioOf, decidePageAction, toggleOf, wikiPath, type PageBox } from "@webwiz/adapters";
 import { EDITION_NAMESPACES } from "@webwiz/content";
 import { codePointStart, LINK_TEXT_MAX, type Item } from "@webwiz/protocol";
 import type { Wizard } from "@webwiz/sim";
 import type { LinkProp } from "./props";
 
-/** MediaWiki's show/hide controls (M2 A1); the allowlist decides which may be pressed. */
-const TOGGLES = ".mw-collapsible-toggle";
+/** MediaWiki's show/hide controls (M2 A1) and audio players (M2 A2); the allowlist decides which may be pressed. */
+const TOGGLES = ".mw-collapsible-toggle, audio";
 
 /** How far around the wizard a link still counts as touched, px (a link prop carried overhead sits 2 px above). */
 const TOUCH_SLACK_PX = 4;
 
 export type LinkTravelStatus = {
   /** The last interact: what it found and what came of it. */
-  last: { touched: "page" | "prop" | null; outcome: "followed" | "toggled" | "blocked" | "refused" | "nothing"; reason: string | null; path: string | null } | null;
+  last: { touched: "page" | "prop" | null; outcome: "followed" | "toggled" | "played" | "paused" | "blocked" | "refused" | "nothing"; reason: string | null; path: string | null } | null;
   travelling: boolean;
 };
 
@@ -137,6 +139,15 @@ export const createLinkTravel = (o: LinkTravelOptions) => {
       // The player's key press: the page's own script shows or hides the box.
       (toggleOf(el, page(), EDITION_NAMESPACES) as HTMLElement | null)?.click();
       last = { touched: "page", outcome: "toggled", reason: null, path: null };
+      return;
+    }
+    if (decision.allowed && decision.kind === "audio") {
+      const audio = audioOf(el, page(), EDITION_NAMESPACES) as HTMLMediaElement | null;
+      if (!audio) return;
+      const play = audio.paused;
+      if (play) void audio.play().catch(() => undefined); // a file that won't load: the page's player says so
+      else audio.pause();
+      last = { touched: "page", outcome: play ? "played" : "paused", reason: null, path: null };
       return;
     }
     const path = decision.allowed && decision.kind === "wiki-link" ? wikiPath(el, page(), EDITION_NAMESPACES) : null;

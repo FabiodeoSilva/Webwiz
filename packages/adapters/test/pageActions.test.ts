@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
-import { blockedReason, decidePageAction, toggleOf, wikiPath, type EditionNamespaces } from "../src/index.js";
+import { audioOf, blockedReason, decidePageAction, toggleOf, wikiPath, type EditionNamespaces } from "../src/index.js";
 
 /**
  * A few editions' names, as content/namespaces.json spells them (every edition's table
@@ -23,8 +23,9 @@ const all = [...doc.querySelectorAll("*")] as unknown as Element[];
 /**
  * Every element of the controls page the allowlist lets through: the "Read" tab
  * (the article itself, harmless), the article link and the file page's link (a
- * page view in another namespace: ADR-024, decision 7); and, since M2 A1, the
- * article's two show/hide toggles (a link-like one and a button), with what's inside them.
+ * page view in another namespace: ADR-024, decision 7); since M2 A1, the article's
+ * two show/hide toggles (a link-like one and a button), with what's inside them; and,
+ * since M2 A2, the article's two audio players.
  */
 const ALLOWED_ON_CONTROLS_PAGE = [
   "li#ca-view > a",
@@ -34,6 +35,9 @@ const ALLOWED_ON_CONTROLS_PAGE = [
   "a#collapse-toggle",
   "button#button-toggle",
   "button#button-toggle > span",
+  "audio#audio",
+  "audio#tmh-audio",
+  "audio#tmh-audio > source",
 ];
 const byId = (id: string) => {
   const el = doc.getElementById(id);
@@ -52,6 +56,10 @@ describe("page-action safety gate", () => {
       const decision = decidePageAction(el, page, NS);
       if (decision.allowed && decision.kind === "local-toggle") {
         expect(toggleOf(el, page, NS), el.localName).not.toBeNull();
+        continue;
+      }
+      if (decision.allowed && decision.kind === "audio") {
+        expect(audioOf(el, page, NS)?.localName, el.localName).toBe("audio");
         continue;
       }
       expect(decision, el.localName).toEqual({ allowed: true, kind: "wiki-link" });
@@ -91,6 +99,10 @@ describe("page-action safety gate", () => {
     ["toggle-edit", "account-or-edit"],
     ["toggle-outside-link", "leaves-wiki"],
     ["toggle-special", "special-page"],
+    // Audio players (M2 A2): the same.
+    ["audio-in-form", "form"],
+    ["audio-editable", "editable"],
+    ["phonos-link", "leaves-wiki"],
   ])("blocks #%s as %s", (id, reason) => {
     expect(blockedReason(byId(id), page, NS)).toBe(reason);
     expect(decidePageAction(byId(id), page, NS)).toEqual({ allowed: false, reason });
@@ -209,7 +221,25 @@ describe("page-action safety gate", () => {
     box.remove();
   });
 
-  it.each(["audio-button", "footnote", "not-editable", "plain-button"])(
+  it.each(["audio", "tmh-audio"])("allows #%s as an audio player (M2 A2): the media element is what's played", (id) => {
+    expect(decidePageAction(byId(id), page, NS)).toEqual({ allowed: true, kind: "audio" });
+    expect(audioOf(byId(id), page, NS)).toBe(byId(id));
+  });
+
+  it.each(["audio-in-form", "audio-editable"])("audioOf itself refuses #%s, a player a blocked category covers", (id) => {
+    expect(audioOf(byId(id), page, NS)).toBeNull();
+  });
+
+  it.each([
+    ["tmh-video", "a video: audio players only"],
+    ["audio-outside-article", "a player outside the article"],
+    ["audio-button", "a button beside a player: the player itself is what's played"],
+  ])("denies #%s: %s", (id) => {
+    expect(audioOf(byId(id), page, NS)).toBeNull();
+    expect(decidePageAction(byId(id), page, NS)).toEqual({ allowed: false, reason: "not-allowlisted" });
+  });
+
+  it.each(["footnote", "not-editable", "plain-button"])(
     "leaves #%s to the allowlist, which denies it",
     (id) => {
       expect(blockedReason(byId(id), page, NS)).toBeNull();
