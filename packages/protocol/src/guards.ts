@@ -29,6 +29,7 @@ import {
   QUOTE_MAX_UTF16_UNITS,
   SPEED_CAP_EM_S,
 } from "./limits.js";
+import { isConsistentInventory, MAX_BAG_ITEMS } from "./inventory.js";
 import { MESSAGES_VERSION, RES_ERRORS, SHORTCUT_MAX, type Arrival, type ConsentState, type GhostRuns, type Res, type Shortcut } from "./messages.js";
 import type {
   Anchor,
@@ -40,6 +41,7 @@ import type {
   GrabGranted,
   GrabRequest,
   Heal,
+  Inventory,
   Item,
   MetricSample,
   ObjectId,
@@ -203,11 +205,12 @@ export const isSavedSource = (x: unknown): x is SavedSource => {
 };
 
 export const isItem = (x: unknown): x is Item =>
-  hasShape(x, ["id", "snapshot", "held", "acquiredAt", "origin", "season"], ["source"]) &&
+  hasShape(x, ["id", "snapshot", "held", "acquiredAt", "origin", "season"], ["source", "resting"]) &&
   isToken(x["id"]) &&
   isPropSnapshot(x["snapshot"]) &&
   optional(x["source"], isSavedSource) &&
   typeof x["held"] === "boolean" &&
+  optional(x["resting"], (r): r is true => r === true) &&
   isInt(x["acquiredAt"], 0, Number.MAX_SAFE_INTEGER) &&
   x["origin"] === "local" &&
   x["season"] === "s0";
@@ -301,6 +304,18 @@ export const isGhostRuns = (x: unknown): x is GhostRuns =>
 export const isConsentState = (x: unknown): x is ConsentState =>
   hasShape(x, ["telemetry", "crashReports", "asked"]) && typeof x["telemetry"] === "boolean" && typeof x["crashReports"] === "boolean" && typeof x["asked"] === "boolean";
 export const isArrival = (x: unknown): x is Arrival => hasShape(x, ["held", "consent"]) && (x["held"] === null || isItem(x["held"])) && isConsentState(x["consent"]);
+
+/** Reply to inventory.get (M2 S2): the Store's record, held to the same rules as in storage. */
+export const isInventory = (x: unknown): x is Inventory =>
+  hasShape(x, ["rev", "items"]) &&
+  isInt(x["rev"], 0, Number.MAX_SAFE_INTEGER) &&
+  Array.isArray(x["items"]) &&
+  x["items"].length <= MAX_BAG_ITEMS + 1 &&
+  x["items"].every(isItem) &&
+  isConsistentInventory(x["items"]);
+
+/** Reply to the Store's writes (inventory.add, remove, take, stow): the new rev. */
+export const isRev = (x: unknown): x is { rev: number } => hasShape(x, ["rev"]) && isInt(x["rev"], 0, Number.MAX_SAFE_INTEGER);
 
 export const isShortcut = (x: unknown): x is Shortcut =>
   hasShape(x, ["shortcut"]) && typeof x["shortcut"] === "string" && x["shortcut"].length <= SHORTCUT_MAX;

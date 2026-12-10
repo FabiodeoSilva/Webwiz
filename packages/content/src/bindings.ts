@@ -3,7 +3,7 @@
 // bindings will live in storage.sync.
 
 // One key, one meaning; no combos (ADR-024, decision 1).
-export type Action = "left" | "right" | "jump" | "drop" | "recenter" | "grab" | "putDown" | "cycle" | "inspect" | "interact" | "travel";
+export type Action = "left" | "right" | "jump" | "drop" | "recenter" | "grab" | "putDown" | "cycle" | "inspect" | "interact" | "travel" | "bag";
 
 export const DEFAULT_BINDINGS: Readonly<Record<string, Action>> = {
   ArrowLeft: "left",
@@ -26,6 +26,8 @@ export const DEFAULT_BINDINGS: Readonly<Record<string, Action>> = {
   // F follows the page link the wizard touches (M1 PR H), never the held prop; V travels through the held link prop.
   KeyF: "interact",
   KeyV: "travel",
+  // I opens the bag, or stows what's held (M2 S2).
+  KeyI: "bag",
 };
 
 /** Playtest build only (S1): the tuning panel and the level inspector. */

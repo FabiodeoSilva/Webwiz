@@ -11,3 +11,4 @@ export * from "./hud.js";
 export * from "./reactions.js";
 export * from "./pause-menu.js";
 export * from "./remote-wizard.js";
+export * from "./bag.js";

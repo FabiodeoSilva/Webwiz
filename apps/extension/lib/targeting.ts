@@ -230,6 +230,10 @@ export const createTargeting = (o: TargetingOptions) => {
     notice(text: string, ms: number) {
       hud.notice(text, ms);
     },
+    /** Said in the HUD's live region only (the bag's open, take and stow, M2 S2). */
+    announce(text: string) {
+      hud.announce(text);
+    },
     dispose() {
       outline.destroy();
       hud.destroy();

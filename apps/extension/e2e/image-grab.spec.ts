@@ -43,7 +43,7 @@ for (const name of PAGES) {
     await expect.poll(async () => (await status(serviceWorker, url)).props.props[0]?.phase, { timeout: 15_000 }).not.toBe("carried");
     // The worker must have recorded the drop before the reload: otherwise, at 250 ms, the
     // game comes back with the image still in hand and E throws it instead of lifting one.
-    await expect.poll(async () => (await workerState(serviceWorker)).activeGame?.held ?? null, { timeout: 15_000 }).toBeNull();
+    await expect.poll(async () => (await workerState(serviceWorker)).held, { timeout: 15_000 }).toBeNull();
     await page.reload(); // the game comes back through the relay (ADR-016): no summon
     await expect.poll(async () => (await gameStatus(serviceWorker, url))?.playing, { timeout: 15_000 }).toBe(true);
 

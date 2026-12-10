@@ -32,6 +32,7 @@ export default defineBackground({
         latencyMs,
         registeredScripts: () => api.scripting.getRegisteredContentScripts(),
         activeGame: () => readActiveGame(api.storage.session),
+        inventory: () => coordinator.inventory.get(),
         // What the extension's isolated world in a tab holds: the relay, a game, the ended mark.
         worldFlags: async (tabId: number) => {
           const [res] = await api.scripting.executeScript({

@@ -19,6 +19,7 @@ import { createBridge, createDisposables, type Bridge, type RuntimeLike } from "
 import {
   GHOST_FRAME_MS,
   LocalRoomAuthority,
+  bagOf,
   frameMsBucket,
   isArrival,
   isGhostRuns,
@@ -36,6 +37,7 @@ import {
 import type { Level } from "@webwiz/sim";
 import {
   WIZARD_SIZE,
+  createBag,
   createDocumentLayer,
   createPauseMenu,
   createPlaceholderWizard,
@@ -44,12 +46,13 @@ import {
   type Toast,
 } from "@webwiz/render";
 import { controlsList, shortcutLine } from "./controls";
-import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type GameInstance } from "./game-instance";
+import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type BagStatus, type GameInstance } from "./game-instance";
 import { anchorNear, createGhostReplay, ghostPosOf, type GhostReplay } from "./ghost";
-import { isPauseKey } from "./input";
+import { isBagKey, isPauseKey } from "./input";
 import { createLinkTravel } from "./links";
 import { startPlay } from "./play";
-import { createProps } from "./props";
+import { createProps, itemName } from "./props";
+import { createStoreClient } from "./store";
 import { createReach } from "./reach";
 import { createHitReactions } from "./reactions";
 import { createTargeting } from "./targeting";
@@ -242,6 +245,11 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       latencyMs,
       delay: (ms) => new Promise<void>((resolve) => win.setTimeout(resolve, ms)),
     });
+    // The Store (M2 S1–S3) through the same interface and round trip: the worker decides.
+    const store = withLatency(createStoreClient(ask), {
+      latencyMs,
+      delay: (ms) => new Promise<void>((resolve) => win.setTimeout(resolve, ms)),
+    });
     const i18n = chromeI18n();
     // S12: this visit is recorded as a ghost run, kept on the device when the game leaves the page.
     const recorder = page ? createGhostRecorder({ page, widthPx: win.innerWidth, recordedAt: Date.now() }) : null;
@@ -269,6 +277,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       // Nothing on the page matches it exactly, so it stays (ADR-023, as built E2): say so.
       refused: () => targeting.notice(i18n?.getMessage("toastGrabRefused") || "toastGrabRefused", TOAST_MS),
       held: (item) => tell({ v: 1, t: "game.held", held: item }),
+      rest: (itemId) => store.restHeld(itemId),
+      restRefused: () => targeting.notice(message("toastRestFull"), TOAST_MS),
       observe: {
         grabbed: (t, grab, snapshot) => recorder?.event(t, { kind: "grab", grab, snapshot }),
         thrown: (t, msg) => recorder?.event(t, { kind: "throw", throw: msg }),
@@ -477,16 +487,154 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       menu.close();
       play.unpause();
     };
+
+    // The bag (M2 S2): I opens it with empty hands, or stows what's held; it pauses
+    // the loop like the pause menu. Every change goes through the Store (the worker)
+    // at its rev, and the game shows it only once confirmed (ADR-011).
+    let bagState: BagStatus["state"] = "closed";
+    let stowing = false;
+    /** Bumped on every open and close: a reply to an older one is dropped. */
+    let bagAsked = 0;
+    let bagRev = 0;
+    let bagItems = new Map<string, Item>();
+    let gone = false;
+    disposables.add(() => {
+      gone = true;
+    });
+    const bagNotice = (key: string, substitution?: string) => targeting.notice(message(key, substitution), TOAST_MS);
+    const showBag = (items: readonly Item[], rev: number) => {
+      bagRev = rev;
+      bagItems = new Map(items.map((i) => [i.id, i]));
+      return items.map((i) => ({ id: i.id, look: props.itemLook(i), name: itemName(i.snapshot) }));
+    };
+    const closeBag = () => {
+      if (bagState === "closed") return;
+      bagAsked++;
+      bagState = "closed";
+      bag.close();
+      play.unpause();
+    };
+    const openBag = () => {
+      if (bagState !== "closed" || menu.view() !== null) return;
+      const asked = ++bagAsked;
+      bagState = "opening";
+      play.pause();
+      void store.getInventory().then((res) => {
+        if (gone || asked !== bagAsked) return;
+        if (!res.ok) {
+          closeBag();
+          bagNotice("toastBagUnavailable");
+          return;
+        }
+        const cells = showBag(bagOf(res.data.items), res.data.rev);
+        const look = props.pageLook();
+        if (look) bag.setPageLook(look);
+        bagState = "open";
+        bag.open(cells);
+        targeting.announce(message("bagOpened", String(cells.length)));
+      });
+    };
+    const takeFromBag = (id: string) => {
+      const item = bagItems.get(id);
+      if (bagState !== "open" || !item) return;
+      const asked = bagAsked;
+      bagState = "taking";
+      void store.takeItem(id, bagRev).then(async (res) => {
+        if (gone || asked !== bagAsked) return;
+        if (res.ok) {
+          closeBag();
+          props.arrive({ ...item, held: true });
+          targeting.announce(message("bagTook", itemName(item.snapshot)));
+          return;
+        }
+        // Changed meanwhile (another tab, a link): read it again and show what's there now.
+        const again = await store.getInventory();
+        if (gone || asked !== bagAsked) return;
+        if (!again.ok) {
+          closeBag();
+          bagNotice("toastBagUnavailable");
+          return;
+        }
+        bagState = "open";
+        bag.update(showBag(bagOf(again.data.items), again.data.rev));
+        targeting.announce(message("bagChanged"));
+      });
+    };
+    /** I with something in hand: into the bag, at the Store's rev (read again on a stale answer, 3 tries). */
+    const stowHeld = async () => {
+      const item = props.heldItem();
+      if (!item) {
+        if (props.holdsProp()) bagNotice("toastBagCantStow"); // lifted around the article: it can't be kept
+        return; // a grab or a throw waiting for its answer
+      }
+      if (stowing) return;
+      stowing = true;
+      props.lockHands(true);
+      try {
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const now = await store.getInventory();
+          if (gone) return;
+          if (!now.ok) continue;
+          const res = await store.stowHeld(now.data.rev);
+          if (gone) return;
+          if (res.ok) {
+            props.stowCarried(item.id);
+            targeting.announce(message("bagStowed", itemName(item.snapshot)));
+            return;
+          }
+          if (res.error === "full") {
+            bagNotice("toastBagFull");
+            return;
+          }
+          // stale, or the hand not written yet (game.held is on its way): read again
+        }
+        bagNotice("toastBagUnavailable");
+      } finally {
+        stowing = false;
+        if (!gone) props.lockHands(false);
+      }
+    };
+    const bag = createBag(
+      screen,
+      {
+        title: message("bagTitle"),
+        hint: message("bagHint"),
+        empty: message("bagEmpty"),
+        close: message("bagClose"),
+        cellLabel: (name) => message("bagTake", name),
+      },
+      {
+        take: (id) => takeFromBag(id),
+        close: () => {
+          if (bagState !== "taking") closeBag();
+        },
+      },
+    );
+    disposables.add(() => bag.destroy());
+
     disposables.listen(
       win,
       "keydown",
       (event) => {
         const e = event as KeyboardEvent;
-        if (!isPauseKey(e, doc.activeElement)) return;
+        // Esc closes the bag first; the pause menu opens only from play.
+        if (isPauseKey(e, doc.activeElement)) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (bagState === "taking") return; // the Store is answering: the bag closes with its answer
+          if (bagState !== "closed") closeBag();
+          else if (menu.view() === null) pause();
+          else unpause();
+          return;
+        }
+        if (menu.view() !== null) return; // the page's while paused, I included
+        if (!isBagKey(e, doc.activeElement, DEFAULT_BINDINGS)) return;
+        if (bagState === "closed" && doc.activeElement === screen.host) return; // focus in our own panels (the playtest tuning panel)
         e.preventDefault();
         e.stopPropagation();
-        if (menu.view() === null) pause();
-        else unpause();
+        if (bagState === "open" || bagState === "opening") closeBag();
+        else if (bagState === "closed" && props.handsBusy()) void stowHeld();
+        else if (bagState === "closed") openBag();
       },
       { capture: true },
     );
@@ -502,6 +650,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         page,
         ...play.status(),
         menu: menu.view(),
+        bag: { state: bagState, shown: bag.shown(), stowing },
         ghost: { recording: recorder ? { bytes: recorder.bytes(), full: recorder.full, frames: recorder.frames() } : null, replay: replay?.status() ?? null },
       }),
       level: () => play.level(),

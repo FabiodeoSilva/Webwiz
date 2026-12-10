@@ -149,18 +149,24 @@ export const gameStatus = (sw: Worker, url: string) => callHook<GameStatus | nul
 /** Injects game.js directly, bypassing the toggle. */
 export const injectGame = (sw: Worker, url: string) => callHook<void>(sw, url, "inject");
 
-type ActiveGameRecord = { tabId: number; lastPage: { lang: string; pageId: number; rev: number } | null; held?: Item } | null;
+type ActiveGameRecord = { tabId: number; lastPage: { lang: string; pageId: number; rev: number } | null } | null;
 
-/** The worker's view: registered content-script IDs, the active game, and relay messages handled. */
-export const workerState = (sw: Worker): Promise<{ registered: string[]; activeGame: ActiveGameRecord; relayMessages: number }> =>
+/**
+ * The worker's view: registered content-script IDs, the active game, relay messages
+ * handled, and the Store (M2 S1): the inventory record and the item in hand.
+ */
+export const workerState = (sw: Worker): Promise<{ registered: string[]; activeGame: ActiveGameRecord; relayMessages: number; inventory: { rev: number; items: Item[] }; held: Item | null }> =>
   sw.evaluate(async () => {
     const hook = (globalThis as unknown as {
-      __webwizE2E: { registeredScripts(): Promise<{ id: string }[]>; activeGame(): Promise<unknown>; stats: { relayMessages: number } };
+      __webwizE2E: { registeredScripts(): Promise<{ id: string }[]>; activeGame(): Promise<unknown>; inventory(): Promise<{ rev: number; items: Item[] }>; stats: { relayMessages: number } };
     }).__webwizE2E;
+    const inventory = await hook.inventory();
     return {
       registered: (await hook.registeredScripts()).map((s) => s.id),
       activeGame: (await hook.activeGame()) as ActiveGameRecord,
       relayMessages: hook.stats.relayMessages,
+      inventory,
+      held: inventory.items.find((i) => i.held) ?? null,
     };
   });
 
@@ -214,6 +220,65 @@ export const WITH_GAME = 4;
 /** How many elements <html> holds: 2 for the page alone, WITH_GAME with our layers. */
 export const htmlChildren = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.children.length);
 
+/**
+ * Chromium with the unpacked extension, serving our saved pages. `userDataDir` ""
+ * is a fresh profile deleted on close; a folder keeps the profile, so a spec can close
+ * the browser and open it again on the same storage (M2 S2: the bag across a restart).
+ */
+export const launchExtension = async (
+  extensionPath: string,
+  userDataDir: string,
+  opts: { backForwardCache?: boolean; filmed?: ExtensionOptions["filmed"] } = {},
+): Promise<BrowserContext> => {
+  const path = resolve(extensionPath);
+  if (!existsSync(join(path, "manifest.json"))) throw new Error(`No e2e build at ${path}: run \`pnpm build:e2e\`.`);
+  const { backForwardCache = false, filmed = null } = opts;
+  const context = await chromium.launchPersistentContext(userDataDir, {
+    channel: "chromium",
+    args: [`--disable-extensions-except=${path}`, `--load-extension=${path}`],
+    ...(backForwardCache ? { ignoreDefaultArgs: ["--disable-back-forward-cache"] } : {}),
+    ...(filmed ? { viewport: { width: filmed.width, height: filmed.height }, recordVideo: { dir: filmed.dir, size: { width: filmed.width, height: filmed.height } } } : {}),
+  });
+  await serveWikipedia(context);
+  return context;
+};
+
+/** The extension's service worker, with the consent card answered (both off) unless asked otherwise. */
+export const workerOf = async (context: BrowserContext, consentAnswered: boolean): Promise<Worker> => {
+  const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+  if (consentAnswered) {
+    await sw.evaluate(() => (globalThis as unknown as { __webwizE2E: { setConsent(t: boolean, c: boolean): Promise<void> } }).__webwizE2E.setConsent(false, false));
+  }
+  return sw;
+};
+
+/**
+ * The box (viewport px) of the first element matching `selector` inside our closed
+ * shadow roots (DevTools DOM with pierce), so a test can click it as a player would.
+ */
+export const pierceBox = async (context: BrowserContext, page: Page, selector: string): Promise<{ x: number; y: number; w: number; h: number } | null> => {
+  const cdp = await context.newCDPSession(page);
+  try {
+    const { root } = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
+    const shadows: number[] = [];
+    const walk = (n: { nodeId: number; children?: unknown[]; shadowRoots?: unknown[] }) => {
+      for (const r of (n.shadowRoots ?? []) as (typeof n)[]) shadows.push(r.nodeId);
+      for (const c of [...(n.children ?? []), ...(n.shadowRoots ?? [])]) walk(c as typeof n);
+    };
+    walk(root as never);
+    for (const nodeId of shadows) {
+      const found = await cdp.send("DOM.querySelector", { nodeId, selector });
+      if (!found.nodeId) continue;
+      const { model } = await cdp.send("DOM.getBoxModel", { nodeId: found.nodeId });
+      const [x1, y1, , , x3, y3] = model.border;
+      return { x: x1!, y: y1!, w: x3! - x1!, h: y3! - y1! };
+    }
+    return null;
+  } finally {
+    await cdp.detach();
+  }
+};
+
 export const test = base.extend<ExtensionOptions & { context: BrowserContext; serviceWorker: Worker }>({
   extensionPath: ["", { option: true }],
   consentAnswered: [true, { option: true }],
@@ -222,24 +287,12 @@ export const test = base.extend<ExtensionOptions & { context: BrowserContext; se
   timing: [false, { option: true }],
   filmed: [null, { option: true }],
   context: async ({ extensionPath, backForwardCache, filmed }, use) => {
-    const path = resolve(extensionPath);
-    if (!existsSync(join(path, "manifest.json"))) throw new Error(`No e2e build at ${path}: run \`pnpm build:e2e\`.`);
-    const context = await chromium.launchPersistentContext("", {
-      channel: "chromium",
-      args: [`--disable-extensions-except=${path}`, `--load-extension=${path}`],
-      ...(backForwardCache ? { ignoreDefaultArgs: ["--disable-back-forward-cache"] } : {}),
-      ...(filmed ? { viewport: { width: filmed.width, height: filmed.height }, recordVideo: { dir: filmed.dir, size: { width: filmed.width, height: filmed.height } } } : {}),
-    });
-    await serveWikipedia(context);
+    const context = await launchExtension(extensionPath, "", { backForwardCache, filmed });
     await use(context);
     await context.close();
   },
   serviceWorker: async ({ context, consentAnswered }, use) => {
-    const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
-    if (consentAnswered) {
-      await sw.evaluate(() => (globalThis as unknown as { __webwizE2E: { setConsent(t: boolean, c: boolean): Promise<void> } }).__webwizE2E.setConsent(false, false));
-    }
-    await use(sw);
+    await use(await workerOf(context, consentAnswered));
   },
 });
 

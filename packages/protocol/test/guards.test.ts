@@ -132,7 +132,7 @@ const CASES: Case[] = [
   ],
   ["isPropSnapshot", G.isPropSnapshot, S.PropSnapshotSchema, snapshots],
   ["isSavedSource", G.isSavedSource, S.SavedSourceSchema, sources],
-  ["isItem", G.isItem, S.ItemSchema, [item, { ...item, snapshot: snapshots[2], source: sources[1], held: false, acquiredAt: 0 }, { id: "it-sp", snapshot: snapshots[0], held: true, acquiredAt: 1, origin: "local", season: "s0" }]],
+  ["isItem", G.isItem, S.ItemSchema, [item, { ...item, snapshot: snapshots[2], source: sources[1], held: false, acquiredAt: 0 }, { id: "it-sp", snapshot: snapshots[0], held: true, acquiredAt: 1, origin: "local", season: "s0" }, { id: "it-r", snapshot: snapshots[0], held: false, resting: true, acquiredAt: 1, origin: "local", season: "s0" }]],
   [
     "isArrival",
     G.isArrival,
@@ -142,6 +142,16 @@ const CASES: Case[] = [
       { held: item, consent: { telemetry: true, crashReports: false, asked: true } },
     ],
   ],
+  [
+    "isInventory",
+    G.isInventory,
+    S.InventorySchema,
+    [
+      { rev: 0, items: [] },
+      { rev: 7, items: [item, { ...item, id: "it-2", snapshot: snapshots[2], source: sources[1], held: false, acquiredAt: 0 }] },
+    ],
+  ],
+  ["isRev", G.isRev, S.RevSchema, [{ rev: 0 }, { rev: 12 }]],
   ["isGhostRun", G.isGhostRun, S.GhostRunSchema, [ghostRun, { ...ghostRun, blocks: [], frames: "", events: [] }]],
   ["isGhostRuns", G.isGhostRuns, S.GhostRunsSchema, [{ runs: [] }, { runs: [ghostRun] }]],
   ["isShortcut", G.isShortcut, S.ShortcutSchema, [{ shortcut: "Ctrl+Shift+X" }, { shortcut: "" }]],

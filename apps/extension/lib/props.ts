@@ -28,13 +28,14 @@ import {
   type ObjectId,
   type PageRef,
   type PropSnapshot,
+  type Res,
   type Rest,
   type RoomAuthority,
   type SavedSource,
   type Settle,
   type Throw as ThrowMsg,
 } from "@webwiz/protocol";
-import { createPropView, isImageUrl, setPageLook, type DocumentLayer, type PageBox, type PropView } from "@webwiz/render";
+import { createPropView, isImageUrl, setPageLook, type DocumentLayer, type PageBox, type PageLook, type PropLook, type PropView } from "@webwiz/render";
 import { createPhysics, type ClassifierRule, type Hit, type Level, type Physics, type PropSurface, type Wizard } from "@webwiz/sim";
 import { createHoles, type HolesStatus } from "./holes";
 
@@ -74,6 +75,22 @@ export type PropPhase = "reaching" | "carried" | "throwing" | "flying" | "settli
 
 /** Where a prop came from: this page, or another one, carried in through a link (M1 PR H). */
 export type PropFrom = "page" | "link";
+
+/**
+ * How a kept item draws from its snapshot alone (ADR-008), at this page's em size:
+ * its picture, or for an image saved without one its file name; text in its own style.
+ * The bag's cells (M2 S2) and props from other pages draw this way.
+ */
+export const itemLook = (s: PropSnapshot, emPx: number): PropLook => {
+  const size = { w: s.w * emPx, h: s.h * emPx };
+  if (s.kind === "image" && s.img) return { role: s.role, imageSrc: s.img.src, ...size };
+  const text = s.kind === "image" ? (s.imageFile ?? "").replace(/_/g, " ") : (s.text ?? "");
+  return { role: s.role, text, ...(s.style ? { style: s.style } : {}), ...size };
+};
+
+/** An item's name for people (the bag's labels, the live region): its text, its file name, or its crate label. */
+export const itemName = (s: PropSnapshot): string =>
+  (s.kind === "image" ? (s.imageFile ?? "").replace(/_/g, " ") : s.kind === "crate" ? (s.label ?? "") : (s.text ?? "")).trim() || s.kind;
 
 type Prop = {
   obj: ObjectId;
@@ -176,6 +193,14 @@ export type PropsOptions = {
   refused(): void;
   /** game.held to the worker (ADR-024, decision 4): the item on every confirmed grab, null after a throw or put down. */
   held(item: Item | null): void;
+  /**
+   * The held item, about to be left on a page it has no home on (M2 S3): the Store
+   * marks it resting, so it comes back to the bag when the wizard leaves. Asked before
+   * the room's throw; a refusal ("full": no room to come back) keeps it in hand.
+   */
+  rest(itemId: string): Promise<Res<{ rev: number }>>;
+  /** A put down or throw kept in hand: the bag has no room for it to come back to. */
+  restRefused(): void;
   /** Confirmed room messages, for a ghost run (S12). */
   observe?: PropObserver;
 };
@@ -206,6 +231,8 @@ export const createProps = (o: PropsOptions) => {
   let nextObj = 1;
   let disposed = false;
   let pendingPress: { wizard: Wizard; press: Press } | null = null;
+  /** While the Store stows the held item (M2 S2), presses are dropped: nothing thrown that's already in the bag. */
+  let handsLocked = false;
   /** An item carried in through a link, waiting for the first level to be taken in hand (M1 PR H). */
   let arriving: Item | null = null;
   let wizardAt: Wizard | null = null;
@@ -244,9 +271,11 @@ export const createProps = (o: PropsOptions) => {
     const p = o.root.querySelector("p") ?? o.root;
     const a = o.root.querySelector("p a[href]") ?? p;
     const cs = o.win.getComputedStyle(p);
-    setPageLook(o.layer, { font: cs.fontFamily, text: cs.color, link: o.win.getComputedStyle(a).color, emPx: parseFloat(cs.fontSize) || 16 });
+    pageLookNow = { font: cs.fontFamily, text: cs.color, link: o.win.getComputedStyle(a).color, emPx: parseFloat(cs.fontSize) || 16 };
+    setPageLook(o.layer, pageLookNow);
   };
   let looked = false;
+  let pageLookNow: PageLook | null = null;
 
   /** The snapshot of a grab target (ADR-008): its kind, text and size, never its HTML. */
   const snapshotOf = (t: GrabTarget, r: Reading = read()): PropSnapshot | null => {
@@ -470,9 +499,7 @@ export const createProps = (o: PropsOptions) => {
       const img = prop.target.el as HTMLImageElement;
       return { role: s.role, imageSrc: img.currentSrc || img.src, ...prop.size };
     }
-    if (s.kind === "image" && s.img) return { role: s.role, imageSrc: s.img.src, ...prop.size };
-    const text = s.kind === "image" ? (s.imageFile ?? "").replace(/_/g, " ") : (s.text ?? "");
-    return { role: s.role, text, ...(s.style ? { style: s.style } : {}), ...prop.size };
+    return { ...itemLook(s, emPx), ...prop.size };
   };
 
   /** Where a put-down prop's centre goes: just in front of the wizard's feet, its bottom on his line, inside the page. */
@@ -516,6 +543,10 @@ export const createProps = (o: PropsOptions) => {
     const spot = how === "place" ? placeAt(wizard, prop) : null;
     const here = anchorAt(read(), { x: s.x, y: s.y + s.h / 2 + 2 }) ?? prop.anchor;
     const predicted: Rest = { on: prop.anchor };
+    // No home on this page (M2 S3): it rests here, in the Store first, and comes back
+    // to the bag when the wizard leaves. A homed prop heals home instead. (Read while
+    // it's still "carried": heldItem() is only for a prop in hand.)
+    const kept = prop.target === null ? heldItem() : null;
     prop.phase = "throwing";
     const msg: ThrowMsg = {
       obj: prop.obj,
@@ -526,20 +557,31 @@ export const createProps = (o: PropsOptions) => {
       rest: predicted,
       flightMs: 0,
     };
-    void o.room
-      .throw(msg)
-      .then((res) => {
-        if (disposed || prop.phase !== "throwing") return;
-        if (!res.ok) {
-          prop.phase = "carried"; // stale: still ours in the hand
-          return;
-        }
-        o.held(null); // out of the hands: the next page starts empty-handed
-        if (spot) physics!.placeProp(prop.body!, spot.x, spot.y);
-        else physics!.throwProp(prop.body!, v.vx, v.vy);
-        prop.phase = "flying";
-        if (o.observe) prop.flight = { t0: o.now(), msg, keyframes: [], vy: 0 };
-      });
+    const allowed: Promise<boolean> = kept
+      ? o.rest(kept.id).then((r) => {
+          if (r.ok) return true;
+          if (!disposed && prop.phase === "throwing") {
+            prop.phase = "carried";
+            if (r.error === "full") o.restRefused();
+          }
+          return false;
+        })
+      : Promise.resolve(true);
+    void allowed.then(async (go) => {
+      if (!go || disposed || prop.phase !== "throwing") return;
+      const res = await o.room.throw(msg);
+      if (disposed || prop.phase !== "throwing") return;
+      if (!res.ok) {
+        prop.phase = "carried"; // stale: still ours in the hand
+        if (kept) o.held(kept); // and in the Store's hand again
+        return;
+      }
+      if (!kept) o.held(null); // out of the hands: the next page starts empty-handed (a resting item already left them)
+      if (spot) physics!.placeProp(prop.body!, spot.x, spot.y);
+      else physics!.throwProp(prop.body!, v.vx, v.vy);
+      prop.phase = "flying";
+      if (o.observe) prop.flight = { t0: o.now(), msg, keyframes: [], vy: 0 };
+    });
   };
 
   /** Where a resting prop is, as a Rest: the text or element under its bottom edge. */
@@ -625,7 +667,7 @@ export const createProps = (o: PropsOptions) => {
       }
       const pending = pendingPress;
       pendingPress = null;
-      if (!pending || disposed) return;
+      if (!pending || disposed || handsLocked) return; // the hand is on its way into the bag (M2 S2)
       const { wizard: w, press } = pending;
       if (carried()) {
         if (press.kind === "putDown") release(w, "place");
@@ -740,6 +782,39 @@ export const createProps = (o: PropsOptions) => {
      * thing held has no saved anchor (its block isn't in the reading).
      */
     heldItem: (): Item | null => heldItem(),
+    /** Whether the hands are busy: a grab waiting for its answer, a prop in hand, or one being thrown. */
+    handsBusy: (): boolean => carried() !== undefined,
+    /** Whether a prop is in hand, granted and not being thrown. */
+    holdsProp: (): boolean => carried()?.phase === "carried",
+    /** Locks the hands while the held item goes into the bag (M2 S2): no grab, throw or put down meanwhile. */
+    lockHands(lock: boolean) {
+      handsLocked = lock;
+    },
+    /** How a kept item draws on this page (the bag, M2 S2). */
+    itemLook: (item: Item): PropLook => itemLook(item.snapshot, emPx),
+    /** The page's body font and colors, as the props draw with them (sampled now if no grab has yet). */
+    pageLook(): PageLook | null {
+      if (!looked) {
+        lookOfPage();
+        looked = true;
+      }
+      return pageLookNow;
+    },
+    /**
+     * The held item went into the bag (M2 S2, confirmed by the Store): the prop leaves
+     * the hands and the page, its hole closes, and the room lets the object go. False
+     * if that item isn't in hand any more.
+     */
+    stowCarried(itemId: string): boolean {
+      const p = carried();
+      if (!p || p.phase !== "carried" || p.item.id !== itemId) return false;
+      p.view?.destroy();
+      if (p.body !== null) physics?.removeProp(p.body);
+      if (p.hole !== null) holes.close(p.hole);
+      props.delete(p.obj);
+      void o.room.heal({ obj: p.obj });
+      return true;
+    },
     /** The held prop, when it's a link (V travels through it): null otherwise. */
     heldLink(): LinkProp | null {
       const p = carried();

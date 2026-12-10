@@ -117,6 +117,8 @@ export const ItemSchema = z.strictObject({
    */
   source: SavedSourceSchema.optional(),
   held: z.boolean(),
+  /** Left on a page it has no home on (M2 S3): back in the bag when the wizard leaves. Never with `held`. */
+  resting: z.literal(true).optional(),
   acquiredAt: timestampMs,
   /** Season 0: never economy data (ADR-011). */
   origin: z.literal("local"),
@@ -137,12 +139,6 @@ export const ActiveGameSchema = z.strictObject({
   ]),
   /** Null while the game is on a special page, which has no page identity (ADR-024, amendment 1). */
   lastPage: PageRefSchema.nullable(),
-  /**
-   * The item in the wizard's hands (M1, ADR-021 decision 5; ADR-024 decision 4):
-   * written with game.held on every confirmed grab and with game.linkUsed, kept
-   * through any navigation, cleared by game.held null after a throw or put down.
-   */
-  held: ItemSchema.optional(),
 });
 export type ActiveGame = z.infer<typeof ActiveGameSchema>;
 

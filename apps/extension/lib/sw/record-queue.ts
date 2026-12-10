@@ -26,6 +26,12 @@ export const MAX_RETRIES = 3;
 export type Versioned<T> = { rev: number; value: T };
 export type WriteResult<T> = ({ ok: true } & Versioned<T> & { previous: T }) | { ok: false; reason: "stale"; current: Versioned<T> };
 
+/** JSON with every object's keys sorted, for comparing records as data. */
+const canonical = (x: unknown): string =>
+  JSON.stringify(x, (_k, v: unknown) =>
+    v !== null && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v,
+  );
+
 /** Returned by an update that wants no write: the record stays as it is, at its revision. */
 export const UNCHANGED: unique symbol = Symbol("unchanged");
 
@@ -37,17 +43,36 @@ export type RecordCodec<T> = {
   empty: T;
 };
 
-export const createRecordQueue = <T>(area: SessionArea, codec: RecordCodec<T>) => {
+export type RecordQueueOptions = {
+  /**
+   * Corrupt data is copied to `quarantine:<now()>` before the record resets
+   * (Section 7.2), for records a player would miss (the inventory). Without it,
+   * a corrupt record is only removed.
+   */
+  quarantineAt?: () => number;
+};
+
+export const QUARANTINE_PREFIX = "quarantine:";
+
+export const createRecordQueue = <T>(area: SessionArea, codec: RecordCodec<T>, options: RecordQueueOptions = {}) => {
   let tail: Promise<unknown> = Promise.resolve();
-  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  /**
+   * Equal as data, whatever the key order: a codec's decode may put keys in its
+   * schema's order, so an update that builds an object in another order must still
+   * read back as itself (M2 S3: an item gaining `resting` was written, read back
+   * "different", retried, and refused by its own second application).
+   */
+  const same = (a: unknown, b: unknown) => canonical(a) === canonical(b);
 
   const read = async (): Promise<Versioned<T>> => {
     const raw = (await area.get(codec.key))[codec.key];
     if (raw === undefined) return { rev: 0, value: codec.empty };
     const record = codec.decode(raw);
     if (record) return record;
-    // Corrupt: removed rather than trusted. The next write starts again from rev 0;
-    // nothing can still hold a revision of a record nobody could read.
+    // Corrupt: removed rather than trusted (copied aside first, where asked). The next
+    // write starts again from rev 0; nothing can still hold a revision of a record
+    // nobody could read.
+    if (options.quarantineAt) await area.set({ [`${QUARANTINE_PREFIX}${options.quarantineAt()}`]: raw });
     await area.remove(codec.key);
     return { rev: 0, value: codec.empty };
   };
