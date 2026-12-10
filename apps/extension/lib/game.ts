@@ -24,13 +24,14 @@ import {
   bagOf,
   frameMsBucket,
   isArrival,
+  isElsewhere,
   isGhostRuns,
+  isNoticeShown,
   isPush,
   isRes,
   isShortcut,
   withLatency,
   type CommandLogEntry,
-  type ConsentState,
   type GhostRun,
   type Arrival,
   type Item,
@@ -69,6 +70,8 @@ const isClosedSpecialPage = (name: string | null): boolean =>
 
 /** How long a toast stays (Section 5.2, step 3). */
 export const TOAST_MS = 4000;
+/** A once-per-profile notice stays longer than a toast: it's read once, so it must be read (M2 N3). */
+export const NOTICE_MS = 8000;
 /** How long a click on a link prop waits for a second click (a double click selects its text), ms. */
 const LINK_CLICK_WAIT_MS = 350;
 /** A run shorter than this isn't kept: a summon and a dismissal leave no echo (S12), ms. */
@@ -202,15 +205,22 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       return null;
     }
   };
-  /** game.ready: the worker records the game, hands over the item in hand (Section 7.3) and says where consent stands. */
-  const announce = (page: PageRef | null, arrived: (item: Item) => void, consent: (state: ConsentState) => void) =>
+  /**
+   * game.ready: the worker records the game, hands over the item in hand (Section 7.3)
+   * and says where consent stands; or, while the game runs in another tab, records
+   * nothing and says so (M2 N3): the player then chooses with the claim card.
+   */
+  const announce = (page: PageRef | null, welcome: (arrival: Arrival) => void, elsewhere: () => void) =>
     void ask({ v: 1, t: "game.ready", page }).then((reply) => {
+      if (isRes(reply, isElsewhere) && reply.ok) {
+        elsewhere();
+        return;
+      }
       if (!isRes(reply, isArrival) || !reply.ok) {
         console.warn("[web wizard] the service worker refused", "game.ready", reply);
         return;
       }
-      if (reply.data.held) arrived(reply.data.held);
-      consent(reply.data.consent);
+      welcome(reply.data);
     });
   /** Whether the player shares play stats: the game sends frame buckets only then (M1 PR I). */
   let sharesStats = false;
@@ -491,6 +501,10 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         consentTitle: message("consentTitle"),
         consentIntro: message("consentIntro"),
         consentContinue: message("consentContinue"),
+        claimTitle: message("claimTitle"),
+        claimIntro: message("claimIntro"),
+        claimYes: message("claimYes"),
+        claimNo: message("claimNo"),
         bindings: controlsList(DEFAULT_BINDINGS, message),
       },
       {
@@ -502,6 +516,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         dismiss: () => end(),
         consentChanged: (telemetry, crashReports) => setConsent(telemetry, crashReports),
         consentAnswered: (telemetry, crashReports) => setConsent(telemetry, crashReports),
+        claimAnswered: (bring) => answerClaim(bring),
         // Read each time: the player may have changed it at chrome://extensions/shortcuts meanwhile.
         controlsOpened: () => {
           const asked = ++shortcutAsked;
@@ -622,7 +637,9 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
           if (gone) return;
           if (res.ok) {
             props.stowCarried(item.id);
-            targeting.announce(message("bagStowed", itemName(item.snapshot)));
+            const stowed = message("bagStowed", itemName(item.snapshot));
+            targeting.announce(stowed);
+            noticeOnce("badges", "noticeBadges", stowed);
             return;
           }
           if (res.error === "full") {
@@ -637,6 +654,19 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         if (!gone) props.lockHands(false);
       }
     };
+    /**
+     * A notice shown once per profile (M2 N3): the worker says whether this is the first
+     * time. The live region keeps what it just announced (`after`), the notice behind it.
+     */
+    const noticesShown: string[] = [];
+    const noticeOnce = (notice: "badges", key: string, after: string) =>
+      void ask({ v: 1, t: "notice.once", notice }).then((reply) => {
+        if (gone || !isRes(reply, isNoticeShown) || !reply.ok || !reply.data.show) return;
+        noticesShown.push(notice);
+        const text = message(key);
+        targeting.notice(text, NOTICE_MS);
+        targeting.announce(`${after} ${text}`);
+      });
     const bag = createBag(
       screen,
       {
@@ -666,6 +696,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
           e.stopPropagation();
           if (bagState === "taking") return; // the Store is answering: the bag closes with its answer
           if (bagState !== "closed") closeBag();
+          else if (menu.view() === "claim") answerClaim(false); // Esc on the claim card: leave him
           else if (menu.view() === null) pause();
           else unpause();
           return;
@@ -695,6 +726,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         menu: menu.view(),
         bag: { state: bagState, shown: bag.shown(), stowing },
         cache: { ...cache },
+        notices: { shown: [...noticesShown] },
         ghost: { recording: recorder ? { bytes: recorder.bytes(), full: recorder.full, frames: recorder.frames() } : null, replay: replay?.status() ?? null },
       }),
       level: () => play.level(),
@@ -752,19 +784,45 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         play.unpark();
       });
     });
-    announce(
-      page,
-      (item) => props.arrive(item),
-      (consent) => {
-        sharesStats = consent.telemetry;
-        menu.setConsent(consent);
-        // The first summon asks (ADR-021, decision 7): the game waits behind the card, and plays whatever the answer.
-        if (!consent.asked && menu.view() === null) {
-          play.pause();
-          menu.openConsent();
+    const welcome = (arrival: Arrival) => {
+      if (arrival.held) props.arrive(arrival.held);
+      sharesStats = arrival.consent.telemetry;
+      menu.setConsent(arrival.consent);
+      // The first summon asks (ADR-021, decision 7): the game waits behind the card, and plays whatever the answer.
+      if (!arrival.consent.asked && menu.view() === null) {
+        play.pause();
+        menu.openConsent();
+      }
+    };
+    // Where's my wizard (M2 N3): the game runs in another tab, so this one waits behind
+    // the claim card. Yes asks the worker to move it here (the old tab's game stops, the
+    // item in hand comes along); No, Esc, tears this one down and leaves him there.
+    let claiming = false;
+    const answerClaim = (bring: boolean) => {
+      if (!claiming) return;
+      claiming = false;
+      if (!bring) {
+        tell({ v: 1, t: "game.claim", confirm: false, page });
+        teardown();
+        return;
+      }
+      void ask({ v: 1, t: "game.claim", confirm: true, page }).then((reply) => {
+        if (gone) return;
+        if (!isRes(reply, isArrival) || !reply.ok) {
+          teardown(); // the worker couldn't move him: he stays where he is
+          return;
         }
-      },
-    );
+        menu.close();
+        welcome(reply.data);
+        if (menu.view() === null) play.unpause();
+      });
+    };
+    announce(page, welcome, () => {
+      if (gone) return;
+      claiming = true;
+      play.pause();
+      menu.openClaim();
+    });
     return "started" as const;
   }, crashed);
 };

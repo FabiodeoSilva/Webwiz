@@ -8,7 +8,7 @@
 import { GHOST_RUNS_PER_PAGE } from "../ghost.js";
 import { HOLE_SELECTOR, MAX_HIDDEN_ELEMENTS } from "../holes.js";
 import { isConsistentInventory, MAX_BAG_ITEMS, SCHEMA_VERSION } from "../inventory.js";
-import { LINK_TEXT_MAX, RES_ERRORS, MESSAGES_VERSION, SHORTCUT_MAX } from "../messages.js";
+import { LINK_TEXT_MAX, NOTICES, RES_ERRORS, MESSAGES_VERSION, SHORTCUT_MAX } from "../messages.js";
 import { METRIC_NAMES } from "../metrics.js";
 import { ScrubbedReportSchema } from "./crash.js";
 import { GhostRunSchema } from "./ghost.js";
@@ -44,8 +44,14 @@ export const ReqSchema = z.discriminatedUnion("t", [
   z.strictObject({ v, t: z.literal("game.toggle") }),
   /** The pause menu's Controls: which shortcut summons and dismisses the game (chrome.commands is the worker's). */
   z.strictObject({ v, t: z.literal("game.shortcut") }),
-  /** "Move the wizard here?" */
-  z.strictObject({ v, t: z.literal("game.claim"), confirm: z.boolean() }),
+  /**
+   * The answer to "Bring him here?" (M2 N3), after game.ready found the game in another
+   * tab: true moves it here as game.ready would (reply: Arrival); false changes nothing
+   * (reply: null) and this tab's game tears down. `page` as in game.ready.
+   */
+  z.strictObject({ v, t: z.literal("game.claim"), confirm: z.boolean(), page: PageRefSchema.nullable() }),
+  /** Whether to show a once-per-profile notice (M2 N3): the worker answers true the first time only. */
+  z.strictObject({ v, t: z.literal("notice.once"), notice: z.enum(NOTICES) }),
   /** Before following a link (Section 7.3): the item in the wizard's hands goes with it, or null. */
   z.strictObject({ v, t: z.literal("game.linkUsed"), linkText: utf16Max(LINK_TEXT_MAX), held: ItemSchema.nullable() }),
   /** What's in the wizard's hands, on every confirmed grab and after a throw or put down (null): kept through any navigation (ADR-024, decision 4). */
@@ -100,6 +106,12 @@ export const RevSchema = z.strictObject({ rev });
 export const ConsentStateSchema = z.strictObject({ telemetry: z.boolean(), crashReports: z.boolean(), asked: z.boolean() });
 /** Reply to game.ready (M1): the item in hand, or null, and the consent state. */
 export const ArrivalSchema = z.strictObject({ held: ItemSchema.nullable(), consent: ConsentStateSchema });
+/** Reply to game.ready while the game runs in another tab (M2 N3): nothing was written. */
+export const ElsewhereSchema = z.strictObject({ elsewhere: z.literal(true) });
+/** Reply to notice.once (M2 N3). */
+export const NoticeShownSchema = z.strictObject({ show: z.boolean() });
+/** The `notices` record in local storage (M2 N3): the notices already shown, each once. */
+export const NoticesRecordSchema = z.strictObject({ rev, shown: z.array(z.enum(NOTICES)).max(NOTICES.length) });
 /** Reply to game.shortcut. */
 export const ShortcutSchema = z.strictObject({ shortcut: z.string().max(SHORTCUT_MAX) });
 /** Reply to inventory.get, and the `inventory` record in storage (Section 7.1). */

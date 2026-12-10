@@ -16,6 +16,10 @@ const STRINGS: PauseMenuStrings = {
   consentTitle: "Before you play",
   consentIntro: "Both stay off unless you turn them on.",
   consentContinue: "Play",
+  claimTitle: "Where's my wizard?",
+  claimIntro: "Your wizard is in another tab. Bring him here?",
+  claimYes: "Bring him here",
+  claimNo: "Leave him",
   bindings: [
     ["Move left", "← / A"],
     ["Pause", "Esc"],
@@ -32,7 +36,7 @@ beforeEach(() => {
 
 const setup = () => {
   const screen = createScreenLayer(doc, "ww-s1");
-  const actions = { resume: vi.fn(), echo: vi.fn(), dismiss: vi.fn(), controlsOpened: vi.fn(), consentChanged: vi.fn(), consentAnswered: vi.fn() };
+  const actions = { resume: vi.fn(), echo: vi.fn(), dismiss: vi.fn(), controlsOpened: vi.fn(), consentChanged: vi.fn(), consentAnswered: vi.fn(), claimAnswered: vi.fn() };
   const menu = createPauseMenu(screen, STRINGS, actions);
   const panel = screen.root.querySelector(".pause") as HTMLElement;
   const buttons = () => [...panel.querySelectorAll("button")].filter((b) => !b.closest("[hidden]"));
@@ -122,6 +126,24 @@ describe("pause menu (M1 PR F; ADR-021, decision 6)", () => {
     expect(actions.consentAnswered).toHaveBeenLastCalledWith(false, true);
     menu.open();
     expect(panel.querySelector("h2")?.textContent).toBe("Paused");
+  });
+
+  it("opens the claim card (M2 N3): Yes and No answer it; closing it answers nothing", () => {
+    const { menu, buttons, panel, actions, focused } = setup();
+    menu.openClaim();
+    expect(menu.view()).toBe("claim");
+    expect(panel.querySelector("h2")?.textContent).toBe("Where's my wizard?");
+    expect(panel.querySelector(".claim p")?.textContent).toBe("Your wizard is in another tab. Bring him here?");
+    expect(buttons().map((b) => b.textContent)).toEqual(["Bring him here", "Leave him"]);
+    expect(focused()).toBe(buttons()[0]);
+    buttons()[1]!.click();
+    expect(actions.claimAnswered).toHaveBeenLastCalledWith(false);
+    buttons()[0]!.click();
+    expect(actions.claimAnswered).toHaveBeenLastCalledWith(true);
+    menu.close();
+    expect(actions.claimAnswered).toHaveBeenCalledTimes(2);
+    expect(actions.resume).not.toHaveBeenCalled();
+    expect(menu.view()).toBe(null);
   });
 
   it("keeps Tab inside the menu, both ways", () => {

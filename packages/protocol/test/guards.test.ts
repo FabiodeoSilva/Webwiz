@@ -142,6 +142,8 @@ const CASES: Case[] = [
       { held: item, consent: { telemetry: true, crashReports: false, asked: true } },
     ],
   ],
+  ["isElsewhere", G.isElsewhere, S.ElsewhereSchema, [{ elsewhere: true }]],
+  ["isNoticeShown", G.isNoticeShown, S.NoticeShownSchema, [{ show: true }, { show: false }]],
   [
     "isInventory",
     G.isInventory,

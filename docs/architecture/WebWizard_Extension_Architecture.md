@@ -712,6 +712,7 @@ type ActiveGame = {
 - *As built (M1 PR H; ADR-021, decision 5): `held?: Item` is the item the wizard carries through a link. `game.linkUsed` writes it with the spawn hint (empty hands clear an older one), and the next `game.ready` hands it over and clears it in the same write. That one field is used exactly once, on purpose: a reload, or the page after next, starts empty-handed instead of holding a copy of something already thrown.*
 - *As built (M1 P3; ADR-024, decision 4), superseding the line above: `held` is kept while held. `game.held` writes it on every confirmed grab and clears it (null) on a confirmed throw or put down, and `game.ready` returns it without clearing it. So any navigation (F or V, a plain click on a page link, Back, a reload) arrives holding the item, and on its own page it takes its hole again, never on the page twice. Nothing is copied: once thrown or put down, the record no longer has it.*
 - **One game at a time is enforced by its existence.** Summoning in another tab asks "Move the wizard here?" On confirm, the old tab gets `game.stop` and the record moves. **F0 implements the minimal form:** the move happens without asking (the confirm dialog needs the screen layer's UI).
+- *As built (M2 N3): the full form.* `game.ready` from another tab, while the game still runs in the tab the record names (the worker probes it), writes nothing and answers `{ elsewhere: true }`. The new tab's game then waits, paused, behind the claim card (a view of the pause menu's panel): "Your wizard is in another tab. Bring him here?" **Bring him here** sends `game.claim { confirm: true, page }`: the worker moves the record exactly as `game.ready` would, the old tab gets `game.stop` "moved", and the reply is the `Arrival`, so the wizard arrives holding the item in hand (the Store's hand; nothing is copied). **Leave him there**, or Esc, sends `game.claim { confirm: false }` (reply null, nothing changes) and tears that tab's game down; the first tab plays on. Where the record's tab no longer runs a game (closed, dismissed, gone to another page, or its page in the back/forward cache), `game.ready` moves the game without asking, as before. `e2e/where.spec.ts` (latency core) checks both answers with two tabs.
 
 ---
 
@@ -727,6 +728,7 @@ type ActiveGame = {
 | `local` | `progress` | Quests, stats |
 | `local` | `consent` | `{ telemetry: boolean, crashReports: boolean, askedAt }`, stored as `{ rev, consent }` (null until the card is answered; M1 PR I) |
 | `local` | `telemetryBuffer` | Pending anonymous counters (only if consented), stored as `{ rev, samples, crashes, added }`: at most 512 samples and 4 scrubbed reports (M1 PR I) |
+| `local` | `notices` | As built (M2 N3): `{ rev, shown: Notice[] }`, the once-per-profile notices already shown, from a closed list (`NOTICES` in protocol; today only `"badges"`) |
 | `local` | `ghostRuns` | Ghost runs (spike S12; ADR-021, decision 8), stored as `{ rev, pages: [{ lang, pageId, runs }] }`: the last 3 runs of each page, newest first, for the 10 pages recorded most recently; at most 64 KB a run. Page IDs are fine here: nothing is sent (M1 PR J) |
 | `sync` | `settings` | Bindings, volume, reduced effects |
 | `session` | `activeGame` | `{ rev, game: ActiveGame \| null }` (Section 6.3) |
@@ -851,6 +853,11 @@ type Req =                                                    // game → servic
   | { v: 1; t: "game.shortcut" }                              // reply { shortcut: string }: the summon shortcut, "" if
                                                               // Chrome assigned none (M1 PR F, the pause menu's Controls)
   | { v: 1; t: "game.claim"; confirm: boolean }               // "move the wizard here?"
+                                                              // as built (M2 N3): { confirm, page: PageRef | null }; asked
+                                                              // after game.ready answered { elsewhere: true }. Reply: the
+                                                              // Arrival (confirm) or null
+  | { v: 1; t: "notice.once"; notice: Notice }                // as built (M2 N3): reply { show: boolean }, true the first
+                                                              // time only (the `notices` record, Section 7.1)
   | { v: 1; t: "game.linkUsed"; linkText: string; held: Item | null }   // as built (M1 PR H): the item in hand goes along
   | { v: 1; t: "game.held"; held: Item | null }             // as built (M1 P3): what's in hand, on every confirmed grab;
                                                               // null after a throw or put down. Stale from another tab

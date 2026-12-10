@@ -2,12 +2,12 @@
 // before anything else: it must come from this extension, from a tab showing a
 // Wikipedia page, and match the schema. Zod is fine here: this is the service
 // worker, never game.js (CLAUDE.md rule 7).
-import type { Arrival, GhostRuns, Res, Shortcut } from "@webwiz/protocol";
+import type { Arrival, Elsewhere, GhostRuns, NoticeShown, Res, Shortcut } from "@webwiz/protocol";
 import type { InventoryView } from "./inventory";
 import { MetricSampleSchema, ReqSchema } from "@webwiz/protocol/schemas";
 import { isWikipediaUrl, type Coordinator, type Sender } from "./coordinator";
 
-export const handleMessage = async (raw: unknown, sender: Sender, runtimeId: string, coordinator: Coordinator): Promise<Res<Arrival | Shortcut | GhostRuns | InventoryView | { rev: number } | null>> => {
+export const handleMessage = async (raw: unknown, sender: Sender, runtimeId: string, coordinator: Coordinator): Promise<Res<Arrival | Elsewhere | NoticeShown | Shortcut | GhostRuns | InventoryView | { rev: number } | null>> => {
   const tabId = sender.tab?.id;
   if (sender.id !== runtimeId || tabId === undefined || !isWikipediaUrl(sender.url ?? sender.tab?.url)) {
     return { ok: false, error: "invalid" };
@@ -21,6 +21,10 @@ export const handleMessage = async (raw: unknown, sender: Sender, runtimeId: str
         return { ok: true, data: await coordinator.gameReady(tabId, msg.page) };
       case "game.resume":
         return { ok: true, data: await coordinator.gameResume(tabId, msg.page) };
+      case "game.claim":
+        return { ok: true, data: await coordinator.gameClaim(tabId, msg.confirm, msg.page) };
+      case "notice.once":
+        return { ok: true, data: { show: await coordinator.noticeOnce(msg.notice) } };
       case "game.linkUsed":
         return (await coordinator.linkUsed(tabId, msg.linkText, msg.held)) ? { ok: true, data: null } : { ok: false, error: "stale" };
       case "game.held":

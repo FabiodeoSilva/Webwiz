@@ -488,5 +488,25 @@
   "toastUpdated": {
     "message": "The wizard was updated. Press the toolbar button to continue.",
     "description": "Toast when the extension was updated while a game was running (Section 7.4)."
+  },
+  "claimTitle": {
+    "message": "Where's your wizard?",
+    "description": "The claim card (M2 N3): its title, shown when the player summons the game in a tab while it runs in another."
+  },
+  "claimIntro": {
+    "message": "Your wizard is in another tab. Bring him here?",
+    "description": "The claim card (M2 N3). \"Him\" is the wizard."
+  },
+  "claimYes": {
+    "message": "Bring him here",
+    "description": "The claim card (M2 N3): the button that moves the game to this tab, with whatever the wizard holds."
+  },
+  "claimNo": {
+    "message": "Leave him there",
+    "description": "The claim card (M2 N3): the button that leaves the game in the other tab."
+  },
+  "noticeBadges": {
+    "message": "Season 0 items carry over as badges only.",
+    "description": "Shown once per profile, on the first item put in the bag (M2 N3)."
   }
 }
