@@ -12,8 +12,14 @@ export const GAME_INSTANCE_KEY = "__webwizGame";
 // an ending. It lets the worker tell "dismissed" from "still loading" (ADR-016).
 export const GAME_ENDED_KEY = "__webwizGameEnded";
 
+/** A ghost run being recorded, and the echo being replayed if any (S12). */
+export type GhostStatus = {
+  recording: { bytes: number; full: boolean; frames: number };
+  replay: { frames: number; of: number; unplaced: number; echo: { x: number; y: number } | null; props: { obj: string; mode: string; at: { x: number; y: number } | null }[]; finished: boolean } | null;
+};
+
 /** `menu`: the pause menu's view, or null while playing (M1 PR F). */
-export type GameStatus = PlayStatus & { page: PageRef; menu: PauseView | null };
+export type GameStatus = PlayStatus & { page: PageRef; menu: PauseView | null; ghost: GhostStatus };
 
 export type GameInstance = {
   dismiss(): void;

@@ -22,6 +22,8 @@ import {
   savedSource,
   seededRng,
   type Anchor,
+  type GrabGranted,
+  type Heal,
   type Item,
   type ObjectId,
   type PageRef,
@@ -29,6 +31,8 @@ import {
   type Rest,
   type RoomAuthority,
   type SavedSource,
+  type Settle,
+  type Throw as ThrowMsg,
 } from "@webwiz/protocol";
 import { createPropView, isImageUrl, setPageLook, type DocumentLayer, type PageBox, type PropView } from "@webwiz/render";
 import { createPhysics, type ClassifierRule, type Hit, type Level, type Physics, type PropSurface, type Wizard } from "@webwiz/sim";
@@ -94,6 +98,27 @@ type Prop = {
   restSteps: number;
   /** Floating home: from where it was to the centre of its spot, measured when the heal was confirmed. */
   float: { from: { x: number; y: number }; to: { x: number; y: number }; t: number } | null;
+  /** In flight since a confirmed throw, for the observer: the message and the bounces seen so far (ADR-002 keyframes). */
+  flight?: { t0: number; msg: ThrowMsg; keyframes: ThrowMsg["keyframes"]; vy: number } | null;
+};
+
+/** A bounce is a fall turned upward faster than this, px/s. */
+const BOUNCE_MIN_PX_S = 60;
+/** Keyframes kept per throw. */
+const MAX_KEYFRAMES = 16;
+
+/**
+ * Sees the room messages as they are confirmed (S12 records them in a ghost run).
+ * A throw is reported once it settles, with the bounces it made as ADR-002 keyframes
+ * and its real flight time: the live message still predicts none (`keyframes: []`).
+ */
+export type PropObserver = {
+  grabbed(t: number, grab: GrabGranted, snapshot: PropSnapshot): void;
+  thrown(t: number, msg: ThrowMsg): void;
+  settled(t: number, msg: Settle): void;
+  healed(t: number, msg: Heal): void;
+  /** A text anchor near a document point, from the level (no layout read); null when there's none. */
+  anchorNear(x: number, y: number): Anchor | null;
 };
 
 export type GrabRecord = { obj: ObjectId; kind: string; requestedAt: number; answeredAt: number | null; granted: boolean | null };
@@ -151,6 +176,8 @@ export type PropsOptions = {
   refused(): void;
   /** game.held to the worker (ADR-024, decision 4): the item on every confirmed grab, null after a throw or put down. */
   held(item: Item | null): void;
+  /** Confirmed room messages, for a ghost run (S12). */
+  observe?: PropObserver;
 };
 
 const fileNameOf = (src: string): string | undefined => {
@@ -398,6 +425,7 @@ export const createProps = (o: PropsOptions) => {
         return;
       }
       prop.ownership = res.data.ownership;
+      o.observe?.grabbed(o.now(), res.data, prop.snapshot);
       const p = ensurePhysics()!;
       if (first) {
         const target = prop.target;
@@ -485,16 +513,17 @@ export const createProps = (o: PropsOptions) => {
     const here = anchorAt(read(), { x: s.x, y: s.y + s.h / 2 + 2 }) ?? prop.anchor;
     const predicted: Rest = { on: prop.anchor };
     prop.phase = "throwing";
+    const msg: ThrowMsg = {
+      obj: prop.obj,
+      ownership: prop.ownership,
+      from: { mode: "ground", at: here, facing: wizard.facing },
+      launch: { vx: v.vx / emPx, vy: v.vy / emPx },
+      keyframes: [],
+      rest: predicted,
+      flightMs: 0,
+    };
     void o.room
-      .throw({
-        obj: prop.obj,
-        ownership: prop.ownership,
-        from: { mode: "ground", at: here, facing: wizard.facing },
-        launch: { vx: v.vx / emPx, vy: v.vy / emPx },
-        keyframes: [],
-        rest: predicted,
-        flightMs: 0,
-      })
+      .throw(msg)
       .then((res) => {
         if (disposed || prop.phase !== "throwing") return;
         if (!res.ok) {
@@ -505,6 +534,7 @@ export const createProps = (o: PropsOptions) => {
         if (spot) physics!.placeProp(prop.body!, spot.x, spot.y);
         else physics!.throwProp(prop.body!, v.vx, v.vy);
         prop.phase = "flying";
+        if (o.observe) prop.flight = { t0: o.now(), msg, keyframes: [], vy: 0 };
       });
   };
 
@@ -517,11 +547,29 @@ export const createProps = (o: PropsOptions) => {
 
   const settle = (prop: Prop) => {
     prop.phase = "settling";
-    void o.room.settle({ obj: prop.obj, ownership: prop.ownership, rest: restOf(prop) }).then((res) => {
+    const msg: Settle = { obj: prop.obj, ownership: prop.ownership, rest: restOf(prop) };
+    void o.room.settle(msg).then((res) => {
       if (disposed || prop.phase !== "settling") return;
       prop.phase = res.ok ? "resting" : "flying";
       prop.restSteps = 0;
+      const flight = prop.flight;
+      if (!res.ok || !flight || !o.observe) return;
+      prop.flight = null;
+      o.observe.thrown(flight.t0, { ...flight.msg, keyframes: flight.keyframes, rest: msg.rest, flightMs: Math.round(o.now() - flight.t0) });
+      o.observe.settled(o.now(), msg);
     });
+  };
+
+  /** A bounce of a prop in flight: a fall turned upward (ADR-002 keyframe), at the text under it. */
+  const watchFlight = (p: Prop) => {
+    const flight = p.flight;
+    if (!flight || p.body === null || !physics || !o.observe) return;
+    const s = physics.prop(p.body);
+    if (flight.vy > BOUNCE_MIN_PX_S && s.vy < 0 && flight.keyframes.length < MAX_KEYFRAMES) {
+      const at = o.observe.anchorNear(s.x, s.y + s.h / 2);
+      if (at) flight.keyframes.push({ at, t: Math.round(o.now() - flight.t0), kind: "bounce" });
+    }
+    flight.vy = s.vy;
   };
 
   const heal = (prop: Prop) => {
@@ -533,6 +581,7 @@ export const createProps = (o: PropsOptions) => {
         prop.restSteps = 0;
         return;
       }
+      o.observe?.healed(o.now(), { obj: prop.obj });
       prop.ownership = res.data.ownership;
       const s = physics!.prop(prop.body!);
       physics!.removeProp(prop.body!);
@@ -622,6 +671,7 @@ export const createProps = (o: PropsOptions) => {
         return !holes.blocked(p.hole, boxes);
       };
       for (const p of [...props.values()]) {
+        if (p.phase === "flying") watchFlight(p);
         if (p.phase === "flying" && p.body !== null && physics.prop(p.body).mode === "resting") settle(p);
         else if (p.phase === "resting" && p.target) {
           p.restSteps = Math.min(p.restSteps + 1, Math.ceil(o.healAfterS() / STEP_S));

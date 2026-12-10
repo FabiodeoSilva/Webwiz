@@ -18,7 +18,7 @@
 // - The scan is incremental: blocks near the viewport first, within a time budget
 //   per frame (≤ 2 ms, Section 9). Layout reads are grouped per block.
 
-import { createNormalizer, type NormBlock, type TextSpan } from "@webwiz/protocol";
+import { blockRef, createNormalizer, type BlockRef, type NormBlock, type TextSpan } from "@webwiz/protocol";
 import type { LevelInput, PlatformDensity, PlatformInput, SolidInput } from "@webwiz/sim";
 import { toNormTree } from "./dom-tree.js";
 
@@ -548,6 +548,10 @@ export type Scanner = {
   solidOwner(box: { x: number; y: number; w: number; h: number }): Element | null;
   /** Blocks scanned of all (0 of 0 while the text is still being read), and the longest step so far. */
   readonly progress: { scanned: number; total: number; maxStepMs: number };
+  /** The BlockRef of a platform's blockId (S12: positions from the level, no layout read); null for none of ours or before the text is read. */
+  blockRefOf(blockId: number): BlockRef | null;
+  /** The blockId of a block named by its text hash and copy, in the text as read now; null when there's none. */
+  blockIdOf(ref: BlockRef): number | null;
 };
 
 type Job = { block: NormBlock<Node>; span: number; fragmenter: Fragmenter | null; fragments: Fragment[] };
@@ -595,6 +599,30 @@ export const createScanner = (o: ScannerOptions): Scanner => {
     },
   };
   const normalizer = createNormalizer(toNormTree(o.root, o.skip ?? null), { spans: true });
+  /** blockId → block and BlockRef, and text hash and copy → blockId: built on first use, from the text as read. */
+  let refs: { count: number; byIndex: Map<number, NormBlock<Node>>; made: Map<number, BlockRef>; byKey: Map<string, number> | null } | null = null;
+  const refIndex = () => {
+    if (!normalizer.done) return null;
+    const blocks = normalizer.blocks() as NormBlock<Node>[];
+    if (refs?.count !== blocks.length) refs = { count: blocks.length, byIndex: new Map(blocks.map((b) => [b.index, b])), made: new Map(), byKey: null };
+    return refs;
+  };
+  const blockRefOf = (blockId: number): BlockRef | null => {
+    const index = blockId - (o.blockBase ?? 0);
+    const r = index >= 0 ? refIndex() : null;
+    const block = r?.byIndex.get(index);
+    if (!r || !block) return null;
+    let ref = r.made.get(index);
+    if (!ref) r.made.set(index, (ref = blockRef(block)));
+    return ref;
+  };
+  const blockIdOf = (ref: BlockRef): number | null => {
+    const r = refIndex();
+    if (!r) return null;
+    r.byKey ??= new Map([...r.byIndex.values()].map((b) => [`${blockRef(b).fp}:${b.occ}`, b.index]));
+    const index = r.byKey.get(`${ref.fp}:${ref.occ}`);
+    return index === undefined ? null : index + (o.blockBase ?? 0);
+  };
   const skipped = (el: Element) => o.skip !== undefined && o.skip.contains(el);
   const invisible = (el: Element): boolean => {
     if (!o.visibleOnly) return false;
@@ -952,6 +980,8 @@ export const createScanner = (o: ScannerOptions): Scanner => {
       return geometryOf(density);
     },
     solidOwner: (box) => owners.get(boxKey(box)) ?? null,
+    blockRefOf,
+    blockIdOf,
     get lastWork() {
       return lastWork;
     },

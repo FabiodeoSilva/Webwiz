@@ -124,6 +124,8 @@ export const createGhostRecorder = (o: GhostRecorderOptions) => {
       events.push(e);
       eventBytes += cost;
     },
+    /** Positions recorded so far. */
+    frames: (): number => frames.length,
     /** The size of the run so far, as ghostBytes will measure it. */
     bytes: (): number => total(),
     /** The run so far, events in time order; null before the first position. */
