@@ -137,12 +137,6 @@ export const ActiveGameSchema = z.strictObject({
   ]),
   /** Null while the game is on a special page, which has no page identity (ADR-024, amendment 1). */
   lastPage: PageRefSchema.nullable(),
-  /**
-   * The item in the wizard's hands (M1, ADR-021 decision 5; ADR-024 decision 4):
-   * written with game.held on every confirmed grab and with game.linkUsed, kept
-   * through any navigation, cleared by game.held null after a throw or put down.
-   */
-  held: ItemSchema.optional(),
 });
 export type ActiveGame = z.infer<typeof ActiveGameSchema>;
 

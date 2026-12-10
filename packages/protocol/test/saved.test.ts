@@ -53,7 +53,6 @@ type DocActiveGame = {
   questStep?: string | undefined;
   spawn: { kind: "top" } | { kind: "fromLink"; linkText: string };
   lastPage: { lang: string; pageId: number; rev: number } | null;
-  held?: DocItem | undefined;
 };
 
 const block: BlockRef = { fp: 1, occ: 0, sec: 2, ord: 0, quote: "Etymology", copies: 1 };
@@ -252,11 +251,10 @@ describe("ActiveGame", () => {
     expect(ActiveGameSchema.parse(fromLink)).toEqual(fromLink);
   });
 
-  it("carries the held item through a link (M1)", () => {
-    const carrying = { ...game, spawn: { kind: "fromLink", linkText: "Kettle" }, held: item };
+  it("no longer holds the item: the hand lives in the inventory (M2 S1)", () => {
+    const carrying = { ...game, spawn: { kind: "fromLink", linkText: "Kettle" } };
     expect(ActiveGameSchema.parse(carrying)).toEqual(carrying);
-    expect(ActiveGameSchema.safeParse({ ...carrying, held: { ...item, origin: "server" } }).success).toBe(false);
-    expect(ActiveGameSchema.safeParse({ ...carrying, held: null }).success).toBe(false);
+    expect(ActiveGameSchema.safeParse({ ...carrying, held: item }).success).toBe(false);
   });
 
   it.each([

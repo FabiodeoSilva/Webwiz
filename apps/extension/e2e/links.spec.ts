@@ -58,9 +58,9 @@ test("Toaster → Kettle holding a heading, then back: the same item, never lost
   expect(there.props.props).toHaveLength(1);
   expect(there.props.props[0]).toMatchObject({ kind: "heading", from: "link", home: false, item: held.item });
   expect(there.props.holes.open).toBe(0); // it has no home here
-  const record = (await workerState(serviceWorker)).activeGame;
-  expect(record).toMatchObject({ spawn: { kind: "fromLink", linkText: "Kettle" } });
-  expect(record).toMatchObject({ held: { id: held.item } }); // kept while held (ADR-024, decision 4)
+  const worker = await workerState(serviceWorker);
+  expect(worker.activeGame).toMatchObject({ spawn: { kind: "fromLink", linkText: "Kettle" } });
+  expect(worker.held).toMatchObject({ id: held.item }); // kept while held (ADR-024, decision 4), in the Store (M2 S1)
 
   // Back to Toaster: the same item, home again, so its hole opens and the heading isn't there twice.
   await playing(page, serviceWorker, KETTLE);

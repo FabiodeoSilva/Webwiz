@@ -28,6 +28,7 @@ import { createActiveGameStore, type SessionArea } from "./active-game";
 import { UNCHANGED } from "./record-queue";
 import { ensureRelay, removeRelay, type ScriptingRegistry } from "./relay-registration";
 import { createGhosts } from "./ghosts";
+import { createInventory } from "./inventory";
 import { createTelemetry, type TelemetryApi } from "./telemetry";
 
 type ScriptResult = { result?: unknown };
@@ -56,6 +57,9 @@ export type Sender = { id?: string; url?: string; frameId?: number; tab?: { id?:
 
 /** The manifest's command that summons and dismisses the game. */
 export const TOGGLE_COMMAND = "toggle-game";
+
+/** Another tab's Store request: it doesn't hold the game. */
+const STALE = { ok: false, error: "stale" } as const;
 
 /** Health a new game starts with, until tuning lives in content (M3). */
 const STARTING_HP = 100;
@@ -99,6 +103,8 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
   const store = createActiveGameStore(api.storage.session);
   const telemetry = createTelemetry({ local: api.storage.local, ...target }, now);
   const ghosts = createGhosts(api.storage.local);
+  // The Store (M2 S1): the hand and the bag, in local storage.
+  const inventory = createInventory(api.storage.local, now);
   const readActive = async () => (await store.current()).value;
   /** Counters for the end-to-end suite (ADR-016 action item 3: one wake per page load at most). */
   const stats = { relayMessages: 0 };
@@ -191,14 +197,16 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     // next page reads the record only after it (record-queue, `current`).
     const [res] = await Promise.all([written, ensureRelay(api.scripting)]);
     if (!res.ok) throw new Error("activeGame: stale after retries"); // a relay left registered finds no game and removes itself
+    // The hand is in the Store (M2 S1): it outlives the game and the browser session.
+    const hand = await inventory.held();
     if (res.previous === null) {
       // A summon (link travel and reloads keep the record): what waited goes first.
       await telemetry.flush();
       await telemetry.count({ metric: "summons", value: 1 });
-    } else if (res.previous.held && !samePage(res.previous.lastPage, page)) {
+    } else if (hand && !samePage(res.previous.lastPage, page)) {
       await telemetry.count({ metric: "items_carried", value: 1 }); // arrived on another page holding it
     }
-    const arrival: Arrival = { held: res.previous?.held ?? null, consent: await telemetry.state() };
+    const arrival: Arrival = { held: hand, consent: await telemetry.state() };
     // Only once the move is in storage: the wizard moves here, the old tab's game
     // stops. A closed old tab is fine.
     if (res.previous && res.previous.tabId !== tabId) {
@@ -219,34 +227,38 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
 
   /**
    * The player follows a link from the active game's tab (Section 7.3): where to
-   * appear next and the item in hand go into activeGame, and only once that write
-   * resolved does the game navigate. False from any other tab: it doesn't hold the
-   * game, so it doesn't follow the link.
+   * appear next goes into activeGame and the item in hand into the Store, and only
+   * once both writes resolved does the game navigate. False from any other tab: it
+   * doesn't hold the game, so it doesn't follow the link.
    */
   const linkUsed = async (tabId: number, linkText: string, held: Item | null): Promise<boolean> => {
     let recorded = false;
     const res = await store.write((current) => {
       if (current?.tabId !== tabId) return UNCHANGED;
       recorded = true;
-      const { held: _previous, ...rest } = current;
-      return { ...rest, spawn: { kind: "fromLink", linkText }, ...(held ? { held } : {}) };
+      return { ...current, spawn: { kind: "fromLink", linkText } };
     });
-    return res.ok && recorded;
+    if (!res.ok || !recorded) return false;
+    return (await inventory.setHand(held)).ok;
   };
 
+  /** True when `tabId` holds the active game: only it may change the Store. */
+  const holdsGame = async (tabId: number): Promise<boolean> => (await readActive())?.tabId === tabId;
+
   /**
-   * What's in hand (ADR-024, decision 4): written on every confirmed grab, cleared
-   * (null) after a throw or put down. False from any other tab.
+   * What's in hand (ADR-024, decision 4), in the Store since M2 S1: written on every
+   * confirmed grab, cleared (null) after a throw or put down. False from any other tab.
    */
-  const held = async (tabId: number, item: Item | null): Promise<boolean> => {
-    let recorded = false;
-    const res = await store.write((current) => {
-      if (current?.tabId !== tabId) return UNCHANGED;
-      recorded = true;
-      const { held: _previous, ...rest } = current;
-      return item ? { ...rest, held: item } : rest;
-    });
-    return res.ok && recorded;
+  const held = async (tabId: number, item: Item | null): Promise<boolean> =>
+    (await holdsGame(tabId)) && (await inventory.setHand(item)).ok;
+
+  /** The game's Store requests (M2 S1): from the active game's tab only; reads from any. */
+  const bag = {
+    get: () => inventory.get(),
+    add: async (tabId: number, item: Item, expectedRev: number) => ((await holdsGame(tabId)) ? inventory.add(item, expectedRev) : STALE),
+    remove: async (tabId: number, itemId: string, expectedRev: number) => ((await holdsGame(tabId)) ? inventory.remove(itemId, expectedRev) : STALE),
+    take: async (tabId: number, itemId: string, expectedRev: number) => ((await holdsGame(tabId)) ? inventory.take(itemId, expectedRev) : STALE),
+    stow: async (tabId: number, expectedRev: number) => ((await holdsGame(tabId)) ? inventory.stow(expectedRev) : STALE),
   };
 
   /**
@@ -298,6 +310,7 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
   /** The extension was installed or updated: a running game is orphaned anyway (Section 7.4). */
   const installed = async (): Promise<void> => {
     await endGame();
+    await inventory.ready(); // migrations run on install (Section 7.2), and before the Store's first use
   };
 
   /**
@@ -339,6 +352,7 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     /** Ghost runs (S12): kept on the device, the last 3 per page. */
     saveGhost: ghosts.save,
     ghostRuns: ghosts.list,
+    inventory: bag,
   };
 };
 

@@ -149,18 +149,24 @@ export const gameStatus = (sw: Worker, url: string) => callHook<GameStatus | nul
 /** Injects game.js directly, bypassing the toggle. */
 export const injectGame = (sw: Worker, url: string) => callHook<void>(sw, url, "inject");
 
-type ActiveGameRecord = { tabId: number; lastPage: { lang: string; pageId: number; rev: number } | null; held?: Item } | null;
+type ActiveGameRecord = { tabId: number; lastPage: { lang: string; pageId: number; rev: number } | null } | null;
 
-/** The worker's view: registered content-script IDs, the active game, and relay messages handled. */
-export const workerState = (sw: Worker): Promise<{ registered: string[]; activeGame: ActiveGameRecord; relayMessages: number }> =>
+/**
+ * The worker's view: registered content-script IDs, the active game, relay messages
+ * handled, and the Store (M2 S1): the inventory record and the item in hand.
+ */
+export const workerState = (sw: Worker): Promise<{ registered: string[]; activeGame: ActiveGameRecord; relayMessages: number; inventory: { rev: number; items: Item[] }; held: Item | null }> =>
   sw.evaluate(async () => {
     const hook = (globalThis as unknown as {
-      __webwizE2E: { registeredScripts(): Promise<{ id: string }[]>; activeGame(): Promise<unknown>; stats: { relayMessages: number } };
+      __webwizE2E: { registeredScripts(): Promise<{ id: string }[]>; activeGame(): Promise<unknown>; inventory(): Promise<{ rev: number; items: Item[] }>; stats: { relayMessages: number } };
     }).__webwizE2E;
+    const inventory = await hook.inventory();
     return {
       registered: (await hook.registeredScripts()).map((s) => s.id),
       activeGame: (await hook.activeGame()) as ActiveGameRecord,
       relayMessages: hook.stats.relayMessages,
+      inventory,
+      held: inventory.items.find((i) => i.held) ?? null,
     };
   });
 

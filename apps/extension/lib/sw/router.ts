@@ -3,10 +3,11 @@
 // Wikipedia page, and match the schema. Zod is fine here: this is the service
 // worker, never game.js (CLAUDE.md rule 7).
 import type { Arrival, GhostRuns, Res, Shortcut } from "@webwiz/protocol";
+import type { InventoryView } from "./inventory";
 import { MetricSampleSchema, ReqSchema } from "@webwiz/protocol/schemas";
 import { isWikipediaUrl, type Coordinator, type Sender } from "./coordinator";
 
-export const handleMessage = async (raw: unknown, sender: Sender, runtimeId: string, coordinator: Coordinator): Promise<Res<Arrival | Shortcut | GhostRuns | null>> => {
+export const handleMessage = async (raw: unknown, sender: Sender, runtimeId: string, coordinator: Coordinator): Promise<Res<Arrival | Shortcut | GhostRuns | InventoryView | { rev: number } | null>> => {
   const tabId = sender.tab?.id;
   if (sender.id !== runtimeId || tabId === undefined || !isWikipediaUrl(sender.url ?? sender.tab?.url)) {
     return { ok: false, error: "invalid" };
@@ -52,8 +53,19 @@ export const handleMessage = async (raw: unknown, sender: Sender, runtimeId: str
         await coordinator.gameSample(sample.data);
         return { ok: true, data: null };
       }
+      // The Store (M2 S1): writes from the active game's tab only, each at its expectedRev.
+      case "inventory.get":
+        return { ok: true, data: await coordinator.inventory.get() };
+      case "inventory.add":
+        return await coordinator.inventory.add(tabId, msg.item, msg.expectedRev);
+      case "inventory.remove":
+        return await coordinator.inventory.remove(tabId, msg.itemId, msg.expectedRev);
+      case "inventory.take":
+        return await coordinator.inventory.take(tabId, msg.itemId, msg.expectedRev);
+      case "inventory.stow":
+        return await coordinator.inventory.stow(tabId, msg.expectedRev);
       default:
-        // Inventory and progress arrive with the Store (M2).
+        // Progress arrives later (its payload isn't specified yet).
         return { ok: false, error: "internal" };
     }
   } catch {

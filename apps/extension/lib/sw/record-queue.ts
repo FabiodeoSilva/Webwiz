@@ -37,7 +37,18 @@ export type RecordCodec<T> = {
   empty: T;
 };
 
-export const createRecordQueue = <T>(area: SessionArea, codec: RecordCodec<T>) => {
+export type RecordQueueOptions = {
+  /**
+   * Corrupt data is copied to `quarantine:<now()>` before the record resets
+   * (Section 7.2), for records a player would miss (the inventory). Without it,
+   * a corrupt record is only removed.
+   */
+  quarantineAt?: () => number;
+};
+
+export const QUARANTINE_PREFIX = "quarantine:";
+
+export const createRecordQueue = <T>(area: SessionArea, codec: RecordCodec<T>, options: RecordQueueOptions = {}) => {
   let tail: Promise<unknown> = Promise.resolve();
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -46,8 +57,10 @@ export const createRecordQueue = <T>(area: SessionArea, codec: RecordCodec<T>) =
     if (raw === undefined) return { rev: 0, value: codec.empty };
     const record = codec.decode(raw);
     if (record) return record;
-    // Corrupt: removed rather than trusted. The next write starts again from rev 0;
-    // nothing can still hold a revision of a record nobody could read.
+    // Corrupt: removed rather than trusted (copied aside first, where asked). The next
+    // write starts again from rev 0; nothing can still hold a revision of a record
+    // nobody could read.
+    if (options.quarantineAt) await area.set({ [`${QUARANTINE_PREFIX}${options.quarantineAt()}`]: raw });
     await area.remove(codec.key);
     return { rev: 0, value: codec.empty };
   };

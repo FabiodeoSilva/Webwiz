@@ -65,14 +65,14 @@ test("holding a heading, a mouse click on a page link and then Back both arrive 
   expect(await gameCall(serviceWorker, TOASTER, "grabAt", await headingPoint(page))).not.toBeNull();
   const held = (await carriedOn(serviceWorker, TOASTER)).props.props[0]!;
   // Written on the grant, before anything follows a link.
-  await expect.poll(async () => (await workerState(serviceWorker)).activeGame?.held?.id).toBe(held.item);
+  await expect.poll(async () => (await workerState(serviceWorker)).held?.id).toBe(held.item);
 
   await clickKettleLink(page, serviceWorker, TOASTER);
   await page.waitForURL(KETTLE, { timeout: 15_000 });
   const there = await carriedOn(serviceWorker, KETTLE);
   expect(there.props.props).toHaveLength(1);
   expect(there.props.props[0]).toMatchObject({ kind: "heading", from: "link", home: false, item: held.item });
-  expect((await workerState(serviceWorker)).activeGame?.held?.id).toBe(held.item); // kept while held
+  expect((await workerState(serviceWorker)).held?.id).toBe(held.item); // kept while held
 
   // Back: home again, so its hole opens and the heading isn't on the page twice.
   await page.goBack();
@@ -104,8 +104,8 @@ test("an image carried Toaster → Kettle draws as the image, and can be thrown"
   expect(await gameCall(serviceWorker, TOASTER, "grabAt", at)).not.toBeNull();
   const held = (await carriedOn(serviceWorker, TOASTER)).props.props[0]!;
   expect(held).toMatchObject({ kind: "image", from: "page", look: "image" });
-  const record = (await workerState(serviceWorker)).activeGame;
-  expect(record?.held?.snapshot.img?.src).toMatch(/^https:\/\/(?:upload|thumb)\.wikimedia\.org\//);
+  const record = (await workerState(serviceWorker)).held;
+  expect(record?.snapshot.img?.src).toMatch(/^https:\/\/(?:upload|thumb)\.wikimedia\.org\//);
 
   await clickKettleLink(page, serviceWorker, TOASTER);
   await page.waitForURL(KETTLE, { timeout: 15_000 });
