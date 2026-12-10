@@ -57,6 +57,27 @@ const sources = [
 ];
 const item = { id: "it-1a2b", snapshot: snapshots[0], source: sources[0], held: true, acquiredAt: 1765000000000, origin: "local", season: "s0" };
 
+const frames = G.toBase64(
+  G.packFrames([
+    { mode: "ground", block: 0, at: { kind: "text", offset: 3 }, facing: 1 },
+    { mode: "air", block: 1, ref: { kind: "box", u: 0.5, v: 0.25 }, dx: 1.5, dy: -2, vx: 3, vy: -12 },
+  ]),
+);
+const ghostRun = {
+  v: 1,
+  page: { lang: "en", pageId: 30654, rev: 1250000000 },
+  recordedAt: 1765000000000,
+  widthPx: 1280,
+  blocks: [block, blockKeyed],
+  frames,
+  events: [
+    { t: 100, kind: "grab", grab: { obj: "l:p1", owner: "local", ownership: 1 }, snapshot: snapshots[0] },
+    { t: 900, kind: "throw", throw: { obj: "l:p1", ownership: 1, from: ground, launch: { vx: 12, vy: -20 }, keyframes: [keyframe], rest: rests[0], flightMs: 600 } },
+    { t: 1500, kind: "settle", settle: { obj: "l:p1", ownership: 1, rest: rests[0] } },
+    { t: 9000, kind: "heal", heal: { obj: "l:p1" } },
+  ],
+};
+
 type Case = [name: string, guard: (x: unknown) => boolean, schema: { safeParse(x: unknown): { success: boolean } }, samples: unknown[]];
 
 const CASES: Case[] = [
@@ -121,6 +142,8 @@ const CASES: Case[] = [
       { held: item, consent: { telemetry: true, crashReports: false, asked: true } },
     ],
   ],
+  ["isGhostRun", G.isGhostRun, S.GhostRunSchema, [ghostRun, { ...ghostRun, blocks: [], frames: "", events: [] }]],
+  ["isGhostRuns", G.isGhostRuns, S.GhostRunsSchema, [{ runs: [] }, { runs: [ghostRun] }]],
   ["isShortcut", G.isShortcut, S.ShortcutSchema, [{ shortcut: "Ctrl+Shift+X" }, { shortcut: "" }]],
   [
     "isRes(isPageRef)",

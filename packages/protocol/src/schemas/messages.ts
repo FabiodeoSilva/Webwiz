@@ -5,10 +5,12 @@
 // game.ready reply is `null` until the Store lands (slice 4), when it carries
 // activeGame, settings and consent.
 
+import { GHOST_RUNS_PER_PAGE } from "../ghost.js";
 import { HOLE_SELECTOR, MAX_HIDDEN_ELEMENTS } from "../holes.js";
 import { LINK_TEXT_MAX, RES_ERRORS, MESSAGES_VERSION, SHORTCUT_MAX } from "../messages.js";
 import { METRIC_NAMES } from "../metrics.js";
 import { ScrubbedReportSchema } from "./crash.js";
+import { GhostRunSchema } from "./ghost.js";
 import { MetricSampleSchema } from "./metrics.js";
 import { ItemSchema, PageRefSchema } from "./saved.js";
 import { token, utf16Max } from "./strings.js";
@@ -45,6 +47,10 @@ export const ReqSchema = z.discriminatedUnion("t", [
   z.strictObject({ v, t: z.literal("inventory.add"), item: ItemSchema, expectedRev: rev }),
   z.strictObject({ v, t: z.literal("inventory.remove"), itemId: token(), expectedRev: rev }),
   z.strictObject({ v, t: z.literal("inventory.setHeld"), itemId: token().nullable(), expectedRev: rev }),
+  /** A finished ghost run (S12): the worker keeps the last 3 per page in local storage; nothing is sent. */
+  z.strictObject({ v, t: z.literal("ghost.save"), run: GhostRunSchema }),
+  /** This page's ghost runs, newest first (reply: GhostRuns). */
+  z.strictObject({ v, t: z.literal("ghost.list"), page: PageRefSchema }),
   /** Dropped by the service worker without consent. */
   TelemetryCountSchema,
   z.strictObject({ v, t: z.literal("consent.set"), telemetry: z.boolean(), crashReports: z.boolean() }),
@@ -67,6 +73,9 @@ export const resSchema = <T extends z.ZodType>(data: T) =>
     z.strictObject({ ok: z.literal(true), data }),
     z.strictObject({ ok: z.literal(false), error: z.enum(RES_ERRORS) }),
   ]);
+
+/** Reply to ghost.list: the page's runs, newest first. */
+export const GhostRunsSchema = z.strictObject({ runs: z.array(GhostRunSchema).max(GHOST_RUNS_PER_PAGE) });
 
 /** Reply to inventory writes: the new revision. */
 export const RevSchema = z.strictObject({ rev });

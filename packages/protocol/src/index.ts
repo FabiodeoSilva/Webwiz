@@ -4,6 +4,7 @@
 export * from "./authority.js";
 export * from "./commands.js";
 export * from "./crash.js";
+export * from "./ghost.js";
 export * from "./guards.js";
 export * from "./hash.js";
 export * from "./holes.js";

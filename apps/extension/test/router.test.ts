@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Coordinator } from "../lib/sw/coordinator";
 import { handleMessage } from "../lib/sw/router";
+import { packFrames, toBase64 } from "@webwiz/protocol";
 
 const RUNTIME = "ext-id";
 const sender = { id: RUNTIME, url: "https://en.wikipedia.org/wiki/Toaster", frameId: 0, tab: { id: 4, url: "https://en.wikipedia.org/wiki/Toaster" } };
@@ -18,8 +19,13 @@ const fakeCoordinator = () =>
     crash: vi.fn(async () => undefined),
     setConsent: vi.fn(async () => undefined),
     gameSample: vi.fn(async () => undefined),
+    saveGhost: vi.fn(async () => true),
+    ghostRuns: vi.fn(async () => []),
   }) as unknown as Coordinator &
-    Record<"gameReady" | "linkUsed" | "held" | "gameDismissed" | "relayPageLoaded" | "pageStyle" | "shortcut" | "crash" | "setConsent" | "gameSample", ReturnType<typeof vi.fn>>;
+    Record<
+      "gameReady" | "linkUsed" | "held" | "gameDismissed" | "relayPageLoaded" | "pageStyle" | "shortcut" | "crash" | "setConsent" | "gameSample" | "saveGhost" | "ghostRuns",
+      ReturnType<typeof vi.fn>
+    >;
 
 describe("message router: every message is checked first (Section 10.1)", () => {
   it.each([
@@ -124,6 +130,18 @@ describe("message router: every message is checked first (Section 10.1)", () => 
       expect(await handleMessage({ v: 1, t: "telemetry.count", metric, value }, sender, RUNTIME, c)).toEqual({ ok: false, error: "invalid" });
     }
     expect(c.gameSample).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a checked ghost run and lists a page's runs (S12)", async () => {
+    const c = fakeCoordinator();
+    const frames = toBase64(packFrames([{ mode: "ground", block: 0, at: { kind: "text", offset: 1 }, facing: 1 }]));
+    const run = { v: 1, page, recordedAt: 1, widthPx: 1280, blocks: [{ fp: 1, occ: 0, sec: 2, ord: 0, quote: "x" }], frames, events: [] };
+    expect(await handleMessage({ v: 1, t: "ghost.save", run }, sender, RUNTIME, c)).toEqual({ ok: true, data: null });
+    expect(c.saveGhost).toHaveBeenCalledWith(run);
+    expect(await handleMessage({ v: 1, t: "ghost.save", run: { ...run, blocks: [] } }, sender, RUNTIME, c)).toEqual({ ok: false, error: "invalid" }); // a frame outside the table
+    expect(c.saveGhost).toHaveBeenCalledTimes(1);
+    expect(await handleMessage({ v: 1, t: "ghost.list", page }, sender, RUNTIME, c)).toEqual({ ok: true, data: { runs: [] } });
+    expect(c.ghostRuns).toHaveBeenCalledWith(page);
   });
 
   it("answers a relay with stale once no game is active, so it stops reporting", async () => {

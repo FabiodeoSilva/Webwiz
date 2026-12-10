@@ -2,6 +2,7 @@
 // (extension doc, Section 8). The Zod schemas, which the service worker uses to
 // validate every message, are in schemas/messages.ts.
 
+import type { GhostRun } from "./schemas/ghost.js";
 import type { Item } from "./schemas/saved.js";
 
 export const MESSAGES_VERSION = 1;
@@ -28,3 +29,6 @@ export const LINK_TEXT_MAX = 200;
 export type Arrival = { held: Item | null; consent: ConsentState };
 /** Consent as the game sees it (M1 PR I): both switches off until the player turns them on; `asked` once the card was answered. */
 export type ConsentState = { telemetry: boolean; crashReports: boolean; asked: boolean };
+
+/** Reply to ghost.list (S12): this page's runs, newest first. */
+export type GhostRuns = { runs: GhostRun[] };
