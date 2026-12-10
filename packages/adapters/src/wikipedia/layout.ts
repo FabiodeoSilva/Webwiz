@@ -483,6 +483,9 @@ export const BOX_SELECTOR =
  * it was eight, which made the boxes pass look eight times cheaper than it is).
  */
 const BOX_BATCH = 1;
+/** Elements looked at per unit while collecting the candidates (by tag name, no style read). */
+const BOX_WALK = 1024;
+const BOX_TAGS = new Set(`${REPLACED_SELECTOR}, ${BOX_SELECTOR}`.split(", "));
 
 export type GeometryMode = "visible" | "semantic";
 /** Which geometry a preset uses (S1 round 1, rulings 1 and 5): A visible surfaces; B and C tag-based. */
@@ -650,6 +653,14 @@ export const createScanner = (o: ScannerOptions): Scanner => {
   let solidElements: Element[] | null = null;
   /** Visible surfaces: the boxes to read (replaced elements and block-level candidates), in document order. */
   let boxElements: Element[] | null = null;
+  /** The walk collecting boxElements: the next element to look at, and the candidates so far. */
+  let boxWalk: { next: Element | null; found: Element[] } | null = null;
+  /** The element after el in document order within the root, into its children or past them. */
+  const nextElement = (el: Element, into: boolean): Element | null => {
+    if (into && el.firstElementChild) return el.firstElementChild;
+    for (let e: Element | null = el; e && e !== o.root; e = e.parentElement) if (e.nextElementSibling) return e.nextElementSibling;
+    return null;
+  };
   let boxCursor = 0;
   let solids: SolidInput[] = [];
   let solidCursor = 0;
@@ -682,6 +693,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
   const startMeasuring = () => {
     solidElements = null;
     boxElements = null;
+    boxWalk = null;
     boxCursor = 0;
     owners.clear();
     merged = null;
@@ -728,7 +740,17 @@ export const createScanner = (o: ScannerOptions): Scanner => {
     }
     if (geometryOf(density) === "visible") {
       if (boxElements === null) {
-        boxElements = Array.from(o.root.querySelectorAll(`${REPLACED_SELECTOR}, ${BOX_SELECTOR}`)).filter((el) => (el.localName !== "svg" || !el.parentElement?.closest("svg")) && !skipped(el));
+        // Collected in slices of BOX_WALK elements: one query over a long page took 6-18 ms in a single unit.
+        if (boxWalk === null) boxWalk = { next: o.root.firstElementChild, found: [] };
+        for (let n = 0; n < BOX_WALK && boxWalk.next; n++) {
+          const el: Element = boxWalk.next;
+          const enter = el !== o.skip && el.localName !== "svg"; // nothing inside an svg, or in the skipped subtree
+          if (el !== o.skip && BOX_TAGS.has(el.localName)) boxWalk.found.push(el);
+          boxWalk.next = nextElement(el, enter);
+        }
+        if (boxWalk.next) return true;
+        boxElements = boxWalk.found;
+        boxWalk = null;
         layoutReads += 2;
         pageBackground = pageBackgroundOf();
         pageWidth = Math.max(o.doc.documentElement.scrollWidth, o.win.innerWidth); // the wider: the page may be narrower than the view
