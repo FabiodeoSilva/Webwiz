@@ -105,12 +105,14 @@ test("injecting game.js twice keeps one game", async ({ context, serviceWorker }
   expect(await htmlChildren(page)).toBe(2);
 });
 
-// Talk pages play since ADR-024, decision 7 (editions.spec); special pages don't yet (no page ID).
-test("a special page is refused and left untouched", async ({ context, serviceWorker }) => {
+// Special pages play with no page identity (ADR-024, amendment 1; closed ones in special.spec),
+// and dismissing leaves them untouched like any page.
+test("a special page plays with no page identity and is left untouched", async ({ context, serviceWorker }) => {
   const url = articleUrl("Special:Random");
   const page = await context.newPage();
   await page.goto(url);
-  await toggleGame(serviceWorker, url);
-  expect(await gameStatus(serviceWorker, url)).toBeNull();
+  expect(await toggleGame(serviceWorker, url)).toBe("summoned");
+  expect((await gameStatus(serviceWorker, url))?.page).toBeNull();
+  expect(await toggleGame(serviceWorker, url)).toBe("dismissed");
   expect(await htmlChildren(page)).toBe(2);
 });
