@@ -34,13 +34,16 @@ export type EditionNamespaces = Readonly<Record<string, NamespaceNames>>;
 type AllowRule = { kind: PageActionKind; matches: (el: Element, page: URL, names: EditionNamespaces) => boolean };
 
 /**
- * Links to pages of the same edition, Section 5.13's first row (ADR-024, decision 7:
- * any namespace but Special: and Media:); the game follows them with
- * location.assign(path) after the service worker acknowledges (Section 7.3). Local
- * show/hide toggles and audio players come in M2, with their safety tests.
+ * Section 5.13's rows. Links to pages of the same edition (ADR-024, decision 7: any
+ * namespace but Special: and Media:), which the game follows with
+ * location.assign(path) after the service worker acknowledges (Section 7.3); and,
+ * since M2 A1, the article's show/hide toggles, which it presses with click(). A link
+ * inside a toggle is a link: it matches first, or is blocked as one. Audio players
+ * come in A2.
  */
 const ALLOWLIST: readonly AllowRule[] = [
   { kind: "wiki-link", matches: (el, page, names) => wikiPath(el, page, names) !== null },
+  { kind: "local-toggle", matches: (el, page, names) => toggleOf(el, page, names) !== null },
 ];
 
 // Wikipedia's account and editing controls, by their stable IDs and classes. (The
@@ -146,4 +149,28 @@ export const decidePageAction = (el: Element, page: URL, names: EditionNamespace
   if (reason) return { allowed: false, reason };
   const rule = ALLOWLIST.find((r) => r.matches(el, page, names));
   return rule ? { allowed: true, kind: rule.kind } : { allowed: false, reason: "not-allowlisted" };
+};
+
+/** MediaWiki's show/hide control on a collapsible box or section (jquery.makeCollapsible). */
+const TOGGLE_SELECTOR = ".mw-collapsible-toggle";
+
+/**
+ * The show/hide toggle `el` belongs to, the element to press (Section 5.13's second
+ * row, M2 A1), or null. Only a toggle inside the article (`.mw-parser-output`) that
+ * has a collapsible to show or hide, never one that would itself be blocked (a
+ * submit button, an edit control) or wraps a link or a control, and never through
+ * a link: a link inside a toggle is decided as a link.
+ */
+export const toggleOf = (el: Element, page: URL, names: EditionNamespaces): Element | null => {
+  const toggle = el.closest(TOGGLE_SELECTOR);
+  if (!toggle || !toggle.closest(".mw-parser-output") || !toggle.parentElement?.closest(".mw-collapsible")) return null;
+  const href = el.closest("a[href]")?.getAttribute("href");
+  if (href !== undefined && href !== null && !href.startsWith("#")) return null;
+  if (blockedReason(toggle, page, names) !== null) return null;
+  // A plain toggle holds its label and nothing else: one wrapping a link or a control isn't pressed.
+  for (const inner of toggle.querySelectorAll("*")) {
+    const link = inner.closest("a[href]")?.getAttribute("href");
+    if ((link && !link.startsWith("#")) || blockedReason(inner, page, names) !== null) return null;
+  }
+  return toggle;
 };
