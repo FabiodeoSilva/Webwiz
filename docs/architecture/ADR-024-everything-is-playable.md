@@ -94,6 +94,12 @@ ADR-021's hints are removed. One clear outline marks what E would grab (the sele
 - **Harder:** more scan work after start-up; a held-item write on every grab and throw (a few per minute); RTL and CJK pages in the fixtures; the controls card and locale texts change.
 - **Revisit:** the where's-my-wizard bubble (M2); classes restricting granularity (before M3); per-edition goldens.
 
+### Amendment 1 (2026-12-10, group 4 and 5 reports)
+
+- **Special pages are playable, ephemerally.** "Every page" is the owner's ruling, so special pages (page ID 0) play too, with no page identity in the protocol: nothing is saved, recorded (no ghost runs) or anchored there, and `PageRef` keeps its minimum of 1. The game runs on a page-local identity that never leaves `game.js`. A held item can still be carried through. **Not playable:** special pages whose content is an account or settings form, by canonical name (`wgCanonicalSpecialPageName`) on a deny list in `content`: `UserLogin`, `CreateAccount`, `UserLogout`, `Preferences`, `ChangePassword`, `ChangeEmail`, `ResetPassword`, `BotPasswords`, `OAuthManageMyGrants`, `Confirmemail`. The list denies by default only these; everything else is listings and search.
+- **Namespace names for every edition are data.** A build-time tool (`tools/namespaces`) fetches each edition's local names and aliases for Special (−1) and Media (−2) once, paced, with `Api-User-Agent`, into `content/namespaces.json`. Nothing is fetched at run time. The page-action gate checks every edition in the file. A link with a colon on an edition missing from the file is still refused.
+- **Ghost positions outside the article** (S12's known drift) are an M2 design item: positions over the header, sidebars and footer need anchors of their own (an element path plus an offset), not the nearest article line.
+
 ### Action items
 
 1. [ ] P1 controls and the single outline (decisions 1–2).
