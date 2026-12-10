@@ -311,6 +311,10 @@
     "message": "Travel through the link you hold",
     "description": "Pause menu (M1 PR F). Controls (ADR-024, decision 1)."
   },
+  "control_bag": {
+    "message": "Open the bag, or put away what you hold",
+    "description": "Pause menu (M1 PR F). Controls (M2 S2)."
+  },
   "control_recenter": {
     "message": "Bring the camera back",
     "description": "Pause menu (M1 PR F). Controls."
@@ -404,5 +408,77 @@
   "toastNoEcho": {
     "message": "No echo here yet: play a while, and your run is kept when you leave the page.",
     "description": "Toast when Race your echo finds no saved run for this page (S12)."
+  },
+  "bagTitle": {
+    "message": "Bag",
+    "description": "The bag (M2 S2). The panel's title."
+  },
+  "bagHint": {
+    "message": "Click an item, or press Enter on it, to take it in hand. I or Esc closes the bag.",
+    "description": "The bag (M2 S2). Under the title when the bag holds items."
+  },
+  "bagEmpty": {
+    "message": "Your bag is empty. Hold something and press I to put it away.",
+    "description": "The bag (M2 S2). Under the title when the bag holds nothing."
+  },
+  "bagClose": {
+    "message": "Close",
+    "description": "The bag (M2 S2). The button that closes the bag."
+  },
+  "bagTake": {
+    "message": "Take $NAME$",
+    "description": "The bag (M2 S2). A cell's name for screen readers: the item's text or file name.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "History"
+      }
+    }
+  },
+  "bagOpened": {
+    "message": "Bag open. Items: $COUNT$",
+    "description": "The bag (M2 S2). Announced in the live region when the bag opens.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "bagTook": {
+    "message": "In hand: $NAME$",
+    "description": "The bag (M2 S2). Announced when an item is taken out of the bag.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "History"
+      }
+    }
+  },
+  "bagStowed": {
+    "message": "Put in the bag: $NAME$",
+    "description": "The bag (M2 S2). Announced when the held item goes into the bag.",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "History"
+      }
+    }
+  },
+  "bagChanged": {
+    "message": "The bag changed meanwhile: here is what it holds now.",
+    "description": "The bag (M2 S2). Announced when the bag was changed elsewhere (another tab) before a take was confirmed."
+  },
+  "toastBagFull": {
+    "message": "Your bag is full. Put something down, or take something out first.",
+    "description": "The bag (M2 S2). Toast when the held item can't go in a full bag."
+  },
+  "toastBagCantStow": {
+    "message": "This can't go in the bag: it's from around the article, not the article itself.",
+    "description": "The bag (M2 S2). Toast when the held prop was lifted outside the article and can't be kept."
+  },
+  "toastBagUnavailable": {
+    "message": "The bag can't be reached right now. Try again in a moment.",
+    "description": "The bag (M2 S2). Toast when the Store didn't answer."
   }
 }

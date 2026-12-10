@@ -18,6 +18,14 @@ export const isTyping = (active: Element | null): boolean => {
 export const isPauseKey = (event: { key: string; isComposing?: boolean }, active: Element | null): boolean =>
   event.key === "Escape" && !event.isComposing && !isTyping(active);
 
+/** I (M2 S2): opens or closes the bag, or stows what's held; as a bound key, never while typing or with a modifier. */
+export const isBagKey = (
+  event: { code: string; repeat?: boolean; isComposing?: boolean; ctrlKey?: boolean; altKey?: boolean; metaKey?: boolean },
+  active: Element | null,
+  bindings: Readonly<Record<string, Action>>,
+): boolean =>
+  bindings[event.code] === "bag" && !event.repeat && !event.isComposing && !event.ctrlKey && !event.altKey && !event.metaKey && !isTyping(active);
+
 /**
  * Keys → commands. Each key event updates which actions are held; a change in
  * the derived input (direction, jump, down: the sim's crouch command, which only

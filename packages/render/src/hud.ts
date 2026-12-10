@@ -43,6 +43,8 @@ export type Hud = {
   notice(text: string, ms: number): void;
   /** The message on screen now, or null. */
   noticeShown(): string | null;
+  /** Says `text` in the live region only, with nothing on screen (the bag, M2 S2). */
+  announce(text: string): void;
   /** What the live region announced last. */
   announced(): string;
   destroy(): void;
@@ -117,6 +119,10 @@ export const createHud = (screen: ScreenLayer): Hud => {
       }, ms);
     },
     noticeShown: () => (note.hidden ? null : note.textContent),
+    announce(text) {
+      lastAnnounced = text;
+      live.textContent = text;
+    },
     announced: () => lastAnnounced,
     destroy: () => {
       if (noteTimer !== undefined) win?.clearTimeout(noteTimer);
