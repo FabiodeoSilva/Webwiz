@@ -13,6 +13,7 @@ describe("startOrTeardown: a crash during start-up always tears down (Section 1.
     const teardown = vi.fn();
     expect(() => startOrTeardown(() => { throw crash; }, teardown)).toThrow(crash);
     expect(teardown).toHaveBeenCalledOnce();
+    expect(teardown).toHaveBeenCalledWith(crash); // for the crash report (M1 PR I)
   });
 
   it("keeps the original crash first when teardown also fails", () => {

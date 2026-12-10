@@ -42,6 +42,13 @@ const USER_SCROLL_MS = 1000;
 /** Keys that scroll the page and that the game doesn't bind. */
 const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End"]);
 
+/**
+ * Play frames per frame-time sample: about 10 s at 60 fps. Each window sends its
+ * slowest frame's bucket (the closed list's `frame_ms_bucket`), so a session of a
+ * few minutes sends a few dozen samples, and a stutter is never averaged away.
+ */
+export const FRAME_SAMPLE_WINDOW = 600;
+
 export type PlayOptions = {
   doc: Document;
   win: Window;
@@ -65,6 +72,8 @@ export type PlayOptions = {
   links: LinkTravel;
   /** Elements in the document layer now (ADR-021, decision 10: at most 100 while playing). */
   layerElements(): number;
+  /** The slowest game frame of each window of FRAME_SAMPLE_WINDOW play frames (stats, M1 PR I). */
+  sampleFrame?(ms: number): void;
 };
 
 export type RescanTrigger = "resize" | "rootResize" | "image" | "fonts" | "appearance" | "content";
@@ -394,6 +403,8 @@ export const startPlay = (o: PlayOptions) => {
     afterFrame.port1.close();
   });
 
+  let sampleFrames = 0;
+  let sampleMs = 0;
   const frame = (t: number) => {
     o.guard(() => {
       if (faultArmed) {
@@ -414,6 +425,12 @@ export const startPlay = (o: PlayOptions) => {
       if (world) {
         const ms = win.performance.now() - t0;
         maxFrameMs = Math.max(maxFrameMs, ms);
+        sampleMs = Math.max(sampleMs, ms);
+        if (++sampleFrames >= FRAME_SAMPLE_WINDOW) {
+          o.sampleFrame?.(sampleMs);
+          sampleFrames = 0;
+          sampleMs = 0;
+        }
         if (gameFrames.length < MAX_FRAME_RECORDS) gameFrames.push(ms);
         gameWork.draws = Math.max(gameWork.draws, drawsThisFrame);
       }

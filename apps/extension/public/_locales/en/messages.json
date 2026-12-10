@@ -263,9 +263,9 @@
     "message": "Back",
     "description": "Pause menu (M1 PR F)."
   },
-  "pausePrivacyStub": {
-    "message": "Choices about sharing play stats and crash reports arrive in a later update. Until then, nothing about your play leaves your browser.",
-    "description": "Pause menu (M1 PR F). The Privacy view until the consent switches land."
+  "pausePrivacyIntro": {
+    "message": "Anonymous play stats and crash reports help make the wizard better. They never include the pages you read, what's on them, or anything you type.",
+    "description": "Pause menu, Privacy (M1 PR I): above the two switches."
   },
   "control_left": {
     "message": "Move left",
@@ -364,5 +364,25 @@
         "example": "Ctrl+Shift+X"
       }
     }
+  },
+  "consentTitle": {
+    "message": "Before you play",
+    "description": "Consent card on the first summon (M1 PR I): its title."
+  },
+  "consentIntro": {
+    "message": "You can share anonymous play stats (how long you play, how smoothly the game runs) and crash reports. They never include the pages you read, what's on them, or anything you type. Both stay off unless you turn them on, and you can change them anytime: press Esc, then Privacy.",
+    "description": "Consent card on the first summon (M1 PR I)."
+  },
+  "consentStats": {
+    "message": "Share anonymous play stats",
+    "description": "Consent switch, on the card and in the pause menu's Privacy (M1 PR I)."
+  },
+  "consentCrashes": {
+    "message": "Send crash reports",
+    "description": "Consent switch, on the card and in the pause menu's Privacy (M1 PR I)."
+  },
+  "consentContinue": {
+    "message": "Play",
+    "description": "Consent card's button (M1 PR I): closes the card with the switches as set."
   }
 }
