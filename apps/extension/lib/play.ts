@@ -301,7 +301,7 @@ export const startPlay = (o: PlayOptions) => {
     const w = world.wizard;
     drawn = { x: prev.x + (w.x - prev.x) * plan.alpha, y: prev.y + (w.y - prev.y) * plan.alpha };
     o.draw(drawn.x, drawn.y, w.w, w.h);
-    o.props.draw();
+    o.props.draw({ x: drawn.x, y: drawn.y, w: w.w, h: w.h });
     drawsThisFrame++;
   };
 
