@@ -22,7 +22,7 @@ import {
   type GhostEvent,
   type GhostRun,
   type PageRef,
-  type Pos,
+  type GhostPos,
   type WirePos,
 } from "@webwiz/protocol";
 
@@ -51,7 +51,7 @@ export const createGhostRecorder = (o: GhostRecorderOptions) => {
     fixed + listBytes(b, nb) + base64Length(f) + listBytes(e, ne);
 
   /** The wire update for `pos`, adding its block if it fits; null if it doesn't or breaks the wire rules. */
-  const wireOf = (pos: Pos): { wire: WirePos; cost: { block: number; frame: number } } | null => {
+  const wireOf = (pos: GhostPos): { wire: WirePos; cost: { block: number; frame: number } } | null => {
     const block = blockOfPos(pos);
     const known = table.find(block);
     const id = known ?? table.blocks.length;
@@ -66,7 +66,7 @@ export const createGhostRecorder = (o: GhostRecorderOptions) => {
     return { wire, cost: { block: known === undefined ? utf8Length(JSON.stringify(block)) : -1, frame } };
   };
 
-  const pushFrame = (pos: Pos | null): boolean => {
+  const pushFrame = (pos: GhostPos | null): boolean => {
     let wire = last;
     let blockCost = -1;
     let frameCost = last ? encodeUpdate(last).length : 0;
@@ -104,7 +104,7 @@ export const createGhostRecorder = (o: GhostRecorderOptions) => {
       return !full && (start === null || t - start >= frames.length * GHOST_FRAME_MS);
     },
     /** The wizard's position at `t`, or null when it hangs on no block: fills every tick up to `t`. */
-    position(t: number, pos: Pos | null): void {
+    position(t: number, pos: GhostPos | null): void {
       if (full) return;
       if (start === null) {
         if (!pos || !wireOf(pos)) return;

@@ -9,6 +9,7 @@ import {
   ghostDurationMs,
   ghostPositions,
   GHOST_FRAME_MS,
+  GHOST_VERSION,
   isGhostRun,
   MAX_GHOST_BYTES,
   packFrames,
@@ -17,6 +18,8 @@ import {
   unpackFrames,
   utf8Length,
   type BlockRef,
+  type ElementRef,
+  type GhostPos,
   type GhostRun,
   type Pos,
   type WirePos,
@@ -28,8 +31,10 @@ const ground: WirePos = { mode: "ground", block: 0, at: { kind: "text", offset: 
 const boxGround: WirePos = { mode: "ground", block: 1, at: { kind: "box", u: 0, v: 1 }, facing: 1 }; // fractions on the 16-bit grid round-trip exactly
 const air: WirePos = { mode: "air", block: 1, ref: { kind: "text", offset: 3 }, dx: -2.5, dy: 1.25, vx: 40, vy: -120 };
 
+const sidebar: ElementRef = { el: "body > *:nth-child(3) > *:nth-child(2)" };
+
 const runOf = (frames: WirePos[], over: Partial<GhostRun> = {}): GhostRun => ({
-  v: 1,
+  v: GHOST_VERSION,
   page: { lang: "en", pageId: 1, rev: 2 },
   recordedAt: 0,
   widthPx: 1280,
@@ -78,6 +83,18 @@ describe("frames", () => {
     expect(fromWire(toWire(pos, 1), table.blocks)).toEqual(pos);
     expect(() => fromWire(toWire(pos, 3), table.blocks)).toThrow(RangeError);
   });
+
+  it("hang outside the article on an element: its path from body, a box anchor and an offset (ADR-024 amendment 1)", () => {
+    const table = createBlockTable();
+    const onSidebar: GhostPos = { mode: "ground", at: { kind: "box", block: sidebar, u: 0.25, v: 0 }, facing: 1 };
+    const besideIt: GhostPos = { mode: "air", ref: { kind: "box", block: sidebar, u: 1, v: 0.5 }, dx: 1.5, dy: -2, vx: 3, vy: 0 };
+    expect(table.idOf(block(9))).toEqual({ id: 0, added: true });
+    expect(table.idOf(sidebar)).toEqual({ id: 1, added: true });
+    expect(table.idOf({ el: sidebar.el })).toEqual({ id: 1, added: false });
+    expect(table.idOf({ el: "body > *:nth-child(4)" })).toEqual({ id: 2, added: true });
+    expect(fromWire(toWire(onSidebar, 1), table.blocks)).toEqual(onSidebar);
+    expect(fromWire(toWire(besideIt, 1), table.blocks)).toEqual(besideIt);
+  });
 });
 
 describe("a run", () => {
@@ -112,5 +129,25 @@ describe("a run", () => {
     expect(checkGhostRun(runOf([{ ...ground, block: 2 }]))).toMatch(/outside the table/);
     expect(checkGhostRun({ ...runOf([]), frames: toBase64(Uint8Array.of(0, 0, 0, 0, 8)) })).toMatch(/frames:/);
     expect(checkGhostRun({ ...runOf([]), frames: "not base64" })).toMatch(/frames:/);
+  });
+
+  it("is version 2: element entries in its table take box anchors only, and old runs don't pass", () => {
+    expect(GHOST_VERSION).toBe(2);
+    const onSidebar: WirePos = { mode: "ground", block: 2, at: { kind: "box", u: 0.5, v: 0 }, facing: 1 };
+    const withSidebar = runOf([ground, onSidebar], { blocks: [block(1), block(2), sidebar] });
+    expect(checkGhostRun(withSidebar)).toBeNull();
+    expect(isGhostRun(withSidebar)).toBe(true);
+    expect(GhostRunSchema.safeParse(withSidebar).success).toBe(true);
+    const textOnElement = runOf([{ ...ground, block: 2 }], { blocks: [block(1), block(2), sidebar] });
+    expect(checkGhostRun(textOnElement)).toMatch(/box anchor/);
+    expect(isGhostRun(textOnElement)).toBe(false);
+    for (const el of ["body", "body > div", "html > *:nth-child(1)", "body > *:nth-child(0)"]) {
+      const bad = runOf([], { blocks: [{ el }] });
+      expect(isGhostRun(bad), el).toBe(false);
+      expect(GhostRunSchema.safeParse(bad).success, el).toBe(false);
+    }
+    const v1 = { ...runOf([ground]), v: 1 };
+    expect(isGhostRun(v1)).toBe(false);
+    expect(GhostRunSchema.safeParse(v1).success).toBe(false);
   });
 });

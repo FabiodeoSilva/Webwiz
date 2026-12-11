@@ -5,9 +5,17 @@
 // Recording reads no layout: on a line, the sim's ground anchor already names the
 // block and character under the wizard (Section 5.7); in the air, or on anything
 // without characters (an image, a prop, a rule), the position hangs on the nearest
-// article line, as an ADR-001 air position in content em. A replay goes the other
-// way through the replaying page's level, so the echo stands on the same words
+// line, as an ADR-001 air position in content em. A replay goes the other way
+// through the replaying page's level, so the echo stands on the same words
 // whatever the width; anchors on an element's box fall back to the page's reading.
+//
+// Outside the article (ADR-024 amendment 1, M2 G1): a line of the header, a sidebar
+// or the footer has no article text to name, so the position hangs on the element
+// its block was read from (its structural path from `body`), as a box anchor across
+// the box its lines cover in the level, plus the air offset. A replay finds the
+// element by its path, then its block's lines in the replaying page's level. Over
+// the article (inside the box its lines cover) a point in the air still hangs on the
+// nearest article line, as in version 1; outside it, on the nearest line of any kind.
 import { REST_BLOCK_BASE } from "@webwiz/adapters";
 import {
   AIR_REANCHOR_LIMIT_EM,
@@ -15,11 +23,14 @@ import {
   MAX_BLOCK_UTF16_UNITS,
   SPEED_CAP_EM_S,
   ghostPositions,
+  isElementRef,
   type Anchor,
   type BlockRef,
+  type ElementRef,
+  type GhostAnchor,
   type GhostEvent,
+  type GhostPos,
   type GhostRun,
-  type Pos,
   type PropSnapshot,
   type Rest,
   type Throw,
@@ -28,61 +39,58 @@ import { createEchoProp, createInterpolationBuffer, createRemoteWizard, type Doc
 import { anchorOn, xOf, type Level, type PlatformInput, type Wizard } from "@webwiz/sim";
 
 export type Point = { x: number; y: number };
-/** The article's blocks by platform blockId and back (the scanner's). */
-export type BlockLookup = { refOf(blockId: number): BlockRef | null; idOf(ref: BlockRef): number | null };
+/**
+ * The page's blocks by platform blockId and back (the scanner's): the article's by
+ * their BlockRef, the rest of the page's by their element's structural path.
+ */
+export type BlockLookup = {
+  refOf(blockId: number): BlockRef | null;
+  idOf(ref: BlockRef): number | null;
+  /** The element entry of a block outside the article, or null. */
+  elementOf(blockId: number): ElementRef | null;
+  /** The blockId of the block read from an element entry's element on this page, or null. */
+  idOfElement(ref: ElementRef): number | null;
+};
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-const isArticleLine = (p: PlatformInput) => p.kind === "line" && p.blockId >= 0 && p.blockId < REST_BLOCK_BASE && p.charEnd > p.charStart;
+const isTextLine = (p: PlatformInput) => p.kind === "line" && p.blockId >= 0 && p.charEnd > p.charStart;
+const isArticleLine = (p: PlatformInput) => isTextLine(p) && p.blockId < REST_BLOCK_BASE;
 
-/** The article line nearest a document point, and the character on it nearest the point. */
-const nearestLine = (level: Level, x: number, y: number, blocks: BlockLookup) => {
+/** The line nearest a document point (the article's, unless `lines` says otherwise). */
+const nearestLine = (level: Level, x: number, y: number, lines: (p: PlatformInput) => boolean = isArticleLine) => {
   let best: { p: PlatformInput; d: number } | null = null;
   for (const p of level.platforms) {
-    if (!isArticleLine(p)) continue;
+    if (!lines(p)) continue;
     const dx = clamp(x, p.x0, p.x1) - x;
     const dy = p.y - y;
     const d = dx * dx + dy * dy;
     if (!best || d < best.d) best = { p, d };
   }
-  if (!best) return null;
-  const block = blocks.refOf(best.p.blockId);
+  return best?.p ?? null;
+};
+
+const textAt = (p: PlatformInput, x: number, blocks: BlockLookup) => {
+  const block = blocks.refOf(p.blockId);
   if (!block) return null;
-  const { charOffset } = anchorOn({ ...best.p, id: -1 }, x);
-  return { p: best.p, block, offset: Math.min(charOffset, MAX_BLOCK_UTF16_UNITS) };
+  const { charOffset } = anchorOn({ ...p, id: -1 }, x);
+  return { block, offset: Math.min(charOffset, MAX_BLOCK_UTF16_UNITS) };
 };
 
 /** A text anchor near a document point, from the level: for a bounce's keyframe. */
 export const anchorNear = (level: Level, blocks: BlockLookup, x: number, y: number): Anchor | null => {
-  const near = nearestLine(level, x, y, blocks);
-  return near ? { kind: "text", block: near.block, offset: near.offset } : null;
+  const p = nearestLine(level, x, y);
+  const at = p && textAt(p, x, blocks);
+  return at ? { kind: "text", block: at.block, offset: at.offset } : null;
 };
 
-/** The wizard's position for a run (ADR-001), or null when no article line is within the re-anchor limit. */
-export const ghostPosOf = (w: Wizard, level: Level, blocks: BlockLookup): Pos | null => {
-  const cx = w.x + w.w / 2;
-  const feet = w.y + w.h;
-  if (w.onGround && w.anchor && w.ground?.kind === "platform") {
-    const block = blocks.refOf(w.anchor.blockId);
-    if (block) return { mode: "ground", at: { kind: "text", block, offset: Math.min(w.anchor.charOffset, MAX_BLOCK_UTF16_UNITS) }, facing: w.facing };
-  }
-  const near = nearestLine(level, cx, feet, blocks);
-  if (!near) return null;
-  const em = level.contentEmPx;
-  const dx = (cx - xOf(near.p, near.offset)) / em;
-  const dy = (feet - near.p.y) / em;
-  if (!(Math.abs(dx) < AIR_REANCHOR_LIMIT_EM && Math.abs(dy) < AIR_REANCHOR_LIMIT_EM)) return null;
-  const speed = (v: number) => clamp(v / em, -SPEED_CAP_EM_S, SPEED_CAP_EM_S);
-  return { mode: "air", ref: { kind: "text", block: near.block, offset: near.offset }, dx, dy, vx: speed(w.vx), vy: speed(w.vy) };
-};
-
-/** Each level's article lines by block, built once per level. */
+/** Each level's text lines by block, built once per level. */
 const linesByBlock = new WeakMap<Level, Map<number, PlatformInput[]>>();
 const linesOf = (level: Level): Map<number, PlatformInput[]> => {
   let index = linesByBlock.get(level);
   if (!index) {
     index = new Map();
     for (const p of level.platforms) {
-      if (!isArticleLine(p)) continue;
+      if (!isTextLine(p)) continue;
       const list = index.get(p.blockId);
       if (list) list.push(p);
       else index.set(p.blockId, [p]);
@@ -90,6 +98,71 @@ const linesOf = (level: Level): Map<number, PlatformInput[]> => {
     linesByBlock.set(level, index);
   }
   return index;
+};
+
+/** The box the article's lines cover in a level, built once per level. */
+const articleBoxes = new WeakMap<Level, { x0: number; x1: number; y0: number; y1: number } | null>();
+const articleBoxOf = (level: Level) => {
+  if (!articleBoxes.has(level)) {
+    let box: { x0: number; x1: number; y0: number; y1: number } | null = null;
+    for (const p of level.platforms) {
+      if (!isArticleLine(p)) continue;
+      box = box ? { x0: Math.min(box.x0, p.x0), x1: Math.max(box.x1, p.x1), y0: Math.min(box.y0, p.y), y1: Math.max(box.y1, p.y) } : { x0: p.x0, x1: p.x1, y0: p.y, y1: p.y };
+    }
+    articleBoxes.set(level, box);
+  }
+  return articleBoxes.get(level)!;
+};
+const overArticle = (level: Level, x: number, y: number) => {
+  const box = articleBoxOf(level);
+  return box !== null && x >= box.x0 && x <= box.x1 && y >= box.y0 && y <= box.y1;
+};
+
+type Frame = { x: number; y: number; w: number; h: number };
+/** The box a block's lines cover in the level (left of the leftmost to right of the rightmost, top line to bottom line). */
+const frameOf = (level: Level, blockId: number): Frame | null => {
+  const lines = linesOf(level).get(blockId);
+  if (!lines?.length) return null;
+  const x = Math.min(...lines.map((p) => p.x0));
+  const y = Math.min(...lines.map((p) => p.y));
+  return { x, y, w: Math.max(...lines.map((p) => p.x1)) - x, h: Math.max(...lines.map((p) => p.y)) - y };
+};
+const across = (v: number, start: number, size: number) => (size > 0 ? clamp((v - start) / size, 0, 1) : 0);
+
+/** The wizard's position for a run (ADR-001), or null when no line is within the re-anchor limit. */
+export const ghostPosOf = (w: Wizard, level: Level, blocks: BlockLookup): GhostPos | null => {
+  const cx = w.x + w.w / 2;
+  const feet = w.y + w.h;
+  const em = level.contentEmPx;
+  if (w.onGround && w.anchor && w.ground?.kind === "platform") {
+    const block = blocks.refOf(w.anchor.blockId);
+    if (block) return { mode: "ground", at: { kind: "text", block, offset: Math.min(w.anchor.charOffset, MAX_BLOCK_UTF16_UNITS) }, facing: w.facing };
+    const element = blocks.elementOf(w.anchor.blockId);
+    const frame = element && frameOf(level, w.anchor.blockId);
+    if (element && frame) return { mode: "ground", at: { kind: "box", block: element, u: across(cx, frame.x, frame.w), v: across(feet, frame.y, frame.h) }, facing: w.facing };
+  }
+  const near = nearestLine(level, cx, feet, overArticle(level, cx, feet) ? isArticleLine : isTextLine);
+  if (!near) return null;
+  let ref: GhostAnchor;
+  let at: Point;
+  const text = near.blockId < REST_BLOCK_BASE ? textAt(near, cx, blocks) : null;
+  if (text) {
+    ref = { kind: "text", block: text.block, offset: text.offset };
+    at = { x: xOf(near, text.offset), y: near.y };
+  } else {
+    const element = blocks.elementOf(near.blockId);
+    const frame = element && frameOf(level, near.blockId);
+    if (!element || !frame) return null;
+    const u = across(cx, frame.x, frame.w);
+    const v = across(feet, frame.y, frame.h);
+    ref = { kind: "box", block: element, u, v };
+    at = { x: frame.x + u * frame.w, y: frame.y + v * frame.h };
+  }
+  const dx = (cx - at.x) / em;
+  const dy = (feet - at.y) / em;
+  if (!(Math.abs(dx) < AIR_REANCHOR_LIMIT_EM && Math.abs(dy) < AIR_REANCHOR_LIMIT_EM)) return null;
+  const speed = (v: number) => clamp(v / em, -SPEED_CAP_EM_S, SPEED_CAP_EM_S);
+  return { mode: "air", ref, dx, dy, vx: speed(w.vx), vy: speed(w.vy) };
 };
 
 /** Where a text anchor sits on this page's level: on the line holding its character, at the line's top. */
@@ -102,10 +175,21 @@ export const pointOfAnchor = (level: Level, blocks: BlockLookup, a: Anchor): Poi
   return line ? { x: xOf(line, a.offset), y: line.y } : null;
 };
 
+/** Where a run's anchor sits on this page: an element entry across its block's lines here, anything else as above. */
+const pointOfGhostAnchor = (level: Level, blocks: BlockLookup, a: GhostAnchor, fallback: (a: Anchor) => Point | null): Point | null => {
+  if (a.kind === "box" && isElementRef(a.block)) {
+    const id = blocks.idOfElement(a.block);
+    const frame = id === null ? null : frameOf(level, id);
+    return frame ? { x: frame.x + a.u * frame.w, y: frame.y + a.v * frame.h } : null;
+  }
+  const anchor = a as Anchor; // an article block's anchor
+  return pointOfAnchor(level, blocks, anchor) ?? fallback(anchor);
+};
+
 /** Where a position puts the wizard's feet (the middle of his bottom edge) on this page. */
-export const feetOf = (pos: Pos, level: Level, blocks: BlockLookup, fallback: (a: Anchor) => Point | null): Point | null => {
-  if (pos.mode === "ground") return pointOfAnchor(level, blocks, pos.at) ?? fallback(pos.at);
-  const ref = pointOfAnchor(level, blocks, pos.ref) ?? fallback(pos.ref);
+export const feetOf = (pos: GhostPos, level: Level, blocks: BlockLookup, fallback: (a: Anchor) => Point | null): Point | null => {
+  if (pos.mode === "ground") return pointOfGhostAnchor(level, blocks, pos.at, fallback);
+  const ref = pointOfGhostAnchor(level, blocks, pos.ref, fallback);
   return ref ? { x: ref.x + pos.dx * level.contentEmPx, y: ref.y + pos.dy * level.contentEmPx } : null;
 };
 

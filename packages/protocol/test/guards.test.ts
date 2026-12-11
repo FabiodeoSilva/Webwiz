@@ -64,11 +64,11 @@ const frames = G.toBase64(
   ]),
 );
 const ghostRun = {
-  v: 1,
+  v: 2,
   page: { lang: "en", pageId: 30654, rev: 1250000000 },
   recordedAt: 1765000000000,
   widthPx: 1280,
-  blocks: [block, blockKeyed],
+  blocks: [block, { el: "body > *:nth-child(2) > *:nth-child(5)" }],
   frames,
   events: [
     { t: 100, kind: "grab", grab: { obj: "l:p1", owner: "local", ownership: 1 }, snapshot: snapshots[0] },

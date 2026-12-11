@@ -13,4 +13,5 @@ export * from "./wikipedia/look.js";
 export * from "./wikipedia/targets.js";
 export * from "./wikipedia/hits.js";
 export * from "./wikipedia/pageActions.js";
+export * from "./wikipedia/paths.js";
 export * from "./wikipedia/skin.js";

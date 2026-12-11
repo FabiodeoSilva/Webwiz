@@ -552,6 +552,10 @@ export type Scanner = {
   blockRefOf(blockId: number): BlockRef | null;
   /** The blockId of a block named by its text hash and copy, in the text as read now; null when there's none. */
   blockIdOf(ref: BlockRef): number | null;
+  /** The element a block came from (M2 G1: a run's positions outside the article); null before the text is read. */
+  elementOfBlock(blockId: number): Element | null;
+  /** The blockId of the block read from `el`, or null. */
+  blockIdOfElement(el: Element): number | null;
 };
 
 type Job = { block: NormBlock<Node>; span: number; fragmenter: Fragmenter | null; fragments: Fragment[] };
@@ -622,6 +626,18 @@ export const createScanner = (o: ScannerOptions): Scanner => {
     r.byKey ??= new Map([...r.byIndex.values()].map((b) => [`${blockRef(b).fp}:${b.occ}`, b.index]));
     const index = r.byKey.get(`${ref.fp}:${ref.occ}`);
     return index === undefined ? null : index + (o.blockBase ?? 0);
+  };
+  const elementOfBlock = (blockId: number): Element | null => {
+    const index = blockId - (o.blockBase ?? 0);
+    return ((index >= 0 ? refIndex()?.byIndex.get(index)?.el : undefined) as Element | undefined) ?? null;
+  };
+  /** Element → blockId, built once per reading of the text. */
+  let byElement: { of: object; map: Map<Element, number> } | null = null;
+  const blockIdOfElement = (el: Element): number | null => {
+    const r = refIndex();
+    if (!r) return null;
+    if (byElement?.of !== r) byElement = { of: r, map: new Map([...r.byIndex.values()].map((b) => [b.el as Element, b.index + (o.blockBase ?? 0)])) };
+    return byElement.map.get(el) ?? null;
   };
   const skipped = (el: Element) => o.skip !== undefined && o.skip.contains(el);
   const invisible = (el: Element): boolean => {
@@ -982,6 +998,8 @@ export const createScanner = (o: ScannerOptions): Scanner => {
     solidOwner: (box) => owners.get(boxKey(box)) ?? null,
     blockRefOf,
     blockIdOf,
+    elementOfBlock,
+    blockIdOfElement,
     get lastWork() {
       return lastWork;
     },
