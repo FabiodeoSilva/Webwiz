@@ -11,8 +11,8 @@
 //
 // Layout is read here (rects, selectors), so every call runs in the task after the
 // frame (ADR-019).
-import { graphemeStarts, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
-import { HOLE_HIGHLIGHT, HOLE_SELECTOR, MAX_HIDDEN_ELEMENTS } from "@webwiz/protocol";
+import { graphemeStarts, structuralPath, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
+import { HOLE_HIGHLIGHT, MAX_HIDDEN_ELEMENTS } from "@webwiz/protocol";
 import { createHoleCatcher, type DocumentLayer, type HoleCatcher, type PageBox } from "@webwiz/render";
 import type { HoleRect, Level } from "@webwiz/sim";
 
@@ -56,19 +56,7 @@ export const createHoles = (o: HolesOptions) => {
   const toPage = (r: DOMRect): HoleRect => ({ x: r.left + o.win.scrollX, y: r.top + o.win.scrollY, w: r.width, h: r.height });
 
   /** Child positions from `body` (ADR-024, decision 6: the whole page): matches exactly this element, checked before use. */
-  const selectorOf = (el: Element): string | null => {
-    const root = o.doc.body;
-    if (!root?.contains(el) || el === root) return null;
-    const steps: string[] = [];
-    for (let e: Element = el; e !== root; e = e.parentElement!) {
-      if (!e.parentElement) return null;
-      steps.unshift(`*:nth-child(${[...e.parentElement.children].indexOf(e) + 1})`);
-    }
-    const selector = `body > ${steps.join(" > ")}`;
-    if (!HOLE_SELECTOR.test(selector)) return null;
-    const found = o.doc.querySelectorAll(selector);
-    return found.length === 1 && found[0] === el ? selector : null;
-  };
+  const selectorOf = (el: Element): string | null => structuralPath(o.doc, el);
 
   const rangesOf = (target: GrabTarget, reading: Reading): Range[] => {
     if (target.word) {

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Coordinator } from "../lib/sw/coordinator";
 import { handleMessage } from "../lib/sw/router";
-import { packFrames, toBase64 } from "@webwiz/protocol";
+import { GHOST_VERSION, packFrames, toBase64 } from "@webwiz/protocol";
 
 const RUNTIME = "ext-id";
 const sender = { id: RUNTIME, url: "https://en.wikipedia.org/wiki/Toaster", frameId: 0, tab: { id: 4, url: "https://en.wikipedia.org/wiki/Toaster" } };
@@ -135,7 +135,7 @@ describe("message router: every message is checked first (Section 10.1)", () => 
   it("keeps a checked ghost run and lists a page's runs (S12)", async () => {
     const c = fakeCoordinator();
     const frames = toBase64(packFrames([{ mode: "ground", block: 0, at: { kind: "text", offset: 1 }, facing: 1 }]));
-    const run = { v: 1, page, recordedAt: 1, widthPx: 1280, blocks: [{ fp: 1, occ: 0, sec: 2, ord: 0, quote: "x" }], frames, events: [] };
+    const run = { v: GHOST_VERSION, page, recordedAt: 1, widthPx: 1280, blocks: [{ fp: 1, occ: 0, sec: 2, ord: 0, quote: "x" }], frames, events: [] };
     expect(await handleMessage({ v: 1, t: "ghost.save", run }, sender, RUNTIME, c)).toEqual({ ok: true, data: null });
     expect(c.saveGhost).toHaveBeenCalledWith(run);
     expect(await handleMessage({ v: 1, t: "ghost.save", run: { ...run, blocks: [] } }, sender, RUNTIME, c)).toEqual({ ok: false, error: "invalid" }); // a frame outside the table

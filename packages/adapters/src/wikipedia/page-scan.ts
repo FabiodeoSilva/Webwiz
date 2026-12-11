@@ -109,6 +109,9 @@ export const createPageScanner = (o: PageScannerOptions): PageScanner => {
     // The article's blocks only: a run's anchors resolve against the article's text (ADR-001).
     blockRefOf: (blockId) => (blockId < REST_BLOCK_BASE ? article.blockRefOf(blockId) : null),
     blockIdOf: (ref) => article.blockIdOf(ref),
+    // The rest's blocks only: outside the article a run's positions hang on elements (M2 G1, ADR-024 amendment 1).
+    elementOfBlock: (blockId) => (blockId >= REST_BLOCK_BASE ? (rest?.elementOfBlock(blockId) ?? null) : null),
+    blockIdOfElement: (el) => rest?.blockIdOfElement(el) ?? null,
     get progress() {
       const a = article.progress;
       const r = rest?.progress ?? { scanned: 0, total: 0, maxStepMs: 0 };

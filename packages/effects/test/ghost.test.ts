@@ -30,7 +30,7 @@ describe("the ghost recorder", () => {
     expect(positions).toHaveLength(5);
     expect(positions.slice(0, 4).every((p) => p.mode === "ground")).toBe(true);
     expect(positions[4]).toMatchObject({ mode: "air", dx: 3 });
-    expect(r.run()!.blocks.map((b) => b.fp)).toEqual([1, 2]);
+    expect(r.run()!.blocks.map((b) => ("fp" in b ? b.fp : b.el))).toEqual([1, 2]);
   });
 
   it("keeps room messages, timed from the start and sorted (a throw is known only when it lands)", () => {

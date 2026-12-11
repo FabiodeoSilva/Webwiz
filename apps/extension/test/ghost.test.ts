@@ -1,13 +1,18 @@
 // Ghost runs in the game (S12): positions from the level, and back on another layout.
+import { REST_BLOCK_BASE } from "@webwiz/adapters";
 import type { BlockRef } from "@webwiz/protocol";
 import { buildLevel, type PlatformInput, type Wizard } from "@webwiz/sim";
 import { describe, expect, it } from "vitest";
 import { feetOf, flightAt, ghostPosOf, pointOfAnchor, type BlockLookup } from "../lib/ghost";
 
 const ref = (id: number): BlockRef => ({ fp: 1000 + id, occ: 0, sec: 1, ord: id, quote: `block ${id}` });
+const SIDEBAR = REST_BLOCK_BASE + 3;
+const SIDEBAR_PATH = "body > *:nth-child(4) > *:nth-child(2)";
 const blocks: BlockLookup = {
   refOf: (id) => (id >= 0 && id < 10 ? ref(id) : null),
   idOf: (r) => (r.fp >= 1000 && r.fp < 1010 ? r.fp - 1000 : null),
+  elementOf: (id) => (id === SIDEBAR ? { el: SIDEBAR_PATH } : null),
+  idOfElement: (e) => (e.el === SIDEBAR_PATH ? SIDEBAR : null),
 };
 
 /** Block 0 has 120 characters, wrapped at `perLine` characters of 8 px, lines 20 px apart from y = 100. */
@@ -60,6 +65,50 @@ describe("positions from the level (S12)", () => {
   it("an anchor the level can't place falls back to the page's reading", () => {
     const pos = { mode: "ground" as const, at: { kind: "box" as const, block: ref(0), u: 0.5, v: 0 }, facing: 1 as const };
     expect(feetOf(pos, layout(60), blocks, () => ({ x: 7, y: 8 }))).toEqual({ x: 7, y: 8 });
+  });
+});
+
+describe("positions outside the article (M2 G1, ADR-024 amendment 1)", () => {
+  /** The article's block 0 (as `layout`) beside a sidebar block of 3 links, 100 px wide, its lines 24 px apart from `top`. */
+  const withSidebar = (perLine: number, left: number, top: number) => {
+    const article = layout(perLine);
+    const sidebar: PlatformInput[] = [0, 1, 2].map((i) => ({ x0: left, x1: left + 100 - i * 20, y: top + i * 24, blockId: SIDEBAR, charStart: i * 10, charEnd: i * 10 + 8, kind: "line" }));
+    return buildLevel({ platforms: [...article.platforms, ...sidebar], solids: [], width: 2400, height: 6000, contentEmPx: 16 });
+  };
+
+  it("standing on a sidebar line: the element's path and a spot across its lines, not the nearest article line", () => {
+    const level = withSidebar(60, 1500, 300);
+    const sidebarLine = level.platforms.find((p) => p.blockId === SIDEBAR && p.y === 324)!;
+    const w = wizard({ x: 1525 - 9, y: 324 - 44, onGround: true, ground: { kind: "platform", id: sidebarLine.id }, anchor: { blockId: SIDEBAR, charOffset: 13 }, facing: 1 });
+    const pos = ghostPosOf(w, level, blocks)!;
+    expect(pos).toEqual({ mode: "ground", at: { kind: "box", block: { el: SIDEBAR_PATH }, u: 0.25, v: 0.5 }, facing: 1 });
+    expect(feetOf(pos, level, blocks, noFallback)).toEqual({ x: 1525, y: 324 });
+    // Another width: the article reflows and the sidebar sits elsewhere; the echo stays on the same sidebar line.
+    expect(feetOf(pos, withSidebar(20, 1900, 180), blocks, noFallback)).toEqual({ x: 1925, y: 204 });
+  });
+
+  it("in the air beside the sidebar: the element plus an offset in em", () => {
+    const level = withSidebar(60, 1500, 300);
+    const w = wizard({ x: 1600 - 9, y: 300 - 44 - 48, vx: 32 });
+    const pos = ghostPosOf(w, level, blocks)!;
+    expect(pos).toMatchObject({ mode: "air", ref: { kind: "box", block: { el: SIDEBAR_PATH }, u: 1, v: 0 }, dx: 0, dy: -3, vx: 2 });
+    expect(feetOf(pos, withSidebar(20, 1900, 180), blocks, noFallback)).toEqual({ x: 2000, y: 132 });
+  });
+
+  it("over the article, the air still hangs on an article line, even with a sidebar line nearer", () => {
+    // Block 0's lines span x 10..490, y 100..120; a sidebar line just inside its box, nearer the point.
+    const article = layout(60);
+    const level = buildLevel({ platforms: [...article.platforms, { x0: 300, x1: 400, y: 112, blockId: SIDEBAR, charStart: 0, charEnd: 8, kind: "line" }], solids: [], width: 2400, height: 6000, contentEmPx: 16 });
+    const pos = ghostPosOf(wizard({ x: 350 - 9, y: 110 - 44 }), level, blocks)!;
+    expect(pos).toMatchObject({ mode: "air", ref: { kind: "text", block: ref(0) } });
+  });
+
+  it("an element that isn't on the replaying page places nothing (the echo holds)", () => {
+    const pos = { mode: "ground" as const, at: { kind: "box" as const, block: { el: "body > *:nth-child(9)" }, u: 0.5, v: 0 }, facing: 1 as const };
+    expect(feetOf(pos, withSidebar(60, 1500, 300), blocks, () => ({ x: 1, y: 1 }))).toBeNull();
+    // Found, but its lines aren't scanned yet: nothing either.
+    const ground = { ...pos, at: { ...pos.at, block: { el: SIDEBAR_PATH } } };
+    expect(feetOf(ground, layout(60), blocks, () => ({ x: 1, y: 1 }))).toBeNull();
   });
 });
 

@@ -6,7 +6,7 @@
 // countable part: every position placed, the thrown object at rest on its words.
 import { mkdirSync, rmSync } from "node:fs";
 import type { Page, Worker } from "@playwright/test";
-import { ghostBytes, isGhostRun, MAX_GHOST_BYTES, type GhostRun } from "@webwiz/protocol";
+import { ghostBytes, ghostPositions, isGhostRun, MAX_GHOST_BYTES, type GhostRun } from "@webwiz/protocol";
 import { articleUrl, expect, gameCall, gameStatus, pressMenu, test, toggleGame } from "./fixtures";
 import { headingPoint } from "./support/grab";
 
@@ -27,6 +27,8 @@ const summon = async (page: Page, sw: Worker) => {
   await page.goto(TOASTER);
   await toggleGame(sw, TOASTER);
   await expect.poll(async () => (await gameStatus(sw, TOASTER))?.wizard.ground, { timeout: 15_000 }).toBe("platform");
+  // The whole page scanned: positions on the sidebar place only once its lines are in the level (M2 G1).
+  await expect.poll(async () => (await gameStatus(sw, TOASTER))?.scan.complete, { timeout: 20_000 }).toBe(true);
 };
 
 const storedRuns = (sw: Worker) =>
@@ -103,7 +105,16 @@ for (const width of WIDTHS) {
       }
       await expect.poll(async () => (await status(serviceWorker)).ghost.replay?.props[0]?.mode ?? "gone", { timeout: 10_000 }).toBe("resting");
       const replay = (await status(serviceWorker)).ghost.replay!;
-      expect(replay.unplaced).toBe(0); // every position's words are on this page, at this width
+      // Every position's words are on this page, at this width. The run ends walking off the
+      // article onto the left sidebar (the table of contents): since M2 G1 those positions hang
+      // on the sidebar's elements, and at 768 px, where Vector 2022 hides the sidebar, exactly
+      // those place nothing.
+      const onElements = ghostPositions(run).filter((p) => "el" in (p.mode === "ground" ? p.at.block : p.ref.block)).length;
+      const sidebarShown = await page.evaluate(() => {
+        const r = document.querySelector(".vector-toc")?.getBoundingClientRect();
+        return r !== undefined && r.width > 0 && r.height > 0;
+      });
+      expect(replay.unplaced).toBe(sidebarShown ? 0 : onElements);
       expect(replay.frames).toBe(replay.of);
 
       // The thrown heading rests over the words it landed on at 1280 px.
