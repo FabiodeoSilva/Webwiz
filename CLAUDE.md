@@ -14,6 +14,7 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 - `docs/architecture/ADR-023-holes-and-tangible-props.md`: holes, tangible props, props that work like their elements (playtest round 2). Folded into the extension doc at M1's end.
 - `docs/architecture/ADR-024-everything-is-playable.md`: every element, every page, every edition, one meaning per key (playtest round 3). Folded in at M1's end.
 - `docs/architecture/ADR-025-movement-2.md`: Movement 2.0, the move set and its keys (M2 track B).
+- `docs/architecture/ADR-026-the-open-web.md`: every website; links as the player's own click; M3 combat, then M4 the open web.
 - **Read by section, never a whole doc** (they're about 290 KB together): `pnpm doc --index` lists every section; `pnpm doc "ADR-016"` or `pnpm doc "5.8"` prints one.
 - The extension doc wins on implementation detail; the ADR doc wins on cross-cutting decisions.
 - If the work needs something the docs don't cover, or would contradict them, stop and ask, or propose the doc change in the same PR. Don't invent architecture in code.
@@ -27,11 +28,11 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 5. **Shared or saved state goes through the `Authority` interface** as request → confirm or reject (ADR-011). Never assume instant success; the end-to-end suite runs with 250 ms of injected latency.
 6. **The service worker is the only writer of `chrome.storage`**, using `expectedRev`. It keeps no state in variables and registers every listener synchronously at the top level. Never use the content script's `localStorage` or IndexedDB: they belong to Wikipedia's origin.
 7. **Content is data; behavior is code.** Remote config is declarative JSON only. No `eval`, no remote code, no interpreter for fetched data (Chrome Web Store policy for Manifest V3). Zod stays out of `game.js`: the service worker validates messages, and the game uses hand-written guards from `protocol`.
-8. **Real page actions only through the allowlist** in `adapters/wikipedia/pageActions.ts`, which denies by default. Never trigger forms, submits, edit or account actions, or links that leave the wiki.
+8. **Real page actions only through the allowlist** in `adapters/wikipedia/pageActions.ts`, which denies by default. F follows any normal `http(s)` link, like the player's own click, on any site (ADR-026). Never press buttons, submit forms, follow `javascript:`/`data:`/`blob:`/`mailto:` or `download` links, or act inside forms and editable areas.
 9. **Text extraction is the protocol** (ADR-001). Normalization v1 is frozen at `normVersion` 5 (English): any change to the output of `protocol/normalize` needs an ADR-001 amendment, a `normVersion` bump, regenerated golden files and a migration of stored anchors. Offsets count UTF-16 code units. Other editions play too; their saved anchors resolve at most medium until they have goldens (ADR-024).
-10. **Required permissions are frozen:** `storage`, `scripting` and `https://*.wikipedia.org/*` (ADR-014). New access goes in optional permissions, requested in game on a player's click.
+10. **Required permissions are frozen:** `storage`, `scripting` and `https://*.wikipedia.org/*` (ADR-014), plus `activeTab` from M4 (ADR-026, no install warning). Every other site goes through the optional all-sites permission, requested in game on a player's click.
 11. **Telemetry is opt-in and closed:** only metrics on the closed list, never URLs, titles, page or revision IDs, or any text.
-12. **Assets ship inside `game.js` as bytes.** Nothing of ours is fetched by URL; only Wikipedia's own images load, from `upload.wikimedia.org` or `thumb.wikimedia.org` (exact hosts, https).
+12. **Assets ship inside `game.js` as bytes.** Nothing of ours is fetched by URL; only the pages' own images load: on Wikipedia from `upload.wikimedia.org` or `thumb.wikimedia.org` (exact hosts, https); on the open web (M4) from the image's own site, https only (ADR-026).
 13. **Season 0 saved items** carry `origin: "local"` and `season: "s0"` (ADR-011).
 14. **No Wikipedia marks** in our names, icons or art; in the game it's "the Great Library". All interface text lives in locale files.
 
