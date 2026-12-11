@@ -104,7 +104,7 @@ test("the camera follows the wizard 40% from the top, lets the player scroll awa
   await page.waitForTimeout(800);
   expect(await pageScrollY(page)).toBe(away); // no fight over the scroll position
 
-  await page.keyboard.press("KeyC");
+  await page.keyboard.press("KeyH");
   await expect.poll(followed).toBe(true);
   expect((await status(serviceWorker)).camera).toBe("attached");
 });

@@ -30,6 +30,10 @@ const TUNING: Tuning = {
   airJumps: 0,
   holeFeetFraction: 0.6,
   healAfter: 15,
+  wallSlideSpeed: 160,
+  wallJumpSpeed: 760,
+  wallJumpAngle: 60,
+  wallJumpLock: 0.12,
 };
 const PHYS: PropPhysics = {
   density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 },

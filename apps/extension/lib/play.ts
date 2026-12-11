@@ -650,6 +650,10 @@ export const startPlay = (o: PlayOptions) => {
       win.cancelAnimationFrame(raf);
       input.releaseAll();
     },
+    /** Brings the camera back to the wizard on the next frame (the pause menu's entry; H in play). */
+    recenter: () => {
+      recenter = true;
+    },
     /** Starts the loop again, unless the tab is hidden (it starts when shown). */
     unpause: () => {
       if (!paused) return;

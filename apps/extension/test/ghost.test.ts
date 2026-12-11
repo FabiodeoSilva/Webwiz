@@ -22,7 +22,7 @@ const layout = (perLine: number) => {
 };
 
 const wizard = (over: Partial<Wizard>): Wizard =>
-  ({ x: 0, y: 0, w: 18, h: 44, vx: 0, vy: 0, facing: 1, onGround: false, ground: null, coyote: 0, jumpBuffer: 0, runHeld: 0, airJumpsLeft: 0, droppingThrough: null, droppingProp: null, anchor: null, ...over }) as Wizard;
+  ({ x: 0, y: 0, w: 18, h: 44, vx: 0, vy: 0, facing: 1, onGround: false, ground: null, coyote: 0, jumpBuffer: 0, runHeld: 0, airJumpsLeft: 0, droppingThrough: null, droppingProp: null, wall: 0, wallSide: 1, wallCoyote: 0, wallLock: 0, anchor: null, ...over }) as Wizard;
 
 const noFallback = () => null;
 

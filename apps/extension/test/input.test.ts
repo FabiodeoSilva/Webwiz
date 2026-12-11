@@ -94,7 +94,7 @@ describe("keys → commands (Section 5.11)", () => {
 
   it("reports recenter without making a command", () => {
     const input = createKeyInput(DEFAULT_BINDINGS);
-    expect(press(input, "KeyC")).toBe("recenter");
+    expect(press(input, "KeyH")).toBe("recenter");
     expect(input.drain()).toEqual([]);
   });
 });

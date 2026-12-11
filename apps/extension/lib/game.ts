@@ -491,6 +491,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         title: message("pauseTitle"),
         resume: message("pauseResume"),
         echo: message("pauseEcho"),
+        recenter: message("pauseRecenter"),
         controls: message("pauseControls"),
         privacy: message("pausePrivacy"),
         dismiss: message("pauseDismiss"),
@@ -512,6 +513,10 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         echo: () => {
           unpause();
           raceEcho();
+        },
+        recenter: () => {
+          unpause();
+          play.recenter();
         },
         dismiss: () => end(),
         consentChanged: (telemetry, crashReports) => setConsent(telemetry, crashReports),
