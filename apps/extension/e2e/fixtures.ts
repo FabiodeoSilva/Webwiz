@@ -205,7 +205,7 @@ export const pierceTexts = async (context: BrowserContext, page: Page): Promise<
 };
 
 /** The pause menu's buttons, in order: Esc focuses the first, Tab moves down. */
-export const MENU = ["resume", "controls", "privacy", "echo", "dismiss"] as const;
+export const MENU = ["resume", "controls", "privacy", "echo", "recenter", "dismiss"] as const;
 
 /** Opens the pause menu with Esc and presses one of its buttons, keyboard only. */
 export const pressMenu = async (page: Page, button: (typeof MENU)[number]): Promise<void> => {

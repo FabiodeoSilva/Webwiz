@@ -251,6 +251,10 @@
     "message": "Race your echo",
     "description": "Pause menu: replays your last run on this page as a translucent echo beside you (S12)."
   },
+  "pauseRecenter": {
+    "message": "Bring the camera back",
+    "description": "Pause menu: centres the view on the wizard again and plays on (ADR-025; H in play)."
+  },
   "pauseControls": {
     "message": "Controls",
     "description": "Pause menu (M1 PR F)."
@@ -282,6 +286,10 @@
   "control_jump": {
     "message": "Jump",
     "description": "Pause menu (M1 PR F). Controls."
+  },
+  "control_wallJump": {
+    "message": "Wall jump: hold toward a wall while falling to slide down it, then jump off it",
+    "description": "Pause menu. Controls (ADR-025, M2 B1). Shown with the jump keys."
   },
   "control_drop": {
     "message": "Drop through the ledge you stand on",

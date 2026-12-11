@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { DEFAULT_BINDINGS } from "@webwiz/content";
 import { controlsList, shortcutLine } from "../lib/controls";
-import { articleUrl, expect, gameStatus, pierceTexts, pressMenu, serialize, test, toggleGame } from "./fixtures";
+import { MENU, articleUrl, expect, gameStatus, pierceTexts, pressMenu, serialize, test, toggleGame } from "./fixtures";
 
 const MESSAGES = JSON.parse(readFileSync(new URL("../public/_locales/en/messages.json", import.meta.url), "utf8")) as Record<
   string,
@@ -86,9 +86,9 @@ test("the menu by keyboard: Controls shows the keys and the shortcut, Privacy th
   await page.keyboard.press("Enter");
   expect(await gameStatus(serviceWorker, KETTLE)).toMatchObject({ paused: false, menu: null });
 
-  // Tab stays in the menu: five Tabs from Resume come back to it.
+  // Tab stays in the menu: a Tab per button from Resume comes back to it.
   await page.keyboard.press("Escape");
-  for (let i = 0; i < 5; i++) await page.keyboard.press("Tab");
+  for (let i = 0; i < MENU.length; i++) await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   expect(await gameStatus(serviceWorker, KETTLE)).toMatchObject({ paused: false, menu: null });
 

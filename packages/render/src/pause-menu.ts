@@ -38,6 +38,8 @@ export type PauseMenuStrings = {
   resume: string;
   /** Race the echo of your last run on this page (S12). */
   echo: string;
+  /** Bring the camera back to the wizard (ADR-025: also on H). */
+  recenter: string;
   controls: string;
   privacy: string;
   dismiss: string;
@@ -63,6 +65,8 @@ export type PauseMenuActions = {
   resume(): void;
   /** Race your echo: the game replays your last run here and plays on (S12). */
   echo(): void;
+  /** Bring the camera back to the wizard and play on (ADR-025). */
+  recenter(): void;
   dismiss(): void;
   /** Controls opened: the caller asks for the shortcut, then calls setShortcut. */
   controlsOpened(): void;
@@ -156,7 +160,7 @@ export const createPauseMenu = (screen: ScreenLayer, strings: PauseMenuStrings, 
   const privacySwitches = switchPair(() => actions.consentChanged(privacySwitches.stats.input.checked, privacySwitches.crashes.input.checked));
   const cardSwitches = switchPair(null);
   views.main = make("div", "main");
-  views.main.append(button(strings.resume, () => actions.resume()), controlsButton, privacyButton, button(strings.echo, () => actions.echo()), button(strings.dismiss, () => actions.dismiss()));
+  views.main.append(button(strings.resume, () => actions.resume()), controlsButton, privacyButton, button(strings.echo, () => actions.echo()), button(strings.recenter, () => actions.recenter()), button(strings.dismiss, () => actions.dismiss()));
 
   views.controls = make("div", "controls");
   const list = make("dl");

@@ -8,7 +8,7 @@ import type { Action } from "@webwiz/content";
  * In the order the menu lists them (ADR-024, decision 1's table); the mouse in the
  * reach ring, then Esc (pause, the game's own key), after them.
  */
-const ORDER: readonly Action[] = ["left", "right", "jump", "drop", "grab", "putDown", "interact", "travel", "bag", "inspect", "cycle", "recenter"];
+const ORDER: readonly (Action | "wallJump")[] = ["left", "right", "jump", "wallJump", "drop", "grab", "putDown", "interact", "travel", "bag", "inspect", "cycle", "recenter"];
 const ARROWS: Readonly<Record<string, string>> = { ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓" };
 /** Keys with a name in the locale file. */
 const NAMED: Readonly<Record<string, string>> = { Space: "keySpace", Tab: "keyTab", Escape: "keyEsc" };
@@ -27,7 +27,8 @@ export const controlsList = (bindings: Readonly<Record<string, Action>>, t: T): 
   const rows = ORDER.map((action): [string, string] => [
     t(`control_${action}`),
     codes
-      .filter(([, a]) => a === action)
+      // A wall jump is a jump (ADR-025): the same keys, against a wall you slide down.
+      .filter(([, a]) => a === (action === "wallJump" ? "jump" : action))
       .map(([code]) => keyLabel(code, t))
       .join(" / "),
   ]).filter(([, keys]) => keys !== "");

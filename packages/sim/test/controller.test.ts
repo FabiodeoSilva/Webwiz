@@ -37,6 +37,10 @@ const TUNING: Tuning = {
   airJumps: 0,
   holeFeetFraction: 0.6,
   healAfter: 15,
+  wallSlideSpeed: 160,
+  wallJumpSpeed: 760,
+  wallJumpAngle: 60,
+  wallJumpLock: 0.12,
 };
 
 const line = (x0: number, x1: number, y: number, blockId = 0, charStart = 0, charEnd = 100) =>

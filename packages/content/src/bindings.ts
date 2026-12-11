@@ -16,7 +16,8 @@ export const DEFAULT_BINDINGS: Readonly<Record<string, Action>> = {
   // Down only drops through the platform underfoot.
   ArrowDown: "drop",
   KeyS: "drop",
-  KeyC: "recenter",
+  // H recenters the camera (ADR-025: C is crouch from B4).
+  KeyH: "recenter",
   // E grabs the outlined word or element, or throws what's held; R puts it down.
   KeyE: "grab",
   KeyR: "putDown",

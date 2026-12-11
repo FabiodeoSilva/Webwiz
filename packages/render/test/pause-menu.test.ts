@@ -6,6 +6,7 @@ const STRINGS: PauseMenuStrings = {
   title: "Paused",
   resume: "Resume",
   echo: "Race your echo",
+  recenter: "Bring the camera back",
   controls: "Controls",
   privacy: "Privacy",
   dismiss: "Dismiss the wizard",
@@ -36,7 +37,7 @@ beforeEach(() => {
 
 const setup = () => {
   const screen = createScreenLayer(doc, "ww-s1");
-  const actions = { resume: vi.fn(), echo: vi.fn(), dismiss: vi.fn(), controlsOpened: vi.fn(), consentChanged: vi.fn(), consentAnswered: vi.fn(), claimAnswered: vi.fn() };
+  const actions = { resume: vi.fn(), echo: vi.fn(), recenter: vi.fn(), dismiss: vi.fn(), controlsOpened: vi.fn(), consentChanged: vi.fn(), consentAnswered: vi.fn(), claimAnswered: vi.fn() };
   const menu = createPauseMenu(screen, STRINGS, actions);
   const panel = screen.root.querySelector(".pause") as HTMLElement;
   const buttons = () => [...panel.querySelectorAll("button")].filter((b) => !b.closest("[hidden]"));
@@ -58,14 +59,14 @@ describe("pause menu (M1 PR F; ADR-021, decision 6)", () => {
     expect(panel.querySelector(`#${panel.getAttribute("aria-labelledby")}`)?.textContent).toBe("Paused");
   });
 
-  it("offers Resume, Controls, Privacy, Race your echo and Dismiss, and moves focus to Resume", () => {
+  it("offers Resume, Controls, Privacy, Race your echo, Bring the camera back and Dismiss, and moves focus to Resume", () => {
     const { menu, buttons, focused } = setup();
     menu.open();
-    expect(buttons().map((b) => b.textContent)).toEqual(["Resume", "Controls", "Privacy", "Race your echo", "Dismiss the wizard"]);
+    expect(buttons().map((b) => b.textContent)).toEqual(["Resume", "Controls", "Privacy", "Race your echo", "Bring the camera back", "Dismiss the wizard"]);
     expect(focused()).toBe(buttons()[0]);
   });
 
-  it("calls resume, echo and dismiss from their buttons", () => {
+  it("calls resume, echo, recenter and dismiss from their buttons", () => {
     const { menu, buttons, actions } = setup();
     menu.open();
     buttons()[0]!.click();
@@ -73,6 +74,8 @@ describe("pause menu (M1 PR F; ADR-021, decision 6)", () => {
     buttons()[3]!.click();
     expect(actions.echo).toHaveBeenCalledOnce();
     buttons()[4]!.click();
+    expect(actions.recenter).toHaveBeenCalledOnce();
+    buttons()[5]!.click();
     expect(actions.dismiss).toHaveBeenCalledOnce();
   });
 
@@ -155,7 +158,7 @@ describe("pause menu (M1 PR F; ADR-021, decision 6)", () => {
       return e;
     };
     expect(tab(true).defaultPrevented).toBe(true);
-    expect(focused()).toBe(buttons()[4]);
+    expect(focused()).toBe(buttons()[5]);
     expect(tab().defaultPrevented).toBe(true);
     expect(focused()).toBe(buttons()[0]);
     void panel;

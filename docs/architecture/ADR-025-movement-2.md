@@ -51,4 +51,5 @@ Everything else in ADR-024's table is unchanged. The controls card and locale te
 ### Action items
 
 1. [ ] B1 wall slide and wall jump · B2 ledge grab · B3 double jump on · B4 sprint, crouch and slide · B5 snap (M2 plan, track B), each after the owner's feel check on the one before.
-2. [ ] The controls card, locale texts and the pause menu's recenter entry with B1.
+2. [x] The controls card, locale texts and the pause menu's recenter entry with B1.
+   - **As built (B1):** H recenters (C is free until B4); the pause menu's "Bring the camera back" sits before Dismiss; the controls card lists "Wall jump" with the jump keys.

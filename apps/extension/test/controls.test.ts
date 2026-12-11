@@ -19,7 +19,9 @@ describe("pause menu controls (M1 PR F)", () => {
   it("lists every bound action with all its keys, then the mouse in the reach ring, then pause (ADR-024, decision 1)", () => {
     const rows = controlsList(DEFAULT_BINDINGS, t);
     const bound = new Set(Object.values(DEFAULT_BINDINGS));
-    expect(rows).toHaveLength(bound.size + 3);
+    expect(rows).toHaveLength(bound.size + 1 + 3); // and the wall jump (ADR-025), on the jump keys
+    expect(rows.find(([a]) => a === t("control_wallJump"))?.[1]).toBe("↑ / W / Space");
+    expect(rows.find(([a]) => a === t("control_recenter"))?.[1]).toBe("H");
     expect(rows.find(([a]) => a === t("control_drop"))?.[1]).toBe("↓ / S");
     expect(rows.find(([a]) => a === t("control_putDown"))?.[1]).toBe("R");
     expect(rows.find(([a]) => a === t("control_travel"))?.[1]).toBe("V");

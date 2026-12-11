@@ -11,6 +11,11 @@
 // caller hands over this step's prop surfaces (after Planck's step) in
 // world.surfaces; standing on one carries the wizard with it, a jump adds its
 // velocity, and walking into its side or rising into it from below passes through.
+// Walls (ADR-025, B1): a solid's side or the level's left or right edge. Holding
+// toward one in the air slides down it no faster than wallSlideSpeed; a jump kicks
+// off it at wallJumpAngle, gives the air jumps back and, for wallJumpLock, ignores
+// sideways input and won't catch that wall again. Coyote time and jump buffering
+// apply to wall jumps too. Text lines, one-way platforms and props aren't walls.
 
 import type { Tuning } from "@webwiz/content";
 import { SPEED_CAP_EM_S, type Command } from "@webwiz/protocol";
@@ -75,6 +80,14 @@ export type Wizard = {
   droppingThrough: number | null;
   /** A prop being dropped through (down), ignored until the wizard is below its top. */
   droppingProp: number | null;
+  /** The wall the wizard is on, in the air and holding toward it: −1 on his left, 1 on his right, 0 none (ADR-025). */
+  wall: -1 | 0 | 1;
+  /** The side of the last wall touched: a wall jump kicks away from it. */
+  wallSide: -1 | 1;
+  /** Seconds left in which a jump still kicks off the last wall touched. */
+  wallCoyote: number;
+  /** Seconds left of a wall jump's lock: sideways input ignored, and the wall left not caught again. */
+  wallLock: number;
   anchor: GroundAnchor | null;
 };
 
@@ -106,6 +119,10 @@ export const createWorld = (level: Level, tuning: Tuning, spawn: { x: number; y:
     airJumpsLeft: tuning.airJumps,
     droppingThrough: null,
     droppingProp: null,
+    wall: 0,
+    wallSide: 1,
+    wallCoyote: 0,
+    wallLock: 0,
     anchor: null,
   },
   held: { x: 0, jump: false, crouch: false },
@@ -169,6 +186,19 @@ const footing = (w: Wizard, q: PropSurface): { y: number; steep: -1 | 0 | 1 } | 
  */
 const TOUCH_PX = 1e-6;
 
+/**
+ * Whether a wall touches the wizard's side (−1 left, 1 right): the level's edge, or a
+ * solid's side beside him that overlaps his height.
+ */
+const touchesWall = (world: World, side: -1 | 1): boolean => {
+  const { wizard: w, level } = world;
+  const edge = side === 1 ? w.x + w.w : w.x;
+  if (side === 1 ? edge >= level.width - TOUCH_PX : edge <= TOUCH_PX) return true;
+  return level
+    .solidsIn(edge - TOUCH_PX, w.y, edge + TOUCH_PX, w.y + w.h)
+    .some((s) => Math.abs((side === 1 ? s.x : s.x + s.w) - edge) <= TOUCH_PX && w.y < s.y + s.h - TOUCH_PX && w.y + w.h > s.y + TOUCH_PX);
+};
+
 /** What the wizard is standing on right now, if anything. */
 const supportAt = (world: World): Ground | null => {
   const { wizard: w, level } = world;
@@ -205,6 +235,8 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
   }
   w.jumpBuffer = pressed ? t.jumpBuffer : Math.max(0, w.jumpBuffer - dt);
   w.coyote = w.onGround ? t.coyoteTime : Math.max(0, w.coyote - dt);
+  w.wallCoyote = w.wall !== 0 ? t.coyoteTime : Math.max(0, w.wallCoyote - dt);
+  w.wallLock = w.wallLock - dt > 1e-9 ? w.wallLock - dt : 0; // no float remainder past the step it ends on
 
   // 2. Drop through a platform (a down press; down does nothing else, ADR-024 decision 1), or jump.
   const dropThrough = () => {
@@ -227,18 +259,34 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
       w.onGround = false;
       w.ground = null;
       w.coyote = 0;
+      w.wallCoyote = 0; // a ground jump leaves any wall behind
       w.jumpBuffer = 0;
       events.push({ t: "jumped" });
     };
+    const wallJump = () => {
+      const side = w.wallSide;
+      const angle = (t.wallJumpAngle * Math.PI) / 180;
+      w.vx = -side * t.wallJumpSpeed * Math.cos(angle);
+      w.vy = -t.wallJumpSpeed * Math.sin(angle) * (held.jump ? 1 : t.jumpCut);
+      w.facing = side === 1 ? -1 : 1;
+      w.wall = 0;
+      w.wallCoyote = 0;
+      w.wallLock = t.wallJumpLock;
+      w.coyote = 0;
+      w.jumpBuffer = 0;
+      w.airJumpsLeft = t.airJumps;
+      events.push({ t: "jumped" });
+    };
     if (w.onGround || w.coyote > 0) jump();
+    else if (w.wall !== 0 || w.wallCoyote > 0) wallJump();
     else if (pressed && w.airJumpsLeft > 0) {
       w.airJumpsLeft--;
       jump();
     }
   }
 
-  // 3. Velocity: run, friction, gravity; then the caps.
-  if (held.x !== 0) {
+  // 3. Velocity: run, friction, gravity; then the caps. A wall jump's lock ignores steering.
+  if (held.x !== 0 && w.wallLock === 0) {
     w.runHeld += dt;
     const ramp = t.runRampTime > 0 ? Math.min(1, w.runHeld / t.runRampTime) : 1;
     const top = t.walkSpeed + (t.runSpeed - t.walkSpeed) * ramp;
@@ -248,6 +296,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
     w.vx = approach(w.vx, 0, t.groundFriction * dt);
   }
   if (!w.onGround) w.vy = Math.min(w.vy + t.gravity * (w.vy >= 0 ? t.fallGravityMultiplier : 1) * dt, t.maxFallSpeed);
+  if (w.wall !== 0 && held.x === w.wall) w.vy = Math.min(w.vy, t.wallSlideSpeed); // a wall slide
   const cap = SPEED_CAP_EM_S * level.contentEmPx;
   w.vx = clamp(w.vx, -cap, cap);
   w.vy = clamp(w.vy, -cap, cap);
@@ -329,6 +378,8 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
         w.onGround = true;
         w.ground = land.ground;
         w.airJumpsLeft = t.airJumps;
+        w.wallCoyote = 0; // landing ends any wall's coyote time and a wall jump's lock
+        w.wallLock = 0;
         events.push({ t: "landed" });
       }
     }
@@ -347,7 +398,12 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
     if (!through || w.y + w.h > below + TOUCH_PX) w.droppingProp = null; // below its lowest point
   }
 
-  // 8. The ground anchor: which characters the wizard stands on.
+  // 8. On a wall: in the air, holding toward a wall that touches his side (not the one a wall jump just left).
+  const toward = held.x;
+  w.wall = !w.onGround && toward !== 0 && !(w.wallLock > 0 && toward === w.wallSide) && touchesWall(world, toward) ? toward : 0;
+  if (w.wall !== 0) w.wallSide = w.wall;
+
+  // 9. The ground anchor: which characters the wizard stands on.
   const ground = w.ground;
   const on = ground?.kind === "platform" ? (level.platforms[ground.id] as Platform) : null;
   w.anchor = on && on.kind !== "rule" ? anchorOn(on, w.x + w.w / 2) : null; // a rule holds no characters
