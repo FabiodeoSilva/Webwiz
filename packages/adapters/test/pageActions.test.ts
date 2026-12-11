@@ -120,6 +120,11 @@ describe("page-action safety gate", () => {
     ["an encoded special page", "/wiki/Special%3AUserLogout", "special-page"],
     ["a special-page alias", "/wiki/Special:Login", "special-page"],
     ["a lowercase special page", "/wiki/special:userlogin", "special-page"],
+    // MediaWiki drops a title's leading colon (and spaces or underscores): still a special page.
+    ["a special page after a leading colon", "/wiki/:Special:Preferences", "special-page"],
+    ["a special page after an encoded leading colon", "/wiki/%3ASpecial:UserLogout", "special-page"],
+    ["a special page after an underscore and a colon", "/wiki/_:Special:Preferences", "special-page"],
+    ["a media link after a leading colon", "/wiki/:Media:Toaster.jpg", "media"],
     ["a special page via index.php", "/w/index.php?title=Special:UserLogout", "account-or-edit"],
   ])("blocks %s", (_name, href, reason) => {
     const a = doc.createElement("a");

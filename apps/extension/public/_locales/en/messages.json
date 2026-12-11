@@ -481,6 +481,10 @@
     "message": "Your bag is full. Put something down, or take something out first.",
     "description": "The bag (M2 S2). Toast when the held item can't go in a full bag."
   },
+  "toastBagHandsBusy": {
+    "message": "Your hands are busy for a moment. Try again.",
+    "description": "Toast (M2 S2): I pressed while a grab or a throw is still waiting for its answer."
+  },
   "toastBagCantStow": {
     "message": "This can't go in the bag: it's from around the article, not the article itself.",
     "description": "The bag (M2 S2). Toast when the held prop was lifted outside the article and can't be kept."

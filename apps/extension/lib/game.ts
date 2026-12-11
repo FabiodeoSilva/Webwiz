@@ -627,8 +627,10 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     const stowHeld = async () => {
       const item = props.heldItem();
       if (!item) {
-        if (props.holdsProp()) bagNotice("toastBagCantStow"); // lifted around the article: it can't be kept
-        return; // a grab or a throw waiting for its answer
+        // Lifted around the article: it can't be kept. Otherwise a grab or a throw is
+        // waiting for its answer: say so, so the key is never silent.
+        bagNotice(props.holdsProp() ? "toastBagCantStow" : "toastBagHandsBusy");
+        return;
       }
       if (stowing) return;
       stowing = true;

@@ -90,10 +90,15 @@ const linkReason = (el: Element, page: URL, editions: EditionNamespaces): Blocke
   return null;
 };
 
-/** A title's namespace-like prefix, lowercased with spaces ("user talk"), or null when it has none. */
+/**
+ * A title's namespace-like prefix, lowercased with spaces ("user talk"), or null when
+ * it has none. MediaWiki drops leading colons, spaces and underscores ("/wiki/:Special:X"
+ * is Special:X), so they're dropped here too.
+ */
 const namespaceOf = (title: string): string | null => {
-  const colon = title.indexOf(":");
-  return colon > 0 ? title.slice(0, colon).replace(/_/g, " ").trim().toLowerCase() : null;
+  const bare = title.replace(/^[:\s_]+/, "");
+  const colon = bare.indexOf(":");
+  return colon > 0 ? bare.slice(0, colon).replace(/_/g, " ").trim().toLowerCase() : null;
 };
 
 /** This edition's names, or undefined for an edition not in the table. */

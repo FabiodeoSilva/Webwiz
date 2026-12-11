@@ -2,7 +2,7 @@
 // batches only when an event calls for one, and only to a set endpoint.
 import { CRASH_VERSION, MAX_BATCH_SAMPLES, METRICS_VERSION, type ScrubbedReport } from "@webwiz/protocol";
 import { describe, expect, it } from "vitest";
-import { BATCH_EVERY, batchOf, createTelemetry, TELEMETRY_BUFFER_KEY } from "../lib/sw/telemetry";
+import { BATCH_EVERY, batchOf, CONSENT_KEY, createTelemetry, TELEMETRY_BUFFER_KEY } from "../lib/sw/telemetry";
 
 const area = () => {
   const data = new Map<string, unknown>();
@@ -140,5 +140,23 @@ describe("batches", () => {
   it("cap a summed counter at the closed list's bound", () => {
     const many = Array.from({ length: 3 }, () => ({ metric: "items_carried", value: 40_000 }) as const);
     expect(batchOf(many, []).samples).toEqual([{ metric: "items_carried", value: 0xffff }]);
+  });
+});
+
+describe("consent withdrawn while a sample was on its way (review fix)", () => {
+  it("sends nothing under a switch that's off, even what joined the buffer after it was cleared", async () => {
+    const { t, local, posts, buffered } = setup();
+    await t.setConsent(true, true);
+    await t.count(frame);
+    await t.crash(report); // sent at once with the frame
+    posts.length = 0;
+    await t.count(frame);
+    // The race: consent goes off, but this sample had already passed its check and lands after the clear.
+    const record = local.data.get(CONSENT_KEY) as { rev: number; consent: Record<string, unknown> };
+    local.data.set(CONSENT_KEY, { rev: record.rev + 1, consent: { ...record.consent, telemetry: false, crashReports: false } });
+    expect(buffered().samples).toHaveLength(1);
+    await t.flush();
+    expect(posts).toEqual([]);
+    expect(buffered().samples).toEqual([]);
   });
 });

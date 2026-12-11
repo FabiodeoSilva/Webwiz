@@ -80,6 +80,7 @@ export const createInventory = (local: SessionArea, now: () => number) => {
     await ready();
     let refused: "invalid" | "full" | null = null;
     const res = await store.write((items) => {
+      refused = null; // the queue may run this again on a retry: only the last run counts
       const next = change(items);
       if (next.ok) return next.items;
       refused = next.error;
@@ -111,6 +112,7 @@ export const createInventory = (local: SessionArea, now: () => number) => {
       await ready();
       let refused: "invalid" | "full" | null = null;
       const res = await store.write((items) => {
+        refused = null; // only the last run of a retried update counts
         const next = restHand(items, itemId);
         if (next.ok) return next.items;
         refused = next.error;
@@ -149,6 +151,7 @@ export const createInventory = (local: SessionArea, now: () => number) => {
       let previous: Item | null = null;
       let full = false;
       const res = await store.write((items) => {
+        full = false; // only the last run of a retried update counts
         previous = handOf(items);
         const next = putInHand(items, item);
         if (next.ok) return next.items;
