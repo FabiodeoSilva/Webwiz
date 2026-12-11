@@ -323,6 +323,30 @@
     "message": "Open the bag, or put away what you hold",
     "description": "Pause menu (M1 PR F). Controls (M2 S2)."
   },
+  "control_keys": {
+    "message": "Show or hide this list of keys while you play",
+    "description": "Pause menu and keys card (ADR-025). Controls."
+  },
+  "keysHint": {
+    "message": "$KEY$: controls",
+    "description": "Keys card (ADR-025). The small hint in the corner while playing.",
+    "placeholders": {
+      "key": {
+        "content": "$1",
+        "example": "K"
+      }
+    }
+  },
+  "keysTitle": {
+    "message": "Controls ($KEY$ closes)",
+    "description": "Keys card (ADR-025). Its title.",
+    "placeholders": {
+      "key": {
+        "content": "$1",
+        "example": "K"
+      }
+    }
+  },
   "control_recenter": {
     "message": "Bring the camera back",
     "description": "Pause menu (M1 PR F). Controls."

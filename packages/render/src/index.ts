@@ -8,6 +8,7 @@ export * from "./props.js";
 export * from "./outline.js";
 export * from "./reach-ring.js";
 export * from "./hud.js";
+export * from "./keys-card.js";
 export * from "./reactions.js";
 export * from "./pause-menu.js";
 export * from "./remote-wizard.js";

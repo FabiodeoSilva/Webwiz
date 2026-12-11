@@ -43,13 +43,14 @@ import {
   WIZARD_SIZE,
   createBag,
   createDocumentLayer,
+  createKeysCard,
   createPauseMenu,
   createPlaceholderWizard,
   createScreenLayer,
   showToast,
   type Toast,
 } from "@webwiz/render";
-import { controlsList, shortcutLine } from "./controls";
+import { controlsList, keysCardText, shortcutLine } from "./controls";
 import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type BagStatus, type GameInstance } from "./game-instance";
 import { anchorNear, createGhostReplay, ghostPosOf, type GhostReplay } from "./ghost";
 import { isBagKey, isPauseKey } from "./input";
@@ -286,6 +287,9 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     // Play: the layout scan, the sim, input, drawing and the camera (Sections 5.5–5.11).
     const screen = createScreenLayer(doc, randomId());
     disposables.add(() => screen.destroy());
+    // The keys card (ADR-025): K shows every key while playing; a corner hint says so.
+    const keysCard = createKeysCard(screen, keysCardText(DEFAULT_BINDINGS, message));
+    disposables.add(() => keysCard.destroy());
 
     // Room state through the local authority (ADR-011): its replies come after the
     // build's injected round trip (250 ms in the latency build, CI's second run).
@@ -433,6 +437,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       targeting,
       reactions,
       links,
+      keysCard,
       layerElements: () => [...layer.root.querySelectorAll("*")].filter((el) => el.localName !== "style").length,
       // One frame-time sample per window of play, only for a player who shares stats (M1 PR I).
       sampleFrame: (ms) => {

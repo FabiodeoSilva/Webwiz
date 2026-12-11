@@ -8,7 +8,7 @@ import type { Action } from "@webwiz/content";
  * In the order the menu lists them (ADR-024, decision 1's table); the mouse in the
  * reach ring, then Esc (pause, the game's own key), after them.
  */
-const ORDER: readonly (Action | "wallJump")[] = ["left", "right", "jump", "wallJump", "drop", "grab", "putDown", "interact", "travel", "bag", "inspect", "cycle", "recenter"];
+const ORDER: readonly (Action | "wallJump")[] = ["left", "right", "jump", "wallJump", "drop", "grab", "putDown", "interact", "travel", "bag", "inspect", "cycle", "recenter", "keys"];
 const ARROWS: Readonly<Record<string, string>> = { ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓" };
 /** Keys with a name in the locale file. */
 const NAMED: Readonly<Record<string, string>> = { Space: "keySpace", Tab: "keyTab", Escape: "keyEsc" };
@@ -43,3 +43,10 @@ export const controlsList = (bindings: Readonly<Record<string, Action>>, t: T): 
 /** The line about the summon shortcut: the one assigned, or how to set one if Chrome assigned none. */
 export const shortcutLine = (shortcut: string | null, t: T): string =>
   shortcut === null ? t("controlsShortcutUnknown") : shortcut === "" ? t("controlsNoShortcut") : t("controlsShortcut", shortcut);
+
+/** The keys card's words (ADR-025): the same rows as the pause menu's Controls, and its key in the hint and title. */
+export const keysCardText = (bindings: Readonly<Record<string, Action>>, t: T): { hint: string; title: string; rows: [string, string][] } => {
+  const key = Object.entries(bindings).find(([, a]) => a === "keys")?.[0];
+  const label = key ? keyLabel(key, t) : "";
+  return { hint: t("keysHint", label), title: t("keysTitle", label), rows: controlsList(bindings, t) };
+};
