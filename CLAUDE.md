@@ -13,6 +13,7 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 - `docs/architecture/WebWizard_Architecture_ADRs.md` (v1.9): cross-cutting decisions, ADR-001 to ADR-004 and ADR-011 to ADR-015.
 - `docs/architecture/ADR-023-holes-and-tangible-props.md`: holes, tangible props, props that work like their elements (playtest round 2). Folded into the extension doc at M1's end.
 - `docs/architecture/ADR-024-everything-is-playable.md`: every element, every page, every edition, one meaning per key (playtest round 3). Folded in at M1's end.
+- `docs/architecture/ADR-025-movement-2.md`: Movement 2.0, the move set and its keys (M2 track B).
 - **Read by section, never a whole doc** (they're about 290 KB together): `pnpm doc --index` lists every section; `pnpm doc "ADR-016"` or `pnpm doc "5.8"` prints one.
 - The extension doc wins on implementation detail; the ADR doc wins on cross-cutting decisions.
 - If the work needs something the docs don't cover, or would contradict them, stop and ask, or propose the doc change in the same PR. Don't invent architecture in code.
