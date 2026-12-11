@@ -20,6 +20,7 @@ The owner's bar for movement: "extremely fun and addictive, like Mario: snappy, 
 | W / Space during a wall slide | **Wall jump**: away from the wall |
 | Falling past a ledge | **Ledge grab**, automatic; **W** climbs up, **S** lets go |
 | H | **Recenter** the camera (moved from C; also in the pause menu) |
+| K | **Keys card**: every key and what it does, opened and closed while playing, without pausing; a "K: controls" hint sits in the top right corner |
 
 Everything else in ADR-024's table is unchanged. The controls card and locale texts follow.
 
@@ -53,3 +54,4 @@ Everything else in ADR-024's table is unchanged. The controls card and locale te
 1. [ ] B1 wall slide and wall jump · B2 ledge grab · B3 double jump on · B4 sprint, crouch and slide · B5 snap (M2 plan, track B), each after the owner's feel check on the one before.
 2. [x] The controls card, locale texts and the pause menu's recenter entry with B1.
    - **As built (B1):** H recenters (C is free until B4); the pause menu's "Bring the camera back" sits before Dismiss; the controls card lists "Wall jump" with the jump keys.
+   - **As built (keys card):** K opens and closes the keys card (`render/keys-card.ts`) with the same rows as the pause menu's Controls; the game plays on underneath, and the corner hint hides while the card is open.

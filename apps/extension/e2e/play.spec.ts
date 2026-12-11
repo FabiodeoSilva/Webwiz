@@ -116,6 +116,23 @@ test("the camera follows the wizard 40% from the top, lets the player scroll awa
   expect(await status(serviceWorker)).toMatchObject({ camera: "attached", paused: false, menu: null });
 });
 
+test("K opens and closes the keys card while playing, without pausing (ADR-025)", async ({ context, serviceWorker }) => {
+  const page = await context.newPage();
+  await playing(page, serviceWorker);
+  expect(await status(serviceWorker)).toMatchObject({ keysCard: false, paused: false });
+  const steps = (await status(serviceWorker)).steps;
+  await page.keyboard.press("KeyK");
+  await expect.poll(async () => (await status(serviceWorker)).keysCard).toBe(true);
+  expect(await status(serviceWorker)).toMatchObject({ paused: false, menu: null });
+  await expect.poll(async () => (await status(serviceWorker)).steps).toBeGreaterThan(steps); // the game plays on
+  // The wizard still runs with the card open.
+  const x = (await status(serviceWorker)).wizard.x;
+  await hold(page, "ArrowRight", 400);
+  expect((await status(serviceWorker)).wizard.x).toBeGreaterThan(x);
+  await page.keyboard.press("KeyK");
+  await expect.poll(async () => (await status(serviceWorker)).keysCard).toBe(false);
+});
+
 test("after a resize reflows the text, the wizard stands on the same paragraph again", async ({ context, serviceWorker }) => {
   const page = await context.newPage();
   await playing(page, serviceWorker);

@@ -1,6 +1,6 @@
 import { DEFAULT_BINDINGS } from "@webwiz/content";
 import { describe, expect, it } from "vitest";
-import { controlsList, keyLabel, shortcutLine } from "../lib/controls";
+import { controlsList, keysCardText, keyLabel, shortcutLine } from "../lib/controls";
 import messages from "../public/_locales/en/messages.json";
 
 const LOCALE = messages as Record<string, { message: string }>;
@@ -26,6 +26,7 @@ describe("pause menu controls (M1 PR F)", () => {
     expect(rows.find(([a]) => a === t("control_putDown"))?.[1]).toBe("R");
     expect(rows.find(([a]) => a === t("control_travel"))?.[1]).toBe("V");
     expect(rows.find(([a]) => a === t("control_bag"))?.[1]).toBe("I"); // M2 S2
+    expect(rows.find(([a]) => a === t("control_keys"))?.[1]).toBe("K"); // ADR-025
     expect(rows.slice(-3, -1)).toEqual([
       [t("control_click"), t("keyClick")],
       [t("control_doubleClick"), t("keyDoubleClick")],
@@ -40,5 +41,12 @@ describe("pause menu controls (M1 PR F)", () => {
     expect(shortcutLine("Ctrl+Shift+X", t)).toContain("Ctrl+Shift+X");
     expect(shortcutLine("", t)).toContain("chrome://extensions/shortcuts");
     expect(shortcutLine(null, t)).toBe(t("controlsShortcutUnknown"));
+  });
+
+  it("gives the keys card the same rows, and names K in its hint and title (ADR-025)", () => {
+    const card = keysCardText(DEFAULT_BINDINGS, t);
+    expect(card.rows).toEqual(controlsList(DEFAULT_BINDINGS, t));
+    expect(card.hint).toBe("K: controls");
+    expect(card.title).toBe("Controls (K closes)");
   });
 });

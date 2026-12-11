@@ -77,6 +77,8 @@ export type PlayOptions = {
   sampleFrame?(ms: number): void;
   /** Each play frame, after the steps and the camera, with the frame's time (S12: record the run, draw an echo). */
   ghost?(t: number, world: World): void;
+  /** The keys card (ADR-025): K opens or closes it while playing, without pausing. */
+  keysCard?: { toggle(): void; shown(): boolean };
 };
 
 export type RescanTrigger = "resize" | "rootResize" | "image" | "fonts" | "appearance" | "content";
@@ -99,6 +101,8 @@ export type PlayStatus = {
   growing: boolean;
   /** Key presses the game took as its own (a bound key, not typing): tests check keys meant for something else never land here. */
   keysTaken: number;
+  /** The keys card is open (ADR-025). */
+  keysCard: boolean;
   /** The movement values in use (the S1 tuning panel changes them). */
   tuning: Tuning;
   /** Rescan requests by trigger, and how many times a scan was restarted (ruling 3 stall watch). */
@@ -485,6 +489,7 @@ export const startPlay = (o: PlayOptions) => {
     if (down && action === "interact" && world) o.links.press(world.wizard);
     if (down && action === "putDown" && world) o.props.press(world.wizard, { kind: "putDown" });
     if (down && action === "travel") o.links.travelHeld();
+    if (down && action === "keys" && !e.repeat) o.keysCard?.toggle();
   };
   disposables.listen(win, "keydown", onKey(true), { capture: true });
   disposables.listen(win, "keyup", onKey(false), { capture: true });
@@ -597,6 +602,7 @@ export const startPlay = (o: PlayOptions) => {
       held,
       growing,
       keysTaken,
+      keysCard: o.keysCard?.shown() ?? false,
       tuning: { ...tuning },
       rescans: { requested: { ...rescans.requested }, restarts: rescans.restarts },
       perf: {

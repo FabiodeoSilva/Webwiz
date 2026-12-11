@@ -3,7 +3,7 @@
 // bindings will live in storage.sync.
 
 // One key, one meaning; no combos (ADR-024, decision 1).
-export type Action = "left" | "right" | "jump" | "drop" | "recenter" | "grab" | "putDown" | "cycle" | "inspect" | "interact" | "travel" | "bag";
+export type Action = "left" | "right" | "jump" | "drop" | "recenter" | "grab" | "putDown" | "cycle" | "inspect" | "interact" | "travel" | "bag" | "keys";
 
 export const DEFAULT_BINDINGS: Readonly<Record<string, Action>> = {
   ArrowLeft: "left",
@@ -29,6 +29,8 @@ export const DEFAULT_BINDINGS: Readonly<Record<string, Action>> = {
   KeyV: "travel",
   // I opens the bag, or stows what's held (M2 S2).
   KeyI: "bag",
+  // K opens or closes the keys card while playing, without pausing (ADR-025).
+  KeyK: "keys",
 };
 
 /** Playtest build only (S1): the tuning panel and the level inspector. */
