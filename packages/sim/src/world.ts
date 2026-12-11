@@ -259,6 +259,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
       w.onGround = false;
       w.ground = null;
       w.coyote = 0;
+      w.wallCoyote = 0; // a ground jump leaves any wall behind
       w.jumpBuffer = 0;
       events.push({ t: "jumped" });
     };
@@ -377,6 +378,8 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
         w.onGround = true;
         w.ground = land.ground;
         w.airJumpsLeft = t.airJumps;
+        w.wallCoyote = 0; // landing ends any wall's coyote time and a wall jump's lock
+        w.wallLock = 0;
         events.push({ t: "landed" });
       }
     }

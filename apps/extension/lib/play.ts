@@ -219,6 +219,7 @@ export const startPlay = (o: PlayOptions) => {
       world.wizard.anchor = null;
       world.wizard.onGround = false;
       world.wizard.ground = null;
+      world.wizard.wall = 0; // the walls moved: the next step finds them again
     } else {
       reanchor(world, level);
     }
@@ -692,7 +693,7 @@ export const startPlay = (o: PlayOptions) => {
     /** End-to-end builds only: puts the wizard at a document point, falling (targeting tests). */
     place: (x: number, y: number): boolean => {
       if (!world) return false;
-      Object.assign(world.wizard, { x, y, vx: 0, vy: 0, onGround: false, ground: null, anchor: null });
+      Object.assign(world.wizard, { x, y, vx: 0, vy: 0, onGround: false, ground: null, anchor: null, wall: 0, wallCoyote: 0, wallLock: 0 });
       prev = { x, y };
       o.targeting.invalidate();
       return true;
