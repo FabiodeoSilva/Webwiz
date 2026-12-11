@@ -73,3 +73,89 @@ describe("back from the back/forward cache (M2 N1)", () => {
     expect(went).toEqual(["/wiki/Kettle", "/wiki/Tea"]);
   });
 });
+
+describe("show/hide toggles (M2 A1)", () => {
+  const withToggle = (body: string) => {
+    const win = new Window({ url: "https://en.wikipedia.org/wiki/Toaster" });
+    const doc = new win.DOMParser().parseFromString(`<!doctype html><body><div class="mw-parser-output">${body}</div></body>`, "text/html") as unknown as Document;
+    const root = doc.querySelector(".mw-parser-output")!;
+    const toggle = root.querySelector(".mw-collapsible-toggle") as HTMLElement;
+    // happy-dom lays nothing out: the toggle sits at the wizard's hands.
+    toggle.getBoundingClientRect = () => ({ left: 100, top: 80, right: 130, bottom: 96, width: 30, height: 16, x: 100, y: 80, toJSON: () => ({}) }) as DOMRect;
+    let clicks = 0;
+    toggle.addEventListener("click", () => clicks++);
+    const notices: string[] = [];
+    const went: string[] = [];
+    const links = createLinkTravel({
+      win: win as unknown as globalThis.Window,
+      root,
+      heldItem: () => null,
+      linksTouching: () => [],
+      heldLink: () => null,
+      linkUsed: () => Promise.resolve(true),
+      notice: (key) => notices.push(key),
+      navigate: (path) => went.push(path),
+    });
+    return { links, clicks: () => clicks, notices, went };
+  };
+
+  it("F presses the toggle the wizard touches: one click, no travel, no worker", () => {
+    const t = withToggle(`<table class="mw-collapsible"><caption><span class="mw-collapsible-toggle"><a role="button" tabindex="0">hide</a></span></caption><tr><td>Row</td></tr></table>`);
+    t.links.press(WIZARD);
+    t.links.afterFrame();
+    expect(t.clicks()).toBe(1);
+    expect(t.links.status()).toMatchObject({ last: { touched: "page", outcome: "toggled" }, travelling: false });
+    expect(t.went).toEqual([]);
+    expect(t.notices).toEqual([]);
+  });
+
+  it("a toggle that wraps a control isn't pressed: the sealed door", () => {
+    const t = withToggle(`<div class="mw-collapsible"><span class="mw-collapsible-toggle"><input></span></div>`);
+    t.links.press(WIZARD);
+    t.links.afterFrame();
+    expect(t.clicks()).toBe(0);
+    expect(t.links.status().last).toMatchObject({ outcome: "blocked", reason: "not-allowlisted" });
+    expect(t.notices).toEqual(["toastPortalSealed"]);
+  });
+});
+
+describe("audio players (M2 A2)", () => {
+  it("F plays the audio player the wizard touches, and pauses it on the next press; never travels", () => {
+    const win = new Window({ url: "https://en.wikipedia.org/wiki/Kettle" });
+    const doc = new win.DOMParser().parseFromString(`<!doctype html><body><div class="mw-parser-output"><figure><span><audio controls data-mw-tmh></audio></span></figure></div></body>`, "text/html") as unknown as Document;
+    const root = doc.querySelector(".mw-parser-output")!;
+    const audio = root.querySelector("audio") as HTMLMediaElement;
+    audio.getBoundingClientRect = () => ({ left: 100, top: 80, right: 330, bottom: 112, width: 230, height: 32, x: 100, y: 80, toJSON: () => ({}) }) as DOMRect;
+    let paused = true;
+    const calls: string[] = [];
+    Object.defineProperty(audio, "paused", { get: () => paused });
+    audio.play = () => {
+      calls.push("play");
+      paused = false;
+      return Promise.resolve();
+    };
+    audio.pause = () => {
+      calls.push("pause");
+      paused = true;
+    };
+    const went: string[] = [];
+    const links = createLinkTravel({
+      win: win as unknown as globalThis.Window,
+      root,
+      heldItem: () => null,
+      linksTouching: () => [],
+      heldLink: () => null,
+      linkUsed: () => Promise.resolve(true),
+      notice: () => undefined,
+      navigate: (path) => went.push(path),
+    });
+    links.press(WIZARD);
+    links.afterFrame();
+    expect(links.status().last).toMatchObject({ touched: "page", outcome: "played" });
+    links.press(WIZARD);
+    links.afterFrame();
+    expect(links.status().last).toMatchObject({ outcome: "paused" });
+    expect(calls).toEqual(["play", "pause"]);
+    expect(went).toEqual([]);
+  });
+});
