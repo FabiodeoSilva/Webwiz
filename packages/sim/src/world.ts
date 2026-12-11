@@ -236,7 +236,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
   w.jumpBuffer = pressed ? t.jumpBuffer : Math.max(0, w.jumpBuffer - dt);
   w.coyote = w.onGround ? t.coyoteTime : Math.max(0, w.coyote - dt);
   w.wallCoyote = w.wall !== 0 ? t.coyoteTime : Math.max(0, w.wallCoyote - dt);
-  w.wallLock = Math.max(0, w.wallLock - dt);
+  w.wallLock = w.wallLock - dt > 1e-9 ? w.wallLock - dt : 0; // no float remainder past the step it ends on
 
   // 2. Drop through a platform (a down press; down does nothing else, ADR-024 decision 1), or jump.
   const dropThrough = () => {

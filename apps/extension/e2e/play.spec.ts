@@ -3,7 +3,7 @@
 // scroll the page, typing still works, and the camera follows the wizard about 40%
 // from the top (S1 round 1, ruling 2) until the player scrolls.
 import type { Page, Worker } from "@playwright/test";
-import { articleUrl, expect, gameCall, gameStatus, test, toggleGame } from "./fixtures";
+import { articleUrl, expect, gameCall, gameStatus, pressMenu, test, toggleGame } from "./fixtures";
 
 const TOASTER = articleUrl("Toaster");
 
@@ -84,7 +84,7 @@ test("browser shortcuts with Ctrl, Alt or Meta aren't taken", async ({ context, 
   expect(prevented).toBe(false);
 });
 
-test("the camera follows the wizard 40% from the top, lets the player scroll away, and recentres on C", async ({ context, serviceWorker }) => {
+test("the camera follows the wizard 40% from the top, lets the player scroll away, and recentres on H or from the pause menu", async ({ context, serviceWorker }) => {
   const page = await context.newPage();
   // A short window, scrolled so the wizard's first paragraph sits near the bottom edge.
   await playing(page, serviceWorker, { width: 1280, height: 400 }, (p) =>
@@ -107,6 +107,13 @@ test("the camera follows the wizard 40% from the top, lets the player scroll awa
   await page.keyboard.press("KeyH");
   await expect.poll(followed).toBe(true);
   expect((await status(serviceWorker)).camera).toBe("attached");
+
+  // The pause menu's "Bring the camera back" (ADR-025) does the same, and plays on.
+  await page.mouse.wheel(0, 3000);
+  await expect.poll(async () => (await status(serviceWorker)).camera).toBe("detached");
+  await pressMenu(page, "recenter");
+  await expect.poll(followed).toBe(true);
+  expect(await status(serviceWorker)).toMatchObject({ camera: "attached", paused: false, menu: null });
 });
 
 test("after a resize reflows the text, the wizard stands on the same paragraph again", async ({ context, serviceWorker }) => {

@@ -220,6 +220,7 @@ export const startPlay = (o: PlayOptions) => {
       world.wizard.onGround = false;
       world.wizard.ground = null;
       world.wizard.wall = 0; // the walls moved: the next step finds them again
+      world.wizard.wallCoyote = 0;
     } else {
       reanchor(world, level);
     }
