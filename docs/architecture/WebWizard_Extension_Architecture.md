@@ -654,6 +654,7 @@ Some interactions affect the real page: following a link, opening a section, pla
 - anything inside a `<form>`, any `type="submit"`, any text input or editable field
 - account and editing actions: watch/unwatch, edit, thank, rollback, undo, log in/out, preferences, and any link with an `action`-style parameter (`action=`, `veaction=`) or under `/w/`
 - any special page (`Special:`, matched case-insensitively after percent-decoding, so aliases and encodings can't slip through). Localized namespace names (`Spezial:`) join when wikis other than English do
+  - *As built (review fix, 2026-12-11):* a title's leading colons, spaces and underscores are dropped before its namespace is read, as MediaWiki drops them, so `/wiki/:Special:Preferences` is a special page too. Open: interwiki prefixes (`commons:`, `m:`, `wikt:`, language codes) still count as ordinary titles on editions in the namespaces table, and MediaWiki redirects them off the edition; blocking them needs the interwiki map in `content/namespaces.json`.
 - links leaving the wiki. The game shows "This portal leads outside the Great Library," and the player can pause and click normally if they really want to go.
 - anything not explicitly allowed (the default is deny)
 
@@ -940,6 +941,7 @@ type Push =                                                   // service worker 
 - **Without consent:** the only network traffic is same-site calls to Wikipedia's API.
 - **With consent:** anonymous counters and timing ranges, plus scrubbed crash reports, go to our endpoint.
 - **Never sent:** no URLs, titles, page IDs, revision IDs or text content, ever.
+- *As built (review fix, 2026-12-11):* the worker reads consent again just before it sends a batch and drops what a switch that's off no longer covers, so a sample counted while consent was being withdrawn never goes out.
 - **Telemetry endpoint:** doesn't log IP addresses; it may use them briefly for rate limiting.
 - **Data controls:** a pause-menu entry (and later the options page) for export, delete and changing consent.
 

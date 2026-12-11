@@ -99,6 +99,16 @@ export const createTelemetry = (api: TelemetryApi, now: () => number = Date.now)
 
   const send = async (): Promise<boolean> => {
     if (api.endpoint === "") return false;
+    // Consent read again at send time: a sample counted while it was being withdrawn may
+    // have joined after the buffer was cleared. Nothing goes out under a switch that's off.
+    const allowed = await state();
+    if ((!allowed.telemetry || !allowed.crashReports)) {
+      await bufferStore.write((b) =>
+        (allowed.telemetry || b.samples.length === 0) && (allowed.crashReports || b.crashes.length === 0)
+          ? UNCHANGED
+          : { samples: allowed.telemetry ? b.samples : [], crashes: allowed.crashReports ? b.crashes : [], added: allowed.telemetry ? b.added : 0 },
+      );
+    }
     const { value } = await bufferStore.current();
     if (value.samples.length === 0 && value.crashes.length === 0) return true;
     const sent = { samples: value.samples.length, crashes: value.crashes.length };
