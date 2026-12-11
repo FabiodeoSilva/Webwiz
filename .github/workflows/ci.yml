@@ -142,7 +142,7 @@ jobs:
       # The S1 playtest zip (docs/playtest/S1.md), refreshed each night main changes.
       - name: S1 playtest build
         if: steps.fresh.outputs.skip != 'true'
-        run: pnpm --filter @webwiz/extension zip:playtest
+        run: pnpm --filter @webwiz/extension zip:playtest nightly
       - uses: actions/upload-artifact@v4
         if: steps.fresh.outputs.skip != 'true'
         with:
