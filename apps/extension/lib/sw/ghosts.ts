@@ -5,7 +5,9 @@
 // and sharing runs is Season 1, opt-in. The record changes only through its write
 // queue, which lives in this instance (CLAUDE.md rule 6). A run arrives already
 // checked by the router (GhostRunSchema: shape, 64 KB, frames, block IDs).
-import { GHOST_PAGES_KEPT, GHOST_RUNS_PER_PAGE, type GhostRun, type PageRef } from "@webwiz/protocol";
+// Runs of an older format version are dropped as the record is read, not migrated
+// (M2 G1: version 2 anchors positions outside the article to their element).
+import { GHOST_PAGES_KEPT, GHOST_RUNS_PER_PAGE, GHOST_VERSION, type GhostRun, type PageRef } from "@webwiz/protocol";
 import { GhostRunsRecordSchema } from "@webwiz/protocol/schemas";
 import type { SessionArea } from "./active-game";
 import { createRecordQueue, type RecordCodec } from "./record-queue";
@@ -14,10 +16,20 @@ export const GHOST_RUNS_KEY = "ghostRuns";
 
 type GhostPage = { lang: string; pageId: number; runs: GhostRun[] };
 
+type Obj = Record<string, unknown>;
+const isObj = (x: unknown): x is Obj => typeof x === "object" && x !== null && !Array.isArray(x);
+
+/** The stored record without runs of another format version, and without pages left with none; anything else as it was. */
+const currentRunsOnly = (raw: unknown): unknown => {
+  if (!isObj(raw) || !Array.isArray(raw["pages"])) return raw;
+  const pages = raw["pages"].map((p: unknown) => (isObj(p) && Array.isArray(p["runs"]) ? { ...p, runs: p["runs"].filter((r: unknown) => !isObj(r) || r["v"] === GHOST_VERSION) } : p));
+  return { ...raw, pages: pages.filter((p) => !isObj(p) || !Array.isArray(p["runs"]) || p["runs"].length > 0) };
+};
+
 const codec: RecordCodec<GhostPage[]> = {
   key: GHOST_RUNS_KEY,
   decode: (raw) => {
-    const parsed = GhostRunsRecordSchema.safeParse(raw);
+    const parsed = GhostRunsRecordSchema.safeParse(currentRunsOnly(raw));
     return parsed.success ? { rev: parsed.data.rev, value: parsed.data.pages } : null;
   },
   encode: ({ rev, value }) => ({ rev, pages: value }),

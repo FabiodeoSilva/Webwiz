@@ -2,7 +2,7 @@
 // fake clock: frames end within their budget, and a slow unit never stalls the scan.
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
-import { REST_BLOCK_BASE, createPageScanner, createScanner, type Box, type TextLayout } from "../src/index.js";
+import { REST_BLOCK_BASE, createPageScanner, createScanner, elementAtPath, structuralPath, type Box, type TextLayout } from "../src/index.js";
 
 const page = (paragraphs: number) => {
   const win = new Window({ url: "https://en.wikipedia.org/wiki/X", width: 1280, height: 800 });
@@ -250,6 +250,18 @@ describe("the whole page (ADR-024, decision 6)", () => {
     expect(scanner.blockIdOf({ ...ref, fp: ref.fp + 1 })).toBeNull();
     expect(scanner.blockRefOf(rest[0]!.blockId)).toBeNull();
     expect(scanner.blockRefOf(-1)).toBeNull();
+
+    // M2 G1: outside the article, a block by its element (the rest's only), and its structural path.
+    const footerId = rest.find((p) => scanner.elementOfBlock(p.blockId)?.textContent === "This page was last edited")!.blockId;
+    const footer = scanner.elementOfBlock(footerId)!;
+    expect(scanner.blockIdOfElement(footer)).toBe(footerId);
+    expect(scanner.elementOfBlock(first.blockId)).toBeNull();
+    expect(scanner.blockIdOfElement(root)).toBeNull();
+    const path = structuralPath(doc, footer)!;
+    expect(path).toBe(`body > *:nth-child(${doc.body.children.length})`);
+    expect(elementAtPath(doc, path)).toBe(footer);
+    expect(elementAtPath(doc, "body > p")).toBeNull(); // not the path form
+    expect(structuralPath(doc, doc.body)).toBeNull();
   });
 
   it("without a body, is the article's scanner", () => {

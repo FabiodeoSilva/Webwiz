@@ -4,13 +4,16 @@
 // run's start. The format's rules (size, frames that decode, block IDs inside the
 // table) are in ../ghost.ts, shared with the hand-written guard.
 
-import { checkGhostRun, GHOST_VERSION, MAX_GHOST_BLOCKS, MAX_GHOST_EVENTS, MAX_GHOST_WIDTH_PX } from "../ghost.js";
+import { checkGhostRun, ELEMENT_PATH, GHOST_VERSION, MAX_GHOST_BLOCKS, MAX_GHOST_EVENTS, MAX_GHOST_WIDTH_PX } from "../ghost.js";
 import { BlockRefSchema } from "./positions.js";
 import { GrabGrantedSchema, HealSchema, SettleSchema, ThrowSchema } from "./room.js";
 import { PageRefSchema, PropSnapshotSchema } from "./saved.js";
 import { z } from "./zod.js";
 
 const t = z.number().min(0);
+
+/** An element outside the article, by its structural path from `body` (version 2; ADR-024 amendment 1). */
+export const ElementRefSchema = z.strictObject({ el: z.string().regex(ELEMENT_PATH) });
 
 /** A prop event in a run: the room message as it was confirmed, `t` ms after the run started. */
 export const GhostEventSchema = z.discriminatedUnion("kind", [
@@ -30,8 +33,8 @@ export const GhostRunSchema = z
     recordedAt: z.int().min(0).max(Number.MAX_SAFE_INTEGER),
     /** The viewport width it was recorded at, CSS px. */
     widthPx: z.int().min(1).max(MAX_GHOST_WIDTH_PX),
-    /** Every block a frame names, by its index here (the wire update's u16 block ID). */
-    blocks: z.array(BlockRefSchema).max(MAX_GHOST_BLOCKS),
+    /** Every block or element a frame names, by its index here (the wire update's u16 block ID). */
+    blocks: z.array(z.union([BlockRefSchema, ElementRefSchema])).max(MAX_GHOST_BLOCKS),
     /** Base64 of the wire updates back to back, one per 100 ms from the start. */
     frames: z.string(),
     events: z.array(GhostEventSchema).max(MAX_GHOST_EVENTS),

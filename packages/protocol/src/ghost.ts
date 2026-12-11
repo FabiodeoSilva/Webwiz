@@ -6,12 +6,34 @@
 // run's own block table, as it will index a room's canonical table. The bytes are
 // stored as base64, so a run stays a JSON value for chrome.storage. A run is at
 // most 64 KB as UTF-8 JSON; the recorder stops at the cap rather than drop the start.
+//
+// Version 2 (ADR-024 amendment 1, M2 G1): an entry of the table is an article block
+// or, for positions over the header, sidebars and footer, an element named by its
+// exact structural path from `body` (the holes' selector form). Frames on an
+// element take box anchors only: a spot across the element's box, plus the air
+// offset. Version 1 runs aren't migrated: they no longer pass and are dropped.
 
 import { decodeUpdate, encodeUpdate, type WireAnchor, type WirePos } from "./update-codec.js";
-import type { Anchor, BlockRef, Pos } from "./schemas/positions.js";
+import type { BlockRef } from "./schemas/positions.js";
 import type { GhostRun } from "./schemas/ghost.js";
+import { HOLE_SELECTOR } from "./holes.js";
 
-export const GHOST_VERSION = 1;
+export const GHOST_VERSION = 2;
+
+/** An element outside the article: child positions from `body`, as a hole's selector (ADR-024 amendment 1). */
+export type ElementRef = { el: string };
+/** An entry of a run's block table. */
+export type GhostBlock = BlockRef | ElementRef;
+/** A spot in a run: text on an article block, or across a block's or an element's box. */
+export type GhostAnchor = { kind: "text"; block: BlockRef; offset: number } | { kind: "box"; block: GhostBlock; u: number; v: number };
+/** A position in a run: an ADR-001 position whose box anchors may hang on an element. */
+export type GhostPos =
+  | { mode: "ground"; at: GhostAnchor; facing: 1 | -1 }
+  | { mode: "air"; ref: GhostAnchor; dx: number; dy: number; vx: number; vy: number };
+
+/** The path form an element entry takes. */
+export const ELEMENT_PATH = HOLE_SELECTOR;
+export const isElementRef = (b: GhostBlock): b is ElementRef => "el" in b;
 /** Positions per second (ADR-021, decision 8). */
 export const GHOST_HZ = 10;
 export const GHOST_FRAME_MS = 1000 / GHOST_HZ;
@@ -113,21 +135,25 @@ export const checkGhostRun = (run: GhostRun): string | null => {
     return `frames: ${(e as Error).message}`;
   }
   if (frames.some((f) => f.block >= run.blocks.length)) return "a frame names a block outside the table";
+  for (const f of frames) {
+    const anchor = f.mode === "ground" ? f.at : f.ref;
+    if (anchor.kind === "text" && isElementRef(run.blocks[f.block]!)) return "a frame on an element takes a box anchor";
+  }
   return null;
 };
 
-const blockKey = (b: BlockRef): string => `${b.fp}:${b.occ}`;
+const blockKey = (b: GhostBlock): string => (isElementRef(b) ? `el:${b.el}` : `${b.fp}:${b.occ}`);
 
 /** A run's block table while recording: each block gets the next ID the first time a frame names it. */
 export const createBlockTable = () => {
   const ids = new Map<string, number>();
-  const blocks: BlockRef[] = [];
+  const blocks: GhostBlock[] = [];
   return {
     blocks,
     /** The block's ID if the table has it. */
-    find: (block: BlockRef): number | undefined => ids.get(blockKey(block)),
+    find: (block: GhostBlock): number | undefined => ids.get(blockKey(block)),
     /** The block's ID, and whether it was new (null: the table is full). */
-    idOf(block: BlockRef): { id: number; added: boolean } | null {
+    idOf(block: GhostBlock): { id: number; added: boolean } | null {
       const known = ids.get(blockKey(block));
       if (known !== undefined) return { id: known, added: false };
       if (blocks.length >= MAX_GHOST_BLOCKS) return null;
@@ -138,21 +164,24 @@ export const createBlockTable = () => {
   };
 };
 
-const wireAnchor = (a: Anchor): WireAnchor => (a.kind === "text" ? { kind: "text", offset: a.offset } : { kind: "box", u: a.u, v: a.v });
-const anchorOf = (block: BlockRef, a: WireAnchor): Anchor =>
-  a.kind === "text" ? { kind: "text", block, offset: a.offset } : { kind: "box", block, u: a.u, v: a.v };
+const wireAnchor = (a: GhostAnchor): WireAnchor => (a.kind === "text" ? { kind: "text", offset: a.offset } : { kind: "box", u: a.u, v: a.v });
+const anchorOf = (block: GhostBlock, a: WireAnchor): GhostAnchor => {
+  if (a.kind === "box") return { kind: "box", block, u: a.u, v: a.v };
+  if (isElementRef(block)) throw new RangeError("a frame on an element takes a box anchor");
+  return { kind: "text", block, offset: a.offset };
+};
 
 /** A position on the wire, its block named by `id`. */
-export const toWire = (pos: Pos, id: number): WirePos =>
+export const toWire = (pos: GhostPos, id: number): WirePos =>
   pos.mode === "ground"
     ? { mode: "ground", block: id, at: wireAnchor(pos.at), facing: pos.facing }
     : { mode: "air", block: id, ref: wireAnchor(pos.ref), dx: pos.dx, dy: pos.dy, vx: pos.vx, vy: pos.vy };
 
 /** The block a position hangs on. */
-export const blockOfPos = (pos: Pos): BlockRef => (pos.mode === "ground" ? pos.at.block : pos.ref.block);
+export const blockOfPos = (pos: GhostPos): GhostBlock => (pos.mode === "ground" ? pos.at.block : pos.ref.block);
 
 /** A wire position back as a position, its block from the run's table. */
-export const fromWire = (w: WirePos, blocks: readonly BlockRef[]): Pos => {
+export const fromWire = (w: WirePos, blocks: readonly GhostBlock[]): GhostPos => {
   const block = blocks[w.block];
   if (!block) throw new RangeError("block outside the table");
   return w.mode === "ground"
@@ -161,7 +190,7 @@ export const fromWire = (w: WirePos, blocks: readonly BlockRef[]): Pos => {
 };
 
 /** A checked run's positions, one per GHOST_FRAME_MS from its start. */
-export const ghostPositions = (run: GhostRun): Pos[] => unpackFrames(fromBase64(run.frames)).map((w) => fromWire(w, run.blocks));
+export const ghostPositions = (run: GhostRun): GhostPos[] => unpackFrames(fromBase64(run.frames)).map((w) => fromWire(w, run.blocks));
 
 /** How long a run lasts, ms. */
 export const ghostDurationMs = (run: GhostRun): number => ghostPositions(run).length * GHOST_FRAME_MS;

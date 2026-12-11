@@ -12,11 +12,11 @@
 //   change, where it was, to land again: block numbers may have shifted).
 // - Pauses while the tab is hidden, and while the pause menu is open (the loop
 //   stops and input is freed); keys are released when the window loses focus.
-import { createPageScanner, type PageScanner } from "@webwiz/adapters";
+import { createPageScanner, elementAtPath, structuralPath, type PageScanner } from "@webwiz/adapters";
 import type { PlatformDensity, Tuning } from "@webwiz/content";
 import { DEFAULT_BINDINGS } from "@webwiz/content";
 import { createCommandLog } from "@webwiz/effects";
-import type { BlockRef } from "@webwiz/protocol";
+import type { BlockRef, ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
 import { initialCamera, planCamera, WIZARD_SIZE, type ScreenLayer } from "@webwiz/render";
 import { FIXED_DT, buildLevel, createWorld, fixedSteps, reanchor, step, type Level, type World } from "@webwiz/sim";
@@ -138,6 +138,8 @@ export const startPlay = (o: PlayOptions) => {
 
   const ctorStart = win.performance.now();
   let scanner = makeScanner(tuning.density);
+  /** Structural paths of the rest of the page's block elements, read once each (DOM only, no layout). */
+  const paths = new WeakMap<Element, string | null>();
   const scannerBuildMs = win.performance.now() - ctorStart;
   let scanning = true;
   /**
@@ -630,6 +632,18 @@ export const startPlay = (o: PlayOptions) => {
     blocks: {
       refOf: (blockId: number) => scanner.blockRefOf(blockId),
       idOf: (ref: BlockRef) => scanner.blockIdOf(ref),
+      // Outside the article, a block by its element's structural path (M2 G1, ADR-024 amendment 1).
+      elementOf: (blockId: number): ElementRef | null => {
+        const el = scanner.elementOfBlock(blockId);
+        if (!el) return null;
+        let path = paths.get(el);
+        if (path === undefined) paths.set(el, (path = structuralPath(doc, el)));
+        return path === null ? null : { el: path };
+      },
+      idOfElement: (ref: ElementRef): number | null => {
+        const el = elementAtPath(doc, ref.el);
+        return el ? scanner.blockIdOfElement(el) : null;
+      },
     },
     setDensity: (density: PlatformDensity) => {
       tuning = { ...tuning, density };

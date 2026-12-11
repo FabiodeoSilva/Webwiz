@@ -1,5 +1,5 @@
 // Ghost runs in the worker (S12): the last 3 per page, the 10 latest pages, nothing sent.
-import { GHOST_PAGES_KEPT, packFrames, toBase64, type GhostRun } from "@webwiz/protocol";
+import { GHOST_PAGES_KEPT, GHOST_VERSION, packFrames, toBase64, type GhostRun } from "@webwiz/protocol";
 import { describe, expect, it } from "vitest";
 import { createGhosts, GHOST_RUNS_KEY } from "../lib/sw/ghosts";
 
@@ -18,7 +18,7 @@ const area = () => {
 };
 
 const run = (pageId: number, recordedAt: number, rev = 5): GhostRun => ({
-  v: 1,
+  v: GHOST_VERSION,
   page: { lang: "en", pageId, rev },
   recordedAt,
   widthPx: 1280,
@@ -54,5 +54,25 @@ describe("ghost runs in local storage", () => {
     const g = createGhosts(local);
     expect(await g.list({ lang: "en", pageId: 1, rev: 5 })).toEqual([]);
     expect(local.data.has(GHOST_RUNS_KEY)).toBe(false);
+  });
+
+  it("drops version 1 runs, not migrated (M2 G1), and keeps the rest of the record", async () => {
+    const local = area();
+    const old = { ...run(1, 1), v: 1 };
+    local.data.set(GHOST_RUNS_KEY, {
+      rev: 4,
+      pages: [
+        { lang: "en", pageId: 1, runs: [old] },
+        { lang: "en", pageId: 2, runs: [run(2, 2), { ...run(2, 1), v: 1 }] },
+      ],
+    });
+    const g = createGhosts(local);
+    expect(await g.list({ lang: "en", pageId: 1, rev: 5 })).toEqual([]);
+    expect((await g.list({ lang: "en", pageId: 2, rev: 5 })).map((r) => r.recordedAt)).toEqual([2]);
+    expect(await g.save(run(3, 3))).toBe(true);
+    const stored = local.data.get(GHOST_RUNS_KEY) as { rev: number; pages: { pageId: number; runs: { v: number }[] }[] };
+    expect(stored.rev).toBe(5);
+    expect(stored.pages.map((p) => p.pageId)).toEqual([3, 2]);
+    expect(stored.pages.flatMap((p) => p.runs.map((r) => r.v))).toEqual([GHOST_VERSION, GHOST_VERSION]);
   });
 });

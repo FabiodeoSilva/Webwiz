@@ -18,7 +18,7 @@ import {
   SKINS,
   STACK_FILES,
 } from "./crash.js";
-import { checkGhostRun, GHOST_RUNS_PER_PAGE, GHOST_VERSION, MAX_GHOST_BLOCKS, MAX_GHOST_EVENTS, MAX_GHOST_WIDTH_PX } from "./ghost.js";
+import { checkGhostRun, ELEMENT_PATH, GHOST_RUNS_PER_PAGE, GHOST_VERSION, MAX_GHOST_BLOCKS, MAX_GHOST_EVENTS, MAX_GHOST_WIDTH_PX } from "./ghost.js";
 import { FRAME_MS_BUCKETS, MAX_COUNT, MAX_SESSION_S } from "./metrics.js";
 import {
   AIR_REANCHOR_LIMIT_EM,
@@ -281,6 +281,9 @@ const isGhostEvent = (x: unknown): x is GhostEvent => {
   }
 };
 
+/** An element entry of a run's table: its structural path from `body`. */
+const isElementEntry = (x: unknown): boolean => hasShape(x, ["el"]) && isString(x["el"]) && ELEMENT_PATH.test(x["el"]);
+
 /** A ghost run (S12): each field's shape, then the format's own rules (size, frames, block IDs). */
 export const isGhostRun = (x: unknown): x is GhostRun =>
   hasShape(x, ["v", "page", "recordedAt", "widthPx", "blocks", "frames", "events"]) &&
@@ -290,7 +293,7 @@ export const isGhostRun = (x: unknown): x is GhostRun =>
   isInt(x["widthPx"], 1, MAX_GHOST_WIDTH_PX) &&
   Array.isArray(x["blocks"]) &&
   x["blocks"].length <= MAX_GHOST_BLOCKS &&
-  x["blocks"].every(isBlockRef) &&
+  x["blocks"].every((b) => isBlockRef(b) || isElementEntry(b)) &&
   isString(x["frames"]) &&
   Array.isArray(x["events"]) &&
   x["events"].length <= MAX_GHOST_EVENTS &&
