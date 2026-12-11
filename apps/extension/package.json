@@ -20,7 +20,7 @@
     "test:tunneling": "wxt build --level warn --mode e2e && playwright test --project tunneling",
     "typecheck": "tsc -p tsconfig.json",
     "build:playtest": "wxt build --level warn --mode playtest",
-    "zip:playtest": "pnpm build:playtest && ! grep -q __webwizE2E .output/chrome-mv3-playtest/background.js && cd .output/chrome-mv3-playtest && zip -qr ../webwiz-s1-playtest.zip ."
+    "zip:playtest": "node scripts/zip-playtest.mjs"
   },
   "dependencies": {
     "@webwiz/adapters": "workspace:*",

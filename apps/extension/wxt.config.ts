@@ -1,5 +1,12 @@
 import { defineConfig } from "wxt";
 
+/**
+ * A playtest build's label, shown by chrome://extensions in place of the version
+ * (`version_name`): which milestone, commit and day the build is. Set by `zip:playtest`;
+ * other builds leave it out.
+ */
+const label = process.env["WEBWIZ_BUILD_LABEL"];
+
 // The manifest must come out equivalent to the extension doc, Section 3.
 // The permissions gate (tools/gates/permissions.ts) checks the built manifest.
 export default defineConfig({
@@ -10,6 +17,7 @@ export default defineConfig({
     name: "__MSG_extName__",
     description: "__MSG_extDescription__",
     default_locale: "en",
+    ...(label ? { version_name: label } : {}),
     // No popup: a click toggles the game (chrome.action.onClicked only fires without one).
     action: { default_title: "__MSG_actionSummon__" },
     // Frozen (ADR-014). New access goes in optional permissions, requested in game.
