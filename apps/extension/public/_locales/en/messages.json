@@ -347,6 +347,10 @@
       }
     }
   },
+  "control_doubleJump": {
+    "message": "Double jump: jump again in the air",
+    "description": "Pause menu and keys card (ADR-025, B3). Controls."
+  },
   "control_ledge": {
     "message": "Ledge grab: falling past an edge catches it; jump climbs up, down lets go",
     "description": "Pause menu and keys card (ADR-025). Controls."

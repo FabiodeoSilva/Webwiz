@@ -69,7 +69,7 @@ export const DEFAULT_TUNING: Tuning = {
   coyoteTime: 0.1,
   jumpBuffer: 0.12,
   fallThroughSpeed: 650,
-  airJumps: 0,
+  airJumps: 1,
   holeFeetFraction: 0.6,
   healAfter: 15,
   wallSlideSpeed: 160,
