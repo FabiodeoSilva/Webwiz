@@ -251,6 +251,13 @@ export const createProps = (o: PropsOptions) => {
     return physics;
   };
 
+  /**
+   * Whether a room answer is still for a prop on the page: one removed meanwhile (a
+   * Store rejection or a restore reconciled it away, or it went into the bag) is
+   * gone, and its late answers change nothing.
+   */
+  const live = (p: Prop): boolean => !disposed && props.get(p.obj) === p;
+
   const carried = (): Prop | undefined => [...props.values()].find((p) => p.phase === "carried" || p.phase === "throwing" || p.phase === "reaching");
 
   /** A text anchor at the start of the reading's first block with text: the last fallback for where something is. */
@@ -451,7 +458,7 @@ export const createProps = (o: PropsOptions) => {
     void o.room.grab({ obj: prop.obj, t: Math.max(0, o.now()) }).then((res) => {
       record.answeredAt = o.now();
       record.granted = res.ok;
-      if (disposed) return;
+      if (!live(prop)) return;
       if (!res.ok) {
         if (first) props.delete(prop.obj);
         else prop.phase = "resting";
@@ -560,7 +567,7 @@ export const createProps = (o: PropsOptions) => {
     const allowed: Promise<boolean> = kept
       ? o.rest(kept.id).then((r) => {
           if (r.ok) return true;
-          if (!disposed && prop.phase === "throwing") {
+          if (live(prop) && prop.phase === "throwing") {
             prop.phase = "carried";
             if (r.error === "full") o.restRefused();
           }
@@ -568,9 +575,9 @@ export const createProps = (o: PropsOptions) => {
         })
       : Promise.resolve(true);
     void allowed.then(async (go) => {
-      if (!go || disposed || prop.phase !== "throwing") return;
+      if (!go || !live(prop) || prop.phase !== "throwing") return;
       const res = await o.room.throw(msg);
-      if (disposed || prop.phase !== "throwing") return;
+      if (!live(prop) || prop.phase !== "throwing") return;
       if (!res.ok) {
         prop.phase = "carried"; // stale: still ours in the hand
         if (kept) o.held(kept); // and in the Store's hand again
@@ -595,7 +602,7 @@ export const createProps = (o: PropsOptions) => {
     prop.phase = "settling";
     const msg: Settle = { obj: prop.obj, ownership: prop.ownership, rest: restOf(prop) };
     void o.room.settle(msg).then((res) => {
-      if (disposed || prop.phase !== "settling") return;
+      if (!live(prop) || prop.phase !== "settling") return;
       prop.phase = res.ok ? "resting" : "flying";
       prop.restSteps = 0;
       const flight = prop.flight;
@@ -622,7 +629,9 @@ export const createProps = (o: PropsOptions) => {
   const removeProp = (p: Prop) => {
     p.view?.destroy();
     if (p.body !== null) physics?.removeProp(p.body);
+    p.body = null;
     if (p.hole !== null) holes.close(p.hole);
+    p.hole = null;
     props.delete(p.obj);
     void o.room.heal({ obj: p.obj });
   };
@@ -630,7 +639,7 @@ export const createProps = (o: PropsOptions) => {
   const heal = (prop: Prop) => {
     prop.phase = "healing";
     void o.room.heal({ obj: prop.obj }).then((res) => {
-      if (disposed || prop.phase !== "healing") return;
+      if (!live(prop) || prop.phase !== "healing") return;
       if (!res.ok) {
         prop.phase = "resting";
         prop.restSteps = 0;
