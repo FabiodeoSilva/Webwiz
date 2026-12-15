@@ -15,11 +15,21 @@ export type PlatformInput = {
   charEnd: number;
   /** A line of text (presets A and C), a block's top edge (preset B), or a thin drawn rule (ADR-023, decision 4: blockId −1, no characters). */
   kind: PlatformKind;
+  /** A rule's source element, stable across rescans (B2-05: a ledge's identity); absent when unknown. */
+  source?: number;
 };
 export type Platform = PlatformInput & { readonly id: number };
 
 /** A solid box: images, figures, the infobox, tables, code blocks. */
-export type SolidInput = { x: number; y: number; w: number; h: number; blockId: number };
+export type SolidInput = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  blockId: number;
+  /** Its source element, stable across rescans (B2-05: a ledge's identity); absent when unknown. */
+  source?: number;
+};
 export type Solid = SolidInput & { readonly id: number };
 
 /**
