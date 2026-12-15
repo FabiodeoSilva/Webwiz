@@ -17,6 +17,8 @@ export default defineConfig({
     name: "__MSG_extName__",
     description: "__MSG_extDescription__",
     default_locale: "en",
+    // Chrome 106: the documentId in messages and in executeScript's results and targets (H1).
+    minimum_chrome_version: "106",
     ...(label ? { version_name: label } : {}),
     // No popup: a click toggles the game (chrome.action.onClicked only fires without one).
     action: { default_title: "__MSG_actionSummon__" },

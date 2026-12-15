@@ -306,7 +306,10 @@ export const isGhostRuns = (x: unknown): x is GhostRuns =>
 
 export const isConsentState = (x: unknown): x is ConsentState =>
   hasShape(x, ["telemetry", "crashReports", "asked"]) && typeof x["telemetry"] === "boolean" && typeof x["crashReports"] === "boolean" && typeof x["asked"] === "boolean";
-export const isArrival = (x: unknown): x is Arrival => hasShape(x, ["held", "consent"]) && (x["held"] === null || isItem(x["held"])) && isConsentState(x["consent"]);
+/** A namespace (H1): what `crypto.randomUUID()` mints, as Zod's `uuid()` accepts it. */
+export const isNamespace = (x: unknown): x is string => typeof x === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x);
+export const isArrival = (x: unknown): x is Arrival =>
+  hasShape(x, ["held", "consent", "ns"]) && (x["held"] === null || isItem(x["held"])) && isConsentState(x["consent"]) && isNamespace(x["ns"]);
 
 /** Reply to game.ready while the game runs in another tab (M2 N3). */
 export const isElsewhere = (x: unknown): x is Elsewhere => hasShape(x, ["elsewhere"]) && x["elsewhere"] === true;

@@ -138,8 +138,8 @@ const CASES: Case[] = [
     G.isArrival,
     S.ArrivalSchema,
     [
-      { held: null, consent: { telemetry: false, crashReports: false, asked: false } },
-      { held: item, consent: { telemetry: true, crashReports: false, asked: true } },
+      { held: null, consent: { telemetry: false, crashReports: false, asked: false }, ns: "4b1c3a52-8f0e-4d7a-9c61-2f5e8b7d0a13" },
+      { held: item, consent: { telemetry: true, crashReports: false, asked: true }, ns: "C0FFEE00-1234-4ABC-8DEF-0123456789AB" },
     ],
   ],
   ["isElsewhere", G.isElsewhere, S.ElsewhereSchema, [{ elsewhere: true }]],

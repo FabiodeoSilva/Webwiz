@@ -69,7 +69,7 @@
 | **Privacy** | Without consent, the only network requests are to Wikipedia's own API (same site). With consent, anonymous aggregate stats and scrubbed crash reports are sent to our endpoint (ADR-009). Never URLs, titles or article IDs. The telemetry endpoint doesn't log IP addresses. |
 | **Security** | No remote code, no `eval`, no page HTML in our layer, validated messages. **Real page actions only from an allowlist in code** (Section 5.13). |
 | **Accessibility** | Rebindable keys; reduced-motion support; decorative layers hidden from screen readers; game events announced through an accessible live region; free scrolling preserved. |
-| **Compatibility** | Chrome and Edge, current versions. The exact `minimum_chrome_version` is set after the spikes. Firefox and Safari later, from the same code. |
+| **Compatibility** | Chrome and Edge, current versions. The exact `minimum_chrome_version` is set after the spikes. Firefox and Safari later, from the same code. *As built (H1b): `minimum_chrome_version` is 106, for the `documentId` that identifies the holder's document.* |
 | **Store compliance** | Manifest V3; all logic in the package; only declarative remote config. |
 | **Testability** | Engine runs in Node; replays from (level snapshot + command log); layout tested in real Chromium. |
 
@@ -707,6 +707,14 @@ type ActiveGame = {
 ```
 
 - *As built (M1, plan K2): `lastPage` is `null` while the game is on a special page, which has no page identity (ADR-024, amendment 1); `game.ready`'s `page` is nullable the same way.*
+- *As built (H1b, docs/plans/H1.md "Claims"): the record also names the holder: `documentId` (Chrome's, from 106), `epoch`, `ns` (a `crypto.randomUUID()` per committed claim), `activation` (system-clock ms) and `state` (`starting` after a summon, `transferring` after a page's claim, `active` after its `game.ready`).*
+- *As built (H1b, docs/plans/H1.md "Claims" and "The boundary"):*
+  - *One queue (`lib/sw/serial.ts`) runs every state-changing task in the worker: claims, Store operations, the hand, link travel, ending the game. A task reads `activeGame` and `inventory` and writes with nothing in between.*
+  - *The holder is the document named by `activeGame.documentId`, messaging from frame 0. A message whose `documentLifecycle` was `cached` or `prerender` at sending never holds the game. Every write the game asks for (`store.op`, `game.held`, `game.linkUsed`, `inventory.*`, inserting holes, Escape) is admitted only from the holder.*
+  - *Claims (`lib/sw/claims.ts`, pure): a later activation commits (epoch + 1, a fresh `crypto.randomUUID()` namespace, state `transferring`), the holder at the same activation is a duplicate, and an equal or earlier one is `superseded`. A summon always commits, at the click: the toolbar's probe returns the document's ID, and `game.js` and `relay.js` are injected into that document only (`documentIds`).*
+  - *Activation: the relay reports `performance.timeOrigin + performance.now()` when it runs on a load, without waiting for the load event; it reports a restore at the `pageshow` time, which `game.resume` also sends, so whichever arrives first commits and the other is a duplicate. A prerendered page reports on `prerenderingchange`.*
+  - *`game.ready` makes the holder `active` and returns the namespace in the arrival. From another document in the holder's tab it's refused (`stale`), and that game tears down (T8). While the game runs in another tab it answers `elsewhere` and commits nothing (T10); the answer "yes" (`game.claim`) is that summon's commit.*
+  - *`store.op` is the operation message (H1a's `decideOp` with the holder's namespace, or none). The game still sends the M2 `inventory.*` messages; H1c moves it to `store.op` and removes them.*
 - *As built (M2 S1): `activeGame` no longer holds the item in hand; the hand lives in `inventory` (Section 7.1), so it outlives the game and the browser session. A summon arrives holding whatever is in hand.*
 
 - **Stored in `storage.session`,** written only by the service worker. That area isn't exposed to content scripts by default.
@@ -799,7 +807,7 @@ type Item = {
   - *`inventory` is `{ rev, items, ops, hw }` from `SCHEMA_VERSION` 3. `ops` keeps the last 64 decisions `{ ns, seq, payloadHash, status, committedRev }`; `hw` maps the last 8 namespaces to their highest decided `seq`, the most recently decided last. The 2 → 3 migration adds `ops: []` and `hw: {}`, keeping `rev` and the items; it writes the inventory before `meta`, so a migration stopped in between finds a version-3 record and leaves it.*
   - *`decideOp` (protocol `store-ops.ts`, pure) is the admission table: in the current namespace `hw + 1` is decided, recorded and written with the state in one record; at or below `hw` the record answers (same payload hash: its status; another: `conflict`), and a pruned one is `expired`, never applied; above `hw + 1` is a `gap`. Another namespace, or none, is never admitted. Every decision, `invalid`, `full` and `stale` included, advances `hw`. `stale` is the `expectedRev` check, kept as one of the payload's checks.*
   - *Replies are `{ seq, status, committedRev, currentRev, state }`, the state always the one at `currentRev` (sending it on every reply is a superset of "when state changed", and keeps one shape).*
-  - *The worker runs it as `inventory.apply(op, currentNs)` inside the write queue's task; the queue's update now receives the record's revision. The worker's own writes (returning resting items, the hand on an update, `setHand`) change only the items and keep `ops` and `hw`. H1b moves the game's requests onto `apply` and supplies `currentNs`.*
+  - *The worker runs it as `inventory.apply(op, currentNs)` inside the write queue's task; the queue's update now receives the record's revision. The worker's own writes (returning resting items, the hand on an update, `setHand`) change only the items and keep `ops` and `hw`. H1b supplies `currentNs` and the `store.op` message; H1c moves the game's requests onto it.*
 
 ### 7.3 Following a link with the wizard
 

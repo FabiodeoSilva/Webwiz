@@ -14,12 +14,24 @@ import { METRIC_NAMES } from "../metrics.js";
 import { ScrubbedReportSchema } from "./crash.js";
 import { GhostRunSchema } from "./ghost.js";
 import { MetricSampleSchema } from "./metrics.js";
-import { ItemSchema, PageRefSchema } from "./saved.js";
+import { ItemSchema, NamespaceSchema, PageRefSchema } from "./saved.js";
 import { token, utf16Max } from "./strings.js";
 import { z } from "./zod.js";
 
 const v = z.literal(MESSAGES_VERSION);
 const rev = z.int().min(0).max(Number.MAX_SAFE_INTEGER);
+/** System-clock milliseconds: when a document became the page the player sees (H1, "Claims"). */
+const activation = z.number().min(0).max(Number.MAX_SAFE_INTEGER);
+const opSeq = z.int().min(1).max(Number.MAX_SAFE_INTEGER);
+/** What one Store operation asks for (H1, "Operations"); `expectedRev` where the outcome depends on the state read. */
+export const OpPayloadSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("add"), item: ItemSchema, expectedRev: rev }),
+  z.strictObject({ kind: z.literal("remove"), itemId: token(), expectedRev: rev }),
+  z.strictObject({ kind: z.literal("take"), itemId: token(), expectedRev: rev }),
+  z.strictObject({ kind: z.literal("stow"), expectedRev: rev }),
+  z.strictObject({ kind: z.literal("rest"), itemId: token() }),
+  z.strictObject({ kind: z.literal("hand"), item: ItemSchema.nullable() }),
+]);
 const hiddenList = z.array(z.string().max(512).regex(HOLE_SELECTOR)).max(MAX_HIDDEN_ELEMENTS);
 
 const TelemetryCountSchema = z
@@ -41,7 +53,12 @@ export const ReqSchema = z.discriminatedUnion("t", [
    * the worker answers as for game.ready if the game is still this tab's, or null if
    * it ended or moved to another tab meanwhile. It never starts a game.
    */
-  z.strictObject({ v, t: z.literal("game.resume"), page: PageRefSchema.nullable() }),
+  z.strictObject({ v, t: z.literal("game.resume"), page: PageRefSchema.nullable(), at: activation }),
+  /**
+   * A Store operation (H1): numbered 1, 2, 3… in the namespace game.ready handed out,
+   * one in flight. A retry repeats the same seq and payload. Reply: OpReply.
+   */
+  z.strictObject({ v, t: z.literal("store.op"), ns: NamespaceSchema, seq: opSeq, payload: OpPayloadSchema }),
   z.strictObject({ v, t: z.literal("game.toggle") }),
   /** The pause menu's Controls: which shortcut summons and dismisses the game (chrome.commands is the worker's). */
   z.strictObject({ v, t: z.literal("game.shortcut") }),
@@ -86,8 +103,12 @@ export const ReqSchema = z.discriminatedUnion("t", [
    * allowed; inserting only for the active game's tab.
    */
   z.strictObject({ v, t: z.literal("page.style"), hidden: hiddenList.nullable(), previous: hiddenList.nullable() }),
-  /** From the relay, not the game: a Wikipedia page loaded while a game is active (ADR-016). */
-  z.strictObject({ v, t: z.literal("relay.pageLoaded") }),
+  /**
+   * From the relay, not the game: a Wikipedia page loaded while a game is active
+   * (ADR-016), or came back from the back/forward cache. `at` is the page's
+   * activation: its claim is ordered by it (H1, "Claims").
+   */
+  z.strictObject({ v, t: z.literal("relay.pageLoaded"), at: activation }),
 ]);
 export type Req = z.infer<typeof ReqSchema>;
 
@@ -106,7 +127,7 @@ export const RevSchema = z.strictObject({ rev });
 /** What the game knows of consent (M1 PR I): the two switches, and whether the player was asked yet. */
 export const ConsentStateSchema = z.strictObject({ telemetry: z.boolean(), crashReports: z.boolean(), asked: z.boolean() });
 /** Reply to game.ready (M1): the item in hand, or null, and the consent state. */
-export const ArrivalSchema = z.strictObject({ held: ItemSchema.nullable(), consent: ConsentStateSchema });
+export const ArrivalSchema = z.strictObject({ held: ItemSchema.nullable(), consent: ConsentStateSchema, ns: NamespaceSchema });
 /** Reply to game.ready while the game runs in another tab (M2 N3): nothing was written. */
 export const ElsewhereSchema = z.strictObject({ elsewhere: z.literal(true) });
 /** Reply to notice.once (M2 N3). */
@@ -121,8 +142,6 @@ export const InventorySchema = z
   // One in hand at most, every id once, at most 40 in the bag (M2 S1): a record that breaks these is corrupt.
   .refine((inv) => isConsistentInventory(inv.items), { message: "one hand, unique ids, at most 40 in the bag" });
 
-/** A namespace: one per claim, `crypto.randomUUID()` minted by the worker (H1, R3-06). */
-export const NamespaceSchema = z.uuid();
 const seq = z.int().min(1).max(Number.MAX_SAFE_INTEGER);
 /** The record of one decided operation (H1, "Operations"). */
 export const OpRecordSchema = z.strictObject({

@@ -210,11 +210,17 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
    * game.ready: the worker records the game, hands over the item in hand (Section 7.3)
    * and says where consent stands; or, while the game runs in another tab, records
    * nothing and says so (M2 N3): the player then chooses with the claim card.
+   * Refused (stale): this document doesn't hold the game, because a later page
+   * claimed it (H1, T8), so this game tears down.
    */
-  const announce = (page: PageRef | null, welcome: (arrival: Arrival) => void, elsewhere: () => void) =>
+  const announce = (page: PageRef | null, welcome: (arrival: Arrival) => void, elsewhere: () => void, refused: () => void) =>
     void ask({ v: 1, t: "game.ready", page }).then((reply) => {
       if (isRes(reply, isElsewhere) && reply.ok) {
         elsewhere();
+        return;
+      }
+      if (isRes(reply, isArrival) && !reply.ok && reply.error === "stale") {
+        refused();
         return;
       }
       if (!isRes(reply, isArrival) || !reply.ok) {
@@ -783,7 +789,9 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     disposables.listen(win, "pageshow", (event) => {
       if (!(event as PageTransitionEvent).persisted) return;
       const asked = ++resumeAsked;
-      void ask({ v: 1, t: "game.resume", page }).then((reply) => {
+      // The restore's activation, the same the relay reports for it (H1, "Claims").
+      const at = performance.timeOrigin + event.timeStamp;
+      void ask({ v: 1, t: "game.resume", page, at }).then((reply) => {
         if (gone || asked !== resumeAsked) return;
         if (!isRes(reply, isArrivalOrNull) || !reply.ok || reply.data === null) {
           teardown(); // ended, moved to another tab, or no answer: this page restores
@@ -829,12 +837,19 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         if (menu.view() === null) play.unpause();
       });
     };
-    announce(page, welcome, () => {
-      if (gone) return;
-      claiming = true;
-      play.pause();
-      menu.openClaim();
-    });
+    announce(
+      page,
+      welcome,
+      () => {
+        if (gone) return;
+        claiming = true;
+        play.pause();
+        menu.openClaim();
+      },
+      () => {
+        if (!gone) teardown(); // not the holder: the page restores, and the worker keeps the game where it is
+      },
+    );
     return "started" as const;
   }, crashed);
 };
