@@ -30,6 +30,7 @@ import {
   SPEED_CAP_EM_S,
 } from "./limits.js";
 import { isConsistentInventory, MAX_BAG_ITEMS } from "./inventory.js";
+import type { OpReply } from "./store-ops.js";
 import { MESSAGES_VERSION, RES_ERRORS, SHORTCUT_MAX, type Arrival, type ConsentState, type Elsewhere, type NoticeShown, type GhostRuns, type Res, type Shortcut } from "./messages.js";
 import type {
   Anchor,
@@ -309,7 +310,11 @@ export const isConsentState = (x: unknown): x is ConsentState =>
 /** A namespace (H1): what `crypto.randomUUID()` mints, as Zod's `uuid()` accepts it. */
 export const isNamespace = (x: unknown): x is string => typeof x === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x);
 export const isArrival = (x: unknown): x is Arrival =>
-  hasShape(x, ["held", "consent", "ns"]) && (x["held"] === null || isItem(x["held"])) && isConsentState(x["consent"]) && isNamespace(x["ns"]);
+  hasShape(x, ["held", "consent", "ns", "keptInHand"]) &&
+  (x["held"] === null || isItem(x["held"])) &&
+  isConsentState(x["consent"]) &&
+  isNamespace(x["ns"]) &&
+  typeof x["keptInHand"] === "boolean";
 
 /** Reply to game.ready while the game runs in another tab (M2 N3). */
 export const isElsewhere = (x: unknown): x is Elsewhere => hasShape(x, ["elsewhere"]) && x["elsewhere"] === true;
@@ -324,6 +329,18 @@ export const isInventory = (x: unknown): x is Inventory =>
   x["items"].length <= MAX_BAG_ITEMS + 1 &&
   x["items"].every(isItem) &&
   isConsistentInventory(x["items"]);
+
+const OP_STATUSES: readonly string[] = ["ok", "invalid", "full", "stale", "conflict", "expired", "gap"];
+/** Reply to store.op (H1, "Operations"): the decision and the state at currentRev. */
+export const isOpReply = (x: unknown): x is OpReply =>
+  hasShape(x, ["seq", "status", "committedRev", "currentRev", "state"]) &&
+  isInt(x["seq"], 1, Number.MAX_SAFE_INTEGER) &&
+  typeof x["status"] === "string" &&
+  OP_STATUSES.includes(x["status"]) &&
+  (x["committedRev"] === null || isInt(x["committedRev"], 0, Number.MAX_SAFE_INTEGER)) &&
+  isInt(x["currentRev"], 0, Number.MAX_SAFE_INTEGER) &&
+  isInventory(x["state"]) &&
+  x["state"].rev === x["currentRev"];
 
 /** Reply to the Store's writes (inventory.add, remove, take, stow): the new rev. */
 export const isRev = (x: unknown): x is { rev: number } => hasShape(x, ["rev"]) && isInt(x["rev"], 0, Number.MAX_SAFE_INTEGER);

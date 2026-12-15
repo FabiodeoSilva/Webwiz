@@ -72,22 +72,8 @@ export const ReqSchema = z.discriminatedUnion("t", [
   z.strictObject({ v, t: z.literal("notice.once"), notice: z.enum(NOTICES) }),
   /** Before following a link (Section 7.3): the item in the wizard's hands goes with it, or null. */
   z.strictObject({ v, t: z.literal("game.linkUsed"), linkText: utf16Max(LINK_TEXT_MAX), held: ItemSchema.nullable() }),
-  /** What's in the wizard's hands, on every confirmed grab and after a throw or put down (null): kept through any navigation (ADR-024, decision 4). */
-  z.strictObject({ v, t: z.literal("game.held"), held: ItemSchema.nullable() }),
   z.strictObject({ v, t: z.literal("game.state"), hp: z.number().min(0).optional(), questStep: token().optional() }),
   z.strictObject({ v, t: z.literal("inventory.get") }),
-  z.strictObject({ v, t: z.literal("inventory.add"), item: ItemSchema, expectedRev: rev }),
-  z.strictObject({ v, t: z.literal("inventory.remove"), itemId: token(), expectedRev: rev }),
-  /** A bagged item into the hand; what was in hand goes to the bag (M2 S1). */
-  z.strictObject({ v, t: z.literal("inventory.take"), itemId: token(), expectedRev: rev }),
-  /** The hand into the bag (M2 S1). */
-  z.strictObject({ v, t: z.literal("inventory.stow"), expectedRev: rev }),
-  /**
-   * The item in hand, put down or thrown on a page it has no home on (M2 S3): it rests
-   * there, back in the bag once the wizard leaves. Like game.held, a hand write from the
-   * active game's confirmed state, with no rev; "full" when it would have no room to come back.
-   */
-  z.strictObject({ v, t: z.literal("inventory.rest"), itemId: token() }),
   /** A finished ghost run (S12): the worker keeps the last 3 per page in local storage; nothing is sent. */
   z.strictObject({ v, t: z.literal("ghost.save"), run: GhostRunSchema }),
   /** This page's ghost runs, newest first (reply: GhostRuns). */
@@ -127,7 +113,7 @@ export const RevSchema = z.strictObject({ rev });
 /** What the game knows of consent (M1 PR I): the two switches, and whether the player was asked yet. */
 export const ConsentStateSchema = z.strictObject({ telemetry: z.boolean(), crashReports: z.boolean(), asked: z.boolean() });
 /** Reply to game.ready (M1): the item in hand, or null, and the consent state. */
-export const ArrivalSchema = z.strictObject({ held: ItemSchema.nullable(), consent: ConsentStateSchema, ns: NamespaceSchema });
+export const ArrivalSchema = z.strictObject({ held: ItemSchema.nullable(), consent: ConsentStateSchema, ns: NamespaceSchema, keptInHand: z.boolean() });
 /** Reply to game.ready while the game runs in another tab (M2 N3): nothing was written. */
 export const ElsewhereSchema = z.strictObject({ elsewhere: z.literal(true) });
 /** Reply to notice.once (M2 N3). */
@@ -160,6 +146,17 @@ export const StoreRecordSchema = z
     hw: z.record(NamespaceSchema, seq).refine((hw) => Object.keys(hw).length <= MAX_HW_NAMESPACES, { message: "at most 8 namespaces" }),
   })
   .refine((inv) => isConsistentInventory(inv.items), { message: "one hand, unique ids, at most 40 in the bag" });
+
+/** Reply to store.op (H1): the decision, and the state at currentRev, never a historical one. */
+export const OpReplySchema = z
+  .strictObject({
+    seq,
+    status: z.enum(["ok", "invalid", "full", "stale", "conflict", "expired", "gap"]),
+    committedRev: rev.nullable(),
+    currentRev: rev,
+    state: InventorySchema,
+  })
+  .refine((r) => r.state.rev === r.currentRev, { message: "the state at currentRev" });
 
 /** `meta` in local storage (Section 7.1): the saved data's format version. */
 export const MetaSchema = z.strictObject({ schemaVersion: z.int().min(1).max(SCHEMA_VERSION) });

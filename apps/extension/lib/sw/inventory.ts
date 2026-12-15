@@ -7,10 +7,11 @@
 //
 // - The game's operations (H1) are decided by `decideOp` inside the queued task,
 //   against the record as it stands: the decision and the state commit together.
-// - The game's requests (take, stow, add, remove) state the revision they were
-//   computed from: a record that moved on answers "stale" and the game re-reads.
-// - The hand as the game confirms it (game.held, game.linkUsed) is written from
-//   the record as it stands: the active tab's grab is the authority on what's in hand.
+// - Since H1c the game changes the Store only by operations. add, remove, take,
+//   stow and rest below are what M2 sent before; no message reaches them, and
+//   they go once H1d's harness replaces the tests that still drive them.
+// - The hand as game.linkUsed carries it is written from the record as it
+//   stands: the holder's grab is the authority on what's in hand.
 // - Corrupt data is copied to `quarantine:<time>` and the record starts empty.
 // - Saved data is migrated to SCHEMA_VERSION before the first read (and on install).
 import {
@@ -169,20 +170,26 @@ export const createInventory = (local: SessionArea, now: () => number) => {
       return refused ? { ok: false, error: refused } : { ok: true, data: { rev: res.rev } };
     },
     /**
-     * An update (M2 N2, Section 7.4): the item in hand goes into the bag, so nothing
-     * waits in a hand whose game is gone. With the bag full it stays in hand, still
-     * kept: the next summon arrives holding it.
+     * Recovery (H1, "Recovery"; M2 N2): an item in a hand no live game holds goes into
+     * the bag. With the bag full it stays in hand, still kept, and the next game
+     * starts holding it ("kept"). Nothing is dropped, and the bag never grows past
+     * its limit. The caller decides there is no live holder (an update, a browser
+     * start, a summon or a takeover with no game running).
      */
-    async stowOnUpdate(): Promise<void> {
+    async recoverHand(): Promise<"empty" | "bagged" | "kept"> {
       await ready();
+      let outcome: "empty" | "bagged" | "kept" = "empty";
       const res = await store.write(
         itemsOnly((items) => {
+          outcome = "empty";
           if (!handOf(items)) return UNCHANGED;
           const next = stowHand(items);
+          outcome = next.ok ? "bagged" : "kept";
           return next.ok ? next.items : UNCHANGED;
         }),
       );
       if (!res.ok) throw new Error("inventory: stale after retries"); // only the one worker writes it
+      return outcome;
     },
     /** The wizard left the page (a game started anywhere, or ended): what rested there is back in the bag. */
     async returnResting(): Promise<void> {

@@ -57,7 +57,7 @@ import { isBagKey, isPauseKey } from "./input";
 import { createLinkTravel } from "./links";
 import { startPlay } from "./play";
 import { createProps, itemName } from "./props";
-import { createStoreClient } from "./store";
+import { createStoreSession } from "./store-session";
 import { createReach } from "./reach";
 import { createHitReactions } from "./reactions";
 import { createTargeting } from "./targeting";
@@ -73,6 +73,8 @@ const isClosedSpecialPage = (name: string | null): boolean =>
 export const TOAST_MS = 4000;
 /** A once-per-profile notice stays longer than a toast: it's read once, so it must be read (M2 N3). */
 export const NOTICE_MS = 8000;
+/** "Reconnecting…" stays until the Store answers again (H1, I11); this only bounds it. */
+export const RECONNECT_NOTICE_MS = 10 * 60_000;
 /** How long a click on a link prop waits for a second click (a double click selects its text), ms. */
 const LINK_CLICK_WAIT_MS = 350;
 /** A run shorter than this isn't kept: a summon and a dismissal leave no echo (S12), ms. */
@@ -304,11 +306,37 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       latencyMs,
       delay: (ms) => new Promise<void>((resolve) => win.setTimeout(resolve, ms)),
     });
-    // The Store (M2 S1–S3) through the same interface and round trip: the worker decides.
-    const store = withLatency(createStoreClient(ask), {
+    // The Store (M2 S1–S3) through operations (H1c): numbered in this document's claim,
+    // one in flight, over the same round trip. The worker decides; the view only moves
+    // forward; a rejection is felt at once; no answer for 2 s pauses play, "reconnecting".
+    const storeLink = withLatency({ ask: (request: unknown) => ask(request) }, {
       latencyMs,
       delay: (ms) => new Promise<void>((resolve) => win.setTimeout(resolve, ms)),
     });
+    const session = createStoreSession((request) => storeLink.ask(request), {
+      setTimeout: (fn, ms) => win.setTimeout(fn, ms),
+      clearTimeout: (id) => win.clearTimeout(id as number),
+    }, {
+      rejected: (status, payload) => {
+        if (gone || payload.kind !== "hand") return; // the bag and putting down say so themselves
+        // What's in hand wasn't saved: show what is (I10), and say so.
+        const view = session.view();
+        if (view) props.reconcile(view.items.find((i) => i.held) ?? null);
+        targeting.notice(message("toastStoreRejected"), TOAST_MS);
+      },
+      reconnecting: (on) => {
+        if (gone) return;
+        if (on) {
+          play.pause();
+          targeting.notice(message("noticeReconnecting"), RECONNECT_NOTICE_MS);
+        } else {
+          targeting.notice("", 0);
+          if (menu.view() === null && bagState === "closed" && !claiming) play.unpause();
+        }
+      },
+    });
+    disposables.add(() => session.dispose());
+    const store = session.authority;
     // S12: this visit is recorded as a ghost run, kept on the device when the game leaves the page.
     const newRecorder = () => (page ? createGhostRecorder({ page, widthPx: win.innerWidth, recordedAt: Date.now() }) : null);
     let recorder = newRecorder();
@@ -336,7 +364,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       send: tell,
       // Nothing on the page matches it exactly, so it stays (ADR-023, as built E2): say so.
       refused: () => targeting.notice(message("toastGrabRefused"), TOAST_MS),
-      held: (item) => tell({ v: 1, t: "game.held", held: item }),
+      held: (item) => void session.hand(item),
       rest: (itemId) => store.restHeld(itemId),
       restRefused: () => targeting.notice(message("toastRestFull"), TOAST_MS),
       observe: {
@@ -393,6 +421,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       linksTouching: (box, slack, withHeld) => props.linksTouching(box, slack, withHeld),
       heldLink: () => props.heldLink(),
       linkUsed: async (linkText, held) => {
+        // What's in hand is written before the worker hears of the link (one queue).
+        await session.idle();
         const reply = await ask({ v: 1, t: "game.linkUsed", linkText, held });
         return isRes(reply, isNull) && reply.ok;
       },
@@ -664,7 +694,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
             bagNotice("toastBagFull");
             return;
           }
-          // stale, or the hand not written yet (game.held is on its way): read again
+          // stale (the Store moved on since the read): read again
         }
         bagNotice("toastBagUnavailable");
       } finally {
@@ -797,6 +827,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
           teardown(); // ended, moved to another tab, or no answer: this page restores
           return;
         }
+        session.setNamespace(reply.data.ns);
         props.reconcile(reply.data.held);
         links.resumed();
         sharesStats = reply.data.consent.telemetry;
@@ -805,7 +836,9 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       });
     });
     const welcome = (arrival: Arrival) => {
+      session.setNamespace(arrival.ns);
       if (arrival.held) props.arrive(arrival.held);
+      if (arrival.keptInHand) targeting.notice(message("toastHeldBecauseFull"), TOAST_MS);
       sharesStats = arrival.consent.telemetry;
       menu.setConsent(arrival.consent);
       // The first summon asks (ADR-021, decision 7): the game waits behind the card, and plays whatever the answer.
