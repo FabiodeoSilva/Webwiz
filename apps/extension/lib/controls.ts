@@ -8,7 +8,7 @@ import type { Action } from "@webwiz/content";
  * In the order the menu lists them (ADR-024, decision 1's table); the mouse in the
  * reach ring, then Esc (pause, the game's own key), after them.
  */
-const ORDER: readonly (Action | "wallJump" | "ledge")[] = ["left", "right", "jump", "wallJump", "ledge", "drop", "grab", "putDown", "interact", "travel", "bag", "inspect", "cycle", "recenter", "keys"];
+const ORDER: readonly (Action | "doubleJump" | "wallJump" | "ledge")[] = ["left", "right", "jump", "doubleJump", "wallJump", "ledge", "drop", "grab", "putDown", "interact", "travel", "bag", "inspect", "cycle", "recenter", "keys"];
 const ARROWS: Readonly<Record<string, string>> = { ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓" };
 /** Keys with a name in the locale file. */
 const NAMED: Readonly<Record<string, string>> = { Space: "keySpace", Tab: "keyTab", Escape: "keyEsc" };
@@ -27,8 +27,8 @@ export const controlsList = (bindings: Readonly<Record<string, Action>>, t: T): 
   const rows = ORDER.map((action): [string, string] => [
     t(`control_${action}`),
     codes
-      // A wall jump and a ledge climb are jumps (ADR-025): the same keys, against a wall or hanging from a ledge.
-      .filter(([, a]) => a === (action === "wallJump" || action === "ledge" ? "jump" : action))
+      // A double jump, a wall jump and a ledge climb are jumps (ADR-025): the same keys, in the air, against a wall or hanging from a ledge.
+      .filter(([, a]) => a === (action === "doubleJump" || action === "wallJump" || action === "ledge" ? "jump" : action))
       .map(([code]) => keyLabel(code, t))
       .join(" / "),
   ]).filter(([, keys]) => keys !== "");
