@@ -8,17 +8,30 @@
 import { GHOST_RUNS_PER_PAGE } from "../ghost.js";
 import { HOLE_SELECTOR, MAX_HIDDEN_ELEMENTS } from "../holes.js";
 import { isConsistentInventory, MAX_BAG_ITEMS, SCHEMA_VERSION } from "../inventory.js";
+import { MAX_HW_NAMESPACES, MAX_OP_RECORDS } from "../store-ops.js";
 import { LINK_TEXT_MAX, NOTICES, RES_ERRORS, MESSAGES_VERSION, SHORTCUT_MAX } from "../messages.js";
 import { METRIC_NAMES } from "../metrics.js";
 import { ScrubbedReportSchema } from "./crash.js";
 import { GhostRunSchema } from "./ghost.js";
 import { MetricSampleSchema } from "./metrics.js";
-import { ItemSchema, PageRefSchema } from "./saved.js";
+import { ItemSchema, NamespaceSchema, PageRefSchema } from "./saved.js";
 import { token, utf16Max } from "./strings.js";
 import { z } from "./zod.js";
 
 const v = z.literal(MESSAGES_VERSION);
 const rev = z.int().min(0).max(Number.MAX_SAFE_INTEGER);
+/** System-clock milliseconds: when a document became the page the player sees (H1, "Claims"). */
+const activation = z.number().min(0).max(Number.MAX_SAFE_INTEGER);
+const opSeq = z.int().min(1).max(Number.MAX_SAFE_INTEGER);
+/** What one Store operation asks for (H1, "Operations"); `expectedRev` where the outcome depends on the state read. */
+export const OpPayloadSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("add"), item: ItemSchema, expectedRev: rev }),
+  z.strictObject({ kind: z.literal("remove"), itemId: token(), expectedRev: rev }),
+  z.strictObject({ kind: z.literal("take"), itemId: token(), expectedRev: rev }),
+  z.strictObject({ kind: z.literal("stow"), expectedRev: rev }),
+  z.strictObject({ kind: z.literal("rest"), itemId: token() }),
+  z.strictObject({ kind: z.literal("hand"), item: ItemSchema.nullable() }),
+]);
 const hiddenList = z.array(z.string().max(512).regex(HOLE_SELECTOR)).max(MAX_HIDDEN_ELEMENTS);
 
 const TelemetryCountSchema = z
@@ -40,7 +53,12 @@ export const ReqSchema = z.discriminatedUnion("t", [
    * the worker answers as for game.ready if the game is still this tab's, or null if
    * it ended or moved to another tab meanwhile. It never starts a game.
    */
-  z.strictObject({ v, t: z.literal("game.resume"), page: PageRefSchema.nullable() }),
+  z.strictObject({ v, t: z.literal("game.resume"), page: PageRefSchema.nullable(), at: activation }),
+  /**
+   * A Store operation (H1): numbered 1, 2, 3… in the namespace game.ready handed out,
+   * one in flight. A retry repeats the same seq and payload. Reply: OpReply.
+   */
+  z.strictObject({ v, t: z.literal("store.op"), ns: NamespaceSchema, seq: opSeq, payload: OpPayloadSchema }),
   z.strictObject({ v, t: z.literal("game.toggle") }),
   /** The pause menu's Controls: which shortcut summons and dismisses the game (chrome.commands is the worker's). */
   z.strictObject({ v, t: z.literal("game.shortcut") }),
@@ -54,22 +72,8 @@ export const ReqSchema = z.discriminatedUnion("t", [
   z.strictObject({ v, t: z.literal("notice.once"), notice: z.enum(NOTICES) }),
   /** Before following a link (Section 7.3): the item in the wizard's hands goes with it, or null. */
   z.strictObject({ v, t: z.literal("game.linkUsed"), linkText: utf16Max(LINK_TEXT_MAX), held: ItemSchema.nullable() }),
-  /** What's in the wizard's hands, on every confirmed grab and after a throw or put down (null): kept through any navigation (ADR-024, decision 4). */
-  z.strictObject({ v, t: z.literal("game.held"), held: ItemSchema.nullable() }),
   z.strictObject({ v, t: z.literal("game.state"), hp: z.number().min(0).optional(), questStep: token().optional() }),
   z.strictObject({ v, t: z.literal("inventory.get") }),
-  z.strictObject({ v, t: z.literal("inventory.add"), item: ItemSchema, expectedRev: rev }),
-  z.strictObject({ v, t: z.literal("inventory.remove"), itemId: token(), expectedRev: rev }),
-  /** A bagged item into the hand; what was in hand goes to the bag (M2 S1). */
-  z.strictObject({ v, t: z.literal("inventory.take"), itemId: token(), expectedRev: rev }),
-  /** The hand into the bag (M2 S1). */
-  z.strictObject({ v, t: z.literal("inventory.stow"), expectedRev: rev }),
-  /**
-   * The item in hand, put down or thrown on a page it has no home on (M2 S3): it rests
-   * there, back in the bag once the wizard leaves. Like game.held, a hand write from the
-   * active game's confirmed state, with no rev; "full" when it would have no room to come back.
-   */
-  z.strictObject({ v, t: z.literal("inventory.rest"), itemId: token() }),
   /** A finished ghost run (S12): the worker keeps the last 3 per page in local storage; nothing is sent. */
   z.strictObject({ v, t: z.literal("ghost.save"), run: GhostRunSchema }),
   /** This page's ghost runs, newest first (reply: GhostRuns). */
@@ -85,8 +89,12 @@ export const ReqSchema = z.discriminatedUnion("t", [
    * allowed; inserting only for the active game's tab.
    */
   z.strictObject({ v, t: z.literal("page.style"), hidden: hiddenList.nullable(), previous: hiddenList.nullable() }),
-  /** From the relay, not the game: a Wikipedia page loaded while a game is active (ADR-016). */
-  z.strictObject({ v, t: z.literal("relay.pageLoaded") }),
+  /**
+   * From the relay, not the game: a Wikipedia page loaded while a game is active
+   * (ADR-016), or came back from the back/forward cache. `at` is the page's
+   * activation: its claim is ordered by it (H1, "Claims").
+   */
+  z.strictObject({ v, t: z.literal("relay.pageLoaded"), at: activation }),
 ]);
 export type Req = z.infer<typeof ReqSchema>;
 
@@ -105,7 +113,7 @@ export const RevSchema = z.strictObject({ rev });
 /** What the game knows of consent (M1 PR I): the two switches, and whether the player was asked yet. */
 export const ConsentStateSchema = z.strictObject({ telemetry: z.boolean(), crashReports: z.boolean(), asked: z.boolean() });
 /** Reply to game.ready (M1): the item in hand, or null, and the consent state. */
-export const ArrivalSchema = z.strictObject({ held: ItemSchema.nullable(), consent: ConsentStateSchema });
+export const ArrivalSchema = z.strictObject({ held: ItemSchema.nullable(), consent: ConsentStateSchema, ns: NamespaceSchema, keptInHand: z.boolean() });
 /** Reply to game.ready while the game runs in another tab (M2 N3): nothing was written. */
 export const ElsewhereSchema = z.strictObject({ elsewhere: z.literal(true) });
 /** Reply to notice.once (M2 N3). */
@@ -119,6 +127,36 @@ export const InventorySchema = z
   .strictObject({ rev, items: z.array(ItemSchema).max(MAX_BAG_ITEMS + 1) })
   // One in hand at most, every id once, at most 40 in the bag (M2 S1): a record that breaks these is corrupt.
   .refine((inv) => isConsistentInventory(inv.items), { message: "one hand, unique ids, at most 40 in the bag" });
+
+const seq = z.int().min(1).max(Number.MAX_SAFE_INTEGER);
+/** The record of one decided operation (H1, "Operations"). */
+export const OpRecordSchema = z.strictObject({
+  ns: NamespaceSchema,
+  seq,
+  payloadHash: z.int().min(0).max(Number.MAX_SAFE_INTEGER),
+  status: z.enum(["ok", "invalid", "full", "stale"]),
+  committedRev: rev,
+});
+/** The `inventory` record in local storage from SCHEMA_VERSION 3: the state, the last decisions and each namespace's high-water mark. */
+export const StoreRecordSchema = z
+  .strictObject({
+    rev,
+    items: z.array(ItemSchema).max(MAX_BAG_ITEMS + 1),
+    ops: z.array(OpRecordSchema).max(MAX_OP_RECORDS),
+    hw: z.record(NamespaceSchema, seq).refine((hw) => Object.keys(hw).length <= MAX_HW_NAMESPACES, { message: "at most 8 namespaces" }),
+  })
+  .refine((inv) => isConsistentInventory(inv.items), { message: "one hand, unique ids, at most 40 in the bag" });
+
+/** Reply to store.op (H1): the decision, and the state at currentRev, never a historical one. */
+export const OpReplySchema = z
+  .strictObject({
+    seq,
+    status: z.enum(["ok", "invalid", "full", "stale", "conflict", "expired", "gap"]),
+    committedRev: rev.nullable(),
+    currentRev: rev,
+    state: InventorySchema,
+  })
+  .refine((r) => r.state.rev === r.currentRev, { message: "the state at currentRev" });
 
 /** `meta` in local storage (Section 7.1): the saved data's format version. */
 export const MetaSchema = z.strictObject({ schemaVersion: z.int().min(1).max(SCHEMA_VERSION) });

@@ -104,6 +104,8 @@ test("an image carried Toaster → Kettle draws as the image, and can be thrown"
   expect(await gameCall(serviceWorker, TOASTER, "grabAt", at)).not.toBeNull();
   const held = (await carriedOn(serviceWorker, TOASTER)).props.props[0]!;
   expect(held).toMatchObject({ kind: "image", from: "page", look: "image" });
+  // Written by the hand operation, one round trip after the grab (H1c): wait for it, as above.
+  await expect.poll(async () => (await workerState(serviceWorker)).held?.id).toBe(held.item);
   const record = (await workerState(serviceWorker)).held;
   expect(record?.snapshot.img?.src).toMatch(/^https:\/\/(?:upload|thumb)\.wikimedia\.org\//);
 

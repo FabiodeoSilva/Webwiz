@@ -17,8 +17,8 @@ export const MAX_BAG_ITEMS = 40;
 
 /** Where saved data's format version lives (Section 7.1): `{ schemaVersion }`. */
 export const META_KEY = "meta";
-/** 2 since M2 S1 (the inventory); M1 kept no `meta`, which reads as 1. */
-export const SCHEMA_VERSION = 2;
+/** 2 since M2 S1 (the inventory), 3 since H1 (operation records and marks); M1 kept no `meta`, which reads as 1. */
+export const SCHEMA_VERSION = 3;
 
 export type InventoryChange = { ok: true; items: Item[] } | { ok: false; error: "invalid" | "full" };
 
