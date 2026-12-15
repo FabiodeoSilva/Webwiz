@@ -15,6 +15,7 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 - `docs/architecture/ADR-024-everything-is-playable.md`: every element, every page, every edition, one meaning per key (playtest round 3). Folded in at M1's end.
 - `docs/architecture/ADR-025-movement-2.md`: Movement 2.0, the move set and its keys (M2 track B).
 - `docs/architecture/ADR-026-the-open-web.md`: every website; links as the player's own click; M3 combat, then M4 the open web.
+- `docs/architecture/ADR-027-visible-ledges.md`: one geometry from what's drawn; ledges only where a visible surface ends.
 - **Read by section, never a whole doc** (they're about 290 KB together): `pnpm doc --index` lists every section; `pnpm doc "ADR-016"` or `pnpm doc "5.8"` prints one.
 - The extension doc wins on implementation detail; the ADR doc wins on cross-cutting decisions.
 - If the work needs something the docs don't cover, or would contradict them, stop and ask, or propose the doc change in the same PR. Don't invent architecture in code.
