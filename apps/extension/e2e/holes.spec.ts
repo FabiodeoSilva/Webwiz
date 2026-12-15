@@ -127,7 +127,8 @@ test("a grabbed image is hidden with its space kept; dismissing while carrying r
   await summon(page, serviceWorker);
   // The camera follows the wizard: bring him beside the image so it's on screen for the hit test.
   await gameCall(serviceWorker, TOASTER, "placeWizard", { x: img.left - 40, y: img.top });
-  await expect.poll(async () => (await status(serviceWorker)).wizard.onGround).toBe(true);
+  // At rest beside it: standing, or hanging from a ledge he caught on the way down (ADR-025, B2).
+  await expect.poll(async () => { const { wizard } = await status(serviceWorker); return wizard.onGround || wizard.hanging; }).toBe(true);
   await page.evaluate((y) => window.scrollTo(0, y - 300), img.top);
   const shown = (await look()).height; // after loading: the first read can precede the image's own size
   const got = await gameCall(serviceWorker, TOASTER, "grabAt", { x: img.x, y: img.y });
@@ -169,7 +170,8 @@ test("a grab that can't be matched exactly is refused with a toast, and nothing 
   const looks = await pageLooks(page);
   await summon(page, serviceWorker);
   await gameCall(serviceWorker, TOASTER, "placeWizard", { x: img.left - 40, y: img.top });
-  await expect.poll(async () => (await status(serviceWorker)).wizard.onGround).toBe(true);
+  // At rest beside it: standing, or hanging from a ledge he caught on the way down (ADR-025, B2).
+  await expect.poll(async () => { const { wizard } = await status(serviceWorker); return wizard.onGround || wizard.hanging; }).toBe(true);
   await page.evaluate((y) => window.scrollTo(0, y - 300), img.top);
 
   expect(await gameCall(serviceWorker, TOASTER, "grabAt", { x: img.x, y: img.y })).toBeNull();

@@ -19,7 +19,7 @@ import { createCommandLog } from "@webwiz/effects";
 import type { BlockRef, ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
 import { initialCamera, planCamera, WIZARD_SIZE, type ScreenLayer } from "@webwiz/render";
-import { FIXED_DT, buildLevel, createWorld, fixedSteps, reanchor, step, type Level, type World } from "@webwiz/sim";
+import { FIXED_DT, buildLevel, createWorld, detach, fixedSteps, groundOf, onGround, reanchor, step, type Level, type World } from "@webwiz/sim";
 import { createKeyInput, isTyping } from "./input";
 import type { Props, PropsStatus } from "./props";
 import type { LinkTravel, LinkTravelStatus } from "./links";
@@ -84,7 +84,8 @@ export type PlayOptions = {
 export type RescanTrigger = "resize" | "rootResize" | "image" | "fonts" | "appearance" | "content";
 
 export type PlayStatus = {
-  wizard: { x: number; y: number; onGround: boolean; ground: string | null };
+  /** `hanging`: from a ledge (ADR-025, B2); `contact`: decision 4's contact kind. */
+  wizard: { x: number; y: number; onGround: boolean; ground: string | null; hanging: boolean; contact: string };
   steps: number;
   camera: "attached" | "detached";
   /** `restStarted`: the article is scanned and the rest of the page has begun (ADR-024, decision 6).
@@ -222,11 +223,7 @@ export const startPlay = (o: PlayOptions) => {
     if (renormalized) o.props.textChanged();
     if (renormalized) {
       world.level = level;
-      world.wizard.anchor = null;
-      world.wizard.onGround = false;
-      world.wizard.ground = null;
-      world.wizard.wall = 0; // the walls moved: the next step finds them again
-      world.wizard.wallCoyote = 0;
+      detach(world.wizard); // the text moved: air, every contact and lock cleared (ADR-025, decision 4)
     } else {
       reanchor(world, level);
     }
@@ -321,6 +318,7 @@ export const startPlay = (o: PlayOptions) => {
       // Planck steps the props first; the controller then reads this step's prop surfaces (ADR-023, decision 3).
       o.props.step(world.wizard);
       world.surfaces = o.props.surfaces();
+      world.wizard.hands = o.props.handsBusy() ? "carrying" : "empty"; // read from props (ADR-025, decision 4)
       for (const e of step(world, commands, FIXED_DT)) if (e.t === "landedOnProp") o.props.landedOn(e.prop, e.speed);
       if (grabbed) o.props.press(world.wizard, { kind: "grab", at: o.targeting.grabPoint(), aim: o.aim() });
       o.reactions.queue(o.props.takeHits(), world.level);
@@ -591,8 +589,8 @@ export const startPlay = (o: PlayOptions) => {
   const api = {
     status: (): PlayStatus => ({
       wizard: world
-        ? { x: world.wizard.x, y: world.wizard.y, onGround: world.wizard.onGround, ground: world.wizard.ground?.kind ?? null }
-        : { x: o.spawn.x, y: o.spawn.y, onGround: false, ground: null },
+        ? { x: world.wizard.x, y: world.wizard.y, onGround: onGround(world.wizard), ground: groundOf(world.wizard)?.kind ?? null, hanging: world.wizard.contact.kind === "ledge", contact: world.wizard.contact.kind }
+        : { x: o.spawn.x, y: o.spawn.y, onGround: false, ground: null, hanging: false, contact: "air" },
       steps: frameNo,
       camera: camera.mode,
       scan: { density: scanner.density, ...scanner.progress, restStarted: scanner.restStarted, complete: !scanning },
@@ -714,7 +712,8 @@ export const startPlay = (o: PlayOptions) => {
     /** End-to-end builds only: puts the wizard at a document point, falling (targeting tests). */
     place: (x: number, y: number): boolean => {
       if (!world) return false;
-      Object.assign(world.wizard, { x, y, vx: 0, vy: 0, onGround: false, ground: null, anchor: null, wall: 0, wallCoyote: 0, wallLock: 0 });
+      detach(world.wizard); // moved by hand (ADR-025, decision 4)
+      Object.assign(world.wizard, { x, y, vx: 0, vy: 0 });
       prev = { x, y };
       o.targeting.invalidate();
       return true;

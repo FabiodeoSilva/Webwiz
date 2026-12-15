@@ -4,6 +4,8 @@ import type { Tuning } from "@webwiz/content";
 import { SPEED_CAP_EM_S } from "@webwiz/protocol";
 import { describe, expect, it } from "vitest";
 import {
+  groundOf,
+  onGround,
   FIXED_DT,
   buildLevel,
   createWorld,
@@ -41,6 +43,8 @@ const TUNING: Tuning = {
   wallJumpSpeed: 760,
   wallJumpAngle: 60,
   wallJumpLock: 0.12,
+  ledgeReach: 10,
+  ledgeLetGoLock: 0.25,
 };
 
 const line = (x0: number, x1: number, y: number, blockId = 0, charStart = 0, charEnd = 100) =>
@@ -69,7 +73,7 @@ describe("landing and standing", () => {
     const world = createWorld(level({ platforms: [line(0, 1000, 500)] }), TUNING, { x: 100, y: 300 });
     const events = run(world, 1.5);
     expect(bottom(world)).toBe(500);
-    expect(world.wizard.onGround).toBe(true);
+    expect(onGround(world.wizard)).toBe(true);
     expect(world.wizard.vy).toBe(0);
     expect(events.filter((e) => e.t === "landed")).toHaveLength(1);
   });
@@ -80,8 +84,8 @@ describe("landing and standing", () => {
   ])("keeps standing where y − h + h isn't exactly y: %s", (_name, y, h) => {
     const world = createWorld(level({ platforms: [line(0, 1000, y)] }), { ...TUNING, wizardHeight: h }, { x: 100, y: y - h - 20 });
     const events = run(world, 2);
-    expect(world.wizard.onGround).toBe(true);
-    expect(world.wizard.ground).toEqual({ kind: "platform", id: 0 });
+    expect(onGround(world.wizard)).toBe(true);
+    expect(groundOf(world.wizard)).toEqual({ kind: "platform", id: 0 });
     expect(events.filter((e) => e.t === "landed")).toHaveLength(1);
   });
 
@@ -89,7 +93,7 @@ describe("landing and standing", () => {
     const world = createWorld(level({ height: 800 }), TUNING, { x: 100, y: 600 });
     run(world, 1);
     expect(bottom(world)).toBe(800);
-    expect(world.wizard.onGround).toBe(true);
+    expect(onGround(world.wizard)).toBe(true);
   });
 
   it("stays inside the page's left and right edges", () => {
@@ -207,7 +211,7 @@ describe("double jump (airJumps, S1 round 1)", () => {
   it("gets its air jumps back on landing", () => {
     const { world } = jumpsInAir(1);
     run(world, 3, [{ t: "jump", down: false }]);
-    expect(world.wizard.onGround).toBe(true);
+    expect(onGround(world.wizard)).toBe(true);
     run(world, 0.2, [{ t: "jump", down: true }]);
     run(world, FIXED_DT, [{ t: "jump", down: false }]);
     expect(run(world, FIXED_DT, [{ t: "jump", down: true }])).toContainEqual({ t: "jumped" });
@@ -237,7 +241,7 @@ describe("coyote time and jump buffering", () => {
     let leftAt = -1;
     for (let i = 0; i < 120 && leftAt < 0; i++) {
       step(world, i === 0 ? [{ t: "move", x: 1 }] : [], FIXED_DT);
-      if (!world.wizard.onGround) leftAt = i;
+      if (!onGround(world.wizard)) leftAt = i;
     }
     run(world, 0.05); // within coyote time
     expect(run(world, FIXED_DT, [{ t: "jump", down: true }])).toContainEqual({ t: "jumped" });
@@ -246,7 +250,7 @@ describe("coyote time and jump buffering", () => {
   it("doesn't jump once coyote time has passed", () => {
     const world = createWorld(level({ platforms: [line(0, 200, 1000)], height: 2000 }), TUNING, { x: 150, y: 950 });
     run(world, 0.5);
-    for (let i = 0; i < 120 && world.wizard.onGround; i++) step(world, i === 0 ? [{ t: "move", x: 1 }] : [], FIXED_DT);
+    for (let i = 0; i < 120 && onGround(world.wizard); i++) step(world, i === 0 ? [{ t: "move", x: 1 }] : [], FIXED_DT);
     run(world, 0.2);
     expect(run(world, FIXED_DT, [{ t: "jump", down: true }])).not.toContainEqual({ t: "jumped" });
   });
@@ -263,7 +267,7 @@ describe("coyote time and jump buffering", () => {
     step(world, [{ t: "jump", down: true }], FIXED_DT); // pressed high in the air
     const events = run(world, 1.5, [{ t: "jump", down: false }]);
     expect(events).not.toContainEqual({ t: "jumped" });
-    expect(world.wizard.onGround).toBe(true);
+    expect(onGround(world.wizard)).toBe(true);
   });
 });
 
@@ -323,7 +327,7 @@ describe("solids", () => {
     const world = createWorld(level({ platforms: [line(0, 1000, 1000)], solids: [box] }), TUNING, { x: 340, y: 700 });
     run(world, 1);
     expect(bottom(world)).toBe(900);
-    expect(world.wizard.onGround).toBe(true);
+    expect(onGround(world.wizard)).toBe(true);
   });
 
   it("blocks a jump from below", () => {
@@ -414,7 +418,7 @@ describe("ground anchor and rescans (Section 5.7)", () => {
     reanchor(world, rescanned);
     expect(bottom(world)).toBe(700);
     expect(world.wizard.x + world.wizard.w / 2).toBe(500); // 250 of 200–260 across 0–600
-    expect(world.wizard.onGround).toBe(true);
+    expect(onGround(world.wizard)).toBe(true);
     expect(world.level).toBe(rescanned);
   });
 
@@ -422,7 +426,7 @@ describe("ground anchor and rescans (Section 5.7)", () => {
     const world = createWorld(level({ platforms: [line(0, 1000, 500, 7)] }), TUNING, { x: 491, y: 400 });
     run(world, 1);
     reanchor(world, level({ platforms: [line(0, 1000, 900, 8)] }));
-    expect(world.wizard.onGround).toBe(false);
+    expect(onGround(world.wizard)).toBe(false);
     run(world, 1);
     expect(bottom(world)).toBe(900);
   });
@@ -458,8 +462,8 @@ describe("a level that grows as the scan goes (ruling 3 on the week 2 report)", 
     const level = buildLevel({ ...base, platforms: [] });
     const world = createWorld(level, TUNING, { x: 400, y: 100 });
     level.addPlatforms([plat(400, 0)]);
-    for (let i = 0; i < 60 && !world.wizard.onGround; i++) step(world, [], FIXED_DT);
-    expect(world.wizard.ground).toEqual({ kind: "platform", id: 0 });
+    for (let i = 0; i < 60 && !onGround(world.wizard); i++) step(world, [], FIXED_DT);
+    expect(groundOf(world.wizard)).toEqual({ kind: "platform", id: 0 });
     expect(world.wizard.y + world.wizard.h).toBeCloseTo(400, 6);
   });
 });

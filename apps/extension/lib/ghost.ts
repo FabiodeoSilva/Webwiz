@@ -37,7 +37,7 @@ import {
   type Throw,
 } from "@webwiz/protocol";
 import { createEchoProp, createInterpolationBuffer, createRemoteWizard, type DocumentLayer, type EchoProp } from "@webwiz/render";
-import { anchorOn, xOf, type Level, type PlatformInput, type Wizard } from "@webwiz/sim";
+import { anchorOn, groundOf, xOf, type Level, type PlatformInput, type Wizard } from "@webwiz/sim";
 
 export type Point = { x: number; y: number };
 /**
@@ -135,7 +135,7 @@ export const ghostPosOf = (w: Wizard, level: Level, blocks: BlockLookup): GhostP
   const cx = w.x + w.w / 2;
   const feet = w.y + w.h;
   const em = level.contentEmPx;
-  if (w.onGround && w.anchor && w.ground?.kind === "platform") {
+  if (w.anchor && groundOf(w)?.kind === "platform") {
     const block = blocks.refOf(w.anchor.blockId);
     if (block) return { mode: "ground", at: { kind: "text", block, offset: Math.min(w.anchor.charOffset, MAX_BLOCK_UTF16_UNITS) }, facing: w.facing };
     const element = blocks.elementOf(w.anchor.blockId);
