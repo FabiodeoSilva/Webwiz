@@ -84,7 +84,8 @@ export type PlayOptions = {
 export type RescanTrigger = "resize" | "rootResize" | "image" | "fonts" | "appearance" | "content";
 
 export type PlayStatus = {
-  wizard: { x: number; y: number; onGround: boolean; ground: string | null };
+  /** `hanging`: from a ledge (ADR-025, B2). */
+  wizard: { x: number; y: number; onGround: boolean; ground: string | null; hanging: boolean };
   steps: number;
   camera: "attached" | "detached";
   /** `restStarted`: the article is scanned and the rest of the page has begun (ADR-024, decision 6).
@@ -227,6 +228,7 @@ export const startPlay = (o: PlayOptions) => {
       world.wizard.ground = null;
       world.wizard.wall = 0; // the walls moved: the next step finds them again
       world.wizard.wallCoyote = 0;
+      world.wizard.ledge = null; // and so did the ledges: he falls, and catches one again if it's there
     } else {
       reanchor(world, level);
     }
@@ -591,8 +593,8 @@ export const startPlay = (o: PlayOptions) => {
   const api = {
     status: (): PlayStatus => ({
       wizard: world
-        ? { x: world.wizard.x, y: world.wizard.y, onGround: world.wizard.onGround, ground: world.wizard.ground?.kind ?? null }
-        : { x: o.spawn.x, y: o.spawn.y, onGround: false, ground: null },
+        ? { x: world.wizard.x, y: world.wizard.y, onGround: world.wizard.onGround, ground: world.wizard.ground?.kind ?? null, hanging: world.wizard.ledge !== null }
+        : { x: o.spawn.x, y: o.spawn.y, onGround: false, ground: null, hanging: false },
       steps: frameNo,
       camera: camera.mode,
       scan: { density: scanner.density, ...scanner.progress, restStarted: scanner.restStarted, complete: !scanning },
@@ -714,7 +716,7 @@ export const startPlay = (o: PlayOptions) => {
     /** End-to-end builds only: puts the wizard at a document point, falling (targeting tests). */
     place: (x: number, y: number): boolean => {
       if (!world) return false;
-      Object.assign(world.wizard, { x, y, vx: 0, vy: 0, onGround: false, ground: null, anchor: null, wall: 0, wallCoyote: 0, wallLock: 0 });
+      Object.assign(world.wizard, { x, y, vx: 0, vy: 0, onGround: false, ground: null, anchor: null, wall: 0, wallCoyote: 0, wallLock: 0, ledge: null, ledgeLock: 0 });
       prev = { x, y };
       o.targeting.invalidate();
       return true;

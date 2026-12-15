@@ -88,6 +88,10 @@ export type Wizard = {
   wallCoyote: number;
   /** Seconds left of a wall jump's lock: sideways input ignored, and the wall left not caught again. */
   wallLock: number;
+  /** The ledge he hangs from (ADR-025): its end's x, its top's y, and the side it's on (1: on his right). */
+  ledge: { x: number; y: number; side: -1 | 1 } | null;
+  /** Seconds left after letting go of a ledge in which no ledge is caught. */
+  ledgeLock: number;
   anchor: GroundAnchor | null;
 };
 
@@ -123,6 +127,8 @@ export const createWorld = (level: Level, tuning: Tuning, spawn: { x: number; y:
     wallSide: 1,
     wallCoyote: 0,
     wallLock: 0,
+    ledge: null,
+    ledgeLock: 0,
     anchor: null,
   },
   held: { x: 0, jump: false, crouch: false },
@@ -213,6 +219,55 @@ const supportAt = (world: World): Ground | null => {
   return s ? { kind: "solid", id: s.id } : null;
 };
 
+/** A solid strictly inside the box (touching edges don't count). */
+const blocked = (level: Level, x0: number, y0: number, x1: number, y1: number): boolean =>
+  level.solidsIn(x0, y0, x1, y1).some((s) => s.x < x1 - TOUCH_PX && s.x + s.w > x0 + TOUCH_PX && s.y < y1 - TOUCH_PX && s.y + s.h > y0 + TOUCH_PX);
+
+type LedgeHit = { x: number; y: number; side: -1 | 1; ground: Ground; standX: number };
+
+/**
+ * Ledges (ADR-025, decision 2) with a top between y0 and y1 that the wizard's side is
+ * within ledgeReach of: a solid's top corners, and the ends of a line or rule (a hole's
+ * cut ends too) when the gap beside them is wider than he is. He must fit beside it,
+ * hanging, and on top of it, climbed, with no solid in the way.
+ */
+const ledgesIn = (world: World, y0: number, y1: number): LedgeHit[] => {
+  const { wizard: w, level, tuning: t } = world;
+  const hits: LedgeHit[] = [];
+  const consider = (end: number, y: number, side: -1 | 1, ground: Ground, len: number) => {
+    if (y < y0 - TOUCH_PX || y > y1 + TOUCH_PX) return;
+    if (Math.abs((side === 1 ? w.x + w.w : w.x) - end) > t.ledgeReach + TOUCH_PX) return;
+    const hangX = side === 1 ? end - w.w : end;
+    if (hangX < -TOUCH_PX || hangX + w.w > level.width + TOUCH_PX) return;
+    if (blocked(level, hangX, y, hangX + w.w, y + w.h)) return;
+    // Standing on it: his feet's middle over the surface, as far in as it allows.
+    const inset = Math.min(w.w, len) / 2;
+    const standX = side === 1 ? end + inset - w.w / 2 : end - inset - w.w / 2;
+    if (blocked(level, standX, y - w.h, standX + w.w, y)) return;
+    hits.push({ x: end, y, side, ground, standX });
+  };
+  const x0 = w.x - t.ledgeReach - TOUCH_PX;
+  const x1 = w.x + w.w + t.ledgeReach + TOUCH_PX;
+  const lines = level.platformsIn(x0 - w.w, y0 - TOUCH_PX, x1 + w.w, y1 + TOUCH_PX).filter((p) => p.id !== w.droppingThrough);
+  // Another piece at the same height within his width of the end: the gap is too narrow (a small hole).
+  const gapFree = (end: number, y: number, side: -1 | 1) => {
+    const g0 = side === 1 ? end - w.w : end;
+    const g1 = side === 1 ? end : end + w.w;
+    return !lines.some((q) => Math.abs(q.y - y) <= TOUCH_PX && level.piecesOf(q).some(([a, b]) => a < g1 - TOUCH_PX && b > g0 + TOUCH_PX));
+  };
+  for (const p of lines) {
+    for (const [a, b] of level.piecesOf(p)) {
+      if (gapFree(a, p.y, 1)) consider(a, p.y, 1, { kind: "platform", id: p.id }, b - a);
+      if (gapFree(b, p.y, -1)) consider(b, p.y, -1, { kind: "platform", id: p.id }, b - a);
+    }
+  }
+  for (const s of level.solidsIn(x0, y0 - TOUCH_PX, x1, y1 + TOUCH_PX)) {
+    consider(s.x, s.y, 1, { kind: "solid", id: s.id }, s.w);
+    consider(s.x + s.w, s.y, -1, { kind: "solid", id: s.id }, s.w);
+  }
+  return hits;
+};
+
 export const step = (world: World, commands: readonly Command[], dt: number): StepEvent[] => {
   const { wizard: w, tuning: t, level, held } = world;
   const events: StepEvent[] = [];
@@ -234,9 +289,37 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
     }
   }
   w.jumpBuffer = pressed ? t.jumpBuffer : Math.max(0, w.jumpBuffer - dt);
-  w.coyote = w.onGround ? t.coyoteTime : Math.max(0, w.coyote - dt);
+  w.coyote = w.onGround || w.ledge ? t.coyoteTime : Math.max(0, w.coyote - dt); // a ledge counts as ground for coyote time
   w.wallCoyote = w.wall !== 0 ? t.coyoteTime : Math.max(0, w.wallCoyote - dt);
   w.wallLock = w.wallLock - dt > 1e-9 ? w.wallLock - dt : 0; // no float remainder past the step it ends on
+  w.ledgeLock = w.ledgeLock - dt > 1e-9 ? w.ledgeLock - dt : 0;
+
+  // 1b. Hanging from a ledge (ADR-025): down lets go, a jump (or one buffered) climbs; else he stays.
+  if (w.ledge) {
+    const hang = w.ledge;
+    const still = ledgesIn(world, hang.y, hang.y).find((h) => h.side === hang.side && Math.abs(h.x - hang.x) <= TOUCH_PX);
+    if (!still) w.ledge = null; // the ledge went (a hole, a rescan): he falls
+    else if (crouchPressed) {
+      w.ledge = null;
+      w.ledgeLock = t.ledgeLetGoLock;
+    } else if (w.jumpBuffer > 0) {
+      w.ledge = null;
+      w.x = still.standX;
+      w.y = still.y - w.h;
+      w.vx = 0;
+      w.vy = 0;
+      w.onGround = true;
+      w.ground = still.ground;
+      w.jumpBuffer = 0;
+      events.push({ t: "landed" });
+    } else {
+      w.vx = 0;
+      w.vy = 0;
+      w.wall = 0;
+      w.anchor = null;
+      return events;
+    }
+  }
 
   // 2. Drop through a platform (a down press; down does nothing else, ADR-024 decision 1), or jump.
   const dropThrough = () => {
@@ -371,6 +454,21 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
         }
       }
       if (land && land.ground.kind !== "prop") onProp = null;
+      // Falling past a ledge catches it (ADR-025), unless down is held or he just let go of one.
+      const catchable = !land && !held.crouch && w.ledgeLock === 0 ? ledgesIn(world, w.y, ny) : [];
+      const hit = catchable.reduce<LedgeHit | null>((best, h) => (!best || h.y < best.y || (h.y === best.y && h.side < best.side) ? h : best), null);
+      if (hit) {
+        w.x = hit.side === 1 ? hit.x - w.w : hit.x;
+        ny = hit.y;
+        w.vx = 0;
+        w.vy = 0;
+        w.ledge = { x: hit.x, y: hit.y, side: hit.side };
+        w.facing = hit.side;
+        w.airJumpsLeft = t.airJumps;
+        w.wall = 0;
+        w.wallCoyote = 0;
+        w.wallLock = 0;
+      }
       if (land) {
         if (onProp) events.push({ t: "landedOnProp", prop: onProp.id, speed: Math.max(0, w.vy - onProp.vy) });
         ny = land.y - w.h;
@@ -400,7 +498,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
 
   // 8. On a wall: in the air, holding toward a wall that touches his side (not the one a wall jump just left).
   const toward = held.x;
-  w.wall = !w.onGround && toward !== 0 && !(w.wallLock > 0 && toward === w.wallSide) && touchesWall(world, toward) ? toward : 0;
+  w.wall = !w.onGround && !w.ledge && toward !== 0 && !(w.wallLock > 0 && toward === w.wallSide) && touchesWall(world, toward) ? toward : 0;
   if (w.wall !== 0) w.wallSide = w.wall;
 
   // 9. The ground anchor: which characters the wizard stands on.

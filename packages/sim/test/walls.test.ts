@@ -31,6 +31,8 @@ const TUNING: Tuning = {
   wallJumpSpeed: 760,
   wallJumpAngle: 60,
   wallJumpLock: 0.12,
+  ledgeReach: 10,
+  ledgeLetGoLock: 0.25,
 };
 
 const level = (input: Partial<LevelInput> = {}) =>
