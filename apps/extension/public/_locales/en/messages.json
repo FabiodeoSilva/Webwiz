@@ -292,7 +292,7 @@
     "description": "Pause menu. Controls (ADR-025, M2 B1). Shown with the jump keys."
   },
   "control_drop": {
-    "message": "Drop through the ledge you stand on",
+    "message": "Drop through the line you stand on; let go of a ledge",
     "description": "Pause menu (M1 PR F). Controls (ADR-024, decision 1)."
   },
   "control_grab": {
@@ -348,7 +348,7 @@
     }
   },
   "control_ledge": {
-    "message": "Ledge: falling past one catches it; jump climbs up, down lets go",
+    "message": "Ledge grab: falling past an edge catches it; jump climbs up, down lets go",
     "description": "Pause menu and keys card (ADR-025). Controls."
   },
   "control_recenter": {
