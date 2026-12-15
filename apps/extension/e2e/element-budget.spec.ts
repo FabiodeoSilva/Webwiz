@@ -72,7 +72,8 @@ test("the count holds with 40 items in the bag; a full bag refuses more (M2 S2)"
   }));
   await serviceWorker.evaluate(async (seeded) => {
     const api = (globalThis as unknown as { chrome: { storage: { local: { set(v: unknown): Promise<void> } } } }).chrome;
-    await api.storage.local.set({ inventory: { rev: 1, items: seeded }, meta: { schemaVersion: 2 } });
+    // The current format (SCHEMA_VERSION 3, H1a): the worker has already run its migrations.
+    await api.storage.local.set({ inventory: { rev: 1, items: seeded, ops: [], hw: {} }, meta: { schemaVersion: 3 } });
   }, items);
   const page = await context.newPage();
   await page.setViewportSize({ width: 1280, height: 800 });
