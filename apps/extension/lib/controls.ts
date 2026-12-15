@@ -8,10 +8,10 @@ import type { Action } from "@webwiz/content";
  * In the order the menu lists them (ADR-024, decision 1's table); the mouse in the
  * reach ring, then Esc (pause, the game's own key), after them.
  */
-const ORDER: readonly (Action | "doubleJump" | "wallJump" | "ledge")[] = ["left", "right", "jump", "doubleJump", "wallJump", "ledge", "drop", "grab", "putDown", "interact", "travel", "bag", "inspect", "cycle", "recenter", "keys"];
+const ORDER: readonly (Action | "doubleJump" | "wallJump" | "ledge" | "slide")[] = ["left", "right", "jump", "doubleJump", "wallJump", "ledge", "drop", "sprint", "crouch", "slide", "grab", "putDown", "interact", "travel", "bag", "inspect", "cycle", "recenter", "keys"];
 const ARROWS: Readonly<Record<string, string>> = { ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓" };
 /** Keys with a name in the locale file. */
-const NAMED: Readonly<Record<string, string>> = { Space: "keySpace", Tab: "keyTab", Escape: "keyEsc" };
+const NAMED: Readonly<Record<string, string>> = { Space: "keySpace", Tab: "keyTab", Escape: "keyEsc", ShiftLeft: "keyShift", ShiftRight: "keyShift" };
 
 type T = (key: string, substitution?: string) => string;
 
@@ -24,13 +24,17 @@ export const keyLabel = (code: string, t: T): string => {
 
 export const controlsList = (bindings: Readonly<Record<string, Action>>, t: T): [string, string][] => {
   const codes = Object.entries(bindings);
+  // One label per key name: the left and right Shift are one "Shift".
+  const keysOf = (action: Action) => [...new Set(codes.filter(([, a]) => a === action).map(([code]) => keyLabel(code, t)))].join(" / ");
   const rows = ORDER.map((action): [string, string] => [
     t(`control_${action}`),
-    codes
-      // A double jump, a wall jump and a ledge climb are jumps (ADR-025): the same keys, in the air, against a wall or hanging from a ledge.
-      .filter(([, a]) => a === (action === "doubleJump" || action === "wallJump" || action === "ledge" ? "jump" : action))
-      .map(([code]) => keyLabel(code, t))
-      .join(" / "),
+    // A double jump, a wall jump and a ledge climb are jumps (ADR-025): the same keys, in the air, against a wall or hanging
+    // from a ledge. A slide is the crouch key while sprinting: both keys at once.
+    action === "slide"
+      ? keysOf("sprint") && keysOf("crouch")
+        ? `${keysOf("sprint")} + ${keysOf("crouch")}`
+        : ""
+      : keysOf(action === "doubleJump" || action === "wallJump" || action === "ledge" ? "jump" : action),
   ]).filter(([, keys]) => keys !== "");
   return [
     ...rows,

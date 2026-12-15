@@ -30,6 +30,10 @@ export const TUNING: Tuning = {
   wallJumpLock: 0.12,
   ledgeReach: 10,
   ledgeLetGoLock: 0.25,
+  sprintSpeed: 420,
+  crouchSpeed: 110,
+  crouchHeight: 26,
+  slideFriction: 500,
 };
 
 export const level = (input: Partial<LevelInput> = {}) => buildLevel({ platforms: [], solids: [], width: 2000, height: 3000, contentEmPx: 14, ...input });

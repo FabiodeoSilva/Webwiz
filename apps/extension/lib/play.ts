@@ -19,7 +19,7 @@ import { createCommandLog } from "@webwiz/effects";
 import type { BlockRef, ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
 import { climbOffset, initialCamera, planCamera, startClimb, WIZARD_SIZE, type Climb, type ScreenLayer, type WizardPose } from "@webwiz/render";
-import { FIXED_DT, buildLevel, createWorld, detach, fixedSteps, groundOf, onGround, reanchor, step, type Level, type World } from "@webwiz/sim";
+import { FIXED_DT, buildLevel, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, step, type Level, type World } from "@webwiz/sim";
 import { createKeyInput, isTyping } from "./input";
 import type { Props, PropsStatus } from "./props";
 import type { LinkTravel, LinkTravelStatus } from "./links";
@@ -334,7 +334,8 @@ export const startPlay = (o: PlayOptions) => {
     if (off.x === 0 && off.y === 0) climb = null;
     // A climb draws from the hang, not between steps: the step that climbed is already in prev.
     drawn = climb ? { x: w.x + off.x, y: w.y + off.y } : { x: prev.x + (w.x - prev.x) * plan.alpha, y: prev.y + (w.y - prev.y) * plan.alpha };
-    o.draw(drawn.x, drawn.y, w.w, w.h, climb ? "climb" : w.contact.kind === "ledge" ? "hang" : "stand");
+    const pose = climb ? "climb" : w.contact.kind === "ledge" ? "hang" : w.locomotion === "slide" ? "slide" : w.posture === "crouch" ? "crouch" : "stand";
+    o.draw(drawn.x, drawn.y, w.w, w.h, pose);
     o.props.draw({ x: drawn.x, y: drawn.y, w: w.w, h: w.h });
     drawsThisFrame++;
   };
@@ -636,7 +637,7 @@ export const startPlay = (o: PlayOptions) => {
       if (world) {
         world.tuning = tuning;
         world.wizard.w = tuning.wizardWidth;
-        world.wizard.h = tuning.wizardHeight;
+        world.wizard.h = heightOf(world.wizard.posture, tuning);
       }
       if (densityChanged) api.setDensity(tuning.density);
     },

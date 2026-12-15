@@ -17,6 +17,8 @@ export const report = {
     { f: 0, c: { t: "move", x: 1 } },
     { f: 12, c: { t: "jump", down: true } },
     { f: 20, c: { t: "crouch", down: false } },
+    { f: 21, c: { t: "sprint", down: true } },
+    { f: 22, c: { t: "low", down: true } },
   ],
   env: { ext: "0.1.0", browser: { family: "chrome", major: 142 }, os: "linux", skin: "vector-2022", density: "B" },
 } as const;

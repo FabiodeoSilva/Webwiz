@@ -23,6 +23,8 @@ export const CommandSchema = z.discriminatedUnion("t", [
   z.strictObject({ t: z.literal("move"), x: z.union([z.literal(-1), z.literal(0), z.literal(1)]) }),
   z.strictObject({ t: z.literal("jump"), down: z.boolean() }),
   z.strictObject({ t: z.literal("crouch"), down: z.boolean() }),
+  z.strictObject({ t: z.literal("sprint"), down: z.boolean() }),
+  z.strictObject({ t: z.literal("low"), down: z.boolean() }),
   z.strictObject({ t: z.literal("grab") }),
 ]);
 

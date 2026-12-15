@@ -45,6 +45,10 @@ const TUNING: Tuning = {
   wallJumpLock: 0.12,
   ledgeReach: 10,
   ledgeLetGoLock: 0.25,
+  sprintSpeed: 420,
+  crouchSpeed: 110,
+  crouchHeight: 26,
+  slideFriction: 500,
 };
 
 const line = (x0: number, x1: number, y: number, blockId = 0, charStart = 0, charEnd = 100) =>

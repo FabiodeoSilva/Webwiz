@@ -151,6 +151,22 @@
     "message": "Ledge let-go lock (s)",
     "description": "S1 playtest build only: the tuning panel. After letting go of a ledge (down), no ledge is caught this long."
   },
+  "tuning_sprintSpeed": {
+    "message": "Sprint speed (px/s)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_crouchSpeed": {
+    "message": "Crouch speed (px/s)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_crouchHeight": {
+    "message": "Crouch height (px)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_slideFriction": {
+    "message": "Slide friction (px/s\u00b2)",
+    "description": "S1 playtest build only: the tuning panel. How fast a slide slows to a crouch."
+  },
   "tuning_wizardWidth": {
     "message": "Wizard width (px)",
     "description": "S1 playtest build only: the tuning panel."
@@ -319,6 +335,18 @@
     "message": "Drop through the line you stand on; let go of a ledge",
     "description": "Pause menu (M1 PR F). Controls (ADR-024, decision 1)."
   },
+  "control_sprint": {
+    "message": "Sprint (hold)",
+    "description": "Pause menu and keys card: Shift held runs faster (ADR-025, B4)."
+  },
+  "control_crouch": {
+    "message": "Crouch (hold): lower and slower; stays down under a line",
+    "description": "Pause menu and keys card: C held (ADR-025, B4)."
+  },
+  "control_slide": {
+    "message": "Slide: crouch while sprinting",
+    "description": "Pause menu and keys card: both keys at once (ADR-025, B4)."
+  },
   "control_grab": {
     "message": "Grab the outlined word, or throw (toward the pointer)",
     "description": "Pause menu (M1 PR F). Controls (ADR-024, decision 1)."
@@ -406,6 +434,10 @@
   "keySpace": {
     "message": "Space",
     "description": "Pause menu (M1 PR F). Name of the space bar."
+  },
+  "keyShift": {
+    "message": "Shift",
+    "description": "A key's name in the controls list."
   },
   "keyTab": {
     "message": "Tab",

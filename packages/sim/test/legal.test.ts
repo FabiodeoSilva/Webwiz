@@ -45,7 +45,7 @@ describe("the constraint table (ADR-025, decision 4)", () => {
 
   it("runs after every step of every sim test: an illegal state fails the step that leaves it", () => {
     const world = createWorld(level(), TUNING, { x: 100, y: 100 });
-    world.wizard.posture = "crouch"; // illegal in the air, and the controller doesn't touch posture until B4
+    world.wizard.hands = "juggling" as Wizard["hands"]; // the controller never touches hands, so it stays illegal
     expect(() => step(world, [], FIXED_DT)).toThrow(/illegal wizard state/);
   });
 });

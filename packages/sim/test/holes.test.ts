@@ -34,6 +34,10 @@ const TUNING: Tuning = {
   wallJumpLock: 0.12,
   ledgeReach: 10,
   ledgeLetGoLock: 0.25,
+  sprintSpeed: 420,
+  crouchSpeed: 110,
+  crouchHeight: 26,
+  slideFriction: 500,
 };
 const PHYS: PropPhysics = {
   density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 },
