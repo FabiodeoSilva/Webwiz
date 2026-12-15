@@ -32,8 +32,6 @@ export const handleMessage = async (raw: unknown, sender: Sender, runtimeId: str
         return { ok: true, data: { show: await coordinator.noticeOnce(msg.notice) } };
       case "game.linkUsed":
         return (await coordinator.linkUsed(from, msg.linkText, msg.held)) ? { ok: true, data: null } : { ok: false, error: "stale" };
-      case "game.held":
-        return (await coordinator.held(from, msg.held)) ? { ok: true, data: null } : { ok: false, error: "stale" };
       case "game.toggle":
         await coordinator.gameDismissed(from);
         return { ok: true, data: null };
@@ -64,19 +62,9 @@ export const handleMessage = async (raw: unknown, sender: Sender, runtimeId: str
         await coordinator.gameSample(sample.data);
         return { ok: true, data: null };
       }
-      // The Store (M2 S1): writes from the active game's tab only, each at its expectedRev.
+      // The Store (M2 S1): read by anyone; changed only by operations from the holder (H1).
       case "inventory.get":
         return { ok: true, data: await coordinator.inventory.get() };
-      case "inventory.add":
-        return await coordinator.inventory.add(from, msg.item, msg.expectedRev);
-      case "inventory.remove":
-        return await coordinator.inventory.remove(from, msg.itemId, msg.expectedRev);
-      case "inventory.take":
-        return await coordinator.inventory.take(from, msg.itemId, msg.expectedRev);
-      case "inventory.stow":
-        return await coordinator.inventory.stow(from, msg.expectedRev);
-      case "inventory.rest":
-        return await coordinator.inventory.rest(from, msg.itemId);
       case "store.op":
         return { ok: true, data: await coordinator.op(from, { ns: msg.ns, seq: msg.seq, payload: msg.payload }) };
       default:

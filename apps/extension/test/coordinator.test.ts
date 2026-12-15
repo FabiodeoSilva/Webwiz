@@ -1,3 +1,4 @@
+import type { Item, OpPayload } from "@webwiz/protocol";
 import { describe, expect, it, vi } from "vitest";
 import { createCoordinator, isWikipediaUrl, type CoordinatorApi, type CoordinatorHooks, type From, type TelemetryTarget } from "../lib/sw/coordinator";
 import { RELAY_ID } from "../lib/sw/relay-registration";
@@ -183,7 +184,9 @@ const hand = (b: { local: Map<string, unknown> }): unknown =>
 /** A namespace as the worker mints it. */
 const NS = expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 /** game.ready's reply before consent was asked. */
-const arrival = (held: unknown) => ({ held, consent: NOT_ASKED, ns: NS });
+const arrival = (held: unknown, keptInHand = false) => ({ held, consent: NOT_ASKED, ns: NS, keptInHand });
+/** A namespace nobody holds. */
+const NO_NS = "00000000-0000-4000-8000-000000000000";
 
 const setup = (target?: TelemetryTarget, hooks?: CoordinatorHooks) => {
   const b = fakeBrowser();
@@ -208,7 +211,18 @@ const setup = (target?: TelemetryTarget, hooks?: CoordinatorHooks) => {
     await load(tabId);
     return c.gameReady(from(tabId), p);
   };
-  return { b, c, tick, from, summon, load, travel, now: () => clock };
+  /**
+   * A Store operation from `sender` (H1), numbered as the game numbers it: in the
+   * stored holder's namespace, one past the worker's high-water mark.
+   */
+  const op = (sender: From, payload: OpPayload) => {
+    const ns = (stored(b) as { ns?: string } | null)?.ns ?? NO_NS;
+    const hw = (b.local.get("inventory") as { hw?: Record<string, number> } | undefined)?.hw?.[ns] ?? 0;
+    return c.op(sender, { ns, seq: hw + 1, payload });
+  };
+  /** What's in hand, as the game confirms it: true when the worker wrote it. */
+  const held = async (sender: From, it: Item | null) => (await op(sender, { kind: "hand", item: it })).status === "ok";
+  return { b, c, tick, from, summon, load, travel, op, held, now: () => clock };
 };
 
 describe("summon and dismiss", () => {
@@ -454,30 +468,30 @@ describe("game.linkUsed: following a link with the item in hand (Section 7.3; M1
   });
 });
 
-describe("game.held: what's in hand, kept through any navigation (ADR-024, decision 4)", () => {
+describe("hand operations: what's in hand, kept through any navigation (ADR-024, decision 4; H1c)", () => {
   it("a grant writes it and the next page's game.ready returns it; a throw clears it", async () => {
-    const { b, c, from, summon, travel } = setup();
+    const { b, from, summon, travel, held } = setup();
     b.openTab(1);
     await summon(1, page(7));
-    expect(await c.held(from(1), item("it-2"))).toBe(true);
+    expect(await held(from(1), item("it-2"))).toBe(true);
     expect(stored(b)).toMatchObject({ spawn: { kind: "top" } });
     expect(hand(b)).toEqual(item("it-2"));
     expect(await travel(1, page(9))).toEqual(arrival(item("it-2"))); // a mouse click on a link
     expect(await travel(1, page(7))).toEqual(arrival(item("it-2"))); // and another
-    expect(await c.held(from(1), null)).toBe(true);
+    expect(await held(from(1), null)).toBe(true);
     expect(hand(b)).toBeNull();
     expect(await travel(1, page(9))).toEqual(arrival(null));
   });
 
   it("is refused from a document that doesn't hold the game, and with no game at all", async () => {
-    const { b, c, from, summon } = setup();
+    const { b, from, summon, held } = setup();
     b.openTab(1);
     b.openTab(2);
-    expect(await c.held(from(1), item("it-2"))).toBe(false);
+    expect(await held(from(1), item("it-2"))).toBe(false);
     expect(stored(b)).toBeNull();
     await summon(1, page(7));
-    expect(await c.held(from(2), item("it-2"))).toBe(false);
-    expect(await c.held(from(1, { frameId: 2 }), item("it-2"))).toBe(false);
+    expect(await held(from(2), item("it-2"))).toBe(false);
+    expect(await held(from(1, { frameId: 2 }), item("it-2"))).toBe(false);
     expect(hand(b)).toBeNull();
   });
 });
@@ -737,11 +751,11 @@ describe("stats the worker counts itself (M1 PR I)", () => {
   };
 
   it("a summon, an item carried to another page and the session's length, in one batch when the game ends", async () => {
-    const { b, c, posts, tick, from, summon, travel } = withSink();
+    const { b, c, posts, tick, from, summon, travel, held } = withSink();
     b.openTab(1);
     await c.setConsent(true, false);
     await summon(1, page(7));
-    await c.held(from(1), item("it-1"));
+    await held(from(1), item("it-1"));
     await travel(1, page(7)); // a reload: not carried anywhere
     await c.linkUsed(from(1), "Kettle", item("it-1"));
     await travel(1, page(8));
@@ -770,43 +784,74 @@ describe("stats the worker counts itself (M1 PR I)", () => {
   });
 });
 
-describe("the Store's requests (M2 S1): writes from the holder only", () => {
-  it("answers stale to another document and to no game; reads from any tab", async () => {
-    const { b, c, from, summon } = setup();
+describe("the Store's operations (H1): from the holder only, reads from any", () => {
+  it("expires an operation from another document and with no game; the holder's commit", async () => {
+    const { b, c, from, summon, op } = setup();
     const bagged = { ...item("it-5"), held: false };
     b.openTab(1);
     b.openTab(2);
-    expect(await c.inventory.add(from(1), bagged, 0)).toEqual({ ok: false, error: "stale" }); // no game
+    expect(await op(from(1), { kind: "add", item: bagged, expectedRev: 0 })).toMatchObject({ status: "expired", currentRev: 0 }); // no game
     await summon(1, page(7));
-    expect(await c.inventory.add(from(2), bagged, 0)).toEqual({ ok: false, error: "stale" });
-    expect(await c.inventory.add(from(1), bagged, 0)).toEqual({ ok: true, data: { rev: 1 } });
-    expect(await c.inventory.take(from(2), "it-5", 1)).toEqual({ ok: false, error: "stale" });
-    expect(await c.inventory.take(from(1), "it-5", 1)).toEqual({ ok: true, data: { rev: 2 } });
+    expect(await op(from(2), { kind: "add", item: bagged, expectedRev: 0 })).toMatchObject({ status: "expired" });
+    expect(await op(from(1), { kind: "add", item: bagged, expectedRev: 0 })).toMatchObject({ status: "ok", committedRev: 1 });
+    expect(await op(from(2), { kind: "take", itemId: "it-5", expectedRev: 1 })).toMatchObject({ status: "expired" });
+    expect(await op(from(1), { kind: "take", itemId: "it-5", expectedRev: 1 })).toMatchObject({ status: "ok", committedRev: 2 });
     expect(hand(b)).toEqual(item("it-5"));
     expect(await c.inventory.get()).toMatchObject({ rev: 2, items: [item("it-5")] });
-    // The hand outlives the game: the next summon arrives holding it (M2 S1).
+  });
+
+  it("recovery (H1): a summon with no live game puts what's in hand into the bag", async () => {
+    const { b, c, from, summon, held } = setup();
+    b.openTab(1);
+    await summon(1, page(7));
+    expect(await held(from(1), item("it-5"))).toBe(true);
     expect(await c.toggleGame(1)).toBe("dismissed");
-    expect(await summon(1, page(9))).toMatchObject({ held: item("it-5") });
+    expect(await summon(1, page(9))).toEqual(arrival(null));
+    expect(await c.inventory.get()).toMatchObject({ items: [{ ...item("it-5"), held: false }] });
+  });
+
+  it("recovery with the bag full (H1, R3-07): the item stays in hand, and the game is told why", async () => {
+    const { b, c, from, summon, travel, held } = setup();
+    b.openTab(1);
+    const full = Array.from({ length: 40 }, (_, n) => ({ ...item(`it-b${n}`), held: false }));
+    b.local.set("inventory", { rev: 1, items: full, ops: [], hw: {} });
+    b.local.set("meta", { schemaVersion: 3 });
+    await summon(1, page(7));
+    expect(await held(from(1), item("it-5"))).toBe(true);
+    expect(await c.toggleGame(1)).toBe("dismissed");
+    expect(await summon(1, page(9))).toEqual(arrival(item("it-5"), true));
+    // A link from there carries it as ever: no recovery, nothing to say.
+    expect(await c.linkUsed(from(1), "Kettle", item("it-5"))).toBe(true);
+    expect(await travel(1, page(8))).toEqual(arrival(item("it-5")));
+  });
+
+  it("recovery at browser start: an item left in hand goes to the bag, unless a game is recorded", async () => {
+    const { b, c } = setup();
+    b.local.set("inventory", { rev: 3, items: [item("it-5")], ops: [], hw: {} });
+    b.local.set("meta", { schemaVersion: 3 });
+    await c.startup();
+    expect(hand(b)).toBeNull();
+    expect(await c.inventory.get()).toMatchObject({ items: [{ ...item("it-5"), held: false }] });
   });
 });
 
 describe("where items live (M2 S3): resting items come back to the bag when the wizard leaves", () => {
   const rested = async (b: ReturnType<typeof setup>["b"]) => ((b.local.get("inventory") as { items: unknown[] } | undefined)?.items ?? []);
   it("on the next game.ready (a link, a reload, another page) and when the game ends; rest from the holder only", async () => {
-    const { b, c, from, summon, travel } = setup();
+    const { b, c, from, summon, travel, held, op } = setup();
     b.openTab(1);
     b.openTab(2);
     await summon(1, page(7));
-    expect(await c.held(from(1), item("it-5"))).toBe(true);
-    expect(await c.inventory.rest(from(2), "it-5")).toEqual({ ok: false, error: "stale" });
-    expect(await c.inventory.rest(from(1), "it-5")).toMatchObject({ ok: true });
+    expect(await held(from(1), item("it-5"))).toBe(true);
+    expect(await op(from(2), { kind: "rest", itemId: "it-5" })).toMatchObject({ status: "expired" });
+    expect(await op(from(1), { kind: "rest", itemId: "it-5" })).toMatchObject({ status: "ok" });
     expect(await rested(b)).toEqual([{ ...item("it-5"), held: false, resting: true }]);
     // The next page: back in the bag, and nothing arrives in hand.
     expect(await travel(1, page(8))).toMatchObject({ held: null });
     expect(await rested(b)).toEqual([{ ...item("it-5"), held: false }]);
     // Grabbed again from the bag, left resting, then the game ends: back in the bag.
-    expect(await c.held(from(1), item("it-5"))).toBe(true);
-    expect(await c.inventory.rest(from(1), "it-5")).toMatchObject({ ok: true });
+    expect(await held(from(1), item("it-5"))).toBe(true);
+    expect(await op(from(1), { kind: "rest", itemId: "it-5" })).toMatchObject({ status: "ok" });
     await c.endGame();
     expect(await rested(b)).toEqual([{ ...item("it-5"), held: false }]);
   });
@@ -815,14 +860,14 @@ describe("where items live (M2 S3): resting items come back to the bag when the 
 describe("game.resume (M2 N1): a page back from the back/forward cache", () => {
   const items = async (b: ReturnType<typeof setup>["b"]) => ((b.local.get("inventory") as { items: unknown[] } | undefined)?.items ?? []);
   it("resumes this tab's game: the page is the game's again, what rested elsewhere is back in the bag, the hand comes back", async () => {
-    const { b, c, tick, from, summon, travel, now } = setup();
+    const { b, c, tick, from, summon, travel, now, held, op } = setup();
     b.openTab(1);
     await summon(1, page(7));
     const seven = b.doc(1);
-    expect(await c.held(from(1), item("it-5"))).toBe(true);
+    expect(await held(from(1), item("it-5"))).toBe(true);
     await travel(1, page(8)); // a link, the item in hand
     const eight = b.doc(1);
-    expect(await c.inventory.rest(from(1), "it-5")).toMatchObject({ ok: true }); // put down on page 8
+    expect(await op(from(1), { kind: "rest", itemId: "it-5" })).toMatchObject({ status: "ok" }); // put down on page 8
     // Back: page 7 comes from the cache.
     b.restore(1, seven);
     tick(10);
@@ -830,7 +875,7 @@ describe("game.resume (M2 N1): a page back from the back/forward cache", () => {
     expect(await items(b)).toEqual([{ ...item("it-5"), held: false }]);
     expect(stored(b)).toMatchObject({ tabId: 1, startedAt: 1_000, lastPage: page(7), documentId: seven, epoch: 3, state: "active" });
     // Taken in hand again, then Forward: page 8 resumes holding it.
-    expect(await c.held(from(1), item("it-5"))).toBe(true);
+    expect(await held(from(1), item("it-5"))).toBe(true);
     b.restore(1, eight);
     tick(10);
     expect(await c.gameResume(from(1), page(8), now())).toMatchObject({ held: { id: "it-5" } });
@@ -862,10 +907,10 @@ describe("game.resume (M2 N1): a page back from the back/forward cache", () => {
 describe("an update (M2 N2): the hand goes back to the bag, then the game ends", () => {
   const items = async (b: ReturnType<typeof setup>["b"]) => ((b.local.get("inventory") as { items: unknown[] } | undefined)?.items ?? []);
   it("stows the item in hand, clears the game and the relay", async () => {
-    const { b, c, from, summon } = setup();
+    const { b, c, from, summon, held } = setup();
     b.openTab(1);
     await summon(1, page(7));
-    expect(await c.held(from(1), item("it-5"))).toBe(true);
+    expect(await held(from(1), item("it-5"))).toBe(true);
     await c.installed();
     expect(await items(b)).toEqual([{ ...item("it-5"), held: false }]);
     expect(stored(b)).toBeNull();
@@ -879,7 +924,7 @@ describe("an update (M2 N2): the hand goes back to the bag, then the game ends",
     b.local.set("inventory", { rev: 1, items: [...full, item("it-5")] });
     await c.installed();
     expect((await items(b)).filter((i) => (i as { held: boolean }).held)).toEqual([item("it-5")]);
-    expect(await summon(1, page(7))).toMatchObject({ held: { id: "it-5" } });
+    expect(await summon(1, page(7))).toMatchObject({ held: { id: "it-5" }, keptInHand: true });
   });
 });
 
@@ -890,7 +935,7 @@ describe("where's my wizard (M2 N3): one game across tabs", () => {
     s.b.openTab(1);
     s.b.openTab(2);
     await s.summon(1, page(1));
-    expect(await s.c.held(s.from(1), item("it-5"))).toBe(true);
+    expect(await s.held(s.from(1), item("it-5"))).toBe(true);
     await s.c.toggleGame(2);
     return s;
   };
@@ -924,13 +969,15 @@ describe("where's my wizard (M2 N3): one game across tabs", () => {
     expect(b.running.has(1)).toBe(true);
   });
 
-  it("moves without asking when the old tab's game no longer runs (ended, closed, or on another page)", async () => {
+  it("moves without asking when the old tab's game no longer runs (ended, closed, or on another page); its hand is recovered (H1)", async () => {
     for (const leave of ["dismissed", "closed", "navigated"] as const) {
       const { b, c, from } = await twoGames();
       if (leave === "dismissed") b.dismiss(1);
       if (leave === "closed") b.unscriptable.add(1);
       if (leave === "navigated") b.running.delete(1);
-      expect(await c.gameReady(from(2), page(2))).toMatchObject({ held: { id: "it-5" } });
+      // No live game held the item: it went to the bag, and the new game starts empty-handed.
+      expect(await c.gameReady(from(2), page(2))).toEqual(arrival(null));
+      expect(await items(b)).toEqual([{ ...item("it-5"), held: false }]);
       expect(stored(b)).toMatchObject({ tabId: 2, documentId: b.doc(2), epoch: 2 });
     }
   });

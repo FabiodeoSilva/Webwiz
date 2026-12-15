@@ -13,6 +13,7 @@ export type ListenerApi = {
   commands: { onCommand: { addListener(cb: (command: string, tab?: Tab) => void): void } };
   runtime: {
     onInstalled: { addListener(cb: () => void): void };
+    onStartup: { addListener(cb: () => void): void };
     onMessage: { addListener(cb: (message: unknown, sender: Sender, sendResponse: (response: unknown) => void) => boolean): void };
   };
 };
@@ -20,6 +21,8 @@ export type ListenerApi = {
 export type ListenerHandlers = {
   toggleGame(tabId: number): unknown;
   installed(): Promise<void>;
+  /** Browser start: recovery of an item left in hand (H1). */
+  startup(): Promise<void>;
   message(message: unknown, sender: Sender): Promise<unknown>;
 };
 
@@ -35,6 +38,9 @@ export const registerListeners = (api: ListenerApi, handlers: ListenerHandlers):
   api.runtime.onInstalled.addListener(() => {
     // Defaults, migrations and the first-run consent screen arrive with the Store (M1/M2).
     void handlers.installed();
+  });
+  api.runtime.onStartup.addListener(() => {
+    void handlers.startup();
   });
   api.runtime.onMessage.addListener((message, sender, sendResponse) => {
     void handlers.message(message, sender).then(sendResponse);

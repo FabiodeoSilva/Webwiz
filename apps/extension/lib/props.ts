@@ -191,7 +191,7 @@ export type PropsOptions = {
   send(message: unknown): void;
   /** A grab was refused because nothing on the page matches it exactly (the player gets a toast). */
   refused(): void;
-  /** game.held to the worker (ADR-024, decision 4): the item on every confirmed grab, null after a throw or put down. */
+  /** What's in hand to the Store, as a hand operation (ADR-024, decision 4; H1c): the item on every confirmed grab, null after a throw or put down. */
   held(item: Item | null): void;
   /**
    * The held item, about to be left on a page it has no home on (M2 S3): the Store

@@ -19,10 +19,9 @@ const page = { lang: "en", pageId: 242672, rev: 1387199350 };
 
 const fakeCoordinator = () =>
   ({
-    gameReady: vi.fn(async (): Promise<unknown> => ({ held: null, consent: { telemetry: false, crashReports: false, asked: false }, ns: NS })),
+    gameReady: vi.fn(async (): Promise<unknown> => ({ held: null, consent: { telemetry: false, crashReports: false, asked: false }, ns: NS, keptInHand: false })),
     op: vi.fn(async () => ({ seq: 1, status: "ok", committedRev: 1, currentRev: 1, state: { rev: 1, items: [] } })),
     linkUsed: vi.fn(async () => true),
-    held: vi.fn(async () => true),
     gameDismissed: vi.fn(async () => undefined),
     relayPageLoaded: vi.fn(async () => true),
     pageStyle: vi.fn(async () => true),
@@ -81,7 +80,7 @@ describe("message router: every message is checked first (Section 10.1)", () => 
 
   it("dispatches game.ready with the sending document and the page; stale when it doesn't hold the game (H1, T8)", async () => {
     const c = fakeCoordinator();
-    expect(await handleMessage({ v: 1, t: "game.ready", page }, sender, RUNTIME, c)).toEqual({ ok: true, data: { held: null, consent: { telemetry: false, crashReports: false, asked: false }, ns: NS } });
+    expect(await handleMessage({ v: 1, t: "game.ready", page }, sender, RUNTIME, c)).toEqual({ ok: true, data: { held: null, consent: { telemetry: false, crashReports: false, asked: false }, ns: NS, keptInHand: false } });
     expect(c.gameReady).toHaveBeenCalledWith(from, page);
     c.gameReady.mockResolvedValueOnce(null);
     expect(await handleMessage({ v: 1, t: "game.ready", page }, sender, RUNTIME, c)).toEqual({ ok: false, error: "stale" });
@@ -108,15 +107,6 @@ describe("message router: every message is checked first (Section 10.1)", () => 
     expect(await handleMessage(msg, sender, RUNTIME, c)).toEqual({ ok: true, data: null });
     expect(c.linkUsed).toHaveBeenCalledWith(from, "Kettle", null);
     c.linkUsed.mockResolvedValueOnce(false);
-    expect(await handleMessage(msg, sender, RUNTIME, c)).toEqual({ ok: false, error: "stale" });
-  });
-
-  it("dispatches game.held, and answers stale when the sender's tab doesn't hold the game", async () => {
-    const c = fakeCoordinator();
-    const msg = { v: 1, t: "game.held", held: null };
-    expect(await handleMessage(msg, sender, RUNTIME, c)).toEqual({ ok: true, data: null });
-    expect(c.held).toHaveBeenCalledWith(from, null);
-    c.held.mockResolvedValueOnce(false);
     expect(await handleMessage(msg, sender, RUNTIME, c)).toEqual({ ok: false, error: "stale" });
   });
 

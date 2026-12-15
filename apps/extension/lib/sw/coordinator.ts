@@ -94,9 +94,6 @@ export type CoordinatorHooks = { beforeQueue?: () => Promise<void> };
 /** The manifest's command that summons and dismisses the game. */
 export const TOGGLE_COMMAND = "toggle-game";
 
-/** Another tab's Store request: it doesn't hold the game. */
-const STALE = { ok: false, error: "stale" } as const;
-
 /** startGame's results where no game started (lib/game.ts), and "gone" for a document that left first. */
 const DECLINED: ReadonlySet<string> = new Set(["ineligible", "closed", "no-identity", "orphaned", "gone"]);
 
@@ -232,6 +229,8 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
       // While the game runs in another tab, the player chooses here (M2 N3, T10): the
       // answer "yes" (game.claim) is this summon's commit.
       if (current && current.tabId !== tabId && (await stateIn(current.tabId)) === "running") return false;
+      // No live game holds the hand here: what it holds is abandoned (H1, "Recovery").
+      await inventory.recoverHand();
       const res = await commitClaim({ kind: "summon", tabId, documentId, activation: now() });
       return res !== "superseded" && res.previous === null ? "new" : "claimed";
     });
@@ -287,7 +286,7 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
    * from when he travelled here (a link, a reload, Back, another tab), undefined
    * for a new game: the item in hand counts as carried when the page differs.
    */
-  const welcome = async (from: From, page: PageRef | null, carriedFrom: PageRef | null | undefined): Promise<Arrival> => {
+  const welcome = async (from: From, page: PageRef | null, carriedFrom: PageRef | null | undefined, recovered = false): Promise<Arrival> => {
     // The relay registers alongside the write, not after it: a link followed now
     // would otherwise load its page before the registration and lose the game
     // (relay.spec, "a link followed before the worker has handled game.ready").
@@ -306,7 +305,8 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     if (hand && carriedFrom !== undefined && !samePage(carriedFrom, page)) {
       await telemetry.count({ metric: "items_carried", value: 1 }); // arrived on another page holding it
     }
-    const arrival: Arrival = { held: hand, consent: await telemetry.state(), ns: game.ns };
+    // After a recovery, a hand still holding something means the bag was full (H1, R3-07): the game says so.
+    const arrival: Arrival = { held: hand, consent: await telemetry.state(), ns: game.ns, keptInHand: recovered && hand !== null };
     // Recorded first, checked second (see the top of this file).
     if ((await stateIn(from.tabId)) === "ended") {
       // Ended here: forget it, unless another tab holds the game now. With no record
@@ -327,7 +327,10 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
   const gameReady = (from: From, page: PageRef | null): Promise<Arrival | Elsewhere | null> =>
     queue(async () => {
       const current = await readActive();
-      if (current && isHolder(from, current)) return welcome(from, page, current.state === "transferring" ? current.lastPage : undefined);
+      // A summon's game (starting) follows a recovery at the click; a transfer carries the hand.
+      if (current && isHolder(from, current)) {
+        return welcome(from, page, current.state === "transferring" ? current.lastPage : undefined, current.state === "starting");
+      }
       if (current && current.tabId !== from.tabId && (await stateIn(current.tabId)) === "running") return { elsewhere: true } as const;
       if (from.frameId !== 0 || refusedLifecycle(from.lifecycle) || from.documentId === "") return null;
       // A summon in another tab found the game running and didn't commit; that game
@@ -335,8 +338,10 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
       // without asking). A game in the holder's own tab never claims this way (T8).
       if (current && current.tabId === from.tabId) return null;
       if (!current) return null; // a dismissal ended it before this game was ready
+      // The game it takes isn't running: what its hand holds is abandoned (H1, "Recovery").
+      await inventory.recoverHand();
       const res = await commitClaim({ kind: "summon", tabId: from.tabId, documentId: from.documentId, activation: now() });
-      return res === "superseded" ? null : welcome(from, page, res.previous?.lastPage);
+      return res === "superseded" ? null : welcome(from, page, res.previous?.lastPage, true);
     });
 
   /**
@@ -383,20 +388,9 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
   const asHolder = <T>(from: From, refused: T, task: () => Promise<T>): Promise<T> =>
     queue(async () => (isHolder(from, await readActive()) ? task() : refused));
 
-  /**
-   * What's in hand (ADR-024, decision 4), in the Store since M2 S1: written on every
-   * confirmed grab, cleared (null) after a throw or put down. False from any other document.
-   */
-  const held = (from: From, item: Item | null): Promise<boolean> => asHolder(from, false, async () => (await inventory.setHand(item)).ok);
-
-  /** The game's Store requests (M2 S1): from the holder only; reads from any. */
+  /** The Store as read by any document (M2 S2); every change is an operation (H1, `op`). */
   const bag = {
     get: () => inventory.get(),
-    add: (from: From, item: Item, expectedRev: number) => asHolder(from, STALE, () => inventory.add(item, expectedRev)),
-    remove: (from: From, itemId: string, expectedRev: number) => asHolder(from, STALE, () => inventory.remove(itemId, expectedRev)),
-    take: (from: From, itemId: string, expectedRev: number) => asHolder(from, STALE, () => inventory.take(itemId, expectedRev)),
-    stow: (from: From, expectedRev: number) => asHolder(from, STALE, () => inventory.stow(expectedRev)),
-    rest: (from: From, itemId: string) => asHolder(from, STALE, () => inventory.rest(itemId)),
   };
 
   /**
@@ -472,8 +466,18 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
   const installed = (): Promise<void> =>
     queue(async () => {
       await inventory.ready(); // migrations run on install (Section 7.2), and before the Store's first use
-      await inventory.stowOnUpdate(); // the hand goes back to the bag first, so an update loses nothing (M2 N2)
+      await inventory.recoverHand(); // the hand goes back to the bag first, so an update loses nothing (M2 N2)
       await endGameNow();
+    });
+
+  /**
+   * The browser started (H1, "Recovery"): no game survives a browser restart, so an
+   * item left in hand is abandoned. It goes to the bag, or stays in hand if the bag is full.
+   */
+  const startup = (): Promise<void> =>
+    queue(async () => {
+      if ((await readActive()) !== null) return; // a game the worker still knows of keeps its hand
+      await inventory.recoverHand();
     });
 
   /**
@@ -502,11 +506,11 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     /** Whether to show a once-per-profile notice: true the first time only (M2 N3). */
     noticeOnce: (notice: Notice): Promise<boolean> => notices.once(notice),
     linkUsed,
-    held,
     gameDismissed,
     pageStyle,
     relayPageLoaded,
     installed,
+    startup,
     endGame,
     inject,
     gameStatus,

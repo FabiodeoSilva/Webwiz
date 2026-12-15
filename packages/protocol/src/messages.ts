@@ -30,7 +30,12 @@ export const LINK_TEXT_MAX = 200;
  * It also carries the consent state, for the consent card and the pause menu's Privacy,
  * and the namespace of this document's claim, which numbers its Store operations (H1).
  */
-export type Arrival = { held: Item | null; consent: ConsentState; ns: string };
+/**
+ * Reply to game.ready, game.claim and game.resume. `ns` numbers this document's
+ * operations (H1); `keptInHand`: an item left in hand by a game that ended stays in
+ * hand because the bag was full (H1, recovery), and the game says so.
+ */
+export type Arrival = { held: Item | null; consent: ConsentState; ns: string; keptInHand: boolean };
 /**
  * Reply to game.ready when the game runs in another tab (M2 N3, Section 6.3): the
  * worker changed nothing, and the game asks "Bring him here?" before game.claim.
