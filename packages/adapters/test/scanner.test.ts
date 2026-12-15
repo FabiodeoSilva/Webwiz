@@ -274,3 +274,41 @@ describe("the whole page (ADR-024, decision 6)", () => {
     expect(scanner.levelInput().platforms.every((p) => p.blockId < REST_BLOCK_BASE)).toBe(true);
   });
 });
+
+describe("a solid's source element (B2-05: a ledge is its element, not its coordinates)", () => {
+  const scan = (scanner: ReturnType<typeof createScanner>, clock: { t: number }) => {
+    for (let f = 0; f < 5000 && !scanner.step(5); f++) clock.t += 16;
+  };
+  const withImage = (p: ReturnType<typeof page>, top: number) => {
+    const img = p.doc.createElement("img");
+    (img as unknown as { getBoundingClientRect: () => DOMRect }).getBoundingClientRect = () =>
+      ({ top, bottom: top + 100, left: 50, right: 250, width: 200, height: 100, x: 50, y: top }) as DOMRect;
+    p.root.appendChild(img);
+    return img;
+  };
+
+  it("keeps an element's source through a rescan; another element in the same place gets a new one", () => {
+    const p = page(2);
+    const clock = { t: 0 };
+    const a = withImage(p, 1000);
+    withImage(p, 1500);
+    const scanner = createScanner({ doc: p.doc, win: p.win, root: p.root, density: "A", now: () => clock.t, layout: fakeLayout(clock, () => 0.01) });
+    scan(scanner, clock);
+    const first = scanner.levelInput().solids.map((s) => [s.y, s.source]);
+    expect(first).toHaveLength(2);
+    expect(new Set(first.map(([, s]) => s)).size).toBe(2);
+    expect(first.every(([, s]) => typeof s === "number")).toBe(true);
+
+    scanner.rescan();
+    scan(scanner, clock);
+    expect(scanner.levelInput().solids.map((s) => [s.y, s.source])).toEqual(first);
+
+    a.remove();
+    withImage(p, 1000); // a stranger where the first image was
+    scanner.rescan();
+    scan(scanner, clock);
+    const after = new Map(scanner.levelInput().solids.map((s) => [s.y, s.source]));
+    expect(after.get(1500)).toBe(new Map(first as [number, number][]).get(1500));
+    expect(after.get(1000)).not.toBe(new Map(first as [number, number][]).get(1000));
+  });
+});

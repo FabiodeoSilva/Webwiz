@@ -8,7 +8,7 @@ import { TUNING, level } from "./support/movement.js";
 const wizard = (over: Partial<Wizard>): Wizard => ({ ...createWorld(level(), TUNING, { x: 0, y: 0 }).wizard, ...over });
 const GROUND = { kind: "ground", surface: { kind: "floor" } } as const;
 const WALL = { kind: "wall", side: 1, surface: { kind: "edge" } } as const;
-const LEDGE = { kind: "ledge", side: 1, surface: { kind: "solid", id: 0 }, corner: { x: 0, y: 0 } } as const;
+const LEDGE = { kind: "ledge", side: 1, surface: { kind: "solid", id: 0 }, edge: null, corner: { x: 0, y: 0 } } as const;
 const AIR = { kind: "air" } as const;
 
 describe("the constraint table (ADR-025, decision 4)", () => {

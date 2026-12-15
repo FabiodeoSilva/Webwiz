@@ -462,8 +462,9 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       spawn,
       disposables,
       screen,
-      draw: (x, y, w, h) => {
+      draw: (x, y, w, h, pose) => {
         wizard.moveTo(x, y);
+        wizard.pose(pose);
         reach.moveTo(x + w / 2, y + h / 2);
       },
       aim: () => reach.aim(),

@@ -64,18 +64,25 @@ export type Ground = { kind: "platform"; id: number } | { kind: "solid"; id: num
 export type WallSurface = { kind: "solid"; id: number } | { kind: "edge" };
 /** A ledge's surface: a solid's top corner, or the end of a line or rule. */
 export type LedgeSurface = { kind: "platform"; id: number } | { kind: "solid"; id: number };
+/**
+ * Which ledge it is, whatever its coordinates (B2-05): the end of a text block's line,
+ * named by the block and the character at that end; or the corner of a solid or rule,
+ * named by its source element. Null for a surface with no known source: it can't be
+ * followed through a rescan.
+ */
+export type LedgeEdge = { block: number; char: number } | { source: number } | null;
 
 /**
  * What the wizard touches (ADR-025, decision 4): one contact at a time, by precedence
  * ground over ledge over wall over air. `surface` names the level's surface (its id),
  * never a copy of its geometry, and is found again each step. `side` is where the wall
  * or ledge is: −1 on his left, 1 on his right. A ledge's `corner` is the end he hangs
- * from (its x, and its top).
+ * from (its x, and its top); its `edge` is which ledge that is, found again by a rescan.
  */
 export type Contact =
   | { kind: "ground"; surface: Ground }
   | { kind: "wall"; side: -1 | 1; surface: WallSurface }
-  | { kind: "ledge"; side: -1 | 1; surface: LedgeSurface; corner: { x: number; y: number } }
+  | { kind: "ledge"; side: -1 | 1; surface: LedgeSurface; edge: LedgeEdge; corner: { x: number; y: number } }
   | { kind: "air" };
 /** ADR-025, decision 4: "stand" until B4 brings crouch. */
 export type Posture = "stand" | "crouch";
@@ -284,18 +291,30 @@ const supportAt = (world: World): Ground | null => {
 const blocked = (level: Level, x0: number, y0: number, x1: number, y1: number): boolean =>
   level.solidsIn(x0, y0, x1, y1).some((s) => s.x < x1 - TOUCH_PX && s.x + s.w > x0 + TOUCH_PX && s.y < y1 - TOUCH_PX && s.y + s.h > y0 + TOUCH_PX);
 
-type LedgeHit = { x: number; y: number; side: -1 | 1; surface: LedgeSurface; standX: number };
+type LedgeHit = { x: number; y: number; side: -1 | 1; surface: LedgeSurface; edge: LedgeEdge; standX: number };
+
+/** The character at x along a platform (the inverse of anchor's xOf), rounded. */
+const charAt = (p: Platform, x: number): number =>
+  p.charEnd > p.charStart && p.x1 > p.x0 ? p.charStart + Math.round(((x - p.x0) * (p.charEnd - p.charStart)) / (p.x1 - p.x0)) : p.charStart;
+
+/** A platform end's identity: a line's block and character; a rule's source element. */
+const platformEdge = (p: Platform, x: number): LedgeEdge =>
+  p.kind === "rule" ? (p.source !== undefined ? { source: p.source } : null) : { block: p.blockId, char: charAt(p, x) };
+
+const sameEdge = (a: LedgeEdge, b: LedgeEdge): boolean =>
+  a !== null && b !== null && ("source" in a ? "source" in b && a.source === b.source : "block" in b && a.block === b.block && a.char === b.char);
 
 /**
  * Ledges (ADR-025, decision 2) with a top between y0 and y1 that the wizard's side is
- * within `reach` of: a solid's top corners, and the ends of a line or rule when the gap
- * beside them is wider than he is (not a hole's cut edges: a hole is a way down). He
- * must fit beside it, hanging, and on top of it, climbed, with no solid in the way.
+ * within `reach` of: a solid's top corners, and the ends of a line or rule, a hole's cut
+ * ends included (B2-04), when the gap beside them is at least as wide as he is (a
+ * narrower hole is walked over or fallen through, ADR-023, and has no ledge). He must
+ * fit beside it, hanging, and on top of it, climbed, with no solid in the way.
  */
 const ledgesIn = (world: World, y0: number, y1: number, reach: number): LedgeHit[] => {
   const { wizard: w, level } = world;
   const hits: LedgeHit[] = [];
-  const consider = (end: number, y: number, side: -1 | 1, surface: LedgeSurface, len: number) => {
+  const consider = (end: number, y: number, side: -1 | 1, surface: LedgeSurface, edge: LedgeEdge, len: number) => {
     if (y < y0 - TOUCH_PX || y > y1 + TOUCH_PX) return;
     if (Math.abs((side === 1 ? w.x + w.w : w.x) - end) > reach + TOUCH_PX) return;
     const hangX = side === 1 ? end - w.w : end;
@@ -305,7 +324,7 @@ const ledgesIn = (world: World, y0: number, y1: number, reach: number): LedgeHit
     const inset = Math.min(w.w, len) / 2;
     const standX = side === 1 ? end + inset - w.w / 2 : end - inset - w.w / 2;
     if (blocked(level, standX, y - w.h, standX + w.w, y)) return;
-    hits.push({ x: end, y, side, surface, standX });
+    hits.push({ x: end, y, side, surface, edge, standX });
   };
   const x0 = w.x - reach - TOUCH_PX;
   const x1 = w.x + w.w + reach + TOUCH_PX;
@@ -317,16 +336,16 @@ const ledgesIn = (world: World, y0: number, y1: number, reach: number): LedgeHit
     return !lines.some((q) => Math.abs(q.y - y) <= TOUCH_PX && level.piecesOf(q).some(([a, b]) => a < g1 - TOUCH_PX && b > g0 + TOUCH_PX));
   };
   for (const p of lines) {
-    // The line's own ends, while no hole cuts them.
-    const pieces = level.piecesOf(p);
-    const first = pieces[0];
-    const last = pieces[pieces.length - 1];
-    if (first && first[0] === p.x0 && gapFree(p.x0, p.y, 1)) consider(p.x0, p.y, 1, { kind: "platform", id: p.id }, first[1] - first[0]);
-    if (last && last[1] === p.x1 && gapFree(p.x1, p.y, -1)) consider(p.x1, p.y, -1, { kind: "platform", id: p.id }, last[1] - last[0]);
+    // Every piece's ends: the line's own, and a hole's cut ends.
+    for (const [a, b] of level.piecesOf(p)) {
+      if (gapFree(a, p.y, 1)) consider(a, p.y, 1, { kind: "platform", id: p.id }, platformEdge(p, a), b - a);
+      if (gapFree(b, p.y, -1)) consider(b, p.y, -1, { kind: "platform", id: p.id }, platformEdge(p, b), b - a);
+    }
   }
   for (const s of level.solidsIn(x0, y0 - TOUCH_PX, x1, y1 + TOUCH_PX)) {
-    consider(s.x, s.y, 1, { kind: "solid", id: s.id }, s.w);
-    consider(s.x + s.w, s.y, -1, { kind: "solid", id: s.id }, s.w);
+    const edge = s.source !== undefined ? { source: s.source } : null;
+    consider(s.x, s.y, 1, { kind: "solid", id: s.id }, edge, s.w);
+    consider(s.x + s.w, s.y, -1, { kind: "solid", id: s.id }, edge, s.w);
   }
   return hits;
 };
@@ -354,11 +373,57 @@ export const refindContact = (world: World): void => {
     if (s) w.contact = { kind: "wall", side: c.side, surface: s };
     else detach(w);
   } else if (c.kind === "ledge") {
-    const end = c.side === 1 ? w.x + w.w : w.x;
-    const h = ledgesIn(world, w.y, w.y, 0).find((q) => q.side === c.side && Math.abs(q.x - end) <= TOUCH_PX);
-    if (h) w.contact = { kind: "ledge", side: h.side, surface: h.surface, corner: { x: h.x, y: h.y } };
-    else detach(w);
+    const h = ledgeAgain(world, c);
+    if (h) {
+      w.x = h.side === 1 ? h.x - w.w : h.x; // the same ledge, where the reflow put it
+      w.y = h.y;
+      w.contact = { kind: "ledge", side: h.side, surface: h.surface, edge: h.edge, corner: { x: h.x, y: h.y } };
+    } else detach(w);
   }
+};
+
+/**
+ * The ledge he hung from, in a rescanned level (B2-05): the same text block's line end at
+ * the same character, or the same element's corner, on the same side, wherever it is now.
+ * Not one that merely sits at the same coordinates. Null when the level has none he can
+ * hang from (leaves his position as it was).
+ */
+const ledgeAgain = (world: World, c: Extract<Contact, { kind: "ledge" }>): LedgeHit | null => {
+  const { wizard: w, level } = world;
+  const edge = c.edge;
+  if (edge === null) return null;
+  const ends: { x: number; y: number }[] = [];
+  if ("block" in edge) {
+    for (const p of level.platforms) {
+      if (p.kind === "rule" || p.blockId !== edge.block || edge.char < p.charStart || edge.char > p.charEnd) continue;
+      for (const [a, b] of level.piecesOf(p)) {
+        const x = c.side === 1 ? a : b;
+        if (charAt(p, x) === edge.char) ends.push({ x, y: p.y });
+      }
+    }
+  } else {
+    for (const s of level.solids) if (s.source === edge.source) ends.push({ x: c.side === 1 ? s.x : s.x + s.w, y: s.y });
+    for (const p of level.platforms) {
+      if (p.kind !== "rule" || p.source !== edge.source) continue;
+      for (const [a, b] of level.piecesOf(p)) ends.push({ x: c.side === 1 ? a : b, y: p.y });
+    }
+  }
+  const was = { x: w.x, y: w.y };
+  // Nearest first: an element can have more than one corner on a side.
+  ends.sort((a, b) => Math.hypot(a.x - (c.side === 1 ? was.x + w.w : was.x), a.y - was.y) - Math.hypot(b.x - (c.side === 1 ? was.x + w.w : was.x), b.y - was.y));
+  for (const e of ends) {
+    w.x = c.side === 1 ? e.x - w.w : e.x;
+    w.y = e.y;
+    const hit = ledgesIn(world, e.y, e.y, 0).find((h) => h.side === c.side && Math.abs(h.x - e.x) <= TOUCH_PX && sameEdge(h.edge, edge));
+    if (hit) {
+      w.x = was.x;
+      w.y = was.y;
+      return hit;
+    }
+  }
+  w.x = was.x;
+  w.y = was.y;
+  return null;
 };
 
 export const step = (world: World, commands: readonly Command[], dt: number): StepEvent[] => {
@@ -395,6 +460,8 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
   }
 
   w.jumpBuffer = pressed ? t.jumpBuffer : Math.max(0, w.jumpBuffer - dt);
+  // A fresh press always counts this step, even with jumpBuffer 0; the buffer only extends it (B2-01).
+  let wantJump = pressed || w.jumpBuffer > 0;
   w.coyote = w.contact.kind === "ground" ? t.coyoteTime : Math.max(0, w.coyote - dt);
   w.wallCoyote = w.contact.kind === "wall" ? t.coyoteTime : Math.max(0, w.wallCoyote - dt);
   w.wallLock = w.wallLock - dt > 1e-9 ? w.wallLock - dt : 0; // no float remainder past the step it ends on
@@ -409,16 +476,18 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
       w.ledgeLock = t.ledgeLetGoLock;
       w.jumpBuffer = 0; // one action per keydown: no jump after the let-go
       pressed = false;
-    } else if (w.jumpBuffer > 0) {
+      wantJump = false;
+    } else if (wantJump) {
       const top = ledgeStill(world, hang);
       if (top) w.x = top.standX;
       w.y = hang.corner.y - w.h;
       w.vx = 0;
       w.vy = 0;
-      w.contact = { kind: "ground", surface: hang.surface };
+      w.contact = { kind: "ground", surface: { kind: hang.surface.kind, id: hang.surface.id } };
       w.coyote = t.coyoteTime;
       w.jumpBuffer = 0;
       pressed = false;
+      wantJump = false;
       events.push({ t: "landed" });
     } else {
       w.vx = 0;
@@ -437,8 +506,8 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
     w.contact = AIR;
     w.coyote = 0;
   };
-  if (crouchPressed && w.contact.kind === "ground" && w.jumpBuffer === 0) dropThrough(w.contact.surface);
-  if (w.jumpBuffer > 0) {
+  if (crouchPressed && w.contact.kind === "ground" && !wantJump) dropThrough(w.contact.surface);
+  if (wantJump) {
     const jump = () => {
       const ground = groundOf(w);
       const under = ground?.kind === "prop" ? surfaceOf(world, ground.id) : undefined;
@@ -561,15 +630,19 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
         }
       }
       if (land && land.ground.kind !== "prop") onProp = null;
-      // Falling past a ledge catches it, unless down is held or he just let go of one.
-      const catchable = !land && !held.crouch && w.ledgeLock === 0 ? ledgesIn(world, w.y, ny, t.ledgeReach) : [];
+      // Falling past a ledge catches it, unless down is held, he just let go of one, or he
+      // presses away from that ledge's side (B2-02: toward it, or neither way, catches).
+      // Passed in this step: one level with his top already was passed in the last (or
+      // is where a lost ledge left him: a different element there isn't caught, B2-05).
+      const catchable =
+        !land && !held.crouch && w.ledgeLock === 0 ? ledgesIn(world, w.y, ny, t.ledgeReach).filter((h) => h.y > w.y + TOUCH_PX && held.x !== -h.side) : [];
       const hit = catchable.reduce<LedgeHit | null>((best, h) => (!best || h.y < best.y || (h.y === best.y && h.side < best.side) ? h : best), null);
       if (hit) {
         w.x = hit.side === 1 ? hit.x - w.w : hit.x;
         ny = hit.y;
         w.vx = 0;
         w.vy = 0;
-        w.contact = { kind: "ledge", side: hit.side, surface: hit.surface, corner: { x: hit.x, y: hit.y } };
+        w.contact = { kind: "ledge", side: hit.side, surface: hit.surface, edge: hit.edge, corner: { x: hit.x, y: hit.y } };
         w.facing = hit.side;
         w.airJumpsLeft = t.airJumps; // a ledge grab gives the air jump back (decision 3)
         w.coyote = 0;

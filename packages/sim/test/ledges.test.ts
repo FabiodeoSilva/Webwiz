@@ -102,22 +102,29 @@ describe("ledge grab", () => {
     expect(ledge(end.wizard)).toEqual({ x: 500, y: 2000, side: 1 });
   });
 
-  it("a hole's cut edges aren't ledges, however wide: a hole is a way down", () => {
-    const l = level({ platforms: [line(300, 800, 2000)] });
-    l.addHole(1, [{ x: 400, y: 1990, w: 60, h: 20 }]);
-    const world = createWorld(l, TUNING, { x: 441, y: 1900 }); // his right side on the cut edge at 460
-    run(world, 2);
-    expect(ledge(world.wizard)).toBeNull();
-    expect(world.wizard.y + world.wizard.h).toBe(3000);
+  it("B2-04: a hole wider than he is: both cut ends are ledges, and he hangs inside the hole", () => {
+    const holed = () => {
+      const l = level({ platforms: [line(300, 800, 2000)] });
+      l.addHole(1, [{ x: 400, y: 1990, w: 60, h: 20 }]); // cut ends at 400 and 460
+      return l;
+    };
+    const right = createWorld(holed(), TUNING, { x: 441, y: 1900 }); // his right side by the cut end at 460
+    run(right, 1);
+    expect(ledge(right.wizard)).toEqual({ x: 460, y: 2000, side: 1 });
+    expect(right.wizard.x).toBe(442);
+    const left = createWorld(holed(), TUNING, { x: 401, y: 1900 }); // his left side by the cut end at 400
+    run(left, 1);
+    expect(ledge(left.wizard)).toEqual({ x: 400, y: 2000, side: -1 });
+    expect(left.wizard.x).toBe(400);
   });
 
-  it("a line end a hole cuts away is no longer a ledge", () => {
+  it("B2-04: a hole that cuts a line's end: the new cut end is the ledge", () => {
     const l = level({ platforms: [line(500, 800, 2000)] });
-    l.addHole(1, [{ x: 490, y: 1990, w: 40, h: 20 }]); // the end now at 530 is a cut edge
+    l.addHole(1, [{ x: 490, y: 1990, w: 40, h: 20 }]); // the end now at 530
     const world = fallBeside(530, TUNING, { platforms: [] });
     world.level = l;
-    run(world, 2);
-    expect(ledge(world.wizard)).toBeNull();
+    run(world, 1);
+    expect(ledge(world.wizard)).toEqual({ x: 530, y: 2000, side: 1 });
   });
 
   it("two lines end to end at one height are one surface: no ledge between them", () => {

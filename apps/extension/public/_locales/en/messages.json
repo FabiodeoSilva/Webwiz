@@ -127,6 +127,30 @@
     "message": "Seconds before a hole heals",
     "description": "S1 playtest build only: the tuning panel. A thrown prop rests this long, then floats home once its hole is clear."
   },
+  "tuning_wallSlideSpeed": {
+    "message": "Wall slide speed (px/s)",
+    "description": "S1 playtest build only: the tuning panel. The fastest the wizard slides down a wall he presses toward."
+  },
+  "tuning_wallJumpSpeed": {
+    "message": "Wall jump speed (px/s)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_wallJumpAngle": {
+    "message": "Wall jump angle (degrees)",
+    "description": "S1 playtest build only: the tuning panel. Up from the horizontal, away from the wall."
+  },
+  "tuning_wallJumpLock": {
+    "message": "Wall jump lock (s)",
+    "description": "S1 playtest build only: the tuning panel. After a wall jump, sideways keys are ignored this long."
+  },
+  "tuning_ledgeReach": {
+    "message": "Ledge reach (px)",
+    "description": "S1 playtest build only: the tuning panel. How far beside a ledge the wizard still catches it as he falls past."
+  },
+  "tuning_ledgeLetGoLock": {
+    "message": "Ledge let-go lock (s)",
+    "description": "S1 playtest build only: the tuning panel. After letting go of a ledge (down), no ledge is caught this long."
+  },
   "tuning_wizardWidth": {
     "message": "Wizard width (px)",
     "description": "S1 playtest build only: the tuning panel."

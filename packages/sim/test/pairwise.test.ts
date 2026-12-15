@@ -7,8 +7,8 @@ import { FIXED_DT, buildLevel, createWorld, detach, reanchor, step, type Command
 import { TUNING, until } from "./support/movement.js";
 
 /** BOX: a solid on the floor, its top-left corner at (500, 2000). LINE: a line at y 1500. OTHER: a solid far away. */
-const BOX = { x: 500, y: 2000, w: 100, h: 1000, blockId: 0 };
-const OTHER = { x: 1500, y: 2500, w: 100, h: 500, blockId: 1 };
+const BOX = { x: 500, y: 2000, w: 100, h: 1000, blockId: 0, source: 1 };
+const OTHER = { x: 1500, y: 2500, w: 100, h: 500, blockId: 1, source: 2 };
 const LINE = { x0: 100, x1: 400, y: 1500, blockId: 2, charStart: 0, charEnd: 30, kind: "line" as const };
 const INPUT: LevelInput = { platforms: [LINE], solids: [BOX, OTHER], width: 2000, height: 3000, contentEmPx: 14 };
 /** The level again without BOX and LINE: a reflow that loses them. */
