@@ -35,7 +35,7 @@ const liftImage = async (page: Page, sw: Worker, url: string) => {
   await expect.poll(async () => (await status(sw, url)).wizard.onGround, { timeout: 15_000 }).toBe(true);
   await page.keyboard.press("KeyE");
   await expect.poll(async () => (await status(sw, url)).props.props.find((p) => p.phase === "carried")?.kind, { timeout: 15_000 }).toBe("image");
-  // In hand in the Store too (game.held), before I asks to stow it.
+  // In hand in the Store too (a hand operation), before I asks to stow it.
   await expect.poll(async () => (await workerState(sw)).held?.snapshot.kind, { timeout: 15_000 }).toBe("image");
   return (await status(sw, url)).props.props.find((p) => p.phase === "carried")!;
 };

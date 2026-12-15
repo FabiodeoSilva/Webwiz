@@ -17,6 +17,7 @@ export default defineBackground({
     registerListeners(browser as unknown as ListenerApi, {
       toggleGame: coordinator.toggleGame,
       installed: coordinator.installed,
+      startup: coordinator.startup,
       message: (message, sender) => handleMessage(message, sender, browser.runtime.id, coordinator),
     });
 

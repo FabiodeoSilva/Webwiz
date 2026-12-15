@@ -4,14 +4,24 @@ import { handleMessage } from "../lib/sw/router";
 import { GHOST_VERSION, packFrames, toBase64 } from "@webwiz/protocol";
 
 const RUNTIME = "ext-id";
-const sender = { id: RUNTIME, url: "https://en.wikipedia.org/wiki/Toaster", frameId: 0, tab: { id: 4, url: "https://en.wikipedia.org/wiki/Toaster" } };
+const sender = {
+  id: RUNTIME,
+  url: "https://en.wikipedia.org/wiki/Toaster",
+  frameId: 0,
+  documentId: "DOC-A",
+  documentLifecycle: "active",
+  tab: { id: 4, url: "https://en.wikipedia.org/wiki/Toaster" },
+};
+/** The sending document as the coordinator sees it (H1). */
+const from = { tabId: 4, documentId: "DOC-A", frameId: 0, lifecycle: "active" };
+const NS = "4b1c3a52-8f0e-4d7a-9c61-2f5e8b7d0a13";
 const page = { lang: "en", pageId: 242672, rev: 1387199350 };
 
 const fakeCoordinator = () =>
   ({
-    gameReady: vi.fn(async () => ({ held: null, consent: { telemetry: false, crashReports: false, asked: false } })),
+    gameReady: vi.fn(async (): Promise<unknown> => ({ held: null, consent: { telemetry: false, crashReports: false, asked: false }, ns: NS, keptInHand: false })),
+    op: vi.fn(async () => ({ seq: 1, status: "ok", committedRev: 1, currentRev: 1, state: { rev: 1, items: [] } })),
     linkUsed: vi.fn(async () => true),
-    held: vi.fn(async () => true),
     gameDismissed: vi.fn(async () => undefined),
     relayPageLoaded: vi.fn(async () => true),
     pageStyle: vi.fn(async () => true),
@@ -23,7 +33,7 @@ const fakeCoordinator = () =>
     ghostRuns: vi.fn(async () => []),
   }) as unknown as Coordinator &
     Record<
-      "gameReady" | "linkUsed" | "held" | "gameDismissed" | "relayPageLoaded" | "pageStyle" | "shortcut" | "crash" | "setConsent" | "gameSample" | "saveGhost" | "ghostRuns",
+      "gameReady" | "op" | "linkUsed" | "held" | "gameDismissed" | "relayPageLoaded" | "pageStyle" | "shortcut" | "crash" | "setConsent" | "gameSample" | "saveGhost" | "ghostRuns",
       ReturnType<typeof vi.fn>
     >;
 
@@ -51,7 +61,7 @@ describe("message router: every message is checked first (Section 10.1)", () => 
   it("dispatches page.style with exact structural selectors from body only (ADR-023; ADR-024, decision 6)", async () => {
     const c = fakeCoordinator();
     expect(await handleMessage({ v: 1, t: "page.style", hidden: [IMG], previous: null }, sender, RUNTIME, c)).toEqual({ ok: true, data: null });
-    expect(c.pageStyle).toHaveBeenCalledWith(4, [IMG], null);
+    expect(c.pageStyle).toHaveBeenCalledWith(from, [IMG], null);
     for (const bad of [
       "body { display: none }",
       "#mw-content-text img",
@@ -68,36 +78,44 @@ describe("message router: every message is checked first (Section 10.1)", () => 
     expect(c.pageStyle).toHaveBeenCalledTimes(1);
   });
 
-  it("dispatches game.ready with the sender's tab and the page", async () => {
+  it("dispatches game.ready with the sending document and the page; stale when it doesn't hold the game (H1, T8)", async () => {
     const c = fakeCoordinator();
-    expect(await handleMessage({ v: 1, t: "game.ready", page }, sender, RUNTIME, c)).toEqual({ ok: true, data: { held: null, consent: { telemetry: false, crashReports: false, asked: false } } });
-    expect(c.gameReady).toHaveBeenCalledWith(4, page);
+    expect(await handleMessage({ v: 1, t: "game.ready", page }, sender, RUNTIME, c)).toEqual({ ok: true, data: { held: null, consent: { telemetry: false, crashReports: false, asked: false }, ns: NS, keptInHand: false } });
+    expect(c.gameReady).toHaveBeenCalledWith(from, page);
+    c.gameReady.mockResolvedValueOnce(null);
+    expect(await handleMessage({ v: 1, t: "game.ready", page }, sender, RUNTIME, c)).toEqual({ ok: false, error: "stale" });
+  });
+
+  it("a sender without a documentId or frame never reads as the holder", async () => {
+    const c = fakeCoordinator();
+    await handleMessage({ v: 1, t: "game.ready", page }, { id: RUNTIME, url: sender.url, tab: sender.tab }, RUNTIME, c);
+    expect(c.gameReady).toHaveBeenCalledWith({ tabId: 4, documentId: "", frameId: -1, lifecycle: undefined }, page);
+  });
+
+  it("dispatches store.op with the sending document, and refuses one outside the schema", async () => {
+    const c = fakeCoordinator();
+    const op = { ns: NS, seq: 1, payload: { kind: "stow", expectedRev: 0 } };
+    expect(await handleMessage({ v: 1, t: "store.op", ...op }, sender, RUNTIME, c)).toMatchObject({ ok: true, data: { status: "ok" } });
+    expect(c.op).toHaveBeenCalledWith(from, op);
+    expect(await handleMessage({ v: 1, t: "store.op", ...op, seq: 0 }, sender, RUNTIME, c)).toEqual({ ok: false, error: "invalid" });
+    expect(c.op).toHaveBeenCalledTimes(1);
   });
 
   it("dispatches game.linkUsed, and answers stale when the sender's tab doesn't hold the game", async () => {
     const c = fakeCoordinator();
     const msg = { v: 1, t: "game.linkUsed", linkText: "Kettle", held: null };
     expect(await handleMessage(msg, sender, RUNTIME, c)).toEqual({ ok: true, data: null });
-    expect(c.linkUsed).toHaveBeenCalledWith(4, "Kettle", null);
+    expect(c.linkUsed).toHaveBeenCalledWith(from, "Kettle", null);
     c.linkUsed.mockResolvedValueOnce(false);
-    expect(await handleMessage(msg, sender, RUNTIME, c)).toEqual({ ok: false, error: "stale" });
-  });
-
-  it("dispatches game.held, and answers stale when the sender's tab doesn't hold the game", async () => {
-    const c = fakeCoordinator();
-    const msg = { v: 1, t: "game.held", held: null };
-    expect(await handleMessage(msg, sender, RUNTIME, c)).toEqual({ ok: true, data: null });
-    expect(c.held).toHaveBeenCalledWith(4, null);
-    c.held.mockResolvedValueOnce(false);
     expect(await handleMessage(msg, sender, RUNTIME, c)).toEqual({ ok: false, error: "stale" });
   });
 
   it("dispatches game.toggle and relay.pageLoaded", async () => {
     const c = fakeCoordinator();
     await handleMessage({ v: 1, t: "game.toggle" }, sender, RUNTIME, c);
-    await handleMessage({ v: 1, t: "relay.pageLoaded" }, sender, RUNTIME, c);
-    expect(c.gameDismissed).toHaveBeenCalledWith(4);
-    expect(c.relayPageLoaded).toHaveBeenCalledWith(sender);
+    await handleMessage({ v: 1, t: "relay.pageLoaded", at: 1_764_600_000_000.5 }, sender, RUNTIME, c);
+    expect(c.gameDismissed).toHaveBeenCalledWith(from);
+    expect(c.relayPageLoaded).toHaveBeenCalledWith(from, 1_764_600_000_000.5);
   });
 
   it("passes a valid crash report on (the worker keeps it only with consent) and refuses any other shape", async () => {
@@ -147,7 +165,7 @@ describe("message router: every message is checked first (Section 10.1)", () => 
   it("answers a relay with stale once no game is active, so it stops reporting", async () => {
     const c = fakeCoordinator();
     c.relayPageLoaded.mockResolvedValueOnce(false);
-    expect(await handleMessage({ v: 1, t: "relay.pageLoaded" }, sender, RUNTIME, c)).toEqual({ ok: false, error: "stale" });
+    expect(await handleMessage({ v: 1, t: "relay.pageLoaded", at: 1 }, sender, RUNTIME, c)).toEqual({ ok: false, error: "stale" });
   });
 
   it("answers game.shortcut with the assigned shortcut", async () => {
@@ -161,6 +179,6 @@ describe("message router: every message is checked first (Section 10.1)", () => 
   it("answers internal when handling fails", async () => {
     const c = fakeCoordinator();
     c.relayPageLoaded.mockRejectedValueOnce(new Error("storage unavailable"));
-    expect(await handleMessage({ v: 1, t: "relay.pageLoaded" }, sender, RUNTIME, c)).toEqual({ ok: false, error: "internal" });
+    expect(await handleMessage({ v: 1, t: "relay.pageLoaded", at: 1 }, sender, RUNTIME, c)).toEqual({ ok: false, error: "internal" });
   });
 });

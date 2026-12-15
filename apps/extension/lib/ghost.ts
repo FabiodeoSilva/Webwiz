@@ -22,6 +22,7 @@ import {
   GHOST_FRAME_MS,
   MAX_BLOCK_UTF16_UNITS,
   SPEED_CAP_EM_S,
+  codePointStart,
   ghostPositions,
   isElementRef,
   type Anchor,
@@ -193,10 +194,10 @@ export const feetOf = (pos: GhostPos, level: Level, blocks: BlockLookup, fallbac
   return ref ? { x: ref.x + pos.dx * level.contentEmPx, y: ref.y + pos.dy * level.contentEmPx } : null;
 };
 
-/** The words an echo's prop shows: its snapshot's text, file name or label. */
-const labelOf = (s: PropSnapshot): string => {
+/** The words an echo's prop shows: its snapshot's text, file name or label, cut at 23 UTF-16 units, never inside a character. */
+export const labelOf = (s: PropSnapshot): string => {
   const text = s.text ?? s.imageFile ?? s.label ?? s.kind;
-  return text.length > 24 ? `${text.slice(0, 23)}…` : text;
+  return text.length > 24 ? `${text.slice(0, codePointStart(text, 23))}…` : text;
 };
 
 type Flight = { start: number; points: Point[]; times: number[] };

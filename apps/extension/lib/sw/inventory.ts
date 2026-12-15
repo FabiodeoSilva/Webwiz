@@ -1,43 +1,58 @@
 // The Store (M2 S1; extension doc, Sections 7.1 and 7.2; ADR-011): `inventory` in
-// local storage holds the hand and the bag in one record, `{ rev, items }`, so an
-// item lives in one place and every move is one write through the write queue.
-// The rules are protocol's (inventory.ts); this file only stores them.
+// local storage holds the hand and the bag in one record, so an item lives in one
+// place and every move is one write through the write queue. From SCHEMA_VERSION 3
+// (H1) the record is `{ rev, items, ops, hw }`: the last decisions on the game's
+// operations and each namespace's high-water mark travel in the same write as the
+// state. The rules are protocol's (inventory.ts, store-ops.ts); this file only stores them.
 //
-// - The game's requests (take, stow, add, remove) state the revision they were
-//   computed from: a record that moved on answers "stale" and the game re-reads.
-// - The hand as the game confirms it (game.held, game.linkUsed) is written from
-//   the record as it stands: the active tab's grab is the authority on what's in hand.
+// - The game's operations (H1) are decided by `decideOp` inside the queued task,
+//   against the record as it stands: the decision and the state commit together.
+// - Since H1c the game changes the Store only by operations. add, remove, take,
+//   stow and rest below are what M2 sent before; no message reaches them, and
+//   they go once H1d's harness replaces the tests that still drive them.
+// - The hand as game.linkUsed carries it is written from the record as it
+//   stands: the holder's grab is the authority on what's in hand.
 // - Corrupt data is copied to `quarantine:<time>` and the record starts empty.
 // - Saved data is migrated to SCHEMA_VERSION before the first read (and on install).
 import {
-  addToBag,
+  decideOp,
   handOf,
   INVENTORY_KEY,
   META_KEY,
+  migrateInventoryToV3,
   putInHand,
-  removeItem,
-  restHand,
   returnResting,
   SCHEMA_VERSION,
   stowHand,
-  takeInHand,
-  type InventoryChange,
   type Item,
-  type Res,
+  type Op,
+  type OpReply,
+  type StoreRecord,
 } from "@webwiz/protocol";
-import { InventorySchema, MetaSchema } from "@webwiz/protocol/schemas";
+import { InventorySchema, MetaSchema, StoreRecordSchema } from "@webwiz/protocol/schemas";
 import type { SessionArea } from "./active-game";
 import { createRecordQueue, QUARANTINE_PREFIX, UNCHANGED, type RecordCodec } from "./record-queue";
 
-const codec: RecordCodec<Item[]> = {
+/** The record without its revision: the state, the operation records and the marks. */
+type Stored = Omit<StoreRecord, "rev">;
+
+const codec: RecordCodec<Stored> = {
   key: INVENTORY_KEY,
   decode: (raw) => {
-    const parsed = InventorySchema.safeParse(raw);
-    return parsed.success ? { rev: parsed.data.rev, value: parsed.data.items } : null;
+    const parsed = StoreRecordSchema.safeParse(raw);
+    return parsed.success ? { rev: parsed.data.rev, value: { items: parsed.data.items, ops: parsed.data.ops, hw: parsed.data.hw } } : null;
   },
-  encode: ({ rev, value }) => ({ rev, items: value }),
-  empty: [],
+  encode: ({ rev, value }) => ({ rev, items: value.items, ops: value.ops, hw: value.hw }),
+  empty: { items: [], ops: [], hw: {} },
 };
+
+/** A change to the items alone: the records and marks stay as they are. */
+const itemsOnly =
+  (change: (items: Item[]) => Item[] | typeof UNCHANGED) =>
+  (value: Stored): Stored | typeof UNCHANGED => {
+    const next = change(value.items);
+    return next === UNCHANGED ? UNCHANGED : { ...value, items: next };
+  };
 
 /**
  * Brings saved data to SCHEMA_VERSION. M1 kept no `meta` (version 1) and no
@@ -57,6 +72,11 @@ export const migrate = async (local: SessionArea, now: () => number): Promise<nu
   }
   if (version >= SCHEMA_VERSION) return version;
   // 1 → 2: the inventory starts empty; nothing to move.
+  // 2 → 3 (H1): the inventory gains empty operation records and marks. Written before
+  // `meta`, so a migration stopped in between finds a version-3 record and leaves it.
+  const inventory = (await local.get(INVENTORY_KEY))[INVENTORY_KEY];
+  const v2 = inventory === undefined ? null : InventorySchema.safeParse(inventory);
+  if (v2?.success) await local.set({ [INVENTORY_KEY]: migrateInventoryToV3(v2.data) });
   await local.set({ [META_KEY]: { schemaVersion: SCHEMA_VERSION } });
   return SCHEMA_VERSION;
 };
@@ -75,70 +95,62 @@ export const createInventory = (local: SessionArea, now: () => number) => {
     return migrated;
   };
 
-  /** A request from the game: applied only at `expectedRev`. */
-  const request = async (change: (items: Item[]) => InventoryChange, expectedRev: number): Promise<Res<{ rev: number }>> => {
-    await ready();
-    let refused: "invalid" | "full" | null = null;
-    const res = await store.write((items) => {
-      refused = null; // the queue may run this again on a retry: only the last run counts
-      const next = change(items);
-      if (next.ok) return next.items;
-      refused = next.error;
-      return UNCHANGED;
-    }, expectedRev);
-    if (!res.ok) return { ok: false, error: "stale" };
-    return refused ? { ok: false, error: refused } : { ok: true, data: { rev: res.rev } };
-  };
-
   return {
     ready,
     /** The record as the game sees it. */
     async get(): Promise<InventoryView> {
       await ready();
       const { rev, value } = await store.current();
-      return { rev, items: value };
+      return { rev, items: value.items };
     },
     /** What's in hand now, or null. */
     async held(): Promise<Item | null> {
       await ready();
-      return handOf((await store.current()).value);
-    },
-    add: (item: Item, expectedRev: number) => request((items) => addToBag(items, item), expectedRev),
-    remove: (itemId: string, expectedRev: number) => request((items) => removeItem(items, itemId), expectedRev),
-    take: (itemId: string, expectedRev: number) => request((items) => takeInHand(items, itemId), expectedRev),
-    stow: (expectedRev: number) => request(stowHand, expectedRev),
-    /** The hand left resting on the page (M2 S3): a hand write, at whatever rev the record has. */
-    async rest(itemId: string): Promise<Res<{ rev: number }>> {
-      await ready();
-      let refused: "invalid" | "full" | null = null;
-      const res = await store.write((items) => {
-        refused = null; // only the last run of a retried update counts
-        const next = restHand(items, itemId);
-        if (next.ok) return next.items;
-        refused = next.error;
-        return UNCHANGED;
-      });
-      if (!res.ok) return { ok: false, error: "stale" };
-      return refused ? { ok: false, error: refused } : { ok: true, data: { rev: res.rev } };
+      return handOf((await store.current()).value.items);
     },
     /**
-     * An update (M2 N2, Section 7.4): the item in hand goes into the bag, so nothing
-     * waits in a hand whose game is gone. With the bag full it stays in hand, still
-     * kept: the next summon arrives holding it.
+     * One of the game's operations (H1): decided in the queued task against the record
+     * as it stands, with `currentNs` the holder's namespace (null with no game).
      */
-    async stowOnUpdate(): Promise<void> {
+    async apply(op: Op, currentNs: string | null): Promise<OpReply> {
       await ready();
-      const res = await store.write((items) => {
-        if (!handOf(items)) return UNCHANGED;
-        const next = stowHand(items);
-        return next.ok ? next.items : UNCHANGED;
+      let reply: OpReply | null = null;
+      const res = await store.write((value, rev) => {
+        const decision = decideOp({ rev, ...value }, currentNs, op); // a retried write decides again: the last run counts
+        reply = decision.reply;
+        if (!decision.write) return UNCHANGED;
+        const { rev: _next, ...rest } = decision.write;
+        return rest;
       });
+      if (!res.ok || !reply) throw new Error("inventory: stale after retries"); // only the one worker writes it
+      return reply;
+    },
+    /**
+     * Recovery (H1, "Recovery"; M2 N2): an item in a hand no live game holds goes into
+     * the bag. With the bag full it stays in hand, still kept, and the next game
+     * starts holding it ("kept"). Nothing is dropped, and the bag never grows past
+     * its limit. The caller decides there is no live holder (an update, a browser
+     * start, a summon or a takeover with no game running).
+     */
+    async recoverHand(): Promise<"empty" | "bagged" | "kept"> {
+      await ready();
+      let outcome: "empty" | "bagged" | "kept" = "empty";
+      const res = await store.write(
+        itemsOnly((items) => {
+          outcome = "empty";
+          if (!handOf(items)) return UNCHANGED;
+          const next = stowHand(items);
+          outcome = next.ok ? "bagged" : "kept";
+          return next.ok ? next.items : UNCHANGED;
+        }),
+      );
       if (!res.ok) throw new Error("inventory: stale after retries"); // only the one worker writes it
+      return outcome;
     },
     /** The wizard left the page (a game started anywhere, or ended): what rested there is back in the bag. */
     async returnResting(): Promise<void> {
       await ready();
-      const res = await store.write((items) => (items.some((i) => i.resting) ? returnResting(items) : UNCHANGED));
+      const res = await store.write(itemsOnly((items) => (items.some((i) => i.resting) ? returnResting(items) : UNCHANGED)));
       if (!res.ok) throw new Error("inventory: stale after retries"); // only the one worker writes it
     },
     /**
@@ -150,14 +162,16 @@ export const createInventory = (local: SessionArea, now: () => number) => {
       await ready();
       let previous: Item | null = null;
       let full = false;
-      const res = await store.write((items) => {
-        full = false; // only the last run of a retried update counts
-        previous = handOf(items);
-        const next = putInHand(items, item);
-        if (next.ok) return next.items;
-        full = true;
-        return UNCHANGED;
-      });
+      const res = await store.write(
+        itemsOnly((items) => {
+          full = false; // only the last run of a retried update counts
+          previous = handOf(items);
+          const next = putInHand(items, item);
+          if (next.ok) return next.items;
+          full = true;
+          return UNCHANGED;
+        }),
+      );
       if (!res.ok) return { ok: false, error: "stale" };
       return full ? { ok: false, error: "full" } : { ok: true, previous };
     },

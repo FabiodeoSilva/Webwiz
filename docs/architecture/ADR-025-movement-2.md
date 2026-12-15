@@ -38,6 +38,65 @@ Everything else in ADR-024's table is unchanged. The controls card and locale te
 - **Double jump** (`airJumps`) defaults to 1 from B3; a wall jump or a ledge grab gives the air jump back.
 - **Determinism:** all of it is `sim` code, tests first; the controller stays kinematic (ADR-007). The tunneling suite runs on every track B PR.
 
+#### 4. Representation (adversarial review R2-05, owner rulings 2026-12-15)
+
+The wizard's movement state is **four independent dimensions plus timers**, with a constraint table, not loose flags and not one large enumeration. Every move from B2 on is built on it; B1's and B2's flags are folded into it.
+
+**Dimensions**
+
+| Dimension | Values | Replaces |
+|---|---|---|
+| `contact` | `{ kind: "ground", surface }` · `{ kind: "wall", side, surface }` · `{ kind: "ledge", side, surface, corner }` · `{ kind: "air" }` | `onGround`, `ground`, `wall`, `wallSide`, `ledge` |
+| `posture` | `"stand"` · `"crouch"` | (new, B4) |
+| `locomotion` | `"walk"` · `"sprint"` · `"slide"` | `runHeld` as the speed state (B4) |
+| `hands` | `"empty"` · `"carrying"` (read from props; the controller never sets it) | (read-only) |
+
+`surface` is a stable reference to the level's surface or prop (its id), never a copy of its geometry: each step re-finds it, so reflow moves the contact with it. **Timers stay numbers beside the dimensions:** `coyote`, `wallCoyote`, `jumpBuffer`, `airJumpsLeft`, `wallLock`, `ledgeLock`, `droppingThrough`, `droppingProp`.
+
+**One contact at a time, by precedence:** ground over ledge over wall over air. Standing against a wall is `ground`; a wall only matters in the air.
+
+**Constraints: the only legal combinations**
+
+| `contact` | `posture` | `locomotion` | `hands` |
+|---|---|---|---|
+| ground | stand | walk, sprint | either |
+| ground | crouch | walk (crouch-walk), slide | either |
+| wall | stand | walk | either (owner: wall jump while carrying) |
+| ledge | stand | walk | either (owner: ledge grab while carrying) |
+| air | stand | walk, sprint (kept from a sprinting jump) | either |
+
+Also: `slide` needs ground contact, crouch, and is entered only from `sprint` (owner: slide from a sprint). `stand` needs headroom: releasing C under a line keeps `crouch` until there's room. A test-only `assertLegal(wizard)` checks this table after every step of every `sim` test.
+
+**Transitions**
+
+| From `contact` | Input or event | Result |
+|---|---|---|
+| ground | W (go up) | Jump: `air`, coyote spent |
+| ground, on a one-way line or a prop | S (go down) | Drop through that surface: `air`, `droppingThrough`/`droppingProp` set |
+| ground | C (go low) | `crouch`; with `sprint`, `slide` |
+| ground | Shift (go fast) held | `sprint` (stand only) |
+| ground | walked off the edge | `air`, coyote starts |
+| air | W | Wall jump if `wallCoyote` > 0; else air jump if `airJumpsLeft` > 0; else buffered |
+| air, falling, beside a ledge in reach | (none) | `ledge`, still, air jump restored, unless S is held or `ledgeLock` > 0 |
+| air, falling, pressing toward a wall | (none) | `wall` slide |
+| air | landed | `ground`; a buffered jump fires |
+| wall | W | Wall jump away: `air`, `wallLock` starts, air jump restored |
+| wall | stop pressing toward it, or landed | `air` or `ground` |
+| ledge | W | Climb: `ground` on the ledge's surface |
+| ledge | S | Let go: `air`, `ledgeLock` starts |
+| ledge | A or D away from the wall side | Nothing (no accidental let-go) |
+| any | the surface named by `contact` disappears (grabbed, a hole, a rescan) | **Only that contact** clears: ground → `air` with coyote; wall or ledge → `air` without coyote. Posture and locomotion follow the constraint table (in the air, `crouch` becomes `stand`) |
+| any | another surface disappears | Nothing |
+| any | moved by hand, or a reflow that loses the surface | `air`, every contact and lock cleared |
+
+**Simultaneous inputs in one step:** one action per keydown, never two. On a ledge, S beats W (letting go is the safe choice). On the ground, W beats S. During `wallLock`, horizontal input is ignored. A keydown buffered as a jump is spent once, by the first rule above that uses it.
+
+**Chords vs. context (one key, one intention):** holding Shift ("go fast") while pressing C ("go low") is allowed because the result is both intentions at once: a slide. A combination whose result is neither key's intention isn't allowed (round 2's crouch + E = put down).
+
+**Tests:** a pairwise `sim` test walks every legal combination × every input in the table × every surface event (its own surface disappears, another surface disappears, reflow, manual move) and checks the result row and `assertLegal`. Named cases from the review: jumping right after a wall jump; a ledge grab while carrying; crouching on a moving prop; standing up under a line; sliding over a word hole's edge; a ledge whose element is grabbed away; reversing during `wallLock`; dropping through while standing on a prop.
+
+**Feel:** every track-B playtest build carries all earlier moves, and the owner judges the whole set each time; B5 is a full-set session.
+
 ### Options considered
 
 | Option | Why not |

@@ -3,7 +3,7 @@ import { REST_BLOCK_BASE } from "@webwiz/adapters";
 import type { BlockRef } from "@webwiz/protocol";
 import { buildLevel, type PlatformInput, type Wizard } from "@webwiz/sim";
 import { describe, expect, it } from "vitest";
-import { feetOf, flightAt, ghostPosOf, pointOfAnchor, type BlockLookup } from "../lib/ghost";
+import { feetOf, flightAt, ghostPosOf, labelOf, pointOfAnchor, type BlockLookup } from "../lib/ghost";
 
 const ref = (id: number): BlockRef => ({ fp: 1000 + id, occ: 0, sec: 1, ord: id, quote: `block ${id}` });
 const SIDEBAR = REST_BLOCK_BASE + 3;
@@ -121,5 +121,14 @@ describe("a throw replayed along its keyframes (ADR-002)", () => {
     expect(flightAt(f, 1500, 1000)).toEqual({ x: 100, y: 100 });
     expect(flightAt(f, 1800, 1000)).toEqual({ x: 150, y: 120 });
     expect(flightAt(f, 9000, 1000)).toEqual({ x: 150, y: 120 });
+  });
+});
+
+describe("an echo's prop label", () => {
+  it("is cut before a character, never inside one", () => {
+    const text = `${"a".repeat(22)}\u{1F600}tail`; // the emoji's two units are 22 and 23
+    const label = labelOf({ kind: "word", text, role: "body", w: 1, h: 1 });
+    expect(label).toBe(`${"a".repeat(22)}…`);
+    expect(labelOf({ kind: "word", text: "short", role: "body", w: 1, h: 1 })).toBe("short");
   });
 });

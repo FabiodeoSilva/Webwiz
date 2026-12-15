@@ -138,11 +138,21 @@ const CASES: Case[] = [
     G.isArrival,
     S.ArrivalSchema,
     [
-      { held: null, consent: { telemetry: false, crashReports: false, asked: false } },
-      { held: item, consent: { telemetry: true, crashReports: false, asked: true } },
+      { held: null, consent: { telemetry: false, crashReports: false, asked: false }, ns: "4b1c3a52-8f0e-4d7a-9c61-2f5e8b7d0a13", keptInHand: false },
+      { held: item, consent: { telemetry: true, crashReports: false, asked: true }, ns: "C0FFEE00-1234-4ABC-8DEF-0123456789AB", keptInHand: true },
     ],
   ],
   ["isElsewhere", G.isElsewhere, S.ElsewhereSchema, [{ elsewhere: true }]],
+  [
+    "isOpReply",
+    G.isOpReply,
+    S.OpReplySchema,
+    [
+      { seq: 1, status: "ok", committedRev: 3, currentRev: 3, state: { rev: 3, items: [] } },
+      { seq: 9, status: "expired", committedRev: null, currentRev: 0, state: { rev: 0, items: [item] } },
+      { seq: 2, status: "conflict", committedRev: 1, currentRev: 4, state: { rev: 4, items: [] } },
+    ],
+  ],
   ["isNoticeShown", G.isNoticeShown, S.NoticeShownSchema, [{ show: true }, { show: false }]],
   [
     "isInventory",
