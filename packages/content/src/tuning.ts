@@ -48,6 +48,14 @@ export type Tuning = {
   ledgeReach: number;
   /** Seconds after letting go of a ledge (down) that no ledge is caught. */
   ledgeLetGoLock: number;
+  /** Top speed while Shift is held on the ground, and in the air after a sprinting jump, px/s (ADR-025, B4). */
+  sprintSpeed: number;
+  /** Top speed while crouched (C), px/s. */
+  crouchSpeed: number;
+  /** The wizard's height while crouched or sliding, px; his feet stay put. */
+  crouchHeight: number;
+  /** How fast a slide slows, px/s²; it ends at crouchSpeed (slide distance = (sprint² − crouch²) / 2 × this). */
+  slideFriction: number;
 };
 
 /** Values for S1 (wizard 18 × 44 px per Section 5.7); round 1's rulings: fall gravity × 1.7, top speed about +30% after a 0.4 s run-up. */
@@ -78,6 +86,10 @@ export const DEFAULT_TUNING: Tuning = {
   wallJumpLock: 0.12,
   ledgeReach: 10,
   ledgeLetGoLock: 0.25,
+  sprintSpeed: 420,
+  crouchSpeed: 110,
+  crouchHeight: 26,
+  slideFriction: 500, // from sprint speed to crouch speed in about 160 px
 };
 
 /** The numeric tuning values, in the order the S1 tuning panel lists them. */
@@ -105,6 +117,10 @@ export const TUNING_FIELDS = [
   "wallJumpLock",
   "ledgeReach",
   "ledgeLetGoLock",
+  "sprintSpeed",
+  "crouchSpeed",
+  "crouchHeight",
+  "slideFriction",
   "wizardWidth",
   "wizardHeight",
 ] as const satisfies readonly (keyof Tuning)[];
@@ -136,6 +152,10 @@ export const TUNING_RANGES: Readonly<Record<TuningField, { min: number; max: num
   wallJumpLock: { min: 0, max: 0.4, step: 0.01 },
   ledgeReach: { min: 0, max: 40, step: 1 },
   ledgeLetGoLock: { min: 0, max: 1, step: 0.01 },
+  sprintSpeed: { min: 100, max: 900, step: 10 },
+  crouchSpeed: { min: 20, max: 300, step: 10 },
+  crouchHeight: { min: 12, max: 44, step: 1 },
+  slideFriction: { min: 100, max: 3000, step: 50 },
   wizardWidth: { min: 10, max: 40, step: 1 },
   wizardHeight: { min: 24, max: 80, step: 1 },
 };

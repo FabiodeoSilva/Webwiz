@@ -84,9 +84,9 @@ export type Contact =
   | { kind: "wall"; side: -1 | 1; surface: WallSurface }
   | { kind: "ledge"; side: -1 | 1; surface: LedgeSurface; edge: LedgeEdge; corner: { x: number; y: number } }
   | { kind: "air" };
-/** ADR-025, decision 4: "stand" until B4 brings crouch. */
+/** ADR-025, decision 4 (B4): crouched, the box is crouchHeight tall, feet where they were. */
 export type Posture = "stand" | "crouch";
-/** ADR-025, decision 4: "walk" until B4 brings sprint and slide. */
+/** ADR-025, decision 4 (B4): walk (and crouch-walk), sprint (Shift), slide (C from a sprint). */
 export type Locomotion = "walk" | "sprint" | "slide";
 /** Read from props by the caller before each step; the controller never sets it. */
 export type Hands = "empty" | "carrying";
@@ -147,6 +147,7 @@ export const wallOf = (w: Wizard): -1 | 0 | 1 => (w.contact.kind === "wall" ? w.
  */
 export const detach = (w: Wizard): void => {
   w.contact = AIR;
+  w.locomotion = "walk"; // no sprint kept from a hand move (a crouch stands up at the next step)
   w.anchor = null;
   w.coyote = 0;
   w.wallCoyote = 0;
@@ -156,11 +157,15 @@ export const detach = (w: Wizard): void => {
   w.droppingProp = null;
 };
 
+/** His height in a posture: crouched, crouchHeight (never taller than standing). */
+export const heightOf = (posture: Posture, t: Tuning): number => (posture === "crouch" ? Math.min(t.crouchHeight, t.wizardHeight) : t.wizardHeight);
+
 export type World = {
   level: Level;
   tuning: Tuning;
   wizard: Wizard;
-  held: { x: -1 | 0 | 1; jump: boolean; crouch: boolean };
+  /** Held keys: direction, jump, down (`crouch`: drop through), Shift (`sprint`) and C (`low`). */
+  held: { x: -1 | 0 | 1; jump: boolean; crouch: boolean; sprint: boolean; low: boolean };
   /** This step's prop surfaces, set by the caller before each step (none when there are no props). */
   surfaces: readonly PropSurface[];
 };
@@ -192,7 +197,7 @@ export const createWorld = (level: Level, tuning: Tuning, spawn: { x: number; y:
     ledgeLock: 0,
     anchor: null,
   },
-  held: { x: 0, jump: false, crouch: false },
+  held: { x: 0, jump: false, crouch: false, sprint: false, low: false },
   surfaces: [],
 });
 
@@ -290,6 +295,35 @@ const supportAt = (world: World): Ground | null => {
 /** A solid strictly inside the box (touching edges don't count). */
 const blocked = (level: Level, x0: number, y0: number, x1: number, y1: number): boolean =>
   level.solidsIn(x0, y0, x1, y1).some((s) => s.x < x1 - TOUCH_PX && s.x + s.w > x0 + TOUCH_PX && s.y < y1 - TOUCH_PX && s.y + s.h > y0 + TOUCH_PX);
+
+/**
+ * Changes his posture, his feet staying where they are (B4): crouched he's
+ * crouchHeight tall; standing, the tuning's height.
+ */
+const setPosture = (world: World, p: Posture): void => {
+  const w = world.wizard;
+  const h = heightOf(p, world.tuning);
+  w.y += w.h - h;
+  w.h = h;
+  w.posture = p;
+};
+
+/** Room above a crouched wizard to stand up into: no solid, and no line (ADR-025: he can't stand up under a line). */
+const headroom = (world: World): boolean => {
+  const { wizard: w, level, tuning: t } = world;
+  const top = w.y + w.h - t.wizardHeight;
+  if (!roomToRise(world)) return false;
+  return !level
+    .platformsIn(w.x, top, w.x + w.w, w.y)
+    .some((p) => p.y > top + TOUCH_PX && p.y <= w.y + TOUCH_PX && p.id !== w.droppingThrough && level.piecesOf(p).some(([a, b]) => w.x < b && w.x + w.w > a));
+};
+
+/** Room above a crouched wizard with no solid in it: a jump stands up through a one-way line, never into a solid. */
+const roomToRise = (world: World): boolean => {
+  const { wizard: w, level, tuning: t } = world;
+  const feet = w.y + w.h;
+  return !blocked(level, w.x, feet - t.wizardHeight, w.x + w.w, feet);
+};
 
 type LedgeHit = { x: number; y: number; side: -1 | 1; surface: LedgeSurface; edge: LedgeEdge; standX: number };
 
@@ -444,6 +478,10 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
       if (c.down && !held.jump) pressed = true;
       if (!c.down && held.jump && w.vy < 0) w.vy *= t.jumpCut;
       held.jump = c.down;
+    } else if (c.t === "sprint") {
+      held.sprint = c.down;
+    } else if (c.t === "low") {
+      held.low = c.down;
     }
   }
 
@@ -497,6 +535,18 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
     }
   }
 
+  // 1c. Posture and locomotion on the ground (ADR-025, B4): C held goes low, from a
+  // sprint into a slide; letting go stands up when there's room; Shift sprints standing.
+  if (w.contact.kind === "ground") {
+    if (held.low && w.posture === "stand") {
+      setPosture(world, "crouch");
+      w.locomotion = w.locomotion === "sprint" && Math.abs(w.vx) > Math.min(t.crouchSpeed, t.sprintSpeed) ? "slide" : "walk";
+    } else if (!held.low && w.posture === "crouch" && w.locomotion !== "slide" && headroom(world)) {
+      setPosture(world, "stand");
+    }
+    if (w.locomotion !== "slide") w.locomotion = held.sprint && w.posture === "stand" ? "sprint" : "walk";
+  }
+
   // 2. Drop through a platform (a down press; down does nothing else, ADR-024 decision 1), or jump.
   // On the ground a jump beats a drop pressed in the same step (ADR-025, decision 4).
   const dropThrough = (ground: Ground) => {
@@ -512,6 +562,9 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
       const ground = groundOf(w);
       const under = ground?.kind === "prop" ? surfaceOf(world, ground.id) : undefined;
       w.vy = held.jump ? -t.jumpSpeed : -t.jumpSpeed * t.jumpCut; // a buffered press already released jumps low
+      // He stands up to jump; a sprint (or a slide) carries into the air as a sprint (B4).
+      if (w.posture === "crouch") setPosture(world, "stand");
+      w.locomotion = w.locomotion === "walk" ? "walk" : "sprint";
       if (under) {
         w.vx += under.vx; // jumping off a moving prop keeps its motion
         w.vy += Math.min(0, under.vy);
@@ -537,7 +590,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
       w.airJumpsLeft = t.airJumps;
       events.push({ t: "jumped" });
     };
-    if (w.contact.kind === "ground" || w.coyote > 0) jump();
+    if ((w.contact.kind === "ground" || w.coyote > 0) && (w.posture === "stand" || roomToRise(world))) jump();
     else if (w.contact.kind === "wall" || w.wallCoyote > 0) wallJump();
     else if (pressed && w.airJumpsLeft > 0) {
       w.airJumpsLeft--;
@@ -547,10 +600,15 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
 
   // 3. Velocity: run, friction, gravity; then the caps. A wall jump's lock ignores steering.
   const grounded = w.contact.kind === "ground";
-  if (held.x !== 0 && w.wallLock === 0) {
+  if (w.locomotion === "slide") {
+    // A slide (B4): steering ignored, slowing by slideFriction until crouch speed, then a crouch.
+    w.vx = approach(w.vx, 0, t.slideFriction * dt);
+    if (Math.abs(w.vx) <= t.crouchSpeed) w.locomotion = "walk";
+  } else if (held.x !== 0 && w.wallLock === 0) {
     w.runHeld += dt;
     const ramp = t.runRampTime > 0 ? Math.min(1, w.runHeld / t.runRampTime) : 1;
-    const top = t.walkSpeed + (t.runSpeed - t.walkSpeed) * ramp;
+    const top =
+      w.posture === "crouch" ? t.crouchSpeed : w.locomotion === "sprint" ? t.sprintSpeed : t.walkSpeed + (t.runSpeed - t.walkSpeed) * ramp;
     w.vx = approach(w.vx, held.x * top, (grounded ? t.groundAccel : t.airAccel) * dt);
     w.facing = held.x;
   } else if (grounded) {
@@ -575,7 +633,10 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
     else if (w.vx < 0 && w.x >= s.x + s.w && nx < s.x + s.w) nx = s.x + s.w;
   }
   const clampedX = clamp(nx, 0, level.width - w.w);
-  if (clampedX !== nx || nx !== w.x + w.vx * dt) w.vx = 0;
+  if (clampedX !== nx || nx !== w.x + w.vx * dt) {
+    w.vx = 0;
+    if (w.locomotion === "slide") w.locomotion = "walk"; // a slide into a wall ends, crouched
+  }
   w.x = clampedX;
 
   // 5. Still supported after moving sideways? Walking off an edge starts a fall.
@@ -684,6 +745,13 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
       w.lastWall = toward;
     } else w.contact = AIR;
   }
+
+  // 8b. The constraint table (ADR-025, decision 4): off the ground he stands, and a slide
+  // ends; on a wall or a ledge he walks (a sprint is kept only in the air).
+  if (w.contact.kind !== "ground") {
+    if (w.posture === "crouch") setPosture(world, "stand");
+    if (w.locomotion === "slide" || (w.contact.kind !== "air" && w.locomotion === "sprint")) w.locomotion = "walk";
+  } else if (w.posture === "stand" && w.locomotion === "slide") w.locomotion = "walk";
 
   // 9. The ground anchor: which characters the wizard stands on.
   const ground = groundOf(w);

@@ -1,5 +1,5 @@
-// The named cases from adversarial review R2-05 (ADR-025, decision 4, "Tests"). Three
-// need crouch and slide, which arrive with B4; they're listed here as todo until then.
+// The named cases from adversarial review R2-05 (ADR-025, decision 4, "Tests"). The
+// three that need crouch and slide are in test/sprint-crouch.test.ts (B4).
 import { describe, expect, it } from "vitest";
 import { FIXED_DT, createWorld, step, type PropSurface, type StepEvent } from "../src/index.js";
 import { TUNING, level, run, until } from "./support/movement.js";
@@ -37,9 +37,8 @@ describe("review R2-05: the named cases", () => {
     expect(world.wizard.hands).toBe("carrying");
   });
 
-  it.todo("crouching on a moving prop (B4: crouch)");
-  it.todo("standing up under a line: crouch is kept until there's headroom (B4)");
-  it.todo("sliding over a word hole's edge (B4: slide)");
+  // Crouching on a moving prop, standing up under a line and sliding over a word hole's
+  // edge came with B4: test/sprint-crouch.test.ts ("named case: …").
 
   it("a ledge whose element is grabbed away: he falls, with no coyote time to jump on", () => {
     const world = createWorld(level({ solids: [BOX] }), TUNING, { x: 482, y: 1900 });

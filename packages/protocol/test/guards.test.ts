@@ -124,6 +124,8 @@ const CASES: Case[] = [
           { f: 0, c: { t: "move", x: -1 } },
           { f: 3, c: { t: "jump", down: false } },
           { f: 9, c: { t: "crouch", down: true } },
+          { f: 10, c: { t: "sprint", down: true } }, // B4: Shift
+          { f: 11, c: { t: "low", down: false } }, // B4: C
         ],
         env: { ext: "0.1.0", browser: { family: "edge", major: 142 }, os: "win", skin: "vector", density: "C" },
       },

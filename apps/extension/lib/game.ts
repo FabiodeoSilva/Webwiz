@@ -464,6 +464,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       screen,
       draw: (x, y, w, h, pose) => {
         wizard.moveTo(x, y);
+        wizard.size(w, h);
         wizard.pose(pose);
         reach.moveTo(x + w / 2, y + h / 2);
       },

@@ -29,6 +29,13 @@ const CSS = `
 .wizard.hanging::before { top: -10px; }
 .wizard.climbing::after { border-left-color: transparent; }
 .wizard.climbing { transform-origin: 50% 100%; }
+/* B4: crouched, the hat sits lower; sliding, he leans back with a streak behind. */
+.wizard.crouching::before, .wizard.sliding::before { top: -12px; }
+.wizard.sliding { border-radius: 10px 4px 3px 3px; }
+.wizard.sliding::after {
+  content: ""; position: absolute; bottom: 2px; right: 100%; width: 22px; height: 3px;
+  background: linear-gradient(to left, #f5d76e, transparent);
+}
 .remote {
   position: absolute; top: 0; left: 0;
   will-change: transform;

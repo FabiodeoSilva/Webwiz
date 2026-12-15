@@ -117,3 +117,18 @@ describe("one key, one meaning (ADR-024, decision 1)", () => {
     expect(input.drain()).toEqual([{ t: "crouch", down: true }, { t: "grab" }]);
   });
 });
+
+describe("sprint and crouch keys (ADR-025, B4)", () => {
+  it("Shift (either) and C become held sprint and low commands; both Shifts are one sprint", () => {
+    const input = createKeyInput(DEFAULT_BINDINGS);
+    expect(input.key("ShiftLeft", true)).toBe("sprint");
+    expect(input.key("KeyC", true)).toBe("crouch");
+    expect(input.drain()).toEqual([{ t: "sprint", down: true }, { t: "low", down: true }]);
+    input.key("ShiftRight", true);
+    input.key("ShiftLeft", false);
+    expect(input.drain()).toEqual([]); // the other Shift still holds the sprint
+    input.key("ShiftRight", false);
+    input.key("KeyC", false);
+    expect(input.drain()).toEqual([{ t: "sprint", down: false }, { t: "low", down: false }]);
+  });
+});

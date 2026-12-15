@@ -8,6 +8,10 @@ export type Command =
   | { t: "move"; x: -1 | 0 | 1 }
   | { t: "jump"; down: boolean }
   | { t: "crouch"; down: boolean }
+  /** Shift held: go fast (ADR-025, B4: sprint). */
+  | { t: "sprint"; down: boolean }
+  /** C held: go low (ADR-025, B4: crouch; with a sprint, a slide). ("crouch" is the down key, which drops through.) */
+  | { t: "low"; down: boolean }
   /** A press of the grab key: grab what's in reach, or throw what's carried (Section 5.8). */
   | { t: "grab" };
 
