@@ -54,6 +54,11 @@ type DocActiveGame = {
   questStep?: string | undefined;
   spawn: { kind: "top" } | { kind: "fromLink"; linkText: string };
   lastPage: { lang: string; pageId: number; rev: number } | null;
+  documentId: string;
+  epoch: number;
+  ns: string;
+  activation: number;
+  state: "starting" | "transferring" | "active";
 };
 
 const block: BlockRef = { fp: 1, occ: 0, sec: 2, ord: 0, quote: "Etymology", copies: 1 };
@@ -80,6 +85,11 @@ const game: ActiveGame = {
   hp: 100,
   spawn: { kind: "top" },
   lastPage: { lang: "en", pageId: 4_212_345, rev: 1_190_000_001 },
+  documentId: "0F1E2D3C4B5A69788796A5B4C3D2E1F0",
+  epoch: 1,
+  ns: "4b1c3a52-8f0e-4d7a-9c61-2f5e8b7d0a13",
+  activation: 1_764_600_000_000.25,
+  state: "active",
 };
 
 describe("types match the extension doc", () => {

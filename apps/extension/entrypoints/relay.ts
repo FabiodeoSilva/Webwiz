@@ -21,15 +21,23 @@ export default defineUnlistedScript(() => {
   if (world[RELAY_KEY]) return;
   world[RELAY_KEY] = true;
   const runtime = world.chrome?.runtime;
+  // `at` is the page's activation (H1, "Claims"): when it became the page shown. A
+  // restore reports its pageshow time, as game.resume does; a load, the time it
+  // reports (after DOMContentLoaded, without waiting for the load event).
   const onShow = (event: Event) => {
-    if ((event as PageTransitionEvent).persisted) send();
+    if ((event as PageTransitionEvent).persisted) send(performance.timeOrigin + event.timeStamp);
   };
-  const send = () => {
+  const send = (at: number) => {
     if (!runtime?.id) return;
-    runtime.sendMessage({ v: 1, t: "relay.pageLoaded" }).then((reply) => {
+    runtime.sendMessage({ v: 1, t: "relay.pageLoaded", at }).then((reply) => {
       if ((reply as { error?: unknown } | undefined)?.error === "stale") removeEventListener("pageshow", onShow);
     }, () => undefined);
   };
-  if (!world[GAME_INSTANCE_KEY] && !world[GAME_ENDED_KEY]) send();
+  const loaded = () => send(performance.timeOrigin + performance.now());
+  // A prerendered page reports once the player sees it: a report while prerendering is refused.
+  if (!world[GAME_INSTANCE_KEY] && !world[GAME_ENDED_KEY]) {
+    if ((document as Document & { prerendering?: boolean }).prerendering) document.addEventListener("prerenderingchange", loaded, { once: true });
+    else loaded();
+  }
   addEventListener("pageshow", onShow);
 });

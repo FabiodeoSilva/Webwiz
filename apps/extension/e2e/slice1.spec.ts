@@ -98,7 +98,8 @@ test("injecting game.js twice keeps one game", async ({ context, serviceWorker }
   const url = articleUrl("Clockwork_kettle");
   const page = await context.newPage();
   await page.goto(url);
-  await injectGame(serviceWorker, url);
+  // The summon injects it into the document it pins (H1b); a second injection finds the game and stops.
+  expect(await toggleGame(serviceWorker, url)).toBe("summoned");
   await injectGame(serviceWorker, url);
   expect(await htmlChildren(page)).toBe(WITH_GAME);
   expect(await toggleGame(serviceWorker, url)).toBe("dismissed");

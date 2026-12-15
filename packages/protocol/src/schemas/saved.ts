@@ -126,6 +126,9 @@ export const ItemSchema = z.strictObject({
 });
 export type Item = z.infer<typeof ItemSchema>;
 
+/** A namespace: one per claim, `crypto.randomUUID()` minted by the worker (H1, R3-06). */
+export const NamespaceSchema = z.uuid();
+
 export const ActiveGameSchema = z.strictObject({
   tabId: z.int().min(0),
   startedAt: timestampMs,
@@ -139,6 +142,16 @@ export const ActiveGameSchema = z.strictObject({
   ]),
   /** Null while the game is on a special page, which has no page identity (ADR-024, amendment 1). */
   lastPage: PageRefSchema.nullable(),
+  // The holder (H1, "Claims"): the document whose claim is current. Every committed
+  // claim raises the epoch and mints a new namespace.
+  /** Chrome's `documentId` of the holder's document (Chrome 106). */
+  documentId: z.string().min(1).max(128),
+  epoch: z.int().min(1).max(Number.MAX_SAFE_INTEGER),
+  ns: NamespaceSchema,
+  /** When the holder became the page the player sees: system-clock milliseconds. */
+  activation: z.number().min(0).max(Number.MAX_SAFE_INTEGER),
+  /** `starting` after a summon, `transferring` after a page's claim, `active` once its game said game.ready. */
+  state: z.enum(["starting", "transferring", "active"]),
 });
 export type ActiveGame = z.infer<typeof ActiveGameSchema>;
 
