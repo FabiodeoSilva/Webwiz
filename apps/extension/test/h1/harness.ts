@@ -47,7 +47,7 @@ export type Game = {
   asking: boolean;
   /** The view's revision on every frame (I8). */
   frames: number[];
-  rejections: { status: OpStatus; payload: OpPayload; viewRev: number | null; currentRev: number | null }[];
+  rejections: { status: OpStatus | "superseded"; payload: OpPayload; viewRev: number | null; currentRev: number | null }[];
   reconnects: boolean[];
   /** The latest op reply, as it arrived (for I9's check). */
   lastReply: OpReply | null;

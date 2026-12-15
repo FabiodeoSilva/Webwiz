@@ -1,4 +1,4 @@
-// H1's named tests, T1 to T22 (docs/plans/H1.md, "Tests"), each at 0 and 250 ms.
+// H1's named tests, T1 to T22 and T24 (docs/plans/H1.md, "Tests"), each at 0 and 250 ms.
 // They run in the harness, where every worker step is checked against the
 // reference model (structural invariants) and every frame against I8, so each
 // test asserts only what its row of the table names: storage, the records, and
@@ -523,5 +523,34 @@ describe.each([0, 250])("H1 named tests at %i ms", (latencyMs) => {
     expect(w.replies.filter((r) => r.t === "inventory.get").length).toBe(readsBefore + 1); // re-read on recovery
     expect(opReplies(w).map((r) => r.status)).toEqual(["ok", "ok"]); // the original and its retry: one effect
     expect(stored(w).items.filter((i) => i.id === "x")).toHaveLength(1);
+  });
+
+  it("T24: a namespace change with one op in flight and one queued, replies reordered: the old reply never moves the view, the queued op is never sent, the view converges (H1-C01)", async () => {
+    const w = world(latencyMs);
+    const a = await summon(w, 1);
+    const oldNs = a.ns!;
+    const rev = stored(w).rev;
+    // x1 goes out and is decided, its reply held back long; x2 waits behind it.
+    w.slowNext("store.op", 20_000);
+    let revWhenX1Answered: number | null | undefined;
+    const x1 = a.session.submit({ kind: "add", item: makeItem("x1"), expectedRev: rev });
+    void x1.then(() => (revWhenX1Answered = a.session.view()?.rev ?? null));
+    const x2 = a.session.submit({ kind: "add", item: makeItem("x2"), expectedRev: rev + 1 });
+    await until(w, () => opReplies(w).length === 1); // the worker decided x1
+    // The page goes into the cache and comes back: its restore claim mints a new namespace.
+    w.navigate(1, "plain");
+    await w.advance(100);
+    w.slowNext("inventory.get", 30_000); // the re-read answers after the old reply: replies reordered
+    w.go(1, -1);
+    await until(w, () => a.ns !== oldNs);
+    const viewAtChange = a.session.view()?.rev ?? null;
+    expect(await drive(w, x2)).toEqual({ status: "superseded", reply: null }); // its caller rolls back
+    expect(await drive(w, x1)).toMatchObject({ status: "ok" }); // its own outcome
+    expect(revWhenX1Answered).toBe(viewAtChange); // and the view didn't move with it
+    await w.checkConverged();
+    expect(where(w, "x1")).toBe("bag");
+    expect(where(w, "x2")).toBe("none"); // never sent under the new namespace (nor the old)
+    expect(stored(w).ops.some((r) => r.ns === a.ns)).toBe(false);
+    expect(a.session.view()).toEqual({ rev: stored(w).rev, items: stored(w).items });
   });
 });

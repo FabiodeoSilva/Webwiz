@@ -48,7 +48,7 @@ const setup = () => {
     }
     now = end;
   };
-  const seen = { states: [] as number[], rejected: [] as OpStatus[], reconnecting: [] as boolean[] };
+  const seen = { states: [] as number[], rejected: [] as (OpStatus | "superseded")[], reconnecting: [] as boolean[] };
   const session = createStoreSession(ask, clock, {
     state: (v) => seen.states.push(v.rev),
     rejected: (s) => seen.rejected.push(s),
@@ -95,17 +95,43 @@ describe("store session (H1c)", () => {
     expect((await done).status).toBe("ok");
   });
 
-  it("a new namespace numbers from 1 again; the operation in flight keeps its own", async () => {
+  it("a new namespace ends what's pending from the old one (H1-C01): the queued op is superseded unsent, the in-flight reply moves nothing, the view is read", async () => {
     const t = setup();
     t.session.setNamespace(NS_A);
-    void t.session.submit(add("a", 0));
-    void t.session.submit(add("b", 1));
+    const a = t.session.submit(add("a", 0));
+    const b = t.session.submit(add("b", 1));
     await flush();
+    expect(t.ops()).toHaveLength(1);
     t.session.setNamespace(NS_B);
-    t.ops()[0]!.answer(reply(1, "ok", 1, ["a"]));
+    expect(await b).toEqual({ status: "superseded", reply: null }); // its caller rolls back
+    expect(t.seen.rejected).toEqual(["superseded"]);
+    expect(t.reads()).toHaveLength(1); // the view is read again
+    t.ops()[0]!.answer(reply(1, "ok", 1, ["a"])); // the old namespace's reply, late
+    expect(await a).toMatchObject({ status: "ok" }); // resolves its own outcome
     await flush();
+    expect(t.seen.states).toEqual([]); // and never moved the view
+    expect(t.ops()).toHaveLength(1); // b was never sent, under either namespace
+    t.reads()[0]!.answer({ ok: true, data: inv(1, ["a"]) });
+    await flush();
+    expect(t.session.view()).toEqual(inv(1, ["a"]));
+    const c = t.session.submit(add("c", 1)); // numbering starts again in the new namespace
     await flush();
     expect(t.ops()[1]!.request).toMatchObject({ ns: NS_B, seq: 1 });
+    t.ops()[1]!.answer(reply(1, "ok", 2, ["a", "c"]));
+    expect(await c).toMatchObject({ status: "ok" });
+  });
+
+  it("an orphaned op isn't asked again; if its port closes with no answer it resolves superseded", async () => {
+    const t = setup();
+    t.session.setNamespace(NS_A);
+    const a = t.session.submit(add("a", 0));
+    await flush();
+    t.session.setNamespace(NS_B);
+    await t.advance(RECONNECT_MS * 3);
+    expect(t.ops()).toHaveLength(1); // no retry under either namespace
+    expect(t.seen.reconnecting).toEqual([]);
+    t.ops()[0]!.answer(undefined);
+    expect(await a).toEqual({ status: "superseded", reply: null });
   });
 
   it("asks again with the same number and payload when the worker gave no answer (T13)", async () => {
