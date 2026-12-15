@@ -44,10 +44,10 @@ test("targets, Tab and the inspect card on a heading, an image, a link and a tab
     await expect.poll(async () => (await status(serviceWorker)).targeting.targets.some((h) => h.tag === want.tag && h.kind === want.kind), { message: `a ${want.kind} in reach` }).toBe(true);
     const s = await status(serviceWorker);
     expect(s.targeting.targets.length).toBeLessThanOrEqual(10);
-    // Tab until the wanted target is selected (the targets are nearest first; Tab walks them).
+    // T until the wanted target is selected (the targets are nearest first; T walks them).
     for (let i = 0; i < 10 && !((await status(serviceWorker)).targeting.selected?.tag === want.tag && (await status(serviceWorker)).targeting.selected?.kind === want.kind); i++) {
       const at = (await status(serviceWorker)).targeting.selected?.name;
-      await page.keyboard.press("Tab");
+      await page.keyboard.press("KeyT");
       await expect.poll(async () => (await status(serviceWorker)).targeting.selected?.name !== at || (await status(serviceWorker)).targeting.targets.length < 2).toBe(true);
     }
     const sel = (await status(serviceWorker)).targeting.selected!;
