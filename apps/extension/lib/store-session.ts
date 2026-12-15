@@ -11,6 +11,10 @@
 //   it names take no new operation until a state at or above its revision is shown.
 // - No answer for 2 s shows "reconnecting" (I11) and asks again; the first answer
 //   ends it, and the view is read again.
+// - A new namespace ends everything pending from the old one (H1-C01): waiting
+//   operations resolve `superseded` and are never sent; the one in flight is orphaned:
+//   its late reply resolves only its own outcome, never moves the view, and it isn't
+//   asked again; then the view is read.
 //
 // Pure TypeScript with injected timers, so Node tests can drive every interleaving.
 import { isInventory, isOpReply, isRes, type Inventory, type Item, type OpPayload, type OpReply, type OpStatus, type Res, type SaveAuthority } from "@webwiz/protocol";
@@ -25,16 +29,19 @@ export type Timers = { setTimeout(fn: () => void, ms: number): unknown; clearTim
 export type SessionEvents = {
   /** A newer state: the view moves to it. */
   state?(view: Inventory): void;
-  /** A rejection arrived (any status but ok). */
-  rejected?(status: OpStatus, payload: OpPayload): void;
+  /** A rejection arrived (any status but ok), or the operation was superseded unsent. */
+  rejected?(status: OpStatus | "superseded", payload: OpPayload): void;
   /** True after RECONNECT_MS without an answer; false at the first answer after that. */
   reconnecting?(on: boolean): void;
 };
 
-/** What an operation came to: the worker's reply, or `locked` (refused here: its item waits for reconciliation). */
-export type Outcome = { status: OpStatus | "locked"; reply: OpReply | null };
+/**
+ * What an operation came to: the worker's reply; `locked` (refused here: its item waits
+ * for reconciliation); or `superseded` (the namespace changed before it was sent).
+ */
+export type Outcome = { status: OpStatus | "locked" | "superseded"; reply: OpReply | null };
 
-type Pending = { payload: OpPayload; ns: string; seq: number; done: (o: Outcome) => void; timer: unknown };
+type Pending = { payload: OpPayload; ns: string; seq: number; done: (o: Outcome) => void; timer: unknown; orphan?: boolean };
 
 /** The item ids an operation acts on: the ones a rejection holds. */
 const itemsOf = (p: OpPayload): string[] => {
@@ -88,6 +95,11 @@ export const createStoreSession = (ask: (request: unknown) => Promise<unknown>, 
       send(p);
     }, RECONNECT_MS);
     void ask({ v: 1, t: "store.op", ns: p.ns, seq: p.seq, payload: p.payload }).then((raw) => {
+      if (p.orphan) {
+        // From a namespace that's gone: only its own outcome, never the view (H1-C01).
+        if (!disposed) finish(p, isRes(raw, isOpReply) && raw.ok ? { status: raw.data.status, reply: raw.data } : { status: "superseded", reply: null });
+        return;
+      }
       if (inFlight !== p || disposed) return; // answered already, by an earlier or later copy
       if (isRes(raw, isOpReply)) {
         if (raw.ok) {
@@ -111,6 +123,14 @@ export const createStoreSession = (ask: (request: unknown) => Promise<unknown>, 
     });
   };
 
+  /** An orphan's outcome, once: its caller hears it; nothing else moves. */
+  const finish = (p: Pending, outcome: Outcome): void => {
+    timers.clearTimeout(p.timer);
+    const done = p.done;
+    p.done = () => {};
+    done(outcome);
+  };
+
   const settle = (p: Pending, outcome: Outcome): void => {
     timers.clearTimeout(p.timer);
     inFlight = null;
@@ -119,7 +139,7 @@ export const createStoreSession = (ask: (request: unknown) => Promise<unknown>, 
     if (outcome.status !== "ok") {
       const until = outcome.reply?.currentRev ?? Infinity;
       for (const id of itemsOf(p.payload)) if (view === null || view.rev < until) holds.set(id, until);
-      events.rejected?.(outcome.status as OpStatus, p.payload);
+      events.rejected?.(outcome.status as OpStatus | "superseded", p.payload);
     }
     p.done(outcome);
     pump();
@@ -173,12 +193,30 @@ export const createStoreSession = (ask: (request: unknown) => Promise<unknown>, 
   return {
     /**
      * The namespace of this document's claim (game.ready, game.claim, game.resume):
-     * numbering starts again at 1. An operation already in flight keeps its own.
+     * numbering starts again at 1. A change ends what's pending from the old one: queued
+     * operations resolve `superseded` unsent, the one in flight is orphaned (its reply
+     * resolves only its own outcome), and the view is read again (H1-C01).
      */
     setNamespace(next: string): void {
       if (next === ns) return;
+      const changed = ns !== null;
       ns = next;
       seq = 0;
+      if (changed) {
+        // Everything pending from the old namespace ends here (H1-C01).
+        if (inFlight) {
+          // Never asked again: it waits for its reply (or the port closing, `superseded`).
+          timers.clearTimeout(inFlight.timer);
+          inFlight.orphan = true;
+          inFlight = null;
+        }
+        for (const w of waiting.splice(0)) {
+          events.rejected?.("superseded", w.payload);
+          w.done({ status: "superseded", reply: null });
+        }
+        if (reconnecting) setReconnecting(false); // which reads
+        else void read();
+      }
       pump();
     },
     submit,
