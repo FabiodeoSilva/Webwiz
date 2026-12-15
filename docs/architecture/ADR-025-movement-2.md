@@ -20,6 +20,7 @@ The owner's bar for movement: "extremely fun and addictive, like Mario: snappy, 
 | W / Space during a wall slide | **Wall jump**: away from the wall |
 | Falling past a ledge | **Ledge grab**, automatic; **W** climbs up, **S** lets go |
 | H | **Recenter** the camera (moved from C; also in the pause menu) |
+| T | **Next target** (moved from Tab, owner change after B2: Tab is the page's while playing; Space stays jump) |
 | K | **Keys card**: every key and what it does, opened and closed while playing, without pausing; a "K: controls" hint sits in the top right corner |
 
 Everything else in ADR-024's table is unchanged. The controls card and locale texts follow.

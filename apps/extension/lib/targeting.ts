@@ -76,7 +76,7 @@ export const createTargeting = (o: TargetingOptions) => {
   let last: { x: number; y: number; at: number } | null = null;
   let stale = true;
   let wantCycle = false;
-  /** The player picked the selection with Tab: it stays while in reach. Otherwise the nearest target is selected. */
+  /** The player picked the selection with T: it stays while in reach. Otherwise the nearest target is selected. */
   let chosen = false;
   let wantInspect = false;
 
