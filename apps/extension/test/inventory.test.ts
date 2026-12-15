@@ -172,36 +172,52 @@ describe("two tabs writing at once never duplicate or lose an item", () => {
 });
 
 describe("migration (Section 7.2)", () => {
-  it("M1's data (no meta) moves to version 2, and nothing else changes", async () => {
+  it("M1's data (no meta) moves to version 3, and nothing else changes", async () => {
     const local = area();
     local.data.set("consent", { rev: 1, consent: null });
     expect(await migrate(local, () => 5)).toBe(SCHEMA_VERSION);
-    expect(local.data.get("meta")).toEqual({ schemaVersion: 2 });
+    expect(local.data.get("meta")).toEqual({ schemaVersion: 3 });
     expect([...local.data.keys()].sort()).toEqual(["consent", "meta"]);
   });
-  it("version 1 moves to 2; version 2 stays", async () => {
+  it("version 1 moves to 3; version 3 stays", async () => {
     const local = area();
     local.data.set("meta", { schemaVersion: 1 });
-    expect(await migrate(local, () => 5)).toBe(2);
-    expect(await migrate(local, () => 5)).toBe(2);
-    expect(local.data.get("meta")).toEqual({ schemaVersion: 2 });
+    expect(await migrate(local, () => 5)).toBe(3);
+    expect(await migrate(local, () => 5)).toBe(3);
+    expect(local.data.get("meta")).toEqual({ schemaVersion: 3 });
+  });
+  it("version 2 moves to 3 (H1): the inventory gains empty records and marks, its revision and items kept", async () => {
+    const local = area();
+    local.data.set("meta", { schemaVersion: 2 });
+    local.data.set("inventory", { rev: 9, items: [item("a")] });
+    expect(await migrate(local, () => 5)).toBe(3);
+    expect(local.data.get("inventory")).toEqual({ rev: 9, items: [item("a")], ops: [], hw: {} });
+    expect(local.data.get("meta")).toEqual({ schemaVersion: 3 });
+  });
+  it("a 2 → 3 migration stopped after the inventory write finishes next time, changing nothing more", async () => {
+    const local = area();
+    local.data.set("meta", { schemaVersion: 2 });
+    local.data.set("inventory", { rev: 9, items: [item("a")], ops: [], hw: {} });
+    expect(await migrate(local, () => 5)).toBe(3);
+    expect(local.data.get("inventory")).toEqual({ rev: 9, items: [item("a")], ops: [], hw: {} });
+    expect([...local.data.keys()].some((k) => k.startsWith("quarantine:"))).toBe(false);
   });
   it("a newer version is left alone (a downgrade must not rewrite data it doesn't know)", async () => {
     const local = area();
-    local.data.set("meta", { schemaVersion: 3 });
-    expect(await migrate(local, () => 5)).toBe(3);
-    expect(local.data.get("meta")).toEqual({ schemaVersion: 3 });
+    local.data.set("meta", { schemaVersion: 4 });
+    expect(await migrate(local, () => 5)).toBe(4);
+    expect(local.data.get("meta")).toEqual({ schemaVersion: 4 });
   });
   it("unreadable meta is quarantined and read as version 1", async () => {
     const local = area();
     local.data.set("meta", { schemaVersion: "two" });
-    expect(await migrate(local, () => 5)).toBe(2);
+    expect(await migrate(local, () => 5)).toBe(3);
     expect(local.data.get("quarantine:5")).toEqual({ meta: { schemaVersion: "two" } });
   });
   it("runs before the Store's first read", async () => {
     const local = area();
     await createInventory(local, () => 5).get();
-    expect(local.data.get("meta")).toEqual({ schemaVersion: 2 });
+    expect(local.data.get("meta")).toEqual({ schemaVersion: 3 });
   });
 });
 
@@ -246,5 +262,38 @@ describe.each([0, 250] as const)("an item left on a page it has no home on, at %
     expect(await inv.setHand({ ...item("it-h"), held: true })).toMatchObject({ ok: true });
     expect(await a.restHeld("it-h")).toEqual({ ok: false, error: "full" });
     expect((await inv.held())?.id).toBe("it-h");
+  });
+});
+
+describe("operations in the worker's queue (H1a)", () => {
+  const NS = "11111111-1111-4111-8111-111111111111";
+  it("decides in the queued task and writes the state and the record as one key", async () => {
+    const local = area(5);
+    const inv = createInventory(local, () => 5);
+    const first = await inv.apply({ ns: NS, seq: 1, payload: { kind: "add", item: item("a"), expectedRev: 0 } }, NS);
+    expect(first).toMatchObject({ seq: 1, status: "ok", committedRev: 1, currentRev: 1 });
+    const stored = local.data.get("inventory") as { rev: number; ops: unknown[]; hw: Record<string, number> };
+    expect(stored.rev).toBe(1);
+    expect(stored.ops).toHaveLength(1);
+    expect(stored.hw).toEqual({ [NS]: 1 });
+  });
+  it("the same operation delivered twice at once has one effect, and both replies agree (T4)", async () => {
+    const local = area(10, 3);
+    const inv = createInventory(local, () => 5);
+    const op = { ns: NS, seq: 1, payload: { kind: "add" as const, item: item("a"), expectedRev: 0 } };
+    const [a, b] = await Promise.all([inv.apply(op, NS), inv.apply(op, NS)]);
+    expect(a.status).toBe("ok");
+    expect(b.status).toBe("ok");
+    expect((await inv.get()).items).toHaveLength(1);
+    expect((local.data.get("inventory") as { rev: number }).rev).toBe(1);
+  });
+  it("the game's old requests keep the records and marks as they are", async () => {
+    const local = area();
+    const inv = createInventory(local, () => 5);
+    await inv.apply({ ns: NS, seq: 1, payload: { kind: "add", item: item("a"), expectedRev: 0 } }, NS);
+    await inv.add(item("b"), 1);
+    const stored = local.data.get("inventory") as { ops: unknown[]; hw: Record<string, number> };
+    expect(stored.ops).toHaveLength(1);
+    expect(stored.hw).toEqual({ [NS]: 1 });
   });
 });

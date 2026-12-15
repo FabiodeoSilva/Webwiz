@@ -208,9 +208,16 @@ test("the mouse: a click outside the reach ring reaches the page; inside it grab
   // Inside: the character under the pointer is outlined, and a click grabs just it.
   const near = await toView(page, spots.near);
   await page.mouse.move(near.x, near.y);
-  await expect.poll(async () => (await status(serviceWorker)).targeting.outline?.of).toBe("character");
-  const box = (await status(serviceWorker)).targeting.outline!.box;
-  expect(box.w).toBeLessThan(20);
+  // One read for both: the kind and the box come from the same frame's status.
+  let box: { w: number } | undefined;
+  await expect
+    .poll(async () => {
+      const outline = (await status(serviceWorker)).targeting.outline;
+      box = outline?.of === "character" ? outline.box : undefined;
+      return outline?.of;
+    })
+    .toBe("character");
+  expect(box!.w).toBeLessThan(20);
   await page.mouse.click(near.x, near.y);
   await expect.poll(async () => (await status(serviceWorker)).props.props[0]?.phase).toBe("carried");
   expect((await status(serviceWorker)).props.props[0]).toMatchObject({ kind: "word", chars: 1 });
