@@ -125,6 +125,7 @@ Also: `slide` needs ground contact, crouch, and is entered only from `sprint` (o
 
 1. [ ] B1 wall slide and wall jump · B2 ledge grab · B3 double jump on · B4 sprint, crouch and slide · B5 snap (M2 plan, track B), each after the owner's feel check on the one before.
 2. [x] The controls card, locale texts and the pause menu's recenter entry with B1.
+   - **As built (B3):** the controls card lists "Double jump" on the jump keys.
    - **As built (B2):** the controls card lists "Ledge" on the jump keys.
    - **As built (B1):** H recenters (C is free until B4); the pause menu's "Bring the camera back" sits before Dismiss; the controls card lists "Wall jump" with the jump keys.
    - **As built (keys card):** K opens and closes the keys card (`render/keys-card.ts`) with the same rows as the pause menu's Controls; the game plays on underneath, and the corner hint hides while the card is open.
