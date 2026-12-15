@@ -15,24 +15,18 @@
 // - Corrupt data is copied to `quarantine:<time>` and the record starts empty.
 // - Saved data is migrated to SCHEMA_VERSION before the first read (and on install).
 import {
-  addToBag,
   decideOp,
   handOf,
   INVENTORY_KEY,
   META_KEY,
   migrateInventoryToV3,
   putInHand,
-  removeItem,
-  restHand,
   returnResting,
   SCHEMA_VERSION,
   stowHand,
-  takeInHand,
-  type InventoryChange,
   type Item,
   type Op,
   type OpReply,
-  type Res,
   type StoreRecord,
 } from "@webwiz/protocol";
 import { InventorySchema, MetaSchema, StoreRecordSchema } from "@webwiz/protocol/schemas";
@@ -101,24 +95,6 @@ export const createInventory = (local: SessionArea, now: () => number) => {
     return migrated;
   };
 
-  /** A request from the game: applied only at `expectedRev`. */
-  const request = async (change: (items: Item[]) => InventoryChange, expectedRev: number): Promise<Res<{ rev: number }>> => {
-    await ready();
-    let refused: "invalid" | "full" | null = null;
-    const res = await store.write(
-      itemsOnly((items) => {
-        refused = null; // the queue may run this again on a retry: only the last run counts
-        const next = change(items);
-        if (next.ok) return next.items;
-        refused = next.error;
-        return UNCHANGED;
-      }),
-      expectedRev,
-    );
-    if (!res.ok) return { ok: false, error: "stale" };
-    return refused ? { ok: false, error: refused } : { ok: true, data: { rev: res.rev } };
-  };
-
   return {
     ready,
     /** The record as the game sees it. */
@@ -148,26 +124,6 @@ export const createInventory = (local: SessionArea, now: () => number) => {
       });
       if (!res.ok || !reply) throw new Error("inventory: stale after retries"); // only the one worker writes it
       return reply;
-    },
-    add: (item: Item, expectedRev: number) => request((items) => addToBag(items, item), expectedRev),
-    remove: (itemId: string, expectedRev: number) => request((items) => removeItem(items, itemId), expectedRev),
-    take: (itemId: string, expectedRev: number) => request((items) => takeInHand(items, itemId), expectedRev),
-    stow: (expectedRev: number) => request(stowHand, expectedRev),
-    /** The hand left resting on the page (M2 S3): a hand write, at whatever rev the record has. */
-    async rest(itemId: string): Promise<Res<{ rev: number }>> {
-      await ready();
-      let refused: "invalid" | "full" | null = null;
-      const res = await store.write(
-        itemsOnly((items) => {
-          refused = null; // only the last run of a retried update counts
-          const next = restHand(items, itemId);
-          if (next.ok) return next.items;
-          refused = next.error;
-          return UNCHANGED;
-        }),
-      );
-      if (!res.ok) return { ok: false, error: "stale" };
-      return refused ? { ok: false, error: refused } : { ok: true, data: { rev: res.rev } };
     },
     /**
      * Recovery (H1, "Recovery"; M2 N2): an item in a hand no live game holds goes into

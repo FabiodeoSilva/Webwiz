@@ -30,3 +30,14 @@ describe("schemas never generate code", () => {
     expect(trap).not.toHaveBeenCalled();
   });
 });
+
+// T23 itself runs in every test file (test/support/count-function.ts, a setup file).
+// This checks the counter is in place; that it counts is shown by turning Zod's
+// jitless switch off (src/schemas/zod.ts), which fails every file that parses.
+describe("T23: the Function counter", () => {
+  it("is installed before any schema is used", async () => {
+    const { functionCalls, isCounting } = await import("./support/count-function.js");
+    expect(isCounting()).toBe(true);
+    expect(functionCalls()).toBe(0);
+  });
+});
