@@ -27,14 +27,14 @@ const layout = (perLine: number) => {
 };
 
 const wizard = (over: Partial<Wizard>): Wizard =>
-  ({ x: 0, y: 0, w: 18, h: 44, vx: 0, vy: 0, facing: 1, onGround: false, ground: null, coyote: 0, jumpBuffer: 0, runHeld: 0, airJumpsLeft: 0, droppingThrough: null, droppingProp: null, wall: 0, wallSide: 1, wallCoyote: 0, wallLock: 0, anchor: null, ...over }) as Wizard;
+  ({ x: 0, y: 0, w: 18, h: 44, vx: 0, vy: 0, facing: 1, contact: { kind: "air" }, posture: "stand", locomotion: "walk", hands: "empty", coyote: 0, jumpBuffer: 0, runHeld: 0, airJumpsLeft: 0, droppingThrough: null, droppingProp: null, wallCoyote: 0, wallLock: 0, lastWall: 1, ledgeLock: 0, anchor: null, ...over }) as Wizard;
 
 const noFallback = () => null;
 
 describe("positions from the level (S12)", () => {
   it("on a line: the sim's ground anchor, the same character on another layout", () => {
     const wide = layout(60);
-    const w = wizard({ x: 10 + 45 * 8 - 9, y: 100 - 44, onGround: true, ground: { kind: "platform", id: 0 }, anchor: { blockId: 0, charOffset: 45 }, facing: -1 });
+    const w = wizard({ x: 10 + 45 * 8 - 9, y: 100 - 44, contact: { kind: "ground", surface: { kind: "platform", id: 0 } }, anchor: { blockId: 0, charOffset: 45 }, facing: -1 });
     const pos = ghostPosOf(w, wide, blocks)!;
     expect(pos).toEqual({ mode: "ground", at: { kind: "text", block: ref(0), offset: 45 }, facing: -1 });
     expect(feetOf(pos, wide, blocks, noFallback)).toEqual({ x: 10 + 45 * 8, y: 100 });
@@ -79,7 +79,7 @@ describe("positions outside the article (M2 G1, ADR-024 amendment 1)", () => {
   it("standing on a sidebar line: the element's path and a spot across its lines, not the nearest article line", () => {
     const level = withSidebar(60, 1500, 300);
     const sidebarLine = level.platforms.find((p) => p.blockId === SIDEBAR && p.y === 324)!;
-    const w = wizard({ x: 1525 - 9, y: 324 - 44, onGround: true, ground: { kind: "platform", id: sidebarLine.id }, anchor: { blockId: SIDEBAR, charOffset: 13 }, facing: 1 });
+    const w = wizard({ x: 1525 - 9, y: 324 - 44, contact: { kind: "ground", surface: { kind: "platform", id: sidebarLine.id } }, anchor: { blockId: SIDEBAR, charOffset: 13 }, facing: 1 });
     const pos = ghostPosOf(w, level, blocks)!;
     expect(pos).toEqual({ mode: "ground", at: { kind: "box", block: { el: SIDEBAR_PATH }, u: 0.25, v: 0.5 }, facing: 1 });
     expect(feetOf(pos, level, blocks, noFallback)).toEqual({ x: 1525, y: 324 });

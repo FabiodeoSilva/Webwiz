@@ -347,6 +347,10 @@
       }
     }
   },
+  "control_ledge": {
+    "message": "Ledge: falling past one catches it; jump climbs up, down lets go",
+    "description": "Pause menu and keys card (ADR-025). Controls."
+  },
   "control_recenter": {
     "message": "Bring the camera back",
     "description": "Pause menu (M1 PR F). Controls."

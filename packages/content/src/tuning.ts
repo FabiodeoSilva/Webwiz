@@ -44,6 +44,10 @@ export type Tuning = {
   wallJumpAngle: number;
   /** Seconds after a wall jump that sideways input is ignored and the same wall can't be caught again. */
   wallJumpLock: number;
+  /** How far beside a ledge his side may be and still catch it as he falls past, px (ADR-025: ledge reach). */
+  ledgeReach: number;
+  /** Seconds after letting go of a ledge (down) that no ledge is caught. */
+  ledgeLetGoLock: number;
 };
 
 /** Values for S1 (wizard 18 × 44 px per Section 5.7); round 1's rulings: fall gravity × 1.7, top speed about +30% after a 0.4 s run-up. */
@@ -72,6 +76,8 @@ export const DEFAULT_TUNING: Tuning = {
   wallJumpSpeed: 760,
   wallJumpAngle: 60,
   wallJumpLock: 0.12,
+  ledgeReach: 10,
+  ledgeLetGoLock: 0.25,
 };
 
 /** The numeric tuning values, in the order the S1 tuning panel lists them. */
@@ -97,6 +103,8 @@ export const TUNING_FIELDS = [
   "wallJumpSpeed",
   "wallJumpAngle",
   "wallJumpLock",
+  "ledgeReach",
+  "ledgeLetGoLock",
   "wizardWidth",
   "wizardHeight",
 ] as const satisfies readonly (keyof Tuning)[];
@@ -126,6 +134,8 @@ export const TUNING_RANGES: Readonly<Record<TuningField, { min: number; max: num
   wallJumpSpeed: { min: 200, max: 1600, step: 10 },
   wallJumpAngle: { min: 20, max: 85, step: 1 },
   wallJumpLock: { min: 0, max: 0.4, step: 0.01 },
+  ledgeReach: { min: 0, max: 40, step: 1 },
+  ledgeLetGoLock: { min: 0, max: 1, step: 0.01 },
   wizardWidth: { min: 10, max: 40, step: 1 },
   wizardHeight: { min: 24, max: 80, step: 1 },
 };

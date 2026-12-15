@@ -97,6 +97,8 @@ Also: `slide` needs ground contact, crouch, and is entered only from `sprint` (o
 
 **Feel:** every track-B playtest build carries all earlier moves, and the owner judges the whole set each time; B5 is a full-set session.
 
+*As built (B2, 2026-12-15):* `sim/src/world.ts` holds `contact`, `posture`, `locomotion` and `hands` on the wizard; `posture` stays `"stand"` and `locomotion` `"walk"` until B4, and the caller sets `hands` from props before each step. `groundOf`, `onGround` and `wallOf` read the contact; `detach` is "moved by hand", and a rescan keeps a ground, wall or ledge contact only if the new level has one where he is. Choices made in building it: (1) the last wall's side stays as `lastWall`, memory for `wallCoyote` and `wallLock` (by then the contact is `air`, which has no side); (2) a ledge's `corner` is the end's x and top, so a line with two ends can be told apart; (3) **a hole's cut edges aren't ledges**, only a line's own ends, so a hole is still a way down and falling into one behaves as before B2; (4) catching a ledge spends any coyote time, so a ledge that goes leaves him in the air without it. `assertLegal` (`sim/test/support/legal.ts`) runs after every `step` of every `sim` test, through the Vitest setup file. The pairwise test is `sim/test/pairwise.test.ts`; the named cases are `sim/test/review.test.ts`, three of them todo until B4 brings crouch and slide.
+
 ### Options considered
 
 | Option | Why not |
@@ -113,5 +115,6 @@ Also: `slide` needs ground contact, crouch, and is entered only from `sprint` (o
 
 1. [ ] B1 wall slide and wall jump · B2 ledge grab · B3 double jump on · B4 sprint, crouch and slide · B5 snap (M2 plan, track B), each after the owner's feel check on the one before.
 2. [x] The controls card, locale texts and the pause menu's recenter entry with B1.
+   - **As built (B2):** the controls card lists "Ledge" on the jump keys.
    - **As built (B1):** H recenters (C is free until B4); the pause menu's "Bring the camera back" sits before Dismiss; the controls card lists "Wall jump" with the jump keys.
    - **As built (keys card):** K opens and closes the keys card (`render/keys-card.ts`) with the same rows as the pause menu's Controls; the game plays on underneath, and the corner hint hides while the card is open.
