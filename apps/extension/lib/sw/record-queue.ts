@@ -77,11 +77,11 @@ export const createRecordQueue = <T>(area: SessionArea, codec: RecordCodec<T>, o
     return { rev: 0, value: codec.empty };
   };
 
-  const attempt = async (update: (current: T) => T | typeof UNCHANGED, expectedRev: number | undefined): Promise<WriteResult<T>> => {
+  const attempt = async (update: (current: T, rev: number) => T | typeof UNCHANGED, expectedRev: number | undefined): Promise<WriteResult<T>> => {
     for (let tries = 0; ; tries++) {
       const current = await read();
       if (expectedRev !== undefined && current.rev !== expectedRev) return { ok: false, reason: "stale", current };
-      const next = update(current.value);
+      const next = update(current.value, current.rev);
       if (next === UNCHANGED) return { ok: true, ...current, previous: current.value };
       const written: Versioned<T> = { rev: current.rev + 1, value: next };
       // Checked again right before the write: a write from outside the queue may
@@ -98,9 +98,9 @@ export const createRecordQueue = <T>(area: SessionArea, codec: RecordCodec<T>, o
 
   /**
    * Applies `update` to the record's current value and writes the result at the
-   * next revision. With `expectedRev`, only if the record is still at it.
+   * next revision (the update sees the current one). With `expectedRev`, only if the record is still at it.
    */
-  const write = (update: (current: T) => T | typeof UNCHANGED, expectedRev?: number): Promise<WriteResult<T>> => {
+  const write = (update: (current: T, rev: number) => T | typeof UNCHANGED, expectedRev?: number): Promise<WriteResult<T>> => {
     const run = tail.then(() => attempt(update, expectedRev));
     tail = run.catch(() => undefined); // a failed write (storage threw) doesn't block the next
     return run;

@@ -8,6 +8,7 @@
 import { GHOST_RUNS_PER_PAGE } from "../ghost.js";
 import { HOLE_SELECTOR, MAX_HIDDEN_ELEMENTS } from "../holes.js";
 import { isConsistentInventory, MAX_BAG_ITEMS, SCHEMA_VERSION } from "../inventory.js";
+import { MAX_HW_NAMESPACES, MAX_OP_RECORDS } from "../store-ops.js";
 import { LINK_TEXT_MAX, NOTICES, RES_ERRORS, MESSAGES_VERSION, SHORTCUT_MAX } from "../messages.js";
 import { METRIC_NAMES } from "../metrics.js";
 import { ScrubbedReportSchema } from "./crash.js";
@@ -118,6 +119,27 @@ export const ShortcutSchema = z.strictObject({ shortcut: z.string().max(SHORTCUT
 export const InventorySchema = z
   .strictObject({ rev, items: z.array(ItemSchema).max(MAX_BAG_ITEMS + 1) })
   // One in hand at most, every id once, at most 40 in the bag (M2 S1): a record that breaks these is corrupt.
+  .refine((inv) => isConsistentInventory(inv.items), { message: "one hand, unique ids, at most 40 in the bag" });
+
+/** A namespace: one per claim, `crypto.randomUUID()` minted by the worker (H1, R3-06). */
+export const NamespaceSchema = z.uuid();
+const seq = z.int().min(1).max(Number.MAX_SAFE_INTEGER);
+/** The record of one decided operation (H1, "Operations"). */
+export const OpRecordSchema = z.strictObject({
+  ns: NamespaceSchema,
+  seq,
+  payloadHash: z.int().min(0).max(Number.MAX_SAFE_INTEGER),
+  status: z.enum(["ok", "invalid", "full", "stale"]),
+  committedRev: rev,
+});
+/** The `inventory` record in local storage from SCHEMA_VERSION 3: the state, the last decisions and each namespace's high-water mark. */
+export const StoreRecordSchema = z
+  .strictObject({
+    rev,
+    items: z.array(ItemSchema).max(MAX_BAG_ITEMS + 1),
+    ops: z.array(OpRecordSchema).max(MAX_OP_RECORDS),
+    hw: z.record(NamespaceSchema, seq).refine((hw) => Object.keys(hw).length <= MAX_HW_NAMESPACES, { message: "at most 8 namespaces" }),
+  })
   .refine((inv) => isConsistentInventory(inv.items), { message: "one hand, unique ids, at most 40 in the bag" });
 
 /** `meta` in local storage (Section 7.1): the saved data's format version. */

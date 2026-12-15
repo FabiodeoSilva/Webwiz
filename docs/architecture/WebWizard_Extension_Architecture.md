@@ -795,6 +795,12 @@ type Item = {
   - *`resting` is an optional field on the saved item. `schemaVersion` stays 2: no build has saved a version 2 record without it, and version 2 records without it read as before.*
   - *The write queue's read-back now compares records as data, whatever the key order (`canonical` in `record-queue.ts`). An item gaining `resting` was written, read back with its keys in the schema's order, judged "different", retried, and refused by its own second application. Older updates happened to keep the schema's key order.*
 
+- *As built (H1a, docs/plans/H1.md "Operations"):*
+  - *`inventory` is `{ rev, items, ops, hw }` from `SCHEMA_VERSION` 3. `ops` keeps the last 64 decisions `{ ns, seq, payloadHash, status, committedRev }`; `hw` maps the last 8 namespaces to their highest decided `seq`, the most recently decided last. The 2 → 3 migration adds `ops: []` and `hw: {}`, keeping `rev` and the items; it writes the inventory before `meta`, so a migration stopped in between finds a version-3 record and leaves it.*
+  - *`decideOp` (protocol `store-ops.ts`, pure) is the admission table: in the current namespace `hw + 1` is decided, recorded and written with the state in one record; at or below `hw` the record answers (same payload hash: its status; another: `conflict`), and a pruned one is `expired`, never applied; above `hw + 1` is a `gap`. Another namespace, or none, is never admitted. Every decision, `invalid`, `full` and `stale` included, advances `hw`. `stale` is the `expectedRev` check, kept as one of the payload's checks.*
+  - *Replies are `{ seq, status, committedRev, currentRev, state }`, the state always the one at `currentRev` (sending it on every reply is a superset of "when state changed", and keeps one shape).*
+  - *The worker runs it as `inventory.apply(op, currentNs)` inside the write queue's task; the queue's update now receives the record's revision. The worker's own writes (returning resting items, the hand on an update, `setHand`) change only the items and keep `ops` and `hw`. H1b moves the game's requests onto `apply` and supplies `currentNs`.*
+
 ### 7.3 Following a link with the wizard
 
 ```

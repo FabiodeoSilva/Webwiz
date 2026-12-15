@@ -9,6 +9,7 @@ export * from "./guards.js";
 export * from "./hash.js";
 export * from "./holes.js";
 export * from "./inventory.js";
+export * from "./store-ops.js";
 export * from "./limits.js";
 export * from "./messages.js";
 export * from "./metrics.js";
