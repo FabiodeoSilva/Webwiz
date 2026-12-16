@@ -111,7 +111,7 @@ export const DEFAULT_TUNING: Tuning = {
   fallThroughSpeed: 650,
   airJumps: 1,
   holeFeetFraction: 0.6,
-  healAfter: 15,
+  healAfter: 25,
   wallSlideSpeed: 160,
   wallJumpSpeed: 760,
   wallJumpAngle: 60,

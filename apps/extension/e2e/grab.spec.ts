@@ -44,8 +44,8 @@ test("throw, settle and heal home, each through the authority; the page is untou
   expect([...phases].filter((p) => p !== "resting")).toContain("flying");
   if (expectedLatencyMs > 0) expect(phases.has("throwing") || phases.has("settling")).toBe(true);
 
-  // Heals home after the healAfter tuning (15 s), through the authority, once its hole is clear.
-  await expect.poll(async () => (await status(serviceWorker)).props.props.length, { timeout: 30_000, intervals: [250] }).toBe(0);
+  // Heals home after the healAfter tuning (25 s), through the authority, once its hole is clear.
+  await expect.poll(async () => (await status(serviceWorker)).props.props.length, { timeout: 40_000, intervals: [250] }).toBe(0);
 
   await toggleGame(serviceWorker, TOASTER); // dismiss
   await expect.poll(() => serialize(page)).toBe(before);
