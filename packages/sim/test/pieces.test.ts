@@ -419,7 +419,7 @@ describe("P1 under the laws: live words as compound bodies", () => {
     const a = run(7);
     expect(a.loose).toBeGreaterThan(3); // things broke
     expect(run(7)).toEqual(a);
-  });
+  }, 60_000); // about 1 s alone; a loaded CI runner took 16 s
 
   it("maxPieces is the budget for attached words", () => {
     const s = scene({ pieces: { ...PIECES, maxPieces: 5 } });
