@@ -18,9 +18,12 @@ import { DEFAULT_BINDINGS } from "@webwiz/content";
 import { createCommandLog } from "@webwiz/effects";
 import type { BlockRef, ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
-import { climbOffset, initialCamera, planCamera, startClimb, WIZARD_SIZE, type Climb, type ScreenLayer, type WizardPose } from "@webwiz/render";
-import { FIXED_DT, buildLevel, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, step, type Level, type World } from "@webwiz/sim";
+import { climbOffset, initialCamera, planCamera, startClimb, WIZARD_SIZE, type Climb, type Glints, type ScreenLayer, type WizardPose } from "@webwiz/render";
+import { FIXED_DT, buildLevel, createWorld, detach, fixedSteps, groundOf, heightOf, ledgeCandidates, ledgesAhead, onGround, reanchor, step, type LedgeAhead, type LedgeCandidate, type Level, type World } from "@webwiz/sim";
 import { createKeyInput, isTyping } from "./input";
+
+/** How far ahead the ledge hint looks, s (ADR-027, section 4). */
+const HINT_SECONDS = 0.5;
 import type { Props, PropsStatus } from "./props";
 import type { LinkTravel, LinkTravelStatus } from "./links";
 import type { HitReactions, ReactionsStatus } from "./reactions";
@@ -69,6 +72,8 @@ export type PlayOptions = {
   /** The selected target, the one outline and inspect (Section 5.11). */
   targeting: Targeting;
   reactions: HitReactions;
+  /** The contextual ledge hint (ADR-027, section 4); absent, no hint. */
+  glints?: Glints;
   /** Interact: the touched link (M1 PR H). */
   links: LinkTravel;
   /** Elements in the document layer now (ADR-021, decision 10: at most 100 while playing). */
@@ -213,6 +218,9 @@ export const startPlay = (o: PlayOptions) => {
   /** Placeholders follow the page after a rescan (measured in the task after the frame). */
   let relayoutProps = false;
   let maxLayerElements = 0;
+  /** The ledge hint's last look-ahead, and a counter to look every other frame. */
+  let ahead: LedgeAhead[] = [];
+  let hintFrame = 0;
   const swapIn = (level: Level) => {
     o.props.setLevel(level);
     o.targeting.invalidate();
@@ -336,6 +344,13 @@ export const startPlay = (o: PlayOptions) => {
     drawn = climb ? { x: w.x + off.x, y: w.y + off.y } : { x: prev.x + (w.x - prev.x) * plan.alpha, y: prev.y + (w.y - prev.y) * plan.alpha };
     const pose = climb ? "climb" : w.contact.kind === "ledge" ? "hang" : w.locomotion === "slide" ? "slide" : w.posture === "crouch" ? "crouch" : "stand";
     o.draw(drawn.x, drawn.y, w.w, w.h, pose);
+    if (o.glints) {
+      // ADR-027, section 4: in the air, the ledges he could catch soon (the catch's own
+      // function), looked up every other frame; otherwise none.
+      if (w.contact.kind !== "air") ahead = [];
+      else if (hintFrame++ % 2 === 0) ahead = ledgesAhead(world, HINT_SECONDS, FIXED_DT).ahead;
+      o.glints.show(ahead.map((h) => ({ x: h.x, y: h.y, side: h.side, strength: 1 - h.in / HINT_SECONDS })));
+    }
     o.props.draw({ x: drawn.x, y: drawn.y, w: w.w, h: w.h });
     drawsThisFrame++;
   };
@@ -628,6 +643,10 @@ export const startPlay = (o: PlayOptions) => {
       links: o.links.status(),
       layer: { elements: o.layerElements(), maxElements: maxLayerElements },
     }),
+    /** Every surface end in the level, and why any isn't a ledge (ADR-027: the level inspector, end-to-end tests). */
+    ledges: (): LedgeCandidate[] => (world ? ledgeCandidates(world, 0, 0, world.level.width, world.level.height) : []),
+    /** Glints showing now (ADR-027, section 4). */
+    glints: () => o.glints?.showing() ?? 0,
     // The level in play: the growing one, or the last complete one.
     level: () => (growing && !swapPending ? scanner.levelInput() : (levelInPlay ?? scanner.levelInput())),
     /** New movement values, live (the S1 tuning panel); a new preset rescans. */

@@ -31,7 +31,7 @@ describe("level inspector (S1 playtest build)", () => {
     const svg = root.querySelector("svg") as SVGSVGElement;
     expect(svg.getAttribute("width")).toBe("1280");
     expect(svg.getAttribute("height")).toBe("4000");
-    expect(root.querySelectorAll("svg *").length).toBeLessThanOrEqual(3); // one path per kind: within the layer's element budget
+    expect(root.querySelectorAll("svg *").length).toBeLessThanOrEqual(10); // one path per kind (ADR-027: ledges and six reasons): within the layer's element budget
     expect(root.querySelector(".lines")?.getAttribute("d")).toBe("M10 100H300M10 124H250");
     expect(root.querySelector(".tops")?.getAttribute("d")).toBe("M400 500H900");
     expect(root.querySelector(".solids")?.getAttribute("d")).toBe("M600 80h300v200h-300z");

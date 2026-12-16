@@ -43,6 +43,7 @@ import {
   WIZARD_SIZE,
   createBag,
   createDocumentLayer,
+  createGlints,
   createKeysCard,
   createPauseMenu,
   createPlaceholderWizard,
@@ -404,6 +405,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       pointerInRing: () => reach.inRing(),
     });
     disposables.add(() => targeting.dispose());
+    const glints = createGlints(layer, 4, win.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false); // ADR-027, section 4
     const reactions = createHitReactions({
       win,
       root: contentRoot(doc) as Element,
@@ -474,6 +476,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       props,
       targeting,
       reactions,
+      glints,
       links,
       keysCard,
       layerElements: () => [...layer.root.querySelectorAll("*")].filter((el) => el.localName !== "style").length,

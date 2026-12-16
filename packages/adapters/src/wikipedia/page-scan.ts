@@ -72,7 +72,7 @@ export const createPageScanner = (o: PageScannerOptions): PageScanner => {
       const a = article.levelInput();
       if (!rest || !restTaken) return a;
       const r = rest.levelInput();
-      return { ...a, platforms: [...a.platforms, ...r.platforms], solids: [...a.solids, ...r.solids] };
+      return { ...a, platforms: [...a.platforms, ...r.platforms], solids: [...a.solids, ...r.solids], covers: [...(a.covers ?? []), ...(r.covers ?? [])] };
     },
     setDensity(density) {
       article.setDensity(density);

@@ -17,6 +17,8 @@ export type PlatformInput = {
   kind: PlatformKind;
   /** A rule's source element, stable across rescans (B2-05: a ledge's identity); absent when unknown. */
   source?: number;
+  /** Under a rotation or skew: solid as its box, but no ledges until shapes are supported (ADR-027, section 2). */
+  transformed?: boolean;
 };
 export type Platform = PlatformInput & { readonly id: number };
 
@@ -29,6 +31,8 @@ export type SolidInput = {
   blockId: number;
   /** Its source element, stable across rescans (B2-05: a ledge's identity); absent when unknown. */
   source?: number;
+  /** Under a rotation or skew: solid as its box, but no ledges until shapes are supported (ADR-027, section 2). */
+  transformed?: boolean;
 };
 export type Solid = SolidInput & { readonly id: number };
 
@@ -46,7 +50,12 @@ export type LevelInput = {
   height: number;
   /** The article's body font size in px, to convert the em-based speed cap. */
   contentEmPx: number;
+  /** Opaque fixed or sticky elements at scan time: an end under one isn't a ledge (ADR-027, section 2). */
+  covers?: readonly Rect[];
 };
+
+/** A rectangle in document coordinates. */
+export type Rect = { x: number; y: number; w: number; h: number };
 
 export type Level = {
   readonly platforms: readonly Platform[];
@@ -54,6 +63,8 @@ export type Level = {
   readonly width: number;
   readonly height: number;
   readonly contentEmPx: number;
+  /** Opaque fixed or sticky elements at scan time (ADR-027, section 2). */
+  readonly covers: readonly Rect[];
   /** Platforms touching the rectangle (edges inclusive), in id order. */
   platformsIn(x0: number, y0: number, x1: number, y1: number): Platform[];
   /** Solids touching the rectangle (edges inclusive), in id order. */
@@ -155,6 +166,7 @@ export const buildLevel = (input: LevelInput): Level => {
     width: input.width,
     height: input.height,
     contentEmPx: input.contentEmPx,
+    covers: input.covers ?? [],
     platformsIn: (x0, y0, x1, y1) =>
       platformGrid
         .candidates(x0, y0, x1, y1)

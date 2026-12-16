@@ -19,7 +19,7 @@
 //   per frame (≤ 2 ms, Section 9). Layout reads are grouped per block.
 
 import { blockRef, createNormalizer, type BlockRef, type NormBlock, type TextSpan } from "@webwiz/protocol";
-import type { LevelInput, PlatformDensity, PlatformInput, SolidInput } from "@webwiz/sim";
+import type { LevelInput, PlatformDensity, PlatformInput, Rect, SolidInput } from "@webwiz/sim";
 import { toNormTree } from "./dom-tree.js";
 
 /** A box in viewport coordinates, as getClientRects() reports it. */
@@ -33,6 +33,8 @@ export type TextLayout<N = Node> = {
   charBox(node: N, offset: number): Box | null;
   /** The line boxes of an element's contents (not its own box, which runs under floats). */
   contentBoxes(el: N): Box[];
+  /** A text node's characters, to trim a line's whitespace from its ends (ADR-027, section 2); absent, no trimming. */
+  text?(node: N): string;
 };
 
 /** Part of a line: a box and the normalized characters in it; `math` marks a formula (one U+FFFC, its whole box). */
@@ -101,15 +103,40 @@ export const createFragmenter = <N>(layout: TextLayout<N>, span: TextSpan<N>): F
       starts.push(lo);
       return starts.length >= boxes.length;
     },
-    fragments: () =>
-      starts.length < boxes.length
-        ? []
-        : boxes.map((box, i) => ({
-            box,
-            start: span.norm[starts[i] as number] as number,
-            end: span.norm[i + 1 < boxes.length ? (starts[i + 1] as number) : length] as number,
-          })),
+    fragments: () => {
+      if (starts.length < boxes.length) return [];
+      const text = layout.text?.(span.node);
+      return boxes.flatMap((box, i) => {
+        const a = starts[i] as number;
+        const b = i + 1 < boxes.length ? (starts[i + 1] as number) : length;
+        const ink = text === undefined ? box : inkOf(layout, span.node, text, a, b, box);
+        return ink ? [{ box: ink, start: span.norm[a] as number, end: span.norm[b] as number }] : [];
+      });
+    },
   };
+};
+
+const SPACE_RE = /\s/;
+
+/**
+ * A line fragment's ink (ADR-027, section 2): its box without the whitespace at its
+ * ends (a trailing space's box is not a surface), from the boxes of its first and
+ * last non-space characters; null when it's all whitespace. Only ends that are
+ * whitespace cost a read.
+ */
+const inkOf = <N>(layout: TextLayout<N>, node: N, text: string, a: number, b: number, box: Box): Box | null => {
+  let first = a;
+  while (first < b && SPACE_RE.test(text[first] ?? "")) first++;
+  if (first >= b) return null;
+  let last = b - 1;
+  while (last > first && SPACE_RE.test(text[last] ?? "")) last--;
+  if (first === a && last === b - 1) return box;
+  const p = layout.charBox(node, first);
+  const q = layout.charBox(node, last);
+  if (!p || !q || !hasArea(p) || !hasArea(q)) return box;
+  const left = Math.max(box.left, Math.min(p.left, q.left));
+  const right = Math.min(box.right, Math.max(p.right, q.right));
+  return right > left ? { ...box, left, right } : box;
 };
 
 /** All of a text node's line fragments at once. */
@@ -321,28 +348,64 @@ export type StyleLike = {
 /** What a block-level box draws: a background, and the width of each visible border side (0 when none). */
 export type Drawn = { background: boolean; top: number; right: number; bottom: number; left: number };
 
-/** A color's alpha from its computed form (`rgb(…)`, `rgba(…)`, `transparent`). */
-const alphaOf = (color: string): number => {
-  if (color === "transparent" || color === "") return 0;
+/** A computed color as red, green, blue (0-255) and alpha (0-1). */
+export type Rgba = { r: number; g: number; b: number; a: number };
+export const WHITE: Rgba = { r: 255, g: 255, b: 255, a: 1 };
+
+/** A computed color (`rgb(…)`, `rgba(…)`, `transparent`); anything else reads as opaque black. */
+export const parseColor = (color: string): Rgba => {
+  if (color === "transparent" || color === "") return { r: 0, g: 0, b: 0, a: 0 };
   const m = /rgba?\(([^)]*)\)/.exec(color);
-  if (!m) return 1;
-  const parts = (m[1] as string).split(/[\s,/]+/).filter(Boolean);
-  return parts.length >= 4 ? Number.parseFloat(parts[3] as string) : 1;
+  if (!m) return { r: 0, g: 0, b: 0, a: 1 };
+  const [r = 0, g = 0, b = 0, a = 1] = (m[1] as string)
+    .split(/[\s,/]+/)
+    .filter(Boolean)
+    .map((x) => Number.parseFloat(x));
+  return { r, g, b, a };
+};
+
+/** A color painted over an opaque one. */
+export const over = (top: Rgba, base: Rgba): Rgba => ({
+  r: top.r * top.a + base.r * (1 - top.a),
+  g: top.g * top.a + base.g * (1 - top.a),
+  b: top.b * top.a + base.b * (1 - top.a),
+  a: 1,
+});
+
+/** Below this alpha a color draws nothing (ADR-027, section 2). */
+export const MIN_ALPHA = 0.1;
+/** The least visible difference: the largest channel difference, after painting over the background, in 0-255 (#f8f9fa on white is 7). */
+export const MIN_CONTRAST = 3;
+
+/** Whether a color shows against an opaque background behind it (ADR-027, section 2). */
+export const contrasts = (color: Rgba, behind: Rgba): boolean => {
+  if (color.a <= MIN_ALPHA) return false;
+  const c = over(color, behind);
+  return Math.max(Math.abs(c.r - behind.r), Math.abs(c.g - behind.g), Math.abs(c.b - behind.b)) >= MIN_CONTRAST;
 };
 
 /** Whether a display value lays out a block-level box (not inline, not none, not contents). */
 export const isBlockLevel = (display: string): boolean => display !== "none" && display !== "contents" && !display.startsWith("inline") && display !== "";
 
 /**
- * What a block-level box draws, from its computed style. A background counts when
- * it's an image or a color with alpha that differs from the page's background; a
- * border side counts when its style, width and color all show.
+ * What a block-level box draws, from its computed style and the opaque color behind
+ * it (the nearest ancestor that draws a background, else the page's; ADR-027,
+ * section 2). A background counts when it's an image, or a color that contrasts
+ * with what's behind it (a white box on a white page draws nothing); a border side
+ * counts when its style and width show and its color contrasts with the background
+ * on both sides of it: behind the box, and the box's own.
  */
-export const drawnBy = (cs: StyleLike, pageBackground: string): Drawn | null => {
+export const drawnBy = (cs: StyleLike, behind: Rgba = WHITE): Drawn | null => {
   if (!isBlockLevel(cs.display) || cs.visibility === "hidden" || cs.visibility === "collapse") return null;
-  const side = (style: string, width: string, color: string) => (style === "none" || style === "hidden" || alphaOf(color) === 0 ? 0 : Math.max(0, Number.parseFloat(width) || 0));
+  const fill = parseColor(cs.backgroundColor);
+  const inside = fill.a > 0 ? over(fill, behind) : behind;
+  const side = (style: string, width: string, color: string) => {
+    if (style === "none" || style === "hidden") return 0;
+    const c = parseColor(color);
+    return contrasts(c, behind) && contrasts(c, inside) ? Math.max(0, Number.parseFloat(width) || 0) : 0;
+  };
   return {
-    background: cs.backgroundImage !== "none" && cs.backgroundImage !== "" ? true : alphaOf(cs.backgroundColor) > 0 && cs.backgroundColor !== pageBackground,
+    background: cs.backgroundImage !== "none" && cs.backgroundImage !== "" ? true : contrasts(fill, behind),
     top: side(cs.borderTopStyle, cs.borderTopWidth, cs.borderTopColor),
     right: side(cs.borderRightStyle, cs.borderRightWidth, cs.borderRightColor),
     bottom: side(cs.borderBottomStyle, cs.borderBottomWidth, cs.borderBottomColor),
@@ -474,6 +537,7 @@ export const domTextLayout = (doc: Document, win?: Window): TextLayout<Node> => 
       range.selectNodeContents(el);
       return Array.from(range.getClientRects(), toBox);
     },
+    text: (node) => node.nodeValue ?? "",
     charBox: (node, offset) => {
       range.setStart(node, offset);
       range.setEnd(node, offset + 1);
@@ -581,6 +645,36 @@ type Job = { block: NormBlock<Node>; span: number; fragmenter: Fragmenter | null
  * document coordinates when it's taken, so a scroll between frames can't shift
  * half a block.
  */
+/** Whether a computed transform rotates or skews (a translation or scale keeps a box a box). */
+export const skews = (transform: string): boolean => {
+  const m = /^matrix(3d)?\(([^)]*)\)$/.exec(transform);
+  if (!m) return false;
+  const v = (m[2] as string).split(",").map((x) => Number.parseFloat(x));
+  const [b, c] = m[1] ? [v[1], v[4]] : [v[1], v[2]];
+  return Math.abs(b ?? 0) > 1e-6 || Math.abs(c ?? 0) > 1e-6;
+};
+
+/** Points of the viewport where the scan looks for fixed or sticky covers: a handful of hit tests per scan. */
+const COVER_GRID_X = 4;
+const COVER_GRID_Y = 4;
+
+/** Inside a rectangle, with a pixel's slack. */
+const within = (x0: number, y0: number, x1: number, y1: number, c: Rect) => x0 >= c.x - 1 && x1 <= c.x + c.w + 1 && y0 >= c.y - 1 && y1 <= c.y + c.h + 1;
+
+/**
+ * A level without the surfaces fully under an opaque fixed or sticky element, with
+ * those covers on it so an end under one isn't a ledge (ADR-027, section 2).
+ */
+export const uncovered = (input: LevelInput, covers: readonly Rect[]): LevelInput =>
+  covers.length === 0
+    ? input
+    : {
+        ...input,
+        platforms: input.platforms.filter((p) => !covers.some((c) => within(p.x0, p.y, p.x1, p.y, c))),
+        solids: input.solids.filter((s) => !covers.some((c) => within(s.x, s.y, s.x + s.w, s.y + s.h, c))),
+        covers,
+      };
+
 export const createScanner = (o: ScannerOptions): Scanner => {
   const toDoc = (b: Box): Box => ({
     left: b.left + o.win.scrollX,
@@ -597,6 +691,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
           return b && toDoc(b);
         },
         contentBoxes: (el) => given.contentBoxes(el).map(toDoc),
+        ...(given.text ? { text: (node: Node) => (given.text as (n: Node) => string)(node) } : {}),
       }
     : domTextLayout(o.doc, o.win); // document coordinates straight from each read
   let layoutReads = 0; // ADR-017's work counter: every read of the page's layout
@@ -683,21 +778,64 @@ export const createScanner = (o: ScannerOptions): Scanner => {
   const boxKey = (b: { x: number; y: number; w: number; h: number }) =>
     `${Math.round(b.x * 2) / 2},${Math.round(b.y * 2) / 2},${Math.round(b.w * 2) / 2},${Math.round(b.h * 2) / 2}`;
   const addSolid = (solid: SolidInput, el: Element) => {
+    if (transformedOf(el)) solid.transformed = true;
     solids.push(solid);
     if (!owners.has(boxKey(solid))) owners.set(boxKey(solid), el);
     merged = null;
   };
   let merged: { platforms: PlatformInput[]; solids: SolidInput[] } | null = null;
   const pageSize = () => ({ width: o.doc.documentElement.scrollWidth, height: o.doc.documentElement.scrollHeight, contentEmPx: contentEmPx() });
-  let pageBackground: string | null = null;
   let pageWidth = Number.POSITIVE_INFINITY;
-  /** The page's own background behind the article: the first non-transparent one from the root up (white if none). */
-  const pageBackgroundOf = (): string => {
-    for (let el: Element | null = o.root; el; el = el.parentElement) {
-      const bg = o.win.getComputedStyle(el).backgroundColor;
-      if (bg && bg !== "transparent" && !/rgba\([^)]*,\s*0\)$/.test(bg)) return bg;
+  /** What each element shows (its background over what's behind it), per scan (ADR-027, section 2). */
+  let fills = new WeakMap<Element, Rgba>();
+  const fillOf = (el: Element): Rgba => {
+    const known = fills.get(el);
+    if (known) return known;
+    layoutReads++; // a computed style
+    const own = parseColor(o.win.getComputedStyle(el).backgroundColor);
+    const base = behindOf(el);
+    const fill = own.a > 0 ? over(own, base) : base;
+    fills.set(el, fill);
+    return fill;
+  };
+  /** The opaque color behind an element: its nearest ancestor's that draws a background, else white. */
+  const behindOf = (el: Element): Rgba => (el.parentElement ? fillOf(el.parentElement) : WHITE);
+  /** Whether an element is under a rotation or skew, its own or an ancestor's (ADR-027, section 2), per scan. */
+  let turned = new WeakMap<Element, boolean>();
+  const transformedOf = (el: Element | null | undefined): boolean => {
+    if (!el) return false;
+    const known = turned.get(el);
+    if (known !== undefined) return known;
+    layoutReads++;
+    const own = skews(o.win.getComputedStyle(el).transform);
+    const result = own || transformedOf(el.parentElement);
+    turned.set(el, result);
+    return result;
+  };
+  /** Opaque fixed or sticky elements over the viewport at scan time (ADR-027, section 2), in document px. */
+  let covers: Rect[] = [];
+  const coversOf = (): Rect[] => {
+    const found: Rect[] = [];
+    const seen = new Set<Element>();
+    const at = o.doc.elementsFromPoint?.bind(o.doc);
+    if (!at) return found;
+    for (let i = 0; i < COVER_GRID_X; i++) {
+      for (let j = 0; j < COVER_GRID_Y; j++) {
+        layoutReads++;
+        const top = at(((i + 0.5) * o.win.innerWidth) / COVER_GRID_X, ((j + 0.5) * o.win.innerHeight) / COVER_GRID_Y).find((e) => !(o.skip && o.skip.contains(e)));
+        for (let el: Element | null | undefined = top, k = 0; el && el !== o.doc.body && k < 8; el = el.parentElement, k++) {
+          if (seen.has(el)) break;
+          seen.add(el);
+          const cs = o.win.getComputedStyle(el);
+          if (cs.position !== "fixed" && cs.position !== "sticky") continue;
+          if (parseColor(cs.backgroundColor).a < 0.9) break; // see-through: covers nothing
+          const r = toDoc(el.getBoundingClientRect());
+          if (r.right > r.left && r.bottom > r.top) found.push({ x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top });
+          break;
+        }
+      }
     }
-    return "rgb(255, 255, 255)";
+    return found;
   };
   /** Whether an element holds visible text (stops at the first non-blank text node). */
   const holdsText = (el: Element): boolean => {
@@ -812,7 +950,9 @@ export const createScanner = (o: ScannerOptions): Scanner => {
         boxElements = boxWalk.found;
         boxWalk = null;
         layoutReads += 2;
-        pageBackground = pageBackgroundOf();
+        fills = new WeakMap();
+        turned = new WeakMap();
+        covers = coversOf();
         pageWidth = Math.max(o.doc.documentElement.scrollWidth, o.win.innerWidth); // the wider: the page may be narrower than the view
         return true;
       }
@@ -829,7 +969,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
             continue;
           }
           layoutReads++; // the computed style (style, not layout, but counted as a read of the page)
-          const drawn = drawnBy(o.win.getComputedStyle(el) as unknown as StyleLike, pageBackground as string);
+          const drawn = drawnBy(o.win.getComputedStyle(el) as unknown as StyleLike, behindOf(el));
           if (!drawn || !(drawn.background || drawn.top || drawn.right || drawn.bottom || drawn.left)) continue;
           layoutReads++;
           for (const solid of boxSolids(toDoc(el.getBoundingClientRect()), drawn, holdsText(el))) addSolid(solid, el);
@@ -960,8 +1100,12 @@ export const createScanner = (o: ScannerOptions): Scanner => {
       return finished();
     },
     levelInput: () => {
-      const lines = (candidates ?? []).flatMap((b) => platforms.get(b.index) ?? []);
-      if (geometryOf(density) !== "visible") return { platforms: lines, solids: solids.map((s) => sourced(s)), ...pageSize() };
+      const visible = geometryOf(density) === "visible";
+      const lines = (candidates ?? []).flatMap((b) => {
+        const own = platforms.get(b.index) ?? [];
+        return visible && own.length > 0 && transformedOf(elementOf(b)) ? own.map((p) => ({ ...p, transformed: true })) : own;
+      });
+      if (!visible) return { platforms: lines, solids: solids.map((s) => sourced(s)), ...pageSize() };
       const adopt = (made: { x: number; y: number; w: number; h: number }, from: SolidInput) => {
         const owner = owners.get(boxKey(from));
         if (owner && !owners.has(boxKey(made))) owners.set(boxKey(made), owner);
@@ -971,7 +1115,8 @@ export const createScanner = (o: ScannerOptions): Scanner => {
         const source = sourceOf(owners.get(boxKey(ruleBox(p))));
         return source === undefined ? p : { ...p, source };
       });
-      return { platforms: [...lines, ...rules], solids: merged.solids.map((s) => sourced(s)), ...pageSize() };
+      const turnedRules = rules.map((p) => (transformedOf(owners.get(boxKey(ruleBox(p)))) ? { ...p, transformed: true } : p));
+      return uncovered({ platforms: [...lines, ...turnedRules], solids: merged.solids.map((s) => sourced(s)), ...pageSize() }, covers);
     },
     setDensity: (d) => {
       density = d;

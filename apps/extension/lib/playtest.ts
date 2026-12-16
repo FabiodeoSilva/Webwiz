@@ -29,7 +29,7 @@ export const mountPlaytestTools = (o: {
     onChange: (tuning) => o.play.setTuning(tuning),
     copy: (text) => o.win.navigator.clipboard.writeText(text),
   });
-  const inspector = createLevelInspector(o.documentRoot, () => o.play.level());
+  const inspector = createLevelInspector(o.documentRoot, () => o.play.level(), () => o.play.ledges());
   o.disposables.add(() => {
     panel.destroy();
     inspector.destroy();

@@ -3,7 +3,7 @@
 // per density preset with contiguous character ranges.
 import type { TextSpan } from "@webwiz/protocol";
 import { describe, expect, it } from "vitest";
-import { blockPlatforms, boxSolids, rulesOf, clipToSolids, clipToSolidsAll, drawnBy, geometryOf, groupLines, isBlockLevel, mergeThinSolids, nodeFragments, visiblePlatforms, type Box, type Fragment, type StyleLike, type TextLayout } from "../src/index.js";
+import { blockPlatforms, boxSolids, rulesOf, clipToSolids, clipToSolidsAll, contrasts, drawnBy, geometryOf, parseColor, skews, uncovered, groupLines, isBlockLevel, mergeThinSolids, nodeFragments, visiblePlatforms, type Box, type Fragment, type StyleLike, type TextLayout } from "../src/index.js";
 
 /** A monospace fake: each node's characters laid out 10 px wide, wrapping at given offsets. */
 const fakeLayout = (nodes: Map<object, { text: string; x: number; y: number; breaks: number[]; collapsed?: number[] }>): TextLayout => {
@@ -48,6 +48,22 @@ describe("nodeFragments", () => {
       { box: { left: 0, top: 120, right: 50, bottom: 136 }, start: 5, end: 10 },
       { box: { left: 0, top: 140, right: 40, bottom: 156 }, start: 10, end: 14 },
     ]);
+  });
+
+  it("ADR-027 section 2: with the text known, a line's box spans its ink: whitespace at its ends trimmed, a blank fragment dropped", () => {
+    const node = {};
+    const lines = { text: "aaaa bbbb  cccc", x: 0, y: 100, breaks: [5, 11] };
+    const base = fakeLayout(new Map([[node, lines]]));
+    const layout: TextLayout<object> = { ...base, text: () => lines.text };
+    expect(nodeFragments(layout, identitySpan(node, 15)).map((f) => [f.box.left, f.box.right, f.start, f.end])).toEqual([
+      [0, 40, 0, 5], // "aaaa " ends at the a, not the space
+      [0, 40, 5, 11], // "bbbb  "
+      [0, 40, 11, 15],
+    ]);
+    const blank = {};
+    const spaces = { text: "aa   ", x: 0, y: 0, breaks: [2] };
+    const two: TextLayout<object> = { ...fakeLayout(new Map([[blank, spaces]])), text: () => spaces.text };
+    expect(nodeFragments(two, identitySpan(blank, 5)).map((f) => f.start)).toEqual([0]); // the all-space line has no ink
   });
 
   it("keeps every offset inside the span when the boxes outnumber the line starts", () => {
@@ -241,7 +257,7 @@ describe("visible surfaces (S1 round 1, ruling 1)", () => {
     borderTopColor: "rgb(0, 0, 0)", borderRightColor: "rgb(0, 0, 0)", borderBottomColor: "rgb(0, 0, 0)", borderLeftColor: "rgb(0, 0, 0)",
     ...o,
   });
-  const WHITE = "rgb(255, 255, 255)";
+  const WHITE = parseColor("rgb(255, 255, 255)");
   const border = { borderTopStyle: "solid", borderTopWidth: "1px", borderBottomStyle: "solid", borderBottomWidth: "2px", borderLeftStyle: "solid", borderLeftWidth: "1px", borderRightStyle: "solid", borderRightWidth: "1px" };
 
   it("uses visible surfaces for preset A and tags for B and C", () => {
@@ -250,11 +266,52 @@ describe("visible surfaces (S1 round 1, ruling 1)", () => {
 
   it("reads what a block-level box draws: a background unlike the page's, and visible border sides", () => {
     expect(drawnBy(style(), WHITE)).toEqual({ background: false, top: 0, right: 0, bottom: 0, left: 0 });
-    expect(drawnBy(style({ backgroundColor: WHITE }), WHITE)?.background).toBe(false);
+    expect(drawnBy(style({ backgroundColor: "rgb(255, 255, 255)" }), WHITE)?.background).toBe(false);
     expect(drawnBy(style({ backgroundColor: "rgb(248, 249, 250)" }), WHITE)?.background).toBe(true);
     expect(drawnBy(style({ backgroundImage: "url(x.png)" }), WHITE)?.background).toBe(true);
     expect(drawnBy(style(border), WHITE)).toMatchObject({ top: 1, bottom: 2, left: 1, right: 1 });
     expect(drawnBy(style({ ...border, borderTopColor: "rgba(0, 0, 0, 0)", borderLeftStyle: "hidden" }), WHITE)).toMatchObject({ top: 0, left: 0 });
+  });
+
+  it("ADR-027 section 2: a background or border counts only where it contrasts with what's behind it", () => {
+    const GREY = parseColor("rgb(234, 236, 240)");
+    // White on white draws nothing; the same white box on a grey panel does.
+    expect(drawnBy(style({ backgroundColor: "rgb(255, 255, 255)" }), WHITE)?.background).toBe(false);
+    expect(drawnBy(style({ backgroundColor: "rgb(255, 255, 255)" }), GREY)?.background).toBe(true);
+    // Alpha 0.1 or under draws nothing, whatever the color.
+    expect(drawnBy(style({ backgroundColor: "rgba(0, 0, 0, 0.1)" }), WHITE)?.background).toBe(false);
+    expect(drawnBy(style({ backgroundColor: "rgba(0, 0, 0, 0.2)" }), WHITE)?.background).toBe(true);
+    // A border the color of the box's own background, or of what's behind it, draws nothing; dark on white does.
+    const dark = { ...border, borderTopColor: "rgb(162, 169, 177)", borderRightColor: "rgb(162, 169, 177)", borderBottomColor: "rgb(162, 169, 177)", borderLeftColor: "rgb(162, 169, 177)" };
+    expect(drawnBy(style(dark), WHITE)).toMatchObject({ top: 1, bottom: 2 });
+    expect(drawnBy(style({ ...dark, borderTopColor: "rgb(255, 255, 255)" }), WHITE)).toMatchObject({ top: 0 });
+    expect(drawnBy(style({ ...dark, backgroundColor: "rgb(162, 169, 177)" }), WHITE)).toMatchObject({ top: 0, background: true });
+    expect(contrasts(parseColor("rgb(248, 249, 250)"), WHITE)).toBe(true); // #f8f9fa on white: the infobox grey shows
+    expect(contrasts(parseColor("rgb(254, 254, 254)"), WHITE)).toBe(false);
+  });
+
+  it("ADR-027 section 2: a rotation or skew marks a surface; a translation or scale doesn't", () => {
+    expect(skews("none")).toBe(false);
+    expect(skews("matrix(1, 0, 0, 1, 20, 30)")).toBe(false);
+    expect(skews("matrix(2, 0, 0, 0.5, 0, 0)")).toBe(false);
+    expect(skews("matrix(0.866025, 0.5, -0.5, 0.866025, 0, 0)")).toBe(true);
+    expect(skews("matrix(1, 0, 0.3, 1, 0, 0)")).toBe(true);
+    expect(skews("matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 5, 0, 1)")).toBe(false);
+    expect(skews("matrix3d(0.9, 0.4, 0, 0, -0.4, 0.9, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)")).toBe(true);
+  });
+
+  it("ADR-027 section 2: surfaces fully under a cover are dropped, the rest kept, and the covers go on the level", () => {
+    const input = {
+      platforms: [{ x0: 10, x1: 100, y: 20, blockId: 0, charStart: 0, charEnd: 5, kind: "line" as const }, { x0: 10, x1: 400, y: 20, blockId: 1, charStart: 0, charEnd: 5, kind: "line" as const }],
+      solids: [{ x: 20, y: 5, w: 50, h: 30, blockId: -1 }, { x: 20, y: 5, w: 50, h: 300, blockId: -1 }],
+      width: 1000, height: 1000, contentEmPx: 14,
+    };
+    const cover = { x: 0, y: 0, w: 300, h: 50 };
+    const out = uncovered(input, [cover]);
+    expect(out.platforms.map((p) => p.blockId)).toEqual([1]);
+    expect(out.solids.map((s) => s.h)).toEqual([300]);
+    expect(out.covers).toEqual([cover]);
+    expect(uncovered(input, [])).toBe(input);
   });
 
   it("reads nothing from inline, hidden or undisplayed boxes", () => {

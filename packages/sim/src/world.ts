@@ -328,7 +328,7 @@ const clearance = (world: World, x: number, feet: number, grownTop: number): boo
 /** Standing, or room to stand up where he is. */
 const canStand = (world: World): boolean => world.wizard.posture === "stand" || clearance(world, world.wizard.x, world.wizard.y + world.wizard.h, world.wizard.y);
 
-type LedgeHit = { x: number; y: number; side: -1 | 1; surface: LedgeSurface; edge: LedgeEdge; standX: number };
+export type LedgeHit = { x: number; y: number; side: -1 | 1; surface: LedgeSurface; edge: LedgeEdge; standX: number };
 
 /** The character at x along a platform (the inverse of anchor's xOf), rounded. */
 const charAt = (p: Platform, x: number): number =>
@@ -341,30 +341,46 @@ const platformEdge = (p: Platform, x: number): LedgeEdge =>
 const sameEdge = (a: LedgeEdge, b: LedgeEdge): boolean =>
   a !== null && b !== null && ("source" in a ? "source" in b && a.source === b.source : "block" in b && a.block === b.block && a.char === b.char);
 
+/** Why an end isn't a ledge (ADR-027, section 3; the level inspector shows it). */
+export type LedgeRejection = "narrow" | "hang" | "top" | "covered" | "transformed" | "page";
+
+/** A surface's end, a ledge when `why` is null. */
+export type LedgeCandidate = LedgeHit & { why: LedgeRejection | null };
+
 /**
- * Ledges (ADR-025, decision 2) with a top between y0 and y1 that the wizard's side is
- * within `reach` of: a solid's top corners, and the ends of a line or rule, a hole's cut
- * ends included (B2-04), when the gap beside them is at least as wide as he is (a
- * narrower hole is walked over or fallen through, ADR-023, and has no ledge). He must
- * fit beside it, hanging, and on top of it, climbed, with no solid in the way.
+ * Every visible surface's end in a rectangle (ADR-025, decision 2; ADR-027, section
+ * 3), and why any isn't a ledge: a solid's top corners, and the ends of a line or
+ * rule, a hole's cut ends included (B2-04). An end is a ledge when the gap beside it
+ * is at least as wide as he is (a narrower hole is walked over or fallen through,
+ * ADR-023), he fits beside it, hanging, and on top of it, climbed (the one clearance
+ * check, B4-01), it isn't under an opaque fixed or sticky element (`covers`), and its
+ * surface isn't transformed. The one geometry for the catch, the hint and the
+ * inspector (ADR-027, decision 1).
  */
-const ledgesIn = (world: World, y0: number, y1: number, reach: number): LedgeHit[] => {
-  const { wizard: w, level } = world;
-  const hits: LedgeHit[] = [];
-  const consider = (end: number, y: number, side: -1 | 1, surface: LedgeSurface, edge: LedgeEdge, len: number) => {
-    if (y < y0 - TOUCH_PX || y > y1 + TOUCH_PX) return;
-    if (Math.abs((side === 1 ? w.x + w.w : w.x) - end) > reach + TOUCH_PX) return;
-    const hangX = side === 1 ? end - w.w : end;
-    if (hangX < -TOUCH_PX || hangX + w.w > level.width + TOUCH_PX) return;
-    if (blocked(level, hangX, y, hangX + w.w, y + w.h)) return;
-    // Standing on it: his feet's middle over the surface, as far in as it allows.
+export const ledgeCandidates = (world: World, x0: number, y0: number, x1: number, y1: number): LedgeCandidate[] => {
+  const { wizard: w, level, tuning: t } = world;
+  const height = t.wizardHeight; // he catches standing (B4-02)
+  const found: LedgeCandidate[] = [];
+  const consider = (end: number, y: number, side: -1 | 1, surface: LedgeSurface, edge: LedgeEdge, len: number, transformed: boolean, gap: boolean) => {
+    if (end < x0 - TOUCH_PX || end > x1 + TOUCH_PX || y < y0 - TOUCH_PX || y > y1 + TOUCH_PX) return;
     const inset = Math.min(w.w, len) / 2;
     const standX = side === 1 ? end + inset - w.w / 2 : end - inset - w.w / 2;
-    if (!clearance(world, standX, y, y - w.h)) return; // the climb's own check (B4-01)
-    hits.push({ x: end, y, side, surface, edge, standX });
+    const hangX = side === 1 ? end - w.w : end;
+    const why: LedgeRejection | null = transformed
+      ? "transformed"
+      : !gap
+        ? "narrow"
+        : hangX < -TOUCH_PX || hangX + w.w > level.width + TOUCH_PX
+          ? "page"
+          : level.covers.some((c) => end >= c.x - TOUCH_PX && end <= c.x + c.w + TOUCH_PX && y >= c.y - TOUCH_PX && y <= c.y + c.h + TOUCH_PX)
+            ? "covered"
+            : blocked(level, hangX, y, hangX + w.w, y + height)
+              ? "hang"
+              : !clearance(world, standX, y, y - height)
+                ? "top"
+                : null;
+    found.push({ x: end, y, side, surface, edge, standX, why });
   };
-  const x0 = w.x - reach - TOUCH_PX;
-  const x1 = w.x + w.w + reach + TOUCH_PX;
   const lines = level.platformsIn(x0 - w.w, y0 - TOUCH_PX, x1 + w.w, y1 + TOUCH_PX).filter((p) => p.id !== w.droppingThrough);
   // Another piece at the same height within his width of the end: the gap is too narrow.
   const gapFree = (end: number, y: number, side: -1 | 1) => {
@@ -375,16 +391,24 @@ const ledgesIn = (world: World, y0: number, y1: number, reach: number): LedgeHit
   for (const p of lines) {
     // Every piece's ends: the line's own, and a hole's cut ends.
     for (const [a, b] of level.piecesOf(p)) {
-      if (gapFree(a, p.y, 1)) consider(a, p.y, 1, { kind: "platform", id: p.id }, platformEdge(p, a), b - a);
-      if (gapFree(b, p.y, -1)) consider(b, p.y, -1, { kind: "platform", id: p.id }, platformEdge(p, b), b - a);
+      consider(a, p.y, 1, { kind: "platform", id: p.id }, platformEdge(p, a), b - a, p.transformed === true, gapFree(a, p.y, 1));
+      consider(b, p.y, -1, { kind: "platform", id: p.id }, platformEdge(p, b), b - a, p.transformed === true, gapFree(b, p.y, -1));
     }
   }
   for (const s of level.solidsIn(x0, y0 - TOUCH_PX, x1, y1 + TOUCH_PX)) {
     const edge = s.source !== undefined ? { source: s.source } : null;
-    consider(s.x, s.y, 1, { kind: "solid", id: s.id }, edge, s.w);
-    consider(s.x + s.w, s.y, -1, { kind: "solid", id: s.id }, edge, s.w);
+    consider(s.x, s.y, 1, { kind: "solid", id: s.id }, edge, s.w, s.transformed === true, true);
+    consider(s.x + s.w, s.y, -1, { kind: "solid", id: s.id }, edge, s.w, s.transformed === true, true);
   }
-  return hits;
+  return found;
+};
+
+/** The ledges with a top between y0 and y1 that his side is within `reach` of. */
+const ledgesIn = (world: World, y0: number, y1: number, reach: number): LedgeHit[] => {
+  const w = world.wizard;
+  return ledgeCandidates(world, w.x - reach - TOUCH_PX, y0, w.x + w.w + reach + TOUCH_PX, y1)
+    .filter((c) => c.why === null && Math.abs((c.side === 1 ? w.x + w.w : w.x) - c.x) <= reach + TOUCH_PX)
+    .map(({ why: _, ...hit }) => hit);
 };
 
 /** The ledge he hangs from, found again: the same surface's end on the same side, where it was. */
@@ -463,7 +487,13 @@ const ledgeAgain = (world: World, c: Extract<Contact, { kind: "ledge" }>): Ledge
   return null;
 };
 
-export const step = (world: World, commands: readonly Command[], dt: number): StepEvent[] => {
+export const step = (world: World, commands: readonly Command[], dt: number): StepEvent[] => stepWith(world, commands, dt, firstLedge);
+
+/** Which of a step's catchable ledges he catches: the highest, then the left one. */
+type Catch = (catchable: readonly LedgeHit[]) => LedgeHit | null;
+const firstLedge: Catch = (catchable) => catchable.reduce<LedgeHit | null>((best, h) => (!best || h.y < best.y || (h.y === best.y && h.side < best.side) ? h : best), null);
+
+const stepWith = (world: World, commands: readonly Command[], dt: number, choose: Catch): StepEvent[] => {
   const { wizard: w, tuning: t, level, held } = world;
   const events: StepEvent[] = [];
 
@@ -704,7 +734,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
       // is where a lost ledge left him: a different element there isn't caught, B2-05).
       const catchable =
         !land && !held.crouch && w.ledgeLock === 0 && w.posture === "stand" ? ledgesIn(world, w.y, ny, t.ledgeReach).filter((h) => h.y > w.y + TOUCH_PX && held.x !== -h.side) : [];
-      const hit = catchable.reduce<LedgeHit | null>((best, h) => (!best || h.y < best.y || (h.y === best.y && h.side < best.side) ? h : best), null);
+      const hit = choose(catchable);
       if (hit) {
         w.x = hit.side === 1 ? hit.x - w.w : hit.x;
         ny = hit.y;
@@ -768,4 +798,38 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
   w.anchor = on && on.kind !== "rule" ? anchorOn(on, w.x + w.w / 2) : null; // a rule holds no characters
 
   return events;
+};
+
+/** A ledge the hint shows (ADR-027, section 4): where, and in how many seconds he'd pass it. */
+export type LedgeAhead = LedgeHit & { in: number };
+
+const HINT_MAX = 4;
+
+/**
+ * The ledges he could catch within `seconds` if he keeps doing what he's doing
+ * (ADR-027, section 4: the contextual hint), nearest in time first, at most four.
+ * Only in the air. It runs the real step on a copy of him, with the catch replaced by
+ * one that records every catchable ledge and catches none, so the hint and the catch
+ * are the same function (decision 1); `only`, when given, catches that one ledge, for
+ * the consistency test.
+ */
+export const ledgesAhead = (world: World, seconds: number, dt: number, only?: (h: LedgeHit) => boolean, max = HINT_MAX): { ahead: LedgeAhead[]; caught: LedgeHit | null } => {
+  if (world.wizard.contact.kind !== "air") return { ahead: [], caught: null };
+  const ghost: World = { ...world, wizard: JSON.parse(JSON.stringify(world.wizard)) as Wizard, held: { ...world.held } };
+  const ahead: LedgeAhead[] = [];
+  const seen = new Set<string>();
+  let caught: LedgeHit | null = null;
+  for (let t = dt; t <= seconds + 1e-9 && ghost.wizard.contact.kind !== "ground" && !caught; t += dt) {
+    stepWith(ghost, [], dt, (catchable) => {
+      for (const h of catchable) {
+        const key = `${h.surface.kind}:${h.surface.id}:${h.side}:${h.x}:${h.y}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        ahead.push({ ...h, in: t });
+      }
+      caught = only ? (catchable.find(only) ?? null) : null;
+      return caught;
+    });
+  }
+  return { ahead: ahead.slice(0, max), caught };
 };
