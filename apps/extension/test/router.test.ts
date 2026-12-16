@@ -24,7 +24,6 @@ const fakeCoordinator = () =>
     linkUsed: vi.fn(async () => true),
     gameDismissed: vi.fn(async () => undefined),
     relayPageLoaded: vi.fn(async () => true),
-    pageStyle: vi.fn(async () => true),
     shortcut: vi.fn(async () => "Ctrl+Shift+X"),
     crash: vi.fn(async () => undefined),
     setConsent: vi.fn(async () => undefined),
@@ -33,7 +32,7 @@ const fakeCoordinator = () =>
     ghostRuns: vi.fn(async () => []),
   }) as unknown as Coordinator &
     Record<
-      "gameReady" | "op" | "linkUsed" | "held" | "gameDismissed" | "relayPageLoaded" | "pageStyle" | "shortcut" | "crash" | "setConsent" | "gameSample" | "saveGhost" | "ghostRuns",
+      "gameReady" | "op" | "linkUsed" | "held" | "gameDismissed" | "relayPageLoaded" | "shortcut" | "crash" | "setConsent" | "gameSample" | "saveGhost" | "ghostRuns",
       ReturnType<typeof vi.fn>
     >;
 
@@ -57,25 +56,9 @@ describe("message router: every message is checked first (Section 10.1)", () => 
     expect(await handleMessage(msg, sender, RUNTIME, fakeCoordinator())).toEqual({ ok: false, error: "invalid" });
   });
 
-  const IMG = "body > *:nth-child(1) > *:nth-child(7) > *:nth-child(1)";
-  it("dispatches page.style with exact structural selectors from body only (ADR-023; ADR-024, decision 6)", async () => {
-    const c = fakeCoordinator();
-    expect(await handleMessage({ v: 1, t: "page.style", hidden: [IMG], previous: null }, sender, RUNTIME, c)).toEqual({ ok: true, data: null });
-    expect(c.pageStyle).toHaveBeenCalledWith(from, [IMG], null);
-    for (const bad of [
-      "body { display: none }",
-      "#mw-content-text img",
-      "body img",
-      `${IMG} } * { visibility: hidden`,
-      "body > *:nth-child(0)",
-      "body",
-      "#mw-content-text > *:nth-child(1)", // the old root: paths start at body now (ADR-024, decision 6)
-      `body${" > *:nth-child(1)".repeat(65)}`,
-    ]) {
-      expect(await handleMessage({ v: 1, t: "page.style", hidden: [bad], previous: null }, sender, RUNTIME, c)).toEqual({ ok: false, error: "invalid" });
-    }
-    expect(await handleMessage({ v: 1, t: "page.style", hidden: Array(65).fill(IMG), previous: null }, sender, RUNTIME, c)).toEqual({ ok: false, error: "invalid" });
-    expect(c.pageStyle).toHaveBeenCalledTimes(1);
+  it("refuses page.style: the game owns its hole sheet now (H2), the worker styles no page", async () => {
+    const IMG = "body > *:nth-child(1) > *:nth-child(7) > *:nth-child(1)";
+    expect(await handleMessage({ v: 1, t: "page.style", hidden: [IMG], previous: null }, sender, RUNTIME, fakeCoordinator())).toEqual({ ok: false, error: "invalid" });
   });
 
   it("dispatches game.ready with the sending document and the page; stale when it doesn't hold the game (H1, T8)", async () => {

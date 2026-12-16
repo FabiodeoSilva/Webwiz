@@ -5,14 +5,20 @@
 // its space stays). The page's structure never changes. Each hole is also cut out of
 // the level, and a transparent catcher in the document layer takes the clicks there.
 //
-// The service worker inserts and removes the stylesheet (`page.style`), building it
-// from the selectors itself. When an element can't be matched exactly, it isn't
-// lifted at all: no placeholder.
+// H2 (adopted from the spike, docs/reviews/H2-spike.md): the stylesheet is ours, a
+// constructed sheet appended to `document.adoptedStyleSheets` from the game's world
+// and marked by its first rule (`HOLE_SHEET_MARKER`). The game holds each hidden
+// element itself; a MutationObserver on `body` remakes its selector from where the
+// element is now, before the next frame, so a site that inserts, removes or moves
+// nodes never gets the wrong element hidden. An element that leaves the document,
+// or no longer has an exact selector, closes its hole. A site that drops our sheet
+// is obeyed: every hole closes, the sheet is never put back, and later grabs leave
+// no hole. When an element can't be matched exactly, it isn't lifted at all.
 //
 // Layout is read here (rects, selectors), so every call runs in the task after the
 // frame (ADR-019).
 import { graphemeStarts, structuralPath, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
-import { HOLE_HIGHLIGHT, MAX_HIDDEN_ELEMENTS } from "@webwiz/protocol";
+import { HOLE_HIGHLIGHT, HOLE_SHEET_MARKER, MAX_HIDDEN_ELEMENTS, holeStylesheet } from "@webwiz/protocol";
 import { createHoleCatcher, type DocumentLayer, type HoleCatcher, type PageBox } from "@webwiz/render";
 import type { HoleRect, Level } from "@webwiz/sim";
 
@@ -23,15 +29,27 @@ export type HolesOptions = {
   doc: Document;
   win: Window;
   layer: DocumentLayer;
-  /** Sends a message to the service worker (fire and forget). */
-  send(message: unknown): void;
 };
 
 /** Why a grab leaves no hole: nothing on the page matches it exactly, or too many elements are already hidden. */
 export type Refusal = "unmatched" | "limit";
 
 /** Open holes by kind; `textChars`: how many characters (graphemes) each text hole leaves, never the text. */
-export type HolesStatus = { open: number; hidden: number; text: number; textChars: number[]; refused: number; sheet: boolean };
+export type HolesStatus = {
+  open: number;
+  hidden: number;
+  text: number;
+  textChars: number[];
+  refused: number;
+  /** Our sheet is adopted now. */
+  sheet: boolean;
+  /** The site dropped our sheet: every hole closed, and grabs leave none until the next game. */
+  dropped: boolean;
+  /** Selector rewrites after the site changed the document (one per batch that moved a hidden element). */
+  tracked: number;
+  /** The longest one tracking pass took (ms): the observer's cost (H2 spike, limit 8). */
+  trackMaxMs: number;
+};
 
 const union = (rects: readonly HoleRect[]): PageBox | null => {
   if (rects.length === 0) return null;
@@ -49,9 +67,15 @@ export const createHoles = (o: HolesOptions) => {
   let nextId = 1;
   let level: Level | null = null;
   let highlight: Highlight | null = null;
-  /** The selectors in the stylesheet the worker last inserted for us; null when none is in. */
-  let sheet: string[] | null = null;
+  /** Our adopted sheet, its text now, and whether the site took it away. */
+  let sheet: CSSStyleSheet | null = null;
+  let written = "";
+  let dropped = false;
+  let frame = 0;
+  let tracked = 0;
+  let trackMaxMs = 0;
   let refused = 0;
+  const observer = new MutationObserver(() => track());
 
   const toPage = (r: DOMRect): HoleRect => ({ x: r.left + o.win.scrollX, y: r.top + o.win.scrollY, w: r.width, h: r.height });
 
@@ -88,13 +112,84 @@ export const createHoles = (o: HolesOptions) => {
     return highlight;
   };
 
-  /** Asks the worker for the stylesheet holes need now: none without holes, else the highlight rule and the hidden elements. */
+  /** Our sheet out of the page's list; whatever the site holds stays, in its order. */
+  const unadopt = () => {
+    observer.disconnect();
+    cancelAnimationFrame(frame);
+    const mine = sheet;
+    sheet = null;
+    written = "";
+    if (mine) o.doc.adoptedStyleSheets = o.doc.adoptedStyleSheets.filter((s) => s !== mine);
+  };
+
+  /** The sheet holes need now: none without holes, else the marker, the highlight rule and the hidden elements. */
   const syncSheet = () => {
-    const next = holes.size === 0 ? null : [...holes.values()].flatMap((h) => (h.source.kind === "element" ? [h.source.selector] : []));
-    if (next === null && sheet === null) return;
-    if (next !== null && sheet !== null && next.length === sheet.length && next.every((s, i) => s === sheet![i])) return;
-    o.send({ v: 1, t: "page.style", hidden: next, previous: sheet });
-    sheet = next;
+    if (dropped) return;
+    if (holes.size === 0) {
+      unadopt();
+      return;
+    }
+    const css = `${HOLE_SHEET_MARKER}\n${holeStylesheet([...holes.values()].flatMap((h) => (h.source.kind === "element" ? [h.source.selector] : [])))}`;
+    if (sheet === null) {
+      sheet = new CSSStyleSheet();
+      sheet.replaceSync(css);
+      written = css;
+      o.doc.adoptedStyleSheets = [...o.doc.adoptedStyleSheets, sheet];
+      observer.observe(o.doc.body, { childList: true, subtree: true });
+      frame = requestAnimationFrame(watch);
+      return;
+    }
+    if (css === written) return;
+    // Only the rules that changed: Chrome then restyles what those rules touch, where a
+    // whole new text restyles the document (measured in e2e/holes-sheet.spec.ts).
+    const want = css.split("\n");
+    const have = written.split("\n");
+    const both = Math.min(want.length, have.length);
+    for (let i = 0; i < both; i++) {
+      if (want[i] === have[i]) continue;
+      sheet.deleteRule(i);
+      sheet.insertRule(want[i]!, i);
+    }
+    for (let i = have.length - 1; i >= want.length; i--) sheet.deleteRule(i);
+    for (let i = have.length; i < want.length; i++) sheet.insertRule(want[i]!, i);
+    written = css;
+  };
+
+  /**
+   * The site changed the document: each hidden element's selector from where it is now
+   * (run at the microtask checkpoint after the site's task, so before the next frame).
+   */
+  const track = () => {
+    const t0 = performance.now();
+    const lost: number[] = [];
+    let moved = false;
+    for (const hole of holes.values()) {
+      if (hole.source.kind !== "element") continue;
+      const selector = hole.source.el.isConnected ? selectorOf(hole.source.el) : null;
+      if (!selector) lost.push(hole.id);
+      else if (selector !== hole.source.selector) {
+        hole.source.selector = selector;
+        moved = true;
+      }
+    }
+    if (moved) tracked++;
+    for (const id of lost) close(id);
+    syncSheet();
+    trackMaxMs = Math.max(trackMaxMs, performance.now() - t0);
+  };
+
+  /** Each frame while adopted: a site that dropped our sheet is obeyed (never put back), and every hole closes. */
+  const watch = () => {
+    if (sheet === null) return;
+    if (o.doc.adoptedStyleSheets.includes(sheet)) {
+      frame = requestAnimationFrame(watch);
+      return;
+    }
+    dropped = true;
+    observer.disconnect();
+    sheet = null;
+    written = "";
+    for (const id of [...holes.keys()]) close(id);
   };
 
   const place = (hole: Hole) => {
@@ -117,6 +212,7 @@ export const createHoles = (o: HolesOptions) => {
   /** Whether a grab target could leave a hole: an exact selector, or text to highlight. */
   /** Why a grab target can't leave a hole: no exact match on the page, or too many hidden elements; null if it can. */
   const whyNot = (target: GrabTarget, reading: Reading): Refusal | null => {
+    if (dropped) return "unmatched";
     if (target.kind === "image") {
       if (selectorOf(target.el) === null) return "unmatched";
       return [...holes.values()].filter((h) => h.source.kind === "element").length < MAX_HIDDEN_ELEMENTS ? null : "limit";
@@ -141,6 +237,10 @@ export const createHoles = (o: HolesOptions) => {
      * matched exactly (the grab then lifts nothing).
      */
     open(target: GrabTarget, reading: Reading): number | null {
+      if (dropped) {
+        refused++;
+        return null;
+      }
       let source: Source;
       if (target.kind === "image") {
         const selector = selectorOf(target.el);
@@ -214,6 +314,9 @@ export const createHoles = (o: HolesOptions) => {
       textChars: [...holes.values()].flatMap((h) => (h.source.kind === "text" ? [graphemeStarts(h.source.ranges.map((r) => r.toString()).join("")).length] : [])),
       refused,
       sheet: sheet !== null,
+      dropped,
+      tracked,
+      trackMaxMs,
     }),
     /** Teardown: our highlight out of the registry, our stylesheet out of the page, the catchers gone. */
     dispose() {
@@ -221,7 +324,7 @@ export const createHoles = (o: HolesOptions) => {
       holes.clear();
       if (highlight && CSS.highlights.get(HOLE_HIGHLIGHT) === highlight) CSS.highlights.delete(HOLE_HIGHLIGHT);
       highlight = null;
-      syncSheet();
+      unadopt();
     },
   };
 };

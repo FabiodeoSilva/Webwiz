@@ -98,7 +98,7 @@ export const serialize = (page: Page): Promise<string> =>
  * The restore gate's look checks (ADR-023, decision 1): our `ww-` highlights in the
  * page's registry, and the computed looks of a sample of article elements (every
  * image, link and heading, and the first paragraphs). Compare before the summon
- * and after the dismiss, beside `serialize`.
+ * and after the dismiss, beside `serialize`. Also the page's adopted sheets (H2).
  */
 export const pageLooks = (page: Page): Promise<string> =>
   page.evaluate(() => {
@@ -109,7 +109,9 @@ export const pageLooks = (page: Page): Promise<string> =>
       const c = getComputedStyle(el);
       return `${c.visibility} ${c.color} ${c.textDecorationLine}`;
     });
-    return JSON.stringify({ ours, looks });
+    // H2: the page's adopted sheets, by their first rule; our hole sheet (its marker first) never stays.
+    const adopted = document.adoptedStyleSheets.map((sheet) => sheet.cssRules[0]?.cssText ?? "");
+    return JSON.stringify({ ours, looks, adopted });
   });
 
 type Hook = { toggleGame(tabId: number): Promise<string>; gameStatus(tabId: number): Promise<GameStatus | null>; inject(tabId: number): Promise<void> };

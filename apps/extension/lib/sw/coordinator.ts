@@ -24,7 +24,7 @@
 // A summon pins its document with the probe injection and commits at the click.
 // The toolbar's probe still dismisses a running game outside the queue, so
 // game.ready records first and checks afterwards that the game still runs.
-import { holeStylesheet, MAX_SESSION_S, type ActiveGame, type Arrival, type Elsewhere, type Item, type Notice, type Op, type OpReply, type PageRef } from "@webwiz/protocol";
+import { MAX_SESSION_S, type ActiveGame, type Arrival, type Elsewhere, type Item, type Notice, type Op, type OpReply, type PageRef } from "@webwiz/protocol";
 import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type GameStatus } from "../game-instance";
 import { createActiveGameStore, type SessionArea } from "./active-game";
 import { decideClaim, type Claim } from "./claims";
@@ -46,8 +46,6 @@ export type CoordinatorApi = {
       func?: (...args: never[]) => unknown;
       args?: unknown[];
     }): Promise<ScriptResult[]>;
-    insertCSS(injection: { target: { tabId: number }; css: string }): Promise<void>;
-    removeCSS(injection: { target: { tabId: number }; css: string }): Promise<void>;
   };
   storage: { session: SessionArea; local: SessionArea };
   /** The shortcuts Chrome assigned; no permission needed (the manifest declares the command). */
@@ -407,21 +405,6 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     });
   };
 
-  /**
-   * Holes (ADR-023): our stylesheet in the tab, swapped whole. The new one goes in
-   * before the old one comes out, so nothing flashes back. Inserting needs the
-   * holder; removing never does (a game tearing down after it ended).
-   */
-  const pageStyle = async (from: From, hidden: readonly string[] | null, previous: readonly string[] | null): Promise<boolean> => {
-    const tabId = from.tabId;
-    if (hidden !== null) {
-      if (!isHolder(from, await readActive())) return false;
-      await api.scripting.insertCSS({ target: { tabId }, css: holeStylesheet(hidden) });
-    }
-    if (previous !== null) await api.scripting.removeCSS({ target: { tabId }, css: holeStylesheet(previous) });
-    return true;
-  };
-
   /** The player dismissed the game from inside it (Escape): only the holder's game ends it. */
   const gameDismissed = (from: From): Promise<void> =>
     asHolder(from, undefined, async () => {
@@ -507,7 +490,6 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     noticeOnce: (notice: Notice): Promise<boolean> => notices.once(notice),
     linkUsed,
     gameDismissed,
-    pageStyle,
     relayPageLoaded,
     installed,
     startup,

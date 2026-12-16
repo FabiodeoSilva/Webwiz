@@ -124,35 +124,6 @@ describe("summon and dismiss", () => {
   });
 });
 
-describe("page.style: holes (ADR-023)", () => {
-  const IMG = "body > *:nth-child(1) > *:nth-child(7)";
-  it("inserts the new stylesheet before removing the old, for the holder", async () => {
-    const { b, c, from, summon } = setup();
-    b.openTab(1);
-    await summon(1, page(7));
-    expect(await c.pageStyle(from(1), [], null)).toBe(true);
-    expect(await c.pageStyle(from(1), [IMG], [])).toBe(true);
-    expect(b.styles.map(([op, tab, css]) => [op, tab, css.includes(IMG)])).toEqual([
-      ["insert", 1, false],
-      ["insert", 1, true],
-      ["remove", 1, false],
-    ]);
-    expect(b.styles[0]![2]).toContain("::highlight(ww-hole)");
-    expect(b.styles[1]![2]).toContain(`${IMG} { visibility: hidden !important; }`);
-    expect(b.styles[1]![2]).not.toContain("display");
-  });
-
-  it("removes in any tab, but inserts only for the holder", async () => {
-    const { b, c, from, summon } = setup();
-    b.openTab(1);
-    b.openTab(2);
-    await summon(1, page(7));
-    expect(await c.pageStyle(from(2), [IMG], null)).toBe(false);
-    expect(await c.pageStyle(from(2), null, [IMG])).toBe(true);
-    expect(b.styles.map(([op, tab]) => [op, tab])).toEqual([["remove", 2]]);
-  });
-});
-
 describe("game.ready", () => {
   it("makes the summoned document's game active and registers the relay", async () => {
     const { b, summon } = setup();
