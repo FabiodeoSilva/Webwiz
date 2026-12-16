@@ -1,7 +1,7 @@
 // What's under the wizard's drawn feet, for his drawing: lines, box tops and prop edges.
 import { describe, expect, it } from "vitest";
 import { buildLevel, type PlatformInput, type PropSurface } from "@webwiz/sim";
-import { floorProbe } from "../lib/play";
+import { floorProbe } from "../lib/floor-probe";
 
 const line = (x0: number, x1: number, y: number): PlatformInput => ({ x0, x1, y, blockId: 1, charStart: 0, charEnd: 1, kind: "line" });
 const level = buildLevel({
@@ -34,6 +34,29 @@ describe("the floor under his drawn feet", () => {
 
   it("isn't the top of a tall box beside him, far above his feet", () => {
     expect(floorProbe(level, [], 440, 500)(30)).toBe(26); // x 470: the infobox's top is 200 px up; the line below is under it
+  });
+
+  it("reads the real hole, not its original line", () => {
+    const cut = buildLevel({ platforms: [line(100, 300, 500), line(100, 300, 526)], solids: [], width: 1000, height: 1000, contentEmPx: 16 });
+    cut.addHole(1, [{ x: 180, y: 490, w: 40, h: 20 }]);
+    expect(floorProbe(cut, [], 200, 500)(0)).toBe(26);
+    cut.removeHole(1);
+    expect(floorProbe(cut, [], 200, 500)(0)).toBe(0);
+  });
+
+  it("includes the document floor and excludes a too-steep or dropped prop", () => {
+    const blank = buildLevel({ platforms: [], solids: [], width: 1000, height: 1000, contentEmPx: 16 });
+    expect(floorProbe(blank, [], 500, 1000)(0)).toBe(0);
+    const steep: PropSurface = { ...tilted, edge: [[490, 520], [510, 480]] };
+    expect(floorProbe(blank, [steep], 500, 500)(0)).toBeNull();
+    expect(floorProbe(blank, [tilted], 420, 500, { droppingProp: tilted.id })(0)).toBeNull();
+  });
+
+  it("does not catch a line overhead, a dropped line or a fast-fall line", () => {
+    const close = buildLevel({ platforms: [line(100, 300, 492), line(100, 300, 500), line(100, 300, 526)], solids: [], width: 1000, height: 1000, contentEmPx: 16 });
+    expect(floorProbe(close, [], 200, 500)(0)).toBe(0);
+    expect(floorProbe(close, [], 200, 500, { droppingPlatform: 1 })(0)).toBe(26);
+    expect(floorProbe(close, [], 200, 500, { passThroughLines: true })(0)).toBeNull();
   });
 
   it("is nothing where nothing is near", () => {

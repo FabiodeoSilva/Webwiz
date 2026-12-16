@@ -4,7 +4,7 @@
 // tip swaying, the head and torso turned. His art is read once into a display list and painted on
 // one small canvas in our document layer (ADR-007's canvas tile): one element against the budget,
 // never page HTML. Joint angles come from the lab skeleton projected onto his profile (z forward, y up).
-import { JAY_HEIGHT_PX } from "./driver.js";
+import { JAY_HEIGHT_PX, JAY_M_PER_PX } from "./driver.js";
 import { clamp, type Pose, type Side } from "./skeleton.js";
 
 /** Where his feet are in the artboard (the middle of the box's bottom goes here). */
@@ -14,7 +14,9 @@ export const JAY_PX_PER_UNIT = JAY_HEIGHT_PX / (1170 - 27);
 /** The drawn window around him, art units: room for arms up, strides and a lifted leg. */
 const VIEW = { x: -330, y: -180, w: 1240, h: 1440 } as const;
 const GROUND = 1170;
-const LEG_ART = 275; // thigh 100 + calf 175
+const WORLD_SCALE = 1 / (JAY_M_PER_PX * JAY_PX_PER_UNIT);
+/** Signed world coordinate, in the local artboard (before top group translation). */
+export const jayFootContact = (ballZ: number, low: number, originX: number): Pt => [originX + ballZ * WORLD_SCALE, GROUND - 4.2 - low * WORLD_SCALE];
 
 type Pt = readonly [number, number];
 type Seg = { c: "M" | "C" | "Z"; p: Pt[] };
@@ -137,7 +139,7 @@ type Measure = {
   spine: number;
   head: number;
   arm: Record<Side, [number, number]>;
-  foot: Record<Side, { ankleZ: number; pitch: number; toe: number; low: number }>;
+  foot: Record<Side, { ballZ: number; pitch: number; toe: number; low: number }>;
 };
 const ang = (dz: number, dy: number): number => Math.atan2(dz, -dy);
 const measure = (p: Pose): Measure => {
@@ -148,7 +150,7 @@ const measure = (p: Pose): Measure => {
     spine,
     head: wrap(Math.PI - ang(...v("neck_01", "head_leaf")) - spine),
     arm: { l: [0, 0], r: [0, 0] },
-    foot: { l: { ankleZ: 0, pitch: 0, toe: 0, low: 0 }, r: { ankleZ: 0, pitch: 0, toe: 0, low: 0 } },
+    foot: { l: { ballZ: 0, pitch: 0, toe: 0, low: 0 }, r: { ballZ: 0, pitch: 0, toe: 0, low: 0 } },
   };
   for (const s of ["l", "r"] as const) {
     const up = ang(...v(`upperarm_${s}`, `lowerarm_${s}`));
@@ -157,7 +159,7 @@ const measure = (p: Pose): Measure => {
     const foot = v(`foot_${s}`, `ball_${s}`);
     const toe = v(`ball_${s}`, `ball_leaf_${s}`);
     m.foot[s] = {
-      ankleZ: p[`foot_${s}`][2] - p.pelvis[2],
+      ballZ: p[`ball_${s}`][2],
       pitch: Math.atan2(-foot[1], foot[0]),
       toe: Math.atan2(-toe[1], toe[0]),
       low: Math.min(p[`ball_${s}`][1], p[`ball_leaf_${s}`][1]),
@@ -180,7 +182,7 @@ const CLOTH: Record<string, [number, number]> = {
 
 export type JayLook = {
   /** Poses him: the skeleton, the way he faces, the motion (for the cloth), seconds since the last draw. */
-  draw(pose: Pose, facing: -1 | 1, motion: string, dt: number): void;
+  draw(pose: Pose, facing: -1 | 1, motion: string, dt: number, grip?: { x: number; y: number; progress: number; nearOnly?: boolean }): void;
   /** Places him in a w × h box: the feet on the middle of its bottom, moved by `offset` (px). */
   place(w: number, h: number, offset?: { x: number; y: number }): void;
   readonly el: HTMLCanvasElement;
@@ -461,8 +463,8 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
     };
     let maxY = -Infinity;
     for (const s of FOOT) for (const q of s.p) maxY = Math.max(maxY, local(q)[1]);
-    const lift = Math.max(0, f.low) * scale;
-    const ankle: Pt = [hip[0] + f.ankleZ * scale, GROUND - 4.2 - maxY - lift];
+    const contact = jayFootContact(f.ballZ, f.low, JAY_ANCHOR.x - top.at[0]);
+    const ankle: Pt = [contact[0] - local([54, 51])[0], contact[1] - maxY];
     const knee = solveKnee(hip, ankle);
     const calfLen = Math.hypot(...sub2(ankle, knee));
     const topAt = mix2(knee, ankle, 1 - Math.min((near ? 62 : 55) / calfLen, 0.8));
@@ -513,14 +515,12 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
   };
 
   const r = measure(rest);
-  const thigh = Math.hypot(...([0, 1, 2] as const).map((k) => rest.thigh_l[k] - rest.calf_l[k]));
-  const calf = Math.hypot(...([0, 1, 2] as const).map((k) => rest.calf_l[k] - rest.foot_l[k]));
-  const scale = LEG_ART / (thigh + calf); // art units per lab metre
-  const sleeveBend = (shoulder: number, elbow: number, k: number, amp: number, extra: Pt) => {
+  const scale = WORLD_SCALE;
+  const sleeveBend = (shoulder: number, elbow: number, k: number, amp: number, extra: Pt, target?: Pt, weight = 1) => {
     const pivot: Pt = [209, 620];
     const lag = Math.sin(k - 0.88) * amp;
     const cuff = Math.sin(k - 1.42) * amp;
-    const bend = (p: Pt): Pt => {
+    const natural = (p: Pt): Pt => {
       const q = smooth((p[1] - 548) / 222);
       const edge = clamp((p[0] - 205) / 105, -1, 1);
       const a = around(p, pivot, elbow * smooth((p[1] - 555) / 155));
@@ -528,6 +528,8 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
       const dy = q * q * (17 * cuff * edge - 13 * amp + 17 * amp * Math.sin(k - 1.1 + edge * 2.3));
       return [a[0] + dx, a[1] + dy];
     };
+    const delta = target ? mul2(sub2(around(sub2(target, extra), [205, 497], -shoulder), natural([231, 760])), weight) : [0, 0] as Pt;
+    const bend = (p: Pt): Pt => add2(natural(p), mul2(delta, smooth((p[1] - 548) / (760 - 548))));
     rig.bend = bend;
     rig.hand = { at: bend([231, 760]), deg: elbow };
     rig.sleeve = { shoulder, elbow, k, extra };
@@ -547,7 +549,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
       canvas.style.left = `${f1(w / 2 + offset.x - (JAY_ANCHOR.x - VIEW.x) * JAY_PX_PER_UNIT)}px`;
       canvas.style.top = `${f1(h + offset.y - (JAY_ANCHOR.y - VIEW.y) * JAY_PX_PER_UNIT)}px`;
     },
-    draw(pose, facing, motion, dt) {
+    draw(pose, facing, motion, dt, grip) {
       const ratio = Math.min(4, Math.max(1, win.devicePixelRatio || 1));
       if (ratio !== dpr) {
         dpr = ratio;
@@ -605,13 +607,17 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
         return [-wrap(up - rup) * DEG, -wrap(el - rel) * DEG];
       };
       // The far sleeve first, darker and behind the robe; then the rest in the art's order.
+      const localGrip = grip ? around(
+        [JAY_ANCHOR.x - top.at[0] + grip.x / JAY_PX_PER_UNIT - hipX, GROUND - grip.y / JAY_PX_PER_UNIT - bob],
+        [223, 843], -lean,
+      ) : undefined;
       const [fs, fe] = armAngles("r");
-      sleeveBend(fs, fe, k + Math.PI, amp, [22, -8]);
+      sleeveBend(fs, fe, k + Math.PI, amp, [22, -8], grip?.nearOnly ? undefined : localGrip, grip ? 1 - smooth((grip.progress - 0.48) / 0.18) : 0);
       drawArt(arm, { ...base, shade: 0.14 });
       for (const a of body) {
         if (a === arm) {
           const [ns, ne] = armAngles("l");
-          sleeveBend(ns, ne, k, amp, [0, 0]);
+          sleeveBend(ns, ne, k, amp, [0, 0], localGrip, grip ? 1 - smooth((grip.progress - 0.6) / 0.18) : 0);
         }
         drawArt(a, base);
       }

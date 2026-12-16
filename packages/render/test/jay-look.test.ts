@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { Window } from "happy-dom";
 import { beforeEach, describe, expect, it } from "vitest";
-import { JAY_HEIGHT_PX, JAY_M_PER_PX, JAY_PX_PER_UNIT, createJayDriver, jayBody, createJayLook, jayRest, makeMovement, makeRig, parsePath, pathD, readJayArt, type ClipData, type JayInput } from "../src/jay/index.js";
+import { JAY_HEIGHT_PX, JAY_M_PER_PX, JAY_GRIP_PX, jayFootContact, JAY_PX_PER_UNIT, createJayDriver, jayBody, createJayLook, jayRest, makeMovement, makeRig, parsePath, pathD, readJayArt, type ClipData, type JayInput } from "../src/jay/index.js";
 
 const clips = JSON.parse(readFileSync(new URL("../../../apps/extension/assets/jay/clips.json", import.meta.url), "utf8")) as ClipData;
 const svg = readFileSync(new URL("../../../apps/extension/assets/jay/jay-profile.svg", import.meta.url), "utf8");
@@ -53,12 +53,12 @@ describe("Jay's driver", () => {
 
   it("hangs with his hands on the corner: his drawn feet move, the box doesn't", () => {
     const f = run([{ contact: "ledge", side: 1, ledge: { dx: 8, dy: 46 } }]);
-    // The lab grips 0.47 m ahead of and 1.57 m above his feet; the corner is 8 px ahead and 46 px up.
-    expect(f.offset.x).toBeCloseTo(8 - 0.47 / JAY_M_PER_PX, 6);
-    expect(f.offset.y).toBeCloseTo(1.57 / JAY_M_PER_PX - 46, 6);
+    // The art uses a calibrated palm socket; the corner is 8 px ahead and 46 px up.
+    expect(f.offset.x).toBeCloseTo(8 - JAY_GRIP_PX.x, 6);
+    expect(f.offset.y).toBeCloseTo(JAY_GRIP_PX.y - 46, 6);
     const hand = Math.max(f.pose.hand_l[1], f.pose.hand_r[1]);
     expect(Math.abs(hand - 1.57)).toBeLessThan(0.08);
-    expect(run([{ contact: "ledge", side: -1, facing: 1, ledge: { dx: 8, dy: 46 } }]).offset.x).toBeCloseTo(-(8 - 0.47 / JAY_M_PER_PX), 6);
+    expect(run([{ contact: "ledge", side: -1, facing: 1, ledge: { dx: 8, dy: 46 } }]).offset.x).toBeCloseTo(-(8 - JAY_GRIP_PX.x), 6);
     expect(run([{ vx: 200 }]).offset).toEqual({ x: 0, y: 0 });
   });
 
@@ -76,6 +76,25 @@ describe("Jay's driver", () => {
 
   it("has a drawn body 220 px tall on the box's feet", () => {
     expect(jayBody({ x: 10, y: 100, w: 54, h: 44 })).toEqual({ x: 10, y: 144 - JAY_HEIGHT_PX, w: 54, h: JAY_HEIGHT_PX });
+  });
+
+  it("resets to a fresh driver, including phase, mode and world filters", () => {
+    const d = createJayDriver(movement, speeds);
+    for (let k = 0; k < 253; k++) d.step({ ...still, vx: 220 }, 1 / 60);
+    d.reset();
+    expect(d.step({ ...still, vx: 220 }, 1 / 60)).toEqual(createJayDriver(movement, speeds).step({ ...still, vx: 220 }, 1 / 60));
+  });
+
+  it("continues a moving landing into the appropriate gait", () => {
+    const d = createJayDriver(movement, speeds);
+    d.step({ ...still, contact: "air", vy: 900 }, 1 / 60);
+    expect(d.step({ ...still, vx: 420, locomotion: "sprint" }, 1 / 60).motion).toBe("sprint");
+  });
+
+  it("ends the climb on the standing root with planted feet", () => {
+    const f = run([{ contact: "ledge", side: 1, ledge: { dx: 8, dy: 46 } }, { climb: 1, side: 1, ledge: { dx: -27, dy: 0 } }]);
+    expect(Math.abs(f.offset.x) + Math.abs(f.offset.y)).toBeLessThan(1e-6);
+    expect(Math.abs(Math.min(f.pose.ball_l[1], f.pose.ball_leaf_l[1]))).toBeLessThan(0.02);
   });
 
   it("gives finite poses at any frame time", () => {
@@ -276,6 +295,16 @@ describe("Jay's look", () => {
     expect(look.el.width).toBe(Math.ceil(1240 * JAY_PX_PER_UNIT * 2));
     expect(look.el.height).toBe(Math.ceil(1440 * JAY_PX_PER_UNIT * 2));
     expect(named("=width")).toEqual([]); // sizing is on the element, not the context
+  });
+
+  it("projects signed foot contacts at the same world scale as the driver", () => {
+    const a = jayFootContact(0, 0, 264);
+    const b = jayFootContact(0.1, -0.1, 264);
+    expect((b[0] - a[0]) * JAY_PX_PER_UNIT).toBeCloseTo(0.1 / JAY_M_PER_PX, 6);
+    expect((b[1] - a[1]) * JAY_PX_PER_UNIT).toBeCloseTo(0.1 / JAY_M_PER_PX, 6);
+    const r = jayRest(movement);
+    const len = (a: readonly number[], b: readonly number[]) => Math.hypot(...a.map((v, k) => v - b[k]!));
+    expect(275 / (len(r.thigh_l, r.calf_l) + len(r.calf_l, r.foot_l)) * JAY_PX_PER_UNIT).toBeCloseTo(1 / JAY_M_PER_PX, 6);
   });
 
   it("stands 220 px tall, hat tip to slippers", () => {

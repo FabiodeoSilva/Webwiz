@@ -35,7 +35,7 @@ import {
   type Settle,
   type Throw as ThrowMsg,
 } from "@webwiz/protocol";
-import { createPropView, isImageUrl, setPageLook, type DocumentLayer, type PageBox, type PageLook, type PropLook, type PropView } from "@webwiz/render";
+import { JAY_CARRY_PX, createPropView, isImageUrl, setPageLook, type DocumentLayer, type PageBox, type PageLook, type PropLook, type PropView } from "@webwiz/render";
 import { createPhysics, type ClassifierRule, type Hit, type Hitter, type Level, type Physics, type PropSurface, type Wizard } from "@webwiz/sim";
 import { createHoles, type HolesStatus } from "./holes";
 
@@ -487,7 +487,7 @@ export const createProps = (o: PropsOptions) => {
         const w = wizardAt;
         const at = prop.from === "page" && prop.target
           ? { x: prop.target.box.x + prop.target.box.w / 2, y: prop.target.box.y + prop.target.box.h / 2 }
-          : { x: w ? w.x + w.w / 2 : 0, y: w ? w.y - prop.size.h / 2 - 2 : 0 };
+          : w ? carryAt(w, prop) : { x: 0, y: 0 };
         prop.body = p.addProp({ kind: prop.snapshot.kind, x: at.x, y: at.y, w: prop.size.w, h: prop.size.h });
       }
       prop.phase = "carried";
@@ -512,8 +512,8 @@ export const createProps = (o: PropsOptions) => {
   };
 
   /** Where a put-down prop's centre goes: just in front of the wizard's feet, its bottom on his line, inside the page. */
-  /** Where a prop in hand is centred: over the wizard's head (his box's top centre, 2 px above). */
-  const carryAt = (w: { x: number; y: number; w: number }, p: Prop) => ({ x: w.x + w.w / 2, y: w.y - p.size.h / 2 - 2 });
+  /** The prop's bottom meets the painted hand; the kinematic body uses the same fixed socket. */
+  const carryAt = (w: { x: number; y: number; w: number; h: number }, p: Prop) => ({ x: w.x + w.w / 2, y: w.y + w.h - JAY_CARRY_PX - p.size.h / 2 });
   /** How far the drawn prop in hand has moved relative to the drawn wizard since it was taken (end-to-end checks: 0). */
   let carryDrift: { obj: ObjectId; first: { x: number; y: number }; frames: number; max: number } | null = null;
 

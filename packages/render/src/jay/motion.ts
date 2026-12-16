@@ -144,10 +144,10 @@ const kneePole = (p: Pose, s: Side): Vec3 => {
   return [A[0], A[1] - 0.17, A[2] + 0.85];
 };
 /** Moves one foot up (dy > 0) or down, keeping its angle: the leg bends or reaches, and stops short where it can't. */
-export const shiftFoot = (p: Pose, s: Side, dy: number): void => {
-  if (Math.abs(dy) < 1e-6) return;
+export const shiftFoot = (p: Pose, s: Side, dy: number, dz = 0): void => {
+  if (Math.abs(dy) + Math.abs(dz) < 1e-6) return;
   const C = p[`foot_${s}`];
-  limb(p, legNames(s), [C[0], C[1] + dy, C[2]], kneePole(p, s), 1);
+  limb(p, legNames(s), [C[0], C[1] + dy, C[2] + dz], kneePole(p, s), 1);
 };
 /** Lowers his body (dy < 0) with his feet kept where they are: the knees take it. */
 export const sinkBody = (p: Pose, dy: number): void => {

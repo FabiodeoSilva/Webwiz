@@ -28,6 +28,8 @@ export type ReachOptions = {
   scroll(): Point;
   /** Clicks count only while playing (not while the pause menu is open). */
   active(): boolean;
+  /** A held prop throws immediately; double-click disambiguation is only for grabbing. */
+  holding?(): boolean;
   /** A click in the ring, at a document point: a character, or (double click) its word. */
   click(at: Point, grain: "character" | "word"): void;
 };
@@ -75,6 +77,7 @@ export const createReach = (o: ReachOptions) => {
   // Clicks on anything of ours inside the ring (the ring, or a hole's catcher in it);
   // a single click waits out the double-click time.
   let timer = 0;
+  let threwAt = -Infinity;
   o.disposables.add(() => win.clearTimeout(timer));
   o.disposables.listen(o.layer.root, "click", (event) => {
     const e = event as MouseEvent;
@@ -83,11 +86,21 @@ export const createReach = (o: ReachOptions) => {
     e.stopPropagation(); // ours: the page's listeners don't hear a click it never got
     if (!o.active() || e.button !== 0) return;
     win.clearTimeout(timer);
+    if (o.holding?.()) {
+      if (e.detail >= 2 && o.now() - threwAt <= RING_CLICK_WAIT_MS) return;
+      threwAt = o.now();
+      o.click(at, "character");
+      return;
+    }
+    if (e.detail >= 2 && o.now() - threwAt <= RING_CLICK_WAIT_MS) return;
     if (e.detail >= 2) {
       o.click(at, "word");
       return;
     }
-    timer = win.setTimeout(() => o.click(at, "character"), RING_CLICK_WAIT_MS);
+    timer = win.setTimeout(() => {
+      // The player may have moved, paused or acquired an item during the wait.
+      if (o.active() && !o.holding?.() && centre && Math.hypot(at.x - centre.x, at.y - centre.y) <= RING_PX) o.click(at, "character");
+    }, RING_CLICK_WAIT_MS);
   });
 
   return {

@@ -19,8 +19,10 @@ import { createCommandLog } from "@webwiz/effects";
 import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
 import { CLIMB_MS, climbOffset, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type WizardPose } from "@webwiz/render";
-import { FIXED_DT, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, stepBugs, stepSpiders, type Bug, type Level, type PropSurface, type Spider, type Swarm, type World } from "@webwiz/sim";
+import { FIXED_DT, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, stepBugs, stepSpiders, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
 import { createKeyInput, isTyping } from "./input";
+import { floorProbe } from "./floor-probe";
+export { floorProbe } from "./floor-probe";
 import type { Props, PropsStatus } from "./props";
 import type { LinkTravel, LinkTravelStatus } from "./links";
 import type { HitReactions, ReactionsStatus } from "./reactions";
@@ -31,37 +33,6 @@ import type { Targeting, TargetingStatus } from "./targeting";
  * frame before the game is playable, 2 ms during play. The unit of work is a
  * line, so a frame overruns its budget by one line at most.
  */
-/** How far above his feet a surface still counts as under him (a tilted prop's edge), below, and across, px. */
-const FLOOR_UP_PX = 10;
-const FLOOR_DOWN_PX = 120;
-const FLOOR_ACROSS_PX = 80;
-
-/**
- * What's under the wizard's drawn feet, for his drawing only (each foot on what's under it, his
- * legs reaching for a landing): the highest line, box top or prop edge under a point dx px across
- * from his feet, as px below them, or null for none near. Read once a frame from the level.
- */
-export const floorProbe = (level: Level, surfaces: readonly PropSurface[], fx: number, fy: number) => {
-  const y0 = fy - FLOOR_UP_PX;
-  const y1 = fy + FLOOR_DOWN_PX;
-  const x0 = fx - FLOOR_ACROSS_PX;
-  const x1 = fx + FLOOR_ACROSS_PX;
-  const edges: (readonly [number, number, number, number])[] = [];
-  for (const p of level.platformsIn(x0, y0, x1, y1)) edges.push([p.x0, p.y, p.x1, p.y]);
-  for (const b of level.solidsIn(x0, y0, x1, y1)) edges.push([b.x, b.y, b.x + b.w, b.y]);
-  for (const s of surfaces) for (let k = 1; k < s.edge.length; k++) edges.push([s.edge[k - 1]![0], s.edge[k - 1]![1], s.edge[k]![0], s.edge[k]![1]]);
-  return (dx: number): number | null => {
-    const x = fx + dx;
-    let best: number | null = null;
-    for (const [ax, ay, bx, by] of edges) {
-      if (x < ax || x > bx) continue;
-      const y = bx > ax ? ay + ((by - ay) * (x - ax)) / (bx - ax) : Math.min(ay, by);
-      if (y >= y0 && y <= y1 && (best === null || y < best)) best = y;
-    }
-    return best === null ? null : best - fy;
-  };
-};
-
 export const SCAN_BUDGET_MS = { loading: 8, playing: 2 } as const;
 /** Scan frame times kept for the budget check, per phase. */
 const MAX_FRAME_RECORDS = 20_000;
@@ -90,7 +61,7 @@ export type PlayOptions = {
   disposables: Disposables;
   screen: ScreenLayer;
   /** Draws the wizard at a document position (its box is w × h), in a pose (B2-06). */
-  draw(x: number, y: number, w: number, h: number, pose: WizardPose, look: JayInput | null): void;
+  draw(x: number, y: number, w: number, h: number, pose: WizardPose, look: JayInput | null): { x: number; y: number } | void;
   /** Where a throw aims: the pointer if the mouse moved lately, else null (forward). */
   aim(): { x: number; y: number } | null;
   /** Runs one frame's work; a crash in it ends the game. */
@@ -266,8 +237,10 @@ export const startPlay = (o: PlayOptions) => {
       return;
     }
     relayoutProps = true;
+    climb = null;
+    hangCorner = null;
     if (renormalized) o.props.textChanged();
-    if (swarm) swarm.bugs = []; // their lines are the old level's
+    if (swarm) { swarm.bugs = []; swarm.spiders = []; } // IDs belong to the old level
     if (renormalized) {
       world.level = level;
       detach(world.wizard); // the text moved: air, every contact and lock cleared (ADR-025, decision 4)
@@ -366,9 +339,12 @@ export const startPlay = (o: PlayOptions) => {
       o.props.step(world.wizard);
       world.surfaces = o.props.surfaces();
       world.wizard.hands = o.props.handsBusy() ? "carrying" : "empty"; // read from props (ADR-025, decision 4)
-      const hung = world.wizard.contact.kind === "ledge";
+      const before = world.wizard.contact;
+      const hung = before.kind === "ledge";
+      if (before.kind === "ledge") hangCorner = { x: before.corner.x, y: before.corner.y, side: before.side };
       for (const e of step(world, commands, FIXED_DT)) if (e.t === "landedOnProp") o.props.landedOn(e.prop, e.speed);
       if (hung && world.wizard.contact.kind === "ground") climb = startClimb(prev, world.wizard, win.performance.now());
+      else if (climb && (world.wizard.contact.kind !== "ground" || Math.abs(world.wizard.vx) > 10 || Math.abs(world.wizard.vy) > 10)) climb = null;
       if (grabbed) o.props.press(world.wizard, { kind: "grab", at: o.targeting.grabPoint(), aim: o.aim() });
       o.reactions.queue(o.props.takeHits(), world.level);
       if (swarm && o.combat) {
@@ -383,6 +359,8 @@ export const startPlay = (o: PlayOptions) => {
             detach(world.wizard);
             Object.assign(world.wizard, { x: o.spawn.x, y: o.spawn.y, vx: 0, vy: 0 });
             prev = { x: o.spawn.x, y: o.spawn.y };
+            climb = null;
+            hangCorner = null;
             resetSwarm(swarm, tuning);
           }
         }
@@ -403,7 +381,7 @@ export const startPlay = (o: PlayOptions) => {
     const seen = o.targeting.lookAt();
     const look: JayInput = {
       contact: c.kind,
-      side: c.kind === "wall" || c.kind === "ledge" ? c.side : 0,
+      side: corner ? corner.side : c.kind === "wall" || c.kind === "ledge" ? c.side : 0,
       vx: w.vx,
       vy: w.vy,
       facing: w.facing,
@@ -414,11 +392,16 @@ export const startPlay = (o: PlayOptions) => {
       dropping: w.droppingThrough !== null || w.droppingProp !== null,
       climb: climb ? Math.min(1, Math.max(0, (now - climb.start) / CLIMB_MS)) : null,
       ledge: corner ? { dx: (corner.x - (drawn.x + w.w / 2)) * corner.side, dy: drawn.y + w.h - corner.y } : null,
-      floor: floorProbe(world.level, world.surfaces, drawn.x + w.w / 2, drawn.y + w.h),
+      floor: floorProbe(world.level, world.surfaces, drawn.x + w.w / 2, drawn.y + w.h, {
+        grounded: c.kind === "ground",
+        ...(c.kind === "ground" && c.surface.kind === "platform" ? { supportPlatform: c.surface.id } : {}),
+        droppingPlatform: w.droppingThrough, droppingProp: w.droppingProp,
+        passThroughLines: tuning.density === "C" && w.vy > tuning.fallThroughSpeed,
+      }),
       look: seen ? { dx: seen.x - (drawn.x + w.w / 2), dy: seen.y - (drawn.y + w.h) } : null,
       width: w.w,
     };
-    o.draw(drawn.x, drawn.y, w.w, w.h, pose, look);
+    visualOffset = o.draw(drawn.x, drawn.y, w.w, w.h, pose, look) ?? { x: 0, y: 0 };
     o.props.draw({ x: drawn.x, y: drawn.y, w: w.w, h: w.h });
     if (swarm && o.combat) o.combat.draw({ bugs: swarm.bugs, spiders: swarm.spiders, hearts: swarm.hearts, maxHearts: tuning.hearts, safe: swarm.safe > 0 });
     drawsThisFrame++;
@@ -441,6 +424,7 @@ export const startPlay = (o: PlayOptions) => {
   };
   /** Where the wizard was drawn this frame: the camera follows what the player sees. */
   let drawn: { x: number; y: number } | null = null;
+  let visualOffset = { x: 0, y: 0 };
   const cameraWork = (view: { scrollX: number; scrollY: number; width: number; height: number }, dt: number) => {
     if (!world) return;
     // The player scrolled and the viewport hasn't been read since (it's read after the
@@ -449,7 +433,7 @@ export const startPlay = (o: PlayOptions) => {
     if (userScrolled && viewportStale) return;
     const w = world.wizard;
     const result = planCamera(camera, {
-      wizard: jayBody({ x: drawn?.x ?? w.x, y: drawn?.y ?? w.y, w: w.w, h: w.h }), // his drawn body, centred
+      wizard: jayBody({ x: (drawn?.x ?? w.x) + visualOffset.x, y: (drawn?.y ?? w.y) + visualOffset.y, w: w.w, h: w.h }), // his drawn body, centred
       wizardVy: w.vy,
       view,
       doc: { width: world.level.width, height: world.level.height },
@@ -574,13 +558,13 @@ export const startPlay = (o: PlayOptions) => {
     e.preventDefault();
     e.stopPropagation();
     if (down) keysTaken++;
-    if (down && action === "recenter") recenter = true;
-    if (down && action === "cycle") o.targeting.cycle();
-    if (down && action === "inspect") o.targeting.inspect();
-    if (down && action === "interact" && world) o.links.press(world.wizard);
-    if (down && action === "putDown" && world) o.props.press(world.wizard, { kind: "putDown" });
-    if (down && action === "travel") o.links.travelHeld();
-    if (down && action === "keys" && !e.repeat) o.keysCard?.toggle();
+    if (down && !e.repeat && action === "recenter") recenter = true;
+    if (down && !e.repeat && action === "cycle") o.targeting.cycle();
+    if (down && !e.repeat && action === "inspect") o.targeting.inspect();
+    if (down && !e.repeat && action === "interact" && world) o.links.press(world.wizard);
+    if (down && !e.repeat && action === "putDown" && world) o.props.press(world.wizard, { kind: "putDown" });
+    if (down && !e.repeat && action === "travel") o.links.travelHeld();
+    if (down && !e.repeat && action === "keys") o.keysCard?.toggle();
   };
   disposables.listen(win, "keydown", onKey(true), { capture: true });
   disposables.listen(win, "keyup", onKey(false), { capture: true });
