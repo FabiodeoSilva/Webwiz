@@ -4,7 +4,7 @@
 // latency build, 250 ms.
 import { readFileSync } from "node:fs";
 import type { Worker } from "@playwright/test";
-import { TOAST_MS } from "../lib/game";
+import { TOAST_MS } from "../lib/timings";
 import { articleUrl, expect, gameCall, gameStatus, htmlChildren, pageLooks, pierceTexts, reloadExtension, serialize, test, toggleGame, workerState } from "./fixtures";
 import { headingPoint } from "./support/grab";
 

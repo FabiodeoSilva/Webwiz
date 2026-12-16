@@ -18,7 +18,7 @@ import { DEFAULT_BINDINGS } from "@webwiz/content";
 import { createCommandLog } from "@webwiz/effects";
 import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
-import { climbOffset, initialCamera, planCamera, startClimb, WIZARD_SIZE, type Climb, type ScreenLayer, type WizardPose } from "@webwiz/render";
+import { CLIMB_MS, climbOffset, initialCamera, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type WizardPose } from "@webwiz/render";
 import { FIXED_DT, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, stepBugs, stepSpiders, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
 import { createKeyInput, isTyping } from "./input";
 import type { Props, PropsStatus } from "./props";
@@ -59,7 +59,7 @@ export type PlayOptions = {
   disposables: Disposables;
   screen: ScreenLayer;
   /** Draws the wizard at a document position (its box is w × h), in a pose (B2-06). */
-  draw(x: number, y: number, w: number, h: number, pose: WizardPose): void;
+  draw(x: number, y: number, w: number, h: number, pose: WizardPose, look: JayInput | null): void;
   /** Where a throw aims: the pointer if the mouse moved lately, else null (forward). */
   aim(): { x: number; y: number } | null;
   /** Runs one frame's work; a crash in it ends the game. */
@@ -177,6 +177,7 @@ export const startPlay = (o: PlayOptions) => {
   let prev = { x: o.spawn.x, y: o.spawn.y };
   /** A ledge climb being drawn (B2-06): the sim has him on top already; the drawing catches up. */
   let climb: Climb | null = null;
+  let hangCorner: { x: number; y: number; side: -1 | 1 } | null = null;
   let camera = initialCamera;
   let recenter = false;
   let userScrolled = false;
@@ -364,7 +365,25 @@ export const startPlay = (o: PlayOptions) => {
     // A climb draws from the hang, not between steps: the step that climbed is already in prev.
     drawn = climb ? { x: w.x + off.x, y: w.y + off.y } : { x: prev.x + (w.x - prev.x) * plan.alpha, y: prev.y + (w.y - prev.y) * plan.alpha };
     const pose = climb ? "climb" : w.contact.kind === "ledge" ? "hang" : w.locomotion === "slide" ? "slide" : w.posture === "crouch" ? "crouch" : "stand";
-    o.draw(drawn.x, drawn.y, w.w, w.h, pose);
+    const c = w.contact;
+    if (c.kind === "ledge") hangCorner = { x: c.corner.x, y: c.corner.y, side: c.side };
+    // The ledge he hangs from or climbs over, from his feet: dx toward his side, dy up.
+    const corner = c.kind === "ledge" || climb ? hangCorner : null;
+    const look: JayInput = {
+      contact: c.kind,
+      side: c.kind === "wall" || c.kind === "ledge" ? c.side : 0,
+      vx: w.vx,
+      vy: w.vy,
+      facing: w.facing,
+      posture: w.posture,
+      locomotion: w.locomotion,
+      carrying: w.hands === "carrying",
+      airJumpsLeft: w.airJumpsLeft,
+      dropping: w.droppingThrough !== null || w.droppingProp !== null,
+      climb: climb ? Math.min(1, Math.max(0, (now - climb.start) / CLIMB_MS)) : null,
+      ledge: corner ? { dx: (corner.x - (drawn.x + w.w / 2)) * corner.side, dy: drawn.y + w.h - corner.y } : null,
+    };
+    o.draw(drawn.x, drawn.y, w.w, w.h, pose, look);
     o.props.draw({ x: drawn.x, y: drawn.y, w: w.w, h: w.h });
     if (swarm && o.combat) o.combat.draw({ bugs: swarm.bugs, spiders: swarm.spiders, hearts: swarm.hearts, maxHearts: tuning.hearts, safe: swarm.safe > 0 });
     drawsThisFrame++;
@@ -504,7 +523,7 @@ export const startPlay = (o: PlayOptions) => {
     raf = win.requestAnimationFrame(frame);
   };
   disposables.add(() => win.cancelAnimationFrame(raf));
-  o.draw(o.spawn.x, o.spawn.y, WIZARD_SIZE.w, WIZARD_SIZE.h, "stand");
+  o.draw(o.spawn.x, o.spawn.y, WIZARD_SIZE.w, WIZARD_SIZE.h, "stand", null);
   resume();
 
   // Input (Section 5.11): bound keys are ours, unless focus is in a text field or a
