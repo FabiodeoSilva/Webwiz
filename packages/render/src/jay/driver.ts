@@ -2,7 +2,7 @@
 // it, the gait phase by distance travelled, and the lab's short cross-fades at changes (ported
 // from the movement lab 03.1's posePlan / desiredPose / presenter). Presentation memory only:
 // nothing here feeds back into the sim. Pure: time arrives as dt.
-import { GAITS, isGait, worldBlend, type MotionId, type Movement, type Surroundings } from "./motion.js";
+import { footHeight, GAITS, isGait, leanUpper, shiftFoot, sinkBody, tiltHead, worldBlend, type MotionId, type Movement, type Surroundings } from "./motion.js";
 import { clamp, lerp, mod, smooth, JOINTS, type Pose, type Vec3 } from "./skeleton.js";
 
 /** What the driver reads from the sim each drawn frame (px, px/s, y down). */
@@ -23,6 +23,15 @@ export type JayInput = {
   climb: number | null;
   /** Hanging or climbing: the ledge's corner from his feet (px; dx toward his side, dy up). */
   ledge: { dx: number; dy: number } | null;
+  /**
+   * The world under him: the surface under a point dx px across from his feet (+ right), as px
+   * below his feet (negative above), or null for none near. Absent: flat ground everywhere.
+   */
+  floor?: ((dx: number) => number | null) | null;
+  /** What he looks at, px from his feet (screen axes, y down), or null. */
+  look?: { dx: number; dy: number } | null;
+  /** His box's width, px: a wall he's on is half of it from his feet. */
+  width?: number;
 };
 
 /** The game's speeds, which the lab's gait speeds map onto. */
@@ -36,9 +45,24 @@ export const JAY_M_PER_PX = 1.75 / JAY_HEIGHT_PX;
 export const jayBody = (b: { x: number; y: number; w: number; h: number }) => ({ x: b.x, y: b.y + b.h - JAY_HEIGHT_PX, w: b.w, h: JAY_HEIGHT_PX });
 /** Where the lab's hang grips, m from his feet: forward and up. */
 const LAB_GRIP = { z: 0.47, top: 1.57 } as const;
+/** How far a planted foot steps down (past an edge, into a hole) or up (a tilted prop), m. */
+const STEP_DOWN = 0.3;
+const STEP_UP = 0.12;
+/** Lean per px/s² of forward acceleration, rad (a full start leans him 0.2 rad), and the most. */
+const LEAN_PER_ACCEL = 1 / 12000;
+const LEAN_MAX = 0.22;
+/** The landing spring: stiffness (rad/s) and the sink speed of a landing at full fall speed, m/s. */
+const LAND_OMEGA = 14;
+const LAND_SINK = 3.6;
+/** Smoothing times, s: acceleration as felt, and the head's turn. */
+const ACCEL_TAU = 0.12;
+const HEAD_TAU = 0.12;
 
-/** A posed frame; `offset` moves his drawn feet off the box's (px, screen axes): hanging, his hands are on the corner. */
-export type JayFrame = { pose: Pose; facing: -1 | 1; motion: MotionId; offset: { x: number; y: number } };
+/**
+ * A posed frame; `offset` moves his drawn feet off the box's (px, screen axes): hanging, his hands
+ * are on the corner. `lean` is how far he leans with his acceleration, rad (+ forward).
+ */
+export type JayFrame = { pose: Pose; facing: -1 | 1; motion: MotionId; offset: { x: number; y: number }; lean: number };
 
 /** His rest pose, standing: the measure every drawn angle is taken from. */
 export const jayRest = (movement: Movement): Pose =>
@@ -62,6 +86,14 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
   let elapsed = 0;
   let key = "";
   let lastFacing: -1 | 1 = 1;
+  // The world passes' memory: felt acceleration, the landing spring, the head's turn.
+  let lastVx: number | null = null;
+  let lastVy = 0;
+  let accel = 0;
+  let landDur = 0.21;
+  let sink = 0;
+  let sinkV = 0;
+  let head = 0;
 
   /** The game's speed as the lab's: walk, run and sprint speeds line up with its gaits'. */
   const labSpeed = (px: number): number => {
@@ -121,6 +153,8 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
       landTime = airTime = idleTime = modeTime = 0;
       lastContact = "ground";
       lastAirJumps = Infinity;
+      lastVx = null;
+      lastVy = accel = sink = sinkV = head = 0;
     },
     step(i: JayInput, dtIn: number): JayFrame {
       const dt = Math.max(0, Math.min(0.1, dtIn));
@@ -140,7 +174,25 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
         if (lastContact !== "air") airTime = 0;
         airTime += dt;
       }
-      if (i.contact === "ground" && lastContact === "air") landTime = 0.21;
+      if (i.contact === "ground" && lastContact === "air") {
+        // A landing as hard as the fall: a longer settle and a deeper sink at full fall speed.
+        const impact = clamp(lastVy / speeds().maxFallSpeed);
+        landDur = landTime = 0.08 + 0.13 * impact;
+        sinkV = Math.min(sinkV, -LAND_SINK * impact);
+      }
+      lastVy = i.vy;
+      // Acceleration as he feels it (smoothed): the lean.
+      if (dt > 0) {
+        const raw = lastVx === null ? 0 : (i.vx - lastVx) / dt;
+        accel += (raw - accel) * (1 - Math.exp(-dt / ACCEL_TAU));
+      }
+      lastVx = i.vx;
+      // The landing spring, critically damped, in small steps.
+      for (let left = dt; left > 1e-9; left -= 1 / 240) {
+        const h = Math.min(left, 1 / 240);
+        sinkV += (-LAND_OMEGA * LAND_OMEGA * sink - 2 * LAND_OMEGA * sinkV) * h;
+        sink += sinkV * h;
+      }
       lastContact = i.contact;
       lastAirJumps = i.contact === "air" ? i.airJumpsLeft : Infinity;
 
@@ -162,7 +214,7 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
       if (i.contact === "ground") phase = mod(phase + (Math.abs(i.vx) * JAY_M_PER_PX * dt) / gait.stride);
 
       // The pose: a landing plays the jump's last keys; gaits blend by speed.
-      let p0 = landTime > 0 && mode === "jump" && i.contact === "ground" ? { id: "jump" as MotionId, u: 0.79 + 0.21 * (1 - landTime / 0.21) } : plan(i);
+      let p0 = landTime > 0 && mode === "jump" && i.contact === "ground" ? { id: "jump" as MotionId, u: 0.79 + 0.21 * (1 - landTime / landDur) } : plan(i);
       let p: Pose;
       if (p0.id === "walk") {
         const gaitPose = movement.pose("walk", p0.u, time, STRENGTH);
@@ -191,16 +243,59 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
       // Hanging or climbing, the lab grips where it always does; his drawn feet move so his hands meet the corner.
       const gripping = (p0.id === "hang" || p0.id === "climb") && i.ledge !== null;
       const offset = gripping && i.ledge ? { x: (i.ledge.dx - LAB_GRIP.z / JAY_M_PER_PX) * facing, y: -(i.ledge.dy - LAB_GRIP.top / JAY_M_PER_PX) } : { x: 0, y: 0 };
+      // The world under him, in lab metres up from his feet at a forward distance z.
+      const floorAt = (z: number): number | null => {
+        const h = i.floor?.((z / JAY_M_PER_PX) * facing);
+        return h === null || h === undefined ? null : -h * JAY_M_PER_PX;
+      };
+      const below = i.contact === "air" ? floorAt(0) : null;
       const world: Surroundings = {
         ground: i.contact === "ground",
         ledge: gripping ? LAB_GRIP : null,
-        wallZ: i.contact === "wall" ? 0.3 : null,
-        floorBelow: null,
+        wallZ: i.contact === "wall" ? (i.width === undefined ? 0.3 : (i.width / 2 + 2) * JAY_M_PER_PX) : null,
+        floorBelow: below,
       };
       p = movement.contacts(p, p0.id, p0.u, world);
+      const standing = i.contact === "ground" && i.climb === null;
+      if (standing && i.floor) {
+        // Each foot on what's under it: a step down past an edge or into a hole, up onto a tilted prop.
+        const steps = (["l", "r"] as const).map((s) => {
+          const g = floorAt(p[`ball_${s}`][2]);
+          const h = footHeight(p, s);
+          const to = g === null ? -STEP_DOWN : clamp(g, -STEP_DOWN, STEP_UP);
+          // A planted foot goes to it; a swinging one only rises over it.
+          return { s, dy: h < 0.04 ? to : Math.max(0, to) * clamp(1 - h / 0.15), planted: h < 0.04 };
+        });
+        const lowest = Math.min(0, ...steps.filter((t) => t.planted).map((t) => t.dy));
+        sinkBody(p, lowest / 2); // half the drop in his knees, so the low leg reaches
+        for (const t of steps) shiftFoot(p, t.s, t.dy);
+      }
+      if (below !== null && below < 0 && i.vy > 0 && !i.dropping) {
+        // Falling toward a surface: his legs reach for it.
+        const k = smooth(1 + below / 0.6) * smooth(i.vy / (0.35 * speeds().maxFallSpeed));
+        for (const s of ["l", "r"] as const) {
+          const h = footHeight(p, s);
+          if (h > below) shiftFoot(p, s, (below - h) * 0.8 * k);
+        }
+      }
+      if (standing && sink < -1e-4) sinkBody(p, sink);
+      // Lean into a start, back from a stop; less in the air, none on a wall or a ledge.
+      const lean = clamp((facing * accel * LEAN_PER_ACCEL) / LEAN_MAX, -1, 1) * LEAN_MAX;
+      const leaning = i.contact === "ground" ? lean : i.contact === "air" ? 0.35 * lean : 0;
+      leanUpper(p, leaning);
+      // His head turns up or down toward what he looks at, when it's ahead of him.
+      let want = 0;
+      if (i.look) {
+        const neck = p.neck_01;
+        const dz = i.look.dx * facing * JAY_M_PER_PX - neck[2];
+        const dy = -i.look.dy * JAY_M_PER_PX - neck[1];
+        if (dz > 0.15) want = clamp(-0.55 * Math.atan2(dy, dz), -0.4, 0.35);
+      }
+      head += (want - head) * (1 - Math.exp(-dt / HEAD_TAU));
+      tiltHead(p, head);
       last = p;
       p0 = { id: p0.id, u: p0.u };
-      return { pose: p, facing, motion: p0.id, offset };
+      return { pose: p, facing, motion: p0.id, offset, lean: leaning };
     },
   };
 };

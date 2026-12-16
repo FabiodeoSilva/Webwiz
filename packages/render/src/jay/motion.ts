@@ -138,6 +138,28 @@ const plant = (p: Pose, targets: readonly Plant[]): void => {
   fitReach(p, list, 0.24);
   for (const t of targets) exactFoot(p, t.side, t.y, t.z);
 };
+/** The pole a knee bends toward: forward, as the lab's legs do. */
+const kneePole = (p: Pose, s: Side): Vec3 => {
+  const A = p[`thigh_${s}`];
+  return [A[0], A[1] - 0.17, A[2] + 0.85];
+};
+/** Moves one foot up (dy > 0) or down, keeping its angle: the leg bends or reaches, and stops short where it can't. */
+export const shiftFoot = (p: Pose, s: Side, dy: number): void => {
+  if (Math.abs(dy) < 1e-6) return;
+  const C = p[`foot_${s}`];
+  limb(p, legNames(s), [C[0], C[1] + dy, C[2]], kneePole(p, s), 1);
+};
+/** Lowers his body (dy < 0) with his feet kept where they are: the knees take it. */
+export const sinkBody = (p: Pose, dy: number): void => {
+  if (Math.abs(dy) < 1e-6) return;
+  const ankles = (["l", "r"] as const).map((s) => [s, [...p[`foot_${s}`]] as Vec3] as const);
+  translateAll(p, dy);
+  for (const [s, ankle] of ankles) limb(p, legNames(s), ankle, kneePole(p, s), 1);
+};
+/** Leans his upper body about the pelvis, rad (+ forward). */
+export const leanUpper = (p: Pose, a: number): void => rotYZ(p, p.pelvis, upperNames, a);
+/** Tilts his head about the neck, rad (+ down, − up). */
+export const tiltHead = (p: Pose, a: number): void => rotYZ(p, p.neck_01, ["Head", "head_leaf"], a);
 const clearFloor = (p: Pose, y = 0): void => {
   for (let i = 0; i < 2; i++) for (const s of ["l", "r"] as const) if (footHeight(p, s) < y - 1e-7) exactFoot(p, s, y, p[`ball_${s}`][2]);
   const deficit = y - grounded(p);
