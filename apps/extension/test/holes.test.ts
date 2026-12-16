@@ -1,0 +1,65 @@
+// @vitest-environment happy-dom
+// H2 follow-ups (architect, 2026-12-16): the observer runs only while an element hole
+// is open; the 65th element hole is refused (`limit`, which props shows with the usual
+// toast); after the site drops our sheet every grab is refused (`dropped`).
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MAX_HIDDEN_ELEMENTS } from "@webwiz/protocol";
+import { createDocumentLayer } from "@webwiz/render";
+import type { GrabTarget, Reading } from "@webwiz/adapters";
+import { createHoles } from "../lib/holes";
+
+const reading = {} as Reading;
+const box = { x: 0, y: 0, w: 10, h: 10 };
+
+/** Highlights aren't in happy-dom: a stand-in registry, enough for text holes. */
+beforeEach(() => {
+  vi.stubGlobal("Highlight", class extends Set<Range> {});
+  vi.stubGlobal("CSS", { highlights: new Map() });
+  vi.spyOn(Range.prototype, "getClientRects").mockReturnValue([{ left: 0, top: 0, width: 30, height: 10 }] as unknown as DOMRectList);
+});
+afterEach(() => vi.restoreAllMocks());
+afterEach(() => vi.unstubAllGlobals());
+
+const setup = (images: number) => {
+  document.body.replaceChildren();
+  document.adoptedStyleSheets = [];
+  const p = document.createElement("p");
+  p.textContent = "Words to lift.";
+  const imgs = Array.from({ length: images }, () => {
+    const img = document.createElement("img");
+    img.getBoundingClientRect = () => ({ left: 0, top: 0, width: 10, height: 10, right: 10, bottom: 10, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    return img;
+  });
+  document.body.append(p, ...imgs);
+  const layer = createDocumentLayer(document, "webwiz-test");
+  const holes = createHoles({ doc: document, win: window, layer });
+  const image = (el: Element): GrabTarget => ({ kind: "image", el, box, anchor: { kind: "box", block: { i: 0, fp: 0, sec: 0 }, u: 0, v: 0 }, text: null }) as unknown as GrabTarget;
+  const text: GrabTarget = { kind: "word", el: p, box, anchor: null, text: "Words" } as unknown as GrabTarget;
+  return { holes, imgs, image, text };
+};
+
+describe("holes (H2 follow-ups)", () => {
+  it("observes the document only while an element hole is open", () => {
+    const { holes, imgs, image, text } = setup(1);
+    const t = holes.open(text, reading);
+    expect(t).not.toBeNull();
+    expect(holes.status()).toMatchObject({ text: 1, hidden: 0, sheet: true, observing: false });
+    const e = holes.open(image(imgs[0]!), reading)!;
+    expect(holes.status()).toMatchObject({ hidden: 1, observing: true });
+    holes.close(e);
+    expect(holes.status()).toMatchObject({ text: 1, hidden: 0, sheet: true, observing: false });
+    holes.close(t!);
+    expect(holes.status()).toMatchObject({ open: 0, sheet: false, observing: false });
+  });
+
+  it("refuses the 65th element hole as `limit`", () => {
+    const { holes, imgs, image } = setup(MAX_HIDDEN_ELEMENTS + 1);
+    for (let i = 0; i < MAX_HIDDEN_ELEMENTS; i++) expect(holes.open(image(imgs[i]!), reading), `hole ${i + 1}`).not.toBeNull();
+    const last = image(imgs[MAX_HIDDEN_ELEMENTS]!);
+    expect(holes.refusal(last, reading)).toBe("limit");
+    expect(holes.open(last, reading)).toBeNull();
+    expect(holes.status()).toMatchObject({ hidden: MAX_HIDDEN_ELEMENTS, refused: 2 });
+    holes.dispose();
+    expect(document.adoptedStyleSheets).toHaveLength(0);
+  });
+});

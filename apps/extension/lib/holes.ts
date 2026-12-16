@@ -31,8 +31,8 @@ export type HolesOptions = {
   layer: DocumentLayer;
 };
 
-/** Why a grab leaves no hole: nothing on the page matches it exactly, or too many elements are already hidden. */
-export type Refusal = "unmatched" | "limit";
+/** Why a grab leaves no hole: nothing on the page matches it exactly, too many elements are already hidden, or the site dropped our sheet. */
+export type Refusal = "unmatched" | "limit" | "dropped";
 
 /** Open holes by kind; `textChars`: how many characters (graphemes) each text hole leaves, never the text. */
 export type HolesStatus = {
@@ -45,6 +45,8 @@ export type HolesStatus = {
   sheet: boolean;
   /** The site dropped our sheet: every hole closed, and grabs leave none until the next game. */
   dropped: boolean;
+  /** The observer runs: only while an element hole is open. */
+  observing: boolean;
   /** Selector rewrites after the site changed the document (one per batch that moved a hidden element). */
   tracked: number;
   /** The longest one tracking pass took (ms): the observer's cost (H2 spike, limit 8). */
@@ -67,8 +69,9 @@ export const createHoles = (o: HolesOptions) => {
   let nextId = 1;
   let level: Level | null = null;
   let highlight: Highlight | null = null;
-  /** Our adopted sheet, its text now, and whether the site took it away. */
+  /** Our adopted sheet, its text now, whether the site took it away, and whether the observer runs (only while an element hole is open). */
   let sheet: CSSStyleSheet | null = null;
+  let observing = false;
   let written = "";
   let dropped = false;
   let frame = 0;
@@ -115,6 +118,7 @@ export const createHoles = (o: HolesOptions) => {
   /** Our sheet out of the page's list; whatever the site holds stays, in its order. */
   const unadopt = () => {
     observer.disconnect();
+    observing = false;
     cancelAnimationFrame(frame);
     const mine = sheet;
     sheet = null;
@@ -129,13 +133,21 @@ export const createHoles = (o: HolesOptions) => {
       unadopt();
       return;
     }
-    const css = `${HOLE_SHEET_MARKER}\n${holeStylesheet([...holes.values()].flatMap((h) => (h.source.kind === "element" ? [h.source.selector] : [])))}`;
+    const hidden = [...holes.values()].flatMap((h) => (h.source.kind === "element" ? [h.source.selector] : []));
+    // The observer follows hidden elements only: text holes are ranges, which follow their text by themselves.
+    if (hidden.length > 0 && !observing) {
+      observer.observe(o.doc.body, { childList: true, subtree: true });
+      observing = true;
+    } else if (hidden.length === 0 && observing) {
+      observer.disconnect();
+      observing = false;
+    }
+    const css = `${HOLE_SHEET_MARKER}\n${holeStylesheet(hidden)}`;
     if (sheet === null) {
       sheet = new CSSStyleSheet();
       sheet.replaceSync(css);
       written = css;
       o.doc.adoptedStyleSheets = [...o.doc.adoptedStyleSheets, sheet];
-      observer.observe(o.doc.body, { childList: true, subtree: true });
       frame = requestAnimationFrame(watch);
       return;
     }
@@ -144,6 +156,12 @@ export const createHoles = (o: HolesOptions) => {
     // whole new text restyles the document (measured in e2e/holes-sheet.spec.ts).
     const want = css.split("\n");
     const have = written.split("\n");
+    if (sheet.cssRules.length !== have.length) {
+      // The engine kept a different number of rules than we wrote: indices don't line up, so the whole text.
+      sheet.replaceSync(css);
+      written = css;
+      return;
+    }
     const both = Math.min(want.length, have.length);
     for (let i = 0; i < both; i++) {
       if (want[i] === have[i]) continue;
@@ -187,6 +205,7 @@ export const createHoles = (o: HolesOptions) => {
     }
     dropped = true;
     observer.disconnect();
+    observing = false;
     sheet = null;
     written = "";
     for (const id of [...holes.keys()]) close(id);
@@ -212,7 +231,7 @@ export const createHoles = (o: HolesOptions) => {
   /** Whether a grab target could leave a hole: an exact selector, or text to highlight. */
   /** Why a grab target can't leave a hole: no exact match on the page, or too many hidden elements; null if it can. */
   const whyNot = (target: GrabTarget, reading: Reading): Refusal | null => {
-    if (dropped) return "unmatched";
+    if (dropped) return "dropped";
     if (target.kind === "image") {
       if (selectorOf(target.el) === null) return "unmatched";
       return [...holes.values()].filter((h) => h.source.kind === "element").length < MAX_HIDDEN_ELEMENTS ? null : "limit";
@@ -315,6 +334,7 @@ export const createHoles = (o: HolesOptions) => {
       refused,
       sheet: sheet !== null,
       dropped,
+      observing,
       tracked,
       trackMaxMs,
     }),

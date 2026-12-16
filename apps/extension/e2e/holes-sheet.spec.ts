@@ -10,11 +10,13 @@
 //    grab leaves no hole;
 // 4. the cost (spike limit 8): a site that changes the document every frame, with a
 //    hole open, on the longest fixture; and the selector work for 64 hidden elements.
+import { readFileSync } from "node:fs";
 import type { Page, Worker } from "@playwright/test";
 import { manifest, pageHtml } from "@webwiz/test-fixtures";
 import { articleUrl, expect, gameCall, gameStatus, test, toggleGame } from "./fixtures";
 
 const TOASTER = articleUrl("Toaster");
+const MESSAGES = JSON.parse(readFileSync(new URL("../public/_locales/en/messages.json", import.meta.url), "utf8")) as Record<string, { message: string }>;
 const LONGEST_FIXTURE = [...manifest().pages.filter((p) => p.engine === "legacy")].sort((a, b) => pageHtml(b).length - pageHtml(a).length)[0]!.pageName;
 
 type Box = { x: number; y: number; left: number; top: number };
@@ -160,6 +162,10 @@ test("a site that drops our sheet: every hole closes, it isn't put back, and a l
   const after = await holes(serviceWorker);
   expect(after.open).toBe(0);
   expect(after.refused).toBe(before + 1);
+  // No hole, no grab, and the usual toast: nothing visible is copied (owner's no-void-no-grab rule).
+  const st = (await gameStatus(serviceWorker, TOASTER))!;
+  expect(st.targeting.notice).toBe(MESSAGES["toastGrabRefused"]!.message);
+  expect(st.props.props.filter((p) => p.phase !== "resting")).toEqual([]);
   expect(await afterChange(page, "none")).toMatchObject({ hidden: [], sheets: 1 });
   await toggleGame(serviceWorker, TOASTER);
 });
