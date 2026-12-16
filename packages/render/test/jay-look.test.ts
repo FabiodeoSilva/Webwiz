@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { Window } from "happy-dom";
 import { beforeEach, describe, expect, it } from "vitest";
-import { createJayDriver, createJayLook, jayRest, makeMovement, makeRig, parsePath, pathD, readJayArt, type ClipData, type JayInput } from "../src/jay/index.js";
+import { JAY_HEIGHT_PX, JAY_PX_PER_UNIT, createJayDriver, createJayLook, jayRest, makeMovement, makeRig, parsePath, pathD, readJayArt, type ClipData, type JayInput } from "../src/jay/index.js";
 
 const clips = JSON.parse(readFileSync(new URL("../../../apps/extension/assets/jay/clips.json", import.meta.url), "utf8")) as ClipData;
 const svg = readFileSync(new URL("../../../apps/extension/assets/jay/jay-profile.svg", import.meta.url), "utf8");
@@ -159,9 +159,14 @@ describe("Jay's look", () => {
     const look = createJayLook(box, art(), jayRest(movement));
     (win as unknown as { devicePixelRatio: number }).devicePixelRatio = 2;
     look.draw(jayRest(movement), 1, "idle", 0);
-    expect(look.el.width).toBe(Math.ceil(1240 * 0.043 * 2));
-    expect(look.el.height).toBe(Math.ceil(1440 * 0.043 * 2));
+    expect(look.el.width).toBe(Math.ceil(1240 * JAY_PX_PER_UNIT * 2));
+    expect(look.el.height).toBe(Math.ceil(1440 * JAY_PX_PER_UNIT * 2));
     expect(named("=width")).toEqual([]); // sizing is on the element, not the context
+  });
+
+  it("stands 220 px tall, hat tip to slippers", () => {
+    expect(JAY_HEIGHT_PX).toBe(220);
+    expect((1170 - 27) * JAY_PX_PER_UNIT).toBeCloseTo(220, 6);
   });
 
   it("puts his feet on the middle of the box's bottom", () => {

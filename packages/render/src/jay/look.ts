@@ -8,8 +8,10 @@ import { clamp, type Pose, type Side } from "./skeleton.js";
 
 /** Where his feet are in the artboard (the middle of the box's bottom goes here). */
 export const JAY_ANCHOR = { x: 290, y: 1170 } as const;
-/** Display px per art unit: about 48 px hat to slippers beside the 44 px box. */
-export const JAY_PX_PER_UNIT = 0.043;
+/** His drawn height, hat tip to slippers, px (the owner's call; his collision box stays the sim's). */
+export const JAY_HEIGHT_PX = 220;
+/** Display px per art unit: the art's hat tip (y 27) to the ground (y 1170) at JAY_HEIGHT_PX. */
+export const JAY_PX_PER_UNIT = JAY_HEIGHT_PX / (1170 - 27);
 /** The drawn window around him, art units: room for arms up, strides and a lifted leg. */
 const VIEW = { x: -330, y: -180, w: 1240, h: 1440 } as const;
 const GROUND = 1170;
