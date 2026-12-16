@@ -74,6 +74,20 @@ export type Tuning = {
   knockbackSpeed: number;
   /** A thrown prop squashes a bug when it's moving at least this fast, px/s. */
   squashSpeed: number;
+  /** M3 part 2: spiders. At most this many at once (hanging, on walls, crawling, falling). */
+  spiderMax: number;
+  /** A new spider every this many seconds, while there are fewer than spiderMax, s. */
+  spiderSpawnEvery: number;
+  /** A spider's crawl up and down a wall, and along a line it hangs from, px/s. */
+  spiderSpeed: number;
+  /** How fast a spider lowers on its silk toward the wizard beneath it, px/s. */
+  spiderDropSpeed: number;
+  /** How fast it climbs its silk back up once he's gone, px/s. */
+  spiderClimbSpeed: number;
+  /** A spider comes after him only when at most this many lines lie between them. */
+  spiderChaseLines: number;
+  /** A thrown prop through a spider's silk cuts it when moving at least this fast, px/s. */
+  silkCutSpeed: number;
 };
 
 /** Values for S1 (wizard 18 × 44 px per Section 5.7); round 1's rulings: fall gravity × 1.7, top speed about +30% after a 0.4 s run-up. */
@@ -117,6 +131,13 @@ export const DEFAULT_TUNING: Tuning = {
   hurtInvulnerable: 1.2,
   knockbackSpeed: 380,
   squashSpeed: 250,
+  spiderMax: 2,
+  spiderSpawnEvery: 6,
+  spiderSpeed: 40,
+  spiderDropSpeed: 160,
+  spiderClimbSpeed: 70,
+  spiderChaseLines: 2,
+  silkCutSpeed: 120,
 };
 
 /** The numeric tuning values, in the order the S1 tuning panel lists them. */
@@ -157,6 +178,13 @@ export const TUNING_FIELDS = [
   "hurtInvulnerable",
   "knockbackSpeed",
   "squashSpeed",
+  "spiderMax",
+  "spiderSpawnEvery",
+  "spiderSpeed",
+  "spiderDropSpeed",
+  "spiderClimbSpeed",
+  "spiderChaseLines",
+  "silkCutSpeed",
   "wizardWidth",
   "wizardHeight",
 ] as const satisfies readonly (keyof Tuning)[];
@@ -201,6 +229,13 @@ export const TUNING_RANGES: Readonly<Record<TuningField, { min: number; max: num
   hurtInvulnerable: { min: 0.2, max: 3, step: 0.1 },
   knockbackSpeed: { min: 0, max: 900, step: 20 },
   squashSpeed: { min: 0, max: 800, step: 10 },
+  spiderMax: { min: 0, max: 4, step: 1 },
+  spiderSpawnEvery: { min: 1, max: 30, step: 1 },
+  spiderSpeed: { min: 5, max: 200, step: 5 },
+  spiderDropSpeed: { min: 20, max: 600, step: 10 },
+  spiderClimbSpeed: { min: 10, max: 400, step: 10 },
+  spiderChaseLines: { min: 0, max: 6, step: 1 },
+  silkCutSpeed: { min: 0, max: 800, step: 10 },
   wizardWidth: { min: 10, max: 40, step: 1 },
   wizardHeight: { min: 24, max: 80, step: 1 },
 };

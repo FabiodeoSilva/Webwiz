@@ -5,6 +5,7 @@
 // the page, gone. A touch costs a heart, knocks him away and keeps him safe for
 // hurtInvulnerable; at zero hearts he's bugged out (the game respawns him). A thrown
 // prop moving fast enough squashes one (`hitters`). No DOM, no clocks.
+import type { Spider } from "./spiders.js";
 import { detach, groundOf, type World } from "./world.js";
 
 /** A rectangle in document coordinates. */
@@ -25,6 +26,10 @@ export type Bug = {
 
 export type Swarm = {
   bugs: Bug[];
+  /** M3 part 2 (spiders.ts): stepped by stepSpiders, after the bugs. */
+  spiders: Spider[];
+  /** Seconds until the next spider. */
+  spiderSpawnIn: number;
   nextId: number;
   /** Seconds until the next spawn. */
   spawnIn: number;
@@ -49,11 +54,13 @@ const SPAWN_ROOM = BUG_W * 3;
 /** Never spawned closer to him than this, px. */
 const SPAWN_CLEAR = 120;
 
-export const createSwarm = (t: World["tuning"]): Swarm => ({ bugs: [], nextId: 1, spawnIn: t.bugSpawnEvery, hearts: t.hearts, safe: 0 });
+export const createSwarm = (t: World["tuning"]): Swarm => ({ bugs: [], spiders: [], spiderSpawnIn: t.spiderSpawnEvery, nextId: 1, spawnIn: t.bugSpawnEvery, hearts: t.hearts, safe: 0 });
 
 /** Full hearts and no bugs: after being bugged out, or on a new level. */
 export const resetSwarm = (swarm: Swarm, t: World["tuning"]): void => {
   swarm.bugs = [];
+  swarm.spiders = [];
+  swarm.spiderSpawnIn = t.spiderSpawnEvery;
   swarm.hearts = t.hearts;
   swarm.safe = 0;
   swarm.spawnIn = t.bugSpawnEvery;
@@ -152,18 +159,25 @@ export const stepBugs = (world: World, swarm: Swarm, view: Rect, rng: () => numb
 
   // A touch: a heart, knockback away from the bug, a safe spell.
   swarm.safe = Math.max(0, swarm.safe - dt);
-  if (swarm.safe === 0 && swarm.hearts > 0) {
-    const touching = swarm.bugs.find((b) => overlaps(b, w));
-    if (touching) {
-      swarm.hearts--;
-      swarm.safe = t.hurtInvulnerable;
-      const away = cx < touching.x + touching.w / 2 ? -1 : 1;
-      detach(w);
-      w.vx = away * t.knockbackSpeed;
-      w.vy = -0.6 * t.knockbackSpeed;
-      events.push({ t: "hurt", hearts: swarm.hearts });
-      if (swarm.hearts === 0) events.push({ t: "buggedOut" });
-    }
-  }
+  events.push(...hurtBy(world, swarm, swarm.bugs));
   return events;
+};
+
+/**
+ * A touch by any of `foes` (bugs, spiders) while he isn't safe: a heart, knockback
+ * away from it, a safe spell; at zero hearts, bugged out. Counting the spell down is
+ * stepBugs' job, once a step.
+ */
+export const hurtBy = (world: World, swarm: Swarm, foes: readonly Rect[]): ({ t: "hurt"; hearts: number } | { t: "buggedOut" })[] => {
+  const { wizard: w, tuning: t } = world;
+  if (swarm.safe > 0 || swarm.hearts <= 0) return [];
+  const touching = foes.find((f) => overlaps(f, w));
+  if (!touching) return [];
+  swarm.hearts--;
+  swarm.safe = t.hurtInvulnerable;
+  const away = w.x + w.w / 2 < touching.x + touching.w / 2 ? -1 : 1;
+  detach(w);
+  w.vx = away * t.knockbackSpeed;
+  w.vy = -0.6 * t.knockbackSpeed;
+  return swarm.hearts === 0 ? [{ t: "hurt", hearts: 0 }, { t: "buggedOut" }] : [{ t: "hurt", hearts: swarm.hearts }];
 };

@@ -43,6 +43,13 @@ export const TUNING: Tuning = {
   hurtInvulnerable: 1.2,
   knockbackSpeed: 380,
   squashSpeed: 250,
+  spiderMax: 2,
+  spiderSpawnEvery: 6,
+  spiderSpeed: 40,
+  spiderDropSpeed: 160,
+  spiderClimbSpeed: 70,
+  spiderChaseLines: 2,
+  silkCutSpeed: 120,
 };
 
 export const level = (input: Partial<LevelInput> = {}) => buildLevel({ platforms: [], solids: [], width: 2000, height: 3000, contentEmPx: 14, ...input });

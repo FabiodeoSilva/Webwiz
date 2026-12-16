@@ -49,6 +49,13 @@ const TUNING: Tuning = {
   hurtInvulnerable: 1.2,
   knockbackSpeed: 380,
   squashSpeed: 250,
+  spiderMax: 2,
+  spiderSpawnEvery: 6,
+  spiderSpeed: 40,
+  spiderDropSpeed: 160,
+  spiderClimbSpeed: 70,
+  spiderChaseLines: 2,
+  silkCutSpeed: 120,
 };
 const PHYS: PropPhysics = {
   density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 },

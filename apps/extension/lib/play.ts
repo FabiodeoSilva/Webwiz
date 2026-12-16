@@ -19,7 +19,7 @@ import { createCommandLog } from "@webwiz/effects";
 import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
 import { climbOffset, initialCamera, planCamera, startClimb, WIZARD_SIZE, type Climb, type ScreenLayer, type WizardPose } from "@webwiz/render";
-import { FIXED_DT, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, stepBugs, type Bug, type Level, type Swarm, type World } from "@webwiz/sim";
+import { FIXED_DT, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, stepBugs, stepSpiders, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
 import { createKeyInput, isTyping } from "./input";
 import type { Props, PropsStatus } from "./props";
 import type { LinkTravel, LinkTravelStatus } from "./links";
@@ -69,9 +69,9 @@ export type PlayOptions = {
   /** The selected target, the one outline and inspect (Section 5.11). */
   targeting: Targeting;
   reactions: HitReactions;
-  /** M3 combat prototype: draws the bugs and hearts each frame, and says "Bugged out!"; absent, no bugs. */
+  /** M3 combat prototype: draws the bugs, spiders and hearts each frame, and says "Bugged out!"; absent, no foes. */
   combat?: {
-    draw(bugs: readonly Bug[], hearts: number, maxHearts: number, safe: boolean): void;
+    draw(frame: { bugs: readonly Bug[]; spiders: readonly Spider[]; hearts: number; maxHearts: number; safe: boolean }): void;
     buggedOut(): void;
   };
   /** Interact: the touched link (M1 PR H). */
@@ -133,7 +133,7 @@ export type PlayStatus = {
   };
   props: PropsStatus;
   /** M3 combat prototype: bugs alive, hearts left, and whether he is safe after a hit. */
-  combat: { bugs: number; hearts: number; safe: boolean; buggedOuts: number };
+  combat: { bugs: number; spiders: number; hearts: number; safe: boolean; buggedOuts: number };
   targeting: TargetingStatus;
   reactions: ReactionsStatus;
   links: LinkTravelStatus;
@@ -341,7 +341,9 @@ export const startPlay = (o: PlayOptions) => {
       o.reactions.queue(o.props.takeHits(), world.level);
       if (swarm && o.combat) {
         const view = { x: viewport.scrollX, y: viewport.scrollY, w: viewport.width, h: viewport.height };
-        for (const e of stepBugs(world, swarm, view, bugRng, FIXED_DT, o.props.hitters())) {
+        const hitters = o.props.hitters();
+        // Bugs first (they count the safe spell down), then spiders.
+        for (const e of [...stepBugs(world, swarm, view, bugRng, FIXED_DT, hitters), ...stepSpiders(world, swarm, view, bugRng, FIXED_DT, hitters)]) {
           if (e.t === "buggedOut") {
             // Respawn on the same page with full hearts: nothing saved, the bag and the hand untouched.
             o.combat.buggedOut();
@@ -364,7 +366,7 @@ export const startPlay = (o: PlayOptions) => {
     const pose = climb ? "climb" : w.contact.kind === "ledge" ? "hang" : w.locomotion === "slide" ? "slide" : w.posture === "crouch" ? "crouch" : "stand";
     o.draw(drawn.x, drawn.y, w.w, w.h, pose);
     o.props.draw({ x: drawn.x, y: drawn.y, w: w.w, h: w.h });
-    if (swarm && o.combat) o.combat.draw(swarm.bugs, swarm.hearts, tuning.hearts, swarm.safe > 0);
+    if (swarm && o.combat) o.combat.draw({ bugs: swarm.bugs, spiders: swarm.spiders, hearts: swarm.hearts, maxHearts: tuning.hearts, safe: swarm.safe > 0 });
     drawsThisFrame++;
   };
 
@@ -651,7 +653,7 @@ export const startPlay = (o: PlayOptions) => {
         maxGameWork: { ...gameWork },
       },
       props: o.props.status(),
-      combat: { bugs: swarm?.bugs.length ?? 0, hearts: swarm?.hearts ?? 0, safe: (swarm?.safe ?? 0) > 0, buggedOuts },
+      combat: { bugs: swarm?.bugs.length ?? 0, spiders: swarm?.spiders.length ?? 0, hearts: swarm?.hearts ?? 0, safe: (swarm?.safe ?? 0) > 0, buggedOuts },
       targeting: o.targeting.status(),
       reactions: o.reactions.status(),
       links: o.links.status(),
@@ -750,6 +752,7 @@ export const startPlay = (o: PlayOptions) => {
     },
     /** The bugs now (end-to-end tests). */
     bugs: (): Bug[] => (swarm ? swarm.bugs.map((b) => ({ ...b })) : []),
+    spiders: (): Spider[] => (swarm ? swarm.spiders.map((s) => ({ ...s, wall: s.wall && { ...s.wall } })) : []),
     /** End-to-end builds only: puts the wizard at a document point, falling (targeting tests). */
     place: (x: number, y: number): boolean => {
       if (!world) return false;

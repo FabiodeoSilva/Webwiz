@@ -1,4 +1,5 @@
-// M3 combat prototype: the bug pool stays within its cap; the hearts row shows full and empty hearts.
+// M3 combat prototype: the bug and spider pools stay within their caps; a hanging
+// spider shows its silk; the hearts row shows full and empty hearts.
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
 import { createCombatView, createDocumentLayer, createScreenLayer } from "../src/index.js";
@@ -8,13 +9,18 @@ describe("combat view", () => {
     const doc = new Window().document as unknown as Document;
     const layer = createDocumentLayer(doc, "ww-doc");
     const screen = createScreenLayer(doc, "ww-screen");
-    const view = createCombatView(layer, screen, 5, (n) => `Hearts: ${n}`);
+    const view = createCombatView(layer, screen, 5, 4, (n) => `Hearts: ${n}`);
     const bugs = Array.from({ length: 8 }, (_, i) => ({ x: i * 20, y: 10, w: 14, h: 8, dir: 1 as const, falling: false }));
-    view.draw(bugs, 2, 3, false);
-    expect(view.count()).toBe(5);
-    view.draw(bugs.slice(0, 1), 2, 3, true);
-    expect(view.count()).toBe(5);
+    const spider = (mode: "hang" | "wall", i: number) => ({ x: i * 30, y: 50, w: 12, h: 10, mode, ax: i * 30 + 6, ay: 20, len: 30 });
+    const spiders = Array.from({ length: 6 }, (_, i) => spider(i % 2 === 0 ? "hang" : "wall", i));
+    view.draw({ bugs, spiders, hearts: 2, maxHearts: 3, safe: false });
+    expect(view.count()).toBe(5 + 4 * 2);
+    expect(layer.root.querySelectorAll(".silk:not([hidden])").length).toBe(2); // the hanging ones among the first 4
+    view.draw({ bugs: bugs.slice(0, 1), spiders: [spider("wall", 0)], hearts: 2, maxHearts: 3, safe: true });
+    expect(view.count()).toBe(5 + 4 * 2);
     expect(layer.root.querySelectorAll(".bug:not([hidden])").length).toBe(1);
+    expect(layer.root.querySelectorAll(".spider:not([hidden])").length).toBe(1);
+    expect(layer.root.querySelectorAll(".silk:not([hidden])").length).toBe(0);
     expect(screen.root.querySelectorAll(".heart").length).toBe(3);
     expect(screen.root.querySelectorAll(".heart.empty").length).toBe(1);
     expect(screen.root.querySelector(".hearts")?.getAttribute("aria-label")).toBe("Hearts: 2");

@@ -58,6 +58,13 @@ const TUNING: Tuning = {
   hurtInvulnerable: 1.2,
   knockbackSpeed: 380,
   squashSpeed: 250,
+  spiderMax: 2,
+  spiderSpawnEvery: 6,
+  spiderSpeed: 40,
+  spiderDropSpeed: 160,
+  spiderClimbSpeed: 70,
+  spiderChaseLines: 2,
+  silkCutSpeed: 120,
 };
 
 const line = (x0: number, x1: number, y: number, blockId = 0, charStart = 0, charEnd = 100) =>

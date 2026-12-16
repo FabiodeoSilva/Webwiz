@@ -24,8 +24,8 @@ test("the longest fixture runs at 50 fps or more while playing, within the frame
   await page.goto(url);
   await toggleGame(serviceWorker, url);
   await expect.poll(async () => (await gameStatus(serviceWorker, url))?.playing, { timeout: 10_000 }).toBe(true);
-  // M3: bugs on, at the cap, so the count includes their crawl, chase and drawing.
-  await gameCall(serviceWorker, url, "setCombat", { bugMax: 5, bugSpawnEvery: 0.5 });
+  // M3: bugs and spiders on, at their caps, so the count includes their movement and drawing.
+  await gameCall(serviceWorker, url, "setCombat", { bugMax: 5, bugSpawnEvery: 0.5, spiderMax: 4, spiderSpawnEvery: 0.5 });
 
   // 1. Frames per second, measured as before ADR-019: running, right after the game is
   // playable, with nothing else attached. A Chrome trace costs the browser time of its
