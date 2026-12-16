@@ -19,7 +19,7 @@ import { createCommandLog } from "@webwiz/effects";
 import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
 import { CLIMB_MS, type CombatFrame, climbOffset, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type WizardPose } from "@webwiz/render";
-import { FIXED_DT, createMelee, cancelMelee, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
+import { FIXED_DT, createDropWatch, createMelee, cancelMelee, kickStrike, landingStrike, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
 import { createKeyInput, isTyping } from "./input";
 import type { ContextHint } from "./controls";
 import { floorProbe } from "./floor-probe";
@@ -227,6 +227,8 @@ export const startPlay = (o: PlayOptions) => {
   /** M3 combat prototype: the bugs and hearts, and the seeded generator that places them. */
   let swarm: Swarm | null = null;
   const melee = createMelee();
+  /** How far he has dropped since he left the ground, for a hard landing's strike on the live words (P1). */
+  const dropWatch = createDropWatch();
   // Session-only control discovery. No storage or telemetry.
   const learned = new Set<string>();
   let lastContext: ContextHint | null | undefined;
@@ -346,13 +348,16 @@ export const startPlay = (o: PlayOptions) => {
       const beforeWizard = { ...prev, w: world.wizard.w, h: world.wizard.h };
       const grabbed = commands.some((c) => c.t === "grab");
       // Planck steps the props first; the controller then reads this step's prop surfaces (ADR-023, decision 3).
-      o.props.step(world.wizard);
+      o.props.step(world.wizard, { x: viewport.scrollX, y: viewport.scrollY, w: viewport.width, h: viewport.height });
       world.surfaces = o.props.surfaces();
       world.wizard.hands = o.props.handsBusy() ? "carrying" : "empty"; // read from props (ADR-025, decision 4)
       const before = world.wizard.contact;
       const hung = before.kind === "ledge";
       if (before.kind === "ledge") hangCorner = { x: before.corner.x, y: before.corner.y, side: before.side };
-      for (const e of step(world, commands, FIXED_DT)) if (e.t === "landedOnProp") o.props.landedOn(e.prop, e.speed);
+      const stepped = step(world, commands, FIXED_DT);
+      for (const e of stepped) if (e.t === "landedOnProp") o.props.landedOn(e.prop, e.speed);
+      const pieceTuning = o.props.pieceTuning();
+      if (pieceTuning) o.props.strike(landingStrike(dropWatch, world.wizard, stepped, pieceTuning));
       if (hung && world.wizard.contact.kind === "ground") climb = startClimb(prev, world.wizard, win.performance.now());
       else if (climb && (world.wizard.contact.kind !== "ground" || Math.abs(world.wizard.vx) > 10 || Math.abs(world.wizard.vy) > 10)) climb = null;
       if (grabbed) o.props.press(world.wizard, { kind: "grab", at: o.targeting.grabPoint(), aim: o.aim() });
@@ -381,6 +386,8 @@ export const startPlay = (o: PlayOptions) => {
           }
         }
       }
+      // The kick's boot on the live words (P1): once per kick, at its first active tick.
+      if (pieceTuning) o.props.strike(kickStrike(world.wizard, melee, pieceTuning));
       frameNo++;
     }
     const w = world.wizard;

@@ -41,3 +41,29 @@ Merge the open M3 PRs (#147–#149) first, if green. Then the three steps below,
 ## Not in this plan
 
 New keys, new permissions, saved formats, multiplayer, persistent rubble, image and panel fracture (after P3, by owner decision).
+
+## P1 as built (2026-12-16)
+
+- **Where:** `sim/src/physics.ts` (pieces, welds, breaking), `sim/src/impacts.ts` (the kick's and a hard landing's strikes), `content` `PiecePhysics` (every number), `extension/lib/pieces.ts` (the live zone), `extension/lib/props.ts` (a broken word through the grab path). Tests: `sim/test/pieces.test.ts`, `e2e/pieces.spec.ts`.
+- **The zone:** the plain words (no links, headings, footnote marks or formulas) on the article's text lines within 260 × 120 px of the wizard's centre, nearest first, at most `maxPieces` (60). Read in the task after the frame, one range per word, about 1 ms on United States; again when he has moved 80 px or a hole opened or closed.
+- **Welds:** each word is welded **rigidly** to the page at its centre. Neighbours on a line (a gap of at most 1 em) are bonded by **two stiff springs** across the gap (6 Hz, damping 0.7), not a rigid weld: with rigid neighbour welds the solver splits a blow by the order it visits joints, and the word next to the one kicked broke first. Strength: a page weld holds 10 × its word's weight (torque: that × half its width), a neighbour bond 6 × the lighter word's weight.
+- **Release:** a broken word leaves with the velocity its page weld was holding back that step (Box2D's breakable-joint approach), so a kicked word flies off along the kick and a word under a hard landing drops out of its line.
+- **Hard landing:** a drop from at least **270 px** (the top of the fall to the feet), not a speed: the controller caps falls at 1100 px/s, and a double jump (about 235 px) already lands at the cap, so speed can't tell them apart. Walks, runs, single and double jumps and a drop of one line strike nothing (the named test).
+- **Kick:** X's boot, once per kick at its first active tick, on the nearest live word within 7 px.
+- **Thrown props** strike a live word they meet at `propStrikeSpeed` (800 px/s) or more, with their momentum relative to the word. Live words are sensors to props, so slower props pass over them and rest on the lines as before (solid live words caught dropped props and kept them awake, failing the put-down, drop and reactions e2e specs). A prop in the hand never strikes; a gently placed prop breaks nothing.
+- **Through the room:** grab → granted (the hole opens) → throw → confirmed (it sets off). At 250 ms latency the word waits on the page meanwhile, out of the zone, so it is never live twice. Before leaving, the grab path's own test must agree it's a liftable word with the same box; otherwise nothing leaves.
+- **Ephemeral:** a broken word is never an item, never in the hand's Store record, the bag or a ghost run. At rest it heals as soon as it's out of view, or after `healAfter` like any prop. A rescan (layout change) drops every piece and resets breakage; scrolling doesn't.
+- **Not yet:** P1's dynamic props cap (30) still counts broken words; breaking stops while 30 props are on the page.
+
+### Body budget (P1 report)
+
+Frame-budget gate, United States, local Chromium (not the reference machine), zone widened to the whole view for the measurement:
+
+| Live words | Bodies kept | fps | game frame p95 / p99 |
+|---|---|---|---|
+| 60 (shipping default) | asleep (normal) | 60 | 2.0 / 3.3 ms |
+| 60 | all awake (worst case) | 59 | 2.4 / 3.7 ms |
+| 150 | all awake | 59–61 | 2.2–3.0 / 3.5–5.4 ms |
+| 241 (zone-limited) | asleep | 60 | 2.5 / 3.6 ms |
+
+Every run held the gate's limits (≥ 50 fps, p95 ≤ 5, p99 ≤ 8, ≤ 5 steps). Two of about 15 runs with the widened zone counted one forced layout from game.js (the gate fails on any); neither reproduced in 14 reruns with the stack captured, and none of 7 runs at the shipping zone had one. Before P3 widens the zone, that has to be found. Words at rest sleep, so their cost is near zero until something strikes them. **Proposed budget: 150 live bodies** (headroom at the worst case); P1 ships 60 for the zone it needs.

@@ -41,3 +41,68 @@ export const DEFAULT_PROP_PHYSICS: PropPhysics = {
   maxDynamicProps: 30,
   hitSpeedMin: 150,
 };
+
+/**
+ * Live pieces (docs/plans/physics.md, P1): words near the wizard as dynamic bodies,
+ * welded to the page and to their neighbours. A weld breaks when the force it holds
+ * exceeds its strength; a word whose page weld breaks leaves the page through the
+ * grab path. Mass is ink area × the kind's density (PropPhysics.density).
+ */
+export type PiecePhysics = {
+  /** Live pieces at most (the dynamic-body budget, extension doc §9; measured in P1). */
+  maxPieces: number;
+  /** The zone around the wizard's centre whose words are live: half-width and half-height, px. */
+  zoneHalfW: number;
+  zoneHalfH: number;
+  /** The zone is read again once the wizard is this far from where it was last read, px. */
+  zoneMovePx: number;
+  /**
+   * A page weld holds this many times its piece's weight; its torque limit is that ×
+   * half the piece's width. A word breaks free at no less than this × gravity × one
+   * step (10: about 370 px/s), so it also sets how gently a freed word can leave.
+   */
+  pageWeld: number;
+  /** A neighbour bond's stiffness and damping (two springs across the gap): it passes a blow on over a few steps. */
+  neighbourHz: number;
+  neighbourDamping: number;
+  /** A neighbour weld holds this many times the lighter piece's weight. */
+  neighbourWeld: number;
+  /** Two words on a line are neighbours when the gap between them is at most this many em. */
+  neighbourGapEm: number;
+  /** The X kick's impulse on the piece it meets, kg·px/s, along the facing and this share upward. */
+  kickImpulse: number;
+  kickLift: number;
+  /**
+   * A hard landing: a drop from at least this high, px (from the top of the fall to
+   * the feet), strikes the piece under the middle of his feet. The controller caps a
+   * fall at 1100 px/s, which a double jump (about 235 px) already reaches, so the
+   * height, not the speed, tells a hard landing from an ordinary one.
+   */
+  hardLandingDropPx: number;
+  /** A hard landing's impulse, kg·px/s, at hardLandingDropPx; it grows with the square root of the drop, to twice that. */
+  landingImpulse: number;
+  /**
+   * A prop meeting a live word at least this fast, px/s, strikes it: the word takes the
+   * prop's momentum and the prop gives up half of it. Slower (a prop put down, dropped
+   * from the hand, about 660 px/s), it passes over the word and lands on the line as
+   * before: words are no resting surface, so props still settle and make reactions.
+   */
+  propStrikeSpeed: number;
+};
+
+export const DEFAULT_PIECE_PHYSICS: PiecePhysics = {
+  maxPieces: 60,
+  zoneHalfW: 260,
+  zoneHalfH: 120,
+  zoneMovePx: 80,
+  pageWeld: 10,
+  neighbourHz: 6,
+  neighbourDamping: 0.7,
+  neighbourWeld: 6,
+  neighbourGapEm: 1,
+  kickImpulse: 512,
+  kickLift: 0.35,
+  hardLandingDropPx: 270,
+  landingImpulse: 330,
+  propStrikeSpeed: 800,
+};

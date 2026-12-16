@@ -511,6 +511,7 @@ The rules are unchanged from v0.1:
 - one-way contacts through `pre-solve`
 - thrown props are `bullet` bodies (continuous collision detection)
 - sleeping on; ≤ 30 dynamic props
+- **Live pieces (physics plan P1, `docs/plans/physics.md`):** the plain words within 260 × 120 px of the wizard are dynamic bodies (≤ 60), welded rigidly to the page and bonded to their neighbours by springs; a weld over its strength breaks, and a word whose page weld breaks leaves through the grab path (hole, room, restore). To props they are sensors: a prop not in the hand that meets one at 800 px/s or more strikes it, and slower props pass over and rest on the lines as before; they never meet the Level or the wizard. A kick, a drop of 270 px or more and a fast prop strike them; walking and jumping never do.
 - **Built (slice 3b):** `sim/src/physics.ts`, Planck 1.5.1 behind one file.
   - Fixed 1/60 s steps; static bodies rebuilt each step from the Level near props, in id order, up to the cap; the page's sides and bottom are walls.
   - The one-way rule is positional and decided once, when a contact begins (Box2D's one-way pattern): the contact counts if the prop's bottom, over the line's span, is at or above the line, within 2 px, at the moment the prop's box entered the span during the last step; it holds until the contact ends. A velocity test flickered on the solver's ±1e-15 at rest and kept props awake; deciding again every step let a prop tipping at a line's end lose the line mid-contact.
@@ -943,6 +944,7 @@ type Push =                                                   // service worker 
 | Per frame | Engine ≤ 3 ms, physics ≤ 2 ms, drawing ≤ 2 ms. Engine + drawing + camera (ADR-019): wall clock p95 ≤ 5 ms and p99 ≤ 8 ms over at least 1,000 play frames; in every frame at most 5 sim steps and one document-layer write per drawn entity; no layout read in the frame. Scanning (week 2 ruling 4, week 3 rulings 1 and 2; the unit of work is a line): before playable, wall clock p95 ≤ 8 ms and no frame over 16 ms; during play, wall clock p95 ≤ 2 ms and p99 ≤ 4 ms; in every frame, the scan's own work within its caps (ADR-017, amendment 1: before playable ≤ 2,200 layout reads and ≤ 4,000 elements walked, during play ≤ 800 and ≤ 1,000). Pooled over at least 60 loading frames and 1,000 play frames on the longest fixture (United States while the long article is pinned); for the wall-clock percentiles (the nightly `timing` project), pooled until the sample is stable (week 6, answer 5): at least 3,000 play frames and the running play p99 after each of the last 3 summons within ±0.1 ms; a sample that hasn't settled by 40 summons fails |
 | Elements in the document layer | ≤ 100 (pooled) |
 | Dynamic props / active static bodies | ≤ 30 / ≤ 300 |
+| Live pieces (physics P1) | ≤ 60 (measured: 150 awake holds the frame-budget gate on United States) |
 | Extra memory while playing | ≤ 100 MB |
 | Longest article in the fixtures | ≥ 50 fps |
 | Element classification | ≤ 0.2 ms per element, on contact only; cached |

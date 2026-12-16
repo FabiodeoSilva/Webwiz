@@ -14,8 +14,9 @@
 // The hit test reads layout, so a grab press is handled in the task after the frame
 // (with the scan), never inside the frame (ADR-019).
 import { anchorAt, createClassifier, elementOf, graphemeStarts, liftableAt, liftableAtAnchor, wikiPath, readPage, textStyleOf, type GrabTarget, type Reading, type TextStyle } from "@webwiz/adapters";
-import { ABILITIES, EDITION_NAMESPACES, type GrabGranularity, type PropPhysics } from "@webwiz/content";
+import { ABILITIES, EDITION_NAMESPACES, type GrabGranularity, type PiecePhysics, type PropPhysics } from "@webwiz/content";
 import {
+  type BlockRef,
   blockRef,
   codePointStart,
   isImageSrc,
@@ -36,8 +37,9 @@ import {
   type Throw as ThrowMsg,
 } from "@webwiz/protocol";
 import { JAY_CARRY_PX, createPropView, isImageUrl, setPageLook, type DocumentLayer, type PageBox, type PageLook, type PropLook, type PropView } from "@webwiz/render";
-import { createPhysics, type ClassifierRule, type Hit, type Hitter, type Level, type Physics, type PropSurface, type Wizard } from "@webwiz/sim";
+import { createPhysics, type ClassifierRule, type Hit, type Hitter, type Level, type Physics, type PropSurface, type Strike, type Wizard } from "@webwiz/sim";
 import { createHoles, type HolesStatus } from "./holes";
+import { createPieces, type FreedPiece, type PiecesStatus } from "./pieces";
 
 /** Objects the game mints for its local room carry this prefix, so they never collide
  * with IDs a room server mints (week 6, answer 7; ADR doc, ObjectId). */
@@ -71,7 +73,8 @@ export type Press =
 const SNAPSHOT_TEXT_MAX = 200;
 const STEP_S = 1 / 60;
 
-export type PropPhase = "reaching" | "carried" | "throwing" | "flying" | "settling" | "resting" | "healing";
+/** "breaking": a live word whose page weld broke, on its way off the page through the room (P1); never in the hands. */
+export type PropPhase = "reaching" | "carried" | "throwing" | "breaking" | "flying" | "settling" | "resting" | "healing";
 
 /** Where a prop came from: this page, or another one, carried in through a link (M1 PR H). */
 export type PropFrom = "page" | "link";
@@ -106,6 +109,8 @@ type Prop = {
   from: PropFrom;
   /** Lifted from the rest of the page around the article (ADR-024, decision 6): no saved anchor, so it never travels. */
   outside: boolean;
+  /** A word broken off the page (P1): ephemeral, never an item, never saved, never in the bag or a ghost run. */
+  piece: boolean;
   /** As an item (Section 7.1): kept through links, so it arrives as the same item. */
   item: { id: string; acquiredAt: number; source: SavedSource | null };
   body: number | null;
@@ -168,6 +173,7 @@ export type PropsStatus = {
   carry: { frames: number; maxDriftPx: number } | null;
   statics: { alive: number; wanted: number };
   holes: HolesStatus;
+  pieces: PiecesStatus;
 };
 
 /** A link prop the wizard touches or the player clicks (ADR-023, decision 6). */
@@ -183,6 +189,10 @@ export type PropsOptions = {
   room: RoomAuthority;
   rules: readonly ClassifierRule[];
   physics: PropPhysics;
+  /** Live pieces (P1); without them, no word is live. */
+  pieces?: PiecePhysics;
+  /** The article's block for a platform's blockId (the scanner's), for the live zone. */
+  blockRefOf?(blockId: number): BlockRef | null;
   gravityPx: number;
   now: () => number;
   /** Seconds a resting prop waits before floating home (the tuning's healAfter, live in the playtest panel). */
@@ -213,6 +223,10 @@ const fileNameOf = (src: string): string | undefined => {
   return name ? decodeURIComponent(name).replace(/[/\\]/g, "") : undefined;
 };
 
+/** Whether a prop's box (centre and size) meets a rectangle. */
+const meets = (s: { x: number; y: number; w: number; h: number }, r: PageBox): boolean =>
+  s.x + s.w / 2 > r.x && s.x - s.w / 2 < r.x + r.w && s.y + s.h / 2 > r.y && s.y - s.h / 2 < r.y + r.h;
+
 const clip = (text: string): string => text.slice(0, codePointStart(text, Math.min(text.length, SNAPSHOT_TEXT_MAX)));
 
 const itemId = (win: Window): string => `it-${[...win.crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
@@ -223,6 +237,17 @@ const sameThing = (a: PropSnapshot | null, b: PropSnapshot): boolean => a !== nu
 export const createProps = (o: PropsOptions) => {
   const classifier = createClassifier(o.rules);
   const holes = createHoles({ doc: o.doc, win: o.win, layer: o.layer });
+  /** Words live around the wizard (P1); null when the game runs without pieces. */
+  const pieces = o.pieces
+    ? createPieces({
+        tuning: o.pieces,
+        read: () => read(),
+        blockRefOf: (id) => o.blockRefOf?.(id) ?? null,
+        taken: (box) => taken(box),
+      })
+    : null;
+  /** A hole opened or closed: live words in it stop being live, and the zone is read again. */
+  const holesChanged = () => pieces?.holesChanged(physics, (x, y) => holes.contains(x, y));
   const props = new Map<ObjectId, Prop>();
   const grabs: GrabRecord[] = [];
   let reading: Reading | null = null;
@@ -246,7 +271,7 @@ export const createProps = (o: PropsOptions) => {
 
   const ensurePhysics = (): Physics | null => {
     if (!physics && level) {
-      physics = createPhysics({ level, physics: o.physics, gravityPx: o.gravityPx, rng: seededRng(1) });
+      physics = createPhysics({ level, physics: o.physics, gravityPx: o.gravityPx, rng: seededRng(1), ...(o.pieces ? { pieces: o.pieces } : {}) });
     }
     return physics;
   };
@@ -382,6 +407,7 @@ export const createProps = (o: PropsOptions) => {
       anchor: target.anchor,
       from: "page",
       outside,
+      piece: false,
       item: { id: itemId(o.win), acquiredAt: Date.now(), source: null },
       body: null,
       view: null,
@@ -427,6 +453,7 @@ export const createProps = (o: PropsOptions) => {
       anchor,
       from: "link",
       outside: false,
+      piece: false,
       item: { id: item.id, acquiredAt: item.acquiredAt, source: item.source ?? null },
       body: null,
       view: null,
@@ -448,7 +475,7 @@ export const createProps = (o: PropsOptions) => {
     // Lifted around the article: no saved anchor, so it never travels (ADR-024, decision 6). Lifted on a
     // special page: no page to anchor to, and it travels all the same, with no source (amendment 1).
     // An item carried in travels on, source or not.
-    if (!p || p.phase !== "carried" || p.outside || (p.from === "page" && !p.item.source && o.page !== null)) return null;
+    if (!p || p.phase !== "carried" || p.outside || p.piece || (p.from === "page" && !p.item.source && o.page !== null)) return null;
     const source = p.item.source ? { source: p.item.source } : {};
     return { id: p.item.id, snapshot: p.snapshot, ...source, held: true, acquiredAt: p.item.acquiredAt, origin: "local", season: "s0" };
   };
@@ -467,12 +494,13 @@ export const createProps = (o: PropsOptions) => {
         return;
       }
       prop.ownership = res.data.ownership;
-      o.observe?.grabbed(o.now(), res.data, prop.snapshot);
+      if (!prop.piece) o.observe?.grabbed(o.now(), res.data, prop.snapshot);
       const p = ensurePhysics()!;
       if (first) {
         const target = prop.target;
         if (target) {
           prop.hole = holes.open(target, readingOf(prop));
+          if (prop.hole !== null) holesChanged();
           if (prop.hole === null && prop.from === "link") {
             prop.target = null; // its spot changed meanwhile: it stays an item from elsewhere
           } else if (prop.hole === null) {
@@ -482,7 +510,7 @@ export const createProps = (o: PropsOptions) => {
             return;
           }
         }
-        if (prop.from === "page" && prop.target && !prop.outside) prop.item.source = sourceOf(prop.target);
+        if (prop.from === "page" && prop.target && !prop.outside && !prop.piece) prop.item.source = sourceOf(prop.target);
         prop.view = createPropView(o.layer, lookOf(prop));
         const w = wizardAt;
         const at = prop.from === "page" && prop.target
@@ -608,7 +636,7 @@ export const createProps = (o: PropsOptions) => {
       prop.phase = res.ok ? "resting" : "flying";
       prop.restSteps = 0;
       const flight = prop.flight;
-      if (!res.ok || !flight || !o.observe) return;
+      if (!res.ok || !flight || !o.observe || prop.piece) return;
       prop.flight = null;
       o.observe.thrown(flight.t0, { ...flight.msg, keyframes: flight.keyframes, rest: msg.rest, flightMs: Math.round(o.now() - flight.t0) });
       o.observe.settled(o.now(), msg);
@@ -632,7 +660,10 @@ export const createProps = (o: PropsOptions) => {
     p.view?.destroy();
     if (p.body !== null) physics?.removeProp(p.body);
     p.body = null;
-    if (p.hole !== null) holes.close(p.hole);
+    if (p.hole !== null) {
+      holes.close(p.hole);
+      holesChanged();
+    }
     p.hole = null;
     props.delete(p.obj);
     void o.room.heal({ obj: p.obj });
@@ -647,13 +678,103 @@ export const createProps = (o: PropsOptions) => {
         prop.restSteps = 0;
         return;
       }
-      o.observe?.healed(o.now(), { obj: prop.obj });
+      if (!prop.piece) o.observe?.healed(o.now(), { obj: prop.obj });
       prop.ownership = res.data.ownership;
       const s = physics!.prop(prop.body!);
       physics!.removeProp(prop.body!);
       prop.body = null;
       const home = homeBox(prop, prop.target!); // read here, outside the frame; only props with a home heal
       prop.float = { from: { x: s.x, y: s.y }, to: { x: home.x + home.w / 2, y: home.y + home.h / 2 }, t: 0 };
+    });
+  };
+
+  /**
+   * A live word broke free (P1): it leaves the page through the grab path, through the
+   * room like any grab (grab.request → granted, then throw → confirmed), and nothing
+   * moves before each answer: the word stays on the page until the grab is granted
+   * (its hole opens then), and sets off with the velocity it broke free with once the
+   * throw is confirmed. A piece is never an item: no hand, no Store, no ghost run.
+   */
+  const breakOff = (f: FreedPiece) => {
+    const p = ensurePhysics();
+    /** The word is off the page now (its hole is open), or stays on it: either way, the zone may read it again. */
+    const done = (notWord = false) => pieces?.left(f.key, notWord);
+    if (!p || disposed || p.props().length >= o.physics.maxDynamicProps || taken(f.word.box)) return done();
+    const r = read();
+    // The grab path's own test: a liftable word, the same one (the zone's cheap read could be wrong about it).
+    const target = liftableAtAnchor(r, classifier, o.root, f.word.anchor, "word");
+    const same = (a: PageBox, b: PageBox) => Math.abs(a.x - b.x) <= 2 && Math.abs(a.y - b.y) <= 2 && Math.abs(a.w - b.w) <= 2 && Math.abs(a.h - b.h) <= 2;
+    if (!target || target.kind !== "word" || !same(target.box, f.word.box)) return done(true);
+    if (holes.refusal(target, r)) return done(); // no exact hole, no break: the word stays where it is
+    if (!looked) {
+      lookOfPage();
+      looked = true;
+    }
+    const snapshot = snapshotOf(target, r);
+    if (!snapshot) return done();
+    const prop: Prop = {
+      obj: `${LOCAL_OBJECT_PREFIX}p${nextObj++}`,
+      phase: "breaking",
+      ownership: 0,
+      snapshot,
+      size: { w: target.box.w, h: target.box.h },
+      target,
+      anchor: target.anchor,
+      from: "page",
+      outside: false,
+      piece: true,
+      item: { id: itemId(o.win), acquiredAt: Date.now(), source: null },
+      body: null,
+      view: null,
+      hole: null,
+      restSteps: 0,
+      float: null,
+    };
+    props.set(prop.obj, prop);
+    const record: GrabRecord = { obj: prop.obj, kind: snapshot.kind, requestedAt: o.now(), answeredAt: null, granted: null };
+    grabs.push(record);
+    void o.room.grab({ obj: prop.obj, t: Math.max(0, o.now()) }).then(async (res) => {
+      record.answeredAt = o.now();
+      record.granted = res.ok;
+      if (!live(prop)) return done();
+      if (!res.ok) {
+        props.delete(prop.obj);
+        return done();
+      }
+      prop.ownership = res.data.ownership;
+      prop.hole = holes.open(target, read());
+      done();
+      if (prop.hole === null) {
+        // The page changed under it: give the object back, nothing leaves.
+        props.delete(prop.obj);
+        void o.room.heal({ obj: prop.obj });
+        return;
+      }
+      holesChanged();
+      prop.view = createPropView(o.layer, lookOf(prop));
+      const s = f.state;
+      prop.body = ensurePhysics()!.addProp({ kind: snapshot.kind, x: s.x, y: s.y, w: prop.size.w, h: prop.size.h });
+      if (prop.body === null) {
+        removeProp(prop);
+        return;
+      }
+      const msg: ThrowMsg = {
+        obj: prop.obj,
+        ownership: prop.ownership,
+        from: { mode: "ground", at: target.anchor, facing: s.vx < 0 ? -1 : 1 },
+        launch: { vx: s.vx / emPx, vy: s.vy / emPx },
+        keyframes: [],
+        rest: { on: target.anchor },
+        flightMs: 0,
+      };
+      const thrown = await o.room.throw(msg);
+      if (!live(prop) || prop.phase !== "breaking" || prop.body === null) return;
+      if (!thrown.ok) {
+        removeProp(prop); // stale: it goes home at once, its hole closing
+        return;
+      }
+      physics!.freeProp(prop.body, s);
+      prop.phase = "flying";
     });
   };
 
@@ -664,6 +785,7 @@ export const createProps = (o: PropsOptions) => {
       emPx = next.contentEmPx || emPx;
       holes.setLevel(next);
       physics?.setLevel(next);
+      pieces?.reset(physics); // a layout change: breakage resets, the zone is read again
     },
     /** The page's reading and classifier, shared with targeting (Section 5.11): normalized once. */
     reading: (): Reading => read(),
@@ -677,9 +799,15 @@ export const createProps = (o: PropsOptions) => {
     press(wizard: Wizard, press: Press) {
       pendingPress = { wizard: { ...wizard }, press };
     },
-    hasPending: () => pendingPress !== null || (arriving !== null && level !== null),
+    hasPending: () => pendingPress !== null || (arriving !== null && level !== null) || (pieces !== null && (pieces.hasFreed() || pieces.due(wizardAt, level))),
     /** The task after the frame: the hit test reads layout here, never inside the frame. */
     afterFrame() {
+      // The live zone first, while nothing has changed the page since it was laid out.
+      if (pieces && !disposed && level && wizardAt && pieces.due(wizardAt, level)) {
+        const p = ensurePhysics();
+        if (p) pieces.read(p, level, wizardAt, emPx);
+      }
+      if (pieces && !disposed) for (const f of pieces.takeFreed()) breakOff(f);
       if (arriving && level && !disposed) {
         const item = arriving;
         arriving = null;
@@ -713,8 +841,8 @@ export const createProps = (o: PropsOptions) => {
         if (grabAt(x, y)) return;
       }
     },
-    /** One fixed step, after the wizard's. */
-    step(wizard: Wizard) {
+    /** One fixed step, after the wizard's. A resting broken word out of `view` (document px) heals at once. */
+    step(wizard: Wizard, view?: PageBox) {
       wizardAt = wizard;
       if (!physics) return;
       for (const p of props.values()) {
@@ -724,7 +852,8 @@ export const createProps = (o: PropsOptions) => {
           physics.carry(p.body, at.x, at.y);
         }
       }
-      if (props.size > 0) physics.step();
+      if (props.size > 0 || (pieces !== null && pieces.count() > 0)) physics.step();
+      if (pieces) pieces.broke(physics.takeBreaks());
       /** Healing waits until nothing else is in the hole: the wizard, or another prop (ADR-023). */
       const clear = (p: Prop): boolean => {
         if (p.hole === null) return true;
@@ -741,18 +870,29 @@ export const createProps = (o: PropsOptions) => {
         if (p.phase === "flying" && p.body !== null && physics.prop(p.body).mode === "resting") settle(p);
         else if (p.phase === "resting" && p.target) {
           p.restSteps = Math.min(p.restSteps + 1, Math.ceil(o.healAfterS() / STEP_S));
-          if (p.restSteps * STEP_S >= o.healAfterS() && clear(p)) heal(p);
+          // A broken word heals once it's out of view and untouched, or after healAfter like any prop.
+          const unseen = p.piece && view !== undefined && p.body !== null && !meets(physics.prop(p.body), view);
+          if ((unseen || p.restSteps * STEP_S >= o.healAfterS()) && clear(p)) heal(p);
         } else if (p.float) {
           p.float.t = Math.min(1, p.float.t + STEP_S / HEAL_FLOAT_S);
           // Home, and the hole closes, but never around the wizard or a prop.
           if (p.float.t >= 1 && clear(p)) {
             p.view?.destroy();
-            if (p.hole !== null) holes.close(p.hole);
+            if (p.hole !== null) {
+              holes.close(p.hole);
+              holesChanged();
+            }
             props.delete(p.obj);
           }
         }
       }
     },
+    /** The wizard strikes the live words (P1): a kick or a hard landing; nothing without a strike or a live word. */
+    strike(s: Strike | null) {
+      if (s && physics && pieces && pieces.count() > 0) physics.strike(s.at, s.impulse, s.reach);
+    },
+    /** The live pieces' tuning (play computes the strikes with it); null when no word is live. */
+    pieceTuning: (): PiecePhysics | null => o.pieces ?? null,
     /** Where thrown props met the page since the last call (ADR-021, decision 2). */
     takeHits: (): Hit[] => physics?.takeHits() ?? [],
     /** M3 combat: thrown props in flight this step, their boxes and speeds (a bug they touch fast enough is squashed). */
@@ -919,6 +1059,7 @@ export const createProps = (o: PropsOptions) => {
       carry: carryDrift ? { frames: carryDrift.frames, maxDriftPx: carryDrift.max } : null,
       statics: physics?.statics() ?? { alive: 0, wanted: 0 },
       holes: holes.status(),
+      pieces: pieces?.status(physics) ?? { live: 0, welds: 0, freed: 0, cut: 0, reads: 0, lastReadMs: 0 },
     }),
     dispose() {
       disposed = true;

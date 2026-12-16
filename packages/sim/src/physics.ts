@@ -16,8 +16,8 @@
 //   in a fixed order, so the same inputs give the same states on the same runtime.
 //   (Planck times each step with Date.now for its own profile; nothing reads it,
 //   and it never reaches the simulation.)
-import { Box, Edge, World, type Body, type Contact, type Fixture } from "planck";
-import type { PropKind, PropPhysics } from "@webwiz/content";
+import { Box, DistanceJoint, Edge, WeldJoint, World, type Body, type Contact, type Fixture, type Joint } from "planck";
+import type { PiecePhysics, PropKind, PropPhysics } from "@webwiz/content";
 import { SPEED_CAP_EM_S } from "@webwiz/protocol";
 import type { Level } from "./level.js";
 import { FIXED_DT, type PropSurface } from "./world.js";
@@ -61,8 +61,28 @@ const PUSH_MAX_PX_S = 1000;
 
 export type NewProp = { kind: PropKind; x: number; y: number; w: number; h: number };
 
+/** A live piece (docs/plans/physics.md, P1): a word on the page, welded in place. Centre and size, document px. */
+export type NewPiece = { x: number; y: number; w: number; h: number };
+export type PieceState = { id: number; x: number; y: number; w: number; h: number; angle: number; vx: number; vy: number; spin: number; sleeping: boolean };
+/**
+ * A weld that broke this step. A page weld's piece leaves the simulation as it breaks
+ * (its neighbour welds go with it), and the break carries its last state: the caller
+ * takes the word off the page through the grab path. A neighbour weld's two pieces stay.
+ */
+export type PieceBreak = { kind: "page"; piece: PieceState } | { kind: "neighbour"; a: number; b: number };
+
+// Collision groups: the Level's geometry and walls (Planck's default group, 0x0001),
+// props, and pieces. A piece meets only props, and never a prop in the hand: it sits
+// in the page's own lines, so it must not touch the Level, other pieces or what the
+// wizard carries. A piece is a sensor: a prop meeting it fast enough strikes it (an
+// impulse each way), and otherwise passes; props rest on the Level's lines as before.
+const GROUP_PROP = 0x0002;
+const GROUP_PIECE = 0x0004;
+const MASK_ALL = 0xffff;
+
 type Geometry = { kind: "platform" | "solid" | "wall"; id: number; /** A platform piece's span (holes cut platforms, ADR-023). */ x0?: number; x1?: number };
 type PropData = { prop: number };
+type PieceData = { piece: number };
 
 export type PhysicsOptions = {
   level: Level;
@@ -71,6 +91,8 @@ export type PhysicsOptions = {
   gravityPx: number;
   /** The seeded generator (CLAUDE.md rule 3). */
   rng: () => number;
+  /** Live pieces' tuning (P1); without it, addPiece refuses. */
+  pieces?: PiecePhysics;
 };
 
 export const createPhysics = (opts: PhysicsOptions) => {
@@ -190,6 +212,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
   };
 
   world.on("begin-contact", (contact: Contact) => {
+    if (pieceContact(contact)) return;
     const top = propOnTop(contact);
     if (top !== null) onTop.set(contact, top);
     hitOf(contact, top);
@@ -353,6 +376,220 @@ export const createPhysics = (opts: PhysicsOptions) => {
     }
   };
 
+  /** Which groups a prop's fixtures meet. */
+  const maskOf = (prop: Prop, mask: number): void => {
+    for (let f = prop.body.getFixtureList(); f; f = f.getNext()) {
+      if (f.getFilterMaskBits() !== mask) f.setFilterData({ groupIndex: 0, categoryBits: GROUP_PROP, maskBits: mask });
+    }
+  };
+
+  /** A word broken free (P1): a dynamic bullet at the piece's pose and velocities, px and px/s, no seeded spin. */
+  const freeProp = (id: number, s: { x: number; y: number; angle: number; vx: number; vy: number; spin: number }): void => {
+    const prop = get(id);
+    const speed = Math.hypot(s.vx, s.vy);
+    const k = speed > speedCapPx ? speedCapPx / speed : 1;
+    prop.mode = "flying";
+    maskOf(prop, MASK_ALL);
+    prop.body.setType("dynamic");
+    prop.body.setBullet(true);
+    prop.body.setTransform({ x: m(s.x), y: m(s.y) }, s.angle);
+    prop.body.setLinearVelocity({ x: m(s.vx * k), y: m(s.vy * k) });
+    prop.body.setAngularVelocity(s.spin);
+    prop.body.setAwake(true);
+    posesAtStepStart.delete(id);
+  };
+
+  // Live pieces (docs/plans/physics.md, P1). Each is a dynamic box welded to the page
+  // (one static body) at its centre, rigidly, and bonded to its neighbours on the line
+  // by a soft weld: two stiff springs across the gap, at its top and bottom. Every step,
+  // each weld's reaction force is read; one over its strength breaks. The page weld is
+  // rigid so a blow lands on the word struck, not on whichever neighbour the solver
+  // visits first (rigid neighbour welds make the load's split order-dependent); the
+  // springs pass on a share over the next steps. A word whose page weld breaks leaves
+  // with the velocity the weld was holding back. Walking and jumping touch no piece
+  // (the wizard isn't a body here); a kick, a hard landing (strike) and a thrown prop
+  // (a collision) are what load the welds.
+  type Piece = { id: number; w: number; h: number; body: Body; page: Joint };
+  type Weld = { a: number; b: number; joints: Joint[] };
+  const pieces = new Map<number, Piece>();
+  const welds = new Map<string, Weld>();
+  const breaks: PieceBreak[] = [];
+  let nextPiece = 1;
+  const pageBody = world.createBody({ type: "static" });
+  const gravityM = m(opts.gravityPx);
+  const weldKey = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
+  const weightOf = (p: Piece) => p.body.getMass() * gravityM;
+
+  /** A new piece welded in place (centre, px), or null when maxPieces are live. */
+  const addPiece = (n: NewPiece): number | null => {
+    const tuning = opts.pieces;
+    if (!tuning || pieces.size >= tuning.maxPieces) return null;
+    if (!(n.w > 0 && n.h > 0)) throw new Error("addPiece: w and h must be positive");
+    const id = nextPiece++;
+    const body = world.createBody({ type: "dynamic", position: { x: m(n.x), y: m(n.y) }, allowSleep: true });
+    body.createFixture(new Box(m(n.w / 2), m(n.h / 2)), {
+      density: physics.density.word,
+      friction: physics.friction,
+      restitution: physics.restitution,
+      filterCategoryBits: GROUP_PIECE,
+      filterMaskBits: GROUP_PROP,
+      isSensor: true,
+      userData: { piece: id } satisfies PieceData,
+    });
+    const page = world.createJoint(new WeldJoint({ frequencyHz: 0, dampingRatio: 0 }, pageBody, body, body.getPosition()))!;
+    pieces.set(id, { id, w: n.w, h: n.h, body, page });
+    return id;
+  };
+
+  /** Bonds two live pieces side by side on a line (left, right); false if either is gone or they already are. */
+  const weldPieces = (a: number, b: number): boolean => {
+    const pa = pieces.get(a);
+    const pb = pieces.get(b);
+    const t = opts.pieces;
+    const key = weldKey(a, b);
+    if (!t || !pa || !pb || a === b || welds.has(key)) return false;
+    const [left, right] = pa.body.getPosition().x <= pb.body.getPosition().x ? [pa, pb] : [pb, pa];
+    const cl = left.body.getPosition();
+    const cr = right.body.getPosition();
+    const h = m(Math.min(left.h, right.h) / 2);
+    const joints = [-h, h].map((dy) =>
+      world.createJoint(
+        new DistanceJoint(
+          { frequencyHz: t.neighbourHz, dampingRatio: t.neighbourDamping },
+          left.body,
+          right.body,
+          { x: cl.x + m(left.w / 2), y: cl.y + dy },
+          { x: cr.x - m(right.w / 2), y: cr.y + dy },
+        ),
+      )!,
+    );
+    welds.set(key, { a: Math.min(a, b), b: Math.max(a, b), joints });
+    return true;
+  };
+
+  const pieceState = (p: Piece, held = { x: 0, y: 0, spin: 0 }): PieceState => {
+    const c = p.body.getPosition();
+    const v = p.body.getLinearVelocity();
+    return { id: p.id, x: px(c.x), y: px(c.y), w: p.w, h: p.h, angle: p.body.getAngle(), vx: px(v.x) - held.x, vy: px(v.y) - held.y, spin: p.body.getAngularVelocity() - held.spin, sleeping: !p.body.isAwake() };
+  };
+
+  /** A piece leaves the simulation, its welds with it (they break nothing: nobody is told). */
+  const removePiece = (id: number): void => {
+    const p = pieces.get(id);
+    if (!p) return;
+    for (const [key, w] of welds) {
+      if (w.a !== id && w.b !== id) continue;
+      for (const j of w.joints) world.destroyJoint(j);
+      welds.delete(key);
+    }
+    world.destroyBody(p.body); // its page weld goes with it
+    pieces.delete(id);
+    for (let i = breaks.length - 1; i >= 0; i--) {
+      const b = breaks[i]!;
+      if (b.kind === "neighbour" && (b.a === id || b.b === id)) breaks.splice(i, 1);
+    }
+  };
+
+  /**
+   * A strike (a kick's boot, a hard landing's feet): the impulse (kg·px/s) at a
+   * document point, on the live piece whose box, grown by `reach` px, holds the
+   * point and whose centre is nearest it. Returns the piece struck, or null.
+   */
+  const strike = (at: { x: number; y: number }, impulse: { x: number; y: number }, reach = 0): number | null => {
+    let best: { p: Piece; d: number } | null = null;
+    for (const p of [...pieces.values()].sort((a, b) => a.id - b.id)) {
+      const c = p.body.getPosition();
+      const dx = Math.abs(at.x - px(c.x));
+      const dy = Math.abs(at.y - px(c.y));
+      if (dx > p.w / 2 + reach || dy > p.h / 2 + reach) continue;
+      const d = Math.hypot(dx, dy);
+      if (!best || d < best.d) best = { p, d };
+    }
+    if (!best) return null;
+    // The point, kept on the piece's box: a blow from just beside it lands on its face.
+    const c = best.p.body.getPosition();
+    const x = clamp(at.x, px(c.x) - best.p.w / 2, px(c.x) + best.p.w / 2);
+    const y = clamp(at.y, px(c.y) - best.p.h / 2, px(c.y) + best.p.h / 2);
+    best.p.body.applyLinearImpulse({ x: m(impulse.x), y: m(impulse.y) }, { x: m(x), y: m(y) }, true);
+    return best.p.id;
+  };
+
+  /** Props that met a live word fast enough this step: struck after the step (never inside the solver's callback). */
+  const propStrikes: { piece: number; prop: number }[] = [];
+  /** A prop–piece contact (a sensor): noted as a strike when it closes at propStrikeSpeed or more. True for any contact with a piece. */
+  function pieceContact(contact: Contact): boolean {
+    const a = contact.getFixtureA().getUserData() as PieceData | PropData | null;
+    const b = contact.getFixtureB().getUserData() as PieceData | PropData | null;
+    const pieceOf = (d: typeof a) => (d !== null && "piece" in d ? d.piece : null);
+    const propOf = (d: typeof a) => (d !== null && "prop" in d ? d.prop : null);
+    const piece = pieceOf(a) ?? pieceOf(b);
+    if (piece === null) return false;
+    const prop = props.get(propOf(a) ?? propOf(b) ?? -1);
+    const p = pieces.get(piece);
+    const t = opts.pieces;
+    if (!prop || !p || !t || prop.mode === "carried") return true;
+    const v = prop.body.getLinearVelocity();
+    const w = p.body.getLinearVelocity();
+    if (Math.hypot(px(v.x - w.x), px(v.y - w.y)) >= t.propStrikeSpeed) propStrikes.push({ piece, prop: prop.id });
+    return true;
+  }
+  /** After a step: each noted prop strike gives the word the prop's momentum, and takes half of it from the prop. */
+  const strikeWithProps = (): void => {
+    for (const { piece, prop: id } of propStrikes.splice(0)) {
+      const p = pieces.get(piece);
+      const prop = props.get(id);
+      if (!p || !prop || prop.mode === "carried") continue;
+      const mass = prop.body.getMass();
+      const v = prop.body.getLinearVelocity();
+      const w = p.body.getLinearVelocity();
+      const j = { x: mass * (v.x - w.x), y: mass * (v.y - w.y) };
+      // At the prop's centre, kept on the word's box.
+      const c = p.body.getPosition();
+      const pc = prop.body.getPosition();
+      const at = { x: clamp(pc.x, c.x - m(p.w / 2), c.x + m(p.w / 2)), y: clamp(pc.y, c.y - m(p.h / 2), c.y + m(p.h / 2)) };
+      p.body.applyLinearImpulse(j, at, true);
+      prop.body.applyLinearImpulse({ x: -j.x / 2, y: -j.y / 2 }, prop.body.getWorldCenter(), true);
+    }
+  };
+
+  /** After a step: every weld whose reaction is over its strength breaks, in a fixed order. */
+  const breakWelds = (): void => {
+    const tuning = opts.pieces;
+    if (!tuning || pieces.size === 0) return;
+    const invDt = 1 / FIXED_DT;
+    const freed: { p: Piece; held: { x: number; y: number; spin: number } }[] = [];
+    for (const p of pieces.values()) {
+      const force = p.page.getReactionForce(invDt);
+      const torque = p.page.getReactionTorque(invDt);
+      const strength = tuning.pageWeld * weightOf(p);
+      if (force.length() <= strength && Math.abs(torque) <= strength * m(p.w / 2)) continue;
+      // What the weld gave the piece this step (its anchor is the centre: no lever),
+      // taken back: the piece leaves as if the weld had let go at the step's start.
+      const mass = p.body.getMass();
+      const inertia = p.body.getInertia();
+      freed.push({ p, held: { x: px((force.x * FIXED_DT) / mass), y: px((force.y * FIXED_DT) / mass), spin: inertia > 0 ? (torque * FIXED_DT) / inertia : 0 } });
+    }
+    const cut: [string, Weld][] = [];
+    for (const [key, w] of welds) {
+      const pa = pieces.get(w.a)!;
+      const pb = pieces.get(w.b)!;
+      const strength = tuning.neighbourWeld * Math.min(weightOf(pa), weightOf(pb));
+      let force = 0;
+      for (const j of w.joints) force += j.getReactionForce(invDt).length();
+      if (force > strength) cut.push([key, w]);
+    }
+    for (const [key, w] of cut) {
+      for (const j of w.joints) world.destroyJoint(j);
+      welds.delete(key);
+      breaks.push({ kind: "neighbour", a: w.a, b: w.b });
+    }
+    for (const { p, held } of freed) {
+      const state = pieceState(p, held);
+      removePiece(p.id);
+      breaks.push({ kind: "page", piece: state });
+    }
+  };
+
   /** A new carried prop at its spot (centre, px), or null when maxDynamicProps are out. */
   const addProp = (p: NewProp): number | null => {
     if (props.size >= physics.maxDynamicProps) return null;
@@ -363,6 +600,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
       density: physics.density[p.kind], // mass = area × density (Section 5.8)
       friction: physics.friction,
       restitution: physics.restitution,
+      filterCategoryBits: GROUP_PROP,
+      filterMaskBits: MASK_ALL & ~GROUP_PIECE, // carried: never a piece
       userData: { prop: id } satisfies PropData,
     });
     props.set(id, { id, kind: p.kind, w: p.w, h: p.h, body, mode: "carried" });
@@ -379,6 +618,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
   const carry = (id: number, x: number, y: number): void => {
     const prop = get(id);
     if (prop.mode !== "carried") {
+      maskOf(prop, MASK_ALL & ~GROUP_PIECE);
       prop.mode = "carried";
       prop.body.setBullet(false);
       prop.body.setType("kinematic");
@@ -395,6 +635,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     const speed = Math.hypot(vx, vy);
     const k = speed > speedCapPx ? speedCapPx / speed : 1;
     prop.mode = "flying";
+    maskOf(prop, MASK_ALL);
     prop.body.setType("dynamic");
     prop.body.setBullet(true);
     prop.body.setLinearVelocity({ x: m(vx * k), y: m(vy * k) });
@@ -406,6 +647,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
   const placeProp = (id: number, x: number, y: number, angle = 0): void => {
     const prop = get(id);
     prop.mode = "flying";
+    maskOf(prop, MASK_ALL);
     prop.body.setType("dynamic");
     prop.body.setBullet(false);
     prop.body.setTransform({ x: m(x), y: m(y) }, angle);
@@ -446,6 +688,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
       posesAtStepStart.set(prop.id, { now: { x: px(c.x), y: px(c.y), angle: prop.body.getAngle() }, prev: posesAtStepStart.get(prop.id)?.now });
     }
     world.step(FIXED_DT, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
+    breakWelds();
+    strikeWithProps();
     for (const prop of props.values()) {
       if (prop.mode !== "carried" && prop.body.isAwake()) catchOnLine(prop);
     }
@@ -537,6 +781,17 @@ export const createPhysics = (opts: PhysicsOptions) => {
     step,
     surfaces,
     push,
+    freeProp,
+    addPiece,
+    weldPieces,
+    removePiece,
+    strike,
+    /** Every live piece, in id order. */
+    pieces: (): PieceState[] => [...pieces.values()].sort((a, b) => a.id - b.id).map((p) => pieceState(p)),
+    /** Live pieces and welds now (neighbour welds; each piece also has its page weld until it breaks). */
+    pieceCount: () => ({ pieces: pieces.size, welds: welds.size }),
+    /** The welds that broke since the last call, in the order they broke (and forgets them). */
+    takeBreaks: (): PieceBreak[] => breaks.splice(0),
     /** Every prop, in id order. */
     props: (): PropState[] => [...props.values()].sort((a, b) => a.id - b.id).map(state),
     prop: (id: number): PropState => state(get(id)),
