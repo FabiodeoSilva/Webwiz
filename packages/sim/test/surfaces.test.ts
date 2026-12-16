@@ -40,6 +40,15 @@ const TUNING: Tuning = {
   crouchSpeed: 110,
   crouchHeight: 26,
   slideFriction: 500,
+  bugMax: 5,
+  bugSpawnEvery: 2,
+  bugSpawnRange: 500,
+  bugSpeed: 45,
+  bugChaseSpeed: 90,
+  hearts: 3,
+  hurtInvulnerable: 1.2,
+  knockbackSpeed: 380,
+  squashSpeed: 250,
 };
 const PHYS: PropPhysics = {
   density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 },

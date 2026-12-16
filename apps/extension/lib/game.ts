@@ -15,7 +15,7 @@
 // sends game.linkUsed with the item in hand and navigates after the worker's
 // acknowledgment; game.ready's reply hands that item to the next page's game.
 import { boxOf, contentRoot, isEligiblePage, isSpecialPage, readPageIdentity, skinOf, specialPageOf } from "@webwiz/adapters";
-import { CLASSIFIER_RULES, CLOSED_SPECIAL_PAGES, DEFAULT_BINDINGS, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING } from "@webwiz/content";
+import { CLASSIFIER_RULES, CLOSED_SPECIAL_PAGES, DEFAULT_BINDINGS, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING, type Tuning } from "@webwiz/content";
 import { browserOf, createGhostRecorder, osOf, scrubCrash } from "@webwiz/effects";
 import { createBridge, createDisposables, type Bridge, type RuntimeLike } from "@webwiz/platform";
 import {
@@ -42,6 +42,7 @@ import type { Level } from "@webwiz/sim";
 import {
   WIZARD_SIZE,
   createBag,
+  createCombatView,
   createDocumentLayer,
   createKeysCard,
   createPauseMenu,
@@ -71,6 +72,8 @@ const isClosedSpecialPage = (name: string | null): boolean =>
 
 /** How long a toast stays (Section 5.2, step 3). */
 export const TOAST_MS = 4000;
+/** How long "Bugged out!" shows (M3 combat prototype), ms. */
+const BUGGED_OUT_MS = 1500;
 /** A once-per-profile notice stays longer than a toast: it's read once, so it must be read (M2 N3). */
 export const NOTICE_MS = 8000;
 /** "Reconnecting…" stays until the Store answers again (H1, I11); this only bounds it. */
@@ -404,6 +407,9 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       pointerInRing: () => reach.inRing(),
     });
     disposables.add(() => targeting.dispose());
+    // M3 combat prototype: bugs and hearts (at most 5 bugs: the tuning's bugMax range).
+    const combatView = createCombatView(layer, screen, 5, (n) => message("combat_hearts", String(n)));
+    disposables.add(() => combatView.destroy());
     const reactions = createHitReactions({
       win,
       root: contentRoot(doc) as Element,
@@ -458,7 +464,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       doc,
       win,
       root: contentRoot(doc) as Element,
-      tuning: DEFAULT_TUNING,
+      // End-to-end builds start with no bugs (tests about other things stay still); combat.spec turns them on.
+      tuning: import.meta.env.MODE === "e2e" ? { ...DEFAULT_TUNING, bugMax: 0 } : DEFAULT_TUNING,
       spawn,
       disposables,
       screen,
@@ -474,6 +481,10 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       props,
       targeting,
       reactions,
+      combat: {
+        draw: (bugs, hearts, maxHearts, safe) => combatView.draw(bugs, hearts, maxHearts, safe),
+        buggedOut: () => targeting.notice(message("combat_buggedOut"), BUGGED_OUT_MS),
+      },
       links,
       keysCard,
       layerElements: () => [...layer.root.querySelectorAll("*")].filter((el) => el.localName !== "style").length,
@@ -788,6 +799,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
             placeWizard: (p: { x: number; y: number }) => play.place(p.x, p.y),
             dropCarried: () => play.drop(),
             setHealAfter: (s: number) => play.setTuning({ ...play.tuning(), healAfter: s }),
+            setCombat: (c: Partial<Pick<Tuning, "bugMax" | "bugSpawnEvery" | "hearts" | "hurtInvulnerable" | "bugSpeed" | "bugChaseSpeed">>) => play.setTuning({ ...play.tuning(), ...c }),
+            bugs: () => play.bugs(),
             injectFault: () => play.fault(),
             ghostRun: () => recorder?.run() ?? null,
             replayRun: (run: GhostRun) => replayRun(run),

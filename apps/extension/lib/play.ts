@@ -16,10 +16,10 @@ import { createPageScanner, elementAtPath, structuralPath, type PageScanner } fr
 import type { PlatformDensity, Tuning } from "@webwiz/content";
 import { DEFAULT_BINDINGS } from "@webwiz/content";
 import { createCommandLog } from "@webwiz/effects";
-import type { BlockRef, ElementRef } from "@webwiz/protocol";
+import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
 import { climbOffset, initialCamera, planCamera, startClimb, WIZARD_SIZE, type Climb, type ScreenLayer, type WizardPose } from "@webwiz/render";
-import { FIXED_DT, buildLevel, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, step, type Level, type World } from "@webwiz/sim";
+import { FIXED_DT, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, stepBugs, type Bug, type Level, type Swarm, type World } from "@webwiz/sim";
 import { createKeyInput, isTyping } from "./input";
 import type { Props, PropsStatus } from "./props";
 import type { LinkTravel, LinkTravelStatus } from "./links";
@@ -69,6 +69,11 @@ export type PlayOptions = {
   /** The selected target, the one outline and inspect (Section 5.11). */
   targeting: Targeting;
   reactions: HitReactions;
+  /** M3 combat prototype: draws the bugs and hearts each frame, and says "Bugged out!"; absent, no bugs. */
+  combat?: {
+    draw(bugs: readonly Bug[], hearts: number, maxHearts: number, safe: boolean): void;
+    buggedOut(): void;
+  };
   /** Interact: the touched link (M1 PR H). */
   links: LinkTravel;
   /** Elements in the document layer now (ADR-021, decision 10: at most 100 while playing). */
@@ -127,6 +132,8 @@ export type PlayStatus = {
     maxGameWork: { steps: number; draws: number };
   };
   props: PropsStatus;
+  /** M3 combat prototype: bugs alive, hearts left, and whether he is safe after a hit. */
+  combat: { bugs: number; hearts: number; safe: boolean; buggedOuts: number };
   targeting: TargetingStatus;
   reactions: ReactionsStatus;
   links: LinkTravelStatus;
@@ -213,16 +220,22 @@ export const startPlay = (o: PlayOptions) => {
   /** Placeholders follow the page after a rescan (measured in the task after the frame). */
   let relayoutProps = false;
   let maxLayerElements = 0;
+  /** M3 combat prototype: the bugs and hearts, and the seeded generator that places them. */
+  let swarm: Swarm | null = null;
+  const bugRng = seededRng(0x5eed);
+  let buggedOuts = 0;
   const swapIn = (level: Level) => {
     o.props.setLevel(level);
     o.targeting.invalidate();
     if (!world) {
       world = createWorld(level, tuning, o.spawn);
+      swarm = createSwarm(tuning);
       playableAfterMs = win.performance.now() - startedAt;
       return;
     }
     relayoutProps = true;
     if (renormalized) o.props.textChanged();
+    if (swarm) swarm.bugs = []; // their lines are the old level's
     if (renormalized) {
       world.level = level;
       detach(world.wizard); // the text moved: air, every contact and lock cleared (ADR-025, decision 4)
@@ -326,6 +339,20 @@ export const startPlay = (o: PlayOptions) => {
       if (hung && world.wizard.contact.kind === "ground") climb = startClimb(prev, world.wizard, win.performance.now());
       if (grabbed) o.props.press(world.wizard, { kind: "grab", at: o.targeting.grabPoint(), aim: o.aim() });
       o.reactions.queue(o.props.takeHits(), world.level);
+      if (swarm && o.combat) {
+        const view = { x: viewport.scrollX, y: viewport.scrollY, w: viewport.width, h: viewport.height };
+        for (const e of stepBugs(world, swarm, view, bugRng, FIXED_DT, o.props.hitters())) {
+          if (e.t === "buggedOut") {
+            // Respawn on the same page with full hearts: nothing saved, the bag and the hand untouched.
+            o.combat.buggedOut();
+            buggedOuts++;
+            detach(world.wizard);
+            Object.assign(world.wizard, { x: o.spawn.x, y: o.spawn.y, vx: 0, vy: 0 });
+            prev = { x: o.spawn.x, y: o.spawn.y };
+            resetSwarm(swarm, tuning);
+          }
+        }
+      }
       frameNo++;
     }
     const w = world.wizard;
@@ -337,6 +364,7 @@ export const startPlay = (o: PlayOptions) => {
     const pose = climb ? "climb" : w.contact.kind === "ledge" ? "hang" : w.locomotion === "slide" ? "slide" : w.posture === "crouch" ? "crouch" : "stand";
     o.draw(drawn.x, drawn.y, w.w, w.h, pose);
     o.props.draw({ x: drawn.x, y: drawn.y, w: w.w, h: w.h });
+    if (swarm && o.combat) o.combat.draw(swarm.bugs, swarm.hearts, tuning.hearts, swarm.safe > 0);
     drawsThisFrame++;
   };
 
@@ -623,6 +651,7 @@ export const startPlay = (o: PlayOptions) => {
         maxGameWork: { ...gameWork },
       },
       props: o.props.status(),
+      combat: { bugs: swarm?.bugs.length ?? 0, hearts: swarm?.hearts ?? 0, safe: (swarm?.safe ?? 0) > 0, buggedOuts },
       targeting: o.targeting.status(),
       reactions: o.reactions.status(),
       links: o.links.status(),
@@ -632,6 +661,7 @@ export const startPlay = (o: PlayOptions) => {
     level: () => (growing && !swapPending ? scanner.levelInput() : (levelInPlay ?? scanner.levelInput())),
     /** New movement values, live (the S1 tuning panel); a new preset rescans. */
     setTuning: (next: Tuning) => {
+      if (swarm && next.hearts !== tuning.hearts) swarm.hearts = next.hearts; // a new heart count starts full
       const densityChanged = next.density !== tuning.density;
       tuning = { ...next };
       if (world) {
@@ -718,6 +748,8 @@ export const startPlay = (o: PlayOptions) => {
       o.props.press(world.wizard, { kind: "drop" });
       return true;
     },
+    /** The bugs now (end-to-end tests). */
+    bugs: (): Bug[] => (swarm ? swarm.bugs.map((b) => ({ ...b })) : []),
     /** End-to-end builds only: puts the wizard at a document point, falling (targeting tests). */
     place: (x: number, y: number): boolean => {
       if (!world) return false;

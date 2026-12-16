@@ -164,7 +164,7 @@
     "description": "S1 playtest build only: the tuning panel."
   },
   "tuning_slideFriction": {
-    "message": "Slide friction (px/s\u00b2)",
+    "message": "Slide friction (px/s²)",
     "description": "S1 playtest build only: the tuning panel. How fast a slide slows to a crouch."
   },
   "tuning_wizardWidth": {
@@ -620,5 +620,43 @@
   "noticeBadges": {
     "message": "Season 0 items carry over as badges only.",
     "description": "Shown once per profile, on the first item put in the bag (M2 N3)."
+  },
+  "tuning_bugMax": {
+    "message": "Bugs at most"
+  },
+  "tuning_bugSpawnEvery": {
+    "message": "New bug every (s)"
+  },
+  "tuning_bugSpawnRange": {
+    "message": "Bug spawn range (px)"
+  },
+  "tuning_bugSpeed": {
+    "message": "Bug crawl speed"
+  },
+  "tuning_bugChaseSpeed": {
+    "message": "Bug chase speed"
+  },
+  "tuning_hearts": {
+    "message": "Hearts"
+  },
+  "tuning_hurtInvulnerable": {
+    "message": "Safe after a hit (s)"
+  },
+  "tuning_knockbackSpeed": {
+    "message": "Knockback speed"
+  },
+  "tuning_squashSpeed": {
+    "message": "Squash speed (thrown)"
+  },
+  "combat_buggedOut": {
+    "message": "Bugged out!"
+  },
+  "combat_hearts": {
+    "message": "Hearts: $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   }
 }

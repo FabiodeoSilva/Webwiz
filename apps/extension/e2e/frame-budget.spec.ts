@@ -7,7 +7,7 @@
 //   (the wizard), and no layout the game's code forces while playing (Chrome trace).
 // Scanning has its own budgets, checked in layout-scan.spec.ts.
 import { manifest, pageHtml } from "@webwiz/test-fixtures";
-import { articleUrl, expect, gameStatus, test, toggleGame } from "./fixtures";
+import { articleUrl, expect, gameCall, gameStatus, test, toggleGame } from "./fixtures";
 
 // The longest captured page (legacy engine): United States while the long article is pinned (Section 15).
 const LONGEST_FIXTURE = [...manifest().pages.filter((p) => p.engine === "legacy")].sort((a, b) => pageHtml(b).length - pageHtml(a).length)[0]!.pageName;
@@ -24,6 +24,8 @@ test("the longest fixture runs at 50 fps or more while playing, within the frame
   await page.goto(url);
   await toggleGame(serviceWorker, url);
   await expect.poll(async () => (await gameStatus(serviceWorker, url))?.playing, { timeout: 10_000 }).toBe(true);
+  // M3: bugs on, at the cap, so the count includes their crawl, chase and drawing.
+  await gameCall(serviceWorker, url, "setCombat", { bugMax: 5, bugSpawnEvery: 0.5 });
 
   // 1. Frames per second, measured as before ADR-019: running, right after the game is
   // playable, with nothing else attached. A Chrome trace costs the browser time of its
