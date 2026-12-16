@@ -648,6 +648,27 @@
   "tuning_squashSpeed": {
     "message": "Squash speed (thrown)"
   },
+  "tuning_spiderMax": {
+    "message": "Spiders (max)"
+  },
+  "tuning_spiderSpawnEvery": {
+    "message": "Spider spawn every (s)"
+  },
+  "tuning_spiderSpeed": {
+    "message": "Spider crawl speed"
+  },
+  "tuning_spiderDropSpeed": {
+    "message": "Silk drop speed"
+  },
+  "tuning_spiderClimbSpeed": {
+    "message": "Silk climb speed"
+  },
+  "tuning_spiderChaseLines": {
+    "message": "Spider chase (lines)"
+  },
+  "tuning_silkCutSpeed": {
+    "message": "Silk cut speed (thrown)"
+  },
   "combat_buggedOut": {
     "message": "Bugged out!"
   },

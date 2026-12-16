@@ -407,8 +407,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       pointerInRing: () => reach.inRing(),
     });
     disposables.add(() => targeting.dispose());
-    // M3 combat prototype: bugs and hearts (at most 5 bugs: the tuning's bugMax range).
-    const combatView = createCombatView(layer, screen, 5, (n) => message("combat_hearts", String(n)));
+    // M3 combat prototype: bugs, spiders and hearts (at most 5 bugs and 4 spiders: the tuning's bugMax and spiderMax ranges).
+    const combatView = createCombatView(layer, screen, 5, 4, (n) => message("combat_hearts", String(n)));
     disposables.add(() => combatView.destroy());
     const reactions = createHitReactions({
       win,
@@ -465,7 +465,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       win,
       root: contentRoot(doc) as Element,
       // End-to-end builds start with no bugs (tests about other things stay still); combat.spec turns them on.
-      tuning: import.meta.env.MODE === "e2e" ? { ...DEFAULT_TUNING, bugMax: 0 } : DEFAULT_TUNING,
+      tuning: import.meta.env.MODE === "e2e" ? { ...DEFAULT_TUNING, bugMax: 0, spiderMax: 0 } : DEFAULT_TUNING,
       spawn,
       disposables,
       screen,
@@ -482,7 +482,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       targeting,
       reactions,
       combat: {
-        draw: (bugs, hearts, maxHearts, safe) => combatView.draw(bugs, hearts, maxHearts, safe),
+        draw: (frame) => combatView.draw(frame),
         buggedOut: () => targeting.notice(message("combat_buggedOut"), BUGGED_OUT_MS),
       },
       links,
@@ -799,8 +799,11 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
             placeWizard: (p: { x: number; y: number }) => play.place(p.x, p.y),
             dropCarried: () => play.drop(),
             setHealAfter: (s: number) => play.setTuning({ ...play.tuning(), healAfter: s }),
-            setCombat: (c: Partial<Pick<Tuning, "bugMax" | "bugSpawnEvery" | "hearts" | "hurtInvulnerable" | "bugSpeed" | "bugChaseSpeed">>) => play.setTuning({ ...play.tuning(), ...c }),
+            setCombat: (
+              c: Partial<Pick<Tuning, "bugMax" | "bugSpawnEvery" | "hearts" | "hurtInvulnerable" | "bugSpeed" | "bugChaseSpeed" | "spiderMax" | "spiderSpawnEvery" | "spiderChaseLines">>,
+            ) => play.setTuning({ ...play.tuning(), ...c }),
             bugs: () => play.bugs(),
+            spiders: () => play.spiders(),
             injectFault: () => play.fault(),
             ghostRun: () => recorder?.run() ?? null,
             replayRun: (run: GhostRun) => replayRun(run),

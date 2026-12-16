@@ -1,11 +1,15 @@
-// M3 combat prototype: the bugs (in the document layer, so they scroll with the page)
-// and the hearts (in the screen layer, top left). A pool of at most `maxBugs` bug
-// elements, made as needed; the hearts blink while he's safe after a hit. Drawn each
-// frame from the sim's plain data; no text of its own but the hearts' label.
+// M3 combat prototype: the bugs and spiders (in the document layer, so they scroll with
+// the page) and the hearts (in the screen layer, top left). Pools of at most `maxBugs`
+// bug elements and `maxSpiders` spiders (a body and its silk each), made as needed; the
+// hearts blink while he's safe after a hit. Drawn each frame from the sim's plain data;
+// no text of its own but the hearts' label.
 import type { DocumentLayer } from "./document-layer.js";
 import type { ScreenLayer } from "./screen-layer.js";
 
 export type BugBox = { x: number; y: number; w: number; h: number; dir: -1 | 1; falling: boolean };
+/** A spider: its body, and for a hanging one its silk from (ax, ay) down `len`. */
+export type SpiderBox = { x: number; y: number; w: number; h: number; mode: "hang" | "wall" | "falling" | "crawl"; ax: number; ay: number; len: number };
+export type CombatFrame = { bugs: readonly BugBox[]; spiders: readonly SpiderBox[]; hearts: number; maxHearts: number; safe: boolean };
 
 const DOC_CSS = `
 .bug { position: absolute; top: 0; left: 0; pointer-events: none; border-radius: 50% 50% 35% 35%;
@@ -15,6 +19,14 @@ const DOC_CSS = `
 .bug.left { scale: -1 1; }
 .bug.falling { rotate: 180deg; }
 .bug[hidden] { display: none; }
+.spider { position: absolute; top: 0; left: 0; pointer-events: none; border-radius: 50%;
+  background: #1d1d1d; box-shadow: 0 0 0 2px rgba(29, 29, 29, .35); }
+.spider::before, .spider::after { content: ""; position: absolute; top: 3px; width: 18px; height: 2px; left: -3px;
+  background: linear-gradient(90deg, #1d1d1d 0 4px, transparent 4px 14px, #1d1d1d 14px); }
+.spider::after { top: 6px; }
+.spider.falling { rotate: 180deg; }
+.silk { position: absolute; top: 0; left: 0; width: 1px; pointer-events: none; background: rgba(120, 120, 120, .8); }
+.spider[hidden], .silk[hidden] { display: none; }
 `;
 const SCREEN_CSS = `
 .hearts { position: fixed; top: 10px; left: 10px; display: flex; gap: 4px; pointer-events: none; }
@@ -27,13 +39,13 @@ const SCREEN_CSS = `
 `;
 
 export type CombatView = {
-  draw(bugs: readonly BugBox[], hearts: number, maxHearts: number, safe: boolean): void;
-  /** Bug elements in the document layer now (showing or hidden). */
+  draw(frame: CombatFrame): void;
+  /** Our elements in the document layer now (bugs, spiders and silk, showing or hidden). */
   count(): number;
   destroy(): void;
 };
 
-export const createCombatView = (layer: DocumentLayer, screen: ScreenLayer, maxBugs: number, heartsLabel: (n: number) => string): CombatView => {
+export const createCombatView = (layer: DocumentLayer, screen: ScreenLayer, maxBugs: number, maxSpiders: number, heartsLabel: (n: number) => string): CombatView => {
   const doc = layer.root.ownerDocument;
   const docStyle = doc.createElement("style");
   docStyle.textContent = DOC_CSS;
@@ -45,10 +57,11 @@ export const createCombatView = (layer: DocumentLayer, screen: ScreenLayer, maxB
   row.setAttribute("role", "img");
   screen.root.append(screenStyle, row);
   const pool: HTMLElement[] = [];
+  const spiderPool: { body: HTMLElement; silk: HTMLElement }[] = [];
   let shownHearts = -1;
   let shownMax = -1;
   return {
-    draw(bugs, hearts, maxHearts, safe) {
+    draw({ bugs, spiders, hearts, maxHearts, safe }) {
       const list = bugs.slice(0, maxBugs);
       while (pool.length < list.length) {
         const el = doc.createElement("div");
@@ -70,6 +83,35 @@ export const createCombatView = (layer: DocumentLayer, screen: ScreenLayer, maxB
         el.classList.toggle("falling", b.falling);
         el.hidden = false;
       });
+      const shown = spiders.slice(0, maxSpiders);
+      while (spiderPool.length < shown.length) {
+        const silk = doc.createElement("div");
+        silk.className = "silk";
+        silk.hidden = true;
+        const body = doc.createElement("div");
+        body.className = "spider";
+        body.hidden = true;
+        layer.root.append(silk, body);
+        spiderPool.push({ body, silk });
+      }
+      spiderPool.forEach(({ body, silk }, i) => {
+        const s = shown[i];
+        if (!s) {
+          body.hidden = true;
+          silk.hidden = true;
+          return;
+        }
+        body.style.width = `${s.w}px`;
+        body.style.height = `${s.h}px`;
+        body.style.transform = `translate(${s.x}px, ${s.y}px)`;
+        body.classList.toggle("falling", s.mode === "falling");
+        body.hidden = false;
+        silk.hidden = s.mode !== "hang";
+        if (s.mode === "hang") {
+          silk.style.height = `${s.len}px`;
+          silk.style.transform = `translate(${s.ax}px, ${s.ay}px)`;
+        }
+      });
       if (hearts !== shownHearts || maxHearts !== shownMax) {
         shownHearts = hearts;
         shownMax = maxHearts;
@@ -84,10 +126,15 @@ export const createCombatView = (layer: DocumentLayer, screen: ScreenLayer, maxB
       }
       row.classList.toggle("safe", safe);
     },
-    count: () => pool.length,
+    count: () => pool.length + spiderPool.length * 2,
     destroy() {
       for (const el of pool) el.remove();
       pool.length = 0;
+      for (const { body, silk } of spiderPool) {
+        body.remove();
+        silk.remove();
+      }
+      spiderPool.length = 0;
       docStyle.remove();
       screenStyle.remove();
       row.remove();
