@@ -60,7 +60,7 @@ import {
   showToast,
   type Toast,
 } from "@webwiz/render";
-import { controlsList, keysCardText, shortcutLine } from "./controls";
+import { contextHint, controlsList, keysCardText, shortcutLine } from "./controls";
 import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type BagStatus, type GameInstance } from "./game-instance";
 import { anchorNear, createGhostReplay, ghostPosOf, type GhostReplay } from "./ghost";
 import { isBagKey, isPauseKey } from "./input";
@@ -541,7 +541,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         buggedOut: () => targeting.notice(message("combat_buggedOut"), BUGGED_OUT_MS),
       },
       links,
-      keysCard,
+      keysCard: { toggle: keysCard.toggle, shown: keysCard.shown, context: kind => keysCard.context(kind ? contextHint(kind, DEFAULT_BINDINGS, message) : null) },
       layerElements: () => [...layer.root.querySelectorAll("*")].filter((el) => el.localName !== "style").length,
       // One frame-time sample per window of play, only for a player who shares stats (M1 PR I).
       sampleFrame: (ms) => {

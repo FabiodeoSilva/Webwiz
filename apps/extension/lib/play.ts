@@ -19,8 +19,9 @@ import { createCommandLog } from "@webwiz/effects";
 import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
 import { CLIMB_MS, type CombatFrame, climbOffset, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type WizardPose } from "@webwiz/render";
-import { FIXED_DT, KICK_TIMING, createMelee, cancelMelee, meleePoint, stepMelee, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, stepBugs, stepSpiders, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
+import { FIXED_DT, createMelee, cancelMelee, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
 import { createKeyInput, isTyping } from "./input";
+import type { ContextHint } from "./controls";
 import { floorProbe } from "./floor-probe";
 export { floorProbe } from "./floor-probe";
 import type { Props, PropsStatus } from "./props";
@@ -85,7 +86,7 @@ export type PlayOptions = {
   /** Each play frame, after the steps and the camera, with the frame's time (S12: record the run, draw an echo). */
   ghost?(t: number, world: World): void;
   /** The keys card (ADR-025): K opens or closes it while playing, without pausing. */
-  keysCard?: { toggle(): void; shown(): boolean };
+  keysCard?: { toggle(): void; shown(): boolean; context?(kind: ContextHint | null): void };
 };
 
 export type RescanTrigger = "resize" | "rootResize" | "image" | "fonts" | "appearance" | "content";
@@ -226,6 +227,9 @@ export const startPlay = (o: PlayOptions) => {
   /** M3 combat prototype: the bugs and hearts, and the seeded generator that places them. */
   let swarm: Swarm | null = null;
   const melee = createMelee();
+  // Session-only control discovery. No storage or telemetry.
+  const learned = new Set<string>();
+  let lastContext: ContextHint | null | undefined;
   let impact: { x: number; y: number; age: number } | null = null;
   const bugRng = seededRng(0x5eed);
   let buggedOuts = 0;
@@ -339,6 +343,7 @@ export const startPlay = (o: PlayOptions) => {
       const commands = i === 0 ? input.drain() : [];
       for (const c of commands) log.push(frameNo, c);
       prev = { x: world.wizard.x, y: world.wizard.y };
+      const beforeWizard = { ...prev, w: world.wizard.w, h: world.wizard.h };
       const grabbed = commands.some((c) => c.t === "grab");
       // Planck steps the props first; the controller then reads this step's prop surfaces (ADR-023, decision 3).
       o.props.step(world.wizard);
@@ -354,12 +359,11 @@ export const startPlay = (o: PlayOptions) => {
       o.reactions.queue(o.props.takeHits(), world.level);
       if (swarm && o.combat) {
         if (impact) { impact.age += FIXED_DT; if (impact.age >= 0.20) impact = null; }
-        const hit = stepMelee(world, swarm, melee, commands, FIXED_DT, !o.links.kickBusy() && climb === null);
-        if (hit) impact = { x: hit.x, y: hit.y, age: 0 };
         const view = { x: viewport.scrollX, y: viewport.scrollY, w: viewport.width, h: viewport.height };
-        const hitters = o.props.hitters();
-        // Bugs first (they count the safe spell down), then spiders.
-        for (const e of [...stepBugs(world, swarm, view, bugRng, FIXED_DT, hitters), ...stepSpiders(world, swarm, view, bugRng, FIXED_DT, hitters)]) {
+        const combat = stepCombat(world, swarm, melee, commands, beforeWizard, view, bugRng, FIXED_DT, o.props.hitters(), !o.links.kickBusy() && climb === null);
+        if (melee.active?.tick === 1 || combat.impact) learned.add("kick");
+        if (combat.impact) impact = { x: combat.impact.x, y: combat.impact.y, age: 0 };
+        for (const e of combat.events) {
           if (e.t === "hurt") { cancelMelee(melee); o.links.cancelKick(); }
           if (e.t === "buggedOut") {
             // Respawn on the same page with full hearts: nothing saved, the bag and the hand untouched.
@@ -393,7 +397,7 @@ export const startPlay = (o: PlayOptions) => {
     const seen = o.targeting.lookAt();
     const portal = o.links.kickFrame(w);
     const attack = melee.active;
-    const kick = portal ?? (attack ? { point: meleePoint(w, attack.facing), facing: attack.facing, progress: attack.elapsed / KICK_TIMING.total } : null);
+    const kick = portal ?? (attack ? { point: meleePoint(w, attack.facing), facing: attack.facing, progress: meleePoseProgress(attack) } : null);
     const look: JayInput = {
       contact: c.kind,
       side: corner ? corner.side : c.kind === "wall" || c.kind === "ledge" ? c.side : 0,
@@ -419,6 +423,18 @@ export const startPlay = (o: PlayOptions) => {
     };
     visualOffset = o.draw(drawn.x, drawn.y, w.w, w.h, pose, look) ?? { x: 0, y: 0 };
     o.props.draw({ x: drawn.x, y: drawn.y, w: w.w, h: w.h });
+    // One relevant hint at a time, derived from already-known game state.
+    // No layout reads, no extra target scans, no key combos.
+    if (o.keysCard?.context) {
+      const nearFoe = !learned.has("kick") && swarm && canMelee(w) && [...swarm.bugs, ...swarm.spiders].some(f =>
+        Math.abs(f.x + f.w / 2 - (w.x + w.w / 2)) <= 100 && Math.abs(f.y + f.h / 2 - (w.y + w.h)) <= 25);
+      if (o.props.holdsProp()) learned.add("grab");
+      const hint = !learned.has("move") ? "move" : nearFoe && !learned.has("kick") ? "kick"
+        : !learned.has("jump") ? "jump" : o.props.holdsProp() && !learned.has("throw") ? "throw"
+        : !learned.has("grab") && o.targeting.grabPoint() ? "grab"
+        : !learned.has("interact") && o.targeting.selectedIsLink() ? "link" : null;
+      if (hint !== lastContext) { lastContext = hint; o.keysCard.context(hint); }
+    }
     if (swarm && o.combat) o.combat.draw({ bugs: swarm.bugs, spiders: swarm.spiders, hearts: swarm.hearts, maxHearts: tuning.hearts, safe: swarm.safe > 0, impact });
     drawsThisFrame++;
   };
@@ -569,29 +585,42 @@ export const startPlay = (o: PlayOptions) => {
     // Focus inside our own screen layer (the playtest tuning panel's sliders) counts as typing too.
     const typing = isTyping(doc.activeElement) || doc.activeElement === o.screen.host;
     if (down && (e.ctrlKey || e.altKey || e.metaKey || e.isComposing || typing)) return;
+    // Repeat after focus loss must not manufacture a new physical strike.
+    if (down && e.repeat && DEFAULT_BINDINGS[e.code] === "kick") { e.preventDefault(); e.stopPropagation(); return; }
     const action = input.key(e.code, down);
     if (!action) return;
     e.preventDefault();
     e.stopPropagation();
     if (down) keysTaken++;
+    if (down && !e.repeat) {
+      if (action === "left" || action === "right") learned.add("move");
+      if (action === "jump") learned.add("jump");
+      if (action === "grab" && o.props.holdsProp()) learned.add("throw");
+      if (action === "interact") learned.add("interact");
+    }
     if (down && !e.repeat && action === "recenter") recenter = true;
     if (down && !e.repeat && action === "cycle") o.targeting.cycle();
     if (down && !e.repeat && action === "inspect") o.targeting.inspect();
-    if (down && !e.repeat && action === "interact" && world && !melee.active) o.links.press(world.wizard, climb === null);
+    if (down && !e.repeat && action === "interact" && world) {
+      cancelMelee(melee);
+      input.clearKick();
+      o.links.press(world.wizard, climb === null);
+    }
     if (down && !e.repeat && action === "putDown" && world) o.props.press(world.wizard, { kind: "putDown" });
-    if (down && !e.repeat && action === "travel") o.links.travelHeld();
+    if (down && !e.repeat && action === "travel") { cancelMelee(melee); input.clearKick(); o.links.travelHeld(); }
     if (down && !e.repeat && action === "keys") o.keysCard?.toggle();
   };
   disposables.listen(win, "keydown", onKey(true), { capture: true });
   disposables.listen(win, "keyup", onKey(false), { capture: true });
-  disposables.listen(win, "blur", () => input.releaseAll());
+  disposables.listen(win, "blur", () => { input.releaseAll(); melee.buffered = 0; });
   // Focus moving into a page input (the search box) releases the keyboard: a key held
   // on the way stops moving the wizard (ADR-024, decision 7).
   disposables.listen(doc, "focusin", (e) => {
-    if (isTyping(e.target as Element | null)) input.releaseAll();
+    if (isTyping(e.target as Element | null)) { input.releaseAll(); melee.buffered = 0; }
   }, { capture: true });
   disposables.listen(doc, "visibilitychange", () => {
     input.releaseAll();
+    melee.buffered = 0;
     if (doc.visibilityState === "hidden") { o.links.cancelKick(); win.cancelAnimationFrame(raf); }
     else if (!paused && !parked) resume();
   });
@@ -766,6 +795,7 @@ export const startPlay = (o: PlayOptions) => {
       o.links.cancelKick();
       win.cancelAnimationFrame(raf);
       input.releaseAll();
+      melee.buffered = 0;
     },
     /** Brings the camera back to the wizard on the next frame (the pause menu's entry; H in play). */
     recenter: () => {
@@ -784,6 +814,7 @@ export const startPlay = (o: PlayOptions) => {
       o.links.cancelKick();
       win.cancelAnimationFrame(raf);
       input.releaseAll();
+      melee.buffered = 0;
     },
     /** Lets the loop go again once the game is reconciled, unless paused or hidden. */
     unpark: () => {

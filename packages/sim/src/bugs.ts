@@ -6,7 +6,9 @@
 // hurtInvulnerable; at zero hearts he's bugged out (the game respawns him). A thrown
 // prop moving fast enough squashes one (`hitters`). No DOM, no clocks.
 import type { Spider } from "./spiders.js";
-import { detach, groundOf, type World } from "./world.js";
+import { groundOf, type World } from "./world.js";
+import { resolveDamage } from "./damage.js";
+export { hurtBy } from "./damage.js";
 
 /** A rectangle in document coordinates. */
 export type Rect = { x: number; y: number; w: number; h: number };
@@ -66,9 +68,7 @@ export const resetSwarm = (swarm: Swarm, t: World["tuning"]): void => {
   swarm.spawnIn = t.bugSpawnEvery;
 };
 
-const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
-
-export const stepBugs = (world: World, swarm: Swarm, view: Rect, rng: () => number, dt: number, hitters: readonly Hitter[] = []): BugEvent[] => {
+export const advanceBugs = (world: World, swarm: Swarm, view: Rect, rng: () => number, dt: number): BugEvent[] => {
   const { wizard: w, level, tuning: t } = world;
   const events: BugEvent[] = [];
   const cx = w.x + w.w / 2;
@@ -151,15 +151,6 @@ export const stepBugs = (world: World, swarm: Swarm, view: Rect, rng: () => numb
     bug.x = x;
   }
 
-  // Squashed by a thrown prop moving fast enough.
-  for (const bug of swarm.bugs) {
-    if (gone.has(bug.id)) continue;
-    if (hitters.some((h) => h.speed >= t.squashSpeed && overlaps(h, bug))) {
-      gone.add(bug.id);
-      events.push({ t: "bugGone", id: bug.id, how: "squashed" });
-    }
-  }
-
   // Far behind him: gone quietly, to make room near him.
   for (const bug of swarm.bugs) {
     if (!gone.has(bug.id) && far(bug)) {
@@ -169,27 +160,11 @@ export const stepBugs = (world: World, swarm: Swarm, view: Rect, rng: () => numb
   }
   if (gone.size > 0) swarm.bugs = swarm.bugs.filter((b) => !gone.has(b.id));
 
-  // A touch: a heart, knockback away from the bug, a safe spell.
-  swarm.safe = Math.max(0, swarm.safe - dt);
-  events.push(...hurtBy(world, swarm, swarm.bugs));
   return events;
 };
 
-/**
- * A touch by any of `foes` (bugs, spiders) while he isn't safe: a heart, knockback
- * away from it, a safe spell; at zero hearts, bugged out. Counting the spell down is
- * stepBugs' job, once a step.
- */
-export const hurtBy = (world: World, swarm: Swarm, foes: readonly Rect[]): ({ t: "hurt"; hearts: number } | { t: "buggedOut" })[] => {
-  const { wizard: w, tuning: t } = world;
-  if (swarm.safe > 0 || swarm.hearts <= 0) return [];
-  const touching = foes.find((f) => overlaps(f, w));
-  if (!touching) return [];
-  swarm.hearts--;
-  swarm.safe = t.hurtInvulnerable;
-  const away = w.x + w.w / 2 < touching.x + touching.w / 2 ? -1 : 1;
-  detach(w);
-  w.vx = away * t.knockbackSpeed;
-  w.vy = -0.6 * t.knockbackSpeed;
-  return swarm.hearts === 0 ? [{ t: "hurt", hearts: 0 }, { t: "buggedOut" }] : [{ t: "hurt", hearts: swarm.hearts }];
-};
+/** Focused species stepping for the existing unit suites. Production uses stepCombat. */
+export const stepBugs = (world: World, swarm: Swarm, view: Rect, rng: () => number, dt: number, hitters: readonly Hitter[] = []): BugEvent[] => [
+  ...advanceBugs(world, swarm, view, rng, dt),
+  ...resolveDamage(world, swarm, hitters, null, dt, "bugs").events.filter((e): e is Exclude<typeof e, { t: "spiderGone" }> => e.t !== "spiderGone"),
+];

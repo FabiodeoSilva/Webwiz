@@ -8,6 +8,7 @@ export * from "./world.js";
 export * from "./bugs.js";
 export * from "./spiders.js";
 export * from "./melee.js";
+export * from "./combat.js";
 
 // Types the adapters and the game share with content (types only).
 export type { Ability, ClassifierRule, GrabGranularity, Material, PlatformDensity, ProfileGeometry, PropKind, PropPhysics, Tuning } from "@webwiz/content";

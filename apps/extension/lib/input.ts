@@ -84,6 +84,8 @@ export const createKeyInput = (bindings: Readonly<Record<string, Action>>) => {
       directions.length = 0;
       sync();
     },
+    /** Explicit navigation takes priority; discard only queued physical kicks. */
+    clearKick(): void { queue = queue.filter(c => c.t !== "kick"); },
     drain(): Command[] {
       const out = queue;
       queue = [];

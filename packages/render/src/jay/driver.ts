@@ -28,7 +28,7 @@ export type JayInput = {
    * below his feet (negative above), or null for none near. Absent: flat ground everywhere.
    */
   floor?: ((dx: number) => number | null) | null;
-  /** Presentation-only link strike, in screen px relative to his feet. */
+  /** Presentation of a portal or physical strike, in screen px relative to his feet. */
   kick?: { dx: number; dy: number; facing: -1 | 1; progress: number; spark?: boolean } | null;
   /** What he looks at, px from his feet (screen axes, y down), or null. */
   look?: { dx: number; dy: number } | null;

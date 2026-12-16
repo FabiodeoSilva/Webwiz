@@ -45,6 +45,27 @@ describe("keys card", () => {
     expect(el(".keys-hint").hidden).toBe(false);
   });
 
+  it("shows the essential, advanced and utility groups in order without duplicating rows", () => {
+    const doc = new Window().document as unknown as Document;
+    const screen = createScreenLayer(doc, "ww-grouped");
+    const rows = [["Kick", "X"], ["Sprint", "Shift"], ["Bag", "I"]] as const;
+    const card = createKeysCard(screen, { hint: "K: controls", title: "Controls", rows, sections: [
+      { title: "Essential", rows: [rows[0]] }, { title: "Advanced", rows: [rows[1]] }, { title: "Utilities", rows: [rows[2]] },
+    ] });
+    expect([...screen.root.querySelectorAll(".keys-card h3")].map(el => el.textContent)).toEqual(["Essential", "Advanced", "Utilities"]);
+    expect([...screen.root.querySelectorAll(".keys-card dt")].map(el => el.textContent)).toEqual(["X", "Shift", "I"]);
+    card.destroy();
+  });
+
+  it("shows one contextual hint alongside the way to open the full card", () => {
+    const { card, el } = setup();
+    card.context("X: kick");
+    expect(el(".keys-hint").textContent).toBe("X: kick · K: controls");
+    card.toggle(); expect(el(".keys-hint").hidden).toBe(true);
+    card.toggle(); card.context(null);
+    expect(el(".keys-hint").textContent).toBe("K: controls");
+  });
+
   it("never catches the pointer, and leaves nothing behind", () => {
     const { card, screen } = setup();
     const css = [...screen.root.querySelectorAll("style")].map((s) => s.textContent).join("");

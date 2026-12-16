@@ -1,6 +1,6 @@
 import { DEFAULT_BINDINGS } from "@webwiz/content";
 import { describe, expect, it } from "vitest";
-import { controlsList, keysCardText, keyLabel, shortcutLine } from "../lib/controls";
+import { contextHint, controlsList, keysCardText, keyLabel, shortcutLine } from "../lib/controls";
 import messages from "../public/_locales/en/messages.json";
 
 const LOCALE = messages as Record<string, { message: string }>;
@@ -43,6 +43,13 @@ describe("pause menu controls (M1 PR F)", () => {
     for (const [action, keys] of rows) expect(action && keys).toBeTruthy();
   });
 
+  it("localizes a single compact hint using the actual binding", () => {
+    expect(contextHint("move", DEFAULT_BINDINGS, t)).toBe("A / D: move");
+    expect(contextHint("kick", DEFAULT_BINDINGS, t)).toBe("X: kick");
+    expect(contextHint("kick", { KeyZ: "kick" }, t)).toBe("Z: kick");
+    expect(contextHint("kick", {}, t)).toBe("");
+  });
+
   it("shows the assigned shortcut, or how to set one", () => {
     expect(shortcutLine("Ctrl+Shift+X", t)).toContain("Ctrl+Shift+X");
     expect(shortcutLine("", t)).toContain("chrome://extensions/shortcuts");
@@ -54,5 +61,10 @@ describe("pause menu controls (M1 PR F)", () => {
     expect(card.rows).toEqual(controlsList(DEFAULT_BINDINGS, t));
     expect(card.hint).toBe("K: controls");
     expect(card.title).toBe("Controls (K closes)");
+    expect(card.sections[0]?.title).toBe(t("keysCore"));
+    expect(card.sections[0]?.rows.some(row => row[1] === "X")).toBe(true);
+    expect(card.sections.flatMap(s => s.rows)).toHaveLength(card.rows.length);
+    // Grouping rearranges the rows, never introduces or loses actions.
+    expect(card.sections.flatMap(s => s.rows).map(r => r[0]).sort()).toEqual(card.rows.map(r => r[0]).sort());
   });
 });
