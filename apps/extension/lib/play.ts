@@ -19,7 +19,7 @@ import { createCommandLog } from "@webwiz/effects";
 import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
 import { CLIMB_MS, climbOffset, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type WizardPose } from "@webwiz/render";
-import { FIXED_DT, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, stepBugs, stepSpiders, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
+import { FIXED_DT, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, stepBugs, stepSpiders, type Bug, type Level, type PropSurface, type Spider, type Swarm, type World } from "@webwiz/sim";
 import { createKeyInput, isTyping } from "./input";
 import type { Props, PropsStatus } from "./props";
 import type { LinkTravel, LinkTravelStatus } from "./links";
@@ -31,6 +31,37 @@ import type { Targeting, TargetingStatus } from "./targeting";
  * frame before the game is playable, 2 ms during play. The unit of work is a
  * line, so a frame overruns its budget by one line at most.
  */
+/** How far above his feet a surface still counts as under him (a tilted prop's edge), below, and across, px. */
+const FLOOR_UP_PX = 10;
+const FLOOR_DOWN_PX = 120;
+const FLOOR_ACROSS_PX = 80;
+
+/**
+ * What's under the wizard's drawn feet, for his drawing only (each foot on what's under it, his
+ * legs reaching for a landing): the highest line, box top or prop edge under a point dx px across
+ * from his feet, as px below them, or null for none near. Read once a frame from the level.
+ */
+export const floorProbe = (level: Level, surfaces: readonly PropSurface[], fx: number, fy: number) => {
+  const y0 = fy - FLOOR_UP_PX;
+  const y1 = fy + FLOOR_DOWN_PX;
+  const x0 = fx - FLOOR_ACROSS_PX;
+  const x1 = fx + FLOOR_ACROSS_PX;
+  const edges: (readonly [number, number, number, number])[] = [];
+  for (const p of level.platformsIn(x0, y0, x1, y1)) edges.push([p.x0, p.y, p.x1, p.y]);
+  for (const b of level.solidsIn(x0, y0, x1, y1)) edges.push([b.x, b.y, b.x + b.w, b.y]);
+  for (const s of surfaces) for (let k = 1; k < s.edge.length; k++) edges.push([s.edge[k - 1]![0], s.edge[k - 1]![1], s.edge[k]![0], s.edge[k]![1]]);
+  return (dx: number): number | null => {
+    const x = fx + dx;
+    let best: number | null = null;
+    for (const [ax, ay, bx, by] of edges) {
+      if (x < ax || x > bx) continue;
+      const y = bx > ax ? ay + ((by - ay) * (x - ax)) / (bx - ax) : Math.min(ay, by);
+      if (y >= y0 && y <= y1 && (best === null || y < best)) best = y;
+    }
+    return best === null ? null : best - fy;
+  };
+};
+
 export const SCAN_BUDGET_MS = { loading: 8, playing: 2 } as const;
 /** Scan frame times kept for the budget check, per phase. */
 const MAX_FRAME_RECORDS = 20_000;
@@ -369,6 +400,7 @@ export const startPlay = (o: PlayOptions) => {
     if (c.kind === "ledge") hangCorner = { x: c.corner.x, y: c.corner.y, side: c.side };
     // The ledge he hangs from or climbs over, from his feet: dx toward his side, dy up.
     const corner = c.kind === "ledge" || climb ? hangCorner : null;
+    const seen = o.targeting.lookAt();
     const look: JayInput = {
       contact: c.kind,
       side: c.kind === "wall" || c.kind === "ledge" ? c.side : 0,
@@ -382,6 +414,9 @@ export const startPlay = (o: PlayOptions) => {
       dropping: w.droppingThrough !== null || w.droppingProp !== null,
       climb: climb ? Math.min(1, Math.max(0, (now - climb.start) / CLIMB_MS)) : null,
       ledge: corner ? { dx: (corner.x - (drawn.x + w.w / 2)) * corner.side, dy: drawn.y + w.h - corner.y } : null,
+      floor: floorProbe(world.level, world.surfaces, drawn.x + w.w / 2, drawn.y + w.h),
+      look: seen ? { dx: seen.x - (drawn.x + w.w / 2), dy: seen.y - (drawn.y + w.h) } : null,
+      width: w.w,
     };
     o.draw(drawn.x, drawn.y, w.w, w.h, pose, look);
     o.props.draw({ x: drawn.x, y: drawn.y, w: w.w, h: w.h });

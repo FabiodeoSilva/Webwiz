@@ -163,6 +163,8 @@ export const createTargeting = (o: TargetingOptions) => {
     },
     /** Where E grabs now (the outlined word's point), or null: read inside the frame, so no layout. */
     grabPoint: (): Point | null => grabPoint,
+    /** Where the wizard looks: the outlined thing's centre (document px), or null. */
+    lookAt: (): Point | null => (outlined ? { x: outlined.box.x + outlined.box.w / 2, y: outlined.box.y + outlined.box.h / 2 } : null),
     /** The task after the frame: find what's in reach, apply Tab and Q, draw. */
     afterFrame(w: Wizard, level: Level) {
       const now = o.now();

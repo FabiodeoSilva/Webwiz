@@ -479,7 +479,7 @@ function step(state: World, commands: Command[], dt: number): StepEvent[];
 ### 5.7 Wizard movement controller
 
 The rules are unchanged from v0.1:
-- an axis-aligned box of 54 × 44 px (`wizardWidth` × `wizardHeight`). *As built (M3, the owner's ruling):* the box is his feet. Jay is drawn 220 px tall on it, so lines of text still fit him; the camera and his reach use the drawn body (`jayBody`), and hanging, his drawing moves so his hands meet the corner. It was about 18 × 44 px.
+- an axis-aligned box of 54 × 44 px (`wizardWidth` × `wizardHeight`). *As built (M3, the owner's ruling):* the box is his feet. Jay is drawn 220 px tall on it, so lines of text still fit him; the camera and his reach use the drawn body (`jayBody`), and hanging, his drawing moves so his hands meet the corner. It was about 18 × 44 px. *His drawing reads the world (M3), for presentation only, nothing back into the sim:* each foot on what's under it (`floorProbe` in `lib/play.ts`: the level's lines, box tops and prop edges, once a frame), his legs reaching for the surface he falls toward, a landing sink as deep as the fall was hard, a lean with his acceleration, his hands on the wall where it is, and his head turned toward the outlined target ahead of him.
 - coyote time, jump buffering and variable jump height
 - one-way platforms; down + jump drops through
 - box collision with solids

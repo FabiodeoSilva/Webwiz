@@ -87,6 +87,93 @@ describe("Jay's driver", () => {
   });
 });
 
+describe("Jay in the world", () => {
+  const M = JAY_M_PER_PX;
+  const foot = (f: { pose: Record<string, readonly number[]> }, s: "l" | "r") => Math.min(f.pose[`ball_${s}`]![1]!, f.pose[`ball_leaf_${s}`]![1]!);
+  const ahead = (f: { pose: Record<string, readonly number[]> }) => (f.pose.ball_l![2]! > f.pose.ball_r![2]! ? "l" : "r");
+  const settle = (i: Partial<JayInput>, frames = 40) => run([i], frames);
+
+  it("puts each foot on what's under it: flat ground leaves them be", () => {
+    const flat = settle({ floor: () => 0 });
+    const none = settle({});
+    for (const s of ["l", "r"] as const) expect(foot(flat, s)).toBeCloseTo(foot(none, s), 6);
+  });
+
+  it("steps up onto a tilted surface ahead, and reaches down past an edge", () => {
+    const up = settle({ floor: (dx) => (dx > 0 ? -8 : 0) });
+    const f = ahead(up);
+    expect(foot(up, f)).toBeGreaterThan(6 * M);
+    // Past an edge (nothing ahead), the front foot reaches down; the back one stays planted.
+    const edge = settle({ floor: (dx) => (dx > 0 ? null : 0) });
+    expect(foot(edge, ahead(edge))).toBeLessThan(-0.05);
+    expect(Math.abs(foot(edge, ahead(edge) === "l" ? "r" : "l"))).toBeLessThan(0.02);
+    // Facing left, "ahead" is to his left on the page.
+    const left = settle({ facing: -1, floor: (dx) => (dx < 0 ? null : 0) });
+    expect(foot(left, ahead(left))).toBeLessThan(-0.05);
+  });
+
+  it("reaches for the surface he falls toward", () => {
+    const free = settle({ contact: "air", vy: 900 }, 12);
+    const near = settle({ contact: "air", vy: 900, floor: () => 12 }, 12);
+    expect(Math.min(foot(near, "l"), foot(near, "r"))).toBeLessThan(Math.min(foot(free, "l"), foot(free, "r")) - 0.03);
+    // Rising, or with nothing near, his legs are his own.
+    const rising = settle({ contact: "air", vy: -400, floor: () => 12 }, 12);
+    const risingFree = settle({ contact: "air", vy: -400 }, 12);
+    expect(foot(rising, "l")).toBeCloseTo(foot(risingFree, "l"), 6);
+  });
+
+  it("sinks into a landing as hard as the fall, feet planted, and comes back up", () => {
+    // The lowest his pelvis goes over a landing, and where it is after.
+    const land = (vy: number) => {
+      const d = createJayDriver(movement, speeds);
+      for (let k = 0; k < 10; k++) d.step({ ...still, contact: "air", vy }, 1 / 60);
+      const frames = Array.from({ length: 60 }, () => d.step(still, 1 / 60));
+      const low = frames.reduce((a, f) => (f.pose.pelvis[1] < a.pose.pelvis[1] ? f : a));
+      return { low, end: frames[59]! };
+    };
+    const hard = land(1100);
+    const soft = land(200);
+    expect(hard.low.pose.pelvis[1]).toBeLessThan(soft.low.pose.pelvis[1] - 0.04);
+    for (const s of ["l", "r"] as const) expect(Math.abs(foot(hard.low, s))).toBeLessThan(0.02);
+    expect(hard.end.pose.pelvis[1]).toBeCloseTo(settle({}, 61).pose.pelvis[1], 2);
+  });
+
+  it("leans into a start and back from a stop", () => {
+    const lean = (vxs: readonly number[], i: Partial<JayInput> = {}) => {
+      const d = createJayDriver(movement, speeds);
+      let f = d.step({ ...still, ...i, vx: vxs[0]! }, 1 / 60);
+      for (const vx of vxs) f = d.step({ ...still, ...i, vx }, 1 / 60);
+      return f;
+    };
+    // At the game's ground acceleration (2,400 px/s², 40 px/s a frame): from rest, and down from 440.
+    expect(Math.abs(lean(Array(60).fill(200)).lean)).toBeLessThan(0.002); // steady: none (the start from rest has died away)
+    expect(lean([...Array(30).fill(0), 40, 80, 120, 160, 200]).lean).toBeGreaterThan(0.08);
+    expect(lean([...Array(30).fill(440), 400, 360, 320, 280, 240, 200]).lean).toBeLessThan(-0.08);
+    expect(lean([...Array(30).fill(-440), -400, -360, -320], { facing: -1 }).lean).toBeLessThan(-0.05); // facing left, slowing down
+    // In the pose (the air's pose doesn't hang on the gait): his upper body tips forward.
+    const air = { contact: "air", vy: -300 } as const;
+    const top = (f: ReturnType<typeof lean>) => f.pose.neck_01[2] - f.pose.pelvis[2];
+    expect(top(lean([...Array(12).fill(0), 40, 80, 120, 160], air))).toBeGreaterThan(top(lean(Array(16).fill(160), air)) + 0.01);
+  });
+
+  it("puts his hands on the wall where it is", () => {
+    const f = settle({ contact: "wall", side: 1, vy: 100, width: 54 });
+    const reach = Math.max(f.pose.hand_l[2], f.pose.hand_r[2]);
+    expect(reach).toBeCloseTo((54 / 2 + 2) * M, 2);
+  });
+
+  it("looks up at what's above him and down at what's below, ahead of him", () => {
+    const tilt = (look: JayInput["look"]) => {
+      const f = settle({ look }, 30);
+      return f.pose.head_leaf[2] - f.pose.Head[2];
+    };
+    const level = tilt(null);
+    expect(tilt({ dx: 120, dy: -260 })).toBeLessThan(level - 0.01);
+    expect(tilt({ dx: 120, dy: -10 })).toBeGreaterThan(level + 0.01);
+    expect(tilt({ dx: -120, dy: -260 })).toBeCloseTo(level, 6); // behind him: he doesn't turn
+  });
+});
+
 describe("Jay's paths", () => {
   it("hold any absolute M/L/Q/C/Z path as cubics", () => {
     expect(pathD(parsePath("M0 0 L30 0 Q30 30 0 30Z"))).toBe("M0 0 C10 0 20 0 30 0 C30 20 20 30 0 30 Z");
