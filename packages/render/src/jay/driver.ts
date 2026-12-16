@@ -2,7 +2,7 @@
 // it, the gait phase by distance travelled, and the lab's short cross-fades at changes (ported
 // from the movement lab 03.1's posePlan / desiredPose / presenter). Presentation memory only:
 // nothing here feeds back into the sim. Pure: time arrives as dt.
-import { footHeight, GAITS, isGait, leanUpper, shiftFoot, sinkBody, tiltHead, worldBlend, type MotionId, type Movement, type Surroundings } from "./motion.js";
+import { portalKickPose, footHeight, GAITS, isGait, leanUpper, shiftFoot, sinkBody, tiltHead, worldBlend, type MotionId, type Movement, type Surroundings } from "./motion.js";
 import { clamp, lerp, mod, smooth, JOINTS, type Pose, type Vec3 } from "./skeleton.js";
 
 /** What the driver reads from the sim each drawn frame (px, px/s, y down). */
@@ -28,6 +28,8 @@ export type JayInput = {
    * below his feet (negative above), or null for none near. Absent: flat ground everywhere.
    */
   floor?: ((dx: number) => number | null) | null;
+  /** Presentation-only link strike, in screen px relative to his feet. */
+  kick?: { dx: number; dy: number; facing: -1 | 1; progress: number } | null;
   /** What he looks at, px from his feet (screen axes, y down), or null. */
   look?: { dx: number; dy: number } | null;
   /** His box's width, px: a wall he's on is half of it from his feet. */
@@ -67,7 +69,7 @@ const HEAD_TAU = 0.12;
  * A posed frame; `offset` moves his drawn feet off the box's (px, screen axes): hanging, his hands
  * are on the corner. `lean` is how far he leans with his acceleration, rad (+ forward).
  */
-export type JayFrame = { pose: Pose; facing: -1 | 1; motion: MotionId; offset: { x: number; y: number }; lean: number };
+export type JayFrame = { pose: Pose; facing: -1 | 1; motion: MotionId | "kick"; offset: { x: number; y: number }; lean: number };
 
 /** His rest pose, standing: the measure every drawn angle is taken from. */
 export const jayRest = (movement: Movement): Pose =>
@@ -240,7 +242,8 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
       if (i.carrying && p0.id !== "carry") p = movement.holdProp(p);
 
       // The lab's presenter: a short cross-fade at each change, then the world pass on the result.
-      const facing = i.contact === "wall" || i.contact === "ledge" || i.climb !== null ? (i.side === 0 ? i.facing : i.side) : i.contact === "ground" && Math.abs(i.vx) > 10 ? (i.vx > 0 ? 1 : -1) : i.facing;
+      const kick = i.contact === "ground" && i.climb === null ? i.kick : null;
+      const facing = kick ? kick.facing : i.contact === "wall" || i.contact === "ledge" || i.climb !== null ? (i.side === 0 ? i.facing : i.side) : i.contact === "ground" && Math.abs(i.vx) > 10 ? (i.vx > 0 ? 1 : -1) : i.facing;
       const next = `${mode}:${facing}`;
       if (next !== key) {
         from = last ? (Object.fromEntries(JOINTS.map((n) => [n, [last![n][0], last![n][1], last![n][2] * (lastFacing === facing ? 1 : -1)] as Vec3])) as Pose) : null;
@@ -330,7 +333,11 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
       tiltHead(p, head);
       last = p;
       p0 = { id: p0.id, u: p0.u };
-      return { pose: p, facing, motion: p0.id, offset, lean: leaning };
+      const posed = kick ? portalKickPose(p, kick.progress, {
+        z: kick.dx * facing * JAY_M_PER_PX,
+        y: -kick.dy * JAY_M_PER_PX,
+      }, i.carrying) : p;
+      return { pose: posed, facing, motion: kick ? "kick" : p0.id, offset, lean: leaning };
     },
   };
 };

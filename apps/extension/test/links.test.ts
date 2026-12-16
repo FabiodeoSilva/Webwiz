@@ -5,14 +5,15 @@ import type { Item } from "@webwiz/protocol";
 import type { Wizard } from "@webwiz/sim";
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
-import { createLinkTravel } from "../lib/links";
+import { createLinkTravel, PORTAL_KICK_COMMIT_MS } from "../lib/links";
 import type { LinkProp } from "../lib/props";
 
 const HELD: LinkProp = { obj: "local:p1", href: "/wiki/Kettle", text: "Kettle", box: { x: 100, y: 54, w: 40, h: 16 } };
 const RESTING: LinkProp = { obj: "local:p2", href: "/wiki/Tea", text: "Tea", box: { x: 100, y: 120, w: 30, h: 16 } };
 const WIZARD = { x: 100, y: 72, w: 18, h: 44, facing: 1 } as Wizard;
 
-const setup = (touching: { held: boolean; resting: boolean }) => {
+const STANDING = { ...WIZARD, contact: { kind: "ground", surface: { kind: "floor" } }, posture: "stand", locomotion: "walk", vx: 0 } as Wizard;
+const setup = (touching: { held: boolean; resting: boolean; href?: string }, options: { clock?: () => number; acknowledge?: () => Promise<boolean> } = {}) => {
   const win = new Window({ url: "https://en.wikipedia.org/wiki/Toaster" });
   const doc = new win.DOMParser().parseFromString(`<!doctype html><body><div class="mw-parser-output"><p>No links here.</p></div></body>`, "text/html") as unknown as Document;
   const went: string[] = [];
@@ -20,9 +21,10 @@ const setup = (touching: { held: boolean; resting: boolean }) => {
     win: win as unknown as globalThis.Window,
     root: doc.querySelector(".mw-parser-output")!,
     heldItem: (): Item | null => null,
-    linksTouching: (_box, _slack, withHeld) => [...(touching.held && withHeld ? [HELD] : []), ...(touching.resting ? [RESTING] : [])],
+    linksTouching: (_box, _slack, withHeld) => [...(touching.held && withHeld ? [HELD] : []), ...(touching.resting ? [{ ...RESTING, href: touching.href ?? RESTING.href }] : [])],
     heldLink: () => HELD,
-    linkUsed: () => Promise.resolve(true),
+    linkUsed: options.acknowledge ?? (() => Promise.resolve(true)),
+    ...(options.clock ? { kickClock: options.clock } : {}),
     notice: () => undefined,
     navigate: (path) => went.push(path),
   });
@@ -41,16 +43,18 @@ describe("F and V (ADR-024, decision 1)", () => {
     const { links, went } = setup({ held: true, resting: true });
     links.press(WIZARD);
     links.afterFrame();
-    expect(links.status().last).toMatchObject({ touched: "prop", outcome: "followed", path: "/wiki/Tea" });
+    expect(links.status().last).toMatchObject({ touched: "prop", outcome: "authorizing", path: "/wiki/Tea" });
     await Promise.resolve();
+    expect(links.status().last).toMatchObject({ outcome: "followed" });
     expect(went).toEqual(["/wiki/Tea"]);
   });
 
   it("V travels through the held link prop", async () => {
     const { links, went } = setup({ held: true, resting: true });
     links.travelHeld();
-    expect(links.status().last).toMatchObject({ touched: "prop", outcome: "followed", path: "/wiki/Kettle" });
+    expect(links.status().last).toMatchObject({ touched: "prop", outcome: "authorizing", path: "/wiki/Kettle" });
     await Promise.resolve();
+    expect(links.status().last).toMatchObject({ outcome: "followed" });
     expect(went).toEqual(["/wiki/Kettle"]);
   });
 });
@@ -157,5 +161,127 @@ describe("audio players (M2 A2)", () => {
     expect(links.status().last).toMatchObject({ outcome: "paused" });
     expect(calls).toEqual(["play", "pause"]);
     expect(went).toEqual([]);
+  });
+});
+
+describe("F portal kick — the same allowlisted target at contact", () => {
+  it("waits for contact and authority, coalesces repeated presses, and navigates exactly once", async () => {
+    let now = 0;
+    let sent = 0;
+    let answer!: (ok: boolean) => void;
+    const { links, went } = setup({ held: true, resting: true }, {
+      clock: () => now,
+      acknowledge: () => { sent++; return new Promise<boolean>((resolve) => { answer = resolve; }); },
+    });
+    links.press(STANDING);
+    links.afterFrame(STANDING);
+    expect(links.kickFrame(STANDING)).not.toBeNull();
+    links.press(STANDING); // repeats cannot restart the windup
+    now = PORTAL_KICK_COMMIT_MS - 1;
+    expect(links.hasPending()).toBe(false);
+    expect(sent).toBe(0);
+    now++;
+    expect(links.hasPending()).toBe(true);
+    links.afterFrame(STANDING);
+    expect(sent).toBe(1);
+    expect(went).toEqual([]);
+    links.afterFrame(STANDING);
+    expect(sent).toBe(1);
+    answer(true);
+    await Promise.resolve();
+    expect(went).toEqual(["/wiki/Tea"]);
+  });
+
+  it.each(["removed", "changed-href", "interrupted", "paused"] as const)("never follows a stale target (%s)", async (reason) => {
+    let now = 0;
+    let sent = 0;
+    const touching = { held: false, resting: true, href: "/wiki/Tea" };
+    const { links, went } = setup(touching, { clock: () => now, acknowledge: async () => { sent++; return true; } });
+    links.press(STANDING);
+    links.afterFrame(STANDING);
+    if (reason === "removed") touching.resting = false;
+    if (reason === "changed-href") touching.href = "/wiki/Kettle";
+    if (reason === "paused") links.cancelKick();
+    now = PORTAL_KICK_COMMIT_MS;
+    links.afterFrame(reason === "interrupted" ? { ...STANDING, contact: { kind: "air" } } : STANDING);
+    await Promise.resolve();
+    expect(sent).toBe(0);
+    expect(went).toEqual([]);
+    expect(links.kickFrame(STANDING)).toBeNull();
+  });
+
+  it("rechecks the original page anchor against the allowlist, not a replacement or changed href", async () => {
+    const win = new Window({ url: "https://en.wikipedia.org/wiki/Toaster" });
+    const doc = win.document as unknown as Document;
+    doc.body.innerHTML = '<div class="mw-parser-output"><a href="/wiki/Tea">Tea</a></div>';
+    const root = doc.querySelector(".mw-parser-output")!;
+    const a = root.querySelector("a")!;
+    const rect = { left: 100, top: 100, right: 130, bottom: 115, width: 30, height: 15, x: 100, y: 100, toJSON: () => ({}) } as DOMRect;
+    a.getBoundingClientRect = () => rect;
+    const createRange = doc.createRange.bind(doc);
+    doc.createRange = () => {
+      const r = createRange();
+      r.getClientRects = () => [rect] as unknown as DOMRectList;
+      return r;
+    };
+    let now = 0;
+    let sent = 0;
+    const notices: string[] = [];
+    const went: string[] = [];
+    const links = createLinkTravel({
+      win: win as unknown as globalThis.Window, root, heldItem: () => null,
+      linksTouching: () => [], heldLink: () => null, kickClock: () => now,
+      linkUsed: async () => { sent++; return true; }, notice: (key) => notices.push(key),
+      navigate: (path) => went.push(path),
+    });
+    links.press(STANDING);
+    links.afterFrame(STANDING);
+    expect(links.kickFrame(STANDING)).not.toBeNull();
+    a.setAttribute("href", "https://example.org/");
+    now = PORTAL_KICK_COMMIT_MS;
+    links.afterFrame(STANDING);
+    await Promise.resolve();
+    expect(sent).toBe(0);
+    expect(went).toEqual([]);
+    expect(links.kickFrame(STANDING)).toBeNull();
+    // The next press on that blocked address keeps the ordinary blocked feedback.
+    links.press(STANDING);
+    links.afterFrame(STANDING);
+    expect(notices).toEqual(["toastPortalOutside"]);
+  });
+
+  it("worker rejection never claims follow or navigates", async () => {
+    let now = 0;
+    const { links, went } = setup({ held: false, resting: true }, { clock: () => now, acknowledge: async () => false });
+    links.press(STANDING);
+    links.afterFrame(STANDING);
+    now = PORTAL_KICK_COMMIT_MS;
+    links.afterFrame(STANDING);
+    expect(links.status().last?.outcome).toBe("authorizing");
+    await Promise.resolve();
+    expect(links.status().last?.outcome).toBe("refused");
+    expect(went).toEqual([]);
+  });
+
+  it("never navigates after teardown, even if the worker later acknowledges", async () => {
+    let answer!: (ok: boolean) => void;
+    const { links, went } = setup({ held: true, resting: true }, { acknowledge: () => new Promise<boolean>((resolve) => { answer = resolve; }) });
+    links.travelHeld();
+    links.dispose();
+    answer(true);
+    await Promise.resolve();
+    expect(went).toEqual([]);
+  });
+
+  it("keeps F immediate if the wizard is moving quickly, and V immediate for a held link", async () => {
+    const { links, went } = setup({ held: true, resting: true }, { clock: () => 0 });
+    links.press({ ...STANDING, vx: 220 });
+    links.afterFrame(STANDING);
+    await Promise.resolve();
+    expect(went).toEqual(["/wiki/Tea"]);
+    links.resumed();
+    links.travelHeld();
+    await Promise.resolve();
+    expect(went).toEqual(["/wiki/Tea", "/wiki/Kettle"]);
   });
 });
