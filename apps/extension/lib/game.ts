@@ -60,7 +60,7 @@ import {
   showToast,
   type Toast,
 } from "@webwiz/render";
-import { controlsList, keysCardText, shortcutLine } from "./controls";
+import { contextHint, controlsList, keysCardText, shortcutLine } from "./controls";
 import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type BagStatus, type GameInstance } from "./game-instance";
 import { anchorNear, createGhostReplay, ghostPosOf, type GhostReplay } from "./ghost";
 import { isBagKey, isPauseKey } from "./input";
@@ -410,7 +410,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       disposables,
       now: () => win.performance.now(),
       scroll: () => play?.scroll() ?? { x: 0, y: 0 },
-      active: () => menuClosed(),
+      active: () => menuClosed() && play.active(),
       holding: () => props.holdsProp(),
       click: (at, grain) => play.click(at, grain),
     });
@@ -456,8 +456,10 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         return isRes(reply, isNull) && reply.ok;
       },
       notice: (key) => targeting.notice(message(key), TOAST_MS),
+      ...(win.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? {} : { kickClock: () => win.performance.now() }),
       navigate: (path) => win.location.assign(path),
     });
+    disposables.add(() => links.dispose());
     // A click on a link prop follows it (ADR-023, decision 6); the page under it gets
     // nothing. Its text stays selectable (as built E3): a double click, or a click that
     // ends a selection, selects instead, so a single click waits out the double-click time.
@@ -468,15 +470,18 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       "click",
       (event) => {
         const e = event as MouseEvent;
-        if (menu.view() !== null || e.button !== 0) return;
-        const [prop] = props.linksTouching({ x: e.pageX, y: e.pageY, w: 0, h: 0 }, 1, true);
+        if (!menuClosed() || !play.active() || e.button !== 0) return;
+        const at = { x: e.pageX, y: e.pageY, w: 0, h: 0 };
+        const [prop] = props.linksTouching(at, 1, true);
         if (!prop) return;
         e.preventDefault();
         e.stopPropagation();
         win.clearTimeout(clickTimer);
         if (e.detail > 1) return;
         clickTimer = win.setTimeout(() => {
-          if (win.getSelection()?.isCollapsed !== false) links.click(prop);
+          if (!menuClosed() || !play.active() || win.getSelection()?.isCollapsed === false) return;
+          const stillThere = props.linksTouching(at, 1, true).find((p) => p.obj === prop.obj && p.href === prop.href);
+          if (stillThere) links.click(stillThere);
         }, LINK_CLICK_WAIT_MS);
       },
       { capture: true },
@@ -517,7 +522,10 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
             y: look.ledge.dy + f.offset.y,
             progress: look.climb ?? 0,
           } : look.carrying && f.motion !== "wallslide" ? { x: 0, y: JAY_CARRY_PX, progress: 0, nearOnly: true } : undefined;
-          jay.look.draw(f.pose, f.facing, f.motion, dt, grip);
+          const kick = f.motion === "kick" && look.kick ? {
+            x: look.kick.dx * f.facing, y: look.kick.dy, progress: look.kick.progress, spark: look.kick.spark ?? true,
+          } : undefined;
+          jay.look.draw(f.pose, f.facing, f.motion, dt, grip, kick);
           reach.moveTo(x + w / 2 + f.offset.x, y + h + f.offset.y - JAY_HEIGHT_PX / 2);
           return f.offset;
         }
@@ -533,7 +541,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         buggedOut: () => targeting.notice(message("combat_buggedOut"), BUGGED_OUT_MS),
       },
       links,
-      keysCard,
+      keysCard: { toggle: keysCard.toggle, shown: keysCard.shown, context: kind => keysCard.context(kind ? contextHint(kind, DEFAULT_BINDINGS, message) : null) },
       layerElements: () => [...layer.root.querySelectorAll("*")].filter((el) => el.localName !== "style").length,
       // One frame-time sample per window of play, only for a player who shares stats (M1 PR I).
       sampleFrame: (ms) => {

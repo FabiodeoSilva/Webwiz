@@ -363,6 +363,10 @@
     "message": "Inspect the target",
     "description": "Pause menu (M1 PR F). Controls."
   },
+  "control_kick": {
+    "message": "Kick an enemy (on the ground)",
+    "description": "Controls: M3 melee draft; never follows a link."
+  },
   "control_interact": {
     "message": "Follow the page link you touch",
     "description": "Pause menu (M1 PR F). Controls (ADR-024, decision 1). Never the held prop."
@@ -378,6 +382,39 @@
   "control_keys": {
     "message": "Show or hide this list of keys while you play",
     "description": "Pause menu and keys card (ADR-025). Controls."
+  },
+  "keysCore": { "message": "Essential controls", "description": "Keys card group." },
+  "keysAdvanced": { "message": "Advanced movement and props", "description": "Keys card group." },
+  "keysUtility": { "message": "Utilities", "description": "Keys card group." },
+  "hint_move": {
+    "message": "$KEY$: move",
+    "description": "Progressive control hint.",
+    "placeholders": { "key": { "content": "$1" } }
+  },
+  "hint_jump": {
+    "message": "$KEY$: jump",
+    "description": "Progressive control hint.",
+    "placeholders": { "key": { "content": "$1" } }
+  },
+  "hint_kick": {
+    "message": "$KEY$: kick",
+    "description": "Progressive control hint when an enemy is nearby.",
+    "placeholders": { "key": { "content": "$1" } }
+  },
+  "hint_grab": {
+    "message": "$KEY$: grab",
+    "description": "Progressive control hint.",
+    "placeholders": { "key": { "content": "$1" } }
+  },
+  "hint_throw": {
+    "message": "$KEY$: throw",
+    "description": "Progressive control hint while carrying.",
+    "placeholders": { "key": { "content": "$1" } }
+  },
+  "hint_link": {
+    "message": "$KEY$: use touched link",
+    "description": "Progressive control hint if a link is selected. It still must be touched.",
+    "placeholders": { "key": { "content": "$1" } }
   },
   "keysHint": {
     "message": "$KEY$: controls",

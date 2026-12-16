@@ -21,6 +21,7 @@ import { audioOf, decidePageAction, toggleOf, wikiPath, type PageBox } from "@we
 import { EDITION_NAMESPACES } from "@webwiz/content";
 import { codePointStart, LINK_TEXT_MAX, type Item } from "@webwiz/protocol";
 import type { Wizard } from "@webwiz/sim";
+import { PORTAL_KICK } from "@webwiz/render";
 import type { LinkProp } from "./props";
 
 /** MediaWiki's show/hide controls (M2 A1) and audio players (M2 A2); the allowlist decides which may be pressed. */
@@ -29,9 +30,17 @@ const TOGGLES = ".mw-collapsible-toggle, audio";
 /** How far around the wizard a link still counts as touched, px (a link prop carried overhead sits 2 px above). */
 const TOUCH_SLACK_PX = 4;
 
+/** A brief readable contact hold before following; not a sim lock or an extra input. */
+export const PORTAL_KICK_CONTACT_MS = PORTAL_KICK.contact;
+export const PORTAL_KICK_COMMIT_MS = PORTAL_KICK.commit;
+export const PORTAL_KICK_TOTAL_MS = PORTAL_KICK.total;
+export type PortalKickFrame = { point: { x: number; y: number }; facing: -1 | 1; progress: number };
+const canKick = (w: Wizard): boolean => w.contact?.kind === "ground" && w.posture === "stand"
+  && w.locomotion !== "slide" && Math.abs(w.vx) <= 80;
+
 export type LinkTravelStatus = {
   /** The last interact: what it found and what came of it. */
-  last: { touched: "page" | "prop" | null; outcome: "followed" | "toggled" | "played" | "paused" | "blocked" | "refused" | "nothing"; reason: string | null; path: string | null } | null;
+  last: { touched: "page" | "prop" | null; outcome: "authorizing" | "followed" | "toggled" | "played" | "paused" | "blocked" | "refused" | "nothing"; reason: string | null; path: string | null } | null;
   travelling: boolean;
 };
 
@@ -47,11 +56,16 @@ export type LinkTravelOptions = {
   linkUsed(linkText: string, held: Item | null): Promise<boolean>;
   /** A short message on the HUD. */
   notice(key: "toastPortalOutside" | "toastPortalSealed"): void;
+  /** Opt in to a presentation clock for F kicks. Omitted for reduced motion. */
+  kickClock?(): number;
   /** Navigates the tab (location.assign; tests replace it). */
   navigate(path: string): void;
 };
 
-type Touched = { kind: "page"; el: Element; distance: number } | { kind: "prop"; prop: LinkProp; distance: number };
+type Touched = ({ kind: "page"; el: Element } | { kind: "prop"; prop: LinkProp }) & {
+  distance: number; point: { x: number; y: number };
+};
+type Kick = { target: Touched; path: string; source: string; start: number; facing: -1 | 1 };
 
 type Edges = { left: number; top: number; right: number; bottom: number };
 
@@ -68,7 +82,11 @@ const linkText = (text: string): string => {
 };
 
 export const createLinkTravel = (o: LinkTravelOptions) => {
-  let pending: Wizard | null = null;
+  let pending: { wizard: Wizard; animate: boolean } | null = null;
+  let strike: Kick | null = null;
+  let recovery: Kick | null = null;
+  let generation = 0;
+  let disposed = false;
   let travelling = false;
   let last: LinkTravelStatus["last"] = null;
   const page = () => new URL(o.win.location.href);
@@ -81,10 +99,15 @@ export const createLinkTravel = (o: LinkTravelOptions) => {
     const box: Edges = { left: w.x - sx - s, top: w.y - sy - s, right: w.x + w.w - sx + s, bottom: w.y + w.h - sy + s };
     const hands = { x: w.x + w.w / 2 - sx, y: w.y + w.h * 0.4 - sy };
     const out: Touched[] = [];
+    // Pick an actual point on the touched line/prop, near the striking foot.
+    const pointOf = (r: Edges) => ({
+      x: Math.max(r.left, Math.min(r.right, hands.x + w.facing * 12)) + sx,
+      y: Math.max(r.top, Math.min(r.bottom, w.y + w.h - sy - 10)) + sy,
+    });
     const range = o.win.document.createRange();
     for (const toggle of o.root.querySelectorAll(TOGGLES)) {
       const r = toggle.getBoundingClientRect();
-      if (overlaps(r, box)) out.push({ kind: "page", el: toggle, distance: distanceTo(r, hands.x, hands.y) });
+      if (overlaps(r, box)) out.push({ kind: "page", el: toggle, distance: distanceTo(r, hands.x, hands.y), point: pointOf(r) });
     }
     for (const a of o.root.querySelectorAll("a[href]")) {
       if (a.getAttribute("href")?.startsWith("#")) continue; // a place on this page (a footnote): not travel
@@ -93,23 +116,29 @@ export const createLinkTravel = (o: LinkTravelOptions) => {
       range.selectNodeContents(a);
       const lines = [...range.getClientRects()].filter((r) => overlaps(r, box));
       if (lines.length === 0) continue;
-      out.push({ kind: "page", el: a, distance: Math.min(...lines.map((r) => distanceTo(r, hands.x, hands.y))) });
+      const best = lines.reduce((a, b) => distanceTo(a, hands.x, hands.y) <= distanceTo(b, hands.x, hands.y) ? a : b);
+      out.push({ kind: "page", el: a, distance: distanceTo(best, hands.x, hands.y), point: pointOf(best) });
     }
     for (const prop of o.linksTouching({ x: w.x, y: w.y, w: w.w, h: w.h }, s, false)) {
       const r = { left: prop.box.x - sx, top: prop.box.y - sy, right: prop.box.x + prop.box.w - sx, bottom: prop.box.y + prop.box.h - sy };
-      out.push({ kind: "prop", prop, distance: distanceTo(r, hands.x, hands.y) });
+      out.push({ kind: "prop", prop, distance: distanceTo(r, hands.x, hands.y), point: pointOf(r) });
     }
     return out.sort((a, b) => a.distance - b.distance);
   };
 
   /** Tell the worker, then go: only after its acknowledgment (Section 7.3). */
   const follow = (path: string, text: string, touchedKind: "page" | "prop") => {
-    if (travelling) return;
+    if (travelling || disposed) return;
     travelling = true;
-    last = { touched: touchedKind, outcome: "followed", reason: null, path };
+    pending = null;
+    const token = ++generation;
+    const source = page().href;
+    last = { touched: touchedKind, outcome: "authorizing", reason: null, path };
     void o.linkUsed(linkText(text), o.heldItem()).then(
       (ok) => {
-        if (ok) {
+        if (disposed || token !== generation) return;
+        if (ok && page().href === source) {
+          last = { touched: touchedKind, outcome: "followed", reason: null, path };
           o.navigate(path);
           return;
         }
@@ -117,6 +146,7 @@ export const createLinkTravel = (o: LinkTravelOptions) => {
         last = { touched: touchedKind, outcome: "refused", reason: null, path };
       },
       () => {
+        if (disposed || token !== generation) return;
         travelling = false;
         last = { touched: touchedKind, outcome: "refused", reason: null, path };
       },
@@ -160,40 +190,105 @@ export const createLinkTravel = (o: LinkTravelOptions) => {
     follow(path, el.textContent ?? "", "page");
   };
 
+  const eligiblePath = (t: Touched): string | null => {
+    if (t.kind === "prop") return t.prop.href;
+    const d = decidePageAction(t.el, page(), EDITION_NAMESPACES);
+    return d.allowed && d.kind === "wiki-link" ? wikiPath(t.el, page(), EDITION_NAMESPACES) : null;
+  };
+  const sameTarget = (a: Touched, b: Touched): boolean =>
+    a.kind === "page" ? b.kind === "page" && a.el === b.el : b.kind === "prop" && a.prop.obj === b.prop.obj;
+  const use = (t: Touched) => t.kind === "page" ? usePage(t.el) : useProp(t.prop);
+  const cancelKick = () => {
+    if (strike) last = { touched: strike.target.kind, outcome: "nothing", reason: null, path: null };
+    strike = recovery = null;
+    pending = null;
+  };
+
   return {
-    /** Back from the back/forward cache (M2 N1): the link followed was left behind, so links can be followed again. */
+    /** Back from the back/forward cache (M2 N1). Ignore acknowledgments from the old visit. */
     resumed() {
+      generation++;
       travelling = false;
-      pending = null;
+      cancelKick();
     },
+    /** Teardown cannot be followed by a late navigation from an old acknowledgment. */
+    dispose() {
+      disposed = true;
+      generation++;
+      cancelKick();
+    },
+    cancelKick,
     /** The interact key (inside the frame): handled after it. */
-    press(wizard: Wizard) {
-      if (!travelling) pending = { ...wizard };
+    press(wizard: Wizard, animate = true) {
+      if (!travelling && !strike && !disposed) pending = { wizard: { ...wizard }, animate };
     },
-    hasPending: () => pending !== null,
-    /** The task after the frame: what does the wizard touch? */
-    afterFrame() {
-      const w = pending;
+    kickBusy: () => pending !== null || strike !== null || recovery !== null || travelling,
+    hasPending: () => pending !== null || (strike !== null && o.kickClock !== undefined && o.kickClock() - strike.start >= PORTAL_KICK_COMMIT_MS),
+    /** Presentation read only, no layout; cancel if movement interrupts the kick. */
+    kickFrame(wizard: Wizard): PortalKickFrame | null {
+      const k = strike ?? recovery;
+      if (!k || !o.kickClock) return null;
+      if (!canKick(wizard)) {
+        cancelKick();
+        return null;
+      }
+      const elapsed = Math.max(0, o.kickClock() - k.start);
+      if (elapsed >= PORTAL_KICK_TOTAL_MS && !strike) {
+        recovery = null;
+        return null;
+      }
+      // Windup is held at contact if a frame was dropped before the task can commit.
+      const progress = Math.min(strike ? PORTAL_KICK_COMMIT_MS : PORTAL_KICK_TOTAL_MS, elapsed) / PORTAL_KICK_TOTAL_MS;
+      return { point: k.target.point, facing: k.facing, progress };
+    },
+    /** The task after the frame: select once; then revalidate the same target at impact. */
+    afterFrame(wizard?: Wizard) {
+      if (travelling || disposed) return;
+      if (strike && o.kickClock && o.kickClock() - strike.start >= PORTAL_KICK_COMMIT_MS) {
+        const k = strike;
+        strike = null;
+        // Never retarget to another link. A changed href, removed prop or moved page cancels.
+        const found = wizard && canKick(wizard) && page().href === k.source
+          ? touched(wizard).find((t) => sameTarget(t, k.target) && eligiblePath(t) === k.path)
+          : undefined;
+        if (!found || Math.hypot(found.point.x - k.target.point.x, found.point.y - k.target.point.y) > 12) {
+          recovery = null;
+          last = { touched: k.target.kind, outcome: "nothing", reason: null, path: null };
+          return;
+        }
+        recovery = k;
+        use(found);
+        return;
+      }
+      const request = pending;
       pending = null;
-      if (!w || travelling) return;
-      const first = touched(w)[0];
+      if (!request || strike) return;
+      const first = touched(request.wizard)[0];
       if (!first) {
         last = { touched: null, outcome: "nothing", reason: null, path: null };
         return;
       }
-      if (first.kind === "page") usePage(first.el);
-      else useProp(first.prop);
+      const path = eligiblePath(first);
+      if (request.animate && o.kickClock && path !== null && canKick(request.wizard)) {
+        const w = request.wizard;
+        const dx = first.point.x - (w.x + w.w / 2);
+        strike = { target: first, path, source: page().href, start: o.kickClock(), facing: Math.abs(dx) < 2 ? w.facing : dx > 0 ? 1 : -1 };
+        recovery = null;
+        return;
+      }
+      // Audio/toggles, airborne or fast-moving F, and reduced motion keep the original immediate path.
+      use(first);
     },
     /** V: travel through the held link prop; with no link in hand, nothing. */
     travelHeld() {
-      if (travelling) return;
+      if (travelling || strike || disposed) return;
       const prop = o.heldLink();
       if (prop) useProp(prop);
       else last = { touched: null, outcome: "nothing", reason: null, path: null };
     },
     /** A click on a link prop (ADR-023, decision 6). */
     click(prop: LinkProp) {
-      if (!travelling) useProp(prop);
+      if (!travelling && !strike && !disposed) useProp(prop);
     },
     status: (): LinkTravelStatus => ({ last, travelling }),
   };

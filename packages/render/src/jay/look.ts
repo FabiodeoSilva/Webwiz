@@ -5,6 +5,7 @@
 // one small canvas in our document layer (ADR-007's canvas tile): one element against the budget,
 // never page HTML. Joint angles come from the lab skeleton projected onto his profile (z forward, y up).
 import { JAY_HEIGHT_PX, JAY_M_PER_PX } from "./driver.js";
+import { PORTAL_KICK } from "./motion.js";
 import { clamp, type Pose, type Side } from "./skeleton.js";
 
 /** Where his feet are in the artboard (the middle of the box's bottom goes here). */
@@ -177,12 +178,12 @@ const soft = (a: number, knee: number, k: number): number => {
 const CLOTH: Record<string, [number, number]> = {
   idle: [0.25, 0.5], walk: [1, 1.25], carry: [1, 1.25], run: [1.2, 1.8], sprint: [1.3, 2.2], brake: [0.8, 1.2],
   jump: [0.9, 1.2], double: [0.9, 1.2], walljump: [0.9, 1.4], wallslide: [0.6, 1.6], hang: [0.4, 0.7], climb: [0.6, 0.9],
-  drop: [0.7, 1.2], crouch: [0.2, 0.5], crouchwalk: [0.8, 1.1], slide: [1, 1.8], throw: [0.7, 1.4],
+  drop: [0.7, 1.2], crouch: [0.2, 0.5], crouchwalk: [0.8, 1.1], slide: [1, 1.8], throw: [0.7, 1.4], kick: [0.85, 1.8],
 };
 
 export type JayLook = {
   /** Poses him: the skeleton, the way he faces, the motion (for the cloth), seconds since the last draw. */
-  draw(pose: Pose, facing: -1 | 1, motion: string, dt: number, grip?: { x: number; y: number; progress: number; nearOnly?: boolean }): void;
+  draw(pose: Pose, facing: -1 | 1, motion: string, dt: number, grip?: { x: number; y: number; progress: number; nearOnly?: boolean }, kick?: { x: number; y: number; progress: number; spark?: boolean }): void;
   /** Places him in a w × h box: the feet on the middle of its bottom, moved by `offset` (px). */
   place(w: number, h: number, offset?: { x: number; y: number }): void;
   readonly el: HTMLCanvasElement;
@@ -549,7 +550,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
       canvas.style.left = `${f1(w / 2 + offset.x - (JAY_ANCHOR.x - VIEW.x) * JAY_PX_PER_UNIT)}px`;
       canvas.style.top = `${f1(h + offset.y - (JAY_ANCHOR.y - VIEW.y) * JAY_PX_PER_UNIT)}px`;
     },
-    draw(pose, facing, motion, dt, grip) {
+    draw(pose, facing, motion, dt, grip, kick) {
       const ratio = Math.min(4, Math.max(1, win.devicePixelRatio || 1));
       if (ratio !== dpr) {
         dpr = ratio;
@@ -620,6 +621,26 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
           sleeveBend(ns, ne, k, amp, [0, 0], localGrip, grip ? 1 - smooth((grip.progress - 0.6) / 0.18) : 0);
         }
         drawArt(a, base);
+      }
+      // Small contact rays, painted within Jay's existing canvas, not a page mutation.
+      // This indicates the physical gesture, not a successful authority reply.
+      const hitTime = (kick?.progress ?? 0) * PORTAL_KICK.total;
+      if (kick && kick.spark !== false && hitTime >= PORTAL_KICK.contact && hitTime < PORTAL_KICK.commit + 50) {
+        const fade = 1 - smooth((hitTime - PORTAL_KICK.commit) / 50);
+        ctx.save();
+        ctx.setTransform(s, 0, 0, s, -VIEW.x * s, -VIEW.y * s);
+        ctx.translate(JAY_ANCHOR.x + kick.x / JAY_PX_PER_UNIT, JAY_ANCHOR.y + kick.y / JAY_PX_PER_UNIT);
+        ctx.globalAlpha = fade;
+        ctx.lineCap = "round";
+        ctx.strokeStyle = "#f28e16";
+        ctx.lineWidth = 9;
+        for (const angle of [-1.2, -0.38, 0.4, 1.2]) {
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(angle) * 15, Math.sin(angle) * 15);
+          ctx.lineTo(Math.cos(angle) * 40, Math.sin(angle) * 40);
+          ctx.stroke();
+        }
+        ctx.restore();
       }
     },
     destroy() {

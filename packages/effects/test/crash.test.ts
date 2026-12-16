@@ -66,6 +66,13 @@ describe("scrubCrash", () => {
     expect(isScrubbedReport(report)).toBe(true);
   });
 
+  it("copies the kick command without page-derived fields", () => {
+    const commands = [{ f: 1, c: { t: "kick", note: PAGE_TEXT } as unknown as Command }];
+    const report = scrubCrash({ error: new Error(PAGE_TEXT), extensionId: ID, where: "game", commands, env });
+    expect(report.commands).toEqual([{ f: 1, c: { t: "kick" } }]);
+    expect(isScrubbedReport(report)).toBe(true);
+  });
+
   it("copies the environment field by field", () => {
     const wider = { ...env, url: `https://en.wikipedia.org/wiki/${PAGE_TEXT}`, browser: { ...env.browser, title: PAGE_TEXT } } as typeof env;
     const report = scrubCrash({ error: new Error(PAGE_TEXT), extensionId: ID, where: "game", commands: [], env: wider });

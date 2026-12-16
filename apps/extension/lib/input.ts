@@ -64,6 +64,7 @@ export const createKeyInput = (bindings: Readonly<Record<string, Action>>) => {
       if (!action) return null;
       if (down && !held.has(code)) {
         held.set(code, action);
+        if (action === "kick") queue.push({ t: "kick" });
         if (action === "grab") queue.push({ t: "grab" }); // a press, not a held state
         if (action === "left" || action === "right") directions.push(action);
       } else if (!down && held.has(code)) {
@@ -78,10 +79,13 @@ export const createKeyInput = (bindings: Readonly<Record<string, Action>>) => {
     },
     /** Every key up: the window lost focus, or the game paused. */
     releaseAll(): void {
+      queue = queue.filter(c => c.t !== "kick");
       held.clear();
       directions.length = 0;
       sync();
     },
+    /** Explicit navigation takes priority; discard only queued physical kicks. */
+    clearKick(): void { queue = queue.filter(c => c.t !== "kick"); },
     drain(): Command[] {
       const out = queue;
       queue = [];
