@@ -36,7 +36,7 @@ import {
   type Throw as ThrowMsg,
 } from "@webwiz/protocol";
 import { createPropView, isImageUrl, setPageLook, type DocumentLayer, type PageBox, type PageLook, type PropLook, type PropView } from "@webwiz/render";
-import { createPhysics, type ClassifierRule, type Hit, type Level, type Physics, type PropSurface, type Wizard } from "@webwiz/sim";
+import { createPhysics, type ClassifierRule, type Hit, type Hitter, type Level, type Physics, type PropSurface, type Wizard } from "@webwiz/sim";
 import { createHoles, type HolesStatus } from "./holes";
 
 /** Objects the game mints for its local room carry this prefix, so they never collide
@@ -753,6 +753,17 @@ export const createProps = (o: PropsOptions) => {
     },
     /** Where thrown props met the page since the last call (ADR-021, decision 2). */
     takeHits: (): Hit[] => physics?.takeHits() ?? [],
+    /** M3 combat: thrown props in flight this step, their boxes and speeds (a bug they touch fast enough is squashed). */
+    hitters: (): Hitter[] => {
+      if (!physics) return [];
+      const out: Hitter[] = [];
+      for (const p of props.values()) {
+        if ((p.phase !== "flying" && p.phase !== "throwing") || p.body === null) continue;
+        const s = physics.prop(p.body);
+        out.push({ x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h, speed: Math.hypot(s.vx, s.vy) });
+      }
+      return out;
+    },
     /** This step's prop surfaces for the wizard (ADR-023, decision 3); carried props aren't any. */
     surfaces: (): PropSurface[] => physics?.surfaces() ?? [],
     /** The wizard landed on a prop: it wobbles. */

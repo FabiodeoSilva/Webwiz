@@ -1,0 +1,96 @@
+// M3 combat prototype: the bugs (in the document layer, so they scroll with the page)
+// and the hearts (in the screen layer, top left). A pool of at most `maxBugs` bug
+// elements, made as needed; the hearts blink while he's safe after a hit. Drawn each
+// frame from the sim's plain data; no text of its own but the hearts' label.
+import type { DocumentLayer } from "./document-layer.js";
+import type { ScreenLayer } from "./screen-layer.js";
+
+export type BugBox = { x: number; y: number; w: number; h: number; dir: -1 | 1; falling: boolean };
+
+const DOC_CSS = `
+.bug { position: absolute; top: 0; left: 0; pointer-events: none; border-radius: 50% 50% 35% 35%;
+  background: #2b2b2b; box-shadow: inset 0 -2px 0 #6b3fa0; }
+.bug::before, .bug::after { content: ""; position: absolute; bottom: -2px; width: 3px; height: 3px; background: #2b2b2b; border-radius: 1px; }
+.bug::before { left: 2px; } .bug::after { right: 2px; }
+.bug.left { scale: -1 1; }
+.bug.falling { rotate: 180deg; }
+.bug[hidden] { display: none; }
+`;
+const SCREEN_CSS = `
+.hearts { position: fixed; top: 10px; left: 10px; display: flex; gap: 4px; pointer-events: none; }
+.heart { width: 14px; height: 13px; background: #d6336c;
+  clip-path: path("M7 13 L1 6.5 A3.3 3.3 0 0 1 7 2.5 A3.3 3.3 0 0 1 13 6.5 Z"); }
+.heart.empty { background: rgba(120, 120, 120, .45); }
+.hearts.safe { animation: ww-blink .2s steps(2) infinite; }
+@keyframes ww-blink { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .hearts.safe { animation: none; opacity: .6; } }
+`;
+
+export type CombatView = {
+  draw(bugs: readonly BugBox[], hearts: number, maxHearts: number, safe: boolean): void;
+  /** Bug elements in the document layer now (showing or hidden). */
+  count(): number;
+  destroy(): void;
+};
+
+export const createCombatView = (layer: DocumentLayer, screen: ScreenLayer, maxBugs: number, heartsLabel: (n: number) => string): CombatView => {
+  const doc = layer.root.ownerDocument;
+  const docStyle = doc.createElement("style");
+  docStyle.textContent = DOC_CSS;
+  layer.root.appendChild(docStyle);
+  const screenStyle = doc.createElement("style");
+  screenStyle.textContent = SCREEN_CSS;
+  const row = doc.createElement("div");
+  row.className = "hearts";
+  row.setAttribute("role", "img");
+  screen.root.append(screenStyle, row);
+  const pool: HTMLElement[] = [];
+  let shownHearts = -1;
+  let shownMax = -1;
+  return {
+    draw(bugs, hearts, maxHearts, safe) {
+      const list = bugs.slice(0, maxBugs);
+      while (pool.length < list.length) {
+        const el = doc.createElement("div");
+        el.className = "bug";
+        el.hidden = true;
+        layer.root.appendChild(el);
+        pool.push(el);
+      }
+      pool.forEach((el, i) => {
+        const b = list[i];
+        if (!b) {
+          el.hidden = true;
+          return;
+        }
+        el.style.width = `${b.w}px`;
+        el.style.height = `${b.h}px`;
+        el.style.transform = `translate(${b.x}px, ${b.y}px)`;
+        el.classList.toggle("left", b.dir === -1);
+        el.classList.toggle("falling", b.falling);
+        el.hidden = false;
+      });
+      if (hearts !== shownHearts || maxHearts !== shownMax) {
+        shownHearts = hearts;
+        shownMax = maxHearts;
+        row.replaceChildren(
+          ...Array.from({ length: maxHearts }, (_, i) => {
+            const h = doc.createElement("span");
+            h.className = i < hearts ? "heart" : "heart empty";
+            return h;
+          }),
+        );
+        row.setAttribute("aria-label", heartsLabel(hearts));
+      }
+      row.classList.toggle("safe", safe);
+    },
+    count: () => pool.length,
+    destroy() {
+      for (const el of pool) el.remove();
+      pool.length = 0;
+      docStyle.remove();
+      screenStyle.remove();
+      row.remove();
+    },
+  };
+};

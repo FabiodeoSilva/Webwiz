@@ -56,6 +56,24 @@ export type Tuning = {
   crouchHeight: number;
   /** How fast a slide slows, px/s²; it ends at crouchSpeed (slide distance = (sprint² − crouch²) / 2 × this). */
   slideFriction: number;
+  /** M3 combat prototype: bugs. At most this many at once (on screen and off). */
+  bugMax: number;
+  /** A new bug every this many seconds, while there are fewer than bugMax, s. */
+  bugSpawnEvery: number;
+  /** Bugs spawn on lines in view at most this far from the wizard, px (and despawn past twice it). */
+  bugSpawnRange: number;
+  /** A bug's crawl, px/s. */
+  bugSpeed: number;
+  /** A bug's crawl toward the wizard when he's on its line, px/s. */
+  bugChaseSpeed: number;
+  /** The wizard's hearts: a bug's touch costs one; at zero he's bugged out. */
+  hearts: number;
+  /** After a hit, how long another can't land, s. */
+  hurtInvulnerable: number;
+  /** A hit knocks him away from the bug at this speed, px/s (up at 60% of it). */
+  knockbackSpeed: number;
+  /** A thrown prop squashes a bug when it's moving at least this fast, px/s. */
+  squashSpeed: number;
 };
 
 /** Values for S1 (wizard 18 × 44 px per Section 5.7); round 1's rulings: fall gravity × 1.7, top speed about +30% after a 0.4 s run-up. */
@@ -90,6 +108,15 @@ export const DEFAULT_TUNING: Tuning = {
   crouchSpeed: 110,
   crouchHeight: 26,
   slideFriction: 500, // from sprint speed to crouch speed in about 160 px
+  bugMax: 5,
+  bugSpawnEvery: 2,
+  bugSpawnRange: 500,
+  bugSpeed: 45,
+  bugChaseSpeed: 90,
+  hearts: 3,
+  hurtInvulnerable: 1.2,
+  knockbackSpeed: 380,
+  squashSpeed: 250,
 };
 
 /** The numeric tuning values, in the order the S1 tuning panel lists them. */
@@ -121,6 +148,15 @@ export const TUNING_FIELDS = [
   "crouchSpeed",
   "crouchHeight",
   "slideFriction",
+  "bugMax",
+  "bugSpawnEvery",
+  "bugSpawnRange",
+  "bugSpeed",
+  "bugChaseSpeed",
+  "hearts",
+  "hurtInvulnerable",
+  "knockbackSpeed",
+  "squashSpeed",
   "wizardWidth",
   "wizardHeight",
 ] as const satisfies readonly (keyof Tuning)[];
@@ -156,6 +192,15 @@ export const TUNING_RANGES: Readonly<Record<TuningField, { min: number; max: num
   crouchSpeed: { min: 20, max: 300, step: 10 },
   crouchHeight: { min: 12, max: 44, step: 1 },
   slideFriction: { min: 100, max: 3000, step: 50 },
+  bugMax: { min: 0, max: 5, step: 1 },
+  bugSpawnEvery: { min: 0.5, max: 10, step: 0.5 },
+  bugSpawnRange: { min: 150, max: 1200, step: 50 },
+  bugSpeed: { min: 10, max: 200, step: 5 },
+  bugChaseSpeed: { min: 10, max: 300, step: 5 },
+  hearts: { min: 1, max: 9, step: 1 },
+  hurtInvulnerable: { min: 0.2, max: 3, step: 0.1 },
+  knockbackSpeed: { min: 0, max: 900, step: 20 },
+  squashSpeed: { min: 0, max: 800, step: 10 },
   wizardWidth: { min: 10, max: 40, step: 1 },
   wizardHeight: { min: 24, max: 80, step: 1 },
 };
