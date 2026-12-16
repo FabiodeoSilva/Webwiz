@@ -37,8 +37,6 @@ export const handleMessage = async (raw: unknown, sender: Sender, runtimeId: str
         return { ok: true, data: null };
       case "game.shortcut":
         return { ok: true, data: { shortcut: await coordinator.shortcut() } };
-      case "page.style":
-        return (await coordinator.pageStyle(from, msg.hidden, msg.previous)) ? { ok: true, data: null } : { ok: false, error: "stale" };
       case "relay.pageLoaded":
         // stale: no game is active, so that page's relay stops listening (ADR-016).
         return (await coordinator.relayPageLoaded(from, msg.at)) ? { ok: true, data: null } : { ok: false, error: "stale" };

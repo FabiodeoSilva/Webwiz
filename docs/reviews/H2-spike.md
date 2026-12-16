@@ -1,6 +1,6 @@
 # Spike H2: a game-owned stylesheet for element holes
 
-**Status:** evidence for the owner's decision. The game is unchanged and still hides elements through `scripting.insertCSS` (ADR-023). Rule 1's channels change only if the owner approves again (docs/plans/H1.md, "H2, H3 and the owner").
+**Status:** adopted. The owner unpinned H2 on 2026-12-16. The game now hides elements through its own adopted sheet; see ADR-023, "Amendment H2". Limit 8 was measured before adoption; see "Limit 8, measured" at the end.
 
 **Evidence:** `apps/extension/e2e/spike-h2.spec.ts`, 6 tests, run in the e2e and latency-250 builds (12 passing).
 
@@ -64,3 +64,16 @@ The frame claim rests on ordering: `MutationObserver` callbacks run at the micro
 - Rule 1 and ADR-023's "Options considered" row (which rejected `adoptedStyleSheets` because the page could overwrite the array) are amended to allow this one channel, with the not-put-back rule.
 - The restore gate gains a check that the page's adopted list is the site's own after dismiss, and the orphan watch removes the sheet.
 - The cost measurement in limit 8 comes first.
+
+## Limit 8, measured (adoption)
+
+From `e2e/holes-sheet.spec.ts`, timing lane, local Chromium.
+
+| Case | Result |
+|---|---|
+| A site that inserts or removes a node at the top of `body` every frame (every hidden path changes), game playing, 1 hole open | 58.6 fps, against 60.5 fps for the same churn with no hole. 118 rewrites, longest tracking pass 0.4 ms, no frame with the wrong element hidden |
+| The same, rewriting the whole sheet with `replaceSync` | 34 fps, so the adopted sheet edits only the changed rules |
+| One tracking pass over the 64 deepest elements of the longest fixture | 1.1 ms with sibling counting and the one-`body` check; 29 ms with a `querySelectorAll` per path |
+
+Gates, timing lane only (wall clock): with a hole open, at least 50 fps and at least 90% of the no-hole baseline, tracking passes under 4 ms, and 64 paths under 2 ms.
+

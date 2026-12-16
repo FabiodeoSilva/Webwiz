@@ -29,7 +29,6 @@ export const fakeBrowser = () => {
   const injected: number[] = [];
   const relayInjected: number[] = [];
   const sent: [number, unknown][] = [];
-  const styles: ["insert" | "remove", number, string][] = [];
   /** Runs just before the worker checks a tab's game state: a dismissal racing game.ready. */
   const hooks: { beforeStateCheck?: (tabId: number) => void; afterSet?: () => Promise<void> } = {};
   const dismiss = (tabId: number) => {
@@ -85,12 +84,6 @@ export const fakeBrowser = () => {
         registered = registered.filter((r) => !ids.includes(r.id));
       },
       getRegisteredContentScripts: async (filter) => registered.filter((r) => !filter || filter.ids.includes(r.id)),
-      insertCSS: async ({ target, css }) => {
-        styles.push(["insert", target.tabId, css]);
-      },
-      removeCSS: async ({ target, css }) => {
-        styles.push(["remove", target.tabId, css]);
-      },
     },
     storage: {
       local: {
@@ -181,7 +174,6 @@ export const fakeBrowser = () => {
     injected,
     relayInjected,
     sent,
-    styles,
     commands,
     openTab,
     navigate,

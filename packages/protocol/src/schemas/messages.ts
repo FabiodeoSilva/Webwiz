@@ -6,7 +6,6 @@
 // activeGame, settings and consent.
 
 import { GHOST_RUNS_PER_PAGE } from "../ghost.js";
-import { HOLE_SELECTOR, MAX_HIDDEN_ELEMENTS } from "../holes.js";
 import { isConsistentInventory, MAX_BAG_ITEMS, SCHEMA_VERSION } from "../inventory.js";
 import { MAX_HW_NAMESPACES, MAX_OP_RECORDS } from "../store-ops.js";
 import { LINK_TEXT_MAX, NOTICES, RES_ERRORS, MESSAGES_VERSION, SHORTCUT_MAX } from "../messages.js";
@@ -32,7 +31,6 @@ export const OpPayloadSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("rest"), itemId: token() }),
   z.strictObject({ kind: z.literal("hand"), item: ItemSchema.nullable() }),
 ]);
-const hiddenList = z.array(z.string().max(512).regex(HOLE_SELECTOR)).max(MAX_HIDDEN_ELEMENTS);
 
 const TelemetryCountSchema = z
   .strictObject({ v, t: z.literal("telemetry.count"), metric: z.enum(METRIC_NAMES), value: z.number() })
@@ -83,12 +81,6 @@ export const ReqSchema = z.discriminatedUnion("t", [
   z.strictObject({ v, t: z.literal("consent.set"), telemetry: z.boolean(), crashReports: z.boolean() }),
   /** Dropped by the service worker without consent to crash reports (Section 10.3). */
   z.strictObject({ v, t: z.literal("crash.report"), report: ScrubbedReportSchema }),
-  /**
-   * Holes (ADR-023): the worker inserts our stylesheet for `hidden` (null: none) and
-   * then removes the one it inserted for `previous` (null: none). Removing is always
-   * allowed; inserting only for the active game's tab.
-   */
-  z.strictObject({ v, t: z.literal("page.style"), hidden: hiddenList.nullable(), previous: hiddenList.nullable() }),
   /**
    * From the relay, not the game: a Wikipedia page loaded while a game is active
    * (ADR-016), or came back from the back/forward cache. `at` is the page's

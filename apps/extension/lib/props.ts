@@ -222,7 +222,7 @@ const sameThing = (a: PropSnapshot | null, b: PropSnapshot): boolean => a !== nu
 
 export const createProps = (o: PropsOptions) => {
   const classifier = createClassifier(o.rules);
-  const holes = createHoles({ doc: o.doc, win: o.win, layer: o.layer, send: o.send });
+  const holes = createHoles({ doc: o.doc, win: o.win, layer: o.layer });
   const props = new Map<ObjectId, Prop>();
   const grabs: GrabRecord[] = [];
   let reading: Reading | null = null;

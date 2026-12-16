@@ -22,7 +22,7 @@ Constraints that shape the design:
 #### 1. Rule 1, amended: the page's structure never changes; its looks may, through two channels only
 
 - **CSS Custom Highlights** (`CSS.highlights`, names prefixed `ww-`) for text: a grabbed character, word, heading or link gets `::highlight(ww-hole) { color: transparent; text-decoration: none; text-shadow: none; }`. The glyphs vanish and their space stays.
-- **One stylesheet of ours,** inserted with `chrome.scripting.insertCSS` at summon and removed with `removeCSS` at teardown (the service worker does both; `scripting` and the host permission already allow it). It holds the static `::highlight` rules and the per-element rules below.
+- *(Amended by H2, below: the sheet is now the game's own adopted sheet.)* **One stylesheet of ours,** inserted with `chrome.scripting.insertCSS` at summon and removed with `removeCSS` at teardown (the service worker does both; `scripting` and the host permission already allow it). It holds the static `::highlight` rules and the per-element rules below.
 - **Images and other replaced elements** are hidden with `visibility: hidden` through a rule in that stylesheet, using a structural selector generated from the element's position inside the article. **The selector must match exactly one element** (checked with `querySelectorAll(...).length === 1` before it's inserted, and again after every rescan); otherwise the old placeholder is used for that element.
 - **Never `display: none`:** the space must stay, so nothing reflows under Wikipedia's scripts or our surfaces.
 - **Restore** removes every `ww-` highlight and our stylesheet. The restore gate adds two checks: `CSS.highlights` holds no `ww-` entries, and a sampled hidden element's computed `visibility` and `color` are back to their originals. The DOM stays byte-identical, as before.
@@ -68,7 +68,7 @@ Anything drawn as a thin line (≤ 4 px tall: `hr`, a heading's bottom border, t
 |---|---|---|
 | Hide a grabbed word | Highlight, transparent | Wrapping it in a `span` (edits the DOM, splits text nodes under page scripts and our reader); a background-colored patch (breaks on images, gradients, dark mode; F0 already dropped it) |
 | Hide an image | Inserted stylesheet, exact structural selector | Editing its attributes (edits the DOM); `img[src=…]` (hides every copy of a repeated image) |
-| Inject our CSS | `chrome.scripting.insertCSS` / `removeCSS` | `document.adoptedStyleSheets` from the isolated world (shares a page-owned array the page could overwrite) |
+| Inject our CSS | `chrome.scripting.insertCSS` / `removeCSS`. *H2: replaced by `document.adoptedStyleSheets` from the game's world, with the not-put-back rule.* | `document.adoptedStyleSheets` from the isolated world (shares a page-owned array the page could overwrite). *H2: accepted; a site that overwrites it is obeyed.* |
 | Tangible props | One-way surfaces, moving platforms | Full two-way collision (pushing, jitter, tunneling; not asked for yet) |
 | Thin rules | One-way platforms | Solids (block vertical climbing, the main way through a page) |
 
@@ -99,6 +99,18 @@ Holes cost a stylesheet, a highlight registry and click-catchers, in exchange fo
 - **Grab granularity** (`content/abilities.ts`): `grab` caps what an element's rule offers (`lift`). Paragraph text is never lifted more than a word at a time. A heading or link at `"word"` gives the word under the point, stopping at the element's own text (a word running out of a link ends at the link's end). At `"character"`, a heading or link gives one grapheme. Images are lifted whole. The wizard is at `"word"`.
 - **Text props** draw their word in the source's sampled style, and their text can be selected and copied (`e2e/prop-text.spec.ts`). Link props carry `href` for step H. Image props already used `currentSrc`, as built in slice 3d.
 - **Rules:** thin vertical lines stay solids, which keeps the infobox frame's sides as walls. Rules keep the element that draws them for reactions (`ruleBox`), so a drop on a heading's border still reacts as the heading.
+
+### Amendment H2: the game's own hole sheet (owner approval 2026-12-16)
+
+Evidence: `docs/reviews/H2-spike.md`; adoption: `apps/extension/lib/holes.ts`, `e2e/holes-sheet.spec.ts`.
+
+- **The channel.** Element holes and the `::highlight(ww-hole)` rule live in one constructed `CSSStyleSheet`. The game appends it to `document.adoptedStyleSheets` from its isolated world when the first hole opens, and removes only that sheet when the last hole closes or the game tears down, the orphan watch included. Its first rule is the marker `@layer ww-holes;` (`HOLE_SHEET_MARKER`). The worker no longer styles pages: the `page.style` message and the `insertCSS`/`removeCSS` calls are gone.
+- **Rules.** `holeStylesheet` in `protocol` builds the text. It throws on any selector that isn't `HOLE_SELECTOR`'s shape and on more than 64 hidden elements, the checks the worker used to make.
+- **Tracking the element.** The game holds each hidden element. A `MutationObserver` on `body` (child lists, the subtree) remakes its structural path at the microtask after each change, before the next frame. That fixes the three-image counterexample. An element that leaves the document, or has no exact path, closes its hole.
+- **Exact paths, cheaply.** `structuralPath` counts siblings and checks that the document has one `body`. A chain of child steps from it names one element by construction, so the per-path document query is gone (29 ms → 1.1 ms for 64 deep elements on the longest fixture).
+- **Edits by rule.** The game changes only the rules that differ (`deleteRule`/`insertRule`). Replacing the whole text made Chrome restyle the document: 60 → 34 fps under a site that changes the page every frame. Rule edits measured 58.6 fps against 60.5.
+- **The site wins.** If the site drops our sheet (checked each frame while adopted), every hole closes, the sheet is never put back, and later grabs that would leave a hole are refused until the next game.
+- **Restore gate.** `pageLooks` also compares the page's adopted sheets before and after, so our marker never stays.
 
 ### Later, sketched (not M1)
 
