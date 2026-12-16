@@ -6,9 +6,9 @@ import { vi } from "vitest";
 vi.mock("../../src/world.js", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../src/world.js")>();
   const { assertClear, assertLegal, before } = await import("./legal.js");
-  const step: typeof real.step = (world, commands, dt) => {
+  const step: typeof real.step = (world, commands, dt, onLanding, onLedge) => {
     const b = before(world);
-    const events = real.step(world, commands, dt);
+    const events = real.step(world, commands, dt, onLanding, onLedge);
     assertLegal(world.wizard);
     assertClear(world, b, events.some((e) => e.t === "jumped"));
     return events;

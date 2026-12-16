@@ -38,6 +38,7 @@ import {
 } from "@webwiz/protocol";
 import { JAY_CARRY_PX, createPropView, isImageUrl, setPageLook, type DocumentLayer, type PageBox, type PageLook, type PropLook, type PropView } from "@webwiz/render";
 import { createPhysics, type ClassifierRule, type Hit, type Hitter, type Level, type Physics, type PropSurface, type Strike, type Wizard } from "@webwiz/sim";
+import { createSupportLoad } from "./support-load";
 import { clearance, type InTheWay } from "./clearance";
 import { createHoles, type HolesStatus } from "./holes";
 import { createPieces, type FreedPiece, type PiecesStatus } from "./pieces";
@@ -261,6 +262,9 @@ export const createProps = (o: PropsOptions) => {
   /** An item carried in through a link, waiting for the first level to be taken in hand (M1 PR H). */
   let arriving: Item | null = null;
   let wizardAt: Wizard | null = null;
+  // One provisional player support load. The solver must first propose the
+  // exact piece, then the post-frame mask/prop transaction must commit it.
+  const supportLoad = createSupportLoad();
   let emPx = 16;
 
   const read = (): Reading => (reading ??= readPage(o.root));
@@ -734,7 +738,10 @@ export const createProps = (o: PropsOptions) => {
    * physical body in one post-frame task. No saved/shared state or room messages. */
   const breakOff = (f: FreedPiece) => {
     const p = ensurePhysics();
-    const done = (ok: boolean, notWord = false) => pieces?.left(physics, f.key, ok, notWord);
+    const done = (ok: boolean, notWord = false) => {
+      pieces?.left(physics, f.key, ok, notWord);
+      supportLoad.resolve(f.state.id, ok);
+    };
     if (!p || disposed || !p.canDetachPiece(f.state.id) || taken(f.word.box)) return done(false);
     const r = read();
     const target = liftableAtAnchor(r, classifier, o.root, f.word.anchor, "word");
@@ -784,6 +791,7 @@ export const createProps = (o: PropsOptions) => {
       // rubble and pending weld breaks. Ordinary Authority claims remain intact.
       for (const prop of [...props.values()]) if (prop.piece) removeProp(prop);
       pieces?.reset(physics);
+      supportLoad.clear();
       level = next;
       emPx = next.contentEmPx || emPx;
       holes.setLevel(next);
@@ -856,7 +864,11 @@ export const createProps = (o: PropsOptions) => {
         }
       }
       if (props.size > 0 || (pieces !== null && pieces.count() > 0)) physics.step();
-      if (pieces) pieces.broke(physics.takeBreaks());
+      if (pieces) {
+        const breaks = physics.takeBreaks();
+        supportLoad.solved(breaks);
+        pieces.broke(breaks);
+      }
       /** Healing waits until nothing else is in the hole: the wizard, or another prop (ADR-023); detached material is never removed to clear an ordinary hole. */
       const clear = (p: Prop): boolean => {
         const hole = p.hole;
@@ -901,9 +913,13 @@ export const createProps = (o: PropsOptions) => {
       }
     },
     /** The wizard strikes the live words (P1): a kick or a hard landing; nothing without a strike or a live word. */
-    strike(s: Strike | null) {
-      if (s && physics && pieces && pieces.count() > 0) physics.strike(s.at, s.impulse, s.reach, s.constraints);
+    strike(s: Strike | null, support = false): number | null {
+      const id = s && physics && pieces && pieces.count() > 0 ? physics.strike(s.at, s.impulse, s.reach, s.constraints) : null;
+      if (support) supportLoad.arm(id);
+      return id;
     },
+    /** Only a terminal outcome is consumed, never a guessed or delayed break. */
+    takeSupportLoad: supportLoad.take,
     /** The live pieces' tuning (play computes the strikes with it); null when no word is live. */
     pieceTuning: (): PiecePhysics | null => o.pieces ?? null,
     /** Where thrown props met the page since the last call (ADR-021, decision 2). */

@@ -56,7 +56,12 @@ export const MAX_SLOPE = Math.tan((50 * Math.PI) / 180);
 const SLIDE_PX_S = 160;
 
 /** landedOnProp: the caller pushes that prop down a little (physics.push), so it wobbles. */
-export type LandingContact = { surface: Ground; speed: number; x: number; y: number };
+export type LandingContact = { surface: Ground; speed: number; x: number; y: number; airJumpsLeft: number };
+export type LedgeContact = { surface: LedgeSurface; speed: number; x: number; y: number; side: -1 | 1; airJumpsLeft: number };
+/** An impact is only a candidate until the precise source fracture is committed. */
+export type CollapseContact =
+  | { kind: "ground"; contact: LandingContact }
+  | { kind: "ledge"; contact: LedgeContact };
 export type StepEvent = { t: "jumped" } | { t: "landed" } | { t: "landedOnProp"; prop: number; speed: number };
 
 export type Ground = { kind: "platform"; id: number } | { kind: "solid"; id: number } | { kind: "prop"; id: number } | { kind: "floor" };
@@ -393,6 +398,46 @@ const ledgeStill = (world: World, c: Extract<Contact, { kind: "ledge" }>): Ledge
   ledgesIn(world, c.corner.y, c.corner.y, 0).find((h) => h.side === c.side && h.surface.kind === c.surface.kind && h.surface.id === c.surface.id && Math.abs(h.x - c.corner.x) <= TOUCH_PX);
 
 /**
+ * Called on a fixed tick only after the exact struck source was successfully cut.
+ * The provisional contact is revalidated against the real Level; a surviving
+ * narrow gap, a different support or a player who jumped/climbed is never yanked.
+ * No prediction, DOM or clocks. Retain only the allowed fraction of closing
+ * velocity and the pre-impact air-jump budget.
+ */
+export const resumeCollapsedContact = (world: World, impact: CollapseContact, retention: number): boolean => {
+  const w = world.wizard;
+  const original = impact.contact;
+  const c = w.contact;
+  if (original.surface.kind !== "platform" || !Number.isFinite(original.speed) || original.speed <= 0) return false;
+  if (impact.kind === "ground") {
+    if (c.kind !== "ground" || c.surface.kind !== "platform" || c.surface.id !== original.surface.id ||
+      Math.abs(w.y + w.h - original.y) > TOUCH_PX || Math.abs(w.x + w.w / 2 - original.x) > w.w / 2) return false;
+    if (supportAt(world)) return false;
+    // A resting prop at the same height can itself still support him.
+    if (world.surfaces.some(q => {
+      const foot = footing(w, q);
+      return q.id !== w.droppingProp && q.vy <= TOUCH_PX && foot !== null && foot.steep === 0 && Math.abs(foot.y - original.y) <= TOUCH_PX;
+    })) return false;
+  } else {
+    const edge = impact.contact;
+    if (c.kind !== "ledge" || c.surface.kind !== "platform" || c.surface.id !== edge.surface.id ||
+      c.side !== edge.side || Math.abs(c.corner.x - edge.x) > TOUCH_PX || Math.abs(c.corner.y - edge.y) > TOUCH_PX ||
+      ledgeStill(world, c)) return false;
+  }
+  if (!Number.isFinite(retention) || retention < 0 || retention > 1) return false;
+  const speed = Math.min(original.speed * retention, world.tuning.maxFallSpeed, SPEED_CAP_EM_S * world.level.contentEmPx);
+  w.contact = AIR;
+  w.vy = speed;
+  w.airJumpsLeft = Math.min(w.airJumpsLeft, original.airJumpsLeft);
+  w.coyote = 0;
+  w.wallCoyote = 0;
+  w.wallLock = 0;
+  w.ledgeLock = world.tuning.ledgeLetGoLock;
+  w.anchor = null;
+  return true;
+};
+
+/**
  * A rescanned level, for a wizard not re-placed by his ground anchor: ground (but a
  * prop's), a wall or a ledge is kept only if the new level has one where he is (named
  * afresh); else he is
@@ -464,7 +509,11 @@ const ledgeAgain = (world: World, c: Extract<Contact, { kind: "ledge" }>): Ledge
   return null;
 };
 
-export const step = (world: World, commands: readonly Command[], dt: number, onLanding?: (contact: LandingContact) => void): StepEvent[] => {
+export const step = (
+  world: World, commands: readonly Command[], dt: number,
+  onLanding?: (contact: LandingContact) => void,
+  onLedge?: (contact: LedgeContact) => void,
+): StepEvent[] => {
   const { wizard: w, tuning: t, level, held } = world;
   const events: StepEvent[] = [];
 
@@ -707,6 +756,7 @@ export const step = (world: World, commands: readonly Command[], dt: number, onL
         !land && !held.crouch && w.ledgeLock === 0 && w.posture === "stand" ? ledgesIn(world, w.y, ny, t.ledgeReach).filter((h) => h.y > w.y + TOUCH_PX && held.x !== -h.side) : [];
       const hit = catchable.reduce<LedgeHit | null>((best, h) => (!best || h.y < best.y || (h.y === best.y && h.side < best.side) ? h : best), null);
       if (hit) {
+        onLedge?.({ surface: hit.surface, x: hit.x, y: hit.y, side: hit.side, speed: Math.max(0, w.vy), airJumpsLeft: w.airJumpsLeft });
         w.x = hit.side === 1 ? hit.x - w.w : hit.x;
         ny = hit.y;
         w.vx = 0;
@@ -719,7 +769,7 @@ export const step = (world: World, commands: readonly Command[], dt: number, onL
         w.wallLock = 0;
       }
       if (land) {
-        onLanding?.({ surface: land.ground, speed: Math.max(0, w.vy - (onProp?.vy ?? 0)), x: w.x + w.w / 2, y: land.y });
+        onLanding?.({ surface: land.ground, speed: Math.max(0, w.vy - (onProp?.vy ?? 0)), x: w.x + w.w / 2, y: land.y, airJumpsLeft: w.airJumpsLeft });
         if (onProp) events.push({ t: "landedOnProp", prop: onProp.id, speed: Math.max(0, w.vy - onProp.vy) });
         ny = land.y - w.h;
         w.vy = 0;

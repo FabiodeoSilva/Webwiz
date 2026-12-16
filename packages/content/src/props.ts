@@ -83,6 +83,12 @@ export type PiecePhysics = {
   landingImpulse: number;
   /** Ordinary jumps still use drop height; require a closing downward speed as well. */
   landingSpeedMin: number;
+  /** Fast text ledge catch: closing speed, downward load, reach inside the contact edge. */
+  ledgeSpeedMin: number;
+  ledgeImpulse: number;
+  ledgeStrikeReachPx: number;
+  /** Fraction of pre-contact vertical speed retained when the contacted material actually fails. */
+  collapseRetention: number;
   /** Maximum mass of new ephemeral material pickups, kg in the existing wrapper. */
   maxCarryMass: number;
   /**
@@ -109,6 +115,10 @@ export const DEFAULT_PIECE_PHYSICS: PiecePhysics = {
   hardLandingDropPx: 270,
   landingImpulse: 330,
   landingSpeedMin: 800,
+  ledgeSpeedMin: 900,
+  ledgeImpulse: 330,
+  ledgeStrikeReachPx: 7,
+  collapseRetention: 0.75,
   maxCarryMass: 12,
   propStrikeSpeed: 800,
 };

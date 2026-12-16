@@ -5,7 +5,7 @@
 // by colliding.
 import type { PiecePhysics } from "@webwiz/content";
 import { GROUND_KICK, meleePoint, type Melee } from "./melee.js";
-import type { LandingContact, StepEvent, Wizard } from "./world.js";
+import type { LandingContact, LedgeContact, StepEvent, Wizard } from "./world.js";
 
 export type StrikeConstraints = { from?: { x: number; y: number }; facing?: -1 | 1; platform?: number };
 export type Strike = { at: { x: number; y: number }; impulse: { x: number; y: number }; reach: number; constraints?: StrikeConstraints };
@@ -41,4 +41,21 @@ export const landingStrike = (watch: DropWatch, w: Wizard, events: readonly Step
   if (!(drop >= t.hardLandingDropPx)) return null;
   const k = Math.min(2, Math.sqrt(drop / t.hardLandingDropPx));
   return { at: { x: w.x + w.w / 2, y: w.y + w.h + LANDING_DEPTH_PX }, impulse: { x: 0, y: k * t.landingImpulse }, reach: 0, constraints: { platform: w.contact.surface.id } };
+};
+
+/** A fast catch loads the actual text-line edge before the controller arrests the fall.
+ * Use the same minimum fall distance as hard landings to protect ordinary jumps.
+ * Solids, rules and props without live text remain ordinary ledges.
+ */
+export const ledgeStrike = (watch: DropWatch, c: LedgeContact | undefined, t: PiecePhysics): Strike | null => {
+  if (!c || c.surface.kind !== "platform" || watch.top === null || c.speed < t.ledgeSpeedMin) return null;
+  const drop = c.y - watch.top;
+  if (drop < t.hardLandingDropPx) return null;
+  const k = Math.min(2, Math.sqrt(drop / t.hardLandingDropPx));
+  return {
+    at: { x: c.x + c.side * 2, y: c.y + LANDING_DEPTH_PX },
+    impulse: { x: c.side * 0.12 * k * t.ledgeImpulse, y: k * t.ledgeImpulse },
+    reach: t.ledgeStrikeReachPx,
+    constraints: { platform: c.surface.id },
+  };
 };

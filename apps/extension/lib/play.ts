@@ -19,7 +19,7 @@ import { createCommandLog } from "@webwiz/effects";
 import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
 import { CLIMB_MS, type CombatFrame, climbOffset, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type WizardPose } from "@webwiz/render";
-import { FIXED_DT, createDropWatch, createMelee, cancelMelee, kickStrike, landingStrike, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type LandingContact, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
+import { FIXED_DT, createDropWatch, createMelee, cancelMelee, kickStrike, landingStrike, ledgeStrike, resumeCollapsedContact, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type CollapseContact, type LandingContact, type LedgeContact, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
 import { createKeyInput, isTyping } from "./input";
 import type { ContextHint } from "./controls";
 import { floorProbe } from "./floor-probe";
@@ -229,6 +229,7 @@ export const startPlay = (o: PlayOptions) => {
   const melee = createMelee();
   /** How far he has dropped since he left the ground, for a hard landing's strike on the live words (P1). */
   const dropWatch = createDropWatch();
+  let pendingCollapse: { piece: number; contact: CollapseContact; top: number } | null = null;
   // Session-only control discovery. No storage or telemetry.
   const learned = new Set<string>();
   let lastContext: ContextHint | null | undefined;
@@ -237,6 +238,7 @@ export const startPlay = (o: PlayOptions) => {
   let buggedOuts = 0;
   const swapIn = (level: Level) => {
     dropWatch.top = null;
+    pendingCollapse = null;
     o.props.setLevel(level);
     o.targeting.invalidate();
     if (!world) {
@@ -345,6 +347,20 @@ export const startPlay = (o: PlayOptions) => {
     for (let i = 0; i < plan.steps; i++) {
       const commands = i === 0 ? input.drain() : [];
       for (const c of commands) log.push(frameNo, c);
+      const outcome = o.props.takeSupportLoad();
+      if (outcome && pendingCollapse?.piece === outcome.id) {
+        const tuning = o.props.pieceTuning();
+        // Geometry and prop surfaces were committed after the preceding frame.
+        world.surfaces = o.props.surfaces();
+        if (outcome.committed && tuning && resumeCollapsedContact(world, pendingCollapse.contact, tuning.collapseRetention)) {
+          dropWatch.top = pendingCollapse.top;
+          climb = null;
+          hangCorner = null;
+          cancelMelee(melee);
+          o.links.cancelKick();
+        }
+        pendingCollapse = null;
+      }
       prev = { x: world.wizard.x, y: world.wizard.y };
       const beforeWizard = { ...prev, w: world.wizard.w, h: world.wizard.h };
       const grabbed = commands.some((c) => c.t === "grab");
@@ -356,10 +372,24 @@ export const startPlay = (o: PlayOptions) => {
       const hung = before.kind === "ledge";
       if (before.kind === "ledge") hangCorner = { x: before.corner.x, y: before.corner.y, side: before.side };
       let landing: LandingContact | undefined;
-      const stepped = step(world, commands, FIXED_DT, contact => { landing = contact; });
+      let ledge: LedgeContact | undefined;
+      const stepped = step(world, commands, FIXED_DT, contact => { landing = contact; }, contact => { ledge = contact; });
       for (const e of stepped) if (e.t === "landedOnProp") o.props.landedOn(e.prop, e.speed);
       const pieceTuning = o.props.pieceTuning();
-      if (pieceTuning) o.props.strike(landingStrike(dropWatch, world.wizard, stepped, pieceTuning, landing));
+      if (pieceTuning) {
+        const top = dropWatch.top;
+        const catchStrike = ledgeStrike(dropWatch, ledge, pieceTuning); // before landingStrike updates the watch
+        const floorStrike = landingStrike(dropWatch, world.wizard, stepped, pieceTuning, landing);
+        const strike = catchStrike ?? floorStrike;
+        if (strike && top !== null) {
+          const contact: CollapseContact | null = catchStrike && ledge ? { kind: "ledge", contact: ledge }
+            : floorStrike && landing ? { kind: "ground", contact: landing } : null;
+          if (contact) {
+            const piece = o.props.strike(strike, true);
+            pendingCollapse = piece === null ? null : { piece, contact, top };
+          }
+        }
+      }
       if (hung && world.wizard.contact.kind === "ground") climb = startClimb(prev, world.wizard, win.performance.now());
       else if (climb && (world.wizard.contact.kind !== "ground" || Math.abs(world.wizard.vx) > 10 || Math.abs(world.wizard.vy) > 10)) climb = null;
       if (grabbed) o.props.press(world.wizard, { kind: "grab", at: o.targeting.grabPoint(), aim: o.aim() });
@@ -377,6 +407,7 @@ export const startPlay = (o: PlayOptions) => {
             o.combat.buggedOut();
             buggedOuts++;
             dropWatch.top = null;
+            pendingCollapse = null;
             detach(world.wizard);
             Object.assign(world.wizard, { x: o.spawn.x, y: o.spawn.y, vx: 0, vy: 0 });
             prev = { x: o.spawn.x, y: o.spawn.y };
@@ -855,6 +886,7 @@ export const startPlay = (o: PlayOptions) => {
     place: (x: number, y: number): boolean => {
       if (!world) return false;
       dropWatch.top = null;
+      pendingCollapse = null;
       detach(world.wizard); // moved by hand (ADR-025, decision 4)
       o.links.cancelKick();
       cancelMelee(melee);
