@@ -6,12 +6,11 @@
 // Store holds exactly the two items, each once, in hand or in the bag as expected,
 // and the page in play shows the held one carried in. Nothing is lost or duplicated.
 import type { Page, Worker } from "@playwright/test";
-import { articleUrl, expect, gameCall, gameStatus, test, toggleGame, workerState } from "./fixtures";
+import { articleUrl, expect, gameCall, gameStatus, test, toggleGame, workerState, WIZARD } from "./fixtures";
 
 /** Each page links to the next (their shared navbox, or the text): the walk of M2 S3. */
 const WALK = ["Toaster", "Kettle", "Coffeemaker", "Blender_(appliance)", "Juicer", "Food_processor", "Deep_fryer", "Bread_machine", "Waffle_iron", "Rice_cooker"] as const;
 const SWAP_ON = 5; // the sixth article
-const WIZARD = { w: 18, h: 44 };
 
 const status = async (sw: Worker, url: string) => (await gameStatus(sw, url))!;
 

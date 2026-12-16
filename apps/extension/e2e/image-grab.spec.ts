@@ -2,10 +2,9 @@
 // article's first sizeable image from standing on it and from standing beside it.
 // The target under the hands is chosen by distance to its box, not to its centre.
 import type { Page, Worker } from "@playwright/test";
-import { articleUrl, expect, gameStatus, gameCall, test, toggleGame, workerState } from "./fixtures";
+import { articleUrl, expect, gameStatus, gameCall, test, toggleGame, workerState, WIZARD } from "./fixtures";
 
 /** The placeholder wizard's box (render's WIZARD_SIZE). */
-const WIZARD = { w: 18, h: 44 };
 const PAGES = ["Toaster", "Kettle", "Mount_Everest"];
 
 const status = async (sw: Worker, url: string) => (await gameStatus(sw, url))!;

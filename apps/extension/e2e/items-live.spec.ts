@@ -5,13 +5,12 @@
 // Back on its own page, the bagged item's hole stays closed. At 0 ms and, in the
 // latency core, 250 ms.
 import type { Page, Worker } from "@playwright/test";
-import { articleUrl, expect, gameCall, gameStatus, test, toggleGame, workerState } from "./fixtures";
+import { articleUrl, expect, gameCall, gameStatus, test, toggleGame, workerState, WIZARD } from "./fixtures";
 import { headingPoint } from "./support/grab";
 
 /** Each page links to the next (their shared navbox, or the text). */
 const WALK = ["Toaster", "Kettle", "Coffeemaker", "Blender_(appliance)", "Juicer", "Food_processor", "Deep_fryer", "Bread_machine", "Waffle_iron", "Rice_cooker"] as const;
 const PUT_DOWN_ON = 4; // the fifth article
-const WIZARD = { w: 18, h: 44 };
 
 const status = async (sw: Worker, url: string) => (await gameStatus(sw, url))!;
 

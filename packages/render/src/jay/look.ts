@@ -4,12 +4,11 @@
 // tip swaying, the head and torso turned. His art is read once into a display list and painted on
 // one small canvas in our document layer (ADR-007's canvas tile): one element against the budget,
 // never page HTML. Joint angles come from the lab skeleton projected onto his profile (z forward, y up).
+import { JAY_HEIGHT_PX } from "./driver.js";
 import { clamp, type Pose, type Side } from "./skeleton.js";
 
 /** Where his feet are in the artboard (the middle of the box's bottom goes here). */
 export const JAY_ANCHOR = { x: 290, y: 1170 } as const;
-/** His drawn height, hat tip to slippers, px (the owner's call; his collision box stays the sim's). */
-export const JAY_HEIGHT_PX = 220;
 /** Display px per art unit: the art's hat tip (y 27) to the ground (y 1170) at JAY_HEIGHT_PX. */
 export const JAY_PX_PER_UNIT = JAY_HEIGHT_PX / (1170 - 27);
 /** The drawn window around him, art units: room for arms up, strides and a lifted leg. */
@@ -182,8 +181,8 @@ const CLOTH: Record<string, [number, number]> = {
 export type JayLook = {
   /** Poses him: the skeleton, the way he faces, the motion (for the cloth), seconds since the last draw. */
   draw(pose: Pose, facing: -1 | 1, motion: string, dt: number): void;
-  /** Places him in a w × h box: the feet on the middle of its bottom. */
-  place(w: number, h: number): void;
+  /** Places him in a w × h box: the feet on the middle of its bottom, moved by `offset` (px). */
+  place(w: number, h: number, offset?: { x: number; y: number }): void;
   readonly el: HTMLCanvasElement;
   destroy(): void;
 };
@@ -541,12 +540,12 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
   let dpr = 0;
   return {
     el: canvas,
-    place(w, h) {
-      const s = `${w}x${h}`;
+    place(w, h, offset = { x: 0, y: 0 }) {
+      const s = `${w}x${h}x${f1(offset.x)}x${f1(offset.y)}`;
       if (s === placed) return;
       placed = s;
-      canvas.style.left = `${f1(w / 2 - (JAY_ANCHOR.x - VIEW.x) * JAY_PX_PER_UNIT)}px`;
-      canvas.style.top = `${f1(h - (JAY_ANCHOR.y - VIEW.y) * JAY_PX_PER_UNIT)}px`;
+      canvas.style.left = `${f1(w / 2 + offset.x - (JAY_ANCHOR.x - VIEW.x) * JAY_PX_PER_UNIT)}px`;
+      canvas.style.top = `${f1(h + offset.y - (JAY_ANCHOR.y - VIEW.y) * JAY_PX_PER_UNIT)}px`;
     },
     draw(pose, facing, motion, dt) {
       const ratio = Math.min(4, Math.max(1, win.devicePixelRatio || 1));

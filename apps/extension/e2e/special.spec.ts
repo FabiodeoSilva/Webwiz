@@ -68,7 +68,8 @@ for (const { name, kind, grain, point } of CASES) {
     const before = await localStorage(serviceWorker);
 
     await toggleGame(serviceWorker, url);
-    await expect.poll(async () => ["platform", "floor"].includes((await gameStatus(serviceWorker, url))?.wizard.ground ?? ""), { timeout: 15_000 }).toBe(true);
+    // He lands wherever he falls: a line, the floor, or a box such as a result's thumbnail frame.
+    await expect.poll(async () => ["platform", "floor", "solid"].includes((await gameStatus(serviceWorker, url))?.wizard.ground ?? ""), { timeout: 15_000 }).toBe(true);
     const there = await status(serviceWorker, url);
     expect(there.page).toBeNull(); // no identity
     expect(there.ghost.recording).toBeNull(); // nothing recorded

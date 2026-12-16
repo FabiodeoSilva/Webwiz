@@ -4,6 +4,7 @@ import { chromium, test as base, type BrowserContext, type Page, type Worker } f
 import { findOther, findPage, findSpecial, pageHtml, resource, type Skin } from "@webwiz/test-fixtures";
 import type { GameStatus } from "../lib/game-instance";
 import type { Item } from "@webwiz/protocol";
+import { DEFAULT_TUNING } from "@webwiz/content";
 
 export type ExtensionOptions = {
   extensionPath: string;
@@ -80,6 +81,10 @@ export const serveWikipedia = async (context: BrowserContext): Promise<void> => 
  * An article's URL, asked for the way a reader does: Parsoid with ?useparsoid=1,
  * legacy Vector with ?useskin=vector, the mobile skin with ?useformat=mobile.
  */
+/** The wizard's box (his feet, Section 5.7) and his drawn height, px. */
+export const WIZARD = { w: DEFAULT_TUNING.wizardWidth, h: DEFAULT_TUNING.wizardHeight } as const;
+export const JAY_DRAWN_PX = 220;
+
 export const articleUrl = (title: string, engine: "legacy" | "parsoid" = "legacy", skin: Skin = "vector-2022") => {
   const query = [skin === "vector" ? "useskin=vector" : skin === "minerva" ? "useformat=mobile" : "", engine === "parsoid" ? "useparsoid=1" : ""].filter(Boolean).join("&");
   return `https://en.wikipedia.org/wiki/${title}${query ? `?${query}` : ""}`;

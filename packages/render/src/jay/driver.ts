@@ -28,12 +28,17 @@ export type JayInput = {
 /** The game's speeds, which the lab's gait speeds map onto. */
 export type JaySpeeds = { walkSpeed: number; runSpeed: number; sprintSpeed: number; jumpSpeed: number; maxFallSpeed: number };
 
-/** Lab metres per game px: his 44 px box is the lab figure's height. */
-export const JAY_M_PER_PX = 1.75 / 44;
-/** Steps per cycle quicken by this much over the lab's (his short legs at the game's speeds). */
-export const JAY_CADENCE = 1.5;
+/** His drawn height, hat tip to slippers, px (the owner's call). The box the sim moves is only his feet. */
+export const JAY_HEIGHT_PX = 220;
+/** Lab metres per drawn px: drawn, he is the lab figure's 1.75 m. */
+export const JAY_M_PER_PX = 1.75 / JAY_HEIGHT_PX;
+/** His drawn body over a box the sim moves (his feet): as wide, JAY_HEIGHT_PX tall, on the same feet. */
+export const jayBody = (b: { x: number; y: number; w: number; h: number }) => ({ x: b.x, y: b.y + b.h - JAY_HEIGHT_PX, w: b.w, h: JAY_HEIGHT_PX });
+/** Where the lab's hang grips, m from his feet: forward and up. */
+const LAB_GRIP = { z: 0.47, top: 1.57 } as const;
 
-export type JayFrame = { pose: Pose; facing: -1 | 1; motion: MotionId };
+/** A posed frame; `offset` moves his drawn feet off the box's (px, screen axes): hanging, his hands are on the corner. */
+export type JayFrame = { pose: Pose; facing: -1 | 1; motion: MotionId; offset: { x: number; y: number } };
 
 /** His rest pose, standing: the measure every drawn angle is taken from. */
 export const jayRest = (movement: Movement): Pose =>
@@ -153,8 +158,8 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
       else setMode("idle");
       idleTime = mode === "idle" ? idleTime + dt : 0;
       const gait = isGait(mode) ? GAITS[mode] : GAITS.walk;
-      // The gait phase by distance, in the lab's metres: its cadence at the matching speed, quickened.
-      if (i.contact === "ground") phase = mod(phase + (v * dt * JAY_CADENCE) / gait.stride);
+      // The gait phase by distance travelled, in drawn metres: his feet keep to the page.
+      if (i.contact === "ground") phase = mod(phase + (Math.abs(i.vx) * JAY_M_PER_PX * dt) / gait.stride);
 
       // The pose: a landing plays the jump's last keys; gaits blend by speed.
       let p0 = landTime > 0 && mode === "jump" && i.contact === "ground" ? { id: "jump" as MotionId, u: 0.79 + 0.21 * (1 - landTime / 0.21) } : plan(i);
@@ -183,16 +188,19 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
       const duration = mode === "hang" || mode === "wallslide" ? 0.035 : landTime > 0 ? 0.045 : i.contact === "ground" ? 0.1 : 0.065;
       if (from && elapsed < duration) p = worldBlend(from, p, smooth(elapsed / duration));
       else from = null;
+      // Hanging or climbing, the lab grips where it always does; his drawn feet move so his hands meet the corner.
+      const gripping = (p0.id === "hang" || p0.id === "climb") && i.ledge !== null;
+      const offset = gripping && i.ledge ? { x: (i.ledge.dx - LAB_GRIP.z / JAY_M_PER_PX) * facing, y: -(i.ledge.dy - LAB_GRIP.top / JAY_M_PER_PX) } : { x: 0, y: 0 };
       const world: Surroundings = {
         ground: i.contact === "ground",
-        ledge: i.ledge ? { z: i.ledge.dx * JAY_M_PER_PX, top: i.ledge.dy * JAY_M_PER_PX } : null,
+        ledge: gripping ? LAB_GRIP : null,
         wallZ: i.contact === "wall" ? 0.3 : null,
         floorBelow: null,
       };
       p = movement.contacts(p, p0.id, p0.u, world);
       last = p;
       p0 = { id: p0.id, u: p0.u };
-      return { pose: p, facing, motion: p0.id };
+      return { pose: p, facing, motion: p0.id, offset };
     },
   };
 };

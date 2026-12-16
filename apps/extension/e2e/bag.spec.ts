@@ -7,9 +7,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BrowserContext, Page, Worker } from "@playwright/test";
-import { articleUrl, expect, gameCall, gameStatus, launchExtension, pierceBox, test, toggleGame, workerOf, workerState } from "./fixtures";
+import { articleUrl, expect, gameCall, gameStatus, launchExtension, pierceBox, test, toggleGame, workerOf, workerState, WIZARD } from "./fixtures";
 
-const WIZARD = { w: 18, h: 44 };
 const URL_TOASTER = articleUrl("Toaster");
 
 const status = async (sw: Worker, url: string) => (await gameStatus(sw, url))!;

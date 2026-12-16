@@ -7,14 +7,13 @@
 // toast and do nothing.
 import { readFileSync } from "node:fs";
 import type { Page, Worker } from "@playwright/test";
-import { articleUrl, expect, gameCall, gameStatus, test, toggleGame, workerState } from "./fixtures";
+import { articleUrl, expect, gameCall, gameStatus, test, toggleGame, workerState, WIZARD } from "./fixtures";
 import { headingPoint } from "./support/grab";
 
 const MESSAGES = JSON.parse(readFileSync(new URL("../public/_locales/en/messages.json", import.meta.url), "utf8")) as Record<string, { message: string }>;
 const TOASTER = articleUrl("Toaster");
 const KETTLE = articleUrl("Kettle");
 /** The placeholder wizard's box (render's WIZARD_SIZE). */
-const WIZARD = { w: 18, h: 44 };
 
 const status = async (sw: Worker, url: string) => (await gameStatus(sw, url))!;
 

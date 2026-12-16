@@ -479,7 +479,7 @@ function step(state: World, commands: Command[], dt: number): StepEvent[];
 ### 5.7 Wizard movement controller
 
 The rules are unchanged from v0.1:
-- an axis-aligned box of about 18 × 44 px
+- an axis-aligned box of 54 × 44 px (`wizardWidth` × `wizardHeight`). *As built (M3, the owner's ruling):* the box is his feet. Jay is drawn 220 px tall on it, so lines of text still fit him; the camera and his reach use the drawn body (`jayBody`), and hanging, his drawing moves so his hands meet the corner. It was about 18 × 44 px.
 - coyote time, jump buffering and variable jump height
 - one-way platforms; down + jump drops through
 - box collision with solids

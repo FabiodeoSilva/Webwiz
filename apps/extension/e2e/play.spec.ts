@@ -3,7 +3,7 @@
 // scroll the page, typing still works, and the camera follows the wizard about 40%
 // from the top (S1 round 1, ruling 2) until the player scrolls.
 import type { Page, Worker } from "@playwright/test";
-import { articleUrl, expect, gameCall, gameStatus, pressMenu, test, toggleGame } from "./fixtures";
+import { articleUrl, expect, gameCall, gameStatus, JAY_DRAWN_PX, pressMenu, test, toggleGame, WIZARD } from "./fixtures";
 
 const TOASTER = articleUrl("Toaster");
 
@@ -22,7 +22,7 @@ const playing = async (page: Page, sw: Worker, viewport = { width: 1280, height:
 /** Where the camera holds the wizard: its centre about 40% from the top of the screen, within the page. */
 const followedAt = async (page: Page, sw: Worker) => {
   const { wizard } = await status(sw);
-  return page.evaluate(([cy]) => Math.min(Math.max(0, Math.round(cy! - innerHeight * 0.4)), document.documentElement.scrollHeight - innerHeight), [wizard.y + 22]);
+  return page.evaluate(([cy]) => Math.min(Math.max(0, Math.round(cy! - innerHeight * 0.4)), document.documentElement.scrollHeight - innerHeight), [wizard.y + WIZARD.h - JAY_DRAWN_PX / 2]);
 };
 
 const hold = async (page: Page, key: string, ms: number) => {
@@ -36,13 +36,30 @@ const pageScrollY = (page: Page) => page.evaluate(() => window.scrollY);
 test("arrow keys run the wizard along the text; the keys never scroll the page, the camera does", async ({ context, serviceWorker }) => {
   const page = await context.newPage();
   await playing(page, serviceWorker);
+  // On the first paragraph's first line with room to run: the spawn can be beside a box, and a line
+  // can sit closer under one than his feet are tall, so the first line whose feet clear the box above.
+  const line = await page.evaluate((feet) => {
+    const p = [...document.querySelectorAll(".mw-parser-output > p")].find((el) => el.textContent!.trim() !== "")!;
+    const left = p.getBoundingClientRect().left;
+    let floor = -Infinity; // the lowest box above the run (his start to 200 px right of it)
+    for (let el = p.previousElementSibling; el; el = el.previousElementSibling) {
+      const b = el.getBoundingClientRect();
+      if (b.height > 0 && b.left < left + 200 && b.right > left) floor = Math.max(floor, b.bottom);
+    }
+    const r = document.createRange();
+    r.selectNodeContents(p);
+    const first = [...r.getClientRects()].find((b) => b.width > 0 && b.top - feet > floor)!;
+    return { x: first.left + 20 + scrollX, top: first.top + scrollY };
+  }, WIZARD.h + 4);
+  expect(await gameCall(serviceWorker, TOASTER, "placeWizard", { x: line.x, y: line.top - WIZARD.h - 4 })).toBe(true);
+  await expect.poll(async () => (await status(serviceWorker)).wizard.onGround).toBe(true);
   const start = (await status(serviceWorker)).wizard;
   const x0 = await page.evaluate(() => window.scrollX);
 
   await hold(page, "ArrowRight", 400);
   const right = (await status(serviceWorker)).wizard;
   expect(right.x - start.x).toBeGreaterThan(40);
-  await hold(page, "KeyA", 300);
+  await hold(page, "KeyA", 500); // braking from a full run, then back
   expect((await status(serviceWorker)).wizard.x).toBeLessThan(right.x - 30);
   expect(await page.evaluate(() => window.scrollX)).toBe(x0);
   // Vertically the page is where the camera holds the wizard, whatever the keys would have done.
