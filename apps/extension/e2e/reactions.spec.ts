@@ -24,14 +24,15 @@ const WIZARD_H = 44;
 const TARGETS: Target[] = [
   // The innermost element under the drop may be the paragraph itself or a link or wrapper in it.
   { name: "paragraph", selector: ".mw-parser-output p", kinds: ["paragraph", "link", "citation", "code", "math"], stand: (r) => ({ x: r.left + 30, y: r.top + 90 - WIZARD_H }) },
-  // On the rule MediaWiki's heading wrapper draws under the heading (its border, a
-  // one-way rule platform that reacts as the element drawing it, ADR-023): the wizard
-  // stands on the line below. The heading's own line is too close under
-  // the text above it to drop onto, and from the rule the prop falls only 12 px onto it,
-  // too gently for a hit when it spins.
-  { name: "heading", selector: ".mw-parser-output .mw-heading2", kinds: ["heading"], stand: (r) => ({ x: r.left + 30, y: r.bottom + 12 - WIZARD_H }) },
-  // The infobox's rows, its image or its frame: anything inside it.
-  { name: "table", selector: ".mw-parser-output table.infobox", kinds: ["infobox", "table-part", "image", "link", "text"], stand: (r) => ({ x: r.left + 40, y: r.bottom - 60 - WIZARD_H }) },
+  // The wizard stands on the line below the heading. His hand holds the prop 100 px over his
+  // feet (JAY_CARRY_PX), above the heading's line, so the drop lands on the heading's text.
+  // He stands at its left end so the prop lands over the middle of a short heading ("Types",
+  // 57 px): from its right end it slides off and strikes the heading's side as a second hit.
+  { name: "heading", selector: ".mw-parser-output .mw-heading2", kinds: ["heading"], stand: (r) => ({ x: r.left, y: r.bottom + 12 - WIZARD_H }) },
+  // The infobox's rows, its image or its frame: anything inside it. Near its left edge the
+  // drop from his hand lands on one row; further in, it slides along the label column and hits
+  // the rows below as well.
+  { name: "table", selector: ".mw-parser-output table.infobox", kinds: ["infobox", "table-part", "image", "link", "text"], stand: (r) => ({ x: r.left + 10, y: r.bottom - 60 - WIZARD_H }) },
 ];
 
 /** The target's box (document px), scrolled to the middle of the view; a paragraph tall enough to stand inside. */
