@@ -31,7 +31,7 @@ describe("the constraint table (ADR-025, decision 4)", () => {
     ["sprinting on a wall", { contact: WALL, locomotion: "sprint" }],
     ["crouching on a ledge", { contact: LEDGE, posture: "crouch" }],
     ["sliding from a ledge", { contact: LEDGE, locomotion: "slide" }],
-    ["crouching in the air", { contact: AIR, posture: "crouch" }],
+    ["sprinting crouched in the air", { contact: AIR, posture: "crouch", locomotion: "sprint" }],
     ["sliding in the air", { contact: AIR, locomotion: "slide" }],
     ["a third hand state", { hands: "juggling" as Wizard["hands"] }],
     ["moving while hanging", { contact: LEDGE, vy: 10 }],

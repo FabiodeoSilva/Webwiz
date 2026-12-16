@@ -308,22 +308,25 @@ const setPosture = (world: World, p: Posture): void => {
   w.posture = p;
 };
 
-/** Room above a crouched wizard to stand up into: no solid, and no line (ADR-025: he can't stand up under a line). */
-const headroom = (world: World): boolean => {
+/**
+ * The one clearance check for every growth of his body (B4-01, B4-02): standing up,
+ * a jump from a crouch (ground or air), standing up in the air, and the climb. A
+ * standing-height box with its feet at `feet` and its left side at `x` must have no
+ * solid in it, and no line across the part he grows into, from `grownTop` up: lines
+ * are one-way, so only growth can meet a line's underside (ADR-025: he can't stand up
+ * under a line). The climb moves him whole (`grownTop` is the new top): solids only.
+ */
+const clearance = (world: World, x: number, feet: number, grownTop: number): boolean => {
   const { wizard: w, level, tuning: t } = world;
-  const top = w.y + w.h - t.wizardHeight;
-  if (!roomToRise(world)) return false;
+  const top = feet - t.wizardHeight;
+  if (blocked(level, x, top, x + w.w, feet)) return false;
   return !level
-    .platformsIn(w.x, top, w.x + w.w, w.y)
-    .some((p) => p.y > top + TOUCH_PX && p.y <= w.y + TOUCH_PX && p.id !== w.droppingThrough && level.piecesOf(p).some(([a, b]) => w.x < b && w.x + w.w > a));
+    .platformsIn(x, top, x + w.w, grownTop + TOUCH_PX)
+    .some((p) => p.y > top + TOUCH_PX && p.y <= grownTop + TOUCH_PX && p.id !== w.droppingThrough && level.piecesOf(p).some(([a, b]) => x < b && x + w.w > a));
 };
 
-/** Room above a crouched wizard with no solid in it: a jump stands up through a one-way line, never into a solid. */
-const roomToRise = (world: World): boolean => {
-  const { wizard: w, level, tuning: t } = world;
-  const feet = w.y + w.h;
-  return !blocked(level, w.x, feet - t.wizardHeight, w.x + w.w, feet);
-};
+/** Standing, or room to stand up where he is. */
+const canStand = (world: World): boolean => world.wizard.posture === "stand" || clearance(world, world.wizard.x, world.wizard.y + world.wizard.h, world.wizard.y);
 
 type LedgeHit = { x: number; y: number; side: -1 | 1; surface: LedgeSurface; edge: LedgeEdge; standX: number };
 
@@ -357,7 +360,7 @@ const ledgesIn = (world: World, y0: number, y1: number, reach: number): LedgeHit
     // Standing on it: his feet's middle over the surface, as far in as it allows.
     const inset = Math.min(w.w, len) / 2;
     const standX = side === 1 ? end + inset - w.w / 2 : end - inset - w.w / 2;
-    if (blocked(level, standX, y - w.h, standX + w.w, y)) return;
+    if (!clearance(world, standX, y, y - w.h)) return; // the climb's own check (B4-01)
     hits.push({ x: end, y, side, surface, edge, standX });
   };
   const x0 = w.x - reach - TOUCH_PX;
@@ -515,7 +518,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
       w.jumpBuffer = 0; // one action per keydown: no jump after the let-go
       pressed = false;
       wantJump = false;
-    } else if (wantJump) {
+    } else if (wantJump && clearance(world, ledgeStill(world, hang)?.standX ?? w.x, hang.corner.y, hang.corner.y - w.h)) {
       const top = ledgeStill(world, hang);
       if (top) w.x = top.standX;
       w.y = hang.corner.y - w.h;
@@ -528,6 +531,8 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
       wantJump = false;
       events.push({ t: "landed" });
     } else {
+      // Staying (B4-01: a climb with no room above the ledge is refused, and the press is spent).
+      if (wantJump) w.jumpBuffer = 0;
       w.vx = 0;
       w.vy = 0;
       w.anchor = null;
@@ -541,7 +546,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
     if (held.low && w.posture === "stand") {
       setPosture(world, "crouch");
       w.locomotion = w.locomotion === "sprint" && Math.abs(w.vx) > Math.min(t.crouchSpeed, t.sprintSpeed) ? "slide" : "walk";
-    } else if (!held.low && w.posture === "crouch" && w.locomotion !== "slide" && headroom(world)) {
+    } else if (!held.low && w.posture === "crouch" && w.locomotion !== "slide" && canStand(world)) {
       setPosture(world, "stand");
     }
     if (w.locomotion !== "slide") w.locomotion = held.sprint && w.posture === "stand" ? "sprint" : "walk";
@@ -590,9 +595,11 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
       w.airJumpsLeft = t.airJumps;
       events.push({ t: "jumped" });
     };
-    if ((w.contact.kind === "ground" || w.coyote > 0) && (w.posture === "stand" || roomToRise(world))) jump();
-    else if (w.contact.kind === "wall" || w.wallCoyote > 0) wallJump();
-    else if (pressed && w.airJumpsLeft > 0) {
+    // A ground jump with no room to stand up does nothing: it never becomes an air jump (B4-01).
+    if (w.contact.kind === "ground" || w.coyote > 0) {
+      if (canStand(world)) jump();
+    } else if (w.contact.kind === "wall" || w.wallCoyote > 0) wallJump();
+    else if (pressed && w.airJumpsLeft > 0 && canStand(world)) {
       w.airJumpsLeft--;
       jump();
     }
@@ -691,12 +698,12 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
         }
       }
       if (land && land.ground.kind !== "prop") onProp = null;
-      // Falling past a ledge catches it, unless down is held, he just let go of one, or he
+      // Falling past a ledge catches it, unless down is held, he's crouched (B4-02), he just let go of one, or he
       // presses away from that ledge's side (B2-02: toward it, or neither way, catches).
       // Passed in this step: one level with his top already was passed in the last (or
       // is where a lost ledge left him: a different element there isn't caught, B2-05).
       const catchable =
-        !land && !held.crouch && w.ledgeLock === 0 ? ledgesIn(world, w.y, ny, t.ledgeReach).filter((h) => h.y > w.y + TOUCH_PX && held.x !== -h.side) : [];
+        !land && !held.crouch && w.ledgeLock === 0 && w.posture === "stand" ? ledgesIn(world, w.y, ny, t.ledgeReach).filter((h) => h.y > w.y + TOUCH_PX && held.x !== -h.side) : [];
       const hit = catchable.reduce<LedgeHit | null>((best, h) => (!best || h.y < best.y || (h.y === best.y && h.side < best.side) ? h : best), null);
       if (hit) {
         w.x = hit.side === 1 ? hit.x - w.w : hit.x;
@@ -739,17 +746,19 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
   // 8. On a wall: in the air, holding toward a wall that touches his side (not the one a wall jump just left).
   if (w.contact.kind === "air" || w.contact.kind === "wall") {
     const toward = held.x;
-    const wall = toward !== 0 && !(w.wallLock > 0 && toward === w.lastWall) ? wallAt(world, toward) : null;
+    const wall = toward !== 0 && w.posture === "stand" && !(w.wallLock > 0 && toward === w.lastWall) ? wallAt(world, toward) : null;
     if (wall && toward !== 0) {
       w.contact = { kind: "wall", side: toward, surface: wall };
       w.lastWall = toward;
     } else w.contact = AIR;
   }
 
-  // 8b. The constraint table (ADR-025, decision 4): off the ground he stands, and a slide
-  // ends; on a wall or a ledge he walks (a sprint is kept only in the air).
+  // 8b. The constraint table (ADR-025, decision 4): off the ground he stands as soon as
+  // there's room (B4-02: until then he falls crouched), and a slide ends; on a wall or a
+  // ledge he walks (a sprint is kept only in the air).
   if (w.contact.kind !== "ground") {
-    if (w.posture === "crouch") setPosture(world, "stand");
+    if (w.posture === "crouch" && canStand(world)) setPosture(world, "stand");
+    if (w.posture === "crouch") w.locomotion = "walk";
     if (w.locomotion === "slide" || (w.contact.kind !== "air" && w.locomotion === "sprint")) w.locomotion = "walk";
   } else if (w.posture === "stand" && w.locomotion === "slide") w.locomotion = "walk";
 

@@ -100,7 +100,7 @@ describe("crouch (C)", () => {
     expect(feet(world)).toBeCloseTo(2000);
   });
 
-  it("under a solid, a jump from a crouch doesn't stand him up into it; under a line it does", () => {
+  it("under a solid or a line, a jump from a crouch does nothing (B4-01: one clearance check)", () => {
     const under = (extra: Partial<LevelInput>) => {
       const world = standingOn({ platforms: [FLOOR, ...(extra.platforms ?? [])], solids: extra.solids ?? [] });
       step(world, [{ t: "low", down: true }, { t: "move", x: 1 }], FIXED_DT);
@@ -114,8 +114,8 @@ describe("crouch (C)", () => {
     expect(jumped.some((e) => e.t === "jumped")).toBe(false);
     expect([solid.wizard.contact.kind, solid.wizard.posture]).toEqual(["ground", "crouch"]);
     const lined = under({ platforms: [line(300, 600, 1970, 1)] });
-    expect(step(lined, [{ t: "jump", down: true }], FIXED_DT).some((e) => e.t === "jumped")).toBe(true);
-    expect(lined.wizard.posture).toBe("stand");
+    expect(step(lined, [{ t: "jump", down: true }], FIXED_DT).some((e) => e.t === "jumped")).toBe(false);
+    expect([lined.wizard.contact.kind, lined.wizard.posture]).toEqual(["ground", "crouch"]);
   });
 
   it("named case: crouching on a moving prop rides it, crouched", () => {
