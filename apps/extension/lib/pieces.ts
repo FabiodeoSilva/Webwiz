@@ -1,13 +1,13 @@
-// Live pieces (docs/plans/physics.md, P1): the words in a zone around the wizard as
+// Live pieces (docs/plans/physics.md, P2): graphemes in nearby words as
 // dynamic bodies, welded to the page and to their neighbours on the line (the physics
-// wrapper does the welding and breaking). This file keeps the zone: which words are
+// wrapper does the welding and breaking). This file keeps the zone: which graphemes are
 // live, as what targets, read from the layout in the task after the frame (ADR-019),
-// never inside the frame. A word whose page weld breaks is handed back with its target
+// never inside the frame. A grapheme whose page weld breaks is handed back with its target
 // for the grab path (props.ts); pieces are never saved and never reach the bag.
 //
 // Breakage lasts while the layout does: a rescan (setLevel) drops every piece and the
 // zone is read again, its words whole. Scrolling changes nothing here.
-import { REST_BLOCK_BASE, elementOf, langOf, textPieces, type Reading } from "@webwiz/adapters";
+import { REST_BLOCK_BASE, elementOf, graphemeAt, graphemeStarts, langOf, textBreaks, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
 import type { PiecePhysics } from "@webwiz/content";
 import type { Anchor, BlockRef } from "@webwiz/protocol";
 import type { PageBox } from "@webwiz/render";
@@ -18,14 +18,41 @@ export type PiecesOptions = {
   read(): Reading;
   /** The article's block for a platform's blockId (the scanner's), or null. */
   blockRefOf(blockId: number): BlockRef | null;
-  /** Whether a box is already in a hole. */
-  taken(box: PageBox): boolean;
+  /** Whether this exact source is already claimed (including pending grabs). */
+  taken(target: GrabTarget, reading: Reading): boolean;
 };
 
-/** A live word: its text anchor (the word's first character) and its ink box on its line, document px. */
-export type LiveWord = { anchor: Anchor; box: PageBox; area: number };
+/** A live glyph: its exact source interval and its visual box, document px. */
+export type LiveGlyph = { anchor: Anchor; box: PageBox; area: number; source: GlyphTarget; wordKey: string };
+type GlyphTarget = GrabTarget & { anchor: Extract<Anchor, { kind: "text" }>; word: { start: number; end: number }; text: string };
+const NOT_PLAIN = "a, h1, h2, h3, h4, h5, h6, sup, sub, math, .mwe-math-element, .reference, figure, table, button, input, select, textarea, label, form, audio, video, [role=button], [contenteditable]";
+
+/** Exact normalized range, never a caret hit at the centre of a glyph. A visual
+ * ligature may have overlapping boxes; ownership is still its source interval.
+ * Skip split/multi-line glyphs rather than silently lift the wrong text. */
+export const materialGlyph = (reading: Reading, anchor: GlyphTarget["anchor"], start: number, end: number): GlyphTarget | null => {
+  const found = reading.table.resolve(anchor.block);
+  const block = found.index === null ? undefined : reading.blocks[found.index];
+  if (!block || start < 0 || anchor.offset !== start || end > block.text.length) return null;
+  const g = graphemeAt(block.text, start, textBreaks(block));
+  if (g.start !== start || g.end !== end) return null;
+  const parts = textPieces(reading, anchor, start, end);
+  const el = parts[0]?.node.parentElement;
+  if (!el || parts.length !== 1 || !el.isConnected || !el.closest("p, dd") || el.closest(NOT_PLAIN)) return null;
+  const part = parts[0]!;
+  const range = reading.doc.createRange();
+  range.setStart(part.node, part.start);
+  range.setEnd(part.node, part.end);
+  const rects = [...range.getClientRects()].filter(r => r.width > 0 && r.height > 0);
+  if (rects.length !== 1) return null;
+  const r = rects[0]!;
+  const text = range.toString();
+  if (!text || !text.trim()) return null;
+  return { kind: "word", el, anchor, text, word: { start, end },
+    box: { x: r.left + (reading.doc.defaultView?.scrollX ?? 0), y: r.top + (reading.doc.defaultView?.scrollY ?? 0), w: r.width, h: r.height } };
+};
 /** A page weld broke: the word's last state and where it was, for the grab path. */
-export type FreedPiece = { key: string; state: PieceState; word: LiveWord; line: number };
+export type FreedPiece = { key: string; state: PieceState; word: LiveGlyph; line: number };
 
 export type PiecesStatus = {
   live: number;
@@ -38,10 +65,10 @@ export type PiecesStatus = {
   lastReadMs: number;
 };
 
-type Live = { piece: number; target: LiveWord; line: number };
+type Live = { piece: number; target: LiveGlyph; line: number };
 
 export const createPieces = (o: PiecesOptions) => {
-  /** Live words by key (block fingerprint, copy and start offset), and back by piece id. */
+  /** Live glyphs by word/grapheme key, and back by piece id. */
   const live = new Map<string, Live>();
   const byPiece = new Map<number, string>();
   /** Neighbour pairs whose weld broke: not welded again until the layout changes. */
@@ -93,8 +120,6 @@ export const createPieces = (o: PiecesOptions) => {
     }
     return words;
   };
-  /** Not a plain word (a link, a heading, a footnote mark, a formula): not live in P1. */
-  const NOT_PLAIN = "a, h1, h2, h3, h4, h5, h6, sup, sub, math, .mwe-math-element, .reference, figure, table";
 
   /**
    * Every plain word on the article's text lines in the zone, nearest the wizard
@@ -102,7 +127,7 @@ export const createPieces = (o: PiecesOptions) => {
    * read as he walks). Whether it really is a liftable word is settled at the break,
    * by the grab path's own test (props.ts).
    */
-  const wordsIn = (level: Level, w: Wizard): { key: string; target: LiveWord; line: number }[] => {
+  const glyphsIn = (level: Level, w: Wizard): { key: string; target: LiveGlyph; line: number }[] => {
     const c = centreOf(w);
     const x0 = c.x - o.tuning.zoneHalfW;
     const x1 = c.x + o.tuning.zoneHalfW;
@@ -115,7 +140,10 @@ export const createPieces = (o: PiecesOptions) => {
     const range = doc.createRange();
     ink ??= doc.createElement("canvas").getContext("2d");
     const fontByElement = new Map<Element, string>();
-    const out = new Map<string, { key: string; target: LiveWord; line: number }>();
+    type Candidate = { key: string; anchor: GlyphTarget["anchor"]; box: PageBox; start: number; end: number; line: number; graphemes: number[] };
+    const candidates: Candidate[] = [];
+    const out = new Map<string, { key: string; target: LiveGlyph; line: number }>();
+    const startsByBlock = new Map<number, number[]>();
     for (const p of level.platformsIn(x0, y0, x1, y1)) {
       if (p.kind !== "line" || p.blockId < 0 || p.blockId >= REST_BLOCK_BASE || p.charEnd <= p.charStart) continue;
       const ref = o.blockRefOf(p.blockId);
@@ -127,8 +155,8 @@ export const createPieces = (o: PiecesOptions) => {
       for (const word of blockWords(reading, found.index, block.text, el ? langOf(el) : "")) {
         if (word.end <= p.charStart || word.start < p.charStart || word.start >= p.charEnd) continue;
         const key = `${ref.fp}:${ref.occ}:${word.start}`;
-        if (out.has(key) || leaving.has(key) || notWords.has(key)) continue;
-        const anchor: Anchor = { kind: "text", block: ref, offset: word.start };
+
+        const anchor: GlyphTarget["anchor"] = { kind: "text", block: ref, offset: word.start };
         const parts = textPieces(reading, anchor, word.start, word.end);
         if (parts.length === 0 || parts.some((t) => t.node.parentElement?.closest(NOT_PLAIN))) continue;
         // The word's ink on this line: the rects on its first rect's line (a word broken over two lines keeps its first part).
@@ -146,29 +174,49 @@ export const createPieces = (o: PiecesOptions) => {
         }
         if (!box) continue;
         const b: PageBox = { x: box.x0 + sx, y: box.y0 + sy, w: box.x1 - box.x0, h: box.y1 - box.y0 };
-        if (b.x < x0 || b.x + b.w > x1 || b.y < y0 || b.y + b.h > y1 || o.taken(b)) continue;
-        // Keep collision bounds separate from estimated ink area. Canvas metrics
-        // approximate the visible glyph extent, not a pixel readback.
-        const parent = parts[0]?.node.parentElement;
-        let area = live.get(key)?.target.area ?? b.w * b.h;
-        if (!live.has(key) && ink && parent) {
-          let font = fontByElement.get(parent);
-          if (!font) {
-            const style = doc.defaultView?.getComputedStyle(parent);
-            font = style ? `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}` : "16px sans-serif";
-            fontByElement.set(parent, font);
-          }
-          ink.font = font;
-          const metrics = ink.measureText(block.text.slice(word.start, word.end));
-          const estimate = (metrics.actualBoundingBoxLeft + metrics.actualBoundingBoxRight) * (metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent);
-          if (Number.isFinite(estimate) && estimate > 0) area = Math.min(area, Math.max(area * 0.25, estimate));
+        if (b.x < x0 || b.x + b.w > x1 || b.y < y0 || b.y + b.h > y1) continue;
+        let starts = startsByBlock.get(found.index);
+        if (!starts) {
+          starts = graphemeStarts(block.text, textBreaks(block));
+          starts.push(block.text.length);
+          startsByBlock.set(found.index, starts);
         }
-        out.set(key, { key, target: { anchor, box: b, area }, line: p.id });
+        candidates.push({ key, anchor, box: b, start: word.start, end: word.end, graphemes: starts, line: p.id });
       }
     }
     range.detach();
-    const d = (t: LiveWord) => Math.hypot(t.box.x + t.box.w / 2 - c.x, t.box.y + t.box.h / 2 - c.y);
-    return [...out.values()].sort((a, b) => d(a.target) - d(b.target) || (a.key < b.key ? -1 : 1));
+    const d = (box: PageBox) => Math.hypot(box.x + box.w / 2 - c.x, box.y + box.h / 2 - c.y);
+    candidates.sort((a, b) => d(a.box) - d(b.box) || (a.key < b.key ? -1 : 1));
+    // Measure the nearby words first; only expand enough to fill the *existing*
+    // attached-body budget. Don't give a far-off letter a physics body.
+    for (const word of candidates) {
+      if (out.size >= o.tuning.maxPieces) break;
+      for (let i = 0; i < word.graphemes.length - 1; i++) {
+        const start = word.graphemes[i]!, end = word.graphemes[i + 1]!;
+        if (start < word.start || end > word.end) continue;
+        const key = `${word.key}:${start}`;
+        if (out.has(key) || leaving.has(key) || notWords.has(key)) continue;
+        const source = materialGlyph(reading, { ...word.anchor, offset: start }, start, end);
+        if (!source || source.box.y + source.box.h / 2 < word.box.y || source.box.y + source.box.h / 2 > word.box.y + word.box.h || o.taken(source, reading)) continue;
+        const b = source.box;
+        let area = b.w * b.h;
+        if (ink) {
+          let font = fontByElement.get(source.el);
+          if (!font) {
+            const style = doc.defaultView?.getComputedStyle(source.el);
+            font = style ? `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}` : "16px sans-serif";
+            fontByElement.set(source.el, font);
+          }
+          ink.font = font;
+          const metrics = ink.measureText(source.text);
+          const estimate = (metrics.actualBoundingBoxLeft + metrics.actualBoundingBoxRight) * (metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent);
+          if (Number.isFinite(estimate) && estimate > 0) area = Math.min(area, Math.max(area * 0.25, estimate));
+        }
+        out.set(key, { key, target: { source, anchor: source.anchor, box: b, area, wordKey: word.key }, line: word.line });
+        if (out.size >= o.tuning.maxPieces) break;
+      }
+    }
+    return [...out.values()];
   };
 
   return {
@@ -187,7 +235,7 @@ export const createPieces = (o: PiecesOptions) => {
       const t0 = performance.now();
       dirty = false;
       readAt = centreOf(w);
-      const wanted = wordsIn(level, w).slice(0, o.tuning.maxPieces);
+      const wanted = glyphsIn(level, w);
       const keys = new Set(wanted.map((x) => x.key));
       for (const [key, l] of live) {
         if (keys.has(key) || leaving.has(key) || physics.linkedToLoose(l.piece)) continue;
@@ -198,7 +246,7 @@ export const createPieces = (o: PiecesOptions) => {
       for (const x of wanted) {
         if (live.has(x.key)) continue;
         const b = x.target.box;
-        const piece = physics.addPiece({ x: b.x + b.w / 2, y: b.y + b.h / 2, w: b.w, h: b.h, surface: x.line, area: x.target.area });
+        const piece = physics.addPiece({ x: b.x + b.w / 2, y: b.y + b.h / 2, w: b.w, h: b.h, surface: x.line, area: x.target.area, grain: "glyph" });
         if (piece === null) break;
         live.set(x.key, { piece, target: x.target, line: x.line });
         byPiece.set(piece, x.key);
@@ -213,7 +261,19 @@ export const createPieces = (o: PiecesOptions) => {
           const b = live.get(keysOnLine[i]!)!;
           const gap = b.target.box.x - (a.target.box.x + a.target.box.w);
           if (gap > o.tuning.neighbourGapEm * emPx || cutPairs.has(pairKey(keysOnLine[i - 1]!, keysOnLine[i]!))) continue;
-          physics.weldPieces(a.piece, b.piece);
+          const aa = a.target.source, bb = b.target.source;
+          const sameWord = a.target.wordKey === b.target.wordKey;
+          if (aa.anchor.block.fp !== bb.anchor.block.fp || aa.anchor.block.occ !== bb.anchor.block.occ) continue;
+          const [lo, hi] = aa.word.start < bb.word.start ? [aa.word, bb.word] : [bb.word, aa.word];
+          // Never bridge a missing letter (including a previously grabbed one).
+          if (sameWord && lo.end !== hi.start) continue;
+          if (!sameWord) {
+            const reading = o.read();
+            const found = reading.table.resolve(aa.anchor.block);
+            const text = found.index === null ? null : reading.blocks[found.index]?.text;
+            if (text == null || !/^\s+$/.test(text.slice(lo.end, hi.start))) continue;
+          }
+          physics.weldPieces(a.piece, b.piece, sameWord ? "glyph" : "neighbour");
         }
       }
       counts.reads++;
@@ -260,12 +320,11 @@ export const createPieces = (o: PiecesOptions) => {
     takeFreed: (): FreedPiece[] => freed.splice(0),
     hasFreed: () => freed.length > 0,
     /** A hole opened or closed: words in it stop being live now; the zone is read again. */
-    holesChanged(physics: Physics | null, inHole: (x: number, y: number) => boolean) {
+    holesChanged(physics: Physics | null) {
       dirty = true;
       if (!physics) return;
       for (const [key, l] of live) {
-        const b = l.target.box;
-        if (!inHole(b.x + b.w / 2, b.y + b.h / 2)) continue;
+        if (!o.taken(l.target.source, o.read())) continue;
         physics.removePiece(l.piece);
         live.delete(key);
         byPiece.delete(l.piece);

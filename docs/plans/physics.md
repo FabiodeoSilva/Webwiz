@@ -68,3 +68,14 @@ Frame-budget gate, United States, local Chromium (not the reference machine), zo
 | 241 (zone-limited) | asleep | 60 | 2.5 / 3.6 ms |
 
 Every run held the gate's limits (≥ 50 fps, p95 ≤ 5, p99 ≤ 8, ≤ 5 steps). Two of about 15 runs with the widened zone counted one forced layout from game.js (the gate fails on any); neither reproduced in 14 reruns with the stack captured, and none of 7 runs at the shipping zone had one. Before P3 widens the zone, that has to be found. Words at rest sleep, so their cost is near zero until something strikes them. **Proposed budget: 150 live bodies** (headroom at the worst case); P1 ships 60 for the zone it needs.
+
+
+### P2 playtest implementation note (pending owner approval)
+
+The earlier P1 "as built" room/healing paragraphs describe its original implementation, not the current stacked P1 hardening/impact branches. P2 inherits atomic local source claims and persistent page-local destruction, reset only on the existing exceptional teardown/layout paths.
+
+- The existing 60 attached / 30 loose bodies cap is unchanged. Rank nearby whole-word visual boxes first, then instantiate individual normalized grapheme spans until the attached-body cap. Use the existing node-break rules; measure each unambiguous visible glyph range and approximate ink area with canvas metrics. No pixel reads, DOM rewriting, protocol or normalization version change.
+- A glyph range is its identity, not the centre of its collision rectangle. Before promotion, resolve the same anchor/range, check text and geometry, reserve the exact source, then open its highlight/collision cut and transfer the same body. Neighbouring source ranges may overlap visually, but never logically. Never re-weld across missing characters; preserve connected supports across zone movement.
+- Trial tuning: within-word bonds hold 8 times the lighter glyph's weight, between words 6; page weld 10. Strike speed applied to a glyph is capped at 1600 px/s per unit mass; detached glyph spin capped at 3 rad/s, including throws and post-step collisions. These values are provisional.
+- A slow, suspended detached letter can be grabbed with the existing grab control. Moving its kinematic hand socket loads the surviving joints: no special tear command. Free letters remain pickable and throwable. Detached letter rendering allows visible font overhangs.
+- Scope: plain article text only; links, headings, formulae, ambiguous multi-line/multi-node ranges and other structures remain on their current paths. Ordinary intentional whole-word grabs keep their saved inventory behavior; the physical strand is not yet a separate breakable word/line container with loose contents. P2 is a playtest slice, not an exit sign-off; verify real-world tilt/spill feel, shaping/ligatures, and frame/start-up budgets in Chromium. No healing timer or offscreen healing for rubble.

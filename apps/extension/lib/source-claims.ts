@@ -12,9 +12,17 @@ const ordered = (a: Range, aEnd: boolean, b: Range, bEnd: boolean): number => {
   return x.compareBoundaryPoints(0, y); // START_TO_START on collapsed ranges
 };
 
-export const rangesOverlap = (a: Range, b: Range): boolean =>
-  !a.collapsed && !b.collapsed && a.startContainer.getRootNode() === b.startContainer.getRootNode() &&
-  ordered(a, false, b, true) < 0 && ordered(b, false, a, true) < 0;
+export const rangesOverlap = (a: Range, b: Range): boolean => {
+  if (a.collapsed || b.collapsed) return false;
+  // The material path usually compares many single-text-node graphemes.
+  // Avoid allocating four collapsed clones per comparison.
+  if (a.startContainer === a.endContainer && b.startContainer === b.endContainer &&
+      a.startContainer.nodeType === 3 && b.startContainer.nodeType === 3) {
+    return a.startContainer === b.startContainer && a.startOffset < b.endOffset && b.startOffset < a.endOffset;
+  }
+  return a.startContainer.getRootNode() === b.startContainer.getRootNode() &&
+    ordered(a, false, b, true) < 0 && ordered(b, false, a, true) < 0;
+};
 
 export const sameSource = (a: SourceClaim, b: SourceClaim): boolean => {
   if (a.kind === "element") return b.kind === "element" && a.el === b.el && a.el.isConnected;

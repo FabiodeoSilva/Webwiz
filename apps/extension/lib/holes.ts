@@ -259,6 +259,13 @@ export const createHoles = (o: HolesOptions) => {
   };
 
   return {
+    /** Non-mutating source query for the material zone, including pending grabs.
+     * Geometry overlap is not source overlap (kerning, ligatures). */
+    claimed(target: GrabTarget, reading: Reading): boolean {
+      if (holes.size === 0 && reservations.size === 0) return !target.el.isConnected;
+      const source = sourceOf(target, reading);
+      return source === null || conflict(source);
+    },
     /** Why a grab target couldn't leave a hole (checked before the grab is requested), or null if it can; counts a refusal. */
     refusal(target: GrabTarget, reading: Reading): Refusal | null {
       const why = whyNot(target, reading);

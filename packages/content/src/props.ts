@@ -67,6 +67,11 @@ export type PiecePhysics = {
   neighbourDamping: number;
   /** A neighbour weld holds this many times the lighter piece's weight. */
   neighbourWeld: number;
+  /** Intra-word grapheme bonds are stronger than spacing bonds. */
+  glyphWeld: number;
+  /** Clamp a tiny glyph's applied strike speed and readable angular speed. */
+  glyphStrikeSpeedMax: number;
+  glyphSpinMax: number;
   /** Two words on a line are neighbours when the gap between them is at most this many em. */
   neighbourGapEm: number;
   /** The X kick's impulse on the piece it meets, kg·px/s, along the facing and this share upward. */
@@ -109,6 +114,9 @@ export const DEFAULT_PIECE_PHYSICS: PiecePhysics = {
   neighbourHz: 6,
   neighbourDamping: 0.7,
   neighbourWeld: 6,
+  glyphWeld: 8,
+  glyphStrikeSpeedMax: 1600,
+  glyphSpinMax: 3,
   neighbourGapEm: 1,
   kickImpulse: 512,
   kickLift: 0.35,

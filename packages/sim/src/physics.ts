@@ -64,7 +64,7 @@ const PUSH_MAX_PX_S = 1000;
 export type NewProp = { kind: PropKind; x: number; y: number; w: number; h: number };
 
 /** A live piece (docs/plans/physics.md, P1): a word on the page, welded in place. Centre and size, document px. */
-export type NewPiece = { x: number; y: number; w: number; h: number; surface?: number; area?: number };
+export type NewPiece = { x: number; y: number; w: number; h: number; surface?: number; area?: number; grain?: "glyph" };
 export type PieceState = { id: number; x: number; y: number; w: number; h: number; angle: number; vx: number; vy: number; spin: number; sleeping: boolean };
 /**
  * A weld that broke this step. A page weld's break is pending until the caller commits its
@@ -410,8 +410,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
   // with the velocity the weld was holding back. Walking and jumping touch no piece
   // (the wizard isn't a body here); a kick, a hard landing (strike) and a thrown prop
   // (a collision) are what load the welds.
-  type Piece = { id: number; w: number; h: number; body: Body; mass: number; page: Joint | null; pending: boolean; surface?: number };
-  type Weld = { a: number; b: number; joints: Joint[] };
+  type Piece = { id: number; w: number; h: number; body: Body; mass: number; page: Joint | null; pending: boolean; surface?: number; grain?: "glyph" };
+  type Weld = { a: number; b: number; joints: Joint[]; kind: "glyph" | "neighbour" };
   const pieces = new Map<number, Piece>();
   const welds = new Map<string, Weld>();
   const breaks: PieceBreak[] = [];
@@ -438,12 +438,12 @@ export const createPhysics = (opts: PhysicsOptions) => {
       userData: { piece: id } satisfies PieceData,
     });
     const page = world.createJoint(new WeldJoint({ frequencyHz: 0, dampingRatio: 0 }, pageBody, body, body.getPosition()))!;
-    pieces.set(id, { id, w: n.w, h: n.h, body, mass: body.getMass(), page, pending: false, ...(n.surface === undefined ? {} : { surface: n.surface }) });
+    pieces.set(id, { id, w: n.w, h: n.h, body, mass: body.getMass(), page, pending: false, ...(n.grain ? { grain: n.grain } : {}), ...(n.surface === undefined ? {} : { surface: n.surface }) });
     return id;
   };
 
   /** Bonds two live pieces side by side on a line (left, right); false if either is gone or they already are. */
-  const weldPieces = (a: number, b: number): boolean => {
+  const weldPieces = (a: number, b: number, kind: "glyph" | "neighbour" = "neighbour"): boolean => {
     const pa = pieces.get(a);
     const pb = pieces.get(b);
     const t = opts.pieces;
@@ -464,7 +464,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
         ),
       )!,
     );
-    welds.set(key, { a: Math.min(a, b), b: Math.max(a, b), joints });
+    welds.set(key, { a: Math.min(a, b), b: Math.max(a, b), joints, kind });
     return true;
   };
 
@@ -517,16 +517,37 @@ export const createPhysics = (opts: PhysicsOptions) => {
       f.setUserData({ prop: propId } satisfies PropData);
     }
     props.set(propId, { id: propId, kind: "word", w: p.w, h: p.h, body: p.body, mode: "flying", pieceId: id, mass });
-    freeProp(propId, motion);
+    freeProp(propId, p.grain === "glyph" ? { ...motion, spin: clamp(motion.spin, -opts.pieces!.glyphSpinMax, opts.pieces!.glyphSpinMax) } : motion);
     return propId;
   };
   const canDetachPiece = (id: number): boolean => {
     const p = pieces.get(id);
     return !!p?.page && p.pending && props.size < physics.maxDynamicProps;
   };
-  /** A connected attachment cannot be evicted while it supports loose material. */
-  const linkedToLoose = (id: number): boolean =>
-    [...welds.values()].some(w => (w.a === id && pieces.get(w.b)?.page === null) || (w.b === id && pieces.get(w.a)?.page === null));
+  /** Walk the actual bond graph; a chain may support loose material several
+   * links away. Zone eviction must not silently sever that support. */
+  const linkedTo = (id: number, accepts: (p: Piece) => boolean): boolean => {
+    const seen = new Set<number>([id]);
+    const queue = [id];
+    for (let i = 0; i < queue.length; i++) {
+      const at = queue[i]!;
+      for (const w of welds.values()) {
+        const next = w.a === at ? w.b : w.b === at ? w.a : null;
+        if (next === null || seen.has(next)) continue;
+        seen.add(next);
+        const p = pieces.get(next);
+        if (!p) continue;
+        if (accepts(p)) return true;
+        queue.push(next);
+      }
+    }
+    return false;
+  };
+  const linkedToLoose = (id: number): boolean => linkedTo(id, p => p.page === null);
+  const suspended = (propId: number): boolean => {
+    const id = props.get(propId)?.pieceId;
+    return id !== undefined && linkedTo(id, p => p.page !== null);
+  };
   /**
    * A strike (a kick's boot, a hard landing's feet): the impulse (kg·px/s) at a
    * document point, on the live piece whose box, grown by `reach` px, holds the
@@ -554,7 +575,9 @@ export const createPhysics = (opts: PhysicsOptions) => {
     const c = best.p.body.getPosition();
     const x = clamp(at.x, px(c.x) - best.p.w / 2, px(c.x) + best.p.w / 2);
     const y = clamp(at.y, px(c.y) - best.p.h / 2, px(c.y) + best.p.h / 2);
-    best.p.body.applyLinearImpulse({ x: m(impulse.x), y: m(impulse.y) }, { x: m(x), y: m(y) }, true);
+    const cap = best.p.grain === "glyph" ? best.p.mass * opts.pieces!.glyphStrikeSpeedMax : Infinity;
+    const scale = Math.min(1, cap / (Math.hypot(impulse.x, impulse.y) || 1));
+    best.p.body.applyLinearImpulse({ x: m(impulse.x * scale), y: m(impulse.y * scale) }, { x: m(x), y: m(y) }, true);
     return best.p.id;
   };
 
@@ -631,7 +654,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     for (const [key, w] of welds) {
       const pa = pieces.get(w.a)!;
       const pb = pieces.get(w.b)!;
-      const strength = tuning.neighbourWeld * Math.min(weightOf(pa), weightOf(pb));
+      const strength = (w.kind === "glyph" ? tuning.glyphWeld : tuning.neighbourWeld) * Math.min(weightOf(pa), weightOf(pb));
       let force = 0;
       for (const j of w.joints) force += j.getReactionForce(invDt).length();
       if (force > strength) cut.push([key, w]);
@@ -697,7 +720,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
     prop.body.setType("dynamic");
     prop.body.setBullet(true);
     prop.body.setLinearVelocity({ x: m(vx * k), y: m(vy * k) });
-    prop.body.setAngularVelocity((rng() * 2 - 1) * physics.throwSpin);
+    const spinMax = prop.pieceId !== undefined && pieces.get(prop.pieceId)?.grain === "glyph" ? opts.pieces!.glyphSpinMax : physics.throwSpin;
+    prop.body.setAngularVelocity((rng() * 2 - 1) * spinMax);
     prop.body.setAwake(true);
   };
 
@@ -753,6 +777,11 @@ export const createPhysics = (opts: PhysicsOptions) => {
       if (prop.mode !== "carried" && prop.body.isAwake()) catchOnLine(prop);
     }
     for (const prop of props.values()) {
+      if (prop.pieceId !== undefined && pieces.get(prop.pieceId)?.grain === "glyph") {
+        const cap = opts.pieces!.glyphSpinMax;
+        const spin = prop.body.getAngularVelocity();
+        if (Math.abs(spin) > cap) prop.body.setAngularVelocity(clamp(spin, -cap, cap));
+      }
       if (prop.mode === "carried") prop.body.setLinearVelocity({ x: 0, y: 0 });
       else prop.mode = prop.body.isAwake() ? "flying" : "resting"; // a resting prop another one knocks flies again
     }
@@ -846,6 +875,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     detachPiece,
     cancelBreak,
     linkedToLoose,
+    suspended,
     weldPieces,
     removePiece,
     strike,

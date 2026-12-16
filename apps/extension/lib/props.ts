@@ -41,7 +41,7 @@ import { createPhysics, type ClassifierRule, type Hit, type Hitter, type Level, 
 import { createSupportLoad } from "./support-load";
 import { clearance, type InTheWay } from "./clearance";
 import { createHoles, type HolesStatus } from "./holes";
-import { createPieces, type FreedPiece, type PiecesStatus } from "./pieces";
+import { createPieces, materialGlyph, type FreedPiece, type PiecesStatus } from "./pieces";
 
 /** Objects the game mints for its local room carry this prefix, so they never collide
  * with IDs a room server mints (week 6, answer 7; ADR doc, ObjectId). */
@@ -169,6 +169,8 @@ export type PropsStatus = {
     from: PropFrom;
     home: boolean;
     material: boolean;
+    /** A loose material body still supported by a chain of page bonds. */
+    suspended: boolean;
     item: string;
     /** How it draws: its picture, or text (an image saved without one draws its file name). */
     look: "image" | "text" | null;
@@ -244,11 +246,11 @@ export const createProps = (o: PropsOptions) => {
         tuning: o.pieces,
         read: () => read(),
         blockRefOf: (id) => o.blockRefOf?.(id) ?? null,
-        taken: (box) => taken(box),
+        taken: (target, reading) => holes.claimed(target, reading),
       })
     : null;
   /** A hole opened or closed: live words in it stop being live, and the zone is read again. */
-  const holesChanged = () => pieces?.holesChanged(physics, (x, y) => holes.contains(x, y));
+  const holesChanged = () => pieces?.holesChanged(physics);
   const props = new Map<ObjectId, Prop>();
   const grabs: GrabRecord[] = [];
   let reading: Reading | null = null;
@@ -359,8 +361,12 @@ export const createProps = (o: PropsOptions) => {
   const restingAt = (x: number, y: number): Prop | undefined => {
     if (!physics) return undefined;
     for (const p of props.values()) {
-      if (p.phase !== "resting" || p.body === null) continue;
+      if (p.body === null) continue;
       const s = physics.prop(p.body);
+      // A slowly swinging, already detached glyph may be tugged by its free end.
+      // Fast debris and ordinary in-flight props remain ungrabbable.
+      if (p.phase !== "resting" && !(p.piece && p.phase === "flying" &&
+        Math.hypot(s.vx, s.vy) <= 120 && physics.suspended(p.body))) continue;
       if (Math.abs(x - s.x) <= s.w / 2 + 2 && Math.abs(y - s.y) <= s.h / 2 + 2) return p;
     }
     return undefined;
@@ -391,7 +397,7 @@ export const createProps = (o: PropsOptions) => {
       target = liftableAt(readRest(), classifier, o.doc.body, { x, y }, grain);
       outside = target !== null;
     }
-    if (!target || taken(target.box)) return null;
+    if (!target || (target.kind === "image" && taken(target.box))) return null;
     const r = outside ? readRest() : read();
     // Every displaced element leaves a hole; one that can't be matched exactly isn't lifted.
     const why = holes.refusal(target, r);
@@ -573,7 +579,7 @@ export const createProps = (o: PropsOptions) => {
       const img = prop.target.el as HTMLImageElement;
       return { role: s.role, imageSrc: img.currentSrc || img.src, ...prop.size };
     }
-    return { ...itemLook(s, emPx), ...prop.size };
+    return { ...itemLook(s, emPx), ...prop.size, ...(prop.piece ? { glyph: true } : {}) };
   };
 
   /** Where a put-down prop's centre goes: just in front of the wizard's feet, its bottom on his line, inside the page. */
@@ -742,13 +748,14 @@ export const createProps = (o: PropsOptions) => {
       pieces?.left(physics, f.key, ok, notWord);
       supportLoad.resolve(f.state.id, ok);
     };
-    if (!p || disposed || !p.canDetachPiece(f.state.id) || taken(f.word.box)) return done(false);
+    if (!p || disposed || !p.canDetachPiece(f.state.id)) return done(false);
     const r = read();
-    const target = liftableAtAnchor(r, classifier, o.root, f.word.anchor, "word");
+    const source = f.word.source;
+    const target = materialGlyph(r, source.anchor, source.word.start, source.word.end);
     const same = (a: PageBox, b: PageBox) => Math.abs(a.x - b.x) <= 2 && Math.abs(a.y - b.y) <= 2 && Math.abs(a.w - b.w) <= 2 && Math.abs(a.h - b.h) <= 2;
-    if (!target || target.kind !== "word" || !same(target.box, f.word.box)) return done(false, true);
+    if (!target || !o.root.contains(target.el) || target.text !== source.text || !same(target.box, f.word.box)) return done(false, true);
     const snapshot = snapshotOf(target, r);
-    if (!snapshot) return done(false, true);
+    if (!snapshot || snapshot.text !== source.text) return done(false, true);
     const reservation = holes.reserve(target, r);
     if (reservation === null) return done(false);
     if (!looked) { lookOfPage(); looked = true; }
@@ -1081,6 +1088,7 @@ export const createProps = (o: PropsOptions) => {
           from: p.from,
           home: p.target !== null,
           material: p.piece,
+          suspended: p.body !== null && physics !== null && physics.suspended(p.body),
           item: p.item.id,
           look: p.view === null ? null : "imageSrc" in lookOf(p) ? "image" : "text",
         };

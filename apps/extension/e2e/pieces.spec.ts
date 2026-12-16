@@ -66,16 +66,17 @@ test("a kick breaks the word at the boot: it leaves exactly its hole, and dismis
     await page.waitForTimeout(400);
   }
   await expect.poll(async () => (await status(serviceWorker)).props.pieces.freed, { timeout: 5000 }).toBeGreaterThanOrEqual(1);
-  // Detached locally without a room round trip: once everything has come to rest (a word in flight
-  // can knock another loose), each freed word is a word prop at rest, with one hole.
+  // Detached locally: a loose glyph must settle, unless the bond graph still
+  // physically suspends it from the page. Every freed glyph owns one hole.
   const settled = async () => {
     const st = await status(serviceWorker);
     const words = st.props.props.filter((p) => p.material && p.kind === "word");
-    return words.length > 0 && words.every((p) => p.phase === "resting") && st.props.pieces.freed === words.length;
+    return words.length > 0 && words.every((p) => p.phase === "resting" || p.suspended) && st.props.pieces.freed === words.length;
   };
   await expect.poll(settled, { timeout: 15_000 }).toBe(true);
   const s = await status(serviceWorker);
   const words = s.props.props.filter((p) => p.material && p.kind === "word");
+  expect(words.every(p => p.chars === 1)).toBe(true); // material is individual graphemes
   expect(s.props.holes.open).toBe(words.length);
   expect(s.props.holes.text).toBe(words.length);
   // Exactly its hole: the hidden text is the word's characters, no more, no less.
