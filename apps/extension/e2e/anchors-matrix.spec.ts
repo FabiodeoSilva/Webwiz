@@ -122,7 +122,11 @@ test(`exact anchors with ${HOLES} word holes open on ${layoutName(holesLayout)}`
     }, p);
     if (!word) continue;
     await gameCall(serviceWorker, url, "placeWizard", { x: word.x, y: word.y - 80 });
-    await expect.poll(async () => (await status()).wizard.onGround).toBe(true);
+    // Settled: on the ground, or hanging from a ledge on the way down (an open hole's cut end is one, B2-04).
+    await expect.poll(async () => {
+      const w = (await status()).wizard;
+      return w.onGround || w.hanging;
+    }).toBe(true);
     if ((await gameCall(serviceWorker, url, "grabAt", { x: word.x + word.w / 2, y: word.y + word.h / 2 })) === null) continue;
     await expect.poll(async () => (await status()).props.props.at(-1)?.phase).toBe("carried");
     await gameCall(serviceWorker, url, "dropCarried");
