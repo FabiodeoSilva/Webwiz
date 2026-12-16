@@ -168,7 +168,19 @@ export type World = {
   held: { x: -1 | 0 | 1; jump: boolean; crouch: boolean; sprint: boolean; low: boolean };
   /** This step's prop surfaces, set by the caller before each step (none when there are no props). */
   surfaces: readonly PropSurface[];
+  /**
+   * A landing judged before it resolves (docs/plans/physics.md, L6): called when a fall
+   * would land on a platform, with where and how fast. True when the strike broke the
+   * support (the caller has cut it out of the level): the fall goes on against what's
+   * left, with no landing. Each platform is judged once a step. Absent: every landing holds.
+   */
+  judge?: (landing: Landing) => boolean;
 };
+
+/** A landing about to resolve (L6): the platform, the feet's span and height, and the closing velocity, px/s. */
+export type Landing = { platformId: number; x0: number; x1: number; y: number; vx: number; vy: number };
+/** How many times a step looks again for ground after a judged landing broke its support. */
+const LAND_RETRIES = 3;
 
 export const createWorld = (level: Level, tuning: Tuning, spawn: { x: number; y: number }): World => ({
   level,
@@ -676,28 +688,38 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
       }
     } else {
       const newFeet = ny + w.h;
-      let land: { y: number; ground: Ground } | null = newFeet >= level.height ? { y: level.height, ground: { kind: "floor" } } : null;
-      for (const p of level.platformsIn(w.x, feet - TOUCH_PX, w.x + w.w, newFeet)) {
-        if (feet <= p.y + TOUCH_PX && newFeet >= p.y && holds(world, p) && landable(world, p) && (!land || p.y < land.y)) {
-          land = { y: p.y, ground: { kind: "platform", id: p.id } };
-        }
-      }
-      for (const s of level.solidsIn(w.x, feet - TOUCH_PX, w.x + w.w, newFeet)) {
-        if (feet <= s.y + TOUCH_PX && newFeet >= s.y && feetOver(w, s.x, s.x + s.w) && (!land || s.y < land.y)) {
-          land = { y: s.y, ground: { kind: "solid", id: s.id } };
-        }
-      }
+      // The highest ground crossed. A platform landing is judged first (L6): one whose
+      // support the strike broke is gone, and the search runs again.
+      const judged = new Set<number>();
+      let land: { y: number; ground: Ground } | null = null;
       let onProp: PropSurface | null = null;
-      for (const q of world.surfaces) {
-        if (q.id === w.droppingProp) continue;
-        const foot = footing(w, q);
-        if (!foot || foot.steep !== 0) continue; // too steep to land on
-        if (feet <= foot.y - q.dy + TOUCH_PX && newFeet >= foot.y && (!land || foot.y < land.y)) {
-          land = { y: foot.y, ground: { kind: "prop", id: q.id } };
-          onProp = q;
+      for (let tries = 0; ; tries++) {
+        land = newFeet >= level.height ? { y: level.height, ground: { kind: "floor" } } : null;
+        for (const p of level.platformsIn(w.x, feet - TOUCH_PX, w.x + w.w, newFeet)) {
+          if (feet <= p.y + TOUCH_PX && newFeet >= p.y && holds(world, p) && landable(world, p) && (!land || p.y < land.y)) {
+            land = { y: p.y, ground: { kind: "platform", id: p.id } };
+          }
         }
+        for (const s of level.solidsIn(w.x, feet - TOUCH_PX, w.x + w.w, newFeet)) {
+          if (feet <= s.y + TOUCH_PX && newFeet >= s.y && feetOver(w, s.x, s.x + s.w) && (!land || s.y < land.y)) {
+            land = { y: s.y, ground: { kind: "solid", id: s.id } };
+          }
+        }
+        onProp = null;
+        for (const q of world.surfaces) {
+          if (q.id === w.droppingProp) continue;
+          const foot = footing(w, q);
+          if (!foot || foot.steep !== 0) continue; // too steep to land on
+          if (feet <= foot.y - q.dy + TOUCH_PX && newFeet >= foot.y && (!land || foot.y < land.y)) {
+            land = { y: foot.y, ground: { kind: "prop", id: q.id } };
+            onProp = q;
+          }
+        }
+        if (land && land.ground.kind !== "prop") onProp = null;
+        if (!world.judge || !land || land.ground.kind !== "platform" || judged.has(land.ground.id) || tries >= LAND_RETRIES) break;
+        judged.add(land.ground.id);
+        if (!world.judge({ platformId: land.ground.id, x0: w.x, x1: w.x + w.w, y: land.y, vx: w.vx, vy: w.vy })) break;
       }
-      if (land && land.ground.kind !== "prop") onProp = null;
       // Falling past a ledge catches it, unless down is held, he's crouched (B4-02), he just let go of one, or he
       // presses away from that ledge's side (B2-02: toward it, or neither way, catches).
       // Passed in this step: one level with his top already was passed in the last (or

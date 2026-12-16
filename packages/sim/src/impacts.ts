@@ -1,41 +1,99 @@
-// What the wizard does to live pieces (docs/plans/physics.md, P1). He stays kinematic:
-// he is no body in the physics world, so walking and jumping load no weld. Two things
-// strike: the X kick, once per kick at its first active tick, at the boot; and a hard
-// landing, a drop from at least hardLandingDropPx, under his feet. Thrown props strike
-// by colliding.
-import type { PiecePhysics } from "@webwiz/content";
-import { GROUND_KICK, meleePoint, type Melee } from "./melee.js";
-import type { StepEvent, Wizard } from "./world.js";
+// What the wizard does to live words (docs/plans/physics.md, P1, laws L4–L6). He stays
+// kinematic: he is no body in the physics world, so walking and jumping load nothing.
+// Two things strike, each as a strike record (L4): the X kick, once per kick at its
+// first active tick, from the front of his body to the boot; and a landing, judged
+// before it resolves (L6), down through the line under his feet. Thrown props strike
+// on their own (physics.ts).
+import type { PiecePhysics, Tuning } from "@webwiz/content";
+import { GROUND_KICK, type Melee } from "./melee.js";
+import type { Physics, StrikeRecord } from "./physics.js";
+import type { Landing, Wizard } from "./world.js";
 
-export type Strike = { at: { x: number; y: number }; impulse: { x: number; y: number }; reach: number };
+const PX_PER_M = 32;
+/** How far above the line a landing's strike starts, and how far into it it reaches, px. */
+export const LANDING_FROM_PX = 2;
+export const LANDING_DEPTH_PX = 6;
 
-/** How far past a piece's box a kick still meets it, px (the kick's horizontal tolerance against foes). */
-export const STRIKE_REACH_PX = GROUND_KICK.horizontalTolerancePx;
-/** How far under the feet a hard landing strikes, px: into the top of the line he lands on. */
-export const LANDING_DEPTH_PX = 4;
+/** The smallest word's mass, kg: the floor on every attachment's and boundary's strength. */
+export const floorMass = (t: PiecePhysics, wordDensity: number): number => (t.minAreaPx2 * wordDensity) / (PX_PER_M * PX_PER_M);
 
-/** The kick's strike: at its first active tick only, so one kick strikes once. */
-export const kickStrike = (w: Wizard, melee: Melee, t: PiecePhysics): Strike | null => {
+/**
+ * The kick's strike record: at its first active tick only, so one kick strikes once.
+ * From the front of his body at boot height to the boot and kickReachPx beyond, at
+ * kickSpeed (plus his own velocity), lifted by kickLift.
+ */
+export const kickRecord = (w: Wizard, melee: Melee, t: PiecePhysics): StrikeRecord | null => {
   const kick = melee.active;
   if (!kick || kick.tick !== GROUND_KICK.startupTicks) return null;
-  return { at: meleePoint(w, kick.facing), impulse: { x: kick.facing * t.kickImpulse, y: -t.kickLift * t.kickImpulse }, reach: STRIKE_REACH_PX };
+  const y = w.y + w.h - GROUND_KICK.footAboveFloorPx;
+  const front = w.x + w.w / 2 + (kick.facing * w.w) / 2;
+  return {
+    from: { x: front - kick.facing, y },
+    to: { x: front + kick.facing * (GROUND_KICK.reachBeyondBodyPx + t.kickReachPx), y },
+    v: { x: kick.facing * t.kickSpeed + w.vx, y: -t.kickLift * t.kickSpeed },
+    mass: t.kickMass,
+  };
 };
 
 /**
+ * The mass a landing strikes with, kg: what takes the smallest word's attachment at
+ * exactly a hardLandingDropPx fall (a tuning proxy for the closing speed, L6).
+ */
+export const landingMass = (t: PiecePhysics, tuning: Tuning, wordDensity: number): number =>
+  (t.attachSpeed * floorMass(t, wordDensity)) / ((1 + t.strikeRestitution) * Math.sqrt(2 * tuning.gravity * tuning.fallGravityMultiplier * t.hardLandingDropPx));
+
+/**
  * How far he has dropped: the top of his time in the air, kept from when he last left
- * the ground, a ledge or a wall (a wall slide is slow), read at the landing.
+ * the ground, a ledge or a wall, read at a landing.
  */
 export type DropWatch = { top: number | null };
 export const createDropWatch = (): DropWatch => ({ top: null });
+/** After each wizard step: where his fall began (null on the ground). */
+export const watchDrop = (watch: DropWatch, w: Wizard): void => {
+  watch.top = w.contact.kind === "air" ? Math.min(watch.top ?? w.y, w.y) : null;
+};
 
-/** After each wizard step: the hard landing's strike, if he landed this step from high enough. */
-export const landingStrike = (watch: DropWatch, w: Wizard, events: readonly StepEvent[], t: PiecePhysics): Strike | null => {
-  const landed = events.some((e) => e.t === "landed" || e.t === "landedOnProp");
-  const top = watch.top;
-  watch.top = w.contact.kind === "air" ? Math.min(top ?? w.y, w.y) : null;
-  if (!landed || top === null) return null;
-  const drop = w.y - top;
-  if (!(drop >= t.hardLandingDropPx)) return null;
-  const k = Math.min(2, Math.sqrt(drop / t.hardLandingDropPx));
-  return { at: { x: w.x + w.w / 2, y: w.y + w.h + LANDING_DEPTH_PX }, impulse: { x: 0, y: k * t.landingImpulse }, reach: 0 };
+/**
+ * A landing's strike record (L6), judged before it resolves: down through the line
+ * at the middle of his feet. Its speed is the closing speed at contact, uncapped: the
+ * fall from where it began, never less than his velocity now.
+ */
+export const landingRecord = (landing: Landing, watch: DropWatch, w: Wizard, tuning: Tuning, t: PiecePhysics, wordDensity: number): StrikeRecord => {
+  const drop = watch.top === null ? 0 : Math.max(0, landing.y - (watch.top + w.h));
+  const closing = Math.max(landing.vy, Math.sqrt(2 * tuning.gravity * tuning.fallGravityMultiplier * drop));
+  const x = (landing.x0 + landing.x1) / 2;
+  return {
+    from: { x, y: landing.y - LANDING_FROM_PX },
+    to: { x, y: landing.y + LANDING_DEPTH_PX },
+    v: { x: landing.vx, y: closing },
+    mass: landingMass(t, tuning, wordDensity),
+  };
+};
+
+/**
+ * The landing judge a World takes (L6): strikes the line under his feet with the
+ * landing's record. When the struck word comes off the page, `onLoose` runs at once
+ * (the caller cuts the loose words out of the level, L2), he goes on falling slowed by
+ * what the word took, and the judge says the support broke. Nothing breaks: the
+ * landing holds.
+ */
+export const createLandingJudge = (o: {
+  world: { wizard: Wizard; tuning: Tuning };
+  physics: Pick<Physics, "strike">;
+  watch: DropWatch;
+  pieces: PiecePhysics;
+  wordDensity: number;
+  onLoose: () => void;
+}) => (landing: Landing): boolean => {
+  const { wizard: w, tuning } = o.world;
+  const record = landingRecord(landing, o.watch, w, tuning, o.pieces, o.wordDensity);
+  const result = o.physics.strike(record);
+  if (result.hit !== "piece" || result.loose === null) return false;
+  o.onLoose();
+  // He passes through slower by what the word took; his fall goes on from that speed.
+  const g = tuning.gravity * tuning.fallGravityMultiplier;
+  const closing = Math.max(0, record.v.y - result.taken / record.mass);
+  w.vy = Math.min(w.vy, closing);
+  o.watch.top = landing.y - w.h - (closing * closing) / (2 * g);
+  return true;
 };

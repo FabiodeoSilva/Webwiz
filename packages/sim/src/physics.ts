@@ -16,7 +16,7 @@
 //   in a fixed order, so the same inputs give the same states on the same runtime.
 //   (Planck times each step with Date.now for its own profile; nothing reads it,
 //   and it never reaches the simulation.)
-import { Box, DistanceJoint, Edge, WeldJoint, World, type Body, type Contact, type Fixture, type Joint } from "planck";
+import { Box, Edge, World, type Body, type Contact, type Fixture } from "planck";
 import type { PiecePhysics, PropKind, PropPhysics } from "@webwiz/content";
 import { SPEED_CAP_EM_S } from "@webwiz/protocol";
 import type { Level } from "./level.js";
@@ -61,15 +61,43 @@ const PUSH_MAX_PX_S = 1000;
 
 export type NewProp = { kind: PropKind; x: number; y: number; w: number; h: number };
 
-/** A live piece (docs/plans/physics.md, P1): a word on the page, welded in place. Centre and size, document px. */
-export type NewPiece = { x: number; y: number; w: number; h: number };
-export type PieceState = { id: number; x: number; y: number; w: number; h: number; angle: number; vx: number; vy: number; spin: number; sleeping: boolean };
+/** A word of a live run (docs/plans/physics.md, P1): its key, centre and size, document px. */
+export type NewAtom = { key: string; x: number; y: number; w: number; h: number };
+/** A live word where it is now: centre, size, angle, and whether its attachment to the page holds. */
+export type AtomState = { key: string; x: number; y: number; w: number; h: number; angle: number; attached: boolean };
 /**
- * A weld that broke this step. A page weld's piece leaves the simulation as it breaks
- * (its neighbour welds go with it), and the break carries its last state: the caller
- * takes the word off the page through the grab path. A neighbour weld's two pieces stay.
+ * What happened to the live words this step (L3): an atom's attachment cracked; the
+ * boundary between two atoms was cut; a compound came off the page (the same id, now
+ * a prop); a loose compound split, `from` keeping its id and the right part as `id`.
  */
-export type PieceBreak = { kind: "page"; piece: PieceState } | { kind: "neighbour"; a: number; b: number };
+export type PieceEvent =
+  | { kind: "cracked"; atom: string }
+  | { kind: "cut"; a: string; b: string }
+  | { kind: "loose"; id: number; atoms: string[] }
+  | { kind: "split"; from: number; id: number; atoms: string[] };
+/**
+ * A strike (L4, L5): a striker moving from `from` to `to` (document px), its velocity
+ * at contact (px/s, before any cap) and its mass (kg). `half` is the striker's half-size
+ * (its bounds, px), which the path is grown by; `prop` is the striking prop, which
+ * takes the reaction.
+ */
+export type StrikeRecord = { from: { x: number; y: number }; to: { x: number; y: number }; v: { x: number; y: number }; mass: number; half?: { x: number; y: number }; prop?: number };
+export type StrikeResult =
+  | { hit: "none" }
+  | { hit: "solid"; id: number; at: { x: number; y: number } }
+  | { hit: "prop"; id: number; at: { x: number; y: number }; impulse: { x: number; y: number } }
+  | {
+      hit: "piece";
+      id: number;
+      atom: string;
+      at: { x: number; y: number };
+      /** The blow along the contact normal and friction (kg·px/s). */
+      impulse: { x: number; y: number };
+      /** What the word took of it: what its attachments held before breaking, and what the loose part was given (kg·px/s). */
+      taken: number;
+      /** The compound that came off the page, if one did (the struck word's). */
+      loose: number | null;
+    };
 
 // Collision groups: the Level's geometry and walls (Planck's default group, 0x0001),
 // props, and pieces. A piece meets only props, and never a prop in the hand: it sits
@@ -82,7 +110,7 @@ const MASK_ALL = 0xffff;
 
 type Geometry = { kind: "platform" | "solid" | "wall"; id: number; /** A platform piece's span (holes cut platforms, ADR-023). */ x0?: number; x1?: number };
 type PropData = { prop: number };
-type PieceData = { piece: number };
+type AtomData = { piece: number; atom: string };
 
 export type PhysicsOptions = {
   level: Level;
@@ -91,7 +119,7 @@ export type PhysicsOptions = {
   gravityPx: number;
   /** The seeded generator (CLAUDE.md rule 3). */
   rng: () => number;
-  /** Live pieces' tuning (P1); without it, addPiece refuses. */
+  /** Live pieces' tuning (P1); without it, addCompound refuses. */
   pieces?: PiecePhysics;
 };
 
@@ -169,6 +197,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
   type Pose = { x: number; y: number; angle: number };
   /** Each prop's pose when the current step began, and when the one before began. */
   const posesAtStepStart = new Map<number, { now: Pose; prev: Pose | undefined }>();
+  /** Each prop's velocity when the current step began, px/s (a strike's velocity at contact, L4). */
+  const velocityAtStepStart = new Map<number, { x: number; y: number }>();
 
   const hits: Hit[] = [];
   const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -383,211 +413,542 @@ export const createPhysics = (opts: PhysicsOptions) => {
     }
   };
 
-  /** A word broken free (P1): a dynamic bullet at the piece's pose and velocities, px and px/s, no seeded spin. */
-  const freeProp = (id: number, s: { x: number; y: number; angle: number; vx: number; vy: number; spin: number }): void => {
-    const prop = get(id);
-    const speed = Math.hypot(s.vx, s.vy);
-    const k = speed > speedCapPx ? speedCapPx / speed : 1;
-    prop.mode = "flying";
-    maskOf(prop, MASK_ALL);
-    prop.body.setType("dynamic");
-    prop.body.setBullet(true);
-    prop.body.setTransform({ x: m(s.x), y: m(s.y) }, s.angle);
-    prop.body.setLinearVelocity({ x: m(s.vx * k), y: m(s.vy * k) });
-    prop.body.setAngularVelocity(s.spin);
-    prop.body.setAwake(true);
-    posesAtStepStart.delete(id);
+  // Live pieces (docs/plans/physics.md, P1, under the laws L1–L8). A run of neighbouring
+  // words is one compound body with one fixture per word, an atom (L3: cohesion is the
+  // compound, never a chain of joints). Attached, the compound is static and its
+  // fixtures are sensors: props pass over it and rest on the Level's lines, and what
+  // meets it fast enough strikes it. Each atom is attached to the page on its own;
+  // attachment and cohesion are independent (L3). A strike is one record (L4): where the
+  // striker comes from, its velocity at contact and its effective mass; the first thing
+  // along its path takes it (L5), and the impulse follows the contact normal, at the
+  // contact point. On an attached compound the struck atom's attachment takes what it
+  // can and the rest travels along the run: a boundary whose bending moment is over its
+  // strength splits, an attachment over its strength breaks and passes the rest on. A
+  // part left with no attachment is loose: the same body and id, now dynamic, a prop
+  // (L2). A loose compound splits the same way under its contact impulses.
+  type Atom = { key: string; lx: number; ly: number; w: number; h: number; mass: number; attached: boolean };
+  type Compound = { id: number; body: Body; atoms: Atom[]; loose: boolean };
+  const compounds = new Map<number, Compound>();
+  const pieceEvents: PieceEvent[] = [];
+  const pieceTuning = (): PiecePhysics => {
+    if (!opts.pieces) throw new Error("no live pieces in this physics");
+    return opts.pieces;
+  };
+  const atomMass = (w: number, h: number) => (w * h * physics.density.word) / (PX_PER_M * PX_PER_M);
+  const floorMass = () => ((opts.pieces?.minAreaPx2 ?? 0) * physics.density.word) / (PX_PER_M * PX_PER_M);
+  /** What an atom's attachment holds, kg·px/s. */
+  const attachStrength = (a: Atom) => Math.max(a.mass, floorMass()) * pieceTuning().attachSpeed;
+  /** What the boundary between two neighbouring atoms holds, kg·px/s·px (a bending moment). */
+  const cohesionStrength = (a: Atom, b: Atom) => Math.max(Math.min(a.mass, b.mass), floorMass()) * pieceTuning().cohesionSpeed * Math.min(a.h, b.h);
+  const attachedAtomCount = () => {
+    let n = 0;
+    for (const c of compounds.values()) if (!c.loose) n += c.atoms.length;
+    return n;
   };
 
-  // Live pieces (docs/plans/physics.md, P1). Each is a dynamic box welded to the page
-  // (one static body) at its centre, rigidly, and bonded to its neighbours on the line
-  // by a soft weld: two stiff springs across the gap, at its top and bottom. Every step,
-  // each weld's reaction force is read; one over its strength breaks. The page weld is
-  // rigid so a blow lands on the word struck, not on whichever neighbour the solver
-  // visits first (rigid neighbour welds make the load's split order-dependent); the
-  // springs pass on a share over the next steps. A word whose page weld breaks leaves
-  // with the velocity the weld was holding back. Walking and jumping touch no piece
-  // (the wizard isn't a body here); a kick, a hard landing (strike) and a thrown prop
-  // (a collision) are what load the welds.
-  type Piece = { id: number; w: number; h: number; body: Body; page: Joint };
-  type Weld = { a: number; b: number; joints: Joint[] };
-  const pieces = new Map<number, Piece>();
-  const welds = new Map<string, Weld>();
-  const breaks: PieceBreak[] = [];
-  let nextPiece = 1;
-  const pageBody = world.createBody({ type: "static" });
-  const gravityM = m(opts.gravityPx);
-  const weldKey = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
-  const weightOf = (p: Piece) => p.body.getMass() * gravityM;
+  /** The compound's fixtures from its atoms: sensors to props while attached; once loose, a prop's. */
+  const buildFixtures = (c: Compound) => {
+    for (let f = c.body.getFixtureList(); f; ) {
+      const next = f.getNext();
+      c.body.destroyFixture(f);
+      f = next;
+    }
+    for (const a of c.atoms) {
+      c.body.createFixture(new Box(m(a.w / 2), m(a.h / 2), { x: m(a.lx), y: m(a.ly) }), {
+        density: physics.density.word,
+        friction: physics.friction,
+        restitution: physics.restitution,
+        filterCategoryBits: c.loose ? GROUP_PROP : GROUP_PIECE,
+        filterMaskBits: c.loose ? MASK_ALL : GROUP_PROP,
+        isSensor: !c.loose,
+        userData: c.loose ? ({ prop: c.id } satisfies PropData) : ({ piece: c.id, atom: a.key } satisfies AtomData),
+      });
+    }
+    if (c.loose) c.body.resetMassData();
+  };
 
-  /** A new piece welded in place (centre, px), or null when maxPieces are live. */
-  const addPiece = (n: NewPiece): number | null => {
-    const tuning = opts.pieces;
-    if (!tuning || pieces.size >= tuning.maxPieces) return null;
-    if (!(n.w > 0 && n.h > 0)) throw new Error("addPiece: w and h must be positive");
-    const id = nextPiece++;
-    const body = world.createBody({ type: "dynamic", position: { x: m(n.x), y: m(n.y) }, allowSleep: true });
-    body.createFixture(new Box(m(n.w / 2), m(n.h / 2)), {
-      density: physics.density.word,
-      friction: physics.friction,
-      restitution: physics.restitution,
-      filterCategoryBits: GROUP_PIECE,
-      filterMaskBits: GROUP_PROP,
-      isSensor: true,
-      userData: { piece: id } satisfies PieceData,
-    });
-    const page = world.createJoint(new WeldJoint({ frequencyHz: 0, dampingRatio: 0 }, pageBody, body, body.getPosition()))!;
-    pieces.set(id, { id, w: n.w, h: n.h, body, page });
+  /** Atoms in a frame's coordinates, re-centred on their bounds: the offset of the new centre, and the atoms around it. */
+  const recentre = (atoms: readonly Atom[]): { cx: number; cy: number; atoms: Atom[] } => {
+    const x0 = Math.min(...atoms.map((a) => a.lx - a.w / 2));
+    const x1 = Math.max(...atoms.map((a) => a.lx + a.w / 2));
+    const y0 = Math.min(...atoms.map((a) => a.ly - a.h / 2));
+    const y1 = Math.max(...atoms.map((a) => a.ly + a.h / 2));
+    const cx = (x0 + x1) / 2;
+    const cy = (y0 + y1) / 2;
+    return { cx, cy, atoms: atoms.map((a) => ({ ...a, lx: a.lx - cx, ly: a.ly - cy })).sort((a, b) => a.lx - b.lx || (a.key < b.key ? -1 : 1)) };
+  };
+  const boundsOf = (atoms: readonly Atom[]) => ({
+    w: Math.max(...atoms.map((a) => a.lx + a.w / 2)) - Math.min(...atoms.map((a) => a.lx - a.w / 2)),
+    h: Math.max(...atoms.map((a) => a.ly + a.h / 2)) - Math.min(...atoms.map((a) => a.ly - a.h / 2)),
+  });
+
+  /** A static, attached compound of atoms at page positions (centres, px), atoms with their attachment flags. */
+  const attachedCompound = (atoms: readonly Atom[], cx: number, cy: number): number => {
+    const id = nextId++;
+    const r = recentre(atoms);
+    const body = world.createBody({ type: "static", position: { x: m(cx + r.cx), y: m(cy + r.cy) } });
+    const c: Compound = { id, body, atoms: r.atoms, loose: false };
+    buildFixtures(c);
+    compounds.set(id, c);
     return id;
   };
 
-  /** Bonds two live pieces side by side on a line (left, right); false if either is gone or they already are. */
-  const weldPieces = (a: number, b: number): boolean => {
-    const pa = pieces.get(a);
-    const pb = pieces.get(b);
-    const t = opts.pieces;
-    const key = weldKey(a, b);
-    if (!t || !pa || !pb || a === b || welds.has(key)) return false;
-    const [left, right] = pa.body.getPosition().x <= pb.body.getPosition().x ? [pa, pb] : [pb, pa];
-    const cl = left.body.getPosition();
-    const cr = right.body.getPosition();
-    const h = m(Math.min(left.h, right.h) / 2);
-    const joints = [-h, h].map((dy) =>
-      world.createJoint(
-        new DistanceJoint(
-          { frequencyHz: t.neighbourHz, dampingRatio: t.neighbourDamping },
-          left.body,
-          right.body,
-          { x: cl.x + m(left.w / 2), y: cl.y + dy },
-          { x: cr.x - m(right.w / 2), y: cr.y + dy },
-        ),
-      )!,
+  /**
+   * A run of neighbouring words on a line, attached to the page: one static compound
+   * (centres and sizes, px; `attached[i]` false for a word whose attachment broke
+   * before, held by its neighbours). Null when it would take the live atoms past
+   * maxPieces.
+   */
+  const addCompound = (atoms: readonly NewAtom[], attached?: readonly boolean[]): number | null => {
+    const t = pieceTuning();
+    if (atoms.length === 0 || attachedAtomCount() + atoms.length > t.maxPieces) return null;
+    for (const a of atoms) if (!(a.w > 0 && a.h > 0)) throw new Error("addCompound: w and h must be positive");
+    return attachedCompound(
+      atoms.map((a, i) => ({ key: a.key, lx: a.x, ly: a.y, w: a.w, h: a.h, mass: atomMass(a.w, a.h), attached: attached?.[i] ?? true })),
+      0,
+      0,
     );
-    welds.set(key, { a: Math.min(a, b), b: Math.max(a, b), joints });
-    return true;
   };
 
-  const pieceState = (p: Piece, held = { x: 0, y: 0, spin: 0 }): PieceState => {
-    const c = p.body.getPosition();
-    const v = p.body.getLinearVelocity();
-    return { id: p.id, x: px(c.x), y: px(c.y), w: p.w, h: p.h, angle: p.body.getAngle(), vx: px(v.x) - held.x, vy: px(v.y) - held.y, spin: p.body.getAngularVelocity() - held.spin, sleeping: !p.body.isAwake() };
+  /** An attached compound leaves the simulation (the live zone moved on). A loose one is a prop: removeProp. */
+  const removeCompound = (id: number): void => {
+    const c = compounds.get(id);
+    if (!c || c.loose) return;
+    world.destroyBody(c.body);
+    compounds.delete(id);
   };
 
-  /** A piece leaves the simulation, its welds with it (they break nothing: nobody is told). */
-  const removePiece = (id: number): void => {
-    const p = pieces.get(id);
-    if (!p) return;
-    for (const [key, w] of welds) {
-      if (w.a !== id && w.b !== id) continue;
-      for (const j of w.joints) world.destroyJoint(j);
-      welds.delete(key);
-    }
-    world.destroyBody(p.body); // its page weld goes with it
-    pieces.delete(id);
-    for (let i = breaks.length - 1; i >= 0; i--) {
-      const b = breaks[i]!;
-      if (b.kind === "neighbour" && (b.a === id || b.b === id)) breaks.splice(i, 1);
-    }
+  /** An attached atom's page position (centre). */
+  const pageAt = (c: Compound, a: Atom) => {
+    const p = c.body.getPosition();
+    return { x: px(p.x) + a.lx, y: px(p.y) + a.ly };
   };
 
   /**
-   * A strike (a kick's boot, a hard landing's feet): the impulse (kg·px/s) at a
-   * document point, on the live piece whose box, grown by `reach` px, holds the
-   * point and whose centre is nearest it. Returns the piece struck, or null.
+   * Splits a compound into runs (each a list of atom indexes, in order): `keep`'s run
+   * stays on this body, each other run is a new static compound where it is. Returns
+   * each run's compound id, in the runs' order.
    */
-  const strike = (at: { x: number; y: number }, impulse: { x: number; y: number }, reach = 0): number | null => {
-    let best: { p: Piece; d: number } | null = null;
-    for (const p of [...pieces.values()].sort((a, b) => a.id - b.id)) {
-      const c = p.body.getPosition();
-      const dx = Math.abs(at.x - px(c.x));
-      const dy = Math.abs(at.y - px(c.y));
-      if (dx > p.w / 2 + reach || dy > p.h / 2 + reach) continue;
-      const d = Math.hypot(dx, dy);
-      if (!best || d < best.d) best = { p, d };
-    }
-    if (!best) return null;
-    // The point, kept on the piece's box: a blow from just beside it lands on its face.
-    const c = best.p.body.getPosition();
-    const x = clamp(at.x, px(c.x) - best.p.w / 2, px(c.x) + best.p.w / 2);
-    const y = clamp(at.y, px(c.y) - best.p.h / 2, px(c.y) + best.p.h / 2);
-    best.p.body.applyLinearImpulse({ x: m(impulse.x), y: m(impulse.y) }, { x: m(x), y: m(y) }, true);
-    return best.p.id;
+  const regroupAttached = (c: Compound, runs: number[][], keep: number): number[] => {
+    const p = c.body.getPosition();
+    const ox = px(p.x);
+    const oy = px(p.y);
+    const ids = runs.map((run, i) => (i === keep ? c.id : attachedCompound(run.map((j) => c.atoms[j]!), ox, oy)));
+    const kept = recentre(runs[keep]!.map((j) => c.atoms[j]!));
+    c.atoms = kept.atoms;
+    c.body.setTransform({ x: m(ox + kept.cx), y: m(oy + kept.cy) }, 0);
+    buildFixtures(c);
+    return ids;
   };
 
-  /** Props that met a live word fast enough this step: struck after the step (never inside the solver's callback). */
-  const propStrikes: { piece: number; prop: number }[] = [];
-  /** A prop–piece contact (a sensor): noted as a strike when it closes at propStrikeSpeed or more. True for any contact with a piece. */
+  /**
+   * An attached compound with no attachment left comes off the page (L2, L3): this
+   * body, this id, its atoms where they are, now dynamic and a prop. False (it stays,
+   * held by nothing but kept still) when maxDynamicProps are out.
+   */
+  const loosen = (c: Compound): boolean => {
+    if (c.loose || c.atoms.some((a) => a.attached) || props.size >= physics.maxDynamicProps) return false;
+    c.loose = true;
+    c.body.setType("dynamic");
+    buildFixtures(c);
+    c.body.setBullet(true);
+    c.body.setAwake(true);
+    const size = boundsOf(c.atoms);
+    props.set(c.id, { id: c.id, kind: "word", w: size.w, h: size.h, body: c.body, mode: "flying" });
+    posesAtStepStart.delete(c.id);
+    pieceEvents.push({ kind: "loose", id: c.id, atoms: c.atoms.map((a) => a.key) });
+    return true;
+  };
+
+  /** Each run with no attachment left falls loose (L3): a compound whose last attachment broke is loose whole. */
+  const settleRuns = (c: Compound, runs: number[][], keep: number): number[] => {
+    const ids = runs.length > 1 ? regroupAttached(c, runs, keep) : [c.id];
+    for (const id of ids) loosen(compounds.get(id)!);
+    return ids;
+  };
+
+  /**
+   * The atom a grab claimed (L1): out of its compound, which splits around it; the
+   * words beside it stay attached. False if no attached compound has it.
+   */
+  const takeAtom = (key: string): boolean => {
+    for (const c of [...compounds.values()].sort((a, b) => a.id - b.id)) {
+      if (c.loose) continue;
+      const k = c.atoms.findIndex((a) => a.key === key);
+      if (k < 0) continue;
+      const runs = [c.atoms.map((_, j) => j).filter((j) => j < k), c.atoms.map((_, j) => j).filter((j) => j > k)].filter((r) => r.length > 0);
+      if (runs.length === 0) removeCompound(c.id);
+      else settleRuns(c, runs, 0);
+      return true;
+    }
+    return false;
+  };
+
+  /** A box (centre, size, angle), document px. */
+  type Box2 = { x: number; y: number; w: number; h: number; angle: number };
+  const atomBox = (c: Compound, a: Atom): Box2 => {
+    const p = c.body.getPosition();
+    const angle = c.body.getAngle();
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    return { x: px(p.x) + a.lx * cos - a.ly * sin, y: px(p.y) + a.lx * sin + a.ly * cos, w: a.w, h: a.h, angle };
+  };
+
+  /**
+   * Where the segment from `a` to `b` first meets a box grown by `grow` px each way (in the box's frame): t in [0, 1]
+   * and the outward normal of the face it enters by (from inside at the start, the face
+   * it came from). Null if it never does.
+   */
+  const rayBox = (a: { x: number; y: number }, b: { x: number; y: number }, box: Box2, grow: { x: number; y: number }): { t: number; nx: number; ny: number } | null => {
+    const cos = Math.cos(box.angle);
+    const sin = Math.sin(box.angle);
+    const local = (p: { x: number; y: number }) => ({ x: (p.x - box.x) * cos + (p.y - box.y) * sin, y: -(p.x - box.x) * sin + (p.y - box.y) * cos });
+    const p0 = local(a);
+    const p1 = local(b);
+    const d = { x: p1.x - p0.x, y: p1.y - p0.y };
+    const hx = box.w / 2 + grow.x;
+    const hy = box.h / 2 + grow.y;
+    const world = (nx: number, ny: number) => ({ nx: nx * cos - ny * sin, ny: nx * sin + ny * cos });
+    if (Math.abs(p0.x) <= hx && Math.abs(p0.y) <= hy) {
+      const len = Math.hypot(d.x, d.y);
+      return len > 0 ? { t: 0, ...world(-d.x / len, -d.y / len) } : { t: 0, ...world(0, -1) };
+    }
+    let t0 = 0;
+    let t1 = 1;
+    let n = { x: 0, y: 0 };
+    for (const axis of ["x", "y"] as const) {
+      const h = axis === "x" ? hx : hy;
+      const o = p0[axis];
+      const dv = d[axis];
+      if (Math.abs(dv) < 1e-12) {
+        if (Math.abs(o) > h) return null;
+        continue;
+      }
+      const enter = Math.min((-h - o) / dv, (h - o) / dv);
+      const exit = Math.max((-h - o) / dv, (h - o) / dv);
+      if (enter > t0) {
+        t0 = enter;
+        n = axis === "x" ? { x: -Math.sign(dv), y: 0 } : { x: 0, y: -Math.sign(dv) };
+      }
+      t1 = Math.min(t1, exit);
+      if (t0 > t1) return null;
+    }
+    return { t: t0, ...world(n.x, n.y) };
+  };
+
+  /** The impulse a striker gives at a contact (L4): along the normal from its closing speed, friction-capped sideways. */
+  const impulseOf = (r: StrikeRecord, n: { nx: number; ny: number }, invTarget: number, vt: { x: number; y: number }): { x: number; y: number } | null => {
+    const t = pieceTuning();
+    const vrx = r.v.x - vt.x;
+    const vry = r.v.y - vt.y;
+    const vn = -(vrx * n.nx + vry * n.ny); // closing speed: the normal points out of the target, toward the striker
+    if (!(vn > 0) || !(r.mass > 0)) return null;
+    const mEff = 1 / (1 / r.mass + invTarget);
+    const jn = mEff * (1 + t.strikeRestitution) * vn;
+    let jx = -n.nx * jn;
+    let jy = -n.ny * jn;
+    const tx = vrx + vn * n.nx;
+    const ty = vry + vn * n.ny;
+    const vtan = Math.hypot(tx, ty);
+    if (vtan > 1e-9) {
+      const jt = Math.min(mEff * vtan, t.strikeFriction * jn);
+      jx += (tx / vtan) * jt;
+      jy += (ty / vtan) * jt;
+    }
+    return { x: jx, y: jy };
+  };
+
+  /** A dynamic body's inverse mass at a point along a normal (1/kg), and its velocity there (px/s). */
+  const bodyAt = (body: Body, at: { x: number; y: number }, n: { nx: number; ny: number }) => {
+    const c = body.getWorldCenter();
+    const rx = m(at.x) - c.x;
+    const ry = m(at.y) - c.y;
+    const rn = rx * n.ny - ry * n.nx;
+    const mass = body.getMass();
+    const inertia = body.getInertia();
+    const inv = mass > 0 ? 1 / mass + (inertia > 0 ? (rn * rn) / inertia : 0) : 0;
+    const v = body.getLinearVelocityFromWorldPoint({ x: m(at.x), y: m(at.y) });
+    return { inv, v: { x: px(v.x), y: px(v.y) } };
+  };
+
+  const capSpeed = (body: Body) => {
+    const v = body.getLinearVelocity();
+    const s = px(Math.hypot(v.x, v.y));
+    if (s > speedCapPx) body.setLinearVelocity({ x: (v.x * speedCapPx) / s, y: (v.y * speedCapPx) / s });
+  };
+
+  /**
+   * The blow on an attached compound's atom `k` at `at` (L3): its attachment takes what
+   * it can; the rest goes along the run each way (half each way when both have atoms).
+   * Each boundary on the way bends under that load × its lever from the contact: over
+   * its strength, it splits and that side's load is spent; else the next atom's
+   * attachment takes what it can, breaking and passing the rest on when it can't. The
+   * struck atom's run, if no attachment is left in it, is loose. Returns its id or null.
+   */
+  const loadPath = (c: Compound, k: number, r: StrikeRecord, at: { x: number; y: number }, n: { nx: number; ny: number }, blow: { x: number; y: number }): { loose: number | null; taken: number } => {
+    const atoms = c.atoms;
+    let load = Math.hypot(blow.x, blow.y);
+    let absorbed = 0;
+    const struck = atoms[k]!;
+    if (struck.attached) {
+      const a = attachStrength(struck);
+      if (load <= a) return { loose: null, taken: load };
+      load -= a;
+      absorbed += a;
+      struck.attached = false;
+      pieceEvents.push({ kind: "cracked", atom: struck.key });
+    }
+    const lx = at.x - px(c.body.getPosition().x);
+    const cuts: number[] = [];
+    const sides = ([-1, 1] as const).filter((dir) => (dir < 0 ? k > 0 : k < atoms.length - 1));
+    for (const dir of sides) {
+      let side = load / sides.length;
+      for (let j = k + dir; j >= 0 && j < atoms.length; j += dir) {
+        const b = dir > 0 ? j - 1 : j; // the boundary between atoms b and b + 1
+        const left = atoms[b]!;
+        const right = atoms[b + 1]!;
+        const bx = (left.lx + left.w / 2 + right.lx - right.w / 2) / 2;
+        // The lever: from the blow to the boundary, never under half its height (the boundary bends about its edge).
+        if (side * Math.max(Math.abs(bx - lx), Math.min(left.h, right.h) / 2) > cohesionStrength(left, right)) {
+          cuts.push(b);
+          pieceEvents.push({ kind: "cut", a: left.key, b: right.key });
+          break;
+        }
+        const a = atoms[j]!;
+        if (!a.attached) continue;
+        const s = attachStrength(a);
+        if (side <= s) break;
+        side -= s;
+        absorbed += s;
+        a.attached = false;
+        pieceEvents.push({ kind: "cracked", atom: a.key });
+      }
+    }
+    const ends = [...cuts].sort((x, y) => x - y);
+    const runs: number[][] = [];
+    let start = 0;
+    for (const b of ends) {
+      runs.push(atoms.map((_, j) => j).filter((j) => j >= start && j <= b));
+      start = b + 1;
+    }
+    runs.push(atoms.map((_, j) => j).filter((j) => j >= start));
+    const mine = runs.findIndex((run) => run.includes(k));
+    settleRuns(c, runs, mine);
+    if (!c.loose) return { loose: null, taken: Math.hypot(blow.x, blow.y) };
+    // The part of the blow its attachments didn't take, and no more than this free body would take from the striker.
+    const total = Math.hypot(blow.x, blow.y);
+    const free = impulseOf(r, n, bodyAt(c.body, at, n).inv, { x: 0, y: 0 });
+    const share = total > 0 ? Math.min(Math.max(0, total - absorbed), free ? Math.hypot(free.x, free.y) : 0) / total : 0;
+    if (share > 0) c.body.applyLinearImpulse({ x: m(blow.x * share), y: m(blow.y * share) }, { x: m(at.x), y: m(at.y) }, true);
+    capSpeed(c.body);
+    return { loose: c.id, taken: Math.min(total, absorbed + share * total) };
+  };
+
+  /**
+   * A strike (L4, L5): the first thing along the path from `from` to `to` takes it — a
+   * solid, a prop (not the striker, not one in the hand) or a live word — at the
+   * contact point, with the impulse along that face's normal. A prop takes it as a
+   * body; a live word through its attachment and cohesion (loadPath). A striking prop
+   * gets the reaction.
+   */
+  const strike = (r: StrikeRecord): StrikeResult => {
+    const grow = r.half ?? { x: 0, y: 0 };
+    type Target = { kind: "solid"; id: number; box: Box2 } | { kind: "prop"; id: number; box: Box2 } | { kind: "piece"; c: Compound; k: number; box: Box2 };
+    let best: { t: number; nx: number; ny: number; target: Target } | null = null;
+    const consider = (target: Target) => {
+      const h = rayBox(r.from, r.to, target.box, grow);
+      if (h && (!best || h.t < best.t)) best = { ...h, target };
+    };
+    const x0 = Math.min(r.from.x, r.to.x) - grow.x;
+    const x1 = Math.max(r.from.x, r.to.x) + grow.x;
+    const y0 = Math.min(r.from.y, r.to.y) - grow.y;
+    const y1 = Math.max(r.from.y, r.to.y) + grow.y;
+    for (const s of level.solidsIn(x0, y0, x1, y1)) consider({ kind: "solid", id: s.id, box: { x: s.x + s.w / 2, y: s.y + s.h / 2, w: s.w, h: s.h, angle: 0 } });
+    for (const prop of [...props.values()].sort((a, b) => a.id - b.id)) {
+      if (prop.id === r.prop || prop.mode === "carried") continue;
+      const c = compounds.get(prop.id);
+      if (c) for (const a of c.atoms) consider({ kind: "prop", id: prop.id, box: atomBox(c, a) });
+      else {
+        const p = prop.body.getPosition();
+        consider({ kind: "prop", id: prop.id, box: { x: px(p.x), y: px(p.y), w: prop.w, h: prop.h, angle: prop.body.getAngle() } });
+      }
+    }
+    for (const c of [...compounds.values()].sort((a, b) => a.id - b.id)) {
+      if (c.loose) continue;
+      c.atoms.forEach((a, k) => consider({ kind: "piece", c, k, box: atomBox(c, a) }));
+    }
+    const hit = best as { t: number; nx: number; ny: number; target: Target } | null;
+    if (!hit) return { hit: "none" };
+    const n = { nx: hit.nx, ny: hit.ny };
+    // On the target's own face: back from the grown face by the striker's half-size along the normal.
+    const back = Math.abs(n.nx) * grow.x + Math.abs(n.ny) * grow.y;
+    const at = { x: lerp(r.from.x, r.to.x, hit.t) - n.nx * back, y: lerp(r.from.y, r.to.y, hit.t) - n.ny * back };
+    const striker = r.prop !== undefined ? props.get(r.prop) : undefined;
+    const react = (j: { x: number; y: number }) => {
+      if (striker && striker.body.isDynamic()) striker.body.applyLinearImpulse({ x: m(-j.x), y: m(-j.y) }, { x: m(at.x), y: m(at.y) }, true);
+    };
+    const target = hit.target;
+    if (target.kind === "solid") return { hit: "solid", id: target.id, at };
+    if (target.kind === "prop") {
+      const body = props.get(target.id)!.body;
+      if (!body.isDynamic()) return { hit: "prop", id: target.id, at, impulse: { x: 0, y: 0 } };
+      const b = bodyAt(body, at, n);
+      const j = impulseOf(r, n, b.inv, b.v);
+      if (!j) return { hit: "prop", id: target.id, at, impulse: { x: 0, y: 0 } };
+      body.applyLinearImpulse({ x: m(j.x), y: m(j.y) }, { x: m(at.x), y: m(at.y) }, true);
+      capSpeed(body);
+      const struck = compounds.get(target.id);
+      if (struck?.loose && struck.atoms.length > 1) contactLoads.set(struck.id, [...(contactLoads.get(struck.id) ?? []), { x: at.x, y: at.y, jx: j.x, jy: j.y }]);
+      react(j);
+      return { hit: "prop", id: target.id, at, impulse: j };
+    }
+    const atom = target.c.atoms[target.k]!.key;
+    const j = impulseOf(r, n, 0, { x: 0, y: 0 });
+    if (!j) return { hit: "piece", id: target.c.id, atom, at, impulse: { x: 0, y: 0 }, taken: 0, loose: null };
+    react(j);
+    const id = target.c.id;
+    return { hit: "piece", id, atom, at, impulse: j, ...loadPath(target.c, target.k, r, at, n, j) };
+  };
+
+  // Props meeting attached words (sensors): noted in the solver's callback, struck after the step (L4, L5).
+  const sensorMeets = new Set<number>();
+  /** A contact with an attached word's sensor: noted for a prop not in the hand. True for any contact with one. */
   function pieceContact(contact: Contact): boolean {
-    const a = contact.getFixtureA().getUserData() as PieceData | PropData | null;
-    const b = contact.getFixtureB().getUserData() as PieceData | PropData | null;
-    const pieceOf = (d: typeof a) => (d !== null && "piece" in d ? d.piece : null);
-    const propOf = (d: typeof a) => (d !== null && "prop" in d ? d.prop : null);
-    const piece = pieceOf(a) ?? pieceOf(b);
-    if (piece === null) return false;
-    const prop = props.get(propOf(a) ?? propOf(b) ?? -1);
-    const p = pieces.get(piece);
-    const t = opts.pieces;
-    if (!prop || !p || !t || prop.mode === "carried") return true;
-    const v = prop.body.getLinearVelocity();
-    const w = p.body.getLinearVelocity();
-    if (Math.hypot(px(v.x - w.x), px(v.y - w.y)) >= t.propStrikeSpeed) propStrikes.push({ piece, prop: prop.id });
+    const a = contact.getFixtureA().getUserData() as AtomData | PropData | Geometry | null;
+    const b = contact.getFixtureB().getUserData() as AtomData | PropData | Geometry | null;
+    const isAtom = (d: typeof a): d is AtomData => d !== null && "atom" in d;
+    if (!isAtom(a) && !isAtom(b)) return false;
+    const other = isAtom(a) ? b : a;
+    if (other !== null && "prop" in other) {
+      const prop = props.get(other.prop);
+      if (prop && prop.mode !== "carried") sensorMeets.add(prop.id);
+    }
     return true;
   }
-  /** After a step: each noted prop strike gives the word the prop's momentum, and takes half of it from the prop. */
+  /** After a step: each prop that met an attached word strikes along its path this step, from where the step began. */
   const strikeWithProps = (): void => {
-    for (const { piece, prop: id } of propStrikes.splice(0)) {
-      const p = pieces.get(piece);
-      const prop = props.get(id);
-      if (!p || !prop || prop.mode === "carried") continue;
-      const mass = prop.body.getMass();
-      const v = prop.body.getLinearVelocity();
-      const w = p.body.getLinearVelocity();
-      const j = { x: mass * (v.x - w.x), y: mass * (v.y - w.y) };
-      // At the prop's centre, kept on the word's box.
-      const c = p.body.getPosition();
-      const pc = prop.body.getPosition();
-      const at = { x: clamp(pc.x, c.x - m(p.w / 2), c.x + m(p.w / 2)), y: clamp(pc.y, c.y - m(p.h / 2), c.y + m(p.h / 2)) };
-      p.body.applyLinearImpulse(j, at, true);
-      prop.body.applyLinearImpulse({ x: -j.x / 2, y: -j.y / 2 }, prop.body.getWorldCenter(), true);
+    if (!opts.pieces) {
+      sensorMeets.clear();
+      return;
     }
+    for (const id of [...sensorMeets].sort((a, b) => a - b)) {
+      const prop = props.get(id);
+      const start = posesAtStepStart.get(id)?.now;
+      const v0 = velocityAtStepStart.get(id);
+      if (!prop || !start || !v0 || prop.mode === "carried") continue;
+      const p = prop.body.getPosition();
+      const half = halfBounds(prop.w, prop.h, prop.body.getAngle());
+      strike({ from: { x: start.x, y: start.y }, to: { x: px(p.x), y: px(p.y) }, v: v0, mass: prop.body.getMass(), prop: id, half: { x: half.hw, y: half.hh } });
+    }
+    sensorMeets.clear();
   };
 
-  /** After a step: every weld whose reaction is over its strength breaks, in a fixed order. */
-  const breakWelds = (): void => {
-    const tuning = opts.pieces;
-    if (!tuning || pieces.size === 0) return;
-    const invDt = 1 / FIXED_DT;
-    const freed: { p: Piece; held: { x: number; y: number; spin: number } }[] = [];
-    for (const p of pieces.values()) {
-      const force = p.page.getReactionForce(invDt);
-      const torque = p.page.getReactionTorque(invDt);
-      const strength = tuning.pageWeld * weightOf(p);
-      if (force.length() <= strength && Math.abs(torque) <= strength * m(p.w / 2)) continue;
-      // What the weld gave the piece this step (its anchor is the centre: no lever),
-      // taken back: the piece leaves as if the weld had let go at the step's start.
-      const mass = p.body.getMass();
-      const inertia = p.body.getInertia();
-      freed.push({ p, held: { x: px((force.x * FIXED_DT) / mass), y: px((force.y * FIXED_DT) / mass), spin: inertia > 0 ? (torque * FIXED_DT) / inertia : 0 } });
+  // Contact impulses on loose compounds, for their fracture (L3).
+  const contactLoads = new Map<number, { x: number; y: number; jx: number; jy: number }[]>();
+  world.on("post-solve", (contact: Contact, impulse) => {
+    if (compounds.size === 0) return;
+    const fa = contact.getFixtureA();
+    const fb = contact.getFixtureB();
+    const wm = contact.getWorldManifold(null);
+    if (!wm) return;
+    const count = contact.getManifold().pointCount;
+    ([[fa, -1], [fb, 1]] as const).forEach(([f, sign]) => {
+      const d = f.getUserData() as PropData | null;
+      if (d === null || !("prop" in d)) return;
+      const c = compounds.get(d.prop);
+      if (!c || !c.loose || c.atoms.length < 2) return;
+      const list = contactLoads.get(c.id) ?? [];
+      for (let i = 0; i < count; i++) {
+        const jn = impulse.normalImpulses[i] ?? 0;
+        const pt = wm.points[i];
+        if (!pt || !(jn > 0)) continue;
+        // The normal points from A to B: B is pushed along it, A against it.
+        list.push({ x: px(pt.x), y: px(pt.y), jx: px(sign * wm.normal.x * jn), jy: px(sign * wm.normal.y * jn) });
+      }
+      contactLoads.set(c.id, list);
+    });
+  });
+
+  /**
+   * After a step, each loose compound under contact impulses (L3): the bending moment at
+   * each boundary between neighbouring atoms, as a free body takes the impulses; the
+   * boundary most over its strength splits (one a step, highest ratio first, then atom
+   * order). The left part keeps the body and id; the right is a new compound with the
+   * parent's velocity where it is.
+   */
+  const fractureLoose = (): void => {
+    for (const id of [...contactLoads.keys()].sort((a, b) => a - b)) {
+      const loads = contactLoads.get(id)!;
+      const c = compounds.get(id);
+      const prop = props.get(id);
+      if (!c || !prop || !c.loose || c.atoms.length < 2 || prop.mode === "carried") continue;
+      const p = c.body.getPosition();
+      const angle = c.body.getAngle();
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      const atoms = c.atoms;
+      const total = atoms.reduce((s, a) => s + a.mass, 0);
+      const cbar = atoms.reduce((s, a) => s + a.mass * a.lx, 0) / total;
+      const inertia = atoms.reduce((s, a) => s + a.mass * ((a.lx - cbar) ** 2 + (a.w * a.w + a.h * a.h) / 12), 0);
+      let worst: { b: number; ratio: number } | null = null;
+      for (let b = 0; b < atoms.length - 1; b++) {
+        const xb = (atoms[b]!.lx + atoms[b]!.w / 2 + atoms[b + 1]!.lx - atoms[b + 1]!.w / 2) / 2;
+        let moment = 0;
+        for (const l of loads) {
+          const dx = l.x - px(p.x);
+          const dy = l.y - px(p.y);
+          const at = dx * cos + dy * sin; // along the run
+          const jv = -l.jx * sin + l.jy * cos; // across it
+          const omega = (jv * (at - cbar)) / inertia;
+          let mb = 0;
+          for (let i = b + 1; i < atoms.length; i++) mb += atoms[i]!.mass * (jv / total + omega * (atoms[i]!.lx - cbar)) * (atoms[i]!.lx - xb);
+          if (at > xb) mb -= jv * (at - xb);
+          moment += mb;
+        }
+        const ratio = Math.abs(moment) / cohesionStrength(atoms[b]!, atoms[b + 1]!);
+        if (ratio > 1 && (!worst || ratio > worst.ratio)) worst = { b, ratio };
+      }
+      if (!worst || props.size >= physics.maxDynamicProps) continue;
+      const right = recentre(atoms.slice(worst.b + 1));
+      const left = recentre(atoms.slice(0, worst.b + 1));
+      const at = (lx: number, ly: number) => ({ x: px(p.x) + lx * cos - ly * sin, y: px(p.y) + lx * sin + ly * cos });
+      const vAt = (q: { x: number; y: number }) => c.body.getLinearVelocityFromWorldPoint({ x: m(q.x), y: m(q.y) });
+      const spin = c.body.getAngularVelocity();
+      const rc = at(right.cx, right.cy);
+      const lc = at(left.cx, left.cy);
+      const rv = vAt(rc);
+      const lv = vAt(lc);
+      const nid = nextId++;
+      const body = world.createBody({ type: "dynamic", position: { x: m(rc.x), y: m(rc.y) }, angle, allowSleep: true, bullet: true });
+      const child: Compound = { id: nid, body, atoms: right.atoms, loose: true };
+      compounds.set(nid, child);
+      buildFixtures(child);
+      body.setLinearVelocity(rv);
+      body.setAngularVelocity(spin);
+      const rs = boundsOf(child.atoms);
+      props.set(nid, { id: nid, kind: "word", w: rs.w, h: rs.h, body, mode: "flying" });
+      c.atoms = left.atoms;
+      c.body.setTransform({ x: m(lc.x), y: m(lc.y) }, angle);
+      buildFixtures(c);
+      c.body.setLinearVelocity(lv);
+      c.body.setAngularVelocity(spin);
+      const ls = boundsOf(c.atoms);
+      prop.w = ls.w;
+      prop.h = ls.h;
+      posesAtStepStart.delete(id);
+      pieceEvents.push({ kind: "split", from: id, id: nid, atoms: child.atoms.map((a) => a.key) });
     }
-    const cut: [string, Weld][] = [];
-    for (const [key, w] of welds) {
-      const pa = pieces.get(w.a)!;
-      const pb = pieces.get(w.b)!;
-      const strength = tuning.neighbourWeld * Math.min(weightOf(pa), weightOf(pb));
-      let force = 0;
-      for (const j of w.joints) force += j.getReactionForce(invDt).length();
-      if (force > strength) cut.push([key, w]);
-    }
-    for (const [key, w] of cut) {
-      for (const j of w.joints) world.destroyJoint(j);
-      welds.delete(key);
-      breaks.push({ kind: "neighbour", a: w.a, b: w.b });
-    }
-    for (const { p, held } of freed) {
-      const state = pieceState(p, held);
-      removePiece(p.id);
-      breaks.push({ kind: "page", piece: state });
-    }
+    contactLoads.clear();
+  };
+
+  /** Every atom of a compound (attached or loose) where it is now: key, centre, size, angle, and whether it's attached. */
+  const atomsOf = (id: number): AtomState[] => {
+    const c = compounds.get(id);
+    if (!c) return [];
+    return c.atoms.map((a) => {
+      const b = atomBox(c, a);
+      return { key: a.key, x: b.x, y: b.y, w: a.w, h: a.h, angle: b.angle, attached: a.attached };
+    });
   };
 
   /** A new carried prop at its spot (centre, px), or null when maxDynamicProps are out. */
@@ -662,7 +1023,11 @@ export const createPhysics = (opts: PhysicsOptions) => {
     const prop = get(id);
     world.destroyBody(prop.body);
     props.delete(id);
+    compounds.delete(id);
+    contactLoads.delete(id);
+    sensorMeets.delete(id);
     posesAtStepStart.delete(id);
+    velocityAtStepStart.delete(id);
     lastHit.delete(id);
     for (let i = hits.length - 1; i >= 0; i--) if (hits[i]!.prop === id) hits.splice(i, 1);
   };
@@ -686,10 +1051,12 @@ export const createPhysics = (opts: PhysicsOptions) => {
     for (const prop of props.values()) {
       const c = prop.body.getPosition();
       posesAtStepStart.set(prop.id, { now: { x: px(c.x), y: px(c.y), angle: prop.body.getAngle() }, prev: posesAtStepStart.get(prop.id)?.now });
+      const v = prop.body.getLinearVelocity();
+      velocityAtStepStart.set(prop.id, { x: px(v.x), y: px(v.y) });
     }
     world.step(FIXED_DT, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
-    breakWelds();
     strikeWithProps();
+    fractureLoose();
     for (const prop of props.values()) {
       if (prop.mode !== "carried" && prop.body.isAwake()) catchOnLine(prop);
     }
@@ -781,22 +1148,28 @@ export const createPhysics = (opts: PhysicsOptions) => {
     step,
     surfaces,
     push,
-    freeProp,
-    addPiece,
-    weldPieces,
-    removePiece,
+    addCompound,
+    removeCompound,
+    takeAtom,
     strike,
-    /** Every live piece, in id order. */
-    pieces: (): PieceState[] => [...pieces.values()].sort((a, b) => a.id - b.id).map((p) => pieceState(p)),
-    /** Live pieces and welds now (neighbour welds; each piece also has its page weld until it breaks). */
-    pieceCount: () => ({ pieces: pieces.size, welds: welds.size }),
-    /** The welds that broke since the last call, in the order they broke (and forgets them). */
-    takeBreaks: (): PieceBreak[] => breaks.splice(0),
+    /** Every compound's atoms where they are now (attached or loose), by id. */
+    atoms: atomsOf,
+    /** Compound ids, attached ones then loose ones, each in id order. */
+    compounds: (): { attached: number[]; loose: number[] } => {
+      const all = [...compounds.values()].sort((a, b) => a.id - b.id);
+      return { attached: all.filter((c) => !c.loose).map((c) => c.id), loose: all.filter((c) => c.loose).map((c) => c.id) };
+    },
+    /** Live words now: attached atoms (against maxPieces), and compounds attached and loose. */
+    pieceCount: () => ({ atoms: attachedAtomCount(), attached: [...compounds.values()].filter((c) => !c.loose).length, loose: [...compounds.values()].filter((c) => c.loose).length }),
+    /** What happened to the live words since the last call, in order (and forgets it). */
+    takeEvents: (): PieceEvent[] => pieceEvents.splice(0),
     /** Every prop, in id order. */
     props: (): PropState[] => [...props.values()].sort((a, b) => a.id - b.id).map(state),
     prop: (id: number): PropState => state(get(id)),
     mass: (id: number): number => {
       const prop = get(id);
+      const c = compounds.get(id);
+      if (c && prop.body.isKinematic()) return c.atoms.reduce((s, a) => s + a.mass, 0);
       return prop.body.isKinematic() ? prop.w * prop.h * physics.density[prop.kind] / (PX_PER_M * PX_PER_M) : prop.body.getMass();
     },
     /** The hits since the last call, in the order they happened (and forgets them). */
