@@ -17,7 +17,7 @@ import {
   TARGET_REACH_PX,
   type GrabGranularity,
 } from "@webwiz/content";
-import { createHud, createOutline, type DocumentLayer, type InspectCard, type PageBox, type ScreenLayer } from "@webwiz/render";
+import { createHud, createOutline, jayBody, type DocumentLayer, type InspectCard, type PageBox, type ScreenLayer } from "@webwiz/render";
 import type { Level, Wizard } from "@webwiz/sim";
 
 /** Targets are looked for again when the wizard has moved this far, px, or this long has passed, ms. */
@@ -172,14 +172,16 @@ export const createTargeting = (o: TargetingOptions) => {
         last = { x: w.x, y: w.y, at: now };
         stale = false;
         const r = TARGET_REACH_PX;
-        const near = level.platformsIn(w.x - r, w.y - r, w.x + w.w + r, w.y + w.h + r);
+        // In reach of his drawn body (220 px), not only the box at his feet.
+        const b = jayBody(w);
+        const near = level.platformsIn(b.x - r, b.y - r, b.x + b.w + r, b.y + b.h + r);
         targets = targetsInReach({
           reading: o.reading(),
           classifier: o.classifier,
           root: o.root,
           blockIds: near.map((p) => p.blockId),
-          solidsNear: level.solidsIn(w.x - r, w.y - r, w.x + w.w + r, w.y + w.h + r).length > 0,
-          wizard: { x: w.x, y: w.y, w: w.w, h: w.h },
+          solidsNear: level.solidsIn(b.x - r, b.y - r, b.x + b.w + r, b.y + b.h + r).length > 0,
+          wizard: b,
           reachPx: r,
           kinds: TARGET_KINDS,
           prefer: { kinds: ["image"], px: IMAGE_PREFERENCE_PX },

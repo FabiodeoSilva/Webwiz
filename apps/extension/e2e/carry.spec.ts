@@ -2,11 +2,10 @@
 // character; a prop in hand is drawn from the wizard as drawn, so its offset over him
 // stays the same frame by frame while he runs. Sloped surfaces are tested in sim.
 import type { Page, Worker } from "@playwright/test";
-import { articleUrl, expect, gameCall, gameStatus, test, toggleGame } from "./fixtures";
+import { articleUrl, expect, gameCall, gameStatus, test, toggleGame, WIZARD } from "./fixtures";
 import { headingPoint } from "./support/grab";
 
 const TOASTER = articleUrl("Toaster");
-const WIZARD = { w: 18, h: 44 };
 
 const status = async (sw: Worker) => (await gameStatus(sw, TOASTER))!;
 

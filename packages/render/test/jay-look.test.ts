@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { Window } from "happy-dom";
 import { beforeEach, describe, expect, it } from "vitest";
-import { JAY_HEIGHT_PX, JAY_PX_PER_UNIT, createJayDriver, createJayLook, jayRest, makeMovement, makeRig, parsePath, pathD, readJayArt, type ClipData, type JayInput } from "../src/jay/index.js";
+import { JAY_HEIGHT_PX, JAY_M_PER_PX, JAY_PX_PER_UNIT, createJayDriver, jayBody, createJayLook, jayRest, makeMovement, makeRig, parsePath, pathD, readJayArt, type ClipData, type JayInput } from "../src/jay/index.js";
 
 const clips = JSON.parse(readFileSync(new URL("../../../apps/extension/assets/jay/clips.json", import.meta.url), "utf8")) as ClipData;
 const svg = readFileSync(new URL("../../../apps/extension/assets/jay/jay-profile.svg", import.meta.url), "utf8");
@@ -49,6 +49,33 @@ describe("Jay's driver", () => {
   it("faces the wall he slides and the ledge he hangs from", () => {
     expect(run([{ contact: "wall", side: -1, facing: 1 }]).facing).toBe(-1);
     expect(run([{ contact: "ledge", side: 1, facing: -1, ledge: { dx: 8, dy: 46 } }]).facing).toBe(1);
+  });
+
+  it("hangs with his hands on the corner: his drawn feet move, the box doesn't", () => {
+    const f = run([{ contact: "ledge", side: 1, ledge: { dx: 8, dy: 46 } }]);
+    // The lab grips 0.47 m ahead of and 1.57 m above his feet; the corner is 8 px ahead and 46 px up.
+    expect(f.offset.x).toBeCloseTo(8 - 0.47 / JAY_M_PER_PX, 6);
+    expect(f.offset.y).toBeCloseTo(1.57 / JAY_M_PER_PX - 46, 6);
+    const hand = Math.max(f.pose.hand_l[1], f.pose.hand_r[1]);
+    expect(Math.abs(hand - 1.57)).toBeLessThan(0.08);
+    expect(run([{ contact: "ledge", side: -1, facing: 1, ledge: { dx: 8, dy: 46 } }]).offset.x).toBeCloseTo(-(8 - 0.47 / JAY_M_PER_PX), 6);
+    expect(run([{ vx: 200 }]).offset).toEqual({ x: 0, y: 0 });
+  });
+
+  it("steps by distance: his feet keep to the page", () => {
+    // A planted foot moves back exactly as fast as he moves forward (lab metres at his drawn size),
+    // at a walk and at a run: a gait timed by the clock matches one speed at most.
+    for (const vx of [120, 300]) {
+      const d = createJayDriver(movement, speeds);
+      const zs = Array.from({ length: 60 }, () => d.step({ ...still, vx }, 1 / 60).pose.ball_l[2]);
+      const slides = zs.slice(1).map((z, k) => (zs[k]! - z) / (1 / 60));
+      const planted = slides.filter((v) => Math.abs(v - vx * JAY_M_PER_PX) < 0.15 * vx * JAY_M_PER_PX);
+      expect(planted.length, `${vx} px/s`).toBeGreaterThan(8);
+    }
+  });
+
+  it("has a drawn body 220 px tall on the box's feet", () => {
+    expect(jayBody({ x: 10, y: 100, w: 54, h: 44 })).toEqual({ x: 10, y: 144 - JAY_HEIGHT_PX, w: 54, h: JAY_HEIGHT_PX });
   });
 
   it("gives finite poses at any frame time", () => {

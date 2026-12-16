@@ -6,7 +6,7 @@
 // DOM is byte-identical.
 import { readFileSync } from "node:fs";
 import type { Page, Worker } from "@playwright/test";
-import { articleUrl, expect, gameCall, gameStatus, pageLooks, serialize, test, toggleGame } from "./fixtures";
+import { articleUrl, expect, gameCall, gameStatus, pageLooks, serialize, test, toggleGame, WIZARD } from "./fixtures";
 
 const TOASTER = articleUrl("Toaster");
 const MESSAGES = JSON.parse(readFileSync(new URL("../public/_locales/en/messages.json", import.meta.url), "utf8")) as Record<string, { message: string }>;
@@ -45,24 +45,26 @@ test("a grabbed word leaves a hole: invisible, cut, its clicks caught; it heals 
   const page = await context.newPage();
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(TOASTER);
-  // A plain word of at least 8 letters in running text (wider than the wizard's feet box), on screen.
-  const word = await page.evaluate(() => {
+  // A plain word in running text, wider than the wizard's feet box (so he falls through its hole), on screen.
+  const word = await page.evaluate((minW) => {
     for (const p of document.querySelectorAll(".mw-parser-output > p")) {
       const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
       for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
         if (n.parentElement !== p) continue;
-        const m = /[A-Za-z]{8,}/.exec(n.data);
-        if (!m) continue;
-        const r = document.createRange();
-        r.setStart(n, m.index);
-        r.setEnd(n, m.index + m[0].length);
-        p.scrollIntoView({ block: "center" });
-        const b = r.getClientRects()[0]!;
-        return { text: m[0], x: b.left + scrollX, y: b.top + scrollY, w: b.width, h: b.height };
+        for (const m of n.data.matchAll(/[A-Za-z]{8,}/g)) {
+          const r = document.createRange();
+          r.setStart(n, m.index);
+          r.setEnd(n, m.index + m[0].length);
+          p.scrollIntoView({ block: "center" });
+          const rects = r.getClientRects();
+          const b = rects[0]!;
+          if (rects.length !== 1 || b.width < minW) continue;
+          return { text: m[0], x: b.left + scrollX, y: b.top + scrollY, w: b.width, h: b.height };
+        }
       }
     }
     throw new Error("no long word");
-  });
+  }, WIZARD.w + 12);
   const before = await serialize(page);
   const looks = await pageLooks(page);
   const inkBefore = await ink(page, word);
@@ -71,7 +73,7 @@ test("a grabbed word leaves a hole: invisible, cut, its clicks caught; it heals 
   await summon(page, serviceWorker);
   await gameCall(serviceWorker, TOASTER, "setHealAfter", 3);
   // Stand on the word, then take it from under his feet.
-  await gameCall(serviceWorker, TOASTER, "placeWizard", { x: word.x + word.w / 2 - 9, y: word.y - 60 });
+  await gameCall(serviceWorker, TOASTER, "placeWizard", { x: word.x + word.w / 2 - WIZARD.w / 2, y: word.y - 60 });
   await expect.poll(async () => (await status(serviceWorker)).wizard.onGround).toBe(true);
   const standingY = (await status(serviceWorker)).wizard.y;
   expect(standingY).toBeLessThan(word.y + word.h);

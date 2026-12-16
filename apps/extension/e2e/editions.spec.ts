@@ -6,10 +6,9 @@
 // search box releases the keyboard.
 import type { Page, Worker } from "@playwright/test";
 import { manifest } from "@webwiz/test-fixtures";
-import { expect, gameCall, gameStatus, test, toggleGame } from "./fixtures";
+import { expect, gameCall, gameStatus, test, toggleGame, WIZARD } from "./fixtures";
 
 /** The placeholder wizard's box (render's WIZARD_SIZE). */
-const WIZARD = { w: 18, h: 44 };
 
 const urlOf = (lang: string, pageName: string) => `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(pageName)}`;
 const status = async (sw: Worker, url: string) => (await gameStatus(sw, url))!;

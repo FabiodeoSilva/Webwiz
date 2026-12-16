@@ -3,11 +3,10 @@
 // <audio controls data-mw-tmh>). Standing on it plays nothing; F plays it (the key
 // press is the user activation), F again pauses it, and nothing travels.
 import type { Page, Worker } from "@playwright/test";
-import { articleUrl, expect, gameCall, gameStatus, serialize, test, toggleGame } from "./fixtures";
+import { articleUrl, expect, gameCall, gameStatus, serialize, test, toggleGame, WIZARD } from "./fixtures";
 
 const KETTLE = articleUrl("Kettle");
 /** The placeholder wizard's box (render's WIZARD_SIZE). */
-const WIZARD = { w: 18, h: 44 };
 const PLAYER = ".mw-parser-output audio[data-mw-tmh]";
 
 const status = async (sw: Worker) => (await gameStatus(sw, KETTLE))!;
@@ -36,9 +35,10 @@ test("standing on an audio player plays nothing; F plays it, F again pauses it",
       const a = document.querySelector(sel)!;
       a.scrollIntoView({ block: "center" });
       const r = a.getBoundingClientRect();
-      return { x: r.left + r.width / 2 + scrollX, y: r.top + scrollY };
+      return { x: r.right - 8 + scrollX, y: r.top + scrollY };
     }, PLAYER);
-    expect(await gameCall(sw, KETTLE, "placeWizard", { x: top.x - WIZARD.w / 2, y: top.y - WIZARD.h - 2 })).toBe(true);
+    // At the player's right end: in its middle his feet also touch the file's title link above it.
+    expect(await gameCall(sw, KETTLE, "placeWizard", { x: top.x - WIZARD.w, y: top.y - WIZARD.h - 2 })).toBe(true);
     await expect.poll(async () => (await status(sw)).wizard, { timeout: 10_000 }).toMatchObject({ onGround: true, ground: "solid" });
   };
   await stand();

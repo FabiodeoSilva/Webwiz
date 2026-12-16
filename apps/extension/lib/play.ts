@@ -18,7 +18,7 @@ import { DEFAULT_BINDINGS } from "@webwiz/content";
 import { createCommandLog } from "@webwiz/effects";
 import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
-import { CLIMB_MS, climbOffset, initialCamera, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type WizardPose } from "@webwiz/render";
+import { CLIMB_MS, climbOffset, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type WizardPose } from "@webwiz/render";
 import { FIXED_DT, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, stepBugs, stepSpiders, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
 import { createKeyInput, isTyping } from "./input";
 import type { Props, PropsStatus } from "./props";
@@ -414,7 +414,7 @@ export const startPlay = (o: PlayOptions) => {
     if (userScrolled && viewportStale) return;
     const w = world.wizard;
     const result = planCamera(camera, {
-      wizard: { x: drawn?.x ?? w.x, y: drawn?.y ?? w.y, w: w.w, h: w.h },
+      wizard: jayBody({ x: drawn?.x ?? w.x, y: drawn?.y ?? w.y, w: w.w, h: w.h }), // his drawn body, centred
       wizardVy: w.vy,
       view,
       doc: { width: world.level.width, height: world.level.height },

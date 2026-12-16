@@ -90,10 +90,10 @@ export type Tuning = {
   silkCutSpeed: number;
 };
 
-/** Values for S1 (wizard 18 × 44 px per Section 5.7); round 1's rulings: fall gravity × 1.7, top speed about +30% after a 0.4 s run-up. */
+/** Values for S1 (wizard 54 × 44 px per Section 5.7: his feet under a 220 px drawing, the owner's M3 ruling); round 1's rulings: fall gravity × 1.7, top speed about +30% after a 0.4 s run-up. */
 export const DEFAULT_TUNING: Tuning = {
   density: "A",
-  wizardWidth: 18,
+  wizardWidth: 54,
   wizardHeight: 44,
   walkSpeed: 220,
   runSpeed: 290, // +32%: "about 30%", on the panel slider's 10 px/s steps
@@ -236,6 +236,6 @@ export const TUNING_RANGES: Readonly<Record<TuningField, { min: number; max: num
   spiderClimbSpeed: { min: 10, max: 400, step: 10 },
   spiderChaseLines: { min: 0, max: 6, step: 1 },
   silkCutSpeed: { min: 0, max: 800, step: 10 },
-  wizardWidth: { min: 10, max: 40, step: 1 },
+  wizardWidth: { min: 10, max: 80, step: 1 },
   wizardHeight: { min: 24, max: 80, step: 1 },
 };

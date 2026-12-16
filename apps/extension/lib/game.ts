@@ -50,6 +50,7 @@ import {
   createJayDriver,
   createJayLook,
   jayRest,
+  JAY_HEIGHT_PX,
   readJayArt,
   makeMovement,
   makeRig,
@@ -494,7 +495,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         wizard.moveTo(x, y);
         wizard.size(w, h);
         wizard.pose(pose);
-        reach.moveTo(x + w / 2, y + h / 2);
+        // His reach is around his drawn body, not the box at his feet.
+        reach.moveTo(x + w / 2, y + h - JAY_HEIGHT_PX / 2);
         if (look) {
           const now = win.performance.now();
           // After a pause, a new page or a teleport (respawn, bring-him-here), no cosmetic state carries over.
@@ -507,7 +509,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
           jay.last = now;
           jay.at = { x, y };
           const f = jay.driver.step(look, dt);
-          jay.look.place(w, h);
+          jay.look.place(w, h, f.offset);
           jay.look.draw(f.pose, f.facing, f.motion, dt);
         }
       },

@@ -7,9 +7,12 @@
 // The pointer is followed with a passive listener only; its document position is its
 // last viewport position plus the scroll play last read after a frame, so nothing here
 // reads layout (ADR-019).
-import { AIM_RECENT_MS, REACH_RING_PX } from "@webwiz/content";
+import { AIM_RECENT_MS, DEFAULT_TUNING, REACH_RING_PX } from "@webwiz/content";
 import type { Disposables } from "@webwiz/platform";
-import { createReachRing, type DocumentLayer } from "@webwiz/render";
+import { createReachRing, JAY_HEIGHT_PX, type DocumentLayer } from "@webwiz/render";
+
+/** The ring around his drawn body: REACH_RING_PX's margin past his box, kept for a 220 px body (M3). */
+export const RING_PX = REACH_RING_PX + (JAY_HEIGHT_PX - DEFAULT_TUNING.wizardHeight) / 2;
 
 type Point = { x: number; y: number };
 
@@ -31,7 +34,7 @@ export type ReachOptions = {
 
 export const createReach = (o: ReachOptions) => {
   const { win } = o;
-  const ring = createReachRing(o.layer, REACH_RING_PX);
+  const ring = createReachRing(o.layer, RING_PX);
   o.disposables.add(() => ring.destroy());
   /** The pointer in the viewport, and when it last moved; null once it leaves the window. */
   let client: (Point & { at: number }) | null = null;
@@ -45,7 +48,7 @@ export const createReach = (o: ReachOptions) => {
   const inRing = (): Point | null => {
     const p = pointer();
     if (!p || !centre) return null;
-    return Math.hypot(p.x - centre.x, p.y - centre.y) <= REACH_RING_PX ? p : null;
+    return Math.hypot(p.x - centre.x, p.y - centre.y) <= RING_PX ? p : null;
   };
   const update = () => ring.setShown(o.active() && inRing() !== null);
 
@@ -76,7 +79,7 @@ export const createReach = (o: ReachOptions) => {
   o.disposables.listen(o.layer.root, "click", (event) => {
     const e = event as MouseEvent;
     const at = { x: e.pageX, y: e.pageY };
-    if (!centre || Math.hypot(at.x - centre.x, at.y - centre.y) > REACH_RING_PX) return; // a catcher's own, outside
+    if (!centre || Math.hypot(at.x - centre.x, at.y - centre.y) > RING_PX) return; // a catcher's own, outside
     e.stopPropagation(); // ours: the page's listeners don't hear a click it never got
     if (!o.active() || e.button !== 0) return;
     win.clearTimeout(timer);

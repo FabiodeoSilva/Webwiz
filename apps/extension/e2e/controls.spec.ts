@@ -4,12 +4,11 @@
 // link; the mouse grabs a character inside the reach ring (a word on a double click)
 // and reaches the page outside it. One outline marks what E or the pointer would take.
 import type { Page, Worker } from "@playwright/test";
-import { articleUrl, expect, gameCall, gameStatus, test, toggleGame, workerState } from "./fixtures";
+import { articleUrl, expect, gameCall, gameStatus, test, toggleGame, workerState, WIZARD } from "./fixtures";
 import { headingPoint } from "./support/grab";
 
 const TOASTER = articleUrl("Toaster");
 /** The placeholder wizard's box (render's WIZARD_SIZE). */
-const WIZARD = { w: 18, h: 44 };
 
 type Point = { x: number; y: number };
 

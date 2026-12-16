@@ -4,12 +4,11 @@
 // level rescans. After two presses and a dismiss, the page is byte for byte what the
 // same two clicks make of it with no game at all: the game added nothing of its own.
 import type { Page, Worker } from "@playwright/test";
-import { articleUrl, expect, gameCall, gameStatus, serialize, test, toggleGame } from "./fixtures";
+import { articleUrl, expect, gameCall, gameStatus, serialize, test, toggleGame, WIZARD } from "./fixtures";
 import { installCollapsible } from "./support/collapsible";
 
 const TOASTER = articleUrl("Toaster");
 /** The placeholder wizard's box (render's WIZARD_SIZE). */
-const WIZARD = { w: 18, h: 44 };
 
 const status = async (sw: Worker) => (await gameStatus(sw, TOASTER))!;
 

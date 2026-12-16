@@ -1,8 +1,8 @@
-// The skeleton's placeholder wizard: an 18 × 44 px box (extension doc, Section 5.7),
+// The skeleton's placeholder wizard: a 54 × 44 px box, his feet (extension doc, Section 5.7),
 // positioned by transform in document coordinates. Real sprites come with the art.
 import type { DocumentLayer } from "./document-layer.js";
 
-export const WIZARD_SIZE = { w: 18, h: 44 } as const;
+export const WIZARD_SIZE = { w: 54, h: 44 } as const;
 
 /** B2-06: standing (or running, falling), hanging from a ledge, or climbing onto it; B4: crouched or sliding. */
 export type WizardPose = "stand" | "hang" | "climb" | "crouch" | "slide";

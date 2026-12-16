@@ -49,10 +49,10 @@ describe("document layer (ADR-007, Section 5.10)", () => {
 });
 
 describe("placeholder wizard", () => {
-  it("is an 18 × 44 px box moved by transform, in document coordinates", () => {
+  it("is a 54 × 44 px box moved by transform, in document coordinates", () => {
     const layer = createDocumentLayer(doc, "ww-1");
     const wizard = createPlaceholderWizard(layer);
-    expect(WIZARD_SIZE).toEqual({ w: 18, h: 44 });
+    expect(WIZARD_SIZE).toEqual({ w: 54, h: 44 });
     wizard.moveTo(120, 340);
     expect(wizard.el.style.transform).toBe("translate3d(120px, 340px, 0px)");
     expect(wizard.position()).toEqual({ x: 120, y: 340 });
