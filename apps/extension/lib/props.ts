@@ -38,6 +38,7 @@ import {
 } from "@webwiz/protocol";
 import { JAY_CARRY_PX, createPropView, isImageUrl, setPageLook, type DocumentLayer, type PageBox, type PageLook, type PropLook, type PropView } from "@webwiz/render";
 import { createPhysics, type ClassifierRule, type Hit, type Hitter, type Level, type Physics, type PropSurface, type Strike, type Wizard } from "@webwiz/sim";
+import { clearance, type InTheWay } from "./clearance";
 import { createHoles, type HolesStatus } from "./holes";
 import { createPieces, type FreedPiece, type PiecesStatus } from "./pieces";
 
@@ -854,16 +855,19 @@ export const createProps = (o: PropsOptions) => {
       }
       if (props.size > 0 || (pieces !== null && pieces.count() > 0)) physics.step();
       if (pieces) pieces.broke(physics.takeBreaks());
-      /** Healing waits until nothing else is in the hole: the wizard, or another prop (ADR-023). */
+      /** Healing waits until nothing else is in the hole: the wizard, or another prop (ADR-023); a broken word in it heals now. */
       const clear = (p: Prop): boolean => {
-        if (p.hole === null) return true;
-        const boxes: PageBox[] = [{ x: wizard.x, y: wizard.y, w: wizard.w, h: wizard.h }];
+        const hole = p.hole;
+        if (hole === null) return true;
+        const others: InTheWay<Prop>[] = [];
         for (const q of props.values()) {
           if (q === p || q.body === null) continue;
           const s = physics!.prop(q.body);
-          boxes.push({ x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h });
+          others.push({ key: q, box: { x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h }, piece: q.piece, resting: q.phase === "resting" && q.target !== null });
         }
-        return !holes.blocked(p.hole, boxes);
+        const c = clearance((boxes) => holes.blocked(hole, boxes), { x: wizard.x, y: wizard.y, w: wizard.w, h: wizard.h }, others);
+        for (const q of c.healNow) heal(q);
+        return c.clear;
       };
       for (const p of [...props.values()]) {
         if (p.phase === "flying") watchFlight(p);
