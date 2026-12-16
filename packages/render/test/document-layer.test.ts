@@ -59,3 +59,26 @@ describe("placeholder wizard", () => {
     expect(layer.root.contains(wizard.el)).toBe(true);
   });
 });
+
+describe("the placeholder wizard's poses (B2-06)", () => {
+  it("hangs from a ledge, climbs, and stands again", () => {
+    const wizard = createPlaceholderWizard(createDocumentLayer(doc, "ww-pose"));
+    const classes = () => [...wizard.el.classList].sort();
+    wizard.pose("hang");
+    expect(classes()).toEqual(["hanging", "wizard"]);
+    wizard.pose("climb");
+    expect(classes()).toEqual(["climbing", "wizard"]);
+    wizard.pose("stand");
+    expect(classes()).toEqual(["wizard"]);
+  });
+
+  it("crouches and slides in a shorter box (B4)", () => {
+    const wizard = createPlaceholderWizard(createDocumentLayer(doc, "ww-crouch"));
+    wizard.size(18, 26);
+    wizard.pose("crouch");
+    expect([...wizard.el.classList].sort()).toEqual(["crouching", "wizard"]);
+    expect([wizard.el.style.width, wizard.el.style.height]).toEqual(["18px", "26px"]);
+    wizard.pose("slide");
+    expect([...wizard.el.classList].sort()).toEqual(["sliding", "wizard"]);
+  });
+});

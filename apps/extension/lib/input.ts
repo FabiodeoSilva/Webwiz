@@ -36,16 +36,24 @@ export const isBagKey = (
 export const createKeyInput = (bindings: Readonly<Record<string, Action>>) => {
   const held = new Map<string, Action>(); // code → action, for keys down now
   const directions: ("left" | "right")[] = []; // held directions, last pressed last
-  let current = { x: 0 as -1 | 0 | 1, jump: false, crouch: false };
+  let current = { x: 0 as -1 | 0 | 1, jump: false, crouch: false, sprint: false, low: false };
   let queue: Command[] = [];
 
   const sync = () => {
     const holding = (a: Action) => [...held.values()].includes(a);
     const last = directions.at(-1);
-    const next = { x: (last === "left" ? -1 : last === "right" ? 1 : 0) as -1 | 0 | 1, jump: holding("jump"), crouch: holding("drop") };
+    const next = {
+      x: (last === "left" ? -1 : last === "right" ? 1 : 0) as -1 | 0 | 1,
+      jump: holding("jump"),
+      crouch: holding("drop"),
+      sprint: holding("sprint"),
+      low: holding("crouch"),
+    };
     if (next.x !== current.x) queue.push({ t: "move", x: next.x });
     if (next.jump !== current.jump) queue.push({ t: "jump", down: next.jump });
     if (next.crouch !== current.crouch) queue.push({ t: "crouch", down: next.crouch });
+    if (next.sprint !== current.sprint) queue.push({ t: "sprint", down: next.sprint });
+    if (next.low !== current.low) queue.push({ t: "low", down: next.low });
     current = next;
   };
 

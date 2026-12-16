@@ -20,6 +20,22 @@ const CSS = `
   border-left: 14px solid transparent; border-right: 14px solid transparent;
   border-bottom: 20px solid #2c2466;
 }
+/* B2-06: hanging from a ledge, both arms up to its top; climbing, one arm up and the body tucked. */
+.wizard.hanging, .wizard.climbing { border-radius: 3px 3px 6px 6px; }
+.wizard.hanging::after, .wizard.climbing::after {
+  content: ""; position: absolute; top: -4px; left: -4px; width: 20px; height: 14px;
+  border-left: 3px solid #4b3f9e; border-right: 3px solid #4b3f9e; border-top: 3px solid #f5d76e;
+}
+.wizard.hanging::before { top: -10px; }
+.wizard.climbing::after { border-left-color: transparent; }
+.wizard.climbing { transform-origin: 50% 100%; }
+/* B4: crouched, the hat sits lower; sliding, he leans back with a streak behind. */
+.wizard.crouching::before, .wizard.sliding::before { top: -12px; }
+.wizard.sliding { border-radius: 10px 4px 3px 3px; }
+.wizard.sliding::after {
+  content: ""; position: absolute; bottom: 2px; right: 100%; width: 22px; height: 3px;
+  background: linear-gradient(to left, #f5d76e, transparent);
+}
 .remote {
   position: absolute; top: 0; left: 0;
   will-change: transform;

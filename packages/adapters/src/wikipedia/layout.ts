@@ -180,6 +180,18 @@ export const groupLines = (fragments: readonly Fragment[]): Line[] => {
   return lines.map(({ widest: _w, textTop: _t, textBottom: _b, hasText: _h, ...line }) => line);
 };
 
+// A number per element, kept across rescans and shared by every scanner (the article's
+// and the rest's): a solid's or rule's `source`, so a ledge follows its element through
+// a reflow and not a stranger in its place (B2-05).
+const sourceIds = new WeakMap<Element, number>();
+let nextSource = 1;
+const sourceOf = (el: Element | undefined): number | undefined => {
+  if (!el) return undefined;
+  let id = sourceIds.get(el);
+  if (id === undefined) sourceIds.set(el, (id = nextSource++));
+  return id;
+};
+
 export type BlockPlatformOptions = {
   blockId: number;
   textLength: number;
@@ -664,6 +676,10 @@ export const createScanner = (o: ScannerOptions): Scanner => {
   };
   /** The solids' elements, by box (rounded to half pixels). */
   const owners = new Map<string, Element>();
+  const sourced = (s: SolidInput): SolidInput => {
+    const source = sourceOf(owners.get(boxKey(s)));
+    return source === undefined ? s : { ...s, source };
+  };
   const boxKey = (b: { x: number; y: number; w: number; h: number }) =>
     `${Math.round(b.x * 2) / 2},${Math.round(b.y * 2) / 2},${Math.round(b.w * 2) / 2},${Math.round(b.h * 2) / 2}`;
   const addSolid = (solid: SolidInput, el: Element) => {
@@ -945,13 +961,17 @@ export const createScanner = (o: ScannerOptions): Scanner => {
     },
     levelInput: () => {
       const lines = (candidates ?? []).flatMap((b) => platforms.get(b.index) ?? []);
-      if (geometryOf(density) !== "visible") return { platforms: lines, solids, ...pageSize() };
+      if (geometryOf(density) !== "visible") return { platforms: lines, solids: solids.map((s) => sourced(s)), ...pageSize() };
       const adopt = (made: { x: number; y: number; w: number; h: number }, from: SolidInput) => {
         const owner = owners.get(boxKey(from));
         if (owner && !owners.has(boxKey(made))) owners.set(boxKey(made), owner);
       };
       merged ??= rulesOf(mergeThinSolids(solids, RULE_MAX_PX, adopt), (rule, from) => adopt(ruleBox(rule), from)); // a rule's element: by its ruleBox
-      return { platforms: [...lines, ...merged.platforms], solids: merged.solids, ...pageSize() };
+      const rules = merged.platforms.map((p) => {
+        const source = sourceOf(owners.get(boxKey(ruleBox(p))));
+        return source === undefined ? p : { ...p, source };
+      });
+      return { platforms: [...lines, ...rules], solids: merged.solids.map((s) => sourced(s)), ...pageSize() };
     },
     setDensity: (d) => {
       density = d;

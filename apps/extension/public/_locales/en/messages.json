@@ -127,6 +127,46 @@
     "message": "Seconds before a hole heals",
     "description": "S1 playtest build only: the tuning panel. A thrown prop rests this long, then floats home once its hole is clear."
   },
+  "tuning_wallSlideSpeed": {
+    "message": "Wall slide speed (px/s)",
+    "description": "S1 playtest build only: the tuning panel. The fastest the wizard slides down a wall he presses toward."
+  },
+  "tuning_wallJumpSpeed": {
+    "message": "Wall jump speed (px/s)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_wallJumpAngle": {
+    "message": "Wall jump angle (degrees)",
+    "description": "S1 playtest build only: the tuning panel. Up from the horizontal, away from the wall."
+  },
+  "tuning_wallJumpLock": {
+    "message": "Wall jump lock (s)",
+    "description": "S1 playtest build only: the tuning panel. After a wall jump, sideways keys are ignored this long."
+  },
+  "tuning_ledgeReach": {
+    "message": "Ledge reach (px)",
+    "description": "S1 playtest build only: the tuning panel. How far beside a ledge the wizard still catches it as he falls past."
+  },
+  "tuning_ledgeLetGoLock": {
+    "message": "Ledge let-go lock (s)",
+    "description": "S1 playtest build only: the tuning panel. After letting go of a ledge (down), no ledge is caught this long."
+  },
+  "tuning_sprintSpeed": {
+    "message": "Sprint speed (px/s)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_crouchSpeed": {
+    "message": "Crouch speed (px/s)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_crouchHeight": {
+    "message": "Crouch height (px)",
+    "description": "S1 playtest build only: the tuning panel."
+  },
+  "tuning_slideFriction": {
+    "message": "Slide friction (px/s\u00b2)",
+    "description": "S1 playtest build only: the tuning panel. How fast a slide slows to a crouch."
+  },
   "tuning_wizardWidth": {
     "message": "Wizard width (px)",
     "description": "S1 playtest build only: the tuning panel."
@@ -292,8 +332,20 @@
     "description": "Pause menu. Controls (ADR-025, M2 B1). Shown with the jump keys."
   },
   "control_drop": {
-    "message": "Drop through the ledge you stand on",
+    "message": "Drop through the line you stand on; let go of a ledge",
     "description": "Pause menu (M1 PR F). Controls (ADR-024, decision 1)."
+  },
+  "control_sprint": {
+    "message": "Sprint (hold)",
+    "description": "Pause menu and keys card: Shift held runs faster (ADR-025, B4)."
+  },
+  "control_crouch": {
+    "message": "Crouch (hold): lower and slower; stays down under a line",
+    "description": "Pause menu and keys card: C held (ADR-025, B4)."
+  },
+  "control_slide": {
+    "message": "Slide: crouch while sprinting",
+    "description": "Pause menu and keys card: both keys at once (ADR-025, B4)."
   },
   "control_grab": {
     "message": "Grab the outlined word, or throw (toward the pointer)",
@@ -347,6 +399,14 @@
       }
     }
   },
+  "control_doubleJump": {
+    "message": "Double jump: jump again in the air",
+    "description": "Pause menu and keys card (ADR-025, B3). Controls."
+  },
+  "control_ledge": {
+    "message": "Ledge grab: falling past an edge catches it; jump climbs up, down lets go",
+    "description": "Pause menu and keys card (ADR-025). Controls."
+  },
   "control_recenter": {
     "message": "Bring the camera back",
     "description": "Pause menu (M1 PR F). Controls."
@@ -374,6 +434,10 @@
   "keySpace": {
     "message": "Space",
     "description": "Pause menu (M1 PR F). Name of the space bar."
+  },
+  "keyShift": {
+    "message": "Shift",
+    "description": "A key's name in the controls list."
   },
   "keyTab": {
     "message": "Tab",

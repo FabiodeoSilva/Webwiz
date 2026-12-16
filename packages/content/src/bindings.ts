@@ -3,7 +3,7 @@
 // bindings will live in storage.sync.
 
 // One key, one meaning; no combos (ADR-024, decision 1).
-export type Action = "left" | "right" | "jump" | "drop" | "recenter" | "grab" | "putDown" | "cycle" | "inspect" | "interact" | "travel" | "bag" | "keys";
+export type Action = "left" | "right" | "jump" | "drop" | "sprint" | "crouch" | "recenter" | "grab" | "putDown" | "cycle" | "inspect" | "interact" | "travel" | "bag" | "keys";
 
 export const DEFAULT_BINDINGS: Readonly<Record<string, Action>> = {
   ArrowLeft: "left",
@@ -16,6 +16,9 @@ export const DEFAULT_BINDINGS: Readonly<Record<string, Action>> = {
   // Down only drops through the platform underfoot.
   ArrowDown: "drop",
   KeyS: "drop",
+  ShiftLeft: "sprint",
+  ShiftRight: "sprint",
+  KeyC: "crouch",
   // H recenters the camera (ADR-025: C is crouch from B4).
   KeyH: "recenter",
   // E grabs the outlined word or element, or throws what's held; R puts it down.

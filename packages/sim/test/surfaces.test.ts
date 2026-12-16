@@ -6,7 +6,7 @@
 import type { PropPhysics, Tuning } from "@webwiz/content";
 import { seededRng } from "@webwiz/protocol";
 import { describe, expect, it } from "vitest";
-import { FIXED_DT, buildLevel, createPhysics, createWorld, step, type Command, type LevelInput, type PropSurface, type StepEvent, type World } from "../src/index.js";
+import { groundOf, onGround, FIXED_DT, buildLevel, createPhysics, createWorld, step, type Command, type LevelInput, type PropSurface, type StepEvent, type World } from "../src/index.js";
 
 // The tests' own numbers (sim imports content for types only).
 const TUNING: Tuning = {
@@ -34,6 +34,12 @@ const TUNING: Tuning = {
   wallJumpSpeed: 760,
   wallJumpAngle: 60,
   wallJumpLock: 0.12,
+  ledgeReach: 10,
+  ledgeLetGoLock: 0.25,
+  sprintSpeed: 420,
+  crouchSpeed: 110,
+  crouchHeight: 26,
+  slideFriction: 500,
 };
 const PHYS: PropPhysics = {
   density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 },
@@ -88,8 +94,8 @@ describe("props as surfaces", () => {
   it("lands on a resting prop from above, with an event for its wobble", () => {
     const world = createWorld(level(), TUNING, { x: 100, y: 300 });
     const { events } = ride(world, 60, surface(7, 80, 160, 400));
-    expect(world.wizard.onGround).toBe(true);
-    expect(world.wizard.ground).toEqual({ kind: "prop", id: 7 });
+    expect(onGround(world.wizard)).toBe(true);
+    expect(groundOf(world.wizard)).toEqual({ kind: "prop", id: 7 });
     expect(feet(world)).toBeCloseTo(400, 6);
     expect(world.wizard.anchor).toBeNull();
     const landed = events.find((e) => e.t === "landedOnProp");
@@ -100,10 +106,10 @@ describe("props as surfaces", () => {
   it("stands on a falling prop: carried down and along with it", () => {
     const world = createWorld(level(), TUNING, { x: 100, y: 356 });
     ride(world, 5, surface(3, 80, 160, 400)); // land first
-    expect(world.wizard.ground).toEqual({ kind: "prop", id: 3 });
+    expect(groundOf(world.wizard)).toEqual({ kind: "prop", id: 3 });
     const x = world.wizard.x;
     const { last } = ride(world, 30, surface(3, 80, 160, 400, 2, 6)); // 120 px/s sideways, 360 px/s down
-    expect(world.wizard.onGround).toBe(true);
+    expect(onGround(world.wizard)).toBe(true);
     expect(feet(world)).toBeCloseTo(top(last) - last.dy, 6); // where the edge was at the last step's start, moved since
     expect(world.wizard.x).toBeCloseTo(x + 60, 6);
   });
@@ -113,7 +119,7 @@ describe("props as surfaces", () => {
     ride(world, 5, surface(3, 80, 160, 400));
     const { events } = ride(world, 2, surface(3, 80, 160, 400, 5, -4), (i) => (i === 1 ? [{ t: "jump", down: true }] : []));
     expect(events.some((e) => e.t === "jumped")).toBe(true);
-    expect(world.wizard.onGround).toBe(false);
+    expect(onGround(world.wizard)).toBe(false);
     expect(world.wizard.vx).toBeCloseTo(300, 6); // the prop's 300 px/s sideways
     expect(world.wizard.vy).toBeLessThan(-TUNING.jumpSpeed + 1); // and its rise
   });
@@ -123,7 +129,7 @@ describe("props as surfaces", () => {
     ride(world, 5, surface(3, 80, 160, 400));
     world.surfaces = [];
     step(world, [], FIXED_DT);
-    expect(world.wizard.onGround).toBe(false);
+    expect(onGround(world.wizard)).toBe(false);
   });
 
   it("walks off a prop's end", () => {
@@ -131,30 +137,30 @@ describe("props as surfaces", () => {
     ride(world, 5, surface(3, 80, 160, 400));
     ride(world, 30, surface(3, 80, 160, 400), () => [{ t: "move", x: 1 }]);
     expect(world.wizard.x).toBeGreaterThan(160);
-    expect(world.wizard.onGround).toBe(false);
+    expect(onGround(world.wizard)).toBe(false);
   });
 
   it("drops through a prop with down, and doesn't land on it again", () => {
     const world = createWorld(level(), TUNING, { x: 100, y: 356 });
     ride(world, 5, surface(3, 80, 160, 400));
     ride(world, 20, surface(3, 80, 160, 400), (i) => (i === 0 ? [{ t: "crouch", down: true }] : []));
-    expect(world.wizard.onGround).toBe(false);
+    expect(onGround(world.wizard)).toBe(false);
     expect(feet(world)).toBeGreaterThan(400);
   });
 
   it("passes up through a prop from below, then lands on it", () => {
     const world = createWorld(level({ platforms: [{ x0: 0, x1: 400, y: 500, blockId: 0, charStart: 0, charEnd: 9, kind: "line" }] }), TUNING, { x: 100, y: 456 });
     ride(world, 5, surface(3, 80, 160, 440));
-    expect(world.wizard.ground?.kind).toBe("platform");
+    expect(groundOf(world.wizard)?.kind).toBe("platform");
     ride(world, 90, surface(3, 80, 160, 440), (i) => (i === 0 ? [{ t: "jump", down: true }] : []));
-    expect(world.wizard.ground).toEqual({ kind: "prop", id: 3 });
+    expect(groundOf(world.wizard)).toEqual({ kind: "prop", id: 3 });
   });
 
   it("walks through a prop's side", () => {
     const world = createWorld(level({ platforms: [{ x0: 0, x1: 900, y: 500, blockId: 0, charStart: 0, charEnd: 9, kind: "line" }] }), TUNING, { x: 100, y: 456 });
     ride(world, 60, surface(3, 200, 260, 470), () => [{ t: "move", x: 1 }]);
     expect(world.wizard.x).toBeGreaterThan(300);
-    expect(world.wizard.ground?.kind).toBe("platform");
+    expect(groundOf(world.wizard)?.kind).toBe("platform");
   });
 });
 
@@ -166,13 +172,13 @@ describe("sloped props (ADR-024, decision 3)", () => {
     const ramp = edge(3, [80, 400], [380, 400 - 300 * TAN20]);
     const world = createWorld(level(), TUNING, { x: 100, y: 300 });
     ride(world, 40, ramp);
-    expect(world.wizard.ground).toEqual({ kind: "prop", id: 3 });
+    expect(groundOf(world.wizard)).toEqual({ kind: "prop", id: 3 });
     let worst = 0;
     for (let i = 0; i < 50; i++) {
       world.surfaces = [ramp];
       step(world, [{ t: "move", x: 1 }], FIXED_DT);
       if (world.wizard.x + world.wizard.w / 2 > 370) break;
-      expect(world.wizard.ground).toEqual({ kind: "prop", id: 3 });
+      expect(groundOf(world.wizard)).toEqual({ kind: "prop", id: 3 });
       worst = Math.max(worst, Math.abs(feet(world) - heightAt(ramp, world.wizard.x + world.wizard.w / 2)));
     }
     expect(worst).toBeLessThanOrEqual(1);
@@ -187,7 +193,7 @@ describe("sloped props (ADR-024, decision 3)", () => {
     for (let i = 0; i < 80 && world.wizard.x + world.wizard.w / 2 < 250; i++) {
       world.surfaces = [box];
       step(world, [{ t: "move", x: 1 }], FIXED_DT);
-      expect(world.wizard.ground).toEqual({ kind: "prop", id: 4 });
+      expect(groundOf(world.wizard)).toEqual({ kind: "prop", id: 4 });
       worst = Math.max(worst, Math.abs(feet(world) - heightAt(box, world.wizard.x + world.wizard.w / 2)));
     }
     expect(worst).toBeLessThanOrEqual(1);
@@ -198,7 +204,7 @@ describe("sloped props (ADR-024, decision 3)", () => {
     const floor = { x0: 0, x1: 2000, y: 500, blockId: 0, charStart: 0, charEnd: 9, kind: "line" } as const;
     const world = createWorld(level({ platforms: [floor] }), TUNING, { x: 121, y: 250 });
     ride(world, 120, steep);
-    expect(world.wizard.ground).toEqual({ kind: "platform", id: 0 });
+    expect(groundOf(world.wizard)).toEqual({ kind: "platform", id: 0 });
     expect(feet(world)).toBeCloseTo(500, 6);
   });
 });
@@ -210,7 +216,7 @@ describe("thin rules", () => {
     const world = createWorld(level({ platforms: [rule, floor] }), TUNING, { x: 100, y: 456 });
     for (let i = 0; i < 5; i++) step(world, [], FIXED_DT);
     for (let i = 0; i < 90; i++) step(world, i === 0 ? [{ t: "jump", down: true }] : [], FIXED_DT);
-    expect(world.wizard.ground).toEqual({ kind: "platform", id: 0 });
+    expect(groundOf(world.wizard)).toEqual({ kind: "platform", id: 0 });
     expect(feet(world)).toBeCloseTo(420, 6);
     expect(world.wizard.anchor).toBeNull(); // a rule holds no characters
   });

@@ -18,8 +18,8 @@ import { DEFAULT_BINDINGS } from "@webwiz/content";
 import { createCommandLog } from "@webwiz/effects";
 import type { BlockRef, ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
-import { initialCamera, planCamera, WIZARD_SIZE, type ScreenLayer } from "@webwiz/render";
-import { FIXED_DT, buildLevel, createWorld, fixedSteps, reanchor, step, type Level, type World } from "@webwiz/sim";
+import { climbOffset, initialCamera, planCamera, startClimb, WIZARD_SIZE, type Climb, type ScreenLayer, type WizardPose } from "@webwiz/render";
+import { FIXED_DT, buildLevel, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, step, type Level, type World } from "@webwiz/sim";
 import { createKeyInput, isTyping } from "./input";
 import type { Props, PropsStatus } from "./props";
 import type { LinkTravel, LinkTravelStatus } from "./links";
@@ -58,8 +58,8 @@ export type PlayOptions = {
   spawn: { x: number; y: number };
   disposables: Disposables;
   screen: ScreenLayer;
-  /** Draws the wizard at a document position (its box is w × h). */
-  draw(x: number, y: number, w: number, h: number): void;
+  /** Draws the wizard at a document position (its box is w × h), in a pose (B2-06). */
+  draw(x: number, y: number, w: number, h: number, pose: WizardPose): void;
   /** Where a throw aims: the pointer if the mouse moved lately, else null (forward). */
   aim(): { x: number; y: number } | null;
   /** Runs one frame's work; a crash in it ends the game. */
@@ -84,7 +84,8 @@ export type PlayOptions = {
 export type RescanTrigger = "resize" | "rootResize" | "image" | "fonts" | "appearance" | "content";
 
 export type PlayStatus = {
-  wizard: { x: number; y: number; onGround: boolean; ground: string | null };
+  /** `hanging`: from a ledge (ADR-025, B2); `contact`: decision 4's contact kind. */
+  wizard: { x: number; y: number; onGround: boolean; ground: string | null; hanging: boolean; contact: string };
   steps: number;
   camera: "attached" | "detached";
   /** `restStarted`: the article is scanned and the rest of the page has begun (ADR-024, decision 6).
@@ -167,6 +168,8 @@ export const startPlay = (o: PlayOptions) => {
   let accumulator = 0;
   let last: number | null = null;
   let prev = { x: o.spawn.x, y: o.spawn.y };
+  /** A ledge climb being drawn (B2-06): the sim has him on top already; the drawing catches up. */
+  let climb: Climb | null = null;
   let camera = initialCamera;
   let recenter = false;
   let userScrolled = false;
@@ -222,11 +225,7 @@ export const startPlay = (o: PlayOptions) => {
     if (renormalized) o.props.textChanged();
     if (renormalized) {
       world.level = level;
-      world.wizard.anchor = null;
-      world.wizard.onGround = false;
-      world.wizard.ground = null;
-      world.wizard.wall = 0; // the walls moved: the next step finds them again
-      world.wizard.wallCoyote = 0;
+      detach(world.wizard); // the text moved: air, every contact and lock cleared (ADR-025, decision 4)
     } else {
       reanchor(world, level);
     }
@@ -321,14 +320,22 @@ export const startPlay = (o: PlayOptions) => {
       // Planck steps the props first; the controller then reads this step's prop surfaces (ADR-023, decision 3).
       o.props.step(world.wizard);
       world.surfaces = o.props.surfaces();
+      world.wizard.hands = o.props.handsBusy() ? "carrying" : "empty"; // read from props (ADR-025, decision 4)
+      const hung = world.wizard.contact.kind === "ledge";
       for (const e of step(world, commands, FIXED_DT)) if (e.t === "landedOnProp") o.props.landedOn(e.prop, e.speed);
+      if (hung && world.wizard.contact.kind === "ground") climb = startClimb(prev, world.wizard, win.performance.now());
       if (grabbed) o.props.press(world.wizard, { kind: "grab", at: o.targeting.grabPoint(), aim: o.aim() });
       o.reactions.queue(o.props.takeHits(), world.level);
       frameNo++;
     }
     const w = world.wizard;
-    drawn = { x: prev.x + (w.x - prev.x) * plan.alpha, y: prev.y + (w.y - prev.y) * plan.alpha };
-    o.draw(drawn.x, drawn.y, w.w, w.h);
+    const now = win.performance.now();
+    const off = climbOffset(climb, now);
+    if (off.x === 0 && off.y === 0) climb = null;
+    // A climb draws from the hang, not between steps: the step that climbed is already in prev.
+    drawn = climb ? { x: w.x + off.x, y: w.y + off.y } : { x: prev.x + (w.x - prev.x) * plan.alpha, y: prev.y + (w.y - prev.y) * plan.alpha };
+    const pose = climb ? "climb" : w.contact.kind === "ledge" ? "hang" : w.locomotion === "slide" ? "slide" : w.posture === "crouch" ? "crouch" : "stand";
+    o.draw(drawn.x, drawn.y, w.w, w.h, pose);
     o.props.draw({ x: drawn.x, y: drawn.y, w: w.w, h: w.h });
     drawsThisFrame++;
   };
@@ -467,7 +474,7 @@ export const startPlay = (o: PlayOptions) => {
     raf = win.requestAnimationFrame(frame);
   };
   disposables.add(() => win.cancelAnimationFrame(raf));
-  o.draw(o.spawn.x, o.spawn.y, WIZARD_SIZE.w, WIZARD_SIZE.h);
+  o.draw(o.spawn.x, o.spawn.y, WIZARD_SIZE.w, WIZARD_SIZE.h, "stand");
   resume();
 
   // Input (Section 5.11): bound keys are ours, unless focus is in a text field or a
@@ -591,8 +598,8 @@ export const startPlay = (o: PlayOptions) => {
   const api = {
     status: (): PlayStatus => ({
       wizard: world
-        ? { x: world.wizard.x, y: world.wizard.y, onGround: world.wizard.onGround, ground: world.wizard.ground?.kind ?? null }
-        : { x: o.spawn.x, y: o.spawn.y, onGround: false, ground: null },
+        ? { x: world.wizard.x, y: world.wizard.y, onGround: onGround(world.wizard), ground: groundOf(world.wizard)?.kind ?? null, hanging: world.wizard.contact.kind === "ledge", contact: world.wizard.contact.kind }
+        : { x: o.spawn.x, y: o.spawn.y, onGround: false, ground: null, hanging: false, contact: "air" },
       steps: frameNo,
       camera: camera.mode,
       scan: { density: scanner.density, ...scanner.progress, restStarted: scanner.restStarted, complete: !scanning },
@@ -630,7 +637,7 @@ export const startPlay = (o: PlayOptions) => {
       if (world) {
         world.tuning = tuning;
         world.wizard.w = tuning.wizardWidth;
-        world.wizard.h = tuning.wizardHeight;
+        world.wizard.h = heightOf(world.wizard.posture, tuning);
       }
       if (densityChanged) api.setDensity(tuning.density);
     },
@@ -714,7 +721,8 @@ export const startPlay = (o: PlayOptions) => {
     /** End-to-end builds only: puts the wizard at a document point, falling (targeting tests). */
     place: (x: number, y: number): boolean => {
       if (!world) return false;
-      Object.assign(world.wizard, { x, y, vx: 0, vy: 0, onGround: false, ground: null, anchor: null, wall: 0, wallCoyote: 0, wallLock: 0 });
+      detach(world.wizard); // moved by hand (ADR-025, decision 4)
+      Object.assign(world.wizard, { x, y, vx: 0, vy: 0 });
       prev = { x, y };
       o.targeting.invalidate();
       return true;

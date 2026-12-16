@@ -3,7 +3,7 @@
 // platforms aren't walls. Levels are built by hand; time advances in 1/60 s steps.
 import type { Tuning } from "@webwiz/content";
 import { describe, expect, it } from "vitest";
-import { FIXED_DT, buildLevel, createWorld, step, type Command, type LevelInput, type StepEvent, type World } from "../src/index.js";
+import { onGround, wallOf, FIXED_DT, buildLevel, createWorld, step, type Command, type LevelInput, type StepEvent, type World } from "../src/index.js";
 
 // The tests' own copy of the tuning, so they don't move when the owner retunes content.
 const TUNING: Tuning = {
@@ -31,6 +31,12 @@ const TUNING: Tuning = {
   wallJumpSpeed: 760,
   wallJumpAngle: 60,
   wallJumpLock: 0.12,
+  ledgeReach: 10,
+  ledgeLetGoLock: 0.25,
+  sprintSpeed: 420,
+  crouchSpeed: 110,
+  crouchHeight: 26,
+  slideFriction: 500,
 };
 
 const level = (input: Partial<LevelInput> = {}) =>
@@ -58,14 +64,14 @@ describe("wall slide", () => {
     const world = besideWall();
     run(world, 1);
     expect(world.wizard.x + world.wizard.w).toBeCloseTo(500, 6);
-    expect(world.wizard.wall).toBe(1);
+    expect(wallOf(world.wizard)).toBe(1);
     expect(world.wizard.vy).toBe(TUNING.wallSlideSpeed);
   });
 
   it("doesn't slow a fall without holding toward the wall", () => {
     const world = besideWall(TUNING, 0);
     run(world, 0.4);
-    expect(world.wizard.wall).toBe(0);
+    expect(wallOf(world.wizard)).toBe(0);
     expect(world.wizard.vy).toBeGreaterThan(TUNING.wallSlideSpeed * 3);
   });
 
@@ -83,11 +89,11 @@ describe("wall slide", () => {
   it("the window's left and right edges are walls", () => {
     const right = createWorld(level(), TUNING, { x: 2000 - 18 - 1, y: 1000 });
     run(right, 1, [{ t: "move", x: 1 }]);
-    expect(right.wizard.wall).toBe(1);
+    expect(wallOf(right.wizard)).toBe(1);
     expect(right.wizard.vy).toBe(TUNING.wallSlideSpeed);
     const left = createWorld(level(), TUNING, { x: 1, y: 1000 });
     run(left, 1, [{ t: "move", x: -1 }]);
-    expect(left.wizard.wall).toBe(-1);
+    expect(wallOf(left.wizard)).toBe(-1);
     expect(left.wizard.vy).toBe(TUNING.wallSlideSpeed);
   });
 
@@ -98,7 +104,7 @@ describe("wall slide", () => {
     step(world, [{ t: "move", x: 1 }], FIXED_DT);
     for (let i = 0; i < 18; i++) {
       step(world, [], FIXED_DT);
-      expect(world.wizard.wall).toBe(0);
+      expect(wallOf(world.wizard)).toBe(0);
     }
     expect(world.wizard.vy).toBeGreaterThan(TUNING.wallSlideSpeed);
   });
@@ -106,8 +112,8 @@ describe("wall slide", () => {
   it("standing next to a wall isn't sliding", () => {
     const world = createWorld(level({ solids: [wall(500)] }), TUNING, { x: 500 - 18 - 1, y: 3000 - 44 });
     run(world, 0.5, [{ t: "move", x: 1 }]);
-    expect(world.wizard.onGround).toBe(true);
-    expect(world.wizard.wall).toBe(0);
+    expect(onGround(world.wizard)).toBe(true);
+    expect(wallOf(world.wizard)).toBe(0);
   });
 });
 
@@ -119,7 +125,7 @@ describe("wall jump", () => {
     run(world, 0.5);
     const events = run(world, FIXED_DT, [{ t: "jump", down: true }]);
     expect(events).toContainEqual({ t: "jumped" });
-    expect(world.wizard.wall).toBe(0);
+    expect(wallOf(world.wizard)).toBe(0);
     expect(world.wizard.facing).toBe(-1);
     // One step of gravity after the kick; sideways the kick holds during the lock.
     expect(world.wizard.vx).toBeCloseTo(-TUNING.wallJumpSpeed * Math.cos(angle), 6);
@@ -141,10 +147,10 @@ describe("wall jump", () => {
     const kick = world.wizard.vx;
     run(world, TUNING.wallJumpLock - 2 * FIXED_DT);
     expect(world.wizard.vx).toBe(kick);
-    expect(world.wizard.wall).toBe(0);
+    expect(wallOf(world.wizard)).toBe(0);
     // After the lock, holding toward it steers back and can catch the same wall again.
     run(world, 1);
-    expect(world.wizard.wall).toBe(1);
+    expect(wallOf(world.wizard)).toBe(1);
   });
 
   it("a jump pressed just before reaching the wall is buffered", () => {
@@ -163,7 +169,7 @@ describe("wall jump", () => {
     const world = besideWall();
     run(world, 0.5);
     run(world, FIXED_DT, [{ t: "move", x: 0 }]);
-    expect(world.wizard.wall).toBe(0);
+    expect(wallOf(world.wizard)).toBe(0);
     run(world, FIXED_DT, [{ t: "jump", down: true }]);
     expect(world.wizard.vx).toBeLessThan(0);
     expect(world.wizard.airJumpsLeft).toBe(TUNING.airJumps); // a wall jump, not the air jump
@@ -172,15 +178,15 @@ describe("wall jump", () => {
   it("landing ends the slide", () => {
     const world = createWorld(level({ solids: [wall(500)] }), TUNING, { x: 500 - 18 - 1, y: 3000 - 200 });
     run(world, 2, [{ t: "move", x: 1 }]);
-    expect(world.wizard.onGround).toBe(true);
-    expect(world.wizard.wall).toBe(0);
+    expect(onGround(world.wizard)).toBe(true);
+    expect(wallOf(world.wizard)).toBe(0);
   });
 
   it("landing ends the wall's coyote time: a second press after a ground jump is no wall kick", () => {
     const world = createWorld(level({ solids: [wall(500)] }), { ...TUNING, airJumps: 0 }, { x: 500 - 18 - 1, y: 3000 - 60 });
     step(world, [{ t: "move", x: 1 }], FIXED_DT);
-    for (let i = 0; i < 60 && !world.wizard.onGround; i++) step(world, [], FIXED_DT); // slides down onto the floor
-    expect(world.wizard.onGround).toBe(true);
+    for (let i = 0; i < 60 && !onGround(world.wizard); i++) step(world, [], FIXED_DT); // slides down onto the floor
+    expect(onGround(world.wizard)).toBe(true);
     step(world, [{ t: "move", x: -1 }, { t: "jump", down: true }], FIXED_DT); // a ground jump, away from the wall
     step(world, [{ t: "jump", down: false }], FIXED_DT);
     const vy = world.wizard.vy;
@@ -191,12 +197,12 @@ describe("wall jump", () => {
   it("landing ends a wall jump's lock: holding a direction runs at once", () => {
     // A low wall: kick off it onto the floor close by, still inside the lock.
     const world = createWorld(level({ solids: [{ x: 500, y: 2960, w: 100, h: 40, blockId: 0 }] }), { ...TUNING, wallJumpLock: 0.4 }, { x: 500 - 18, y: 2960 - 44 - 10 });
-    world.wizard.wall = 1;
-    world.wizard.wallSide = 1;
+    world.wizard.contact = { kind: "wall", side: 1, surface: { kind: "solid", id: 0 } };
+    world.wizard.lastWall = 1;
     world.wizard.vy = 100;
     step(world, [{ t: "move", x: 1 }, { t: "jump", down: true }, { t: "jump", down: false }], FIXED_DT); // a short, cut kick
-    for (let i = 0; i < 60 && !world.wizard.onGround; i++) step(world, [], FIXED_DT);
-    expect(world.wizard.onGround).toBe(true);
+    for (let i = 0; i < 60 && !onGround(world.wizard); i++) step(world, [], FIXED_DT);
+    expect(onGround(world.wizard)).toBe(true);
     expect(world.wizard.wallLock).toBe(0);
     step(world, [{ t: "move", x: -1 }], FIXED_DT);
     expect(world.wizard.vx).toBeLessThan(0);
@@ -210,7 +216,7 @@ describe("wall jump", () => {
     let jumps = 0;
     for (let i = 0; i < 60 * 6 && jumps < 40; i++) {
       const commands: Command[] = [];
-      if (world.wizard.wall === toward) {
+      if (wallOf(world.wizard) === toward) {
         toward = toward === 1 ? -1 : 1;
         commands.push({ t: "jump", down: false }, { t: "jump", down: true }, { t: "move", x: toward });
         jumps++;

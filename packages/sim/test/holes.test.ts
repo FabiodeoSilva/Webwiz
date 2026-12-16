@@ -32,6 +32,12 @@ const TUNING: Tuning = {
   wallJumpSpeed: 760,
   wallJumpAngle: 60,
   wallJumpLock: 0.12,
+  ledgeReach: 10,
+  ledgeLetGoLock: 0.25,
+  sprintSpeed: 420,
+  crouchSpeed: 110,
+  crouchHeight: 26,
+  slideFriction: 500,
 };
 const PHYS: PropPhysics = {
   density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 },
@@ -114,6 +120,7 @@ describe("the wizard and holes", () => {
 
   it("falls through a hole wider than his feet box", () => {
     const world = standing(100); // feet 100–118
+    world.tuning = { ...TUNING, ledgeReach: 0 }; // the cut ends out of reach (B2-04: a hole wider than he is has ledges)
     world.level.addHole(1, wordHole(95, 30));
     run(world, 1);
     expect(feet(world)).toBeCloseTo(700);
@@ -143,7 +150,7 @@ describe("the wizard and holes", () => {
   it("doesn't land in a hole, and lands again once it heals", () => {
     const l = level({ platforms: [line(0, 1000, 500), line(0, 1000, 700)] });
     l.addHole(1, wordHole(90, 40));
-    const world = createWorld(l, TUNING, { x: 100, y: 300 });
+    const world = createWorld(l, { ...TUNING, ledgeReach: 0 }, { x: 100, y: 300 }); // the cut ends out of reach (B2-04)
     run(world, 1);
     expect(feet(world)).toBeCloseTo(700);
     l.removeHole(1);

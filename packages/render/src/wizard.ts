@@ -4,9 +4,15 @@ import type { DocumentLayer } from "./document-layer.js";
 
 export const WIZARD_SIZE = { w: 18, h: 44 } as const;
 
+/** B2-06: standing (or running, falling), hanging from a ledge, or climbing onto it; B4: crouched or sliding. */
+export type WizardPose = "stand" | "hang" | "climb" | "crouch" | "slide";
+
 export type PlaceholderWizard = {
   el: HTMLElement;
   moveTo(x: number, y: number): void;
+  pose(p: WizardPose): void;
+  /** His box now (B4: shorter crouched), px. */
+  size(w: number, h: number): void;
   position(): { x: number; y: number };
 };
 
@@ -22,6 +28,16 @@ export const createPlaceholderWizard = (layer: DocumentLayer): PlaceholderWizard
       el.style.transform = `translate3d(${x}px, ${y}px, 0px)`;
     },
     position: () => ({ ...pos }),
+    pose(p) {
+      el.classList.toggle("hanging", p === "hang");
+      el.classList.toggle("climbing", p === "climb");
+      el.classList.toggle("crouching", p === "crouch");
+      el.classList.toggle("sliding", p === "slide");
+    },
+    size(w, h) {
+      el.style.width = `${w}px`;
+      el.style.height = `${h}px`;
+    },
   };
   wizard.moveTo(0, 0);
   return wizard;

@@ -19,8 +19,13 @@ describe("pause menu controls (M1 PR F)", () => {
   it("lists every bound action with all its keys, then the mouse in the reach ring, then pause (ADR-024, decision 1)", () => {
     const rows = controlsList(DEFAULT_BINDINGS, t);
     const bound = new Set(Object.values(DEFAULT_BINDINGS));
-    expect(rows).toHaveLength(bound.size + 1 + 3); // and the wall jump (ADR-025), on the jump keys
+    expect(rows).toHaveLength(bound.size + 4 + 3); // and the double jump, wall jump and ledge climb on the jump keys, and the slide (ADR-025)
+    expect(rows.find(([a]) => a === t("control_sprint"))?.[1]).toBe("Shift"); // left and right Shift: one name
+    expect(rows.find(([a]) => a === t("control_crouch"))?.[1]).toBe("C");
+    expect(rows.find(([a]) => a === t("control_slide"))?.[1]).toBe("Shift + C");
     expect(rows.find(([a]) => a === t("control_wallJump"))?.[1]).toBe("↑ / W / Space");
+    expect(rows.find(([a]) => a === t("control_ledge"))?.[1]).toBe("↑ / W / Space");
+    expect(rows.find(([a]) => a === t("control_doubleJump"))?.[1]).toBe("↑ / W / Space");
     expect(rows.find(([a]) => a === t("control_recenter"))?.[1]).toBe("H");
     expect(rows.find(([a]) => a === t("control_drop"))?.[1]).toBe("↓ / S");
     expect(rows.find(([a]) => a === t("control_putDown"))?.[1]).toBe("R");
