@@ -1,12 +1,21 @@
 // M3-C1: fixed-tick melee intent, separate from navigation and damage application.
-import { GROUND_KICK } from "@webwiz/content";
 import type { Command } from "@webwiz/protocol";
 import type { Rect } from "./bugs.js";
 import type { World, Wizard } from "./world.js";
 
 // F is a presentation action with its original wall-clock timing. X is not.
 export const KICK_TIMING = { windup: 65, contact: 100, commit: 140, total: 260 } as const;
-export { GROUND_KICK };
+/** C1 melee tuning. One simulation tick = 1/60 s. Kept apart from the F portal pose's wall-clock timing. */
+export const GROUND_KICK = {
+  startupTicks: 4,
+  activeTicks: 3,
+  recoveryTicks: 8,
+  bufferTicks: 5,
+  reachBeyondBodyPx: 5,
+  footAboveFloorPx: 5,
+  horizontalTolerancePx: 7,
+  verticalTolerancePx: 5,
+} as const;
 export const MELEE_TOTAL_TICKS = GROUND_KICK.startupTicks + GROUND_KICK.activeTicks + GROUND_KICK.recoveryTicks;
 export type KickAction = { tick: number; facing: -1 | 1; struck: boolean };
 export type MeleeImpact = { x: number; y: number; id: number };

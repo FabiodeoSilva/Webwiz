@@ -2,9 +2,10 @@
 // travels through the held link prop. happy-dom lays nothing out: the page here has
 // no links, so the only link the wizard touches is a prop.
 import type { Item } from "@webwiz/protocol";
-import type { Wizard } from "@webwiz/sim";
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
+import { KICK_TIMING, type Wizard } from "@webwiz/sim";
+import { PORTAL_KICK } from "@webwiz/render";
 import { createLinkTravel, PORTAL_KICK_COMMIT_MS } from "../lib/links";
 import type { LinkProp } from "../lib/props";
 
@@ -30,6 +31,12 @@ const setup = (touching: { held: boolean; resting: boolean; href?: string }, opt
   });
   return { links, went };
 };
+
+describe("the kick's timing", () => {
+  it("is one timing: the drawing's portal kick and the sim's melee pose", () => {
+    expect(PORTAL_KICK).toEqual(KICK_TIMING);
+  });
+});
 
 describe("F and V (ADR-024, decision 1)", () => {
   it("F never takes the held prop, even when it's the only link touched", () => {
@@ -213,9 +220,13 @@ describe("F portal kick — the same allowlisted target at contact", () => {
   it("rechecks the original page anchor against the allowlist, not a replacement or changed href", async () => {
     const win = new Window({ url: "https://en.wikipedia.org/wiki/Toaster" });
     const doc = win.document as unknown as Document;
-    doc.body.innerHTML = '<div class="mw-parser-output"><a href="/wiki/Tea">Tea</a></div>';
-    const root = doc.querySelector(".mw-parser-output")!;
-    const a = root.querySelector("a")!;
+    const root = doc.createElement("div");
+    root.className = "mw-parser-output";
+    const a = doc.createElement("a");
+    a.setAttribute("href", "/wiki/Tea");
+    a.textContent = "Tea";
+    root.append(a);
+    doc.body.append(root);
     const rect = { left: 100, top: 100, right: 130, bottom: 115, width: 30, height: 15, x: 100, y: 100, toJSON: () => ({}) } as DOMRect;
     a.getBoundingClientRect = () => rect;
     const createRange = doc.createRange.bind(doc);

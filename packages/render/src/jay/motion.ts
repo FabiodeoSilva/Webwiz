@@ -2,7 +2,6 @@
 // gaits, analytic two-bone IK with fixed bone lengths, foot planting and roll-through, and the
 // authored poses for jumps, walls, ledges, climbs, crouches and slides. Presentation only:
 // the sim owns position, velocity and contact; nothing here moves his box. Pure.
-import { KICK_TIMING } from "@webwiz/sim";
 import { add, clamp, len, lerp, mix, mod, mul, smooth, sub, JOINTS, type Joint, type Pose, type Rig, type Side, type Vec3 } from "./skeleton.js";
 
 const TAU = 2 * Math.PI;
@@ -98,9 +97,12 @@ const exactFoot = (p: Pose, s: Side, y: number, z: number, pitch = 0.48): number
   p[toe] = add(p[ball], [0, 0, leaf]);
   return len(p[ball], [T[0], y, z]);
 };
-/** A portal kick is a presentation action, not a controller move or damage event.
- * Shared timing is used by the interaction controller; the contact is held briefly. */
-export const PORTAL_KICK = KICK_TIMING;
+/**
+ * A portal kick is a presentation action, not a controller move or damage event. Its timing, ms
+ * (chamber, contact, commit, done), is shared with the interaction controller and is sim's
+ * KICK_TIMING (render has no runtime package imports; a test in the extension holds them equal).
+ */
+export const PORTAL_KICK = { windup: 65, contact: 100, commit: 140, total: 260 } as const;
 
 /** One planted support foot, chamber, rapid extension, hold, and recovery.
  * Target is in reference metres relative to the feet, forward and up.
