@@ -200,9 +200,15 @@ describe("P1: live pieces, weld and break", () => {
     const fast = s.physics.addProp({ kind: "word", x: w.x - 120, y: w.y, w: 30, h: 14 })!;
     s.physics.throwProp(fast, 1100, 0);
     s.ticks(30);
-    // The first word in its path: the one it overlaps from its left edge on (pieces are sensors, so an overlap counts).
-    const first = s.words.find((x) => x.line === 2 && x.x + x.w / 2 > w.x - 120 - 15)!;
+    // The fixture starts straddling two boxes. The one behind is separating, not
+    // an impact; the first word ahead is closing. An overlap alone is not a strike.
+    const spawnX = w.x - 120;
+    const behind = s.words.find((x) => x.line === 2 && x.x < spawnX && x.x + x.w / 2 > spawnX - 15)!;
+    const first = s.words.find((x) => x.line === 2 && x.x > spawnX && x.x - x.w / 2 < spawnX + 15)!;
+    expect(behind).toBeDefined();
+    expect(first).toBeDefined();
     expect(s.freed()[0]?.id).toBe(s.ids[s.words.indexOf(first)]);
+    expect(s.freed()[0]?.id).not.toBe(s.ids[s.words.indexOf(behind)]);
     expect(s.freed()[0]!.vx).toBeGreaterThan(150);
     const t = scene();
     const v = t.words.find((x) => x.line === 2 && x.x > 500)!;
