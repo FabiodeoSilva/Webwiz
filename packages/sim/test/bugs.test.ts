@@ -56,6 +56,14 @@ describe("spawning", () => {
     }
   });
 
+  it("frees slots occupied by distant enemies above a scrolled viewport", () => {
+    const { world, swarm } = scene([line(300, 1600, 100, 1)], 1000);
+    swarm.bugs.push(bug({ x: 1000, y: 92, platform: 1 }));
+    const events = stepBugs(world, swarm, { x: 0, y: 1500, w: 2000, h: 800 }, seededRng(1), FIXED_DT);
+    expect(events).toContainEqual({ t: "bugGone", id: 1, how: "far" });
+    expect(swarm.bugs).toEqual([]);
+  });
+
   it("the same seed, the same bugs", () => {
     const run = () => {
       const { world, swarm } = scene([line(700, 1300, 1900, 1)], 1000, { ...TUNING, bugSpawnEvery: 0.2 });

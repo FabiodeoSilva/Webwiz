@@ -7,10 +7,11 @@ describe("the drawn ledge climb (B2-06)", () => {
 
   it("starts where he hung", () => expect(climbOffset(c, 1000)).toEqual({ x: -9, y: 44 }));
 
-  it("is about 80 ms, easing out, and done after", () => {
-    expect(CLIMB_MS).toBe(80);
+  it("has a readable 300 ms ease in and out, and is done after", () => {
+    expect(CLIMB_MS).toBe(300);
+    expect(climbOffset(c, 1000 + CLIMB_MS / 4).y).toBeGreaterThan(33);
     const half = climbOffset(c, 1000 + CLIMB_MS / 2);
-    expect(half.y).toBeCloseTo(11); // a quarter of the gap left halfway: fast first
+    expect(half.y).toBeCloseTo(22); // midpoint of the path
     expect(climbOffset(c, 1000 + CLIMB_MS)).toEqual({ x: -0, y: 0 });
     expect(climbOffset(c, 5000)).toEqual({ x: -0, y: 0 });
   });

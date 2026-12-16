@@ -64,6 +64,21 @@ const ticks = (world: World, swarm: Swarm, seconds: number) => {
 const spider = (swarm: Swarm) => swarm.spiders[0] as Spider;
 
 describe("spawning", () => {
+  it("removes distant spiders above the scrolled viewport, even at the same horizontal position", () => {
+    const { world, swarm } = scene([line(300, 1600, 100, 1)]);
+    swarm.spiders.push(hanging(1, 1000, 100));
+    const events = stepSpiders(world, swarm, { x: 0, y: 1500, w: 2000, h: 800 }, seededRng(1), FIXED_DT);
+    expect(events).toContainEqual({ t: "spiderGone", id: 1, how: "far" });
+    expect(swarm.spiders).toEqual([]);
+  });
+
+  it("does not count a hole as an intervening line", () => {
+    const { world } = scene([line(300, 1600, 1500, 1)]);
+    expect(linesBetween(world, 900, 1400, 1600)).toBe(1);
+    world.level.addHole(1, [{ x: 880, y: 1490, w: 40, h: 20 }]);
+    expect(linesBetween(world, 900, 1400, 1600)).toBe(0);
+  });
+
   it("hanging under lines or on solids' sides, in view near him, never more than spiderMax; the same seed, the same spiders", () => {
     const run = () => {
       const tuning = { ...QUIET, spiderSpawnEvery: 0.2 };

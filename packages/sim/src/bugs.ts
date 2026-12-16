@@ -75,6 +75,14 @@ export const stepBugs = (world: World, swarm: Swarm, view: Rect, rng: () => numb
   const his = groundOf(w);
   const onLine = his?.kind === "platform" ? his.id : null;
 
+  // Free slots before deciding whether another bug can spawn.
+  const far = (b: Bug) => Math.abs(b.x + b.w / 2 - cx) > 2 * t.bugSpawnRange || (Math.abs(b.y + b.h / 2 - (w.y + w.h / 2)) > 2 * t.bugSpawnRange && (b.y + b.h < view.y || b.y > view.y + view.h));
+  swarm.bugs = swarm.bugs.filter((b) => {
+    if (!far(b)) return true;
+    events.push({ t: "bugGone", id: b.id, how: "far" });
+    return false;
+  });
+
   // Spawn: on a line in view, within range of him, not on top of him.
   swarm.spawnIn -= dt;
   if (swarm.spawnIn <= 0) {
@@ -82,7 +90,11 @@ export const stepBugs = (world: World, swarm: Swarm, view: Rect, rng: () => numb
     if (swarm.bugs.length < t.bugMax) {
       const r = t.bugSpawnRange;
       const spots: { p: number; a: number; b: number; y: number }[] = [];
-      for (const p of level.platformsIn(Math.max(view.x, cx - r), view.y, Math.min(view.x + view.w, cx + r), view.y + view.h)) {
+      const x0 = Math.max(view.x, cx - r);
+      const y0 = Math.max(view.y, w.y + w.h / 2 - r);
+      const x1 = Math.min(view.x + view.w, cx + r);
+      const y1 = Math.min(view.y + view.h, w.y + w.h / 2 + r);
+      for (const p of x1 > x0 && y1 > y0 ? level.platformsIn(x0, y0, x1, y1) : []) {
         if (p.y < view.y || p.y > view.y + view.h) continue;
         for (const [a, b] of level.piecesOf(p)) {
           const lo = Math.max(a, view.x, cx - r);
@@ -150,7 +162,7 @@ export const stepBugs = (world: World, swarm: Swarm, view: Rect, rng: () => numb
 
   // Far behind him: gone quietly, to make room near him.
   for (const bug of swarm.bugs) {
-    if (!gone.has(bug.id) && Math.abs(bug.x - cx) > 2 * t.bugSpawnRange) {
+    if (!gone.has(bug.id) && far(bug)) {
       gone.add(bug.id);
       events.push({ t: "bugGone", id: bug.id, how: "far" });
     }

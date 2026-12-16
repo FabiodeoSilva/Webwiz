@@ -2,7 +2,7 @@
 // wizard eases from where he hung to where he stands over CLIMB_MS. Pure: no DOM.
 
 /** How long the drawn climb takes, ms. */
-export const CLIMB_MS = 80;
+export const CLIMB_MS = 300;
 
 export type Climb = { dx: number; dy: number; start: number };
 
@@ -13,6 +13,6 @@ export const startClimb = (from: { x: number; y: number }, to: { x: number; y: n
 export const climbOffset = (c: Climb | null, now: number): { x: number; y: number } => {
   if (!c) return { x: 0, y: 0 };
   const k = Math.min(1, Math.max(0, (now - c.start) / CLIMB_MS));
-  const left = (1 - k) * (1 - k); // eases out: fast first, settling onto the top
+  const left = 1 - k * k * (3 - 2 * k); // ease both ends, rather than teleporting at launch
   return { x: c.dx * left, y: c.dy * left };
 };

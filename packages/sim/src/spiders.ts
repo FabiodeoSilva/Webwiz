@@ -74,7 +74,7 @@ const pieceAt = (world: World, p: Platform, x: number) => world.level.piecesOf(p
 export const linesBetween = (world: World, x: number, y0: number, y1: number): number => {
   const top = Math.min(y0, y1);
   const bottom = Math.max(y0, y1);
-  return world.level.platformsIn(x - 1, top, x + 1, bottom).filter((p) => p.y > top + 1 && p.y < bottom - 1 && p.x0 <= x && p.x1 >= x).length;
+  return world.level.platformsIn(x - 1, top, x + 1, bottom).filter((p) => p.y > top + 1 && p.y < bottom - 1 && world.level.piecesOf(p).some(([a, b]) => a <= x && b >= x)).length;
 };
 
 const placeHanging = (s: Spider) => {
@@ -95,9 +95,13 @@ const spawn = (world: World, swarm: Swarm, view: Rect, rng: () => number): Spide
   const r = t.bugSpawnRange;
   const x0 = Math.max(view.x, cx - r);
   const x1 = Math.min(view.x + view.w, cx + r);
+  const cy = w.y + w.h / 2;
+  const y0 = Math.max(view.y, cy - r);
+  const y1 = Math.min(view.y + view.h, cy + r);
+  if (x1 <= x0 || y1 <= y0) return null;
   type Spot = { kind: "hang"; line: number; a: number; b: number; y: number } | { kind: "wall"; solid: number; side: -1 | 1; x: number; y0: number; y1: number };
   const spots: Spot[] = [];
-  for (const p of level.platformsIn(x0, view.y, x1, view.y + view.h)) {
+  for (const p of level.platformsIn(x0, y0, x1, y1)) {
     if (p.y < view.y || p.y > view.y + view.h) continue;
     for (const [a, b] of level.piecesOf(p)) {
       const lo = Math.max(a, x0) + SPIDER_W;
@@ -105,11 +109,13 @@ const spawn = (world: World, swarm: Swarm, view: Rect, rng: () => number): Spide
       if (hi > lo) spots.push({ kind: "hang", line: p.id, a: lo, b: hi, y: p.y });
     }
   }
-  for (const s of level.solidsIn(x0, view.y, x1, view.y + view.h)) {
+  for (const s of level.solidsIn(x0, y0, x1, y1)) {
     if (s.h < WALL_ROOM) continue;
     for (const side of [-1, 1] as const) {
       const x = side === -1 ? s.x - SPIDER_W : s.x + s.w;
-      if (x >= x0 && x + SPIDER_W <= x1) spots.push({ kind: "wall", solid: s.id, side, x, y0: s.y, y1: s.y + s.h - SPIDER_H });
+      const top = Math.max(s.y, y0);
+      const bottom = Math.min(s.y + s.h - SPIDER_H, y1 - SPIDER_H);
+      if (x >= x0 && x + SPIDER_W <= x1 && bottom >= top) spots.push({ kind: "wall", solid: s.id, side, x, y0: top, y1: bottom });
     }
   }
   // The kind first, half and half when both are in view (lines far outnumber walls), then the spot.
@@ -142,6 +148,12 @@ export const stepSpiders = (world: World, swarm: Swarm, view: Rect, rng: () => n
   const cy = w.y + w.h / 2;
   const feet = w.y + w.h;
 
+  const far = (s: Spider) => Math.abs(s.x + s.w / 2 - cx) > 2 * t.bugSpawnRange || (Math.abs(s.y + s.h / 2 - cy) > 2 * t.bugSpawnRange && (s.y + s.h < view.y || s.y > view.y + view.h));
+  swarm.spiders = swarm.spiders.filter((s) => {
+    if (!far(s)) return true;
+    events.push({ t: "spiderGone", id: s.id, how: "far" });
+    return false;
+  });
   swarm.spiderSpawnIn -= dt;
   if (swarm.spiderSpawnIn <= 0) {
     swarm.spiderSpawnIn = t.spiderSpawnEvery;
@@ -255,7 +267,7 @@ export const stepSpiders = (world: World, swarm: Swarm, view: Rect, rng: () => n
   }
 
   for (const s of swarm.spiders) {
-    if (!gone.has(s.id) && Math.abs(s.x - cx) > 2 * t.bugSpawnRange) {
+    if (!gone.has(s.id) && far(s)) {
       gone.add(s.id);
       events.push({ t: "spiderGone", id: s.id, how: "far" });
     }

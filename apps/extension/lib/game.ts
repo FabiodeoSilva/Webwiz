@@ -51,6 +51,7 @@ import {
   createJayLook,
   jayRest,
   JAY_HEIGHT_PX,
+  JAY_CARRY_PX,
   readJayArt,
   makeMovement,
   makeRig,
@@ -410,6 +411,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       now: () => win.performance.now(),
       scroll: () => play?.scroll() ?? { x: 0, y: 0 },
       active: () => menuClosed(),
+      holding: () => props.holdsProp(),
       click: (at, grain) => play.click(at, grain),
     });
     const targeting = createTargeting({
@@ -496,7 +498,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         wizard.size(w, h);
         wizard.pose(pose);
         // His reach is around his drawn body, not the box at his feet.
-        reach.moveTo(x + w / 2, y + h - JAY_HEIGHT_PX / 2);
+        if (!look) reach.moveTo(x + w / 2, y + h - JAY_HEIGHT_PX / 2);
         if (look) {
           const now = win.performance.now();
           // After a pause, a new page or a teleport (respawn, bring-him-here), no cosmetic state carries over.
@@ -510,7 +512,14 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
           jay.at = { x, y };
           const f = jay.driver.step(look, dt);
           jay.look.place(w, h, f.offset);
-          jay.look.draw(f.pose, f.facing, f.motion, dt);
+          const grip = look.ledge && (f.motion === "hang" || f.motion === "climb") ? {
+            x: look.ledge.dx - f.offset.x * f.facing,
+            y: look.ledge.dy + f.offset.y,
+            progress: look.climb ?? 0,
+          } : look.carrying && f.motion !== "wallslide" ? { x: 0, y: JAY_CARRY_PX, progress: 0, nearOnly: true } : undefined;
+          jay.look.draw(f.pose, f.facing, f.motion, dt, grip);
+          reach.moveTo(x + w / 2 + f.offset.x, y + h + f.offset.y - JAY_HEIGHT_PX / 2);
+          return f.offset;
         }
       },
       aim: () => reach.aim(),
