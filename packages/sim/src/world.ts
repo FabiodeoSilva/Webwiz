@@ -56,6 +56,7 @@ export const MAX_SLOPE = Math.tan((50 * Math.PI) / 180);
 const SLIDE_PX_S = 160;
 
 /** landedOnProp: the caller pushes that prop down a little (physics.push), so it wobbles. */
+export type LandingContact = { surface: Ground; speed: number; x: number; y: number };
 export type StepEvent = { t: "jumped" } | { t: "landed" } | { t: "landedOnProp"; prop: number; speed: number };
 
 export type Ground = { kind: "platform"; id: number } | { kind: "solid"; id: number } | { kind: "prop"; id: number } | { kind: "floor" };
@@ -463,7 +464,7 @@ const ledgeAgain = (world: World, c: Extract<Contact, { kind: "ledge" }>): Ledge
   return null;
 };
 
-export const step = (world: World, commands: readonly Command[], dt: number): StepEvent[] => {
+export const step = (world: World, commands: readonly Command[], dt: number, onLanding?: (contact: LandingContact) => void): StepEvent[] => {
   const { wizard: w, tuning: t, level, held } = world;
   const events: StepEvent[] = [];
 
@@ -718,6 +719,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
         w.wallLock = 0;
       }
       if (land) {
+        onLanding?.({ surface: land.ground, speed: Math.max(0, w.vy - (onProp?.vy ?? 0)), x: w.x + w.w / 2, y: land.y });
         if (onProp) events.push({ t: "landedOnProp", prop: onProp.id, speed: Math.max(0, w.vy - onProp.vy) });
         ny = land.y - w.h;
         w.vy = 0;

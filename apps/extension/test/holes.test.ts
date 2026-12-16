@@ -41,10 +41,10 @@ const setup = (images: number) => {
 describe("holes (H2 follow-ups)", () => {
   it("observes the document only while an element hole is open", () => {
     const { holes, imgs, image, text } = setup(1);
-    const t = holes.open(text, reading);
+    const t = holes.open(text, reading, holes.reserve(text, reading)!);
     expect(t).not.toBeNull();
     expect(holes.status()).toMatchObject({ text: 1, hidden: 0, sheet: true, observing: false });
-    const e = holes.open(image(imgs[0]!), reading)!;
+    const e = holes.open(image(imgs[0]!), reading, holes.reserve(image(imgs[0]!), reading)!)!;
     expect(holes.status()).toMatchObject({ hidden: 1, observing: true });
     holes.close(e);
     expect(holes.status()).toMatchObject({ text: 1, hidden: 0, sheet: true, observing: false });
@@ -52,12 +52,37 @@ describe("holes (H2 follow-ups)", () => {
     expect(holes.status()).toMatchObject({ open: 0, sheet: false, observing: false });
   });
 
+  it("reserves a source exactly once and releases it on rejection", () => {
+    const { holes, text } = setup(0);
+    const first = holes.reserve(text, reading)!;
+    expect(first).not.toBeNull();
+    expect(holes.reserve(text, reading)).toBeNull();
+    holes.release(first);
+    const second = holes.reserve(text, reading)!;
+    const id = holes.open(text, reading, second)!;
+    expect(id).not.toBeNull();
+    expect(holes.reserve(text, reading)).toBeNull();
+    expect(holes.open(text, reading, second)).toBeNull();
+    holes.close(id);
+    expect(holes.reserve(text, reading)).not.toBeNull();
+    holes.dispose();
+  });
+
+  it("rejects a changed text source even if the range points to the same element", () => {
+    const { holes, text } = setup(0);
+    const id = holes.reserve(text, reading)!;
+    text.el.textContent = "Different";
+    expect(holes.open(text, reading, id)).toBeNull();
+    expect(holes.status().open).toBe(0);
+    holes.dispose();
+  });
+
   it("refuses the 65th element hole as `limit`", () => {
     const { holes, imgs, image } = setup(MAX_HIDDEN_ELEMENTS + 1);
-    for (let i = 0; i < MAX_HIDDEN_ELEMENTS; i++) expect(holes.open(image(imgs[i]!), reading), `hole ${i + 1}`).not.toBeNull();
+    for (let i = 0; i < MAX_HIDDEN_ELEMENTS; i++) expect(holes.open(image(imgs[i]!), reading, holes.reserve(image(imgs[i]!), reading)!), `hole ${i + 1}`).not.toBeNull();
     const last = image(imgs[MAX_HIDDEN_ELEMENTS]!);
     expect(holes.refusal(last, reading)).toBe("limit");
-    expect(holes.open(last, reading)).toBeNull();
+    expect(holes.reserve(last, reading)).toBeNull();
     expect(holes.status()).toMatchObject({ hidden: MAX_HIDDEN_ELEMENTS, refused: 2 });
     holes.dispose();
     expect(document.adoptedStyleSheets).toHaveLength(0);

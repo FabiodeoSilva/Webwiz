@@ -19,7 +19,7 @@ import { createCommandLog } from "@webwiz/effects";
 import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
 import { CLIMB_MS, type CombatFrame, climbOffset, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type WizardPose } from "@webwiz/render";
-import { FIXED_DT, createDropWatch, createMelee, cancelMelee, kickStrike, landingStrike, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
+import { FIXED_DT, createDropWatch, createMelee, cancelMelee, kickStrike, landingStrike, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type LandingContact, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
 import { createKeyInput, isTyping } from "./input";
 import type { ContextHint } from "./controls";
 import { floorProbe } from "./floor-probe";
@@ -236,6 +236,7 @@ export const startPlay = (o: PlayOptions) => {
   const bugRng = seededRng(0x5eed);
   let buggedOuts = 0;
   const swapIn = (level: Level) => {
+    dropWatch.top = null;
     o.props.setLevel(level);
     o.targeting.invalidate();
     if (!world) {
@@ -348,16 +349,17 @@ export const startPlay = (o: PlayOptions) => {
       const beforeWizard = { ...prev, w: world.wizard.w, h: world.wizard.h };
       const grabbed = commands.some((c) => c.t === "grab");
       // Planck steps the props first; the controller then reads this step's prop surfaces (ADR-023, decision 3).
-      o.props.step(world.wizard, { x: viewport.scrollX, y: viewport.scrollY, w: viewport.width, h: viewport.height });
+      o.props.step(world.wizard);
       world.surfaces = o.props.surfaces();
       world.wizard.hands = o.props.handsBusy() ? "carrying" : "empty"; // read from props (ADR-025, decision 4)
       const before = world.wizard.contact;
       const hung = before.kind === "ledge";
       if (before.kind === "ledge") hangCorner = { x: before.corner.x, y: before.corner.y, side: before.side };
-      const stepped = step(world, commands, FIXED_DT);
+      let landing: LandingContact | undefined;
+      const stepped = step(world, commands, FIXED_DT, contact => { landing = contact; });
       for (const e of stepped) if (e.t === "landedOnProp") o.props.landedOn(e.prop, e.speed);
       const pieceTuning = o.props.pieceTuning();
-      if (pieceTuning) o.props.strike(landingStrike(dropWatch, world.wizard, stepped, pieceTuning));
+      if (pieceTuning) o.props.strike(landingStrike(dropWatch, world.wizard, stepped, pieceTuning, landing));
       if (hung && world.wizard.contact.kind === "ground") climb = startClimb(prev, world.wizard, win.performance.now());
       else if (climb && (world.wizard.contact.kind !== "ground" || Math.abs(world.wizard.vx) > 10 || Math.abs(world.wizard.vy) > 10)) climb = null;
       if (grabbed) o.props.press(world.wizard, { kind: "grab", at: o.targeting.grabPoint(), aim: o.aim() });
@@ -374,6 +376,7 @@ export const startPlay = (o: PlayOptions) => {
             // Respawn on the same page with full hearts: nothing saved, the bag and the hand untouched.
             o.combat.buggedOut();
             buggedOuts++;
+            dropWatch.top = null;
             detach(world.wizard);
             Object.assign(world.wizard, { x: o.spawn.x, y: o.spawn.y, vx: 0, vy: 0 });
             prev = { x: o.spawn.x, y: o.spawn.y };
@@ -851,6 +854,7 @@ export const startPlay = (o: PlayOptions) => {
     /** End-to-end builds only: puts the wizard at a document point, falling (targeting tests). */
     place: (x: number, y: number): boolean => {
       if (!world) return false;
+      dropWatch.top = null;
       detach(world.wizard); // moved by hand (ADR-025, decision 4)
       o.links.cancelKick();
       cancelMelee(melee);

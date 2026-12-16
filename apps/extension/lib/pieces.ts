@@ -23,9 +23,9 @@ export type PiecesOptions = {
 };
 
 /** A live word: its text anchor (the word's first character) and its ink box on its line, document px. */
-export type LiveWord = { anchor: Anchor; box: PageBox };
+export type LiveWord = { anchor: Anchor; box: PageBox; area: number };
 /** A page weld broke: the word's last state and where it was, for the grab path. */
-export type FreedPiece = { key: string; state: PieceState; word: LiveWord };
+export type FreedPiece = { key: string; state: PieceState; word: LiveWord; line: number };
 
 export type PiecesStatus = {
   live: number;
@@ -67,6 +67,7 @@ export const createPieces = (o: PiecesOptions) => {
   const segmenters = new Map<string, Intl.Segmenter>();
   const wordsOfBlock = new Map<number, { start: number; end: number }[]>();
   let wordsReading: Reading | null = null;
+  let ink: CanvasRenderingContext2D | null = null;
   const segmenter = (lang: string) => {
     let seg = segmenters.get(lang);
     if (!seg) {
@@ -112,6 +113,8 @@ export const createPieces = (o: PiecesOptions) => {
     const sx = doc.defaultView?.scrollX ?? 0;
     const sy = doc.defaultView?.scrollY ?? 0;
     const range = doc.createRange();
+    ink ??= doc.createElement("canvas").getContext("2d");
+    const fontByElement = new Map<Element, string>();
     const out = new Map<string, { key: string; target: LiveWord; line: number }>();
     for (const p of level.platformsIn(x0, y0, x1, y1)) {
       if (p.kind !== "line" || p.blockId < 0 || p.blockId >= REST_BLOCK_BASE || p.charEnd <= p.charStart) continue;
@@ -144,7 +147,23 @@ export const createPieces = (o: PiecesOptions) => {
         if (!box) continue;
         const b: PageBox = { x: box.x0 + sx, y: box.y0 + sy, w: box.x1 - box.x0, h: box.y1 - box.y0 };
         if (b.x < x0 || b.x + b.w > x1 || b.y < y0 || b.y + b.h > y1 || o.taken(b)) continue;
-        out.set(key, { key, target: { anchor, box: b }, line: p.id });
+        // Keep collision bounds separate from estimated ink area. Canvas metrics
+        // approximate the visible glyph extent, not a pixel readback.
+        const parent = parts[0]?.node.parentElement;
+        let area = live.get(key)?.target.area ?? b.w * b.h;
+        if (!live.has(key) && ink && parent) {
+          let font = fontByElement.get(parent);
+          if (!font) {
+            const style = doc.defaultView?.getComputedStyle(parent);
+            font = style ? `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}` : "16px sans-serif";
+            fontByElement.set(parent, font);
+          }
+          ink.font = font;
+          const metrics = ink.measureText(block.text.slice(word.start, word.end));
+          const estimate = (metrics.actualBoundingBoxLeft + metrics.actualBoundingBoxRight) * (metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent);
+          if (Number.isFinite(estimate) && estimate > 0) area = Math.min(area, Math.max(area * 0.25, estimate));
+        }
+        out.set(key, { key, target: { anchor, box: b, area }, line: p.id });
       }
     }
     range.detach();
@@ -171,7 +190,7 @@ export const createPieces = (o: PiecesOptions) => {
       const wanted = wordsIn(level, w).slice(0, o.tuning.maxPieces);
       const keys = new Set(wanted.map((x) => x.key));
       for (const [key, l] of live) {
-        if (keys.has(key)) continue;
+        if (keys.has(key) || leaving.has(key) || physics.linkedToLoose(l.piece)) continue;
         physics.removePiece(l.piece);
         live.delete(key);
         byPiece.delete(l.piece);
@@ -179,7 +198,7 @@ export const createPieces = (o: PiecesOptions) => {
       for (const x of wanted) {
         if (live.has(x.key)) continue;
         const b = x.target.box;
-        const piece = physics.addPiece({ x: b.x + b.w / 2, y: b.y + b.h / 2, w: b.w, h: b.h });
+        const piece = physics.addPiece({ x: b.x + b.w / 2, y: b.y + b.h / 2, w: b.w, h: b.h, surface: x.line, area: x.target.area });
         if (piece === null) break;
         live.set(x.key, { piece, target: x.target, line: x.line });
         byPiece.set(piece, x.key);
@@ -213,16 +232,27 @@ export const createPieces = (o: PiecesOptions) => {
         const key = byPiece.get(b.piece.id);
         if (!key) continue;
         const l = live.get(key)!;
-        live.delete(key);
-        byPiece.delete(b.piece.id);
+        if (leaving.has(key)) continue;
         leaving.add(key);
-        freed.push({ key, state: b.piece, word: l.target });
-        counts.freed++;
+        freed.push({ key, state: b.piece, word: l.target, line: l.line });
       }
     },
-    /** A freed word's hole opened, or its break was given up (`notWord`: it isn't a liftable word): it may be read into the zone again. */
-    left(key: string, notWord = false) {
+    /** Resolve the pending fracture exactly once. Refusal leaves the page intact;
+     * successful conversion retains the Planck body in the prop map. */
+    left(physics: Physics | null, key: string, committed: boolean, notWord = false) {
+      const l = live.get(key);
       leaving.delete(key);
+      if (l && committed) {
+        live.delete(key);
+        byPiece.delete(l.piece);
+        counts.freed++;
+      } else if (l && notWord) {
+        physics?.removePiece(l.piece);
+        live.delete(key);
+        byPiece.delete(l.piece);
+      } else if (l) {
+        physics?.cancelBreak(l.piece);
+      }
       if (notWord) notWords.add(key);
       dirty = true;
     },

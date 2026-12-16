@@ -81,9 +81,13 @@ export type PiecePhysics = {
   hardLandingDropPx: number;
   /** A hard landing's impulse, kg·px/s, at hardLandingDropPx; it grows with the square root of the drop, to twice that. */
   landingImpulse: number;
+  /** Ordinary jumps still use drop height; require a closing downward speed as well. */
+  landingSpeedMin: number;
+  /** Maximum mass of new ephemeral material pickups, kg in the existing wrapper. */
+  maxCarryMass: number;
   /**
    * A prop meeting a live word at least this fast, px/s, strikes it: the word takes the
-   * prop's momentum and the prop gives up half of it. Slower (a prop put down, dropped
+   * same bounded normal impulse the prop gives up. Slower (a prop put down, dropped
    * from the hand, about 660 px/s), it passes over the word and lands on the line as
    * before: words are no resting surface, so props still settle and make reactions.
    */
@@ -104,5 +108,7 @@ export const DEFAULT_PIECE_PHYSICS: PiecePhysics = {
   kickLift: 0.35,
   hardLandingDropPx: 270,
   landingImpulse: 330,
+  landingSpeedMin: 800,
+  maxCarryMass: 12,
   propStrikeSpeed: 800,
 };

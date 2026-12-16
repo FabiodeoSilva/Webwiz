@@ -21,9 +21,10 @@ import { graphemeStarts, structuralPath, textPieces, type GrabTarget, type Readi
 import { HOLE_HIGHLIGHT, HOLE_SHEET_MARKER, MAX_HIDDEN_ELEMENTS, holeStylesheet } from "@webwiz/protocol";
 import { createHoleCatcher, type DocumentLayer, type HoleCatcher, type PageBox } from "@webwiz/render";
 import type { HoleRect, Level } from "@webwiz/sim";
+import { sameSource, sourcesOverlap, type SourceClaim } from "./source-claims";
 
 type Source = { kind: "text"; ranges: Range[] } | { kind: "element"; el: Element; selector: string };
-type Hole = { id: number; source: Source; rects: HoleRect[]; catcher: HoleCatcher };
+type Hole = { id: number; source: Source; rects: HoleRect[]; catcher: HoleCatcher; platform?: number };
 
 export type HolesOptions = {
   doc: Document;
@@ -32,7 +33,7 @@ export type HolesOptions = {
 };
 
 /** Why a grab leaves no hole: nothing on the page matches it exactly, too many elements are already hidden, or the site dropped our sheet. */
-export type Refusal = "unmatched" | "limit" | "dropped";
+export type Refusal = "unmatched" | "limit" | "dropped" | "claimed";
 
 /** Open holes by kind; `textChars`: how many characters (graphemes) each text hole leaves, never the text. */
 export type HolesStatus = {
@@ -66,6 +67,9 @@ const overlaps = (a: HoleRect, b: PageBox) => a.x < b.x + b.w && a.x + a.w > b.x
 
 export const createHoles = (o: HolesOptions) => {
   const holes = new Map<number, Hole>();
+  const reservations = new Map<number, { source: SourceClaim; signature: string }>();
+  const signature = (source: SourceClaim): string => source.kind === "text" ? JSON.stringify(source.ranges.map(r => r.toString())) : "";
+  let nextReservation = 1;
   let nextId = 1;
   let level: Level | null = null;
   let highlight: Highlight | null = null;
@@ -212,7 +216,7 @@ export const createHoles = (o: HolesOptions) => {
   };
 
   const place = (hole: Hole) => {
-    level?.addHole(hole.id, hole.rects);
+    level?.addHole(hole.id, hole.rects, hole.platform);
     const box = union(hole.rects);
     if (box) hole.catcher.moveTo(box);
   };
@@ -230,13 +234,28 @@ export const createHoles = (o: HolesOptions) => {
 
   /** Whether a grab target could leave a hole: an exact selector, or text to highlight. */
   /** Why a grab target can't leave a hole: no exact match on the page, or too many hidden elements; null if it can. */
+  const sourceOf = (target: GrabTarget, reading: Reading): Source | null => {
+    if (!target.el.isConnected) return null;
+    if (target.kind === "image") {
+      const selector = selectorOf(target.el);
+      return selector ? { kind: "element", el: target.el, selector } : null;
+    }
+    const ranges = rangesOf(target, reading);
+    return ranges.length > 0 && ranges.every(r => !r.collapsed && r.startContainer.isConnected && r.endContainer.isConnected)
+      ? { kind: "text", ranges } : null;
+  };
+  const conflict = (source: SourceClaim, except?: number): boolean =>
+    [...holes.values()].some(h => sourcesOverlap(source, h.source)) ||
+    [...reservations].some(([id, other]) => id !== except && sourcesOverlap(source, other.source));
   const whyNot = (target: GrabTarget, reading: Reading): Refusal | null => {
     if (dropped) return "dropped";
-    if (target.kind === "image") {
-      if (selectorOf(target.el) === null) return "unmatched";
-      return [...holes.values()].filter((h) => h.source.kind === "element").length < MAX_HIDDEN_ELEMENTS ? null : "limit";
-    }
-    return rangesOf(target, reading).length > 0 ? null : "unmatched";
+    const source = sourceOf(target, reading);
+    if (!source) return "unmatched";
+    if (conflict(source)) return "claimed";
+    if (source.kind === "element" &&
+      [...holes.values()].filter(h => h.source.kind === "element").length +
+      [...reservations.values()].filter(r => r.source.kind === "element").length >= MAX_HIDDEN_ELEMENTS) return "limit";
+    return null;
   };
 
   return {
@@ -249,40 +268,35 @@ export const createHoles = (o: HolesOptions) => {
     /** The level in play (first, and after each rescan): every open hole is cut into it. */
     setLevel(next: Level) {
       level = next;
-      for (const hole of holes.values()) level.addHole(hole.id, hole.rects);
+      for (const hole of holes.values()) level.addHole(hole.id, hole.rects, hole.platform);
     },
-    /**
-     * Opens a hole where a grab target is. Returns its id, or null when it can't be
-     * matched exactly (the grab then lifts nothing).
-     */
-    open(target: GrabTarget, reading: Reading): number | null {
-      if (dropped) {
+    /** Reserve the exact original source before an async authority request or physical commit. */
+    reserve(target: GrabTarget, reading: Reading): number | null {
+      const why = whyNot(target, reading);
+      if (why) { refused++; return null; }
+      const source = sourceOf(target, reading);
+      if (!source) return null;
+      const id = nextReservation++;
+      reservations.set(id, { source, signature: signature(source) });
+      return id;
+    },
+    release(id: number) { reservations.delete(id); },
+    /** Atomically consume one reservation into the existing reversible hole path. */
+    open(target: GrabTarget, reading: Reading, reservation: number, platform?: number): number | null {
+      const reserved = reservations.get(reservation);
+      const source = sourceOf(target, reading);
+      if (!reserved || !source || dropped || !sameSource(reserved.source, source) || reserved.signature !== signature(source) || conflict(source, reservation)) {
+        reservations.delete(reservation);
         refused++;
         return null;
       }
-      let source: Source;
-      if (target.kind === "image") {
-        const selector = selectorOf(target.el);
-        const hidden = [...holes.values()].filter((h) => h.source.kind === "element").length;
-        if (!selector || hidden >= MAX_HIDDEN_ELEMENTS) {
-          refused++;
-          return null;
-        }
-        source = { kind: "element", el: target.el, selector };
-      } else {
-        const ranges = rangesOf(target, reading);
-        if (ranges.length === 0) {
-          refused++;
-          return null;
-        }
-        source = { kind: "text", ranges };
-      }
+      reservations.delete(reservation);
       const rects = measure(source);
       if (rects.length === 0) {
         refused++;
         return null;
       }
-      const hole: Hole = { id: nextId++, source, rects, catcher: createHoleCatcher(o.layer, union(rects)!) };
+      const hole: Hole = { id: nextId++, source, rects, catcher: createHoleCatcher(o.layer, union(rects)!), ...(platform === undefined ? {} : { platform }) };
       holes.set(hole.id, hole);
       if (source.kind === "text") for (const r of source.ranges) ensureHighlight().add(r);
       place(hole);
@@ -290,6 +304,7 @@ export const createHoles = (o: HolesOptions) => {
       return hole.id;
     },
     close,
+    has: (id: number): boolean => holes.has(id),
     /** Where a hole is now (document px), for a prop floating home. */
     box: (id: number): PageBox | null => union(holes.get(id)?.rects ?? []),
     /** Whether a point is inside any hole (that spot can't be grabbed again). */
@@ -342,6 +357,7 @@ export const createHoles = (o: HolesOptions) => {
     dispose() {
       for (const hole of holes.values()) hole.catcher.destroy();
       holes.clear();
+      reservations.clear();
       if (highlight && CSS.highlights.get(HOLE_HIGHLIGHT) === highlight) CSS.highlights.delete(HOLE_HIGHLIGHT);
       highlight = null;
       unadopt();

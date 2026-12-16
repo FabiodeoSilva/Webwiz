@@ -1,3 +1,4 @@
+import type { Level } from "./level.js";
 // M3-C1: fixed-tick melee intent, separate from navigation and damage application.
 import type { Command } from "@webwiz/protocol";
 import type { Rect } from "./bugs.js";
@@ -68,16 +69,16 @@ const mix = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) * 
 
 /** A line top should not block its own standing kick. A solid interior or a
  * different one-way line crossed between the boot and a foe does shield it. */
-const clearStrike = (world: World, origin: Point, target: Point): boolean => {
+export const clearStrike = (level: Level, origin: Point, target: Point, targetPlatform?: number): boolean => {
   const x0 = Math.min(origin.x, target.x), x1 = Math.max(origin.x, target.x);
   const y0 = Math.min(origin.y, target.y), y1 = Math.max(origin.y, target.y);
   const eps = 0.01;
-  if (world.level.solidsIn(x0, y0, x1, y1).some(s =>
+  if (level.solidsIn(x0, y0, x1, y1).some(s =>
     s.w > 2 * eps && s.h > 2 * eps && segmentBox(origin, target, { x: s.x + eps, y: s.y + eps, w: s.w - 2 * eps, h: s.h - 2 * eps }) !== null)) return false;
-  if (y1 - y0 > eps && world.level.platformsIn(x0, y0, x1, y1).some(p => {
-    if (p.y <= y0 + eps || p.y >= y1 - eps) return false;
+  if (y1 - y0 > eps && level.platformsIn(x0, y0, x1, y1).some(p => {
+    if (p.id === targetPlatform || p.y <= y0 + eps || p.y >= y1 - eps) return false;
     const x = origin.x + (target.x - origin.x) * ((p.y - origin.y) / (target.y - origin.y));
-    return world.level.piecesOf(p).some(([a, b]) => x >= a && x <= b);
+    return level.piecesOf(p).some(([a, b]) => x >= a && x <= b);
   })) return false;
   return true;
 };
@@ -124,7 +125,7 @@ export const advanceMelee = (
       if (fraction === null) continue;
       const origin = mix(originStart, originEnd, fraction);
       const target = mix(center(old), center(foe), fraction);
-      if ((target.x - origin.x) * kick.facing <= 0 || !clearStrike(world, origin, target)) continue;
+      if ((target.x - origin.x) * kick.facing <= 0 || !clearStrike(world.level, origin, target)) continue;
       const point = mix(start, end, fraction);
       const distance = Math.hypot(target.x - point.x, target.y - point.y);
       if (!winner || fraction < winner.fraction || (fraction === winner.fraction && (distance < winner.distance || (distance === winner.distance && foe.id < winner.id)))) {

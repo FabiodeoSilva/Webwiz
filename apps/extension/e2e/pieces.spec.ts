@@ -1,7 +1,7 @@
 // Physics P1 (docs/plans/physics.md): one live paragraph. The words around the wizard
 // are live (dynamic bodies welded to the page and their neighbours); walking and
 // jumping break none of them; a kick breaks the word at the boot, which leaves through
-// the grab path and leaves exactly its hole; dismiss restores the page.
+// an atomic local fracture and leaves exactly its hole; dismiss restores the page.
 import type { Page, Worker } from "@playwright/test";
 import { articleUrl, expect, gameCall, gameStatus, pageLooks, serialize, test, toggleGame } from "./fixtures";
 
@@ -66,22 +66,28 @@ test("a kick breaks the word at the boot: it leaves exactly its hole, and dismis
     await page.waitForTimeout(400);
   }
   await expect.poll(async () => (await status(serviceWorker)).props.pieces.freed, { timeout: 5000 }).toBeGreaterThanOrEqual(1);
-  // Through the room, then off the page: once everything has come to rest (a word in flight
+  // Detached locally without a room round trip: once everything has come to rest (a word in flight
   // can knock another loose), each freed word is a word prop at rest, with one hole.
   const settled = async () => {
     const st = await status(serviceWorker);
-    const words = st.props.props.filter((p) => p.kind === "word");
+    const words = st.props.props.filter((p) => p.material && p.kind === "word");
     return words.length > 0 && words.every((p) => p.phase === "resting") && st.props.pieces.freed === words.length;
   };
   await expect.poll(settled, { timeout: 15_000 }).toBe(true);
   const s = await status(serviceWorker);
-  const words = s.props.props.filter((p) => p.kind === "word");
+  const words = s.props.props.filter((p) => p.material && p.kind === "word");
   expect(s.props.holes.open).toBe(words.length);
   expect(s.props.holes.text).toBe(words.length);
   // Exactly its hole: the hidden text is the word's characters, no more, no less.
   expect([...s.props.holes.textChars].sort()).toEqual(words.map((p) => p.chars).sort());
   // Never an item: the hand stays empty.
   expect(s.props.props.every((p) => p.phase !== "carried")).toBe(true);
+  // A short ordinary-prop healing timer must not restore detached material.
+  await gameCall(serviceWorker, TOASTER, "setHealAfter", 1);
+  await page.waitForTimeout(3000);
+  const later = await status(serviceWorker);
+  expect(later.props.props.filter(p => p.material).length).toBeGreaterThanOrEqual(words.length);
+  expect(later.props.holes.open).toBeGreaterThanOrEqual(words.length);
   // Dismiss: the page is as it was, byte for byte, and looks the same.
   await toggleGame(serviceWorker, TOASTER);
   await expect.poll(async () => (await gameStatus(serviceWorker, TOASTER))?.playing ?? false, { timeout: 5000 }).toBe(false);

@@ -14,6 +14,7 @@ import {
   landingStrike,
   meleePoint,
   step,
+  type LandingContact,
   type PieceBreak,
   type PlatformInput,
   type Strike,
@@ -35,6 +36,8 @@ const PIECES: PiecePhysics = {
   kickImpulse: 512,
   kickLift: 0.35,
   hardLandingDropPx: 270,
+  landingSpeedMin: 800,
+  maxCarryMass: 12,
   landingImpulse: 330,
   propStrikeSpeed: 800,
 };
@@ -67,7 +70,7 @@ const scene = (o: { pieces?: PiecePhysics; spawnX?: number; spawnY?: number; flo
   const lv = level({ width: 1000, height: 1200, platforms });
   const world = createWorld(lv, WIZ, { x: o.spawnX ?? 300, y: (o.spawnY ?? FLOOR) - WIZ.wizardHeight });
   const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(1), pieces: tuning });
-  const ids = words.map((w) => physics.addPiece(w)!);
+  const ids = words.map((w) => physics.addPiece({ ...w, surface: w.line })!);
   words.forEach((w, i) => {
     const next = words[i + 1];
     if (next && next.line === w.line) physics.weldPieces(ids[i]!, ids[i + 1]!);
@@ -82,16 +85,20 @@ const scene = (o: { pieces?: PiecePhysics; spawnX?: number; spawnY?: number; flo
   /** One fixed step as the game runs it: physics, then the wizard, then his strikes. */
   const tick = (commands: Command[] = []) => {
     physics.step();
-    breaks.push(...physics.takeBreaks());
+    for (const b of physics.takeBreaks()) {
+      if (b.kind === "neighbour" || physics.detachPiece(b.piece.id, b.piece) !== null) breaks.push(b);
+      else physics.cancelBreak(b.piece.id);
+    }
     const before = { x: world.wizard.x, y: world.wizard.y, w: world.wizard.w, h: world.wizard.h };
-    const events = step(world, commands, FIXED_DT);
+    let contact: LandingContact | undefined;
+    const events = step(world, commands, FIXED_DT, c => { contact = c; });
     advanceMelee(world, melee, commands, true, before, [], new Map());
     if (top !== null && events.some((e) => e.t === "landed")) drops.push(world.wizard.y - top);
     top = world.wizard.contact.kind === "air" ? Math.min(top ?? world.wizard.y, world.wizard.y) : null;
-    for (const s of [landingStrike(watch, world.wizard, events, tuning), kickStrike(world.wizard, melee, tuning)]) {
+    for (const s of [landingStrike(watch, world.wizard, events, tuning, contact), kickStrike(world.wizard, melee, tuning)]) {
       if (!s) continue;
       strikes.push(s);
-      physics.strike(s.at, s.impulse, s.reach);
+      physics.strike(s.at, s.impulse, s.reach, s.constraints);
     }
   };
   const ticks = (n: number, commands: Command[] = []) => {
@@ -238,6 +245,48 @@ describe("P1: live pieces, weld and break", () => {
       return JSON.stringify(s.breaks);
     };
     expect(run()).toBe(run());
+  });
+
+  it("a pending break is not a deletion, and promotion preserves independent bonds", () => {
+    const lv = level({ width: 1000, height: 1000 });
+    const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(1), pieces: { ...PIECES, neighbourWeld: 10000 } });
+    const a = physics.addPiece({ x: 200, y: 400, w: 30, h: 18, area: 250 })!;
+    const b = physics.addPiece({ x: 235, y: 400, w: 30, h: 18 })!;
+    expect(physics.weldPieces(a, b)).toBe(true);
+    physics.strike({ x: 200, y: 400 }, { x: 3000, y: 0 });
+    physics.step();
+    const broken = physics.takeBreaks().find(e => e.kind === "page" && e.piece.id === a);
+    expect(broken?.kind).toBe("page");
+    if (broken?.kind !== "page") throw new Error("expected page break");
+    expect(physics.pieces().map(p => p.id)).toContain(a);
+    expect(physics.props()).toHaveLength(0);
+    const prop = physics.detachPiece(a, broken.piece)!;
+    expect(prop).not.toBeNull();
+    expect(physics.detachPiece(a, broken.piece)).toBeNull();
+    expect(physics.props()).toHaveLength(1);
+    expect(physics.pieceCount()).toEqual({ pieces: 1, welds: 1 });
+    expect(physics.linkedToLoose(b)).toBe(true);
+    physics.removeProp(prop);
+    expect(physics.pieceCount()).toEqual({ pieces: 1, welds: 0 });
+  });
+
+  it("capacity refusal preserves the source body and allows a later fracture", () => {
+    const lv = level({ width: 1000, height: 1000 });
+    const physics = createPhysics({ level: lv, physics: { ...PROPS, maxDynamicProps: 1 }, gravityPx: WIZ.gravity, rng: seededRng(1), pieces: PIECES });
+    const blocker = physics.addProp({ kind: "word", x: 100, y: 200, w: 20, h: 12 })!;
+    const a = physics.addPiece({ x: 200, y: 400, w: 30, h: 18 })!;
+    physics.strike({ x: 200, y: 400 }, { x: 3000, y: 0 }); physics.step();
+    const broken = physics.takeBreaks().find(e => e.kind === "page");
+    if (broken?.kind !== "page") throw new Error("expected page break");
+    expect(physics.canDetachPiece(a)).toBe(false);
+    expect(physics.detachPiece(a, broken.piece)).toBeNull();
+    physics.cancelBreak(a);
+    expect(physics.pieces().map(p => p.id)).toEqual([a]);
+    physics.removeProp(blocker);
+    physics.strike({ x: 200, y: 400 }, { x: 3000, y: 0 }); physics.step();
+    const retry = physics.takeBreaks().find(e => e.kind === "page");
+    if (retry?.kind !== "page") throw new Error("expected retried break");
+    expect(physics.detachPiece(a, retry.piece)).not.toBeNull();
   });
 
   it("removing a piece takes its welds; maxPieces is the budget", () => {

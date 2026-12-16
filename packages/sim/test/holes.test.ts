@@ -96,6 +96,14 @@ describe("the level's holes", () => {
     expect(l.piecesOf(l.platforms[1]!)).toEqual([[0, 400]]);
   });
 
+  it("a source-scoped fracture cannot cut a nearby line or a solid", () => {
+    const l = level({ platforms: [line(0, 400, 500), line(0, 400, 505)], solids: [{ x: 100, y: 500, w: 20, h: 6, blockId: 3 }] });
+    l.addHole(1, wordHole(100, 40), l.platforms[0]!.id);
+    expect(l.piecesOf(l.platforms[0]!)).toEqual([[0, 100], [140, 400]]);
+    expect(l.piecesOf(l.platforms[1]!)).toEqual([[0, 400]]);
+    expect(l.solidsIn(0, 0, 1000, 1000)).toHaveLength(1);
+  });
+
   it("takes a solid it covers out of the level (a hidden image)", () => {
     const l = level({ solids: [{ x: 100, y: 200, w: 80, h: 60, blockId: 3 }] });
     expect(l.solidsIn(0, 0, 1000, 1000)).toHaveLength(1);
