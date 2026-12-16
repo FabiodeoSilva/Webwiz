@@ -1,17 +1,19 @@
-// Live pieces (docs/plans/physics.md, P1): the words in a zone around the wizard as
-// dynamic bodies, welded to the page and to their neighbours on the line (the physics
-// wrapper does the welding and breaking). This file keeps the zone: which words are
-// live, as what targets, read from the layout in the task after the frame (ADR-019),
-// never inside the frame. A word whose page weld breaks is handed back with its target
-// for the grab path (props.ts); pieces are never saved and never reach the bag.
+// Live pieces (docs/plans/physics.md, P1, under the laws L1–L8): the words in a zone
+// around the wizard, attached to the page as compound bodies, one per run of
+// neighbouring words on a line (the physics wrapper does the striking and breaking).
+// This file keeps the zone: which words are live, read from the layout in the task
+// after the frame (ADR-019), never inside the frame. Everything a word needs to leave
+// the page is measured then (its ranges, its rects, its look), so when it breaks off
+// inside the frame its hole opens in the same step with no layout read (L2).
 //
-// Breakage lasts while the layout does: a rescan (setLevel) drops every piece and the
-// zone is read again, its words whole. Scrolling changes nothing here.
-import { REST_BLOCK_BASE, elementOf, langOf, textPieces, type Reading } from "@webwiz/adapters";
+// Breakage (cracked attachments, cut boundaries) lasts while the layout does: a new
+// epoch (a real layout change, L7) drops it and the zone is read again, its words whole.
+import { REST_BLOCK_BASE, elementOf, langOf, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
 import type { PiecePhysics } from "@webwiz/content";
-import type { Anchor, BlockRef } from "@webwiz/protocol";
+import type { Anchor, BlockRef, PropSnapshot } from "@webwiz/protocol";
 import type { PageBox } from "@webwiz/render";
-import type { Level, PieceBreak, PieceState, Physics, Wizard } from "@webwiz/sim";
+import type { HoleRect, Level, NewAtom, PieceEvent, Physics, Wizard } from "@webwiz/sim";
+import { claimLoose, type Interval, type Ledger, type LiveAtom } from "./ledger";
 
 export type PiecesOptions = {
   tuning: PiecePhysics;
@@ -20,48 +22,68 @@ export type PiecesOptions = {
   blockRefOf(blockId: number): BlockRef | null;
   /** Whether a box is already in a hole. */
   taken(box: PageBox): boolean;
+  /** The source ledger (L1), shared with the grabs. */
+  ledger: Ledger;
+  /** A word's look, as a grab would snapshot it (reads computed style: in the task after the frame). */
+  snapshot(target: GrabTarget, reading: Reading): PropSnapshot | null;
 };
 
-/** A live word: its text anchor (the word's first character) and its ink box on its line, document px. */
-export type LiveWord = { anchor: Anchor; box: PageBox };
-/** A page weld broke: the word's last state and where it was, for the grab path. */
-export type FreedPiece = { key: string; state: PieceState; word: LiveWord };
+/** A live word: everything it needs to leave the page without reading layout. */
+export type LiveWord = LiveAtom & {
+  anchor: Anchor;
+  /** Its ink box on its line, document px. */
+  box: PageBox;
+  /** Its characters on the page, and their rects (document px): its hole. */
+  ranges: Range[];
+  rects: HoleRect[];
+  snapshot: PropSnapshot;
+  /** The platform (line) it sits on. */
+  line: number;
+};
+
+/** Words that came off the page in one body (a "loose" event), claimed for it. */
+export type Loosened = { body: number; words: LiveWord[] };
 
 export type PiecesStatus = {
+  /** Attached words now, and loose bodies in the simulation. */
   live: number;
-  welds: number;
-  /** Words broken off the page so far (page welds broken), and neighbour welds broken. */
+  loose: number;
+  /** Words off the page so far, attachments cracked, boundaries cut, loose bodies split. */
   freed: number;
+  cracked: number;
   cut: number;
+  split: number;
+  /** Pieces healed so far. */
+  healed: number;
+  /** Layout epochs since the game began (L7). */
+  epoch: number;
   /** Zone reads so far, and the last one's duration, ms. */
   reads: number;
   lastReadMs: number;
 };
 
-type Live = { piece: number; target: LiveWord; line: number };
+/** The ledger's owner for a loose body. */
+export const pieceOwner = (body: number) => `piece:${body}`;
 
 export const createPieces = (o: PiecesOptions) => {
-  /** Live words by key (block fingerprint, copy and start offset), and back by piece id. */
-  const live = new Map<string, Live>();
-  const byPiece = new Map<number, string>();
-  /** Neighbour pairs whose weld broke: not welded again until the layout changes. */
+  /** Live (attached) words by key (block fingerprint, copy and start offset). */
+  const live = new Map<string, LiveWord>();
+  /** Words whose attachment cracked, and neighbour pairs cut: kept until the layout changes. */
+  const cracked = new Set<string>();
   const cutPairs = new Set<string>();
-  /**
-   * Words on their way off the page: out of the zone from the break until their hole
-   * opens (then they're taken) or the break is given up. Without this, a read in the
-   * meantime (250 ms at the latency gate) would make the word live again, a second
-   * body where the freed one is about to appear.
-   */
-  const leaving = new Set<string>();
-  /** Words the grab path said aren't liftable words after all (a break given up): not live until the layout changes. */
-  const notWords = new Set<string>();
+  /** The words each loose body carries (for splits and heals). */
+  const loose = new Map<number, LiveWord[]>();
   let readAt: { x: number; y: number } | null = null;
   let dirty = true;
-  const freed: FreedPiece[] = [];
-  const counts = { freed: 0, cut: 0, reads: 0, lastReadMs: 0 };
+  const counts = { freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, epoch: 0, reads: 0, lastReadMs: 0 };
   const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
   const centreOf = (w: Wizard) => ({ x: w.x + w.w / 2, y: w.y + w.h / 2 });
+  /** The live zone around the wizard, document px. */
+  const zoneOf = (w: Wizard): PageBox => {
+    const c = centreOf(w);
+    return { x: c.x - o.tuning.zoneHalfW, y: c.y - o.tuning.zoneHalfH, w: 2 * o.tuning.zoneHalfW, h: 2 * o.tuning.zoneHalfH };
+  };
 
   /** Word segmenters by language, and each block's words (normalized offsets), segmented once per reading. */
   const segmenters = new Map<string, Intl.Segmenter>();
@@ -96,24 +118,19 @@ export const createPieces = (o: PiecesOptions) => {
   const NOT_PLAIN = "a, h1, h2, h3, h4, h5, h6, sup, sub, math, .mwe-math-element, .reference, figure, table";
 
   /**
-   * Every plain word on the article's text lines in the zone, nearest the wizard
-   * first: its anchor and its ink box on its line, one range per word (cheap enough to
-   * read as he walks). Whether it really is a liftable word is settled at the break,
-   * by the grab path's own test (props.ts).
+   * Every plain word on the article's text lines in the zone, nearest the wizard first,
+   * measured for leaving: one range per text piece, its rects, its look. A word a claim
+   * covers (L1) or that is in a hole isn't live, nor is one broken over two lines.
    */
-  const wordsIn = (level: Level, w: Wizard): { key: string; target: LiveWord; line: number }[] => {
+  const wordsIn = (level: Level, w: Wizard): LiveWord[] => {
     const c = centreOf(w);
-    const x0 = c.x - o.tuning.zoneHalfW;
-    const x1 = c.x + o.tuning.zoneHalfW;
-    const y0 = c.y - o.tuning.zoneHalfH;
-    const y1 = c.y + o.tuning.zoneHalfH;
+    const z = zoneOf(w);
     const reading = o.read();
     const doc = reading.doc;
     const sx = doc.defaultView?.scrollX ?? 0;
     const sy = doc.defaultView?.scrollY ?? 0;
-    const range = doc.createRange();
-    const out = new Map<string, { key: string; target: LiveWord; line: number }>();
-    for (const p of level.platformsIn(x0, y0, x1, y1)) {
+    const out = new Map<string, LiveWord>();
+    for (const p of level.platformsIn(z.x, z.y, z.x + z.w, z.y + z.h)) {
       if (p.kind !== "line" || p.blockId < 0 || p.blockId >= REST_BLOCK_BASE || p.charEnd <= p.charStart) continue;
       const ref = o.blockRefOf(p.blockId);
       if (!ref) continue;
@@ -124,35 +141,49 @@ export const createPieces = (o: PiecesOptions) => {
       for (const word of blockWords(reading, found.index, block.text, el ? langOf(el) : "")) {
         if (word.end <= p.charStart || word.start < p.charStart || word.start >= p.charEnd) continue;
         const key = `${ref.fp}:${ref.occ}:${word.start}`;
-        if (out.has(key) || leaving.has(key) || notWords.has(key)) continue;
+        const interval: Interval = { block: `${ref.fp}:${ref.occ}`, start: word.start, end: word.end };
+        if (out.has(key) || o.ledger.ownerOf(interval) !== null) continue;
         const anchor: Anchor = { kind: "text", block: ref, offset: word.start };
         const parts = textPieces(reading, anchor, word.start, word.end);
         if (parts.length === 0 || parts.some((t) => t.node.parentElement?.closest(NOT_PLAIN))) continue;
-        // The word's ink on this line: the rects on its first rect's line (a word broken over two lines keeps its first part).
+        const ranges: Range[] = [];
+        const rects: HoleRect[] = [];
         let box: { x0: number; y0: number; x1: number; y1: number } | null = null;
-        let lineMid: number | null = null;
         for (const t of parts) {
+          const range = doc.createRange();
           range.setStart(t.node, t.start);
           range.setEnd(t.node, t.end);
+          ranges.push(range);
           for (const r of range.getClientRects()) {
             if (r.width <= 0 || r.height <= 0) continue;
-            lineMid ??= r.top + r.height / 2;
-            if (lineMid < r.top || lineMid > r.bottom) continue;
+            rects.push({ x: r.left + sx, y: r.top + sy, w: r.width, h: r.height });
             box = box ? { x0: Math.min(box.x0, r.left), y0: Math.min(box.y0, r.top), x1: Math.max(box.x1, r.right), y1: Math.max(box.y1, r.bottom) } : { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom };
           }
         }
         if (!box) continue;
         const b: PageBox = { x: box.x0 + sx, y: box.y0 + sy, w: box.x1 - box.x0, h: box.y1 - box.y0 };
-        if (b.x < x0 || b.x + b.w > x1 || b.y < y0 || b.y + b.h > y1 || o.taken(b)) continue;
-        out.set(key, { key, target: { anchor, box: b }, line: p.id });
+        // One line only: a word broken over two lines would be one body in two places.
+        if (rects.some((r) => r.y + r.h / 2 < b.y + b.h / 4 || r.y + r.h / 2 > b.y + (3 * b.h) / 4)) continue;
+        if (b.x < z.x || b.x + b.w > z.x + z.w || b.y < z.y || b.y + b.h > z.y + z.h || o.taken(b)) continue;
+        const holder = parts[0]!.node.parentElement;
+        if (!holder) continue;
+        const target: GrabTarget = { kind: "word", el: holder, box: b, anchor, text: block.text.slice(word.start, word.end), word: { start: word.start, end: word.end } };
+        const snapshot = o.snapshot(target, reading);
+        if (!snapshot) continue;
+        out.set(key, { key, interval, anchor, box: b, ranges, rects, snapshot, line: p.id });
       }
     }
-    range.detach();
     const d = (t: LiveWord) => Math.hypot(t.box.x + t.box.w / 2 - c.x, t.box.y + t.box.h / 2 - c.y);
-    return [...out.values()].sort((a, b) => d(a.target) - d(b.target) || (a.key < b.key ? -1 : 1));
+    return [...out.values()].sort((a, b) => d(a) - d(b) || (a.key < b.key ? -1 : 1));
+  };
+
+  /** Every attached compound out of the simulation (those a fracture split off too). */
+  const dropCompounds = (physics: Physics | null) => {
+    for (const id of physics?.compounds().attached ?? []) physics!.removeCompound(id);
   };
 
   return {
+    zoneOf,
     /** Whether the zone needs reading again (cheap: inside the frame). */
     due(w: Wizard | null, level: Level | null): boolean {
       if (!w || !level) return false;
@@ -162,101 +193,108 @@ export const createPieces = (o: PiecesOptions) => {
     },
     /**
      * Reads the zone and makes its words live (in the task after the frame: reads
-     * layout). Words that left the zone stop being live; live ones keep their welds.
+     * layout): every attached compound is rebuilt from scratch, one per run of words on
+     * a line no more than neighbourGapEm apart and not cut, each word's cracked
+     * attachment remembered.
      */
     read(physics: Physics, level: Level, w: Wizard, emPx: number) {
       const t0 = performance.now();
       dirty = false;
       readAt = centreOf(w);
+      dropCompounds(physics);
+      live.clear();
       const wanted = wordsIn(level, w).slice(0, o.tuning.maxPieces);
-      const keys = new Set(wanted.map((x) => x.key));
-      for (const [key, l] of live) {
-        if (keys.has(key)) continue;
-        physics.removePiece(l.piece);
-        live.delete(key);
-        byPiece.delete(l.piece);
-      }
-      for (const x of wanted) {
-        if (live.has(x.key)) continue;
-        const b = x.target.box;
-        const piece = physics.addPiece({ x: b.x + b.w / 2, y: b.y + b.h / 2, w: b.w, h: b.h });
-        if (piece === null) break;
-        live.set(x.key, { piece, target: x.target, line: x.line });
-        byPiece.set(piece, x.key);
-      }
-      // Neighbours: next to each other on the same line, a gap of at most neighbourGapEm.
-      const byLine = new Map<number, string[]>();
-      for (const x of wanted) if (live.has(x.key)) byLine.set(x.line, [...(byLine.get(x.line) ?? []), x.key]);
-      for (const keysOnLine of byLine.values()) {
-        keysOnLine.sort((a, b) => live.get(a)!.target.box.x - live.get(b)!.target.box.x);
-        for (let i = 1; i < keysOnLine.length; i++) {
-          const a = live.get(keysOnLine[i - 1]!)!;
-          const b = live.get(keysOnLine[i]!)!;
-          const gap = b.target.box.x - (a.target.box.x + a.target.box.w);
-          if (gap > o.tuning.neighbourGapEm * emPx || cutPairs.has(pairKey(keysOnLine[i - 1]!, keysOnLine[i]!))) continue;
-          physics.weldPieces(a.piece, b.piece);
+      const byLine = new Map<number, LiveWord[]>();
+      for (const x of wanted) byLine.set(x.line, [...(byLine.get(x.line) ?? []), x]);
+      for (const line of [...byLine.keys()].sort((a, b) => a - b)) {
+        const words = byLine.get(line)!.sort((a, b) => a.box.x - b.box.x);
+        let run: LiveWord[] = [];
+        const flush = () => {
+          if (run.length === 0) return;
+          const atoms: NewAtom[] = run.map((x) => ({ key: x.key, x: x.box.x + x.box.w / 2, y: x.box.y + x.box.h / 2, w: x.box.w, h: x.box.h }));
+          const id = physics.addCompound(atoms, run.map((x) => !cracked.has(x.key)));
+          if (id !== null) for (const x of run) live.set(x.key, x);
+          run = [];
+        };
+        for (const x of words) {
+          const prev = run.at(-1);
+          if (prev && (x.box.x - (prev.box.x + prev.box.w) > o.tuning.neighbourGapEm * emPx || cutPairs.has(pairKey(prev.key, x.key)))) flush();
+          run.push(x);
         }
+        flush();
       }
       counts.reads++;
       counts.lastReadMs = performance.now() - t0;
     },
-    /** This step's broken welds (from physics.takeBreaks): freed words wait for the grab path. */
-    broke(breaks: readonly PieceBreak[]) {
-      for (const b of breaks) {
-        if (b.kind === "neighbour") {
-          const ka = byPiece.get(b.a);
-          const kb = byPiece.get(b.b);
-          if (ka && kb) cutPairs.add(pairKey(ka, kb));
+    /** The live words now, as the ledger sees them (claimGrab takes them out as it claims). */
+    live: (): Map<string, LiveAtom> => live,
+    /**
+     * This step's piece events (inside the frame, the step they happen): cracks and cuts
+     * remembered; words that came off are claimed for their body (L1) and handed back to
+     * open their holes now (L2); a split moves words, and their claims, to the new body.
+     */
+    take(events: readonly PieceEvent[]): { loosened: Loosened[]; splits: { from: number; body: number }[] } {
+      const loosened: Loosened[] = [];
+      const splits: { from: number; body: number }[] = [];
+      for (const e of events) {
+        if (e.kind === "cracked") {
+          cracked.add(e.atom);
+          counts.cracked++;
+        } else if (e.kind === "cut") {
+          cutPairs.add(pairKey(e.a, e.b));
           counts.cut++;
-          continue;
+        } else if (e.kind === "loose") {
+          const words = e.atoms.map((k) => live.get(k));
+          if (words.some((x) => x === undefined) || !claimLoose(o.ledger, live, pieceOwner(e.id), e.atoms)) continue;
+          loose.set(e.id, words as LiveWord[]);
+          counts.freed += words.length;
+          loosened.push({ body: e.id, words: words as LiveWord[] });
+        } else {
+          const from = loose.get(e.from);
+          if (!from) continue;
+          const keys = new Set(e.atoms);
+          const moving = from.filter((x) => keys.has(x.key));
+          loose.set(e.from, from.filter((x) => !keys.has(x.key)));
+          loose.set(e.id, moving);
+          o.ledger.move(pieceOwner(e.from), pieceOwner(e.id), (x) => moving.some((w) => w.interval.block === x.block && w.interval.start === x.start));
+          counts.split++;
+          splits.push({ from: e.from, body: e.id });
         }
-        const key = byPiece.get(b.piece.id);
-        if (!key) continue;
-        const l = live.get(key)!;
-        live.delete(key);
-        byPiece.delete(b.piece.id);
-        leaving.add(key);
-        freed.push({ key, state: b.piece, word: l.target });
-        counts.freed++;
       }
+      return { loosened, splits };
     },
-    /** A freed word's hole opened, or its break was given up (`notWord`: it isn't a liftable word): it may be read into the zone again. */
-    left(key: string, notWord = false) {
-      leaving.delete(key);
-      if (notWord) notWords.add(key);
+    /** The words a loose body carries. */
+    wordsOf: (body: number): LiveWord[] => loose.get(body) ?? [],
+    /** A loose body healed (L8): its words are the page's again, its claim released. */
+    healed(body: number) {
+      for (const x of loose.get(body) ?? []) cracked.delete(x.key);
+      loose.delete(body);
+      o.ledger.release(pieceOwner(body));
+      counts.healed++;
       dirty = true;
     },
-    /** The freed words waiting for the grab path (and forgets them). */
-    takeFreed: (): FreedPiece[] => freed.splice(0),
-    hasFreed: () => freed.length > 0,
-    /** A hole opened or closed: words in it stop being live now; the zone is read again. */
-    holesChanged(physics: Physics | null, inHole: (x: number, y: number) => boolean) {
+    /** A hole opened or closed (a grab's): the zone is read again. */
+    holesChanged() {
       dirty = true;
-      if (!physics) return;
-      for (const [key, l] of live) {
-        const b = l.target.box;
-        if (!inHole(b.x + b.w / 2, b.y + b.h / 2)) continue;
-        physics.removePiece(l.piece);
-        live.delete(key);
-        byPiece.delete(l.piece);
-      }
     },
-    /** The layout changed (a rescan): every piece goes, breakage resets, the zone is read again. */
-    reset(physics: Physics | null) {
-      for (const l of live.values()) physics?.removePiece(l.piece);
+    /**
+     * A new layout epoch (L7: the page really reflowed): attached compounds go, breakage
+     * resets, the zone is read again. Loose bodies keep their shape (props.ts heals those
+     * the law says heal).
+     */
+    newEpoch(physics: Physics | null) {
+      dropCompounds(physics);
       live.clear();
-      byPiece.clear();
+      cracked.clear();
       cutPairs.clear();
-      leaving.clear();
-      notWords.clear();
       wordsOfBlock.clear();
       wordsReading = null;
-      freed.length = 0;
       readAt = null;
       dirty = true;
+      counts.epoch++;
     },
     count: () => live.size,
-    status: (physics: Physics | null): PiecesStatus => ({ live: live.size, welds: physics?.pieceCount().welds ?? 0, ...counts }),
+    status: (): PiecesStatus => ({ live: live.size, loose: loose.size, ...counts }),
   };
 };
 

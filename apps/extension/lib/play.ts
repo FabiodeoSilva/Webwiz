@@ -19,7 +19,7 @@ import { createCommandLog } from "@webwiz/effects";
 import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
 import { CLIMB_MS, type CombatFrame, climbOffset, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type WizardPose } from "@webwiz/render";
-import { FIXED_DT, createDropWatch, createMelee, cancelMelee, kickStrike, landingStrike, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
+import { FIXED_DT, createDropWatch, createLandingJudge, createMelee, cancelMelee, kickRecord, watchDrop, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
 import { createKeyInput, isTyping } from "./input";
 import type { ContextHint } from "./controls";
 import { floorProbe } from "./floor-probe";
@@ -240,6 +240,9 @@ export const startPlay = (o: PlayOptions) => {
     o.targeting.invalidate();
     if (!world) {
       world = createWorld(level, tuning, o.spawn);
+      // Landings judged before they resolve (P1, L6): a strike on the line under his feet, whose holes open in the same call.
+      const pt = o.props.pieceTuning();
+      if (pt) world.judge = createLandingJudge({ world, physics: { strike: (r) => o.props.strike(r) }, watch: dropWatch, pieces: pt, wordDensity: o.props.wordDensity(), onLoose: () => {} });
       swarm = createSwarm(tuning);
       playableAfterMs = win.performance.now() - startedAt;
       return;
@@ -356,8 +359,8 @@ export const startPlay = (o: PlayOptions) => {
       if (before.kind === "ledge") hangCorner = { x: before.corner.x, y: before.corner.y, side: before.side };
       const stepped = step(world, commands, FIXED_DT);
       for (const e of stepped) if (e.t === "landedOnProp") o.props.landedOn(e.prop, e.speed);
+      watchDrop(dropWatch, world.wizard);
       const pieceTuning = o.props.pieceTuning();
-      if (pieceTuning) o.props.strike(landingStrike(dropWatch, world.wizard, stepped, pieceTuning));
       if (hung && world.wizard.contact.kind === "ground") climb = startClimb(prev, world.wizard, win.performance.now());
       else if (climb && (world.wizard.contact.kind !== "ground" || Math.abs(world.wizard.vx) > 10 || Math.abs(world.wizard.vy) > 10)) climb = null;
       if (grabbed) o.props.press(world.wizard, { kind: "grab", at: o.targeting.grabPoint(), aim: o.aim() });
@@ -387,7 +390,8 @@ export const startPlay = (o: PlayOptions) => {
         }
       }
       // The kick's boot on the live words (P1): once per kick, at its first active tick.
-      if (pieceTuning) o.props.strike(kickStrike(world.wizard, melee, pieceTuning));
+      const kick = pieceTuning ? kickRecord(world.wizard, melee, pieceTuning) : null;
+      if (kick) o.props.strike(kick);
       frameNo++;
     }
     const w = world.wizard;

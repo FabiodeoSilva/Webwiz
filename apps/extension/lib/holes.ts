@@ -289,6 +289,24 @@ export const createHoles = (o: HolesOptions) => {
       syncSheet();
       return hole.id;
     },
+    /**
+     * Opens a text hole from ranges and rects measured earlier, in the task after the
+     * frame (P1's live zone): no layout read, so a word breaking off inside the frame
+     * leaves its hole the same step (docs/plans/physics.md, L2). Null when our sheet was
+     * dropped or there's nothing to cut.
+     */
+    openText(ranges: readonly Range[], rects: readonly HoleRect[]): number | null {
+      if (dropped || ranges.length === 0 || rects.length === 0) {
+        refused++;
+        return null;
+      }
+      const hole: Hole = { id: nextId++, source: { kind: "text", ranges: [...ranges] }, rects: rects.map((r) => ({ ...r })), catcher: createHoleCatcher(o.layer, union(rects)!) };
+      holes.set(hole.id, hole);
+      for (const r of ranges) ensureHighlight().add(r);
+      place(hole);
+      syncSheet();
+      return hole.id;
+    },
     close,
     /** Where a hole is now (document px), for a prop floating home. */
     box: (id: number): PageBox | null => union(holes.get(id)?.rects ?? []),

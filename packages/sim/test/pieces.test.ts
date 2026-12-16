@@ -8,6 +8,7 @@ import type { PiecePhysics, PropPhysics } from "@webwiz/content";
 import { seededRng, type Command } from "@webwiz/protocol";
 import {
   FIXED_DT,
+  GROUND_KICK,
   advanceMelee,
   createDropWatch,
   createLandingJudge,
@@ -325,6 +326,25 @@ describe("P1 under the laws: live words as compound bodies", () => {
     s.ticks(12);
     expect(s.kicks).toHaveLength(1); // one kick, one strike
     checkLaws(s);
+  });
+
+  it("a kick reaches the word at his shin and the top of the word ahead of his feet, though the boot's point is in the gap between lines", () => {
+    // A real page: lines 26 px apart, word boxes 17 px tall, so the boot's point (5 px
+    // above the floor) sits in the 9 px gap between the line he stands on and the one above.
+    const strikeAt = (wordTop: number) => {
+      const lv = level({ width: 1000, height: 1200, platforms: [{ x0: 100, x1: 900, y: 600, blockId: 0, charStart: 0, charEnd: 10, kind: "line" }] });
+      const world = createWorld(lv, WIZ, { x: 300, y: 600 - WIZ.wizardHeight });
+      const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(1), pieces: PIECES });
+      const front = world.wizard.x + world.wizard.w;
+      physics.addCompound([{ key: "w", x: front + 8, y: wordTop + 8.5, w: 30, h: 17 }]);
+      const melee = createMelee();
+      melee.active = { tick: GROUND_KICK.startupTicks, facing: 1, struck: false };
+      world.wizard.facing = 1;
+      return physics.strike(kickRecord(world.wizard, melee, PIECES)!).hit;
+    };
+    expect(strikeAt(600 - 9 - 17)).toBe("piece"); // the line above: its bottom 9 px over the floor
+    expect(strikeAt(600)).toBe("piece"); // the line he stands on, just ahead of his feet
+    expect(strikeAt(600 - 26 - 26)).toBe("none"); // two lines up: out of the boot's reach
   });
 
   it("a thrown prop strikes along its path: fast, it breaks the first word; set down gently, nothing", () => {

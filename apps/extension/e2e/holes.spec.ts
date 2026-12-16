@@ -94,11 +94,15 @@ test("a grabbed word leaves a hole: invisible, cut, its clicks caught; it heals 
   expect(caught).toBe(true);
 
   // Throw it away; it rests, floats home after 3 s once the hole is clear, and the word is back.
+  // (The throw or his fall can knock a live word loose: a piece at rest in view stays, P1 L8.)
   await page.keyboard.press("KeyE");
-  await expect.poll(async () => (await status(serviceWorker)).props.props.length, { timeout: 30_000, intervals: [250] }).toBe(0);
-  expect((await status(serviceWorker)).props.holes).toMatchObject({ open: 0, sheet: false });
+  await expect.poll(async () => (await status(serviceWorker)).props.props.filter((p) => p.home).length, { timeout: 30_000, intervals: [250] }).toBe(0);
+  const after = (await status(serviceWorker)).props;
+  const loose = after.props.reduce((n, p) => n + p.atoms, 0);
+  expect(after.props.every((p) => p.atoms > 0)).toBe(true);
+  expect(after.holes).toMatchObject({ open: loose, text: loose, sheet: loose > 0 });
   await expect.poll(() => ink(page, word)).toBeGreaterThan(inkBefore * 0.8);
-  expect(await ourHighlights(page)).toBe(1); // the (now empty) highlight stays registered until teardown
+  expect(await ourHighlights(page)).toBe(1); // the highlight stays registered until teardown
 
   await toggleGame(serviceWorker, TOASTER); // dismiss
   await expect.poll(() => ourHighlights(page)).toBe(0);

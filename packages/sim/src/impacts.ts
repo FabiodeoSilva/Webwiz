@@ -13,18 +13,25 @@ const PX_PER_M = 32;
 /** How far above the line a landing's strike starts, and how far into it it reaches, px. */
 export const LANDING_FROM_PX = 2;
 export const LANDING_DEPTH_PX = 6;
+/** The boot's half-height for a kick on words, px: from its point down to the floor's own depth and as far up. */
+export const BOOT_HALF_H_PX = GROUND_KICK.footAboveFloorPx + GROUND_KICK.verticalTolerancePx;
 
 /** The smallest word's mass, kg: the floor on every attachment's and boundary's strength. */
 export const floorMass = (t: PiecePhysics, wordDensity: number): number => (t.minAreaPx2 * wordDensity) / (PX_PER_M * PX_PER_M);
 
 /**
  * The kick's strike record: at its first active tick only, so one kick strikes once.
- * From the front of his body at boot height to the boot and kickReachPx beyond, at
+ * The boot (a box 2·BOOT_HALF_H_PX tall, centred on its point) swept from the
+ * front of his body to the boot and kickReachPx beyond, at
  * kickSpeed (plus his own velocity), lifted by kickLift.
  */
 export const kickRecord = (w: Wizard, melee: Melee, t: PiecePhysics): StrikeRecord | null => {
   const kick = melee.active;
   if (!kick || kick.tick !== GROUND_KICK.startupTicks) return null;
+  // The boot has a height: its point, give or take BOOT_HALF_H_PX, so it reaches the top
+  // of the line ahead of his feet and the line at his shin. On a real page the point
+  // itself usually sits in the gap between two lines and would strike nothing.
+  const half = BOOT_HALF_H_PX;
   const y = w.y + w.h - GROUND_KICK.footAboveFloorPx;
   const front = w.x + w.w / 2 + (kick.facing * w.w) / 2;
   return {
@@ -32,6 +39,7 @@ export const kickRecord = (w: Wizard, melee: Melee, t: PiecePhysics): StrikeReco
     to: { x: front + kick.facing * (GROUND_KICK.reachBeyondBodyPx + t.kickReachPx), y },
     v: { x: kick.facing * t.kickSpeed + w.vx, y: -t.kickLift * t.kickSpeed },
     mass: t.kickMass,
+    half: { x: 0, y: half },
   };
 };
 

@@ -518,12 +518,6 @@ export const createPhysics = (opts: PhysicsOptions) => {
     compounds.delete(id);
   };
 
-  /** An attached atom's page position (centre). */
-  const pageAt = (c: Compound, a: Atom) => {
-    const p = c.body.getPosition();
-    return { x: px(p.x) + a.lx, y: px(p.y) + a.ly };
-  };
-
   /**
    * Splits a compound into runs (each a list of atom indexes, in order): `keep`'s run
    * stays on this body, each other run is a new static compound where it is. Returns
@@ -599,6 +593,14 @@ export const createPhysics = (opts: PhysicsOptions) => {
    * and the outward normal of the face it enters by (from inside at the start, the face
    * it came from). Null if it never does.
    */
+  /** The point of `box` (its outline or inside) nearest `p`. */
+  const onBox = (box: Box2, p: { x: number; y: number }): { x: number; y: number } => {
+    const cos = Math.cos(box.angle);
+    const sin = Math.sin(box.angle);
+    const lx = Math.max(-box.w / 2, Math.min(box.w / 2, (p.x - box.x) * cos + (p.y - box.y) * sin));
+    const ly = Math.max(-box.h / 2, Math.min(box.h / 2, -(p.x - box.x) * sin + (p.y - box.y) * cos));
+    return { x: box.x + lx * cos - ly * sin, y: box.y + lx * sin + ly * cos };
+  };
   const rayBox = (a: { x: number; y: number }, b: { x: number; y: number }, box: Box2, grow: { x: number; y: number }): { t: number; nx: number; ny: number } | null => {
     const cos = Math.cos(box.angle);
     const sin = Math.sin(box.angle);
@@ -782,7 +784,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
     const n = { nx: hit.nx, ny: hit.ny };
     // On the target's own face: back from the grown face by the striker's half-size along the normal.
     const back = Math.abs(n.nx) * grow.x + Math.abs(n.ny) * grow.y;
-    const at = { x: lerp(r.from.x, r.to.x, hit.t) - n.nx * back, y: lerp(r.from.y, r.to.y, hit.t) - n.ny * back };
+    // and along the face, onto the target (a striker taller than the target meets it on its face, not beside it).
+    const at = onBox(hit.target.box, { x: lerp(r.from.x, r.to.x, hit.t) - n.nx * back, y: lerp(r.from.y, r.to.y, hit.t) - n.ny * back });
     const striker = r.prop !== undefined ? props.get(r.prop) : undefined;
     const react = (j: { x: number; y: number }) => {
       if (striker && striker.body.isDynamic()) striker.body.applyLinearImpulse({ x: m(-j.x), y: m(-j.y) }, { x: m(at.x), y: m(at.y) }, true);

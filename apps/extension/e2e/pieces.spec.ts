@@ -1,7 +1,7 @@
 // Physics P1 (docs/plans/physics.md): one live paragraph. The words around the wizard
-// are live (dynamic bodies welded to the page and their neighbours); walking and
-// jumping break none of them; a kick breaks the word at the boot, which leaves through
-// the grab path and leaves exactly its hole; dismiss restores the page.
+// are live (compound bodies attached to the page, one per run of words); walking and
+// jumping break none of them; a kick breaks the word at the boot off on its own body,
+// with exactly its hole opened in the same step; dismiss restores the page.
 import type { Page, Worker } from "@playwright/test";
 import { articleUrl, expect, gameCall, gameStatus, pageLooks, serialize, test, toggleGame } from "./fixtures";
 
@@ -66,20 +66,21 @@ test("a kick breaks the word at the boot: it leaves exactly its hole, and dismis
     await page.waitForTimeout(400);
   }
   await expect.poll(async () => (await status(serviceWorker)).props.pieces.freed, { timeout: 5000 }).toBeGreaterThanOrEqual(1);
-  // Through the room, then off the page: once everything has come to rest (a word in flight
-  // can knock another loose), each freed word is a word prop at rest, with one hole.
+  // Once everything has come to rest (a piece in flight can knock another loose), every
+  // freed word is in a piece at rest (a piece can hold several), each with one hole.
+  const atomsOf = (ps: { kind: string; atoms: number }[]) => ps.filter((p) => p.kind === "word").reduce((n, p) => n + p.atoms, 0);
   const settled = async () => {
     const st = await status(serviceWorker);
     const words = st.props.props.filter((p) => p.kind === "word");
-    return words.length > 0 && words.every((p) => p.phase === "resting") && st.props.pieces.freed === words.length;
+    return words.length > 0 && words.every((p) => p.phase === "resting") && st.props.pieces.freed === atomsOf(words);
   };
   await expect.poll(settled, { timeout: 15_000 }).toBe(true);
   const s = await status(serviceWorker);
   const words = s.props.props.filter((p) => p.kind === "word");
-  expect(s.props.holes.open).toBe(words.length);
-  expect(s.props.holes.text).toBe(words.length);
-  // Exactly its hole: the hidden text is the word's characters, no more, no less.
-  expect([...s.props.holes.textChars].sort()).toEqual(words.map((p) => p.chars).sort());
+  expect(s.props.holes.open).toBe(atomsOf(words));
+  expect(s.props.holes.text).toBe(atomsOf(words));
+  // Exactly their holes: the hidden text is the pieces' characters, no more, no less.
+  expect(s.props.holes.textChars.reduce((n, c) => n + c, 0)).toBe(words.reduce((n, p) => n + p.chars, 0));
   // Never an item: the hand stays empty.
   expect(s.props.props.every((p) => p.phase !== "carried")).toBe(true);
   // Dismiss: the page is as it was, byte for byte, and looks the same.
