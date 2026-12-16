@@ -388,6 +388,7 @@ export const isCommand = (x: unknown): x is Command => {
     case "low":
       return hasShape(x, ["t", "down"]) && typeof x["down"] === "boolean";
     case "grab":
+    case "kick":
       return hasShape(x, ["t"]);
     default:
       return false;

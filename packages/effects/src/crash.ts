@@ -74,6 +74,8 @@ const copyCommand = (c: Command): Command => {
       return { t: "low", down: c.down };
     case "grab":
       return { t: "grab" };
+    case "kick":
+      return { t: "kick" };
   }
 };
 

@@ -222,6 +222,7 @@ export const createLinkTravel = (o: LinkTravelOptions) => {
     press(wizard: Wizard, animate = true) {
       if (!travelling && !strike && !disposed) pending = { wizard: { ...wizard }, animate };
     },
+    kickBusy: () => pending !== null || strike !== null || recovery !== null || travelling,
     hasPending: () => pending !== null || (strike !== null && o.kickClock !== undefined && o.kickClock() - strike.start >= PORTAL_KICK_COMMIT_MS),
     /** Presentation read only, no layout; cancel if movement interrupts the kick. */
     kickFrame(wizard: Wizard): PortalKickFrame | null {

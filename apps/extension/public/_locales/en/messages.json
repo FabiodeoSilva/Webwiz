@@ -363,6 +363,10 @@
     "message": "Inspect the target",
     "description": "Pause menu (M1 PR F). Controls."
   },
+  "control_kick": {
+    "message": "Kick an enemy (on the ground)",
+    "description": "Controls: M3 melee draft; never follows a link."
+  },
   "control_interact": {
     "message": "Follow the page link you touch",
     "description": "Pause menu (M1 PR F). Controls (ADR-024, decision 1). Never the held prop."

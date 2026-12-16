@@ -9,7 +9,7 @@ import type { ScreenLayer } from "./screen-layer.js";
 export type BugBox = { x: number; y: number; w: number; h: number; dir: -1 | 1; falling: boolean };
 /** A spider: its body, and for a hanging one its silk from (ax, ay) down `len`. */
 export type SpiderBox = { x: number; y: number; w: number; h: number; mode: "hang" | "wall" | "falling" | "crawl"; ax: number; ay: number; len: number };
-export type CombatFrame = { bugs: readonly BugBox[]; spiders: readonly SpiderBox[]; hearts: number; maxHearts: number; safe: boolean };
+export type CombatFrame = { bugs: readonly BugBox[]; spiders: readonly SpiderBox[]; hearts: number; maxHearts: number; safe: boolean; impact?: { x: number; y: number; age: number } | null };
 
 const DOC_CSS = `
 .bug { position: absolute; top: 0; left: 0; pointer-events: none; border-radius: 50% 50% 35% 35%;
@@ -27,6 +27,11 @@ const DOC_CSS = `
 .spider.falling { rotate: 180deg; }
 .silk { position: absolute; top: 0; left: 0; width: 1px; pointer-events: none; background: rgba(120, 120, 120, .8); }
 .spider[hidden], .silk[hidden] { display: none; }
+.melee-impact { position: absolute; top: 0; left: 0; width: 30px; height: 30px; margin: -15px; pointer-events: none; z-index: 3;
+  background: #ffcc32; filter: drop-shadow(0 0 2px #fff);
+  clip-path: polygon(50% 0, 59% 32%, 85% 12%, 70% 43%, 100% 50%, 70% 59%, 85% 88%, 59% 69%, 50% 100%, 41% 69%, 15% 88%, 30% 59%, 0 50%, 30% 43%, 15% 12%, 41% 32%); }
+.melee-impact[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .melee-impact { filter: none; scale: 1 !important; } }
 `;
 const SCREEN_CSS = `
 .hearts { position: fixed; top: 10px; left: 10px; display: flex; gap: 4px; pointer-events: none; }
@@ -58,10 +63,26 @@ export const createCombatView = (layer: DocumentLayer, screen: ScreenLayer, maxB
   screen.root.append(screenStyle, row);
   const pool: HTMLElement[] = [];
   const spiderPool: { body: HTMLElement; silk: HTMLElement }[] = [];
+  let burst: HTMLElement | null = null;
   let shownHearts = -1;
   let shownMax = -1;
   return {
-    draw({ bugs, spiders, hearts, maxHearts, safe }) {
+    draw({ bugs, spiders, hearts, maxHearts, safe, impact }) {
+      if (impact && !burst) {
+        burst = doc.createElement("div");
+        burst.className = "melee-impact";
+        burst.setAttribute("aria-hidden", "true");
+        layer.root.appendChild(burst);
+      }
+      if (burst) {
+        burst.hidden = !impact;
+        if (impact) {
+          const t = Math.min(1, Math.max(0, impact.age / 0.20));
+          burst.style.transform = `translate(${impact.x}px, ${impact.y}px)`;
+          burst.style.scale = String(0.85 + 0.5 * t);
+          burst.style.opacity = String(1 - t);
+        }
+      }
       const list = bugs.slice(0, maxBugs);
       while (pool.length < list.length) {
         const el = doc.createElement("div");
@@ -126,7 +147,7 @@ export const createCombatView = (layer: DocumentLayer, screen: ScreenLayer, maxB
       }
       row.classList.toggle("safe", safe);
     },
-    count: () => pool.length + spiderPool.length * 2,
+    count: () => pool.length + spiderPool.length * 2 + (burst ? 1 : 0),
     destroy() {
       for (const el of pool) el.remove();
       pool.length = 0;
@@ -135,6 +156,8 @@ export const createCombatView = (layer: DocumentLayer, screen: ScreenLayer, maxB
         silk.remove();
       }
       spiderPool.length = 0;
+      burst?.remove();
+      burst = null;
       docStyle.remove();
       screenStyle.remove();
       row.remove();

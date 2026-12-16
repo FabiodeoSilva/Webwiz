@@ -37,7 +37,7 @@ describe("keys → commands (Section 5.11)", () => {
     const input = createKeyInput(DEFAULT_BINDINGS);
     expect(press(input, "ArrowRight")).toBe("right");
     press(input, "ArrowRight"); // auto-repeat
-    expect(press(input, "KeyX")).toBeNull(); // unbound: the page keeps it
+    expect(press(input, "KeyZ")).toBeNull(); // unbound: the page keeps it
     expect(press(input, "KeyQ")).toBe("inspect"); // targeting keys queue no sim command
     expect(press(input, "KeyT")).toBe("cycle");
     expect(press(input, "Tab")).toBeNull(); // the page's: it moves focus as it always does
@@ -102,6 +102,17 @@ describe("keys → commands (Section 5.11)", () => {
 
 describe("one key, one meaning (ADR-024, decision 1)", () => {
   const press = (input: ReturnType<typeof createKeyInput>, code: string) => input.key(code, true);
+  it("queues one kick per X press and drops a queued kick when focus is lost", () => {
+    const input = createKeyInput(DEFAULT_BINDINGS);
+    expect(press(input, "KeyX")).toBe("kick");
+    press(input, "KeyX");
+    expect(input.drain()).toEqual([{ t: "kick" }]);
+    input.key("KeyX", false);
+    press(input, "KeyX");
+    input.releaseAll();
+    expect(input.drain()).toEqual([]);
+  });
+
   it("makes a grab command for E, and none for R, V or F (handled outside the sim)", () => {
     const input = createKeyInput(DEFAULT_BINDINGS);
     expect(press(input, "KeyE")).toBe("grab");

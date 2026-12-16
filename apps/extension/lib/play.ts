@@ -18,8 +18,8 @@ import { DEFAULT_BINDINGS } from "@webwiz/content";
 import { createCommandLog } from "@webwiz/effects";
 import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
-import { CLIMB_MS, climbOffset, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type WizardPose } from "@webwiz/render";
-import { FIXED_DT, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, stepBugs, stepSpiders, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
+import { CLIMB_MS, type CombatFrame, climbOffset, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type WizardPose } from "@webwiz/render";
+import { FIXED_DT, KICK_TIMING, createMelee, cancelMelee, meleePoint, stepMelee, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, stepBugs, stepSpiders, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
 import { createKeyInput, isTyping } from "./input";
 import { floorProbe } from "./floor-probe";
 export { floorProbe } from "./floor-probe";
@@ -73,7 +73,7 @@ export type PlayOptions = {
   reactions: HitReactions;
   /** M3 combat prototype: draws the bugs, spiders and hearts each frame, and says "Bugged out!"; absent, no foes. */
   combat?: {
-    draw(frame: { bugs: readonly Bug[]; spiders: readonly Spider[]; hearts: number; maxHearts: number; safe: boolean }): void;
+    draw(frame: CombatFrame): void;
     buggedOut(): void;
   };
   /** Interact: the touched link (M1 PR H). */
@@ -225,6 +225,8 @@ export const startPlay = (o: PlayOptions) => {
   let maxLayerElements = 0;
   /** M3 combat prototype: the bugs and hearts, and the seeded generator that places them. */
   let swarm: Swarm | null = null;
+  const melee = createMelee();
+  let impact: { x: number; y: number; age: number } | null = null;
   const bugRng = seededRng(0x5eed);
   let buggedOuts = 0;
   const swapIn = (level: Level) => {
@@ -240,6 +242,8 @@ export const startPlay = (o: PlayOptions) => {
     climb = null;
     hangCorner = null;
     o.links.cancelKick();
+    cancelMelee(melee);
+    impact = null;
     if (renormalized) o.props.textChanged();
     if (swarm) { swarm.bugs = []; swarm.spiders = []; } // IDs belong to the old level
     if (renormalized) {
@@ -349,10 +353,14 @@ export const startPlay = (o: PlayOptions) => {
       if (grabbed) o.props.press(world.wizard, { kind: "grab", at: o.targeting.grabPoint(), aim: o.aim() });
       o.reactions.queue(o.props.takeHits(), world.level);
       if (swarm && o.combat) {
+        if (impact) { impact.age += FIXED_DT; if (impact.age >= 0.20) impact = null; }
+        const hit = stepMelee(world, swarm, melee, commands, FIXED_DT, !o.links.kickBusy() && climb === null);
+        if (hit) impact = { x: hit.x, y: hit.y, age: 0 };
         const view = { x: viewport.scrollX, y: viewport.scrollY, w: viewport.width, h: viewport.height };
         const hitters = o.props.hitters();
         // Bugs first (they count the safe spell down), then spiders.
         for (const e of [...stepBugs(world, swarm, view, bugRng, FIXED_DT, hitters), ...stepSpiders(world, swarm, view, bugRng, FIXED_DT, hitters)]) {
+          if (e.t === "hurt") { cancelMelee(melee); o.links.cancelKick(); }
           if (e.t === "buggedOut") {
             // Respawn on the same page with full hearts: nothing saved, the bag and the hand untouched.
             o.combat.buggedOut();
@@ -363,6 +371,8 @@ export const startPlay = (o: PlayOptions) => {
             climb = null;
             hangCorner = null;
             o.links.cancelKick();
+            cancelMelee(melee);
+            impact = null;
             resetSwarm(swarm, tuning);
           }
         }
@@ -381,7 +391,9 @@ export const startPlay = (o: PlayOptions) => {
     // The ledge he hangs from or climbs over, from his feet: dx toward his side, dy up.
     const corner = c.kind === "ledge" || climb ? hangCorner : null;
     const seen = o.targeting.lookAt();
-    const kick = o.links.kickFrame(w);
+    const portal = o.links.kickFrame(w);
+    const attack = melee.active;
+    const kick = portal ?? (attack ? { point: meleePoint(w, attack.facing), facing: attack.facing, progress: attack.elapsed / KICK_TIMING.total } : null);
     const look: JayInput = {
       contact: c.kind,
       side: corner ? corner.side : c.kind === "wall" || c.kind === "ledge" ? c.side : 0,
@@ -401,13 +413,13 @@ export const startPlay = (o: PlayOptions) => {
         droppingPlatform: w.droppingThrough, droppingProp: w.droppingProp,
         passThroughLines: tuning.density === "C" && w.vy > tuning.fallThroughSpeed,
       }),
-      kick: kick ? { dx: kick.point.x - (drawn.x + w.w / 2), dy: kick.point.y - (drawn.y + w.h), progress: kick.progress, facing: kick.facing } : null,
+      kick: kick ? { dx: kick.point.x - (drawn.x + w.w / 2), dy: kick.point.y - (drawn.y + w.h), progress: kick.progress, facing: kick.facing, spark: portal !== null } : null,
       look: seen ? { dx: seen.x - (drawn.x + w.w / 2), dy: seen.y - (drawn.y + w.h) } : null,
       width: w.w,
     };
     visualOffset = o.draw(drawn.x, drawn.y, w.w, w.h, pose, look) ?? { x: 0, y: 0 };
     o.props.draw({ x: drawn.x, y: drawn.y, w: w.w, h: w.h });
-    if (swarm && o.combat) o.combat.draw({ bugs: swarm.bugs, spiders: swarm.spiders, hearts: swarm.hearts, maxHearts: tuning.hearts, safe: swarm.safe > 0 });
+    if (swarm && o.combat) o.combat.draw({ bugs: swarm.bugs, spiders: swarm.spiders, hearts: swarm.hearts, maxHearts: tuning.hearts, safe: swarm.safe > 0, impact });
     drawsThisFrame++;
   };
 
@@ -565,7 +577,7 @@ export const startPlay = (o: PlayOptions) => {
     if (down && !e.repeat && action === "recenter") recenter = true;
     if (down && !e.repeat && action === "cycle") o.targeting.cycle();
     if (down && !e.repeat && action === "inspect") o.targeting.inspect();
-    if (down && !e.repeat && action === "interact" && world) o.links.press(world.wizard, climb === null);
+    if (down && !e.repeat && action === "interact" && world && !melee.active) o.links.press(world.wizard, climb === null);
     if (down && !e.repeat && action === "putDown" && world) o.props.press(world.wizard, { kind: "putDown" });
     if (down && !e.repeat && action === "travel") o.links.travelHeld();
     if (down && !e.repeat && action === "keys") o.keysCard?.toggle();
@@ -803,6 +815,8 @@ export const startPlay = (o: PlayOptions) => {
       if (!world) return false;
       detach(world.wizard); // moved by hand (ADR-025, decision 4)
       o.links.cancelKick();
+      cancelMelee(melee);
+      impact = null;
       Object.assign(world.wizard, { x, y, vx: 0, vy: 0 });
       prev = { x, y };
       o.targeting.invalidate();
