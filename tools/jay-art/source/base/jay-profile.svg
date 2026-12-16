@@ -1,0 +1,302 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 1194" width="580" height="1194" data-anchor-x="290" data-anchor-y="1170" role="img" aria-labelledby="title desc">
+  <title id="title">Jay the Web Wizard — right-facing profile</title>
+  <desc id="desc">Editable original lime robe Jay, traced and redrawn from the owner's character turnaround. Transparent, layered vector art.</desc>
+  <defs>
+    <radialGradient id="robe" cx="44%" cy="24%" r="91%">
+      <stop offset="0" stop-color="#d9ef07" />
+      <stop offset=".46" stop-color="#c8e000" />
+      <stop offset=".80" stop-color="#b4cf00" />
+      <stop offset="1" stop-color="#9bb900" />
+    </radialGradient>
+    <linearGradient id="gold" x1="20%" y1="3%" x2="76%" y2="100%">
+      <stop stop-color="#fff04a" />
+      <stop offset=".35" stop-color="#ffdd0b" />
+      <stop offset=".82" stop-color="#ffd100" />
+      <stop offset="1" stop-color="#f4a90b" />
+    </linearGradient>
+    <radialGradient id="hat" cx="38%" cy="18%" r="91%">
+      <stop stop-color="#5055dc" />
+      <stop offset=".33" stop-color="#3544ce" />
+      <stop offset=".76" stop-color="#2538bb" />
+      <stop offset="1" stop-color="#1b278e" />
+    </radialGradient>
+    <radialGradient id="skin" cx="37%" cy="27%" r="90%">
+      <stop stop-color="#ffd6a0" />
+      <stop offset=".50" stop-color="#ffca8e" />
+      <stop offset=".82" stop-color="#f9b77b" />
+      <stop offset="1" stop-color="#eda065" />
+    </radialGradient>
+    <radialGradient id="hair" cx="44%" cy="40%" r="89%">
+      <stop stop-color="#884a28" />
+      <stop offset=".61" stop-color="#74401f" />
+      <stop offset=".86" stop-color="#5c2f1d" />
+      <stop offset="1" stop-color="#47251b" />
+    </radialGradient>
+    <linearGradient id="sock" x1="21%" y1="10%" x2="80%" y2="100%">
+      <stop stop-color="#ff80bd" />
+      <stop offset=".46" stop-color="#ffacd5" />
+      <stop offset=".80" stop-color="#ffa2ce" />
+      <stop offset="1" stop-color="#ef83bb" />
+    </linearGradient>
+    <radialGradient id="gem" cx="35%" cy="22%" r="90%">
+      <stop stop-color="#fff192" />
+      <stop offset=".26" stop-color="#ffbb22" />
+      <stop offset=".63" stop-color="#ff9400" />
+      <stop offset=".92" stop-color="#f57200" />
+      <stop offset="1" stop-color="#d95500" />
+    </radialGradient>
+    <clipPath id="back-coat-clip">
+      <path d="M150 443 Q214 423 267 467 C286 498 290 532 304 580 L370 906 Q260 943 88 942 L152 652Z" />
+    </clipPath>
+    <clipPath id="sleeve-clip">
+      <path d="M196 463 C219 455 240 470 250 502 C264 570 277 658 294 745 C221 714 148 777 87 821 C104 714 130 599 153 518 C161 488 178 467 196 463Z" />
+    </clipPath>
+    <clipPath id="hatband-clip">
+      <path d="M111 190 C160 151 216 151 281 168 L294 201 Q201 206 102 252Z" />
+    </clipPath>
+    <linearGradient id="cuff-yellow" x1="24%" y1="0%" x2="65%" y2="100%">
+      <stop stop-color="#ffe953" />
+      <stop offset=".26" stop-color="#ffdf0e" />
+      <stop offset="1" stop-color="#ffd505" />
+    </linearGradient>
+    <linearGradient id="flame-orange" x1="0%" y1="0%" x2="60%" y2="100%">
+      <stop stop-color="#ff9900" />
+      <stop offset=".45" stop-color="#ff7900" />
+      <stop offset="1" stop-color="#ff6400" />
+    </linearGradient>
+    <linearGradient id="cloth-glow" x1="0%" y1="18%" x2="95%" y2="78%">
+      <stop stop-color="#f0fb6c" stop-opacity=".54" />
+      <stop offset=".55" stop-color="#e0f31d" stop-opacity=".16" />
+      <stop offset="1" stop-color="#e0f31d" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="cloth-fold" x1="0%" y1="0%" x2="100%" y2="15%">
+      <stop stop-color="#6e8f00" stop-opacity="0" />
+      <stop offset=".75" stop-color="#6e8f00" stop-opacity=".22" />
+      <stop offset="1" stop-color="#658600" stop-opacity=".36" />
+    </linearGradient>
+    <linearGradient id="hair-shade" x1="40%" y1="0%" x2="55%" y2="100%">
+      <stop stop-color="#492419" stop-opacity="0" />
+      <stop offset=".55" stop-color="#422218" stop-opacity=".20" />
+      <stop offset="1" stop-color="#3a1b19" stop-opacity=".60" />
+    </linearGradient>
+    <linearGradient id="hat-shade" x1="0%" y1="0%" x2="70%" y2="100%">
+      <stop stop-color="#151f77" stop-opacity=".10" />
+      <stop offset=".55" stop-color="#18238b" stop-opacity=".55" />
+      <stop offset="1" stop-color="#131b6a" stop-opacity=".93" />
+    </linearGradient>
+    <linearGradient id="hat-highlight" x1="0%" y1="0%" x2="100%" y2="86%">
+      <stop stop-color="#9180ff" stop-opacity=".75" />
+      <stop offset=".75" stop-color="#7269f5" stop-opacity=".47" />
+      <stop offset="1" stop-color="#6a64eb" stop-opacity="0" />
+    </linearGradient>
+    <radialGradient id="skin-highlight" cx="32%" cy="20%" r="86%">
+      <stop stop-color="#ffefbe" stop-opacity=".54" />
+      <stop offset="1" stop-color="#ffebbb" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="skin-shadow" x1="0%" y1="0%" x2="84%" y2="100%">
+      <stop stop-color="#d87742" stop-opacity=".15" />
+      <stop offset="1" stop-color="#d87742" stop-opacity=".37" />
+    </linearGradient>
+    <linearGradient id="sock-shine" x1="22%" y1="0%" x2="70%" y2="100%">
+      <stop stop-color="#ffdbf1" stop-opacity=".72" />
+      <stop offset="1" stop-color="#ffd4ec" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="shirt-shade" x1="20%" y1="0%" x2="75%" y2="100%">
+      <stop stop-color="#46404d" />
+      <stop offset=".6" stop-color="#34303d" />
+      <stop offset="1" stop-color="#292637" />
+    </linearGradient>
+    <linearGradient id="brim-orange" x1="12%" y1="0%" x2="70%" y2="100%">
+      <stop offset="0" stop-color="#ffbe31" />
+      <stop offset=".35" stop-color="#ff930c" />
+      <stop offset="1" stop-color="#f46b00" />
+    </linearGradient>
+  </defs>
+  <g id="jay" transform="translate(26 0)" stroke="#160e1c" stroke-width="8.4" stroke-linecap="round" stroke-linejoin="round">
+    <g id="leg-far" data-pivot="257,925">
+      <g id="slot-leg-far-skin" data-slot="leg-far-skin">
+        <path fill="url(#skin)" d="M235 915 L280 913 L266 1034 L225 1035Z" stroke-width="7.4" />
+        <path fill="url(#skin-shadow)" stroke="none" d="M236 931 L276 928 L274 952 L233 958Z" />
+      </g>
+      <g id="slot-leg-far-hair" data-slot="leg-far-hair">
+        <path fill="#a96c49" stroke="none" d="M252 965 l4 -2 l-1 8 l-4 1Z M244 985 l4 1 l-1 7 l-4 -1Z M261 1005 l4 -2 l-1 8 l-4 1Z M240 1011 l3 -1 l0 6 l-3 1Z" />
+      </g>
+      <g id="slot-foot-far-base" data-slot="foot-far-base">
+        <path fill="url(#sock)" d="M226 1032 L267 1030 L264 1087 Q265 1104 295 1108 C333 1104 365 1125 371 1148 Q374 1157 366 1159 L242 1160 Q226 1159 222 1147 L221 1112Z" stroke-width="8.7" />
+      </g>
+      <g id="slot-sock-far-stripes" data-slot="sock-far-stripes">
+        <path fill="#ed218c" stroke="none" d="M227 1041 L264 1040 L264 1055 L225 1057Z M225 1066 L264 1063 L264 1076 L224 1079Z" />
+      </g>
+      <g id="slot-foot-far-finish" data-slot="foot-far-finish">
+        <path fill="url(#sock-shine)" stroke="none" d="M290 1113 Q332 1112 352 1134 Q327 1118 297 1119Z" opacity="1" />
+        <path fill="none" stroke-width="4" d="M267 1104 Q281 1112 293 1110" />
+      </g>
+    </g>
+    <g id="leg-near" data-pivot="205,925">
+      <g id="slot-leg-near-skin" data-slot="leg-near-skin">
+        <path fill="url(#skin)" d="M177 919 L239 916 L231 1038 L174 1037Z" stroke-width="7.4" />
+        <path fill="url(#skin-shadow)" stroke="none" d="M181 935 L235 932 L233 951 L178 958Z" />
+      </g>
+      <g id="slot-leg-near-hair" data-slot="leg-near-hair">
+        <path fill="#a96c49" stroke="none" d="M194 960 q4 -2 4 4 l-1 5 q-4 1 -4 -2Z M219 971 q4 -1 3 4 l-2 5 q-4 1 -3 -2Z M199 984 q3 -1 3 4 l-1 5 q-4 1 -3 -2Z M215 996 q4 -2 3 4 l-1 5 q-3 2 -4 -2Z M188 1001 q3 -1 3 4 l-1 4 q-3 2 -3 -2Z M199 1018 q4 -2 3 4 l-1 5 q-4 1 -4 -2Z" />
+      </g>
+      <g id="slot-foot-near-base" data-slot="foot-near-base">
+        <path fill="url(#sock)" d="M175 1036 L235 1035 L230 1098 Q231 1106 256 1115 C287 1098 316 1109 336 1128 Q351 1142 347 1158 Q342 1166 267 1166 L206 1166 Q173 1166 164 1158 C156 1149 163 1120 174 1098Z" stroke-width="8.7" />
+      </g>
+      <g id="slot-sock-near-stripes" data-slot="sock-near-stripes">
+        <path fill="#f3268d" stroke="none" d="M178 1043 L231 1043 L231 1057 L177 1058Z M177 1067 L231 1067 L230 1079 L176 1079Z" />
+      </g>
+      <g id="slot-foot-near-finish" data-slot="foot-near-finish">
+        <path fill="url(#sock-shine)" stroke="none" d="M181 1104 Q186 1122 178 1145 Q174 1152 188 1155 L278 1159 L208 1162 Q175 1164 168 1154 Q165 1137 181 1104Z M281 1118 Q311 1117 333 1138 Q303 1124 281 1125Z" opacity="1" />
+        <path fill="none" stroke-width="4.5" d="M232 1101 Q241 1108 256 1115" />
+      </g>
+    </g>
+    <g id="robe-back" data-pivot="221,470">
+      <g id="slot-robe-lining" data-slot="robe-lining">
+        <path fill="#22152d" d="M156 443 Q212 428 269 465 C285 493 292 538 305 581 C322 688 344 822 371 910 Q267 942 87 942 C104 861 121 775 143 684Z" />
+      </g>
+      <g id="slot-robe-body" data-slot="robe-body">
+        <path fill="url(#robe)" stroke="none" d="M152 451 Q215 425 267 469 C291 504 299 574 307 619 L365 902 Q245 941 95 936 L147 684Z" />
+      </g>
+      <g id="slot-robe-body-decoration" data-slot="robe-body-decoration">
+        <g clip-path="url(#back-coat-clip)" stroke="none">
+          <g id="slot-robe-body-shading" data-slot="robe-body-shading">
+            <path fill="url(#cloth-glow)" opacity="1" d="M146 486 Q158 466 177 465 L122 796 Q110 878 101 934 L93 941Z" />
+            <path fill="url(#cloth-fold)" opacity="1" d="M272 531 Q297 626 316 706 L144 865 L112 920 Q143 805 158 705Z" />
+          </g>
+          <g id="slot-robe-body-trim" data-slot="robe-body-trim">
+            <path fill="url(#gold)" d="M268 480 Q284 495 298 553 C321 721 346 854 363 906 L347 908 C320 774 297 643 284 565 Q276 534 268 513Z" />
+          </g>
+          <g id="slot-robe-hem-flame" data-slot="robe-hem-flame">
+            <g id="profile-hem" stroke="none">
+              <path fill="url(#cuff-yellow)" d="M92 940 L104 889 Q162 853 199 857 Q229 859 239 865 Q272 840 302 848 Q339 857 370 905 Q249 941 92 940Z" />
+              <path fill="url(#flame-orange)" fill-rule="evenodd" d="M96 919 C117 894 145 884 159 887 Q173 891 159 901 Q144 914 104 925Z M142 885 Q180 859 207 875 C211 886 206 891 197 898 C211 892 224 885 235 879 Q226 897 201 911 Q175 924 139 926 Q161 915 178 901 Q183 885 164 886Z M247 877 C268 854 298 852 327 864 Q345 870 355 882 Q329 870 300 873 Q278 873 276 881 Q278 890 304 900 C277 900 257 892 247 877Z M285 885 Q310 877 338 889 L360 900 L363 910 Q326 906 304 894Z M188 933 Q225 916 239 896 C262 915 286 921 315 918 Q335 915 366 910 L369 914 Q268 941 188 933Z" />
+            </g>
+          </g>
+        </g>
+      </g>
+      <g id="slot-robe-body-outline" data-slot="robe-body-outline">
+        <path fill="none" d="M156 443 Q212 428 269 465 C285 493 292 538 305 581 C322 688 344 822 371 910 Q267 942 87 942 C104 861 121 775 143 684Z" />
+      </g>
+      <g id="slot-robe-front-edge" data-slot="robe-front-edge">
+        <path fill="#ffad00" stroke="none" d="M289 522 L310 615 L302 621 L275 529Z" />
+      </g>
+    </g>
+    <g id="neck" data-pivot="223,378">
+      <g id="slot-neck" data-slot="neck">
+        <path fill="url(#skin)" d="M196 340 L249 348 L241 418 L199 399Z" stroke-width="7.4" />
+        <path fill="url(#skin-shadow)" stroke="none" d="M201 361 Q218 378 243 371 L241 387 Q220 386 201 375Z" />
+      </g>
+    </g>
+    <g id="collar" data-pivot="222,440">
+      <g id="slot-collar" data-slot="collar">
+        <path fill="url(#gold)" d="M63 433 Q124 395 182 395 C221 390 259 421 276 473 L251 505 Q198 478 164 495Z" />
+        <path fill="#b9d600" stroke="none" d="M94 447 Q164 435 219 450 L204 475 L164 490Z" />
+        <path fill="#fff15a" stroke="none" d="M76 432 Q132 400 180 402 Q217 399 244 425 Q205 409 171 412 Q121 414 76 432Z" />
+      </g>
+    </g>
+    <g id="arm-near" data-pivot="205,497">
+      <g id="slot-sleeve-near-interior" data-slot="sleeve-near-interior">
+        <path id="sleeve-interior" fill="#241631" d="M86 819 Q139 775 181 750 Q240 706 294 741 L285 756 Q197 837 86 819Z" />
+        <path fill="#ff9200" stroke="none" d="M100 809 Q144 789 178 769 L183 804 Q135 820 100 809Z M267 747 L286 745 L280 752Z" />
+      </g>
+      <g id="slot-hand-near" data-slot="hand-near">
+        <path id="hand-near" fill="url(#skin)" d="M211 742 L249 735 Q251 754 254 765 C261 780 269 795 271 811 C272 826 266 841 257 853 C252 860 244 866 239 857 C233 866 226 870 220 861 C211 870 203 865 204 855 C196 860 190 853 191 846 C192 837 203 830 205 818 Q209 809 207 799 Q203 784 211 769Z" stroke-width="7.8" />
+        <path fill="url(#skin-shadow)" stroke="none" d="M213 743 L246 739 L250 757 Q232 753 211 764Z" />
+        <path fill="none" stroke="#633a28" stroke-width="4.1" d="M205 855 Q216 848 220 836 M220 861 Q231 852 235 839 M239 857 Q247 847 250 837" />
+      </g>
+      <g id="slot-sleeve-near-cloth" data-slot="sleeve-near-cloth">
+        <path id="sleeve" fill="url(#robe)" d="M196 463 C219 455 240 470 250 502 C264 570 277 658 294 745 C221 714 148 777 87 821 C104 714 130 599 153 518 C161 488 178 467 196 463Z" />
+      </g>
+      <g id="slot-sleeve-near-decoration" data-slot="sleeve-near-decoration">
+        <g clip-path="url(#sleeve-clip)" stroke="none">
+          <g id="slot-sleeve-near-shading" data-slot="sleeve-near-shading">
+            <path fill="url(#cloth-glow)" opacity="1" d="M196 469 C175 487 161 528 151 574 Q122 704 97 796 Q133 729 140 664 Q167 537 196 469Z" />
+            <path fill="url(#cloth-fold)" opacity="1" d="M229 472 Q248 492 255 535 C274 625 282 695 294 744 L270 728 C252 621 240 530 229 472Z" />
+          </g>
+          <g id="slot-sleeve-near-flame" data-slot="sleeve-near-flame">
+            <g id="profile-cuff" stroke="none">
+              <path fill="url(#cuff-yellow)" d="M88 818 Q104 760 119 713 C147 675 176 661 215 650 Q249 639 279 651 L296 748 Q220 715 149 781 Q117 807 88 818Z" />
+              <path fill="url(#flame-orange)" fill-rule="evenodd" d="M102 777 C113 736 131 701 157 683 Q179 667 208 674 C200 687 191 698 177 705 Q174 690 165 693 Q155 696 156 707 Q146 724 131 734 C119 746 110 764 102 777Z M177 723 C194 698 215 682 238 675 C225 670 214 670 202 673 C224 660 247 650 275 661 L287 711 Q260 695 235 698 C209 702 190 716 177 723Z" />
+            </g>
+          </g>
+        </g>
+      </g>
+      <g id="slot-sleeve-near-outline" data-slot="sleeve-near-outline">
+        <path fill="none" d="M196 463 C219 455 240 470 250 502 C264 570 277 658 294 745 C221 714 148 777 87 821 C104 714 130 599 153 518 C161 488 178 467 196 463Z" />
+      </g>
+    </g>
+    <g id="accessories">
+      <g id="slot-badge-lanyard" data-slot="badge-lanyard">
+        <path id="badge-cord" fill="#313140" stroke-width="5" d="M286 519 L295 565 L306 584 L314 581 L303 556 L294 516Z" />
+      </g>
+      <g id="slot-badge-profile" data-slot="badge-profile">
+        <path id="badge-profile" fill="#99bcf7" d="M304 578 L329 574 Q333 574 333 583 L342 666 L317 674Z" stroke-width="8" />
+        <path fill="#f9f9f5" stroke="none" d="M311 600 L328 598 L336 663 L323 666Z" />
+        <path fill="#525e85" stroke="none" d="M311 587 L326 585 L328 597 L313 598Z" />
+      </g>
+      <g id="slot-clasp" data-slot="clasp">
+        <path id="robe-clasp" fill="url(#gem)" d="M282 475 C297 472 305 486 306 501 C308 518 297 533 284 534 C269 534 257 522 257 505 C257 489 268 477 282 475Z" stroke-width="7.2" />
+        <path fill="#fffaf1" stroke="none" d="M270 485 C274 480 279 480 282 484 Q285 490 281 497 Q276 502 271 498 Q267 492 270 485Z" />
+        <path fill="#ff6c00" stroke="none" d="M265 508 Q273 525 288 525 Q300 518 300 506 Q304 524 289 529 Q272 530 265 508Z" />
+      </g>
+    </g>
+    <g id="head" data-pivot="222,377">
+      <g id="slot-hair" data-slot="hair">
+        <path id="hair-shape" fill="url(#hair)" d="M44 264 Q111 265 150 237 Q218 209 296 183 L300 205 L345 206 L320 253 L272 290 L261 350 Q232 366 196 374 L166 371 L167 378 L132 373 L140 363 L109 357 L128 344 L78 325 L102 307 Q63 290 44 264Z" stroke-width="8.2" />
+        <path fill="#cf6528" stroke="none" d="M56 269 Q112 269 151 253 Q161 248 175 240 C142 273 98 287 74 279Z" opacity=".74" />
+        <path fill="url(#hair-shade)" stroke="none" d="M70 284 Q98 299 119 294 L100 311 Q113 317 127 323 L98 325 Q122 334 138 340 L123 355 Q139 354 151 351 L140 365 L172 364 L166 374 L194 371 Q198 355 180 337 Q137 312 70 284Z" />
+      </g>
+      <g id="slot-face-skin" data-slot="face-skin">
+        <path id="face" fill="url(#skin)" d="M231 248 Q255 228 278 230 C299 232 311 245 315 266 Q316 282 319 287 C324 292 334 296 339 303 Q343 308 337 313 Q331 318 322 320 Q326 328 323 334 L315 339 Q321 350 312 363 C302 374 291 380 276 380 Q257 380 247 375 L232 369 C219 361 212 350 207 338 Q202 325 202 309 C202 295 207 283 209 272 Q214 257 231 248Z" stroke-width="7.9" />
+        <path fill="url(#skin-highlight)" stroke="none" d="M242 248 Q258 235 279 237 Q301 241 308 256 Q282 245 259 254Z" />
+      </g>
+      <g id="slot-ear" data-slot="ear">
+        <path id="ear" fill="url(#skin)" d="M205 337 C192 341 179 333 173 320 C165 306 169 291 180 283 C192 275 204 280 212 292 C219 303 219 317 214 328 Q211 334 205 337Z" stroke-width="8" />
+        <path fill="none" stroke="#b5683b" stroke-width="4" d="M181 301 Q190 290 201 299 Q206 305 209 313 M194 301 Q202 304 204 315" />
+      </g>
+      <g id="slot-eyebrow" data-slot="eyebrow">
+        <path id="eyebrow" fill="#241621" stroke="none" d="M259 254 Q267 244 278 243 Q290 243 302 253 L304 260 Q282 251 265 260Z" />
+      </g>
+      <g id="slot-eye" data-slot="eye">
+        <path id="eye" fill="#19121c" stroke="none" d="M287 269 C292 267 296 272 296 279 Q296 288 290 290 Q284 288 284 279 Q284 273 287 269Z" />
+      </g>
+      <g id="slot-mustache" data-slot="mustache">
+        <path fill="#85401e" stroke-width="4.7" id="mustache" d="M276 344 C282 335 292 329 301 328 Q312 327 322 333 L321 346 Q296 340 276 344Z" />
+      </g>
+      <g id="slot-mouth" data-slot="mouth">
+        <path d="M299 353 L308 351" fill="none" stroke="#c57745" stroke-width="4" />
+      </g>
+      <g id="slot-goatee" data-slot="goatee">
+        <path id="goatee" fill="#5c301f" d="M266 377 Q284 378 300 370 L306 375 Q306 389 291 394 Q280 396 272 389Z" />
+        <path fill="#a45d34" stroke="none" d="M273 380 Q287 381 300 376 L298 382 Q285 388 273 380Z" />
+      </g>
+      <g id="slot-hat" data-slot="hat">
+        <g id="hat-group" data-pivot="211,235">
+          <g id="slot-hat-brim" data-slot="hat-brim">
+            <path d="M38 254 Q74 258 104 242 C158 218 238 194 296 203 Q324 204 346 192 Q339 217 312 231 Q290 238 263 233 C211 231 168 245 128 260 Q82 275 38 254Z" fill="url(#brim-orange)" stroke="#160e1c" stroke-width="8.2" id="hat-brim-shape" />
+            <path d="M49 256 Q81 263 109 248 C159 224 239 201 297 209 Q324 209 337 201 Q326 216 308 222 Q286 229 263 226 Q192 230 128 254 Q83 266 49 256Z" fill="#ffb52b" stroke="none" opacity=".85" id="hat-brim-highlight" />
+            <path d="M57 264 Q92 271 128 260 C174 242 220 230 263 233 Q291 236 311 231 Q332 221 339 210 Q325 231 306 235 Q288 241 258 238 Q187 242 128 264 Q79 277 57 264Z" fill="#e65c03" stroke="none" opacity=".58" id="hat-brim-shadow" />
+          </g>
+          <g id="slot-hat-crown" data-slot="hat-crown">
+            <path d="M104 246 C111 205 121 162 133 128 C114 108 86 87 52 78 C91 50 135 27 164 28 C218 37 271 96 288 150 Q299 180 299 207 Q203 213 104 246Z" fill="url(#hat)" stroke-width="8.6" id="hat-crown" />
+            <path d="M66 77 Q119 35 164 35 C218 46 256 85 277 136 Q242 89 206 67 C179 50 165 43 153 44 Q112 48 66 77Z" fill="url(#hat-highlight)" stroke="none" id="hat-crown-highlight" />
+            <path d="M133 128 Q154 108 171 84 Q158 117 151 143 Q145 166 141 186 Q137 154 133 128Z M133 128 C110 111 83 88 52 78 Q93 80 118 99 Q135 109 139 116Z" fill="url(#hat-shade)" stroke="none" id="hat-crown-fold" />
+          </g>
+          <g id="slot-hat-checkerboard-band" data-slot="hat-checkerboard-band">
+            <path d="M115 193C162 169 244 151 290 161L299 207C239 204 158 223 104 246Z" fill="#21162d" stroke-width="4.5" id="hat-band-base" />
+            <path d="M137.08 183.15C145.01 180.03 153.46 177.09 162.2 174.41L158.99 201.05C149.94 203.76 141.17 206.7 132.87 209.79Z M189.13 167.18C198.26 165.06 207.49 163.26 216.61 161.84L215.34 187.84C205.84 189.45 196.28 191.4 186.83 193.62Z M243.41 158.77C252.09 158.17 260.45 158.01 268.29 158.36L270.21 182.69C261.65 182.72 252.68 183.21 243.48 184.08Z M109.5 219.5C116.71 216.14 124.56 212.89 132.87 209.79L128.66 236.44C119.98 239.51 111.71 242.71 104 246Z M158.99 201.05C168.04 198.33 177.38 195.84 186.83 193.62L184.53 220.05C174.77 222.37 165.14 224.94 155.78 227.69Z M215.34 187.84C224.84 186.24 234.28 184.96 243.48 184.08L243.55 209.4C233.82 210.55 223.95 212.06 214.06 213.85Z M270.21 182.69C278.78 182.65 286.93 183.07 294.5 184L299 207C290.43 206.57 281.43 206.59 272.14 207.01Z" fill="#fffdf6" stroke="none" id="hat-band-checkers" />
+            <path d="M115 193C162 169 244 151 290 161L299 207C239 204 158 223 104 246Z" fill="none" stroke="#160e1c" stroke-width="4.5" id="hat-band-edge" />
+          </g>
+          <g id="slot-hat-star-pin" data-slot="hat-star-pin">
+            <path d="M252 95 L261 117 L287 116 L269 135 L275 157 L251 145 L230 161 L236 136 L214 123 L240 118Z" fill="#ffdf13" stroke-width="6.7" id="star-pin" />
+            <path d="M251 102 L258 123 L276 121 L261 131 L251 126 L225 124 L243 119Z" fill="#fff15f" stroke="none" id="star-pin-highlight" />
+          </g>
+          <g id="slot-hat-outline" data-slot="hat-outline">
+            <path d="M104 246 C111 205 121 162 133 128 C114 108 86 87 52 78 C91 50 135 27 164 28 C218 37 271 96 288 150 Q299 180 299 207" fill="none" stroke-width="7.8" />
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

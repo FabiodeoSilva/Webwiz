@@ -47,6 +47,13 @@ import {
   createKeysCard,
   createPauseMenu,
   createPlaceholderWizard,
+  createJayDriver,
+  createJayLook,
+  jayRest,
+  readJayArt,
+  makeMovement,
+  makeRig,
+  type ClipData,
   createScreenLayer,
   showToast,
   type Toast,
@@ -63,6 +70,9 @@ import { createReach } from "./reach";
 import { createHitReactions } from "./reactions";
 import { createTargeting } from "./targeting";
 import { mountPlaytestTools } from "./playtest";
+import { TOAST_MS } from "./timings";
+import jayClips from "../assets/jay/clips.json";
+import jaySvg from "../assets/jay/jay-profile.svg?raw";
 
 export type StartResult = "started" | "already-running" | "ineligible" | "closed" | "no-identity" | "orphaned";
 
@@ -70,8 +80,7 @@ export type StartResult = "started" | "already-running" | "ineligible" | "closed
 const isClosedSpecialPage = (name: string | null): boolean =>
   name === null || CLOSED_SPECIAL_PAGES.some((closed) => closed.toLowerCase() === name.toLowerCase());
 
-/** How long a toast stays (Section 5.2, step 3). */
-export const TOAST_MS = 4000;
+export { TOAST_MS };
 /** How long "Bugged out!" shows (M3 combat prototype), ms. */
 const BUGGED_OUT_MS = 1500;
 /** A once-per-profile notice stays longer than a toast: it's read once, so it must be read (M2 N3). */
@@ -273,6 +282,17 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     const layer = createDocumentLayer(doc, randomId());
     disposables.add(() => layer.destroy());
     const wizard = createPlaceholderWizard(layer);
+    // Jay: the lab's motion on his own rig, posed live from the wizard's state each drawn frame.
+    let tuningNow: () => Tuning = () => DEFAULT_TUNING;
+    const movement = makeMovement(makeRig(jayClips as ClipData));
+    const jay = {
+      driver: createJayDriver(movement, () => tuningNow()),
+      look: createJayLook(wizard.el, readJayArt(win, jaySvg), jayRest(movement)),
+      last: 0,
+      at: { x: 0, y: 0 },
+    };
+    wizard.el.classList.add("has-jay");
+    disposables.add(() => jay.look.destroy());
     const spawn = spawnPoint(doc, win);
 
     // Keep the layer the size of the page (Section 5.5's rescan triggers): window
@@ -459,6 +479,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       { capture: true },
     );
     densityNow = () => play.tuning().density;
+    tuningNow = () => play.tuning();
     commandsNow = () => play.commandLog();
     const play = startPlay({
       doc,
@@ -469,11 +490,26 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       spawn,
       disposables,
       screen,
-      draw: (x, y, w, h, pose) => {
+      draw: (x, y, w, h, pose, look) => {
         wizard.moveTo(x, y);
         wizard.size(w, h);
         wizard.pose(pose);
         reach.moveTo(x + w / 2, y + h / 2);
+        if (look) {
+          const now = win.performance.now();
+          // After a pause, a new page or a teleport (respawn, bring-him-here), no cosmetic state carries over.
+          const jumped = Math.abs(x - jay.at.x) > 120 || Math.abs(y - jay.at.y) > 120;
+          if (!jay.last || now - jay.last > 250 || jumped) {
+            jay.driver.reset();
+            jay.last = 0;
+          }
+          const dt = jay.last ? Math.min(0.1, (now - jay.last) / 1000) : 0;
+          jay.last = now;
+          jay.at = { x, y };
+          const f = jay.driver.step(look, dt);
+          jay.look.place(w, h);
+          jay.look.draw(f.pose, f.facing, f.motion, dt);
+        }
       },
       aim: () => reach.aim(),
       // Frames run outside this start-up's try, so each one ends the game on a crash itself.

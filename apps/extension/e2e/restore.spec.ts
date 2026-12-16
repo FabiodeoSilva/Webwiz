@@ -3,7 +3,7 @@
 // ours is left and the page's computed looks are back (ADR-023). Also after a crash
 // and after navigating away (M1 PR F).
 import { readFileSync } from "node:fs";
-import { TOAST_MS } from "../lib/game";
+import { TOAST_MS } from "../lib/timings";
 import {
   articleUrl,
   expect,

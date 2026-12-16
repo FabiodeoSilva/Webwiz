@@ -36,6 +36,10 @@ const CSS = `
   content: ""; position: absolute; bottom: 2px; right: 100%; width: 22px; height: 3px;
   background: linear-gradient(to left, #f5d76e, transparent);
 }
+/* Jay drawn: the box is only where he is; the canvas inside it is what shows. */
+.wizard.has-jay { background: none; box-shadow: none; border-radius: 0; }
+.wizard.has-jay::before, .wizard.has-jay::after { display: none; }
+.jay { position: absolute; pointer-events: none; }
 .remote {
   position: absolute; top: 0; left: 0;
   will-change: transform;
