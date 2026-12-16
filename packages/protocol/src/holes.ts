@@ -26,11 +26,20 @@ export const HOLE_SELECTOR = /^body(?: > \*:nth-child\([1-9]\d{0,3}\)){1,64}$/;
  * shape than `HOLE_SELECTOR`, or on more than `MAX_HIDDEN_ELEMENTS` (the game checks
  * both before it opens a hole, so a throw is a bug, never a page).
  */
-export const holeStylesheet = (hidden: readonly string[]): string => {
-  if (hidden.length > MAX_HIDDEN_ELEMENTS) throw new Error(`hole sheet: at most ${MAX_HIDDEN_ELEMENTS} hidden elements, got ${hidden.length}`);
-  for (const s of hidden) if (s.length > 512 || !HOLE_SELECTOR.test(s)) throw new Error("hole sheet: not a structural selector from body");
+export type StripSide = "top" | "bottom" | "all";
+export type StripMask = { selector: string; side: StripSide };
+export const holeStylesheet = (hidden: readonly string[], strips: readonly StripMask[] = []): string => {
+  if (hidden.length + strips.length > MAX_HIDDEN_ELEMENTS) throw new Error(`hole sheet: at most ${MAX_HIDDEN_ELEMENTS} hidden elements, got ${hidden.length}`);
+  for (const s of [...hidden, ...strips.map(x => x.selector)]) if (s.length > 512 || !HOLE_SELECTOR.test(s)) throw new Error("hole sheet: not a structural selector from body");
   return [
     `::highlight(${HOLE_HIGHLIGHT}) { color: transparent; text-decoration: none; text-shadow: none; }`,
     ...hidden.map((s) => `${s} { visibility: hidden !important; }`),
+    ...strips.map(({ selector, side }) => {
+      // Only these fixed declarations, never page-controlled property names/CSS.
+      if (side === "all") return `${selector} { visibility: hidden !important; }`;
+      if (side === "top") return `${selector} { border-top-color: transparent !important; }`;
+      if (side === "bottom") return `${selector} { border-bottom-color: transparent !important; }`;
+      throw new Error("hole sheet: invalid strip side");
+    }),
   ].join("\n");
 };

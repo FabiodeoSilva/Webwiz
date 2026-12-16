@@ -71,13 +71,13 @@ test("a kick breaks the word at the boot: it leaves exactly its hole, and dismis
   const settled = async () => {
     const st = await status(serviceWorker);
     const words = st.props.props.filter((p) => p.material && p.kind === "word");
-    return words.length > 0 && words.every((p) => p.phase === "resting" || p.suspended) && st.props.pieces.freed === words.length;
+    return words.length > 0 && words.every((p) => p.phase === "resting" || p.suspended) && st.props.pieces.freed === st.props.props.filter(p => p.material).length;
   };
   await expect.poll(settled, { timeout: 15_000 }).toBe(true);
   const s = await status(serviceWorker);
   const words = s.props.props.filter((p) => p.material && p.kind === "word");
   expect(words.every(p => p.chars === 1)).toBe(true); // material is individual graphemes
-  expect(s.props.holes.open).toBe(words.length);
+  expect(s.props.holes.open).toBe(s.props.props.filter(p => p.material).length);
   expect(s.props.holes.text).toBe(words.length);
   // Exactly its hole: the hidden text is the word's characters, no more, no less.
   expect([...s.props.holes.textChars].sort()).toEqual(words.map((p) => p.chars).sort());

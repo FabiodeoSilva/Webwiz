@@ -95,8 +95,11 @@ test("a grabbed word leaves a hole: invisible, cut, its clicks caught; it heals 
 
   // Throw it away; it rests, floats home after 3 s once the hole is clear, and the word is back.
   await page.keyboard.press("KeyE");
-  await expect.poll(async () => (await status(serviceWorker)).props.props.length, { timeout: 30_000, intervals: [250] }).toBe(0);
-  expect((await status(serviceWorker)).props.holes).toMatchObject({ open: 0, sheet: false });
+  // The ordinary grab heals; material shattered by its throw intentionally stays.
+  await expect.poll(async () => (await status(serviceWorker)).props.props.filter(p => !p.material).length, { timeout: 30_000, intervals: [250] }).toBe(0);
+  const afterThrow = (await status(serviceWorker)).props;
+  expect(afterThrow.holes.open).toBe(afterThrow.props.filter(p => p.material).length);
+  expect(afterThrow.holes.sheet).toBe(afterThrow.holes.open > 0);
   await expect.poll(() => ink(page, word)).toBeGreaterThan(inkBefore * 0.8);
   expect(await ourHighlights(page)).toBe(1); // the (now empty) highlight stays registered until teardown
 

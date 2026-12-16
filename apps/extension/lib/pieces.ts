@@ -7,17 +7,20 @@
 //
 // Breakage lasts while the layout does: a rescan (setLevel) drops every piece and the
 // zone is read again, its words whole. Scrolling changes nothing here.
-import { REST_BLOCK_BASE, elementOf, graphemeAt, graphemeStarts, langOf, textBreaks, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
+import { REST_BLOCK_BASE, ruleBox, elementOf, graphemeAt, graphemeStarts, langOf, textBreaks, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
 import type { PiecePhysics } from "@webwiz/content";
 import type { Anchor, BlockRef } from "@webwiz/protocol";
 import type { PageBox } from "@webwiz/render";
 import type { Level, PieceBreak, PieceState, Physics, Wizard } from "@webwiz/sim";
+
+import { ruleChunks, ruleMaterial, type RuleChunk, type RuleMaterial } from "./rule-material";
 
 export type PiecesOptions = {
   tuning: PiecePhysics;
   read(): Reading;
   /** The article's block for a platform's blockId (the scanner's), or null. */
   blockRefOf(blockId: number): BlockRef | null;
+  ruleOwner?(box: PageBox): Element | null;
   /** Whether this exact source is already claimed (including pending grabs). */
   taken(target: GrabTarget, reading: Reading): boolean;
 };
@@ -52,10 +55,13 @@ export const materialGlyph = (reading: Reading, anchor: GlyphTarget["anchor"], s
     box: { x: r.left + (reading.doc.defaultView?.scrollX ?? 0), y: r.top + (reading.doc.defaultView?.scrollY ?? 0), w: r.width, h: r.height } };
 };
 /** A page weld broke: the word's last state and where it was, for the grab path. */
-export type FreedPiece = { key: string; state: PieceState; word: LiveGlyph; line: number };
+type LiveStrip = { box: PageBox; area: number; strip: RuleChunk };
+type Material = LiveGlyph | LiveStrip;
+export type FreedPiece = { key: string; state: PieceState; word: Material; line: number };
 
 export type PiecesStatus = {
   live: number;
+  rules: number;
   welds: number;
   /** Words broken off the page so far (page welds broken), and neighbour welds broken. */
   freed: number;
@@ -65,12 +71,21 @@ export type PiecesStatus = {
   lastReadMs: number;
 };
 
-type Live = { piece: number; target: LiveGlyph; line: number };
+type Live = { piece: number; target: Material; line: number };
 
 export const createPieces = (o: PiecesOptions) => {
   /** Live glyphs by word/grapheme key, and back by piece id. */
   const live = new Map<string, Live>();
   const byPiece = new Map<number, string>();
+  const ruleSources = new Map<number, RuleMaterial>();
+  // Local measured geometry is valid only for this level epoch. Bound caches
+  // independently of page length; revisiting the same region needs no layout read.
+  const wordBoxes = new Map<string, PageBox>();
+  const glyphBoxes = new Map<string, LiveGlyph>();
+  const cache = <T>(map: Map<string, T>, key: string, value: T) => {
+    if (map.size >= 1024) map.delete(map.keys().next().value!);
+    map.set(key, value);
+  };
   /** Neighbour pairs whose weld broke: not welded again until the layout changes. */
   const cutPairs = new Set<string>();
   /**
@@ -157,6 +172,8 @@ export const createPieces = (o: PiecesOptions) => {
         const key = `${ref.fp}:${ref.occ}:${word.start}`;
 
         const anchor: GlyphTarget["anchor"] = { kind: "text", block: ref, offset: word.start };
+        let b = wordBoxes.get(key);
+        if (!b) {
         const parts = textPieces(reading, anchor, word.start, word.end);
         if (parts.length === 0 || parts.some((t) => t.node.parentElement?.closest(NOT_PLAIN))) continue;
         // The word's ink on this line: the rects on its first rect's line (a word broken over two lines keeps its first part).
@@ -173,7 +190,9 @@ export const createPieces = (o: PiecesOptions) => {
           }
         }
         if (!box) continue;
-        const b: PageBox = { x: box.x0 + sx, y: box.y0 + sy, w: box.x1 - box.x0, h: box.y1 - box.y0 };
+        b = { x: box.x0 + sx, y: box.y0 + sy, w: box.x1 - box.x0, h: box.y1 - box.y0 };
+        cache(wordBoxes, key, b);
+        }
         if (b.x < x0 || b.x + b.w > x1 || b.y < y0 || b.y + b.h > y1) continue;
         let starts = startsByBlock.get(found.index);
         if (!starts) {
@@ -196,6 +215,12 @@ export const createPieces = (o: PiecesOptions) => {
         if (start < word.start || end > word.end) continue;
         const key = `${word.key}:${start}`;
         if (out.has(key) || leaving.has(key) || notWords.has(key)) continue;
+        const old = glyphBoxes.get(key);
+        if (old && old.source.el.isConnected) {
+          if (!o.taken(old.source, reading)) out.set(key, { key, target: old, line: word.line });
+          if (out.size >= o.tuning.maxPieces) break;
+          continue;
+        }
         const source = materialGlyph(reading, { ...word.anchor, offset: start }, start, end);
         if (!source || source.box.y + source.box.h / 2 < word.box.y || source.box.y + source.box.h / 2 > word.box.y + word.box.h || o.taken(source, reading)) continue;
         const b = source.box;
@@ -212,11 +237,38 @@ export const createPieces = (o: PiecesOptions) => {
           const estimate = (metrics.actualBoundingBoxLeft + metrics.actualBoundingBoxRight) * (metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent);
           if (Number.isFinite(estimate) && estimate > 0) area = Math.min(area, Math.max(area * 0.25, estimate));
         }
-        out.set(key, { key, target: { source, anchor: source.anchor, box: b, area, wordKey: word.key }, line: word.line });
+        const target: LiveGlyph = { source, anchor: source.anchor, box: b, area, wordKey: word.key };
+        cache(glyphBoxes, key, target);
+        out.set(key, { key, target, line: word.line });
         if (out.size >= o.tuning.maxPieces) break;
       }
     }
     return [...out.values()];
+  };
+
+  const stripsIn = (level: Level, w: Wizard): { key: string; target: LiveStrip; line: number }[] => {
+    const c = centreOf(w), x0 = c.x - o.tuning.zoneHalfW, x1 = c.x + o.tuning.zoneHalfW;
+    const out: { key: string; target: LiveStrip; line: number }[] = [];
+    const win = o.read().doc.defaultView;
+    if (!win || !o.ruleOwner) return out;
+    for (const p of level.platformsIn(x0, c.y - o.tuning.zoneHalfH, x1, c.y + o.tuning.zoneHalfH)) {
+      if (p.kind !== "rule") continue;
+      let source = ruleSources.get(p.id);
+      if (!source) {
+        const read = ruleMaterial(p, o.ruleOwner(ruleBox(p)), win);
+        if (!read) continue;
+        ruleSources.set(p.id, source = read);
+      }
+      if (!source.el.isConnected) continue;
+      const spans = level.piecesOf(p);
+      for (const strip of ruleChunks(source, o.tuning.stripChunkPx, x0, x1)) {
+        const key = `rule:${p.id}:${strip.index}`;
+        if (leaving.has(key) || notWords.has(key) || !spans.some(([a,b]) => strip.box.x >= a - 0.01 && strip.box.x + strip.box.w <= b + 0.01)) continue;
+        out.push({ key, target: { strip, box: strip.box, area: strip.box.w * strip.box.h }, line: p.id });
+      }
+    }
+    return out.sort((a,b) => Math.hypot(a.target.box.x + a.target.box.w/2 - c.x, a.target.box.y - c.y) -
+      Math.hypot(b.target.box.x + b.target.box.w/2 - c.x, b.target.box.y - c.y) || a.target.strip.index - b.target.strip.index);
   };
 
   return {
@@ -235,7 +287,8 @@ export const createPieces = (o: PiecesOptions) => {
       const t0 = performance.now();
       dirty = false;
       readAt = centreOf(w);
-      const wanted = glyphsIn(level, w);
+      const strips = stripsIn(level, w).slice(0, o.tuning.maxRulePieces);
+      const wanted: { key: string; target: Material; line: number }[] = [...strips, ...glyphsIn(level, w).slice(0, Math.max(0, o.tuning.maxPieces - strips.length))];
       const keys = new Set(wanted.map((x) => x.key));
       for (const [key, l] of live) {
         if (keys.has(key) || leaving.has(key) || physics.linkedToLoose(l.piece)) continue;
@@ -246,7 +299,7 @@ export const createPieces = (o: PiecesOptions) => {
       for (const x of wanted) {
         if (live.has(x.key)) continue;
         const b = x.target.box;
-        const piece = physics.addPiece({ x: b.x + b.w / 2, y: b.y + b.h / 2, w: b.w, h: b.h, surface: x.line, area: x.target.area, grain: "glyph" });
+        const piece = physics.addPiece({ x: b.x + b.w / 2, y: b.y + b.h / 2, w: b.w, h: b.h, surface: x.line, area: x.target.area, grain: "strip" in x.target ? "strip" : "glyph" });
         if (piece === null) break;
         live.set(x.key, { piece, target: x.target, line: x.line });
         byPiece.set(piece, x.key);
@@ -261,6 +314,11 @@ export const createPieces = (o: PiecesOptions) => {
           const b = live.get(keysOnLine[i]!)!;
           const gap = b.target.box.x - (a.target.box.x + a.target.box.w);
           if (gap > o.tuning.neighbourGapEm * emPx || cutPairs.has(pairKey(keysOnLine[i - 1]!, keysOnLine[i]!))) continue;
+          if ("strip" in a.target || "strip" in b.target) {
+            if ("strip" in a.target && "strip" in b.target && Math.abs(a.target.strip.index - b.target.strip.index) === 1)
+              physics.weldPieces(a.piece, b.piece, "strip");
+            continue;
+          }
           const aa = a.target.source, bb = b.target.source;
           const sameWord = a.target.wordKey === b.target.wordKey;
           if (aa.anchor.block.fp !== bb.anchor.block.fp || aa.anchor.block.occ !== bb.anchor.block.occ) continue;
@@ -324,7 +382,7 @@ export const createPieces = (o: PiecesOptions) => {
       dirty = true;
       if (!physics) return;
       for (const [key, l] of live) {
-        if (!o.taken(l.target.source, o.read())) continue;
+        if ("strip" in l.target || !o.taken(l.target.source, o.read())) continue;
         physics.removePiece(l.piece);
         live.delete(key);
         byPiece.delete(l.piece);
@@ -339,13 +397,16 @@ export const createPieces = (o: PiecesOptions) => {
       leaving.clear();
       notWords.clear();
       wordsOfBlock.clear();
+      ruleSources.clear();
+      wordBoxes.clear();
+      glyphBoxes.clear();
       wordsReading = null;
       freed.length = 0;
       readAt = null;
       dirty = true;
     },
     count: () => live.size,
-    status: (physics: Physics | null): PiecesStatus => ({ live: live.size, welds: physics?.pieceCount().welds ?? 0, ...counts }),
+    status: (physics: Physics | null): PiecesStatus => ({ live: live.size, rules: [...live.values()].filter(v => "strip" in v.target).length, welds: physics?.pieceCount().welds ?? 0, ...counts }),
   };
 };
 

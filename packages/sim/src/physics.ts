@@ -64,7 +64,7 @@ const PUSH_MAX_PX_S = 1000;
 export type NewProp = { kind: PropKind; x: number; y: number; w: number; h: number };
 
 /** A live piece (docs/plans/physics.md, P1): a word on the page, welded in place. Centre and size, document px. */
-export type NewPiece = { x: number; y: number; w: number; h: number; surface?: number; area?: number; grain?: "glyph" };
+export type NewPiece = { x: number; y: number; w: number; h: number; surface?: number; area?: number; grain?: "glyph" | "strip" };
 export type PieceState = { id: number; x: number; y: number; w: number; h: number; angle: number; vx: number; vy: number; spin: number; sleeping: boolean };
 /**
  * A weld that broke this step. A page weld's break is pending until the caller commits its
@@ -410,8 +410,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
   // with the velocity the weld was holding back. Walking and jumping touch no piece
   // (the wizard isn't a body here); a kick, a hard landing (strike) and a thrown prop
   // (a collision) are what load the welds.
-  type Piece = { id: number; w: number; h: number; body: Body; mass: number; page: Joint | null; pending: boolean; surface?: number; grain?: "glyph" };
-  type Weld = { a: number; b: number; joints: Joint[]; kind: "glyph" | "neighbour" };
+  type Piece = { id: number; w: number; h: number; body: Body; mass: number; page: Joint | null; pending: boolean; surface?: number; grain?: "glyph" | "strip" };
+  type Weld = { a: number; b: number; joints: Joint[]; kind: "glyph" | "neighbour" | "strip" };
   const pieces = new Map<number, Piece>();
   const welds = new Map<string, Weld>();
   const breaks: PieceBreak[] = [];
@@ -443,7 +443,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
   };
 
   /** Bonds two live pieces side by side on a line (left, right); false if either is gone or they already are. */
-  const weldPieces = (a: number, b: number, kind: "glyph" | "neighbour" = "neighbour"): boolean => {
+  const weldPieces = (a: number, b: number, kind: "glyph" | "neighbour" | "strip" = "neighbour"): boolean => {
     const pa = pieces.get(a);
     const pb = pieces.get(b);
     const t = opts.pieces;
@@ -516,7 +516,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
       f.setFilterData({ groupIndex: 0, categoryBits: GROUP_PROP, maskBits: MASK_ALL });
       f.setUserData({ prop: propId } satisfies PropData);
     }
-    props.set(propId, { id: propId, kind: "word", w: p.w, h: p.h, body: p.body, mode: "flying", pieceId: id, mass });
+    props.set(propId, { id: propId, kind: p.grain === "strip" ? "crate" : "word", w: p.w, h: p.h, body: p.body, mode: "flying", pieceId: id, mass });
     freeProp(propId, p.grain === "glyph" ? { ...motion, spin: clamp(motion.spin, -opts.pieces!.glyphSpinMax, opts.pieces!.glyphSpinMax) } : motion);
     return propId;
   };
@@ -567,7 +567,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
         const f = segmentBox(sweep, at, { x: target.x - p.w / 2 - reach, y: target.y - p.h / 2 - reach, w: p.w + 2 * reach, h: p.h + 2 * reach });
         if (f === null || !clearStrike(level, constraints.from, target, p.surface)) continue;
         fraction = f;
-      } else if (dx > p.w / 2 + reach || dy > p.h / 2 + reach) continue;
+      } else if (dx > p.w / 2 + reach || dy > p.h / 2 + reach + (p.grain === "strip" && constraints?.platform === p.surface ? 4 : 0)) continue;
       const d = Math.hypot(dx, dy);
       if (!best || fraction < best.fraction || (fraction === best.fraction && d < best.d)) best = { p, d, fraction };
     }
@@ -576,7 +576,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     const x = clamp(at.x, px(c.x) - best.p.w / 2, px(c.x) + best.p.w / 2);
     const y = clamp(at.y, px(c.y) - best.p.h / 2, px(c.y) + best.p.h / 2);
     const cap = best.p.grain === "glyph" ? best.p.mass * opts.pieces!.glyphStrikeSpeedMax : Infinity;
-    const scale = Math.min(1, cap / (Math.hypot(impulse.x, impulse.y) || 1));
+    const scale = Math.min(best.p.grain === "strip" ? opts.pieces!.stripStrikeScale : 1, cap / (Math.hypot(impulse.x, impulse.y) || 1));
     best.p.body.applyLinearImpulse({ x: m(impulse.x * scale), y: m(impulse.y * scale) }, { x: m(x), y: m(y) }, true);
     return best.p.id;
   };
@@ -642,7 +642,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
       if (!p.page || p.pending) continue;
       const force = p.page.getReactionForce(invDt);
       const torque = p.page.getReactionTorque(invDt);
-      const strength = tuning.pageWeld * weightOf(p);
+      const strength = tuning.pageWeld * weightOf(p) * (p.grain === "strip" ? Math.sqrt(Math.max(1, p.h)) : 1);
       if (force.length() <= strength && Math.abs(torque) <= strength * m(p.w / 2)) continue;
       // What the weld gave the piece this step (its anchor is the centre: no lever),
       // taken back: the piece leaves as if the weld had let go at the step's start.
@@ -654,7 +654,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     for (const [key, w] of welds) {
       const pa = pieces.get(w.a)!;
       const pb = pieces.get(w.b)!;
-      const strength = (w.kind === "glyph" ? tuning.glyphWeld : tuning.neighbourWeld) * Math.min(weightOf(pa), weightOf(pb));
+      const strength = (w.kind === "strip" ? tuning.stripWeld * Math.sqrt(Math.max(1, Math.min(pa.h, pb.h))) : w.kind === "glyph" ? tuning.glyphWeld : tuning.neighbourWeld) * Math.min(weightOf(pa), weightOf(pb));
       let force = 0;
       for (const j of w.joints) force += j.getReactionForce(invDt).length();
       if (force > strength) cut.push([key, w]);

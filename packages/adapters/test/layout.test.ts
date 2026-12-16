@@ -342,8 +342,8 @@ describe("rulesOf (ADR-023, decision 4)", () => {
     const image = { x: 50, y: 900, w: 200, h: 150, blockId: -1 };
     const { platforms, solids } = rulesOf([hr, border, thick, side, image]);
     expect(platforms).toEqual([
-      { x0: 10, x1: 610, y: 300, blockId: -1, charStart: 0, charEnd: 0, kind: "rule" },
-      { x0: 0, x1: 400, y: 500, blockId: -1, charStart: 0, charEnd: 0, kind: "rule" },
+      { x0: 10, x1: 610, y: 300, blockId: -1, charStart: 0, charEnd: 0, kind: "rule", thickness: 1 },
+      { x0: 0, x1: 400, y: 500, blockId: -1, charStart: 0, charEnd: 0, kind: "rule", thickness: 4 },
     ]);
     expect(solids).toEqual([thick, side, image]);
   });

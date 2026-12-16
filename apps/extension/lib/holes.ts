@@ -18,12 +18,15 @@
 // Layout is read here (rects, selectors), so every call runs in the task after the
 // frame (ADR-019).
 import { graphemeStarts, structuralPath, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
-import { HOLE_HIGHLIGHT, HOLE_SHEET_MARKER, MAX_HIDDEN_ELEMENTS, holeStylesheet } from "@webwiz/protocol";
-import { createHoleCatcher, type DocumentLayer, type HoleCatcher, type PageBox } from "@webwiz/render";
+import { HOLE_HIGHLIGHT, HOLE_SHEET_MARKER, MAX_HIDDEN_ELEMENTS, holeStylesheet, type StripMask } from "@webwiz/protocol";
+import { createHoleCatcher, createPropView, type PropView, type DocumentLayer, type HoleCatcher, type PageBox } from "@webwiz/render";
 import type { HoleRect, Level } from "@webwiz/sim";
 import { sameSource, sourcesOverlap, type SourceClaim } from "./source-claims";
 
-type Source = { kind: "text"; ranges: Range[] } | { kind: "element"; el: Element; selector: string };
+import type { RuleChunk } from "./rule-material";
+type OrdinarySource = { kind: "text"; ranges: Range[] } | { kind: "element"; el: Element; selector: string };
+type StripSource = RuleChunk & { kind: "strip"; selector: string };
+type Source = OrdinarySource | StripSource;
 type Hole = { id: number; source: Source; rects: HoleRect[]; catcher: HoleCatcher; platform?: number };
 
 export type HolesOptions = {
@@ -67,6 +70,7 @@ const overlaps = (a: HoleRect, b: PageBox) => a.x < b.x + b.w && a.x + a.w > b.x
 
 export const createHoles = (o: HolesOptions) => {
   const holes = new Map<number, Hole>();
+  const stripViews = new Map<string, { signature: string; views: PropView[] }>();
   const reservations = new Map<number, { source: SourceClaim; signature: string }>();
   const signature = (source: SourceClaim): string => source.kind === "text" ? JSON.stringify(source.ranges.map(r => r.toString())) : "";
   let nextReservation = 1;
@@ -105,6 +109,7 @@ export const createHoles = (o: HolesOptions) => {
   };
 
   const measure = (source: Source): HoleRect[] => {
+    if (source.kind === "strip") return [source.box];
     if (source.kind === "element") {
       const r = source.el.getBoundingClientRect();
       return r.width > 0 && r.height > 0 ? [toPage(r)] : [];
@@ -130,23 +135,64 @@ export const createHoles = (o: HolesOptions) => {
     if (mine) o.doc.adoptedStyleSheets = o.doc.adoptedStyleSheets.filter((s) => s !== mine);
   };
 
+  /** Paint just the uncut intervals of each masked strip in our own layer.
+   * One source mask, regardless of how many chunks have left it. */
+  const stripGroups = () => {
+    const groups = new Map<string, StripSource[]>();
+    for (const h of holes.values()) if (h.source.kind === "strip") {
+      const key = h.source.selector + ":" + h.source.side;
+      const group = groups.get(key) ?? [];
+      group.push(h.source); groups.set(key, group);
+    }
+    return groups;
+  };
+  const syncStrips = () => {
+    const groups = stripGroups();
+    for (const [key, old] of stripViews) if (!groups.has(key)) {
+      for (const v of old.views) v.destroy();
+      stripViews.delete(key);
+    }
+    for (const [key, group] of groups) {
+      const signature = group.map(g => g.index).sort((a, b) => a - b).join(",");
+      if (stripViews.get(key)?.signature === signature) continue;
+      for (const v of stripViews.get(key)?.views ?? []) v.destroy();
+      const first = group[0]!;
+      const views: PropView[] = [];
+      const draw = (a: number, b: number) => {
+        if (b - a < 0.01) return;
+        const v = createPropView(o.layer, { role: "body", solidColor: first.color, w: b - a, h: first.whole.h });
+        v.moveTo((a + b) / 2, first.whole.y + first.whole.h / 2, 0);
+        views.push(v);
+      };
+      let x = first.whole.x;
+      for (const g of [...group].sort((a,b) => a.box.x - b.box.x)) {
+        draw(x, g.box.x); x = Math.max(x, g.box.x + g.box.w);
+      }
+      draw(x, first.whole.x + first.whole.w);
+      stripViews.set(key, { signature, views });
+    }
+  };
+
   /** The sheet holes need now: none without holes, else the marker, the highlight rule and the hidden elements. */
   const syncSheet = () => {
+    syncStrips();
     if (dropped) return;
     if (holes.size === 0) {
       unadopt();
       return;
     }
     const hidden = [...holes.values()].flatMap((h) => (h.source.kind === "element" ? [h.source.selector] : []));
+    const strips: StripMask[] = [...stripGroups().values()].map(g => ({ selector: g[0]!.selector, side: g[0]!.side }));
+    const trackedCount = hidden.length + strips.length;
     // The observer follows hidden elements only: text holes are ranges, which follow their text by themselves.
-    if (hidden.length > 0 && !observing) {
+    if (trackedCount > 0 && !observing) {
       observer.observe(o.doc.body, { childList: true, subtree: true });
       observing = true;
-    } else if (hidden.length === 0 && observing) {
+    } else if (trackedCount === 0 && observing) {
       observer.disconnect();
       observing = false;
     }
-    const css = `${HOLE_SHEET_MARKER}\n${holeStylesheet(hidden)}`;
+    const css = `${HOLE_SHEET_MARKER}\n${holeStylesheet(hidden, strips)}`;
     if (sheet === null) {
       sheet = new CSSStyleSheet();
       sheet.replaceSync(css);
@@ -186,10 +232,11 @@ export const createHoles = (o: HolesOptions) => {
     const lost: number[] = [];
     let moved = false;
     for (const hole of holes.values()) {
-      if (hole.source.kind !== "element") continue;
+      if (hole.source.kind === "text") continue;
       const selector = hole.source.el.isConnected ? selectorOf(hole.source.el) : null;
       if (!selector) lost.push(hole.id);
       else if (selector !== hole.source.selector) {
+        if (hole.source.kind === "strip") { lost.push(hole.id); continue; }
         hole.source.selector = selector;
         moved = true;
       }
@@ -234,7 +281,7 @@ export const createHoles = (o: HolesOptions) => {
 
   /** Whether a grab target could leave a hole: an exact selector, or text to highlight. */
   /** Why a grab target can't leave a hole: no exact match on the page, or too many hidden elements; null if it can. */
-  const sourceOf = (target: GrabTarget, reading: Reading): Source | null => {
+  const sourceOf = (target: GrabTarget, reading: Reading): OrdinarySource | null => {
     if (!target.el.isConnected) return null;
     if (target.kind === "image") {
       const selector = selectorOf(target.el);
@@ -245,7 +292,9 @@ export const createHoles = (o: HolesOptions) => {
       ? { kind: "text", ranges } : null;
   };
   const conflict = (source: SourceClaim, except?: number): boolean =>
-    [...holes.values()].some(h => sourcesOverlap(source, h.source)) ||
+    [...holes.values()].some(h => h.source.kind === "strip"
+      ? source.kind === "element" && (source.el.contains(h.source.el) || h.source.el.contains(source.el))
+      : sourcesOverlap(source, h.source)) ||
     [...reservations].some(([id, other]) => id !== except && sourcesOverlap(source, other.source));
   const whyNot = (target: GrabTarget, reading: Reading): Refusal | null => {
     if (dropped) return "dropped";
@@ -254,7 +303,7 @@ export const createHoles = (o: HolesOptions) => {
     if (conflict(source)) return "claimed";
     if (source.kind === "element" &&
       [...holes.values()].filter(h => h.source.kind === "element").length +
-      [...reservations.values()].filter(r => r.source.kind === "element").length >= MAX_HIDDEN_ELEMENTS) return "limit";
+      [...reservations.values()].filter(r => r.source.kind === "element").length + stripGroups().size >= MAX_HIDDEN_ELEMENTS) return "limit";
     return null;
   };
 
@@ -310,6 +359,27 @@ export const createHoles = (o: HolesOptions) => {
       syncSheet();
       return hole.id;
     },
+    stripMasked(chunk: RuleChunk): boolean {
+      return [...holes.values()].some(h => h.source.kind === "strip" && h.source.el === chunk.el && h.source.side === chunk.side);
+    },
+    /** One exact visual strip chunk owns one scoped collision cut. The
+     * remaining source paint is redrawn, not turned into extra bodies. */
+    openStrip(chunk: RuleChunk, platform: number): number | null {
+      if (dropped || !chunk.el.isConnected || !level) return null;
+      const selector = selectorOf(chunk.el);
+      if (!selector || [...holes.values()].some(h => h.source.kind === "element" && (h.source.el.contains(chunk.el) || chunk.el.contains(h.source.el)))) return null;
+      if ([...reservations.values()].some(r => r.source.kind === "element" && (r.source.el.contains(chunk.el) || chunk.el.contains(r.source.el)))) return null;
+      const group = stripGroups().get(selector + ":" + chunk.side);
+      if (group?.some(g => g.index === chunk.index || (Math.min(g.box.x + g.box.w, chunk.box.x + chunk.box.w) - Math.max(g.box.x, chunk.box.x) > 0.01))) return null;
+      if (!group && stripGroups().size + [...holes.values()].filter(h => h.source.kind === "element").length +
+          [...reservations.values()].filter(r => r.source.kind === "element").length >= MAX_HIDDEN_ELEMENTS) return null;
+      const hole: Hole = { id: nextId++, source: { ...chunk, kind: "strip", selector }, rects: [chunk.box],
+        catcher: createHoleCatcher(o.layer, chunk.box), platform };
+      holes.set(hole.id, hole);
+      place(hole);
+      syncSheet();
+      return hole.id;
+    },
     close,
     has: (id: number): boolean => holes.has(id),
     /** Where a hole is now (document px), for a prop floating home. */
@@ -332,6 +402,7 @@ export const createHoles = (o: HolesOptions) => {
     relayout() {
       const lost: number[] = [];
       for (const hole of holes.values()) {
+        if (hole.source.kind === "strip") { lost.push(hole.id); continue; }
         if (hole.source.kind === "element") {
           const selector = hole.source.el.isConnected ? selectorOf(hole.source.el) : null;
           // No exact match any more: stop hiding rather than risk hiding something else.
@@ -362,6 +433,8 @@ export const createHoles = (o: HolesOptions) => {
     }),
     /** Teardown: our highlight out of the registry, our stylesheet out of the page, the catchers gone. */
     dispose() {
+      for (const group of stripViews.values()) for (const v of group.views) v.destroy();
+      stripViews.clear();
       for (const hole of holes.values()) hole.catcher.destroy();
       holes.clear();
       reservations.clear();

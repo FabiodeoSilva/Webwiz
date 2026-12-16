@@ -365,7 +365,7 @@ export const rulesOf = (solids: readonly SolidInput[], adopt?: (rule: PlatformIn
   const rest: SolidInput[] = [];
   for (const s of solids) {
     if (s.h <= RULE_MAX_PX && s.w > s.h) {
-      const rule: PlatformInput = { x0: s.x, x1: s.x + s.w, y: s.y, blockId: -1, charStart: 0, charEnd: 0, kind: "rule" };
+      const rule: PlatformInput = { x0: s.x, x1: s.x + s.w, y: s.y, blockId: -1, charStart: 0, charEnd: 0, kind: "rule", thickness: s.h };
       platforms.push(rule);
       adopt?.(rule, s);
     } else rest.push(s);

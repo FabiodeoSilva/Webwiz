@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_HIDDEN_ELEMENTS } from "@webwiz/protocol";
 import { createDocumentLayer } from "@webwiz/render";
 import type { GrabTarget, Reading } from "@webwiz/adapters";
+import { buildLevel } from "@webwiz/sim";
 import { createHoles } from "../lib/holes";
 
 const reading = {} as Reading;
@@ -35,7 +36,7 @@ const setup = (images: number) => {
   const holes = createHoles({ doc: document, win: window, layer });
   const image = (el: Element): GrabTarget => ({ kind: "image", el, box, anchor: { kind: "box", block: { i: 0, fp: 0, sec: 0 }, u: 0, v: 0 }, text: null }) as unknown as GrabTarget;
   const text: GrabTarget = { kind: "word", el: p, box, anchor: null, text: "Words" } as unknown as GrabTarget;
-  return { holes, imgs, image, text };
+  return { holes, imgs, image, text, layer };
 };
 
 describe("holes (H2 follow-ups)", () => {
@@ -86,5 +87,38 @@ describe("holes (H2 follow-ups)", () => {
     expect(holes.status()).toMatchObject({ hidden: MAX_HIDDEN_ELEMENTS, refused: 2 });
     holes.dispose();
     expect(document.adoptedStyleSheets).toHaveLength(0);
+  });
+});
+
+describe("P3 strip masking", () => {
+  it("cuts only the claimed span, keeps adjacent paint, and restores without DOM edits", () => {
+    const { holes, text, layer } = setup(0);
+    const before = new XMLSerializer().serializeToString(document.body);
+    const whole = { x: 0, y: 100, w: 96, h: 1 };
+    const level = buildLevel({ platforms: [
+      { x0: 0, x1: 96, y: 100, kind: "rule", blockId: -1, charStart: 0, charEnd: 0, thickness: 1 },
+      { x0: 0, x1: 96, y: 100, kind: "line", blockId: 0, charStart: 0, charEnd: 4 },
+    ], solids: [], width: 500, height: 500, contentEmPx: 16 });
+    holes.setLevel(level);
+    const chunk = (index: number) => ({ el: text.el, side: "bottom" as const, whole, index, color: "rgb(0, 0, 0)", box: { x: index * 24, y: 100, w: 24, h: 1 } });
+    const a = holes.openStrip(chunk(1), 0)!;
+    expect(a).not.toBeNull();
+    expect(holes.openStrip(chunk(1), 0)).toBeNull();
+    expect(level.piecesOf(level.platforms[0]!)).toEqual([[0, 24], [48, 96]]);
+    expect(level.piecesOf(level.platforms[1]!)).toEqual([[0, 96]]);
+    expect([...layer.root.querySelectorAll(".prop")].length).toBe(2);
+    expect(holes.refusal(text, reading)).toBeNull(); // border is not its text
+    const b = holes.openStrip(chunk(2), 0)!;
+    expect(b).not.toBeNull();
+    expect(level.piecesOf(level.platforms[0]!)).toEqual([[0, 24], [72, 96]]);
+    expect([...document.adoptedStyleSheets[0]!.cssRules].filter(r => r.cssText.includes("border-bottom-color"))).toHaveLength(1);
+    expect(new XMLSerializer().serializeToString(document.body)).toBe(before);
+    holes.close(a);
+    holes.close(b);
+    expect(level.piecesOf(level.platforms[0]!)).toEqual([[0, 96]]);
+    expect(layer.root.querySelectorAll(".prop")).toHaveLength(0);
+    expect(document.adoptedStyleSheets).toHaveLength(0);
+    expect(new XMLSerializer().serializeToString(document.body)).toBe(before);
+    holes.dispose();
   });
 });

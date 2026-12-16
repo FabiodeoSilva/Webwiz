@@ -37,3 +37,11 @@ describe("holeStylesheet", () => {
     expect(HOLE_SHEET_MARKER).toBe("@layer ww-holes;");
   });
 });
+
+describe("strip mask allowlist", () => {
+  it("masks only the chosen border colour and refuses free-form CSS", () => {
+    expect(holeStylesheet([], [{ selector: IMG, side: "bottom" }])).toContain("border-bottom-color: transparent !important");
+    expect(() => holeStylesheet([], [{ selector: "#not-structural", side: "top" }])).toThrow(/selector/);
+    expect(() => holeStylesheet([], [{ selector: IMG, side: "display" as never }])).toThrow(/side/);
+  });
+});

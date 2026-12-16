@@ -546,8 +546,11 @@ export const startPlay = (o: PlayOptions) => {
       afterFramePosted = false;
       if (viewportStale) readViewport();
       applyScroll(); // first, while nothing has changed the page since it was laid out
+      const beforeScan = world?.level;
       if (scanning) scanWork();
-      if (o.props.hasPending()) o.props.afterFrame();
+      // swapIn can write the document layer after the browser laid it out.
+      // Defer material geometry until the next rendered frame in that case.
+      if (o.props.hasPending()) o.props.afterFrame(beforeScan === world?.level);
       if (o.links.hasPending() && !paused && !parked && doc.visibilityState !== "hidden") o.links.afterFrame(world?.wizard);
       if (relayoutProps && !scanning) {
         relayoutProps = false;

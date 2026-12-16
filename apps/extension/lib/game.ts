@@ -385,6 +385,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       // Physics P1: the words around the wizard are live (weld and break); never on a special page.
       ...(page ? { pieces: DEFAULT_PIECE_PHYSICS } : {}),
       blockRefOf: (id) => play?.blocks.refOf(id) ?? null,
+      ruleOwner: (box) => play?.solidOwner(box) ?? null,
       gravityPx: DEFAULT_TUNING.gravity,
       now: () => win.performance.now(),
       // Read live: the playtest panel can change it (play starts below).
@@ -856,6 +857,11 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
             grabAt: (p: { x: number; y: number; grain?: "character" | "word" | "element" }) => props.grabAt(p.x, p.y, p.grain),
             placeWizard: (p: { x: number; y: number }) => play.place(p.x, p.y),
             dropCarried: () => play.drop(),
+            // Exercise the real material collision and commit pipeline on an
+            // exact fixture rule without coupling the restore test to kick timing.
+            strikeMaterial: (p: { x: number; y: number; vx: number; vy: number }) => props.strike({
+              at: { x: p.x, y: p.y }, impulse: { x: p.vx, y: p.vy }, reach: 1,
+            }),
             setHealAfter: (s: number) => play.setTuning({ ...play.tuning(), healAfter: s }),
             setCombat: (
               c: Partial<Pick<Tuning, "bugMax" | "bugSpawnEvery" | "hearts" | "hurtInvulnerable" | "bugSpeed" | "bugChaseSpeed" | "spiderMax" | "spiderSpawnEvery" | "spiderChaseLines">>,

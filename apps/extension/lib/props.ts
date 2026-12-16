@@ -42,6 +42,7 @@ import { createSupportLoad } from "./support-load";
 import { clearance, type InTheWay } from "./clearance";
 import { createHoles, type HolesStatus } from "./holes";
 import { createPieces, materialGlyph, type FreedPiece, type PiecesStatus } from "./pieces";
+import { ruleMaterial } from "./rule-material";
 
 /** Objects the game mints for its local room carry this prefix, so they never collide
  * with IDs a room server mints (week 6, answer 7; ADR doc, ObjectId). */
@@ -113,6 +114,7 @@ type Prop = {
   outside: boolean;
   /** A word broken off the page (P1): ephemeral, never an item, never saved, never in the bag or a ghost run. */
   piece: boolean;
+  stripColor?: string;
   /** As an item (Section 7.1): kept through links, so it arrives as the same item. */
   item: { id: string; acquiredAt: number; source: SavedSource | null };
   body: number | null;
@@ -173,7 +175,7 @@ export type PropsStatus = {
     suspended: boolean;
     item: string;
     /** How it draws: its picture, or text (an image saved without one draws its file name). */
-    look: "image" | "text" | null;
+    look: "image" | "text" | "strip" | null;
   }[];
   grabs: GrabRecord[];
   /** The prop in hand last drawn: over how many frames, and how far it drifted from its place over the drawn wizard, px. */
@@ -200,6 +202,7 @@ export type PropsOptions = {
   pieces?: PiecePhysics;
   /** The article's block for a platform's blockId (the scanner's), for the live zone. */
   blockRefOf?(blockId: number): BlockRef | null;
+  ruleOwner?(box: PageBox): Element | null;
   gravityPx: number;
   now: () => number;
   /** Seconds a resting prop waits before floating home (the tuning's healAfter, live in the playtest panel). */
@@ -246,6 +249,7 @@ export const createProps = (o: PropsOptions) => {
         tuning: o.pieces,
         read: () => read(),
         blockRefOf: (id) => o.blockRefOf?.(id) ?? null,
+        ruleOwner: box => o.ruleOwner?.(box) ?? null,
         taken: (target, reading) => holes.claimed(target, reading),
       })
     : null;
@@ -575,6 +579,7 @@ export const createProps = (o: PropsOptions) => {
    */
   const lookOf = (prop: Prop) => {
     const s = prop.snapshot;
+    if (prop.stripColor) return { role: "body" as const, solidColor: prop.stripColor, ...prop.size };
     if (s.kind === "image" && prop.from === "page" && prop.target) {
       const img = prop.target.el as HTMLImageElement;
       return { role: s.role, imageSrc: img.currentSrc || img.src, ...prop.size };
@@ -749,6 +754,36 @@ export const createProps = (o: PropsOptions) => {
       supportLoad.resolve(f.state.id, ok);
     };
     if (!p || disposed || !p.canDetachPiece(f.state.id)) return done(false);
+    if ("strip" in f.word) {
+      const chunk = f.word.strip;
+      const anchor = firstAnchor();
+      if (!anchor || !chunk.el.isConnected) return done(false, true);
+      // Revalidate original source paint before first masking. Subsequent
+      // fragments share the same tracked mask and stable layout epoch.
+      const platform = level?.platforms[f.line];
+      if (!platform || platform.kind !== "rule") return done(false, true);
+      if (!holes.stripMasked(chunk)) {
+        const now = ruleMaterial(platform, chunk.el, o.win);
+        if (!now || now.side !== chunk.side || now.color !== chunk.color) return done(false, true);
+      }
+      const prop: Prop = {
+        obj: `${LOCAL_OBJECT_PREFIX}p${nextObj++}`, phase: "flying", ownership: 0,
+        snapshot: { kind: "crate", role: "crate", w: chunk.box.w / emPx, h: chunk.box.h / emPx },
+        size: { w: f.state.w, h: f.state.h }, target: null, anchor, from: "page", outside: false,
+        piece: true, stripColor: chunk.color, item: { id: `piece-${f.state.id}`, acquiredAt: 0, source: null },
+        body: null, view: null, hole: null, restSteps: 0, float: null,
+      };
+      prop.view = createPropView(o.layer, lookOf(prop));
+      prop.hole = holes.openStrip(chunk, f.line);
+      if (prop.hole === null) { prop.view.destroy(); return done(false, true); }
+      prop.body = p.detachPiece(f.state.id, f.state);
+      if (prop.body === null) { holes.close(prop.hole); prop.view.destroy(); return done(false); }
+      props.set(prop.obj, prop);
+      prop.view.moveTo(f.state.x, f.state.y, f.state.angle);
+      done(true);
+      holesChanged();
+      return;
+    }
     const r = read();
     const source = f.word.source;
     const target = materialGlyph(r, source.anchor, source.word.start, source.word.end);
@@ -818,9 +853,9 @@ export const createProps = (o: PropsOptions) => {
     },
     hasPending: () => [...props.values()].some(p => p.piece && p.hole !== null && !holes.has(p.hole)) || pendingPress !== null || (arriving !== null && level !== null) || (pieces !== null && (pieces.hasFreed() || pieces.due(wizardAt, level))),
     /** The task after the frame: the hit test reads layout here, never inside the frame. */
-    afterFrame() {
+    afterFrame(readMaterial = true) {
       // The live zone first, while nothing has changed the page since it was laid out.
-      if (pieces && !disposed && level && wizardAt && !pieces.hasFreed() && pieces.due(wizardAt, level)) {
+      if (readMaterial && pieces && !disposed && level && wizardAt && !pieces.hasFreed() && pieces.due(wizardAt, level)) {
         const p = ensurePhysics();
         if (p) pieces.read(p, level, wizardAt, emPx);
       }
@@ -1090,14 +1125,14 @@ export const createProps = (o: PropsOptions) => {
           material: p.piece,
           suspended: p.body !== null && physics !== null && physics.suspended(p.body),
           item: p.item.id,
-          look: p.view === null ? null : "imageSrc" in lookOf(p) ? "image" : "text",
+          look: p.view === null ? null : p.stripColor ? "strip" : "imageSrc" in lookOf(p) ? "image" : "text",
         };
       }),
       grabs: grabs.map((g) => ({ ...g })),
       carry: carryDrift ? { frames: carryDrift.frames, maxDriftPx: carryDrift.max } : null,
       statics: physics?.statics() ?? { alive: 0, wanted: 0 },
       holes: holes.status(),
-      pieces: pieces?.status(physics) ?? { live: 0, welds: 0, freed: 0, cut: 0, reads: 0, lastReadMs: 0 },
+      pieces: pieces?.status(physics) ?? { live: 0, rules: 0, welds: 0, freed: 0, cut: 0, reads: 0, lastReadMs: 0 },
     }),
     dispose() {
       disposed = true;

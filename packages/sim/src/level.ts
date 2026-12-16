@@ -17,6 +17,8 @@ export type PlatformInput = {
   kind: PlatformKind;
   /** A rule's source element, stable across rescans (B2-05: a ledge's identity); absent when unknown. */
   source?: number;
+  /** CSS pixel thickness of a visible rule (not its collision edge). */
+  thickness?: number;
 };
 export type Platform = PlatformInput & { readonly id: number };
 

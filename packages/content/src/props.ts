@@ -72,6 +72,11 @@ export type PiecePhysics = {
   /** Clamp a tiny glyph's applied strike speed and readable angular speed. */
   glyphStrikeSpeedMax: number;
   glyphSpinMax: number;
+  /** P3 shares maxPieces with glyphs; cap strip allocation independently. */
+  maxRulePieces: number;
+  stripChunkPx: number;
+  stripWeld: number;
+  stripStrikeScale: number;
   /** Two words on a line are neighbours when the gap between them is at most this many em. */
   neighbourGapEm: number;
   /** The X kick's impulse on the piece it meets, kg·px/s, along the facing and this share upward. */
@@ -117,6 +122,10 @@ export const DEFAULT_PIECE_PHYSICS: PiecePhysics = {
   glyphWeld: 8,
   glyphStrikeSpeedMax: 1600,
   glyphSpinMax: 3,
+  maxRulePieces: 24,
+  stripChunkPx: 24,
+  stripWeld: 7,
+  stripStrikeScale: 0.06,
   neighbourGapEm: 1,
   kickImpulse: 512,
   kickLift: 0.35,

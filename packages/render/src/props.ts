@@ -11,7 +11,7 @@ export type PropRole = "h2" | "h3" | "body" | "link" | "crate";
 /** A text prop's own look (ADR-023, decision 6), already checked to be a closed, safe record. */
 export type PropTextStyle = { family: string; sizePx: number; weight: number; italic: boolean; color: string; dir?: "rtl" };
 /** What a prop looks like: its snapshot, in px for this page. */
-export type PropLook = { role: PropRole; text?: string; imageSrc?: string; style?: PropTextStyle; glyph?: boolean; w: number; h: number };
+export type PropLook = { role: PropRole; text?: string; imageSrc?: string; style?: PropTextStyle; glyph?: boolean; solidColor?: string; w: number; h: number };
 export type PageLook = { font: string; text: string; link: string; emPx: number };
 export type PageBox = { x: number; y: number; w: number; h: number };
 
@@ -76,6 +76,10 @@ export const drawLook = (el: HTMLElement, look: PropLook): void => {
   el.className = `prop ${look.role}`;
   el.style.width = `${look.w}px`;
   el.style.height = `${look.h}px`;
+  if (look.solidColor !== undefined) {
+    el.style.backgroundColor = look.solidColor;
+    return;
+  }
   if (look.imageSrc !== undefined) {
     if (!isImageUrl(look.imageSrc)) throw new Error("drawLook: images load from Wikimedia's media hosts only");
     const img = doc.createElement("img");
