@@ -97,6 +97,37 @@ const exactFoot = (p: Pose, s: Side, y: number, z: number, pitch = 0.48): number
   p[toe] = add(p[ball], [0, 0, leaf]);
   return len(p[ball], [T[0], y, z]);
 };
+/** A portal kick is a presentation action, not a controller move or damage event.
+ * Shared timing is used by the interaction controller; the contact is held briefly. */
+export const PORTAL_KICK = { windup: 65, contact: 100, commit: 140, total: 260 } as const;
+
+/** One planted support foot, chamber, rapid extension, hold, and recovery.
+ * Target is in reference metres relative to the feet, forward and up.
+ * The base pose remains untouched so the action cannot pollute the locomotion blend. */
+export const portalKickPose = (base: Pose, progress: number, goal: { z: number; y: number }, carrying: boolean): Pose => {
+  const t = clamp(progress) * PORTAL_KICK.total;
+  if (t <= 0 || t >= PORTAL_KICK.total) return base;
+  const p = copy(base);
+  const windup = smooth(t / PORTAL_KICK.windup);
+  const extend = smooth((t - PORTAL_KICK.windup) / (PORTAL_KICK.contact - PORTAL_KICK.windup));
+  const recover = smooth((t - PORTAL_KICK.commit) / (PORTAL_KICK.total - PORTAL_KICK.commit));
+  const amount = windup * (1 - recover);
+  const z0 = base.ball_l[2];
+  const y0 = footHeight(base, "l");
+  // Chamber behind and above the target, then extend in a single continuous arc.
+  const z = lerp(lerp(z0, -0.18, windup), goal.z, extend);
+  const y = lerp(lerp(y0, 0.28, windup), goal.y, extend);
+  const pitch = lerp(lerp(0.48, 0.95, windup), 0.48, extend);
+  sinkBody(p, -0.06 * amount);
+  exactFoot(p, "r", lerp(footHeight(base, "r"), Math.min(0, footHeight(base, "r")), amount), base.ball_r[2]);
+  exactFoot(p, "l", lerp(y, y0, recover), lerp(z, z0, recover), lerp(pitch, 0.48, recover));
+  leanUpper(p, lerp(-0.18, 0.14, extend) * amount);
+  if (!carrying) arm(p, "l", 1.12, -0.24, amount, p.upperarm_l[0]);
+  arm(p, "r", 1.28, lerp(0.25, -0.32, extend), amount, p.upperarm_r[0]);
+  // The final few frames ease to the original pose, including the exact foot angles.
+  return recover > 0.75 ? worldBlend(p, base, smooth((recover - 0.75) / 0.25)) : p;
+};
+
 type Reach = { root: Joint; position: Vec3; length: number };
 /** Moves the drawn joints (never the body) toward where every limb can reach its target. */
 const fitReach = (p: Pose, targets: readonly Reach[], maxShift = 0.3): void => {

@@ -239,6 +239,7 @@ export const startPlay = (o: PlayOptions) => {
     relayoutProps = true;
     climb = null;
     hangCorner = null;
+    o.links.cancelKick();
     if (renormalized) o.props.textChanged();
     if (swarm) { swarm.bugs = []; swarm.spiders = []; } // IDs belong to the old level
     if (renormalized) {
@@ -361,6 +362,7 @@ export const startPlay = (o: PlayOptions) => {
             prev = { x: o.spawn.x, y: o.spawn.y };
             climb = null;
             hangCorner = null;
+            o.links.cancelKick();
             resetSwarm(swarm, tuning);
           }
         }
@@ -379,6 +381,7 @@ export const startPlay = (o: PlayOptions) => {
     // The ledge he hangs from or climbs over, from his feet: dx toward his side, dy up.
     const corner = c.kind === "ledge" || climb ? hangCorner : null;
     const seen = o.targeting.lookAt();
+    const kick = o.links.kickFrame(w);
     const look: JayInput = {
       contact: c.kind,
       side: corner ? corner.side : c.kind === "wall" || c.kind === "ledge" ? c.side : 0,
@@ -398,6 +401,7 @@ export const startPlay = (o: PlayOptions) => {
         droppingPlatform: w.droppingThrough, droppingProp: w.droppingProp,
         passThroughLines: tuning.density === "C" && w.vy > tuning.fallThroughSpeed,
       }),
+      kick: kick ? { dx: kick.point.x - (drawn.x + w.w / 2), dy: kick.point.y - (drawn.y + w.h), progress: kick.progress, facing: kick.facing } : null,
       look: seen ? { dx: seen.x - (drawn.x + w.w / 2), dy: seen.y - (drawn.y + w.h) } : null,
       width: w.w,
     };
@@ -475,7 +479,7 @@ export const startPlay = (o: PlayOptions) => {
       applyScroll(); // first, while nothing has changed the page since it was laid out
       if (scanning) scanWork();
       if (o.props.hasPending()) o.props.afterFrame();
-      if (o.links.hasPending()) o.links.afterFrame();
+      if (o.links.hasPending() && !paused && !parked && doc.visibilityState !== "hidden") o.links.afterFrame(world?.wizard);
       if (relayoutProps && !scanning) {
         relayoutProps = false;
         o.props.relayout();
@@ -561,7 +565,7 @@ export const startPlay = (o: PlayOptions) => {
     if (down && !e.repeat && action === "recenter") recenter = true;
     if (down && !e.repeat && action === "cycle") o.targeting.cycle();
     if (down && !e.repeat && action === "inspect") o.targeting.inspect();
-    if (down && !e.repeat && action === "interact" && world) o.links.press(world.wizard);
+    if (down && !e.repeat && action === "interact" && world) o.links.press(world.wizard, climb === null);
     if (down && !e.repeat && action === "putDown" && world) o.props.press(world.wizard, { kind: "putDown" });
     if (down && !e.repeat && action === "travel") o.links.travelHeld();
     if (down && !e.repeat && action === "keys") o.keysCard?.toggle();
@@ -576,7 +580,7 @@ export const startPlay = (o: PlayOptions) => {
   }, { capture: true });
   disposables.listen(doc, "visibilitychange", () => {
     input.releaseAll();
-    if (doc.visibilityState === "hidden") win.cancelAnimationFrame(raf);
+    if (doc.visibilityState === "hidden") { o.links.cancelKick(); win.cancelAnimationFrame(raf); }
     else if (!paused && !parked) resume();
   });
   // Only the player's own scrolling detaches the camera: not ours, and not the
@@ -664,6 +668,7 @@ export const startPlay = (o: PlayOptions) => {
   disposables.add(() => content.disconnect());
 
   const api = {
+    active: () => world !== null && !paused && !parked && doc.visibilityState !== "hidden",
     status: (): PlayStatus => ({
       wizard: world
         ? { x: world.wizard.x, y: world.wizard.y, onGround: onGround(world.wizard), ground: groundOf(world.wizard)?.kind ?? null, hanging: world.wizard.contact.kind === "ledge", contact: world.wizard.contact.kind }
@@ -746,6 +751,7 @@ export const startPlay = (o: PlayOptions) => {
     pause: () => {
       if (paused) return;
       paused = true;
+      o.links.cancelKick();
       win.cancelAnimationFrame(raf);
       input.releaseAll();
     },
@@ -763,6 +769,7 @@ export const startPlay = (o: PlayOptions) => {
     park: () => {
       if (parked) return;
       parked = true;
+      o.links.cancelKick();
       win.cancelAnimationFrame(raf);
       input.releaseAll();
     },
@@ -795,6 +802,7 @@ export const startPlay = (o: PlayOptions) => {
     place: (x: number, y: number): boolean => {
       if (!world) return false;
       detach(world.wizard); // moved by hand (ADR-025, decision 4)
+      o.links.cancelKick();
       Object.assign(world.wizard, { x, y, vx: 0, vy: 0 });
       prev = { x, y };
       o.targeting.invalidate();

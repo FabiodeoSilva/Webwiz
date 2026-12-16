@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { Window } from "happy-dom";
 import { beforeEach, describe, expect, it } from "vitest";
-import { JAY_HEIGHT_PX, JAY_M_PER_PX, JAY_GRIP_PX, jayFootContact, JAY_PX_PER_UNIT, createJayDriver, jayBody, createJayLook, jayRest, makeMovement, makeRig, parsePath, pathD, readJayArt, type ClipData, type JayInput } from "../src/jay/index.js";
+import { JAY_HEIGHT_PX, JAY_M_PER_PX, JAY_GRIP_PX, jayFootContact, PORTAL_KICK, portalKickPose, footHeight, JAY_PX_PER_UNIT, createJayDriver, jayBody, createJayLook, jayRest, makeMovement, makeRig, parsePath, pathD, readJayArt, type ClipData, type JayInput } from "../src/jay/index.js";
 
 const clips = JSON.parse(readFileSync(new URL("../../../apps/extension/assets/jay/clips.json", import.meta.url), "utf8")) as ClipData;
 const svg = readFileSync(new URL("../../../apps/extension/assets/jay/jay-profile.svg", import.meta.url), "utf8");
@@ -103,6 +103,35 @@ describe("Jay's driver", () => {
       const f = d.step({ ...still, vx: 220 }, dt);
       for (const v of Object.values(f.pose)) expect(v.every(Number.isFinite)).toBe(true);
     }
+  });
+});
+
+describe("Jay's portal kick", () => {
+  it("chambers, strikes the target at the shared contact time, plants the support foot and recovers", () => {
+    const base = jayRest(movement);
+    const goal = { z: 0.4, y: 0.17 };
+    const chamber = portalKickPose(base, PORTAL_KICK.windup / PORTAL_KICK.total, goal, false);
+    expect(footHeight(chamber, "l")).toBeGreaterThan(0.22);
+    const hit = portalKickPose(base, PORTAL_KICK.contact / PORTAL_KICK.total, goal, false);
+    expect(hit.ball_l[2]).toBeCloseTo(goal.z, 3);
+    expect(hit.ball_l[1]).toBeCloseTo(goal.y, 3);
+    expect(Math.abs(footHeight(hit, "r"))).toBeLessThan(0.035);
+    const len = (a: readonly number[], b: readonly number[]) => Math.hypot(...a.map((v, k) => v - b[k]!));
+    expect(len(hit.thigh_l, hit.calf_l)).toBeCloseTo(len(base.thigh_l, base.calf_l), 6);
+    expect(len(hit.calf_l, hit.foot_l)).toBeCloseTo(len(base.calf_l, base.foot_l), 6);
+    expect(portalKickPose(base, 0, goal, false)).toEqual(base);
+    expect(portalKickPose(base, 1, goal, false)).toEqual(base);
+  });
+
+  it.each([-1, 1] as const)("faces the link rather than mirroring the target incorrectly: %s", (facing) => {
+    const d = createJayDriver(movement, speeds);
+    for (let k = 0; k <= 26; k++) {
+      const f = d.step({ ...still, kick: { dx: facing * 22, dy: -12, facing, progress: k / 26 } }, 0.01);
+      expect(f.facing).toBe(facing);
+      expect(f.motion).toBe("kick");
+      expect(Object.values(f.pose).flat().every(Number.isFinite)).toBe(true);
+    }
+    expect(d.step(still, 1 / 60).motion).not.toBe("kick");
   });
 });
 
