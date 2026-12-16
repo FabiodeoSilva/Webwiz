@@ -14,7 +14,7 @@
 // A touch costs a heart (when he isn't safe); a thrown prop moving at `squashSpeed`
 // squashes one. No DOM, no clocks; the seeded generator places them.
 import type { Hitter, Rect, Swarm } from "./bugs.js";
-import { hurtBy } from "./bugs.js";
+import { resolveDamage, overlapsCombat } from "./damage.js";
 import type { Platform } from "./level.js";
 import type { World } from "./world.js";
 
@@ -61,8 +61,6 @@ const BENEATH = 40;
 const SPAWN_CLEAR = 120;
 /** A solid needs this much height for a spider to spawn on its side, px. */
 const WALL_ROOM = SPIDER_H * 4;
-
-const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
 /** The piece of a line (between holes) that holds x, or undefined. */
 const pieceAt = (world: World, p: Platform, x: number) => world.level.piecesOf(p).find(([a, b]) => x >= a && x <= b);
@@ -141,7 +139,7 @@ const spawn = (world: World, swarm: Swarm, view: Rect, rng: () => number): Spide
   return null;
 };
 
-export const stepSpiders = (world: World, swarm: Swarm, view: Rect, rng: () => number, dt: number, hitters: readonly Hitter[] = []): SpiderEvent[] => {
+export const advanceSpiders = (world: World, swarm: Swarm, view: Rect, rng: () => number, dt: number): SpiderEvent[] => {
   const { wizard: w, level, tuning: t } = world;
   const events: SpiderEvent[] = [];
   const cx = w.x + w.w / 2;
@@ -250,23 +248,6 @@ export const stepSpiders = (world: World, swarm: Swarm, view: Rect, rng: () => n
   }
 
   for (const s of swarm.spiders) {
-    if (gone.has(s.id)) continue;
-    if (hitters.some((h) => h.speed >= t.squashSpeed && overlaps(h, s))) {
-      gone.add(s.id);
-      events.push({ t: "spiderGone", id: s.id, how: "squashed" });
-      continue;
-    }
-    // A cut: a thrown prop through the silk, between its fixing point and the body.
-    if (s.mode === "hang") {
-      const silk: Rect = { x: s.ax - 1, y: s.ay, w: 2, h: s.len };
-      if (hitters.some((h) => h.speed >= t.silkCutSpeed && overlaps(h, silk))) {
-        startFalling(s);
-        events.push({ t: "silkCut", id: s.id });
-      }
-    }
-  }
-
-  for (const s of swarm.spiders) {
     if (!gone.has(s.id) && far(s)) {
       gone.add(s.id);
       events.push({ t: "spiderGone", id: s.id, how: "far" });
@@ -274,7 +255,26 @@ export const stepSpiders = (world: World, swarm: Swarm, view: Rect, rng: () => n
   }
   if (gone.size > 0) swarm.spiders = swarm.spiders.filter((s) => !gone.has(s.id));
 
-  // A touch: the bugs' rule (stepBugs counts the safe spell down; it runs first).
-  events.push(...hurtBy(world, swarm, swarm.spiders));
   return events;
 };
+
+/** Cut only silk belonging to surviving spiders, after body hits. */
+export const cutSilks = (world: World, swarm: Swarm, hitters: readonly Hitter[]): SpiderEvent[] => {
+  const events: SpiderEvent[] = [];
+  for (const s of swarm.spiders) {
+    if (s.mode !== "hang") continue;
+    const silk: Rect = { x: s.ax - 1, y: s.ay, w: 2, h: s.len };
+    if (hitters.some(h => h.speed >= world.tuning.silkCutSpeed && overlapsCombat(h, silk))) {
+      startFalling(s);
+      events.push({ t: "silkCut", id: s.id });
+    }
+  }
+  return events;
+};
+
+/** Focused species stepping for the existing unit suites. Production uses stepCombat. */
+export const stepSpiders = (world: World, swarm: Swarm, view: Rect, rng: () => number, dt: number, hitters: readonly Hitter[] = []): SpiderEvent[] => [
+  ...advanceSpiders(world, swarm, view, rng, dt),
+  ...resolveDamage(world, swarm, hitters, null, dt, "spiders").events.filter((e): e is Exclude<typeof e, { t: "bugGone" }> => e.t !== "bugGone"),
+  ...cutSilks(world, swarm, hitters),
+];

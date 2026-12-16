@@ -113,6 +113,13 @@ describe("one key, one meaning (ADR-024, decision 1)", () => {
     expect(input.drain()).toEqual([]);
   });
 
+  it("navigation clears X without losing movement commands", () => {
+    const input = createKeyInput(DEFAULT_BINDINGS);
+    press(input, "KeyD"); press(input, "KeyX");
+    input.clearKick();
+    expect(input.drain()).toEqual([{ t: "move", x: 1 }]);
+  });
+
   it("makes a grab command for E, and none for R, V or F (handled outside the sim)", () => {
     const input = createKeyInput(DEFAULT_BINDINGS);
     expect(press(input, "KeyE")).toBe("grab");
