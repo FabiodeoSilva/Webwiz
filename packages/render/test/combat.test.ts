@@ -5,6 +5,24 @@ import { describe, expect, it } from "vitest";
 import { createCombatView, createDocumentLayer, createScreenLayer } from "../src/index.js";
 
 describe("combat view", () => {
+  it("reuses one impact element and removes it on destroy", () => {
+    const doc = new Window().document as unknown as Document;
+    const layer = createDocumentLayer(doc, "ww-doc");
+    const screen = createScreenLayer(doc, "ww-screen");
+    const view = createCombatView(layer, screen, 5, 4, String);
+    const frame = { bugs: [], spiders: [], hearts: 3, maxHearts: 3, safe: false };
+    view.draw(frame);
+    expect(view.count()).toBe(0);
+    view.draw({ ...frame, impact: { x: 7, y: 10, age: 0 } });
+    const burst = layer.root.querySelector(".melee-impact");
+    expect(view.count()).toBe(1);
+    view.draw(frame);
+    expect(burst?.hasAttribute("hidden")).toBe(true);
+    view.draw({ ...frame, impact: { x: 20, y: 10, age: 0 } });
+    expect(layer.root.querySelector(".melee-impact")).toBe(burst);
+    view.destroy();
+    expect(layer.root.querySelector(".melee-impact")).toBeNull();
+  });
   it("at most maxBugs bug elements, reused; hearts full and empty, labelled", () => {
     const doc = new Window().document as unknown as Document;
     const layer = createDocumentLayer(doc, "ww-doc");

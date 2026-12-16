@@ -523,7 +523,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
             progress: look.climb ?? 0,
           } : look.carrying && f.motion !== "wallslide" ? { x: 0, y: JAY_CARRY_PX, progress: 0, nearOnly: true } : undefined;
           const kick = f.motion === "kick" && look.kick ? {
-            x: look.kick.dx * f.facing, y: look.kick.dy, progress: look.kick.progress,
+            x: look.kick.dx * f.facing, y: look.kick.dy, progress: look.kick.progress, spark: look.kick.spark ?? true,
           } : undefined;
           jay.look.draw(f.pose, f.facing, f.motion, dt, grip, kick);
           reach.moveTo(x + w / 2 + f.offset.x, y + h + f.offset.y - JAY_HEIGHT_PX / 2);

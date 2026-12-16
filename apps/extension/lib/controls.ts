@@ -8,7 +8,7 @@ import type { Action } from "@webwiz/content";
  * In the order the menu lists them (ADR-024, decision 1's table); the mouse in the
  * reach ring, then Esc (pause, the game's own key), after them.
  */
-const ORDER: readonly (Action | "doubleJump" | "wallJump" | "ledge" | "slide")[] = ["left", "right", "jump", "doubleJump", "wallJump", "ledge", "drop", "sprint", "crouch", "slide", "grab", "putDown", "interact", "travel", "bag", "inspect", "cycle", "recenter", "keys"];
+const ORDER: readonly (Action | "doubleJump" | "wallJump" | "ledge" | "slide")[] = ["left", "right", "jump", "doubleJump", "wallJump", "ledge", "drop", "sprint", "crouch", "slide", "grab", "putDown", "kick", "interact", "travel", "bag", "inspect", "cycle", "recenter", "keys"];
 const ARROWS: Readonly<Record<string, string>> = { ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓" };
 /** Keys with a name in the locale file. */
 const NAMED: Readonly<Record<string, string>> = { Space: "keySpace", Tab: "keyTab", Escape: "keyEsc", ShiftLeft: "keyShift", ShiftRight: "keyShift" };

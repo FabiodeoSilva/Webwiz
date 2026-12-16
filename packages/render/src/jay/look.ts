@@ -183,7 +183,7 @@ const CLOTH: Record<string, [number, number]> = {
 
 export type JayLook = {
   /** Poses him: the skeleton, the way he faces, the motion (for the cloth), seconds since the last draw. */
-  draw(pose: Pose, facing: -1 | 1, motion: string, dt: number, grip?: { x: number; y: number; progress: number; nearOnly?: boolean }, kick?: { x: number; y: number; progress: number }): void;
+  draw(pose: Pose, facing: -1 | 1, motion: string, dt: number, grip?: { x: number; y: number; progress: number; nearOnly?: boolean }, kick?: { x: number; y: number; progress: number; spark?: boolean }): void;
   /** Places him in a w × h box: the feet on the middle of its bottom, moved by `offset` (px). */
   place(w: number, h: number, offset?: { x: number; y: number }): void;
   readonly el: HTMLCanvasElement;
@@ -625,7 +625,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
       // Small contact rays, painted within Jay's existing canvas, not a page mutation.
       // This indicates the physical gesture, not a successful authority reply.
       const hitTime = (kick?.progress ?? 0) * PORTAL_KICK.total;
-      if (kick && hitTime >= PORTAL_KICK.contact && hitTime < PORTAL_KICK.commit + 50) {
+      if (kick && kick.spark !== false && hitTime >= PORTAL_KICK.contact && hitTime < PORTAL_KICK.commit + 50) {
         const fade = 1 - smooth((hitTime - PORTAL_KICK.commit) / 50);
         ctx.save();
         ctx.setTransform(s, 0, 0, s, -VIEW.x * s, -VIEW.y * s);

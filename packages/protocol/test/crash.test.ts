@@ -19,6 +19,7 @@ export const report = {
     { f: 20, c: { t: "crouch", down: false } },
     { f: 21, c: { t: "sprint", down: true } },
     { f: 22, c: { t: "low", down: true } },
+    { f: 23, c: { t: "kick" } },
   ],
   env: { ext: "0.1.0", browser: { family: "chrome", major: 142 }, os: "linux", skin: "vector-2022", density: "B" },
 } as const;
@@ -34,6 +35,7 @@ describe("ScrubbedReport", () => {
     ["an error class off the closed list", { ...report, errorClass: "ToasterError" }],
     ["a stack frame's function name", { ...report, frames: [{ file: "game.js", line: 1, col: 1, fn: "onToaster" }] }],
     ["a file that isn't one of ours", { ...report, frames: [{ file: "https://en.wikipedia.org/wiki/Toaster", line: 1, col: 1 }] }],
+    ["a kick with page data", { ...report, commands: [{ f: 0, c: { t: "kick", page: "Toaster" } }] }],
     ["a command with text", { ...report, commands: [{ f: 0, c: { t: "say", text: "Toaster" } }] }],
     ["a command with an extra field", { ...report, commands: [{ f: 0, c: { t: "move", x: 1, page: "Toaster" } }] }],
     ["an extension version with text", { ...report, env: { ...report.env, ext: "0.1.0 Toaster" } }],

@@ -13,7 +13,9 @@ export type Command =
   /** C held: go low (ADR-025, B4: crouch; with a sprint, a slide). ("crouch" is the down key, which drops through.) */
   | { t: "low"; down: boolean }
   /** A press of the grab key: grab what's in reach, or throw what's carried (Section 5.8). */
-  | { t: "grab" };
+  | { t: "grab" }
+  /** A physical melee kick (M3 draft review). No target or page data. */
+  | { t: "kick" };
 
 /** One logged command and the fixed-step frame it applied on. */
 export type CommandLogEntry = { f: number; c: Command };
