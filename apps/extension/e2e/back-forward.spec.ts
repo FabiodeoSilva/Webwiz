@@ -122,3 +122,59 @@ test("an item that changed hands while the page was away: the Store's hand wins 
   expect(back.props.holes.open).toBe(0);
   expect(back.playing).toBe(true);
 });
+
+test("an element hole open while the page is in the cache: back, it's still hidden and still follows the page; dismiss restores exactly (H2)", async ({ context, serviceWorker }) => {
+  test.setTimeout(120_000);
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(TOASTER);
+  const before = { doc: await serialize(page), looks: await pageLooks(page) };
+  await keep(page);
+  const img = await page.evaluate(async () => {
+    const el = document.querySelector<HTMLImageElement>(".mw-parser-output figure img")!;
+    el.scrollIntoView({ block: "center" });
+    await el.decode().catch(() => undefined);
+    const b = el.getBoundingClientRect();
+    return { x: b.left + b.width / 2 + scrollX, y: b.top + b.height / 2 + scrollY, left: b.left + scrollX, top: b.top + scrollY };
+  });
+  /** The figure's image: hidden or not, and our sheet in the page's list, read at the next frame. */
+  const look = () =>
+    page.evaluate(
+      () =>
+        new Promise<{ visibility: string; adopted: number }>((resolve) =>
+          requestAnimationFrame(() =>
+            resolve({ visibility: getComputedStyle(document.querySelector(".mw-parser-output figure img")!).visibility, adopted: document.adoptedStyleSheets.length }),
+          ),
+        ),
+    );
+  await toggleGame(serviceWorker, TOASTER);
+  await playing(serviceWorker, TOASTER);
+  await gameCall(serviceWorker, TOASTER, "placeWizard", { x: img.left - 40, y: img.top });
+  await expect.poll(async () => { const { wizard } = (await gameStatus(serviceWorker, TOASTER))!; return wizard.onGround || wizard.hanging; }).toBe(true);
+  await page.evaluate((y) => window.scrollTo(0, y - 300), img.top);
+  expect(await gameCall(serviceWorker, TOASTER, "grabAt", { x: img.x, y: img.y })).not.toBeNull();
+  await inHand(serviceWorker, TOASTER);
+  // Put it down: a prop lying on its page stays across the cache, and so does its hole.
+  await gameCall(serviceWorker, TOASTER, "dropCarried");
+  await expect.poll(async () => (await gameStatus(serviceWorker, TOASTER))!.props.props.map((p) => p.phase), { timeout: 15_000 }).toEqual(["resting"]);
+  expect(await look()).toEqual({ visibility: "hidden", adopted: 1 });
+  expect((await gameStatus(serviceWorker, TOASTER))!.props.holes).toMatchObject({ hidden: 1, sheet: true, observing: true });
+
+  // A → B: Kettle's game starts (the relay, ADR-016), then Back to Toaster from the cache.
+  await page.goto(KETTLE);
+  await playing(serviceWorker, KETTLE);
+  await pausedThenResumed(page, serviceWorker, TOASTER, 1, () => page.goBack({ waitUntil: "commit" }));
+  expect(await look()).toEqual({ visibility: "hidden", adopted: 1 });
+  expect((await gameStatus(serviceWorker, TOASTER))!.props.holes).toMatchObject({ hidden: 1, sheet: true, observing: true, dropped: false });
+  // Still following the page: the site inserts a node before the figure; the same image stays hidden.
+  const tracked = (await gameStatus(serviceWorker, TOASTER))!.props.holes.tracked;
+  await page.evaluate(() => document.querySelector(".mw-parser-output figure")!.before(document.createElement("p")));
+  expect(await look()).toEqual({ visibility: "hidden", adopted: 1 });
+  await expect.poll(async () => (await gameStatus(serviceWorker, TOASTER))!.props.holes.tracked).toBe(tracked + 1);
+  await page.evaluate(() => document.querySelector(".mw-parser-output figure")!.previousElementSibling!.remove());
+
+  await toggleGame(serviceWorker, TOASTER); // dismiss
+  await expect.poll(look).toEqual({ visibility: "visible", adopted: 0 });
+  await expect.poll(() => serialize(page)).toBe(before.doc);
+  await expect.poll(() => pageLooks(page)).toBe(before.looks);
+});

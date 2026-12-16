@@ -361,7 +361,9 @@ export const createProps = (o: PropsOptions) => {
     // Every displaced element leaves a hole; one that can't be matched exactly isn't lifted.
     const why = holes.refusal(target, r);
     if (why) {
-      if (why === "unmatched") o.refused();
+      // No hole, no grab, and the usual toast: whatever the reason (no exact match, the
+      // 64-element limit, or the site dropped our sheet), nothing visible is copied.
+      o.refused();
       return null;
     }
     if (!looked) {

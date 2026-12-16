@@ -111,6 +111,12 @@ Evidence: `docs/reviews/H2-spike.md`; adoption: `apps/extension/lib/holes.ts`, `
 - **Edits by rule.** The game changes only the rules that differ (`deleteRule`/`insertRule`). Replacing the whole text made Chrome restyle the document: 60 → 34 fps under a site that changes the page every frame. Rule edits measured 58.6 fps against 60.5.
 - **The site wins.** If the site drops our sheet (checked each frame while adopted), every hole closes, the sheet is never put back, and later grabs that would leave a hole are refused until the next game.
 - **Restore gate.** `pageLooks` also compares the page's adopted sheets before and after, so our marker never stays.
+- **Follow-ups (architect, 2026-12-16).**
+  - Every refused grab shows the usual toast, whatever the reason: no exact match, the 64-element limit (unreachable in play while props are capped at 30, and tested in `test/holes.test.ts`), or a dropped sheet. Nothing visible is copied.
+  - The observer runs only while an element hole is open; text holes are ranges and need none.
+  - When the engine keeps a different number of rules than were written, the sheet is rewritten whole instead of edited by index.
+  - An element hole survives the back/forward cache and keeps following the page (`e2e/back-forward.spec.ts`).
+  - There is no `onInstalled` sweep of open tabs: an orphaned game's watch removes its own sheet.
 
 ### Later, sketched (not M1)
 
