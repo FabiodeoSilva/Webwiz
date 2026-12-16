@@ -73,6 +73,19 @@ test("keys typed in the search box stay there", async ({ context, serviceWorker 
   expect((await status(serviceWorker)).wizard.x).toBe(x);
 });
 
+test("Tab is the page's while playing: focus moves on the page and the game doesn't take the key; T cycles targets", async ({ context, serviceWorker }) => {
+  const page = await context.newPage();
+  await playing(page, serviceWorker);
+  const before = await status(serviceWorker);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  expect(await page.evaluate(() => document.activeElement !== document.body && document.activeElement !== null)).toBe(true);
+  expect((await status(serviceWorker)).keysTaken).toBe(before.keysTaken);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press("KeyT");
+  await expect.poll(async () => (await status(serviceWorker)).keysTaken).toBe(before.keysTaken + 1);
+});
+
 test("browser shortcuts with Ctrl, Alt or Meta aren't taken", async ({ context, serviceWorker }) => {
   const page = await context.newPage();
   await playing(page, serviceWorker);

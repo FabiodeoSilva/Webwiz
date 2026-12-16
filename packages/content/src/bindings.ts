@@ -21,8 +21,9 @@ export const DEFAULT_BINDINGS: Readonly<Record<string, Action>> = {
   // E grabs the outlined word or element, or throws what's held; R puts it down.
   KeyE: "grab",
   KeyR: "putDown",
-  // Targeting (ADR-021, decision 3): Tab cycles the selected target, Q inspects it.
-  Tab: "cycle",
+  // Targeting (ADR-021, decision 3): T cycles the selected target, Q inspects it. Tab is the page's
+  // while playing (owner change after M2 B2), so keyboard users keep the browser's own focus order.
+  KeyT: "cycle",
   KeyQ: "inspect",
   // F follows the page link the wizard touches (M1 PR H), never the held prop; V travels through the held link prop.
   KeyF: "interact",
