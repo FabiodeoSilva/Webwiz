@@ -23,6 +23,7 @@ import { FIXED_DT, createDropWatch, createLandingJudge, resetDrop, createMelee, 
 import { createKeyInput, isTyping } from "./input";
 import type { ContextHint } from "./controls";
 import { floorProbe } from "./floor-probe";
+import { createViewportProbe } from "./viewport-probe";
 export { floorProbe } from "./floor-probe";
 import type { Props, PropsStatus } from "./props";
 import type { LinkTravel, LinkTravelStatus } from "./links";
@@ -198,26 +199,24 @@ export const startPlay = (o: PlayOptions) => {
   const gameWork = { steps: 0, draws: 0 };
   let drawsThisFrame = 0;
   const scanFrames = { loading: [scannerBuildMs] as number[], playing: [] as number[] }; // building the scanner is scan work too
-  // ADR-019 (amendment 3): nothing of ours forces a layout while playing. The viewport
-  // is cached from the passive scroll and resize events, where the browser has just
-  // scrolled or resized and the values are current; nothing reads it in the frame or
-  // in the task after it. (The task-after-frame read raced: an image that finished
-  // loading between paint and the task left layout dirty, and the read forced it.)
+  // ADR-019 (amendment 3): nothing of ours forces a layout while playing. Reading the
+  // scroll position needs an up-to-date layout, and so does scrollTo: wherever the page
+  // has one pending, they force it (in the frame, in the scroll event, and in the task
+  // after the frame, when an image finished loading between paint and that task). The
+  // scroll and resize events only mark the viewport stale; the viewport is read, and
+  // the camera scrolls, in the viewport probe's ResizeObserver callback, which runs
+  // after the browser's own layout and before paint, where layout is clean.
   const viewport = { scrollX: win.scrollX, scrollY: win.scrollY, width: win.innerWidth, height: win.innerHeight };
-  /** The camera's own scroll, not yet seen by a scroll event: where it went is known, so it isn't read back. */
-  let ownScroll = false;
-  const onScroll = () => {
-    if (ownScroll) {
-      ownScroll = false;
-      return;
-    }
+  let viewportStale = false;
+  const markViewportStale = () => {
+    viewportStale = true;
+  };
+  const readViewport = () => {
+    viewportStale = false;
     viewport.scrollX = win.scrollX;
     viewport.scrollY = win.scrollY;
-  };
-  const onResize = () => {
     viewport.width = win.innerWidth;
     viewport.height = win.innerHeight;
-    onScroll(); // a resize can clamp the scroll position
   };
   const reducedMotion = win.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
@@ -455,7 +454,7 @@ export const startPlay = (o: PlayOptions) => {
     drawsThisFrame++;
   };
 
-  /** The camera's scroll for this frame, applied in the task after it. */
+  /** The camera's scroll for this frame, applied after the frame's layout (the probe's callback). */
   let pendingScroll: { left: number; top: number; behavior: "instant"; from: { x: number; y: number } } | null = null;
   const applyScroll = () => {
     const to = pendingScroll;
@@ -464,18 +463,33 @@ export const startPlay = (o: PlayOptions) => {
     // Planned from where the page was last known to be: if something else scrolled it
     // since (a link to a section, a page script), drop this one and plan again from there.
     if (viewport.scrollX !== to.from.x || viewport.scrollY !== to.from.y) return;
-    if (to.left === viewport.scrollX && to.top === viewport.scrollY) return;
-    ownScroll = true;
     win.scrollTo({ left: to.left, top: to.top, behavior: to.behavior });
-    // It lands where we asked: the camera plans inside the document, so the page doesn't clamp it.
+    // It lands where we asked, until the next read confirms it (the page clamps).
     viewport.scrollX = to.left;
     viewport.scrollY = to.top;
+    viewportStale = true;
   };
+  // The frame callback asks for it when the viewport is stale or a scroll is waiting.
+  const probe = createViewportProbe({
+    root: o.screen.root,
+    doc,
+    ResizeObserver: (win as Window & typeof globalThis).ResizeObserver,
+    onLaidOut: () =>
+      o.guard(() => {
+        if (viewportStale) readViewport();
+        applyScroll();
+      }),
+  });
+  disposables.add(() => probe.destroy());
   /** Where the wizard was drawn this frame: the camera follows what the player sees. */
   let drawn: { x: number; y: number } | null = null;
   let visualOffset = { x: 0, y: 0 };
   const cameraWork = (view: { scrollX: number; scrollY: number; width: number; height: number }, dt: number) => {
     if (!world) return;
+    // The player scrolled and the viewport hasn't been read since (it's read after the
+    // frame): planning now would see the wizard where it was, still in view, and take the
+    // page back. Wait a frame, keeping the player's scroll.
+    if (userScrolled && viewportStale) return;
     const w = world.wizard;
     const result = planCamera(camera, {
       wizard: jayBody({ x: (drawn?.x ?? w.x) + visualOffset.x, y: (drawn?.y ?? w.y) + visualOffset.y, w: w.w, h: w.h }), // his drawn body, centred
@@ -493,8 +507,8 @@ export const startPlay = (o: PlayOptions) => {
     camera = result.state;
     recenter = false;
     userScrolled = false;
-    // Scrolled in the task after the frame, where the page is laid out: a scroll from
-    // inside the frame, after drawing, would force a layout (ADR-019).
+    // Scrolled after the frame's layout, in the probe's callback: a scroll from inside the
+    // frame, after drawing, would force a layout (ADR-019).
     if (result.scrollTo) pendingScroll = { ...result.scrollTo, from: { x: view.scrollX, y: view.scrollY } };
     o.screen.pointTo(result.arrow);
   };
@@ -516,7 +530,6 @@ export const startPlay = (o: PlayOptions) => {
   afterFrame.port1.onmessage = () =>
     o.guard(() => {
       afterFramePosted = false;
-      applyScroll(); // first, while nothing has changed the page since it was laid out
       if (scanning) scanWork();
       if (o.props.hasPending()) o.props.afterFrame();
       if (o.links.hasPending() && !paused && !parked && doc.visibilityState !== "hidden") o.links.afterFrame(world?.wizard);
@@ -538,10 +551,6 @@ export const startPlay = (o: PlayOptions) => {
   let sampleFrames = 0;
   let sampleMs = 0;
   const frame = (t: number) => {
-    // The camera's scroll fires its event in this frame's scroll steps, before this
-    // callback, or not at all (already there, or clamped by the page): either way, from
-    // here on a scroll event is someone else's and is read.
-    ownScroll = false;
     o.guard(() => {
       if (faultArmed) {
         faultArmed = false;
@@ -557,7 +566,9 @@ export const startPlay = (o: PlayOptions) => {
       // Hits from this frame's steps: their elements are found after the frame.
       if (!posted && o.reactions.due()) postAfterFrame();
       cameraWork(viewport, elapsed);
-      if (!posted && !o.reactions.due() && pendingScroll) postAfterFrame();
+      // Read the viewport and scroll the camera after this frame's layout (the probe's
+      // callback); toggled here, in the frame callback, never in that callback.
+      if (viewportStale || pendingScroll) probe.request();
       if (world) {
         o.ghost?.(t, world);
         const ms = win.performance.now() - t0;
@@ -653,8 +664,8 @@ export const startPlay = (o: PlayOptions) => {
   disposables.listen(win, "pointerdown", (e) => {
     if ((e as PointerEvent).clientX >= doc.documentElement.clientWidth) userInput(); // the scrollbar
   }, { passive: true, capture: true });
-  disposables.listen(win, "scroll", onScroll, { passive: true });
-  disposables.listen(win, "resize", onResize, { passive: true });
+  disposables.listen(win, "scroll", markViewportStale, { passive: true });
+  disposables.listen(win, "resize", markViewportStale);
   disposables.listen(win, "scroll", () => {
     if (win.performance.now() - userInputAt < USER_SCROLL_MS) userScrolled = true;
   }, { passive: true });

@@ -18,7 +18,6 @@ const status = async (sw: Worker, url: string) => (await gameStatus(sw, url))!;
 const headingPoint = (page: Page, n: number) =>
   page.evaluate((n) => {
     const h = document.querySelectorAll(".mw-parser-output h2")[n]!;
-    dispatchEvent(new WheelEvent("wheel")); // the player's scroll: the camera lets go
     h.scrollIntoView({ block: "center" });
     const r = document.createRange();
     r.selectNodeContents(h);
@@ -32,7 +31,6 @@ const follow = async (page: Page, sw: Worker, from: string, title: string) => {
     const all = [...document.querySelectorAll(`.mw-parser-output a[href="${href}"]`)].filter((el) => el.getClientRects().length > 0);
     const a = all.find((el) => el.closest("p") && !el.closest(".navbox")) ?? all.find((el) => !el.closest(".navbox")) ?? all[0];
     if (!a) return null;
-    dispatchEvent(new WheelEvent("wheel")); // the player's scroll: the camera lets go
     a.scrollIntoView({ block: "center" });
     const r = document.createRange();
     r.selectNodeContents(a);

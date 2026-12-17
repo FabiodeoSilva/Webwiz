@@ -89,7 +89,7 @@ test("the longest fixture runs at 50 fps or more while playing, within the frame
 
   const { perf } = (await gameStatus(serviceWorker, url))!;
   const from = (events as unknown as { name: string; ts: number }[]).find((e) => e.name === "webwiz-play-check")?.ts ?? 0;
-  // ADR-019: the frame reads no layout (the viewport comes from scroll and resize events),
+  // ADR-019: the frame reads no layout (the viewport is read after layout, in the probe's callback),
   // so no layout may be forced from game.js while playing: neither the frame nor the scan,
   // which runs after the browser's own layout.
   const forced = (events as unknown as (TraceEvent & { ts: number })[]).filter(
