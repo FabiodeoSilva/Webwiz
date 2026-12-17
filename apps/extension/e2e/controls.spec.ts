@@ -66,8 +66,19 @@ const standOn = async (sw: Worker, at: Point, url: string = TOASTER) => {
 };
 
 /** A document point to the viewport, now. */
+/** A document point in the viewport, once the camera has stopped moving the page (it follows him after a move). */
 const toView = async (page: Page, p: Point): Promise<Point> => {
-  const s = await page.evaluate(() => ({ x: scrollX, y: scrollY }));
+  const s = await page.evaluate(async () => {
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    let last = { x: scrollX, y: scrollY };
+    for (let still = 0, i = 0; still < 6 && i < 300; i++) {
+      await frame();
+      const now = { x: scrollX, y: scrollY };
+      still = now.x === last.x && now.y === last.y ? still + 1 : 0;
+      last = now;
+    }
+    return last;
+  });
   return { x: p.x - s.x, y: p.y - s.y };
 };
 
