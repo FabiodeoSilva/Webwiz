@@ -7,7 +7,9 @@ import { DEFAULT_PIECE_PHYSICS, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING } from "@we
 import { seededRng } from "@webwiz/protocol";
 import { FIXED_DT, buildLevel, createPhysics, createWorld, groundOf, step, type PlatformInput, type StrikeRecord } from "@webwiz/sim";
 import { claimGrab, claimLoose, createLedger, type LiveAtom } from "../lib/ledger";
+import { publishBody } from "../lib/fracture";
 import { healAtCap, healOnEpoch, useOf, type Box } from "../lib/piece-heal";
+import { createPieces } from "../lib/pieces";
 
 const levelOf = (platforms: PlatformInput[]) => buildLevel({ platforms, solids: [], width: 1200, height: 1000, contentEmPx: 16 });
 
@@ -158,5 +160,88 @@ describe("L8: pieces never heal while the player is here, except at the body cap
     expect(useOf({ ...base, wizard: { x: 140, y: 90, w: 20, h: 40 } }).touchingWizard).toBe(true);
     expect(useOf({ ...base, others: [{ x: 110, y: 80, w: 20, h: 20 }] }).supporting).toBe(true);
     expect(useOf({ ...base, others: [{ x: 140.5, y: 100, w: 20, h: 18 }] }).touchingProp).toBe(true);
+  });
+});
+
+describe("A1: atomic fracture on the host's side (decision record after #161, finding 1)", () => {
+  const stubPieces = () =>
+    createPieces({
+      tuning: DEFAULT_PIECE_PHYSICS,
+      read: () => {
+        throw new Error("no reading in this test");
+      },
+      blockRefOf: () => null,
+      taken: () => false,
+      ledger: createLedger(),
+      snapshot: () => null,
+    });
+
+  it("a loose event and a split in the same step, the parent refused: the child is refused too, never an orphan", () => {
+    const pieces = stubPieces();
+    // Word "x" isn't live (the page changed since the read): its body is refused, and so is the part that split off it.
+    const { loosened, splits, refused } = pieces.take([
+      { kind: "loose", id: 7, atoms: ["x", "y"] },
+      { kind: "split", from: 7, id: 8, atoms: ["y"] },
+    ]);
+    expect(loosened).toEqual([]);
+    expect(splits).toEqual([]);
+    expect(refused).toEqual([7, 8]);
+  });
+
+  it("the refused parent and child both welded back: no body left in the engine, the same count of attached atoms", () => {
+    const lv = levelOf([{ x0: 0, x1: 1200, y: 600, blockId: 0, charStart: 0, charEnd: 20, kind: "line" }]);
+    const physics = createPhysics({ level: lv, physics: DEFAULT_PROP_PHYSICS, gravityPx: DEFAULT_TUNING.gravity, rng: seededRng(1), pieces: DEFAULT_PIECE_PHYSICS });
+    const id = physics.addCompound([
+      { key: "a", x: 330, y: 300, w: 40, h: 18 },
+      { key: "b", x: 370, y: 300, w: 40, h: 18 },
+    ])!;
+    const atoms = physics.pieceCount().atoms;
+    physics.strike({ from: { x: 314, y: 280 }, to: { x: 314, y: 300 }, v: { x: 0, y: 500 }, mass: 1 });
+    physics.strike({ from: { x: 352, y: 280 }, to: { x: 352, y: 300 }, v: { x: 0, y: 500 }, mass: 1 });
+    expect(physics.compounds().loose).toEqual([id]);
+    physics.throwProp(id, 0, 1400);
+    let child: number | null = null;
+    for (let i = 0; i < 120 && child === null; i++) {
+      physics.step();
+      for (const e of physics.takeEvents()) if (e.kind === "split") child = e.id;
+    }
+    expect(child).not.toBeNull();
+    expect(physics.props()).toHaveLength(2);
+    for (const body of [id, child!]) expect(physics.reattach(body)).toBe(true);
+    expect(physics.props()).toEqual([]);
+    expect(physics.pieceCount().atoms).toBe(atoms);
+  });
+
+  it("a mask refused on the first atom: no mask left open and no view made", () => {
+    const opened: number[] = [];
+    const closed: number[] = [];
+    const views: string[] = [];
+    const out = publishBody(["a", "b", "c"], {
+      open: () => null,
+      close: (h) => closed.push(h),
+      view: (w) => (views.push(w), w),
+    });
+    expect(out).toBeNull();
+    expect({ opened, closed, views }).toEqual({ opened: [], closed: [], views: [] });
+  });
+
+  it("a mask refused on the last atom: every mask opened for the body closed again, no view made", () => {
+    let next = 1;
+    const open = new Set<number>();
+    const views: string[] = [];
+    const out = publishBody(["a", "b", "c"], {
+      open: (w) => (w === "c" ? null : (open.add(next), next++)),
+      close: (h) => open.delete(h),
+      view: (w) => (views.push(w), w),
+    });
+    expect(out).toBeNull();
+    expect(open.size).toBe(0);
+    expect(views).toEqual([]);
+    // With every mask granted: one hole and one view per word, in order.
+    const all = publishBody(["a", "b"], { open: () => next++, close: () => {}, view: (w) => `view ${w}` });
+    expect(all?.map((x) => [x.word, x.view])).toEqual([
+      ["a", "view a"],
+      ["b", "view b"],
+    ]);
   });
 });
