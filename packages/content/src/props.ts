@@ -38,6 +38,70 @@ export const DEFAULT_PROP_PHYSICS: PropPhysics = {
   throwSpin: 6,
   staticMarginPx: 160,
   maxStaticBodies: 300,
-  maxDynamicProps: 30,
+  maxDynamicProps: 150,
   hitSpeedMin: 150,
+};
+
+/**
+ * Live pieces (docs/plans/physics.md, P1 under the laws L1–L8): the plain words near the
+ * wizard. A run of neighbouring words is one compound body, one fixture per word (an
+ * atom). Each atom is attached to the page; neighbouring atoms cohere. A strike (a kick,
+ * a landing, a thrown prop) is an impulse along the contact normal: the struck atom's
+ * attachment takes what it can, the rest travels along the run through cohesion, and a
+ * boundary whose bending moment is over its strength splits. A part with no attachment
+ * left is loose: the same body, now dynamic. Mass is ink area × PropPhysics.density.word.
+ */
+export type PiecePhysics = {
+  /** Live (attached) words at most: the live zone. */
+  maxPieces: number;
+  /** The zone around the wizard's centre whose words are live: half-width and half-height, px. */
+  zoneHalfW: number;
+  zoneHalfH: number;
+  /** The zone is read again once the wizard is this far from where it was last read, px. */
+  zoneMovePx: number;
+  /**
+   * An atom's attachment holds an impulse up to its mass × this, px/s: a blow that would
+   * launch the word faster than this frees it. Light props dropped or put down (≤ about
+   * 700 px/s) don't; thrown ones (up to 1,400 px/s) do.
+   */
+  attachSpeed: number;
+  /** A boundary between two atoms holds a bending moment up to the lighter one's mass × this × its height, (px/s)·px. */
+  cohesionSpeed: number;
+  /** A word smaller than this ink area, px², is as strong as one this size (a floor: tiny words aren't paper). */
+  minAreaPx2: number;
+  /** Two words on a line cohere when the gap between them is at most this many em. */
+  neighbourGapEm: number;
+  /** The X kick: the boot's effective mass, kg, and speed, px/s, along the facing, this share of it upward. */
+  kickMass: number;
+  kickSpeed: number;
+  kickLift: number;
+  /** How far past the boot a kick reaches along its path, px. */
+  kickReachPx: number;
+  /** Strikes bounce this much (restitution) and their sideways impulse is capped at this × the normal one (friction). */
+  strikeRestitution: number;
+  strikeFriction: number;
+  /**
+   * The landing's tuning proxy (L6): the drop, px, at which the feet free the weakest
+   * attachment. It sets the feet's effective mass; the strike itself is the closing
+   * speed at contact, uncapped (√(2 g h) of the drop), along the surface normal.
+   */
+  hardLandingDropPx: number;
+};
+
+export const DEFAULT_PIECE_PHYSICS: PiecePhysics = {
+  maxPieces: 60,
+  zoneHalfW: 260,
+  zoneHalfH: 120,
+  zoneMovePx: 80,
+  attachSpeed: 900,
+  cohesionSpeed: 450,
+  minAreaPx2: 720,
+  neighbourGapEm: 1,
+  kickMass: 2,
+  kickSpeed: 700,
+  kickLift: 0.35,
+  kickReachPx: 7,
+  strikeRestitution: 0.2,
+  strikeFriction: 0.6,
+  hardLandingDropPx: 270,
 };

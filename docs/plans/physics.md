@@ -109,3 +109,35 @@ The dynamic-body cap rises to **150**, by P1's measurement: p99 ≤ 5.4 ms with 
 ## Not in this plan
 
 New keys, new permissions, saved formats, multiplayer, persistent rubble, image and panel fracture (after P3, by owner decision).
+
+## P1 as built (2026-12-16, under the laws)
+
+The first build (rigid page welds and neighbour springs) is replaced by the laws L1–L8 above.
+
+- **Where:** `sim/src/physics.ts` (compound bodies, strikes, fracture), `sim/src/impacts.ts` (the kick's strike record and the landing judge), `sim/src/world.ts` (`World.judge`), `content` `PiecePhysics` (every number), `extension/lib/ledger.ts` (L1), `extension/lib/piece-heal.ts` (L7, L8), `extension/lib/pieces.ts` (the live zone), `extension/lib/props.ts` (holes and pieces in the game). Tests: `sim/test/pieces.test.ts` (named tests 2–6, the seeded run), `extension/test/pieces-laws.test.ts` (named tests 1, 7, 8), `e2e/pieces.spec.ts`.
+- **The zone:** the plain words (no links, headings, footnote marks or formulas, none split over two lines) on the article's text lines within 260 × 120 px of the wizard's centre, at most `maxPieces` (60) words. Read in the task after the frame, about 1 ms on United States; again when he has moved 80 px or a hole opened or closed. Each read rebuilds the attached compounds: one per run of words on a line whose gaps are at most 1 em, not where a boundary was cut.
+- **L1, the ledger:** every claim on the page's text is a character interval of a block. A grab claims its word before the prop exists, and the word's atom leaves its compound in the same call; a word that comes loose is claimed for its body in the step it breaks. An overlapping claim is refused, so an E-grab and a kick on the same word in the same step leave one owner (named test 1, both orders).
+- **L2, continuity:** a compound whose attachments all break becomes dynamic in place: the same body, id, pose and velocity. Its holes open in the same step, without a layout read (`openText`), and the game draws each word on its body.
+- **L3, compounds:** one fixture per word, recentred so the body's centre is its box's centre. Each word is attached on its own: it holds a blow up to `attachSpeed` (900 px/s) × its mass (with a floor at `minAreaPx2`). Cohesion is the moment a boundary between two words can carry: `cohesionSpeed` (450 px/s) × the lighter word's mass × the lower height. A loose compound splits at the boundary whose moment, from the strike or contact loads, is over its strength, one split per compound per step; the left part keeps the id.
+- **L4, strikes:** a strike is a record (a path, the striker's velocity and mass, its half-size). Its impulse is `m_eff·(1 + e)·v_n` along the contact normal, with friction capped at μ, applied at the contact point, so a blow on a word's end spins it.
+- **The kick:** once per kick at its first active tick, X's boot swept from the front of his body to 12 px beyond it. The boot is 20 px tall, centred 5 px above the floor (the melee's tolerance): on real pages the boot's point sits in the 9 px gap between lines, so a point would strike nothing. It reaches the word at his shin and the top of the word just ahead of his feet.
+- **L5, occlusion:** the path is cast against solids, props and words; the first hit takes the strike.
+- **L6, landings:** a landing is judged before it resolves. The judge strikes the line under his feet with a landing's mass (what takes the smallest word at a 270 px drop); if words come loose, their holes open, his speed drops by what they took, and he keeps falling (no landed event, no air-jump refill), at most 3 times a step.
+- **Thrown props** strike along their path from the step's start pose and velocity, with their own half-size; the struck prop or word takes the impulse, the thrower the reaction. A prop in the hand never strikes; a gently placed prop breaks nothing.
+- **L7, epochs:** only a rescan (resize, the root's size, an image or the fonts loading, appearance, a content change) starts an epoch. It drops the attached compounds and heals loose pieces nobody holds outside the zone; held ones stay (named test 7). Scrolling doesn't.
+- **L8, healing:** a piece in use never heals: held, stood on, touching the wizard or a prop, holding another piece up, or in the zone. Its idle clock runs only while none of that is true; it heals in one step once idle for `healAfter` (25 s) and out of view (named test 8). A grabbed word still heals as before (ADR-023): after `healAfter` at rest, once its hole is clear.
+- **Ephemeral:** a piece is never an item, never in the hand's Store record, the bag or a ghost run.
+- **Cap:** `maxDynamicProps` is 150 (the budget ruling); pieces count against it.
+
+### Body budget (P1 report)
+
+Frame-budget gate, United States, local Chromium (not the reference machine), zone widened to the whole view for the measurement:
+
+| Live words | Bodies kept | fps | game frame p95 / p99 |
+|---|---|---|---|
+| 60 (shipping default) | asleep (normal) | 60 | 2.0 / 3.3 ms |
+| 60 | all awake (worst case) | 59 | 2.4 / 3.7 ms |
+| 150 | all awake | 59–61 | 2.2–3.0 / 3.5–5.4 ms |
+| 241 (zone-limited) | asleep | 60 | 2.5 / 3.6 ms |
+
+Every run held the gate's limits (≥ 50 fps, p95 ≤ 5, p99 ≤ 8, ≤ 5 steps). Two of about 15 runs with the widened zone counted one forced layout from game.js (the gate fails on any); neither reproduced in 14 reruns with the stack captured, and none of 7 runs at the shipping zone had one. Before P3 widens the zone, that has to be found. Words at rest sleep, so their cost is near zero until something strikes them. **Proposed budget: 150 live bodies** (headroom at the worst case); P1 ships 60 for the zone it needs.

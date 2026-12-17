@@ -1,0 +1,430 @@
+// Physics P1 (docs/plans/physics.md) under the laws L1–L8: live words as compound
+// bodies. A run of words on a line is one body, one fixture per word, each word
+// attached to the page on its own (L3); strikes are records along a path, their
+// impulse along the contact normal at the contact point (L4, L5); landings are judged
+// before they resolve (L6).
+import { describe, expect, it } from "vitest";
+import type { PiecePhysics, PropPhysics } from "@webwiz/content";
+import { seededRng, type Command } from "@webwiz/protocol";
+import {
+  FIXED_DT,
+  GROUND_KICK,
+  advanceMelee,
+  createDropWatch,
+  createLandingJudge,
+  createMelee,
+  createPhysics,
+  createWorld,
+  kickRecord,
+  step,
+  watchDrop,
+  type NewAtom,
+  type PieceEvent,
+  type PlatformInput,
+  type StrikeRecord,
+  type StrikeResult,
+} from "../src/index.js";
+import { TUNING, level } from "./support/movement.js";
+
+// The tests' own numbers (sim takes content's as input), equal to content's defaults today.
+const PROPS: PropPhysics = { density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 }, friction: 0.6, restitution: 0, throwSpeedMax: 1400, throwSpin: 6, staticMarginPx: 160, maxStaticBodies: 300, maxDynamicProps: 150, hitSpeedMin: 150 };
+const PIECES: PiecePhysics = {
+  maxPieces: 200,
+  zoneHalfW: 260,
+  zoneHalfH: 120,
+  zoneMovePx: 80,
+  attachSpeed: 900,
+  cohesionSpeed: 450,
+  minAreaPx2: 720,
+  neighbourGapEm: 1,
+  kickMass: 2,
+  kickSpeed: 700,
+  kickLift: 0.35,
+  kickReachPx: 7,
+  strikeRestitution: 0.2,
+  strikeFriction: 0.6,
+  hardLandingDropPx: 270,
+};
+const DENSITY = PROPS.density.word;
+// The wizard as the game has him: 54 px wide, one air jump.
+const WIZ = { ...TUNING, wizardWidth: 54, airJumps: 1 };
+
+/** A paragraph: seven lines 22 px apart, words 18 px tall, widths in a fixed cycle, 6 px apart, from x 100 to 900. */
+const LINE_TOPS = [400, 422, 444, 466, 488, 510, 532];
+const WIDTHS = [28, 44, 36, 60, 22, 50, 40];
+type Word = NewAtom & { line: number };
+const paragraph = (widths = WIDTHS): Word[] => {
+  const out: Word[] = [];
+  LINE_TOPS.forEach((top, line) => {
+    let x = 100;
+    for (let i = 0; x < 900; i++) {
+      const w = widths[(i + line) % widths.length]!;
+      out.push({ key: `${line}:${i}`, line, x: x + w / 2, y: top + 2 + 9, w, h: 18 });
+      x += w + 6;
+    }
+  });
+  return out;
+};
+const FLOOR = LINE_TOPS[4]!; // he stands on the fifth line
+
+const scene = (o: { pieces?: PiecePhysics; spawnX?: number; spawnY?: number; widths?: number[] } = {}) => {
+  const tuning = o.pieces ?? PIECES;
+  const words = paragraph(o.widths);
+  const platforms: PlatformInput[] = LINE_TOPS.map((y, i) => ({ x0: 100, x1: 900, y, blockId: i, charStart: 0, charEnd: 10, kind: "line" }));
+  const lv = level({ width: 1000, height: 1200, platforms });
+  const world = createWorld(lv, WIZ, { x: o.spawnX ?? 300, y: (o.spawnY ?? FLOOR) - WIZ.wizardHeight });
+  const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(1), pieces: tuning });
+  // One compound per line: every word on it, 6 px apart (under an em).
+  const lines = LINE_TOPS.map((_, line) => physics.addCompound(words.filter((w) => w.line === line)));
+  const byKey = new Map(words.map((w) => [w.key, w]));
+  const events: PieceEvent[] = [];
+  const holes: string[] = [];
+  let nextHole = 1;
+  /** As the game does (L2): what came off the page leaves a hole in the level the same step. */
+  const settle = () => {
+    for (const e of physics.takeEvents()) {
+      events.push(e);
+      if (e.kind !== "loose") continue;
+      for (const key of e.atoms) {
+        const w = byKey.get(key)!;
+        lv.addHole(nextHole++, [{ x: w.x - w.w / 2, y: w.y - w.h / 2, w: w.w, h: w.h }]);
+        holes.push(key);
+      }
+    }
+  };
+  const melee = createMelee();
+  const watch = createDropWatch();
+  world.judge = createLandingJudge({ world, physics, watch, pieces: tuning, wordDensity: DENSITY, onLoose: settle });
+  const kicks: StrikeResult[] = [];
+  const landed: number[] = [];
+  /** Every landing's drop, px: from the top of the fall to the feet. */
+  const drops: number[] = [];
+  let top: number | null = null;
+  let steps = 0;
+  /** One fixed step as the game runs it: physics, then the wizard (his landings judged inside), then his kick. */
+  const tick = (commands: Command[] = []) => {
+    steps++;
+    physics.step();
+    settle();
+    world.surfaces = physics.surfaces();
+    const before = { x: world.wizard.x, y: world.wizard.y, w: world.wizard.w, h: world.wizard.h };
+    const stepped = step(world, commands, FIXED_DT);
+    advanceMelee(world, melee, commands, true, before, [], new Map());
+    if (stepped.some((e) => e.t === "landed")) {
+      landed.push(steps);
+      if (top !== null) drops.push(world.wizard.y - top);
+    }
+    top = world.wizard.contact.kind === "air" ? Math.min(top ?? world.wizard.y, world.wizard.y) : null;
+    watchDrop(watch, world.wizard);
+    const kick = kickRecord(world.wizard, melee, tuning);
+    if (kick) {
+      kicks.push(physics.strike(kick));
+      settle();
+    }
+  };
+  const ticks = (n: number, commands: Command[] = []) => {
+    for (let i = 0; i < n; i++) tick(i === 0 ? commands : []);
+  };
+  const loose = () => events.flatMap((e) => (e.kind === "loose" ? [e] : []));
+  return { lv, world, physics, words, lines, tick, ticks, events, loose, holes, kicks, landed, drops, settle, steps: () => steps };
+};
+type Scene = ReturnType<typeof scene>;
+type PieceHit = Extract<StrikeResult, { hit: "piece" }>;
+
+/** A strike as a test throws it: from `from` to `to`, at `speed` along that line, with `mass`. */
+const blow = (from: { x: number; y: number }, to: { x: number; y: number }, speed: number, mass: number): StrikeRecord => {
+  const d = Math.hypot(to.x - from.x, to.y - from.y);
+  return { from, to, v: { x: ((to.x - from.x) / d) * speed, y: ((to.y - from.y) / d) * speed }, mass };
+};
+
+/** L1 and L3 at one moment: every word in exactly one compound, rigid, and holes only under loose words. */
+const checkLaws = (s: Scene) => {
+  const { attached, loose } = s.physics.compounds();
+  const seen = new Map<string, number>();
+  for (const id of [...attached, ...loose]) {
+    const atoms = s.physics.atoms(id);
+    expect(atoms.length).toBeGreaterThan(0);
+    for (const a of atoms) {
+      expect(seen.has(a.key), `word ${a.key} in two compounds`).toBe(false);
+      seen.set(a.key, id);
+    }
+    // Rigid (L3): neighbouring atoms keep the page's spacing.
+    for (let i = 1; i < atoms.length; i++) {
+      const pa = s.words.find((w) => w.key === atoms[i - 1]!.key)!;
+      const pb = s.words.find((w) => w.key === atoms[i]!.key)!;
+      const now = Math.hypot(atoms[i]!.x - atoms[i - 1]!.x, atoms[i]!.y - atoms[i - 1]!.y);
+      expect(Math.abs(now - Math.hypot(pb.x - pa.x, pb.y - pa.y))).toBeLessThan(0.01);
+    }
+    if (loose.includes(id)) expect(atoms.every((a) => !a.attached)).toBe(true);
+  }
+  // Every word is somewhere: nothing lost, nothing made (L1).
+  expect(seen.size).toBe(s.words.length);
+  // A hole for a word only once, and only for a loose one.
+  expect(new Set(s.holes).size).toBe(s.holes.length);
+  for (const key of s.holes) expect(loose).toContain(seen.get(key));
+};
+
+describe("P1 under the laws: live words as compound bodies", () => {
+  it("attached words hold still, cost nothing at rest, and the paragraph keeps every word", () => {
+    const s = scene();
+    const before = s.lines.flatMap((id) => s.physics.atoms(id!));
+    s.ticks(600);
+    expect(s.events).toEqual([]);
+    expect(s.lines.flatMap((id) => s.physics.atoms(id!))).toEqual(before);
+    expect(s.physics.pieceCount()).toEqual({ atoms: s.words.length, attached: LINE_TOPS.length, loose: 0 });
+    checkLaws(s);
+  });
+
+  it("an ordinary jump, walk, sprint and drop of a line break nothing (L4, L6: a sprint across a word isn't a landing)", () => {
+    const s = scene();
+    s.ticks(30, [{ t: "move", x: 1 }]);
+    s.ticks(60, [{ t: "jump", down: true }]);
+    s.tick([{ t: "jump", down: false }]);
+    s.ticks(40, [{ t: "move", x: -1 }]);
+    // A double jump: up, the air jump at the top, down onto the same line.
+    s.ticks(19, [{ t: "jump", down: true }]);
+    s.tick([{ t: "jump", down: false }]);
+    s.ticks(25, [{ t: "jump", down: true }]);
+    s.tick([{ t: "jump", down: false }]);
+    s.ticks(90, [{ t: "move", x: 0 }]);
+    // Down a line (through it, onto the next).
+    s.ticks(40, [{ t: "crouch", down: true }]);
+    s.tick([{ t: "crouch", down: false }]);
+    s.ticks(30, [{ t: "sprint", down: true }]);
+    s.ticks(20, [{ t: "move", x: -1 }]);
+    s.ticks(10, [{ t: "move", x: 0 }]);
+    s.ticks(60, [{ t: "jump", down: true }]);
+    s.tick([{ t: "jump", down: false }]);
+    s.ticks(30);
+    expect(s.world.wizard.contact.kind).toBe("ground");
+    expect(Math.max(...s.drops)).toBeGreaterThan(200); // the double jump's fall (about 235 px)
+    expect(s.events).toEqual([]);
+    checkLaws(s);
+  });
+
+  it("law test 2 (L2): a breaking word keeps its body id, pose and velocity across the frame its hole opens", () => {
+    const s = scene();
+    const w = s.words.find((x) => x.line === 2 && x.x > 500)!;
+    const line = s.lines[2]!;
+    const before = s.physics.atoms(line).find((a) => a.key === w.key)!;
+    // From the gap before it (the word before ends 6 px to its left).
+    const r = s.physics.strike(blow({ x: w.x - w.w / 2 - 3, y: w.y }, { x: w.x, y: w.y }, 1400, 6));
+    expect(r.hit).toBe("piece");
+    const id = (r as PieceHit).loose!;
+    expect(id).not.toBeNull();
+    s.settle();
+    // The id that came off is the id it had on the page: the struck run kept the body.
+    expect(s.loose()).toEqual([{ kind: "loose", id, atoms: s.physics.atoms(id).map((a) => a.key) }]);
+    const at = s.physics.atoms(id).find((a) => a.key === w.key)!;
+    expect(at.x).toBeCloseTo(before.x, 6); // where it was, to the micro-pixel
+    expect(at.y).toBeCloseTo(before.y, 6);
+    expect(at.angle).toBeCloseTo(0, 6);
+    // Its hole opened the same step, under exactly its words.
+    expect([...s.holes].sort()).toEqual(s.physics.atoms(id).map((a) => a.key).sort());
+    // A prop now, moving away from the blow; the next step continues that motion, nothing restarts it.
+    const p0 = s.physics.prop(id);
+    expect(p0.vx).toBeGreaterThan(100);
+    s.tick();
+    const p1 = s.physics.prop(id);
+    expect(p1.x - p0.x).toBeCloseTo(p0.vx * FIXED_DT, 0);
+    checkLaws(s);
+  });
+
+  it("law test 3 (L3): freeing a two-word compound from the page keeps it one body", () => {
+    const s = scene();
+    const id = s.physics.addCompound([
+      { key: "a", x: 330, y: 300, w: 40, h: 18 },
+      { key: "b", x: 370, y: 300, w: 40, h: 18 },
+    ])!;
+    // Two light blows from above, on a's far end and on b beside the boundary: each cracks its word's attachment
+    // and passes too little on to cut the boundary. With the second, nothing holds it to the page: it comes off
+    // whole, falls, and lands on the line below still one body.
+    const first = s.physics.strike(blow({ x: 314, y: 280 }, { x: 314, y: 300 }, 500, 1)) as PieceHit;
+    expect(first.loose).toBeNull();
+    expect(s.physics.atoms(id).map((a) => a.attached)).toEqual([false, true]);
+    const r = s.physics.strike(blow({ x: 352, y: 280 }, { x: 352, y: 300 }, 500, 1));
+    expect(r.hit).toBe("piece");
+    expect((r as PieceHit).loose).toBe(id);
+    const events = s.physics.takeEvents();
+    expect(events.filter((e) => e.kind === "loose")).toEqual([{ kind: "loose", id, atoms: ["a", "b"] }]);
+    expect(events.filter((e) => e.kind === "cut" || e.kind === "split")).toEqual([]);
+    expect(s.physics.props().filter((p) => p.id === id)).toHaveLength(1);
+    for (let i = 0; i < 90; i++) {
+      s.physics.step();
+      const [a, b] = s.physics.atoms(id);
+      expect(Math.hypot(b!.x - a!.x, b!.y - a!.y)).toBeCloseTo(40, 6); // rigid: one body, not two joined
+    }
+    expect(s.physics.takeEvents().filter((e) => e.kind === "split")).toEqual([]);
+  });
+
+  it("law test 4 (L4): a side kick on a word's end spins it; square on its middle, it doesn't", () => {
+    const spin = (dy: number) => {
+      const s = scene();
+      const id = s.physics.addCompound([{ key: "w", x: 400, y: 300, w: 60, h: 18 }])!;
+      // Sideways into its end face, dy px off its middle.
+      const r = s.physics.strike(blow({ x: 340, y: 300 + dy }, { x: 372, y: 300 + dy }, 1400, 6)) as PieceHit;
+      expect(r.loose).toBe(id);
+      s.physics.step();
+      return { spin: s.physics.prop(id).angle, at: r.at };
+    };
+    const off = spin(-7);
+    expect(off.at.x).toBeCloseTo(370, 6); // on the end face
+    expect(off.at.y).toBeCloseTo(293, 6); // where the blow met it, not its middle
+    expect(Math.abs(off.spin)).toBeGreaterThan(0.01);
+    expect(Math.abs(spin(0).spin)).toBeLessThan(1e-6);
+  });
+
+  it("law test 5 (L5): a kick through a solid hits the solid; the word behind it stays", () => {
+    const kick = (solid: boolean) => {
+      const s = scene();
+      s.physics.addCompound([{ key: "w", x: 400, y: 300, w: 60, h: 18 }]);
+      if (solid) s.lv.addSolids([{ x: 355, y: 270, w: 6, h: 60, blockId: 20 }]);
+      const r = s.physics.strike(blow({ x: 340, y: 300 }, { x: 380, y: 300 }, 1400, 6));
+      return { hit: r.hit, events: s.physics.takeEvents() };
+    };
+    const blocked = kick(true);
+    expect(blocked.hit).toBe("solid");
+    expect(blocked.events).toEqual([]);
+    // Without the solid, the same kick takes the word.
+    const open = kick(false);
+    expect(open.hit).toBe("piece");
+    expect(open.events.some((e) => e.kind === "loose")).toBe(true);
+  });
+
+  it("law test 6 (L6): a hard landing that breaks the support fires no landed event, refills no air jump, and lands on the line below", () => {
+    // Wide words and weak cohesion: the word under his feet goes alone, leaving a hole he falls through.
+    // A 60 px hard landing, and a 400 px fall onto the top line.
+    const s = scene({ spawnX: 480, spawnY: LINE_TOPS[0]! - 400, widths: [90], pieces: { ...PIECES, cohesionSpeed: 50, hardLandingDropPx: 60 } });
+    s.world.wizard.airJumpsLeft = 0; // spent, as after a double jump
+    for (let i = 0; i < 120 && s.loose().length === 0; i++) s.tick();
+    const broke = s.steps();
+    expect(s.loose().length).toBeGreaterThan(0);
+    // The step its support broke: no landing, no air jump back, still falling.
+    expect(s.landed).not.toContain(broke);
+    expect(s.world.wizard.airJumpsLeft).toBe(0);
+    expect(s.world.wizard.contact.kind).toBe("air");
+    s.ticks(30);
+    expect(s.world.wizard.contact.kind).toBe("ground");
+    expect(s.world.wizard.y + s.world.wizard.h).toBe(LINE_TOPS[1]); // the line below
+    expect(s.world.wizard.airJumpsLeft).toBe(WIZ.airJumps);
+    checkLaws(s);
+  });
+
+  it("a kick breaks the word at the boot, along the kick and up; one kick, one strike", () => {
+    const s = scene();
+    s.ticks(20);
+    s.world.wizard.facing = 1;
+    s.tick([{ t: "kick" }]);
+    for (let i = 0; i < 12 && s.kicks.length === 0; i++) s.tick();
+    expect(s.kicks).toHaveLength(1);
+    const k = s.kicks[0]! as PieceHit;
+    expect(k.hit).toBe("piece");
+    expect(k.loose).not.toBeNull();
+    const p = s.physics.prop(k.loose!);
+    expect(p.vx).toBeGreaterThan(100); // along the kick
+    expect(p.vy).toBeLessThan(0); // and up
+    s.ticks(12);
+    expect(s.kicks).toHaveLength(1); // one kick, one strike
+    checkLaws(s);
+  });
+
+  it("a kick reaches the word at his shin and the top of the word ahead of his feet, though the boot's point is in the gap between lines", () => {
+    // A real page: lines 26 px apart, word boxes 17 px tall, so the boot's point (5 px
+    // above the floor) sits in the 9 px gap between the line he stands on and the one above.
+    const strikeAt = (wordTop: number) => {
+      const lv = level({ width: 1000, height: 1200, platforms: [{ x0: 100, x1: 900, y: 600, blockId: 0, charStart: 0, charEnd: 10, kind: "line" }] });
+      const world = createWorld(lv, WIZ, { x: 300, y: 600 - WIZ.wizardHeight });
+      const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(1), pieces: PIECES });
+      const front = world.wizard.x + world.wizard.w;
+      physics.addCompound([{ key: "w", x: front + 8, y: wordTop + 8.5, w: 30, h: 17 }]);
+      const melee = createMelee();
+      melee.active = { tick: GROUND_KICK.startupTicks, facing: 1, struck: false };
+      world.wizard.facing = 1;
+      return physics.strike(kickRecord(world.wizard, melee, PIECES)!).hit;
+    };
+    expect(strikeAt(600 - 9 - 17)).toBe("piece"); // the line above: its bottom 9 px over the floor
+    expect(strikeAt(600)).toBe("piece"); // the line he stands on, just ahead of his feet
+    expect(strikeAt(600 - 26 - 26)).toBe("none"); // two lines up: out of the boot's reach
+  });
+
+  it("a thrown prop strikes along its path: fast, it breaks the first word; set down gently, nothing", () => {
+    const s = scene();
+    const w = s.words.find((x) => x.line === 2 && x.x > 500)!;
+    const fast = s.physics.addProp({ kind: "crate", x: w.x - 120, y: w.y, w: 60, h: 16 })!;
+    s.physics.throwProp(fast, 1100, 0);
+    s.ticks(30);
+    const first = s.loose()[0];
+    expect(first).toBeDefined();
+    // The first word in its path: the leftmost word on line 2 its box reached.
+    const path = s.words.filter((x) => x.line === 2 && x.x + x.w / 2 > w.x - 120 - 30).sort((a, b) => a.x - b.x);
+    expect(first!.atoms).toContain(path[0]!.key);
+    const t = scene();
+    const v = t.words.find((x) => x.line === 2 && x.x > 500)!;
+    const gentle = t.physics.addProp({ kind: "word", x: v.x, y: v.y - v.h / 2 - 8, w: 30, h: 14 })!;
+    t.physics.placeProp(gentle, v.x, v.y - v.h / 2 - 8);
+    t.ticks(120);
+    expect(t.events).toEqual([]);
+  });
+
+  it("a prop dropped from the hand rests on the line, asleep, breaking nothing; a prop in the hand never strikes", () => {
+    const s = scene();
+    const w = s.words.find((x) => x.line === 0 && x.x > 400)!;
+    const dropped = s.physics.addProp({ kind: "word", x: w.x, y: LINE_TOPS[0]! - 100, w: 30, h: 14 })!;
+    s.physics.throwProp(dropped, 0, 0);
+    s.ticks(240);
+    const p = s.physics.prop(dropped);
+    expect(s.events).toEqual([]);
+    expect(p.mode).toBe("resting");
+    expect(p.y + p.h / 2).toBeCloseTo(LINE_TOPS[0]!, 0);
+    const held = s.physics.addProp({ kind: "image", x: w.x - 200, y: s.words[10]!.y, w: 60, h: 40 })!;
+    for (let i = 0; i < 60; i++) {
+      s.physics.carry(held, w.x - 200 + i * 8, s.words[10]!.y);
+      s.tick();
+    }
+    expect(s.events).toEqual([]);
+  });
+
+  it("a grab takes its word out of its compound (L1): the words beside it stay attached, a second claim finds nothing", () => {
+    const s = scene();
+    const w = s.words.find((x) => x.line === 3 && x.x > 400)!;
+    expect(s.physics.takeAtom(w.key)).toBe(true);
+    expect(s.physics.takeAtom(w.key)).toBe(false);
+    const { attached } = s.physics.compounds();
+    const all = attached.flatMap((id) => s.physics.atoms(id));
+    expect(all.some((a) => a.key === w.key)).toBe(false);
+    expect(all).toHaveLength(s.words.length - 1);
+    expect(s.physics.takeEvents()).toEqual([]); // its neighbours keep their attachments
+  });
+
+  it("the seeded run: random strikes, L1 and L3 hold every step, and the run is deterministic", () => {
+    const run = (seed: number) => {
+      const rng = seededRng(seed);
+      const s = scene();
+      const trace: string[] = [];
+      for (let i = 0; i < 240; i++) {
+        if (rng() < 0.25) {
+          const w = s.words[Math.floor(rng() * s.words.length)]!;
+          const angle = rng() * Math.PI * 2;
+          const from = { x: w.x - Math.cos(angle) * 40, y: w.y - Math.sin(angle) * 40 };
+          const to = { x: w.x + (rng() - 0.5) * w.w, y: w.y + (rng() - 0.5) * w.h };
+          const r = s.physics.strike(blow(from, to, 300 + rng() * 1500, 1 + rng() * 8));
+          trace.push(`${i}:${r.hit}`);
+          s.settle();
+        }
+        s.tick();
+        checkLaws(s);
+      }
+      return { trace: trace.join(","), events: JSON.stringify(s.events), loose: s.loose().length, props: JSON.stringify(s.physics.props()) };
+    };
+    const a = run(7);
+    expect(a.loose).toBeGreaterThan(3); // things broke
+    expect(run(7)).toEqual(a);
+  }, 60_000); // about 1 s alone; a loaded CI runner took 16 s
+
+  it("maxPieces is the budget for attached words", () => {
+    const s = scene({ pieces: { ...PIECES, maxPieces: 5 } });
+    expect(s.lines.every((id) => id === null)).toBe(true); // no line fits
+    expect(s.physics.addCompound([{ key: "x", x: 10, y: 10, w: 10, h: 10 }])).not.toBeNull();
+    expect(s.physics.pieceCount().atoms).toBe(1);
+  });
+});
