@@ -27,6 +27,7 @@ test("the document layer holds at most 100 elements while playing (United States
   for (let i = 0; thrown < THROWS && i < THROWS * 3 && i * 2 < count; i++) {
     const p = await page.evaluate((k) => {
       const h = [...document.querySelectorAll(".mw-parser-output h2, .mw-parser-output h3")].filter((e) => e.getClientRects().length > 0)[k * 2]!;
+      dispatchEvent(new WheelEvent("wheel")); // the player's scroll: the camera lets go
       h.scrollIntoView({ block: "center", behavior: "instant" });
       const r = document.createRange();
       r.selectNodeContents(h);
@@ -84,6 +85,7 @@ test("the count holds with 40 items in the bag; a full bag refuses more (M2 S2)"
   // Something in hand, and I: the bag is full, so it stays in hand.
   const p = await page.evaluate(() => {
     const h = [...document.querySelectorAll(".mw-parser-output h2")].filter((e) => e.getClientRects().length > 0)[1]!;
+    dispatchEvent(new WheelEvent("wheel")); // the player's scroll: the camera lets go
     h.scrollIntoView({ block: "center", behavior: "instant" });
     const r = document.createRange();
     r.selectNodeContents(h);

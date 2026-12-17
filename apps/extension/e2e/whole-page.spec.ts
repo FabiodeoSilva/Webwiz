@@ -31,6 +31,7 @@ const linkPoint = (page: Page, selector: string) =>
         }
       }
       if (!text) continue;
+      dispatchEvent(new WheelEvent("wheel")); // the player's scroll: the camera lets go
       a.scrollIntoView({ block: "center" });
       const r = document.createRange();
       const start = text.data.search(/\p{L}/u);
