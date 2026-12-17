@@ -14,6 +14,7 @@ import type { Anchor, BlockRef, PropSnapshot } from "@webwiz/protocol";
 import type { PageBox } from "@webwiz/render";
 import type { HoleRect, Level, NewAtom, PieceEvent, Physics, Wizard } from "@webwiz/sim";
 import { claimLoose, type Interval, type Ledger, type LiveAtom } from "./ledger";
+import { admissibleOf, recordSource, sourceIntact, type SourceRecord } from "./source";
 
 export type PiecesOptions = {
   tuning: PiecePhysics;
@@ -39,6 +40,8 @@ export type LiveWord = LiveAtom & {
   snapshot: PropSnapshot;
   /** The platform (line) it sits on. */
   line: number;
+  /** What it was read from (finding 6): its nodes, its text, the geometry generation. */
+  source: SourceRecord;
 };
 
 /** Words that came off the page in one body (a "loose" event), claimed for it. */
@@ -55,6 +58,8 @@ export type PiecesStatus = {
   split: number;
   /** Pieces healed so far. */
   healed: number;
+  /** Loose bodies welded back because they couldn't be published (finding 1: never, but for failure injection). */
+  aborted: number;
   /** Layout epochs since the game began (L7). */
   epoch: number;
   /** Zone reads so far, and the last one's duration, ms. */
@@ -75,7 +80,9 @@ export const createPieces = (o: PiecesOptions) => {
   const loose = new Map<number, LiveWord[]>();
   let readAt: { x: number; y: number } | null = null;
   let dirty = true;
-  const counts = { freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, epoch: 0, reads: 0, lastReadMs: 0 };
+  /** The geometry generation (finding 6): moves on with every mutation, resize or style change the game sees. */
+  let generation = 0;
+  const counts = { freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, aborted: 0, epoch: 0, reads: 0, lastReadMs: 0 };
   const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
   const centreOf = (w: Wizard) => ({ x: w.x + w.w / 2, y: w.y + w.h / 2 });
@@ -170,9 +177,9 @@ export const createPieces = (o: PiecesOptions) => {
         const target: GrabTarget = { kind: "word", el: holder, box: b, anchor, text: block.text.slice(word.start, word.end), word: { start: word.start, end: word.end } };
         const snapshot = o.snapshot(target, reading);
         if (!snapshot) continue;
-        const text = ranges.map((r) => r.toString()).join("");
-        const unchanged = () => ranges.map((r) => r.toString()).join("") === text; // text only, no layout read
-        out.set(key, { key, interval, unchanged, anchor, box: b, ranges, rects, snapshot, line: p.id });
+        const source = recordSource(ranges, generation);
+        const unchanged = () => sourceIntact(source, generation); // DOM only, no layout read
+        out.set(key, { key, interval, unchanged, anchor, box: b, ranges, rects, snapshot, line: p.id, source });
       }
     }
     const d = (t: LiveWord) => Math.hypot(t.box.x + t.box.w / 2 - c.x, t.box.y + t.box.h / 2 - c.y);
@@ -259,7 +266,11 @@ export const createPieces = (o: PiecesOptions) => {
           loosened.push({ body: e.id, words: words as LiveWord[] });
         } else {
           const from = loose.get(e.from);
-          if (!from) continue;
+          // Split off a body that was refused (this step or before): refused too, never an orphan.
+          if (!from) {
+            refused.push(e.id);
+            continue;
+          }
           const keys = new Set(e.atoms);
           const moving = from.filter((x) => keys.has(x.key));
           loose.set(e.from, from.filter((x) => !keys.has(x.key)));
@@ -279,6 +290,30 @@ export const createPieces = (o: PiecesOptions) => {
       loose.delete(body);
       o.ledger.release(pieceOwner(body));
       counts.healed++;
+      dirty = true;
+    },
+    /**
+     * The atoms the engine may break off now (finding 1): live words whose source is
+     * intact and whose claim is free, while our sheet is there. A word that failed its
+     * checks has the zone read again. DOM reads only, never layout: inside the frame.
+     */
+    admissible(sheet: boolean): Set<string> {
+      const { admissible, failed } = admissibleOf(live.values(), { ledger: o.ledger, sheet, generation });
+      if (failed.length > 0) dirty = true;
+      return admissible;
+    },
+    /** The page changed in a way that can move words (a mutation, a resize, a style or font change): no word read before may break until read again. */
+    geometryChanged() {
+      generation++;
+      dirty = true;
+    },
+    /** A loose body that couldn't be published (finding 1, step 3): its words aren't its, its claim goes, the zone is read again. */
+    unloose(body: number) {
+      const words = loose.get(body) ?? [];
+      loose.delete(body);
+      o.ledger.release(pieceOwner(body));
+      counts.freed -= words.length;
+      counts.aborted++;
       dirty = true;
     },
     /** A hole opened or closed (a grab's): the zone is read again. */

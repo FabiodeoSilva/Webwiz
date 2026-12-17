@@ -37,8 +37,9 @@ import {
   type Throw as ThrowMsg,
 } from "@webwiz/protocol";
 import { JAY_CARRY_PX, createPropView, isImageUrl, setPageLook, type DocumentLayer, type PageBox, type PageLook, type PropLook, type PropView } from "@webwiz/render";
-import { createPhysics, groundOf, type ClassifierRule, type Hit, type Hitter, type Level, type Physics, type PropSurface, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
+import { createPhysics, groundOf, type ClassifierRule, type FractureGate, type Hit, type Hitter, type Level, type Physics, type PropSurface, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
 import { createHoles, type HolesStatus } from "./holes";
+import { publishBody } from "./fracture";
 import { claimGrab, createLedger } from "./ledger";
 import { healAtCap, healOnEpoch, useOf } from "./piece-heal";
 import { createPieces, type LiveWord, type PiecesStatus } from "./pieces";
@@ -127,6 +128,8 @@ type Prop = {
   atoms?: { word: LiveWord; view: PropView; hole: number | null }[];
   /** The step a piece came loose: the oldest heals first at the cap (L8). */
   looseSince?: number;
+  /** Sent home by a dropped sheet (finding 1, step 4): goes as soon as it's neither held nor stood on. */
+  homeBound?: boolean;
   /** As an item (Section 7.1): kept through links, so it arrives as the same item. */
   item: { id: string; acquiredAt: number; source: SavedSource | null };
   body: number | null;
@@ -299,10 +302,23 @@ export const createProps = (o: PropsOptions) => {
 
   const ensurePhysics = (): Physics | null => {
     if (!physics && level) {
-      physics = createPhysics({ level, physics: o.physics, gravityPx: o.gravityPx, rng: seededRng(1), ...(o.pieces ? { pieces: o.pieces } : {}), canLoosen: (bodies) => bodies + bodiless() < MAX_DRAWN_PROPS });
+      physics = createPhysics({ level, physics: o.physics, gravityPx: o.gravityPx, rng: seededRng(1), ...(o.pieces ? { pieces: o.pieces } : {}) });
     }
     return physics;
   };
+
+  /**
+   * What the engine may break this call (decision record after #161, finding 1): the
+   * live words whose source checks pass and whose claim is free, while our sheet is
+   * there, and room for loose bodies under MAX_DRAWN_PROPS. Prepared in the frame,
+   * before the step or strike: DOM reads only, no layout.
+   */
+  const gate = (): FractureGate => ({
+    admissible: pieces && !holes.dropped() ? pieces.admissible(true) : new Set<string>(),
+    budget: { bodies: Math.max(0, MAX_DRAWN_PROPS - (physics?.propCount() ?? 0) - bodiless()), atoms: Number.POSITIVE_INFINITY }, // drawn atoms: A3
+  });
+  /** The engine's takeAtom with this moment's gate: a grab's neighbours come off only as a strike's would. */
+  const gated = (p: Physics | null) => (p ? { takeAtom: (key: string) => p.takeAtom(key, gate()) } : null);
 
   /**
    * Whether a room answer is still for a prop on the page: one removed meanwhile (a
@@ -438,7 +454,7 @@ export const createProps = (o: PropsOptions) => {
     // Its source, claimed now (L1): refused if a broken word already holds it; a live word under it leaves its compound.
     if (!outside && target.word) {
       const ref = target.anchor.kind === "text" ? target.anchor.block : null;
-      if (ref && !claimGrab(ledger, pieces?.live() ?? new Map(), physics, obj, { block: `${ref.fp}:${ref.occ}`, start: target.word.start, end: target.word.end })) return null;
+      if (ref && !claimGrab(ledger, pieces?.live() ?? new Map(), gated(physics), obj, { block: `${ref.fp}:${ref.occ}`, start: target.word.start, end: target.word.end })) return null;
     }
     const prop: Prop = {
       obj,
@@ -786,19 +802,27 @@ export const createProps = (o: PropsOptions) => {
     const events = physics.takeEvents();
     if (events.length === 0) return;
     const { loosened, splits, refused } = pieces.take(events);
-    for (const body of refused) physics.removeProp(body); // never a body with no hole and no owner
+    // Never a body with no hole and no owner: welded back home (finding 1's abort path).
+    for (const body of refused) abortBody(body, false);
     for (const l of loosened) {
-      const atoms = l.words.map((word) => {
-        const hole = holes.openText(word.ranges, word.rects);
-        const view = createPropView(o.layer, { ...itemLook(word.snapshot, emPx), w: word.box.w, h: word.box.h });
-        return { word, view, hole };
+      const atoms = publishBody(l.words, {
+        open: (word) => holes.openText(word.ranges, word.rects),
+        close: (hole) => holes.close(hole),
+        view: (word) => createPropView(o.layer, { ...itemLook(word.snapshot, emPx), w: word.box.w, h: word.box.h }),
       });
+      if (!atoms) {
+        abortBody(l.body, true);
+        continue;
+      }
       const prop = pieceProp(l.body, atoms);
       props.set(prop.obj, prop);
     }
     for (const s of splits) {
       const parent = [...props.values()].find((p) => p.piece && p.body === s.from);
-      if (!parent || !parent.atoms) continue;
+      if (!parent || !parent.atoms) {
+        abortBody(s.body, true); // its parent was never published: no orphan
+        continue;
+      }
       const keys = new Set(pieces.wordsOf(s.body).map((w) => w.key));
       const moving = parent.atoms.filter((a) => keys.has(a.word.key));
       parent.atoms = parent.atoms.filter((a) => !keys.has(a.word.key));
@@ -809,6 +833,45 @@ export const createProps = (o: PropsOptions) => {
       props.set(child.obj, child);
     }
     if (loosened.length > 0) holesChanged();
+  };
+
+  /**
+   * A loose body that can't be published is welded back where it came from, and its
+   * claim released if it had one (finding 1, step 3). Never a normal outcome: the gate
+   * prevents it; this is the guard, and what failure injection exercises.
+   */
+  const abortBody = (body: number, claimed: boolean) => {
+    if (claimed) pieces?.unloose(body);
+    if (!physics?.reattach(body)) physics?.removeProp(body);
+  };
+
+  /**
+   * The site dropped our sheet (finding 1, step 4): every hidden word shows again, so the
+   * visible page wins. Every piece not held or stood on goes home now; a held one is let
+   * go and a stood-on one waits, each going home once it's neither. Nothing new breaks
+   * off until the next game (the gate admits nothing while the sheet is gone).
+   */
+  let failedClosed = false;
+  const failClosed = (wizard: Wizard) => {
+    failedClosed = true;
+    const ground = groundOf(wizard);
+    for (const p of [...props.values()]) {
+      if (!p.piece || p.body === null) continue;
+      if (p.phase === "carried") {
+        physics?.throwProp(p.body, 0, 0);
+        p.phase = "flying";
+      }
+      p.homeBound = true;
+      if (!(ground?.kind === "prop" && ground.id === p.body)) healPiece(p);
+    }
+  };
+  /** Pieces sent home by a dropped sheet that were stood on: home as soon as he's off them. */
+  const sendHome = (wizard: Wizard) => {
+    const ground = groundOf(wizard);
+    for (const p of [...props.values()]) {
+      if (!p.piece || !p.homeBound || p.body === null || p.phase === "carried") continue;
+      if (!(ground?.kind === "prop" && ground.id === p.body)) healPiece(p);
+    }
   };
 
   const heal = (prop: Prop) => {
@@ -848,6 +911,10 @@ export const createProps = (o: PropsOptions) => {
     /** The page's reading and classifier, shared with targeting (Section 5.11): normalized once. */
     reading: (): Reading => read(),
     classifier,
+    /** The page changed in a way that can move words (a mutation, resize, style or font change, finding 6): no word read before may break until read again. */
+    geometryChanged() {
+      pieces?.geometryChanged();
+    },
     /** A content change: the page's text may have moved between blocks. */
     textChanged() {
       reading = null;
@@ -910,7 +977,11 @@ export const createProps = (o: PropsOptions) => {
           physics.carry(p.body, at.x, at.y);
         }
       }
-      if (props.size > 0 || (pieces !== null && pieces.count() > 0)) physics.step();
+      if (pieces && holes.dropped()) {
+        if (!failedClosed) failClosed(wizard);
+        else sendHome(wizard);
+      }
+      if (props.size > 0 || (pieces !== null && pieces.count() > 0)) physics.step(gate());
       absorb();
       /** Healing waits until nothing else is in the hole: the wizard, or another prop (ADR-023). */
       const clear = (p: Prop): boolean => {
@@ -981,7 +1052,7 @@ export const createProps = (o: PropsOptions) => {
      */
     strike(r: StrikeRecord): StrikeResult {
       if (!physics || !pieces || (pieces.count() === 0 && props.size === 0)) return { hit: "none" };
-      const result = physics.strike(r);
+      const result = physics.strike(r, gate());
       absorb();
       return result;
     },
@@ -1167,7 +1238,7 @@ export const createProps = (o: PropsOptions) => {
       carry: carryDrift ? { frames: carryDrift.frames, maxDriftPx: carryDrift.max } : null,
       statics: physics?.statics() ?? { alive: 0, wanted: 0 },
       holes: holes.status(),
-      pieces: pieces?.status() ?? { live: 0, loose: 0, freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, epoch: 0, reads: 0, lastReadMs: 0 },
+      pieces: pieces?.status() ?? { live: 0, loose: 0, freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, aborted: 0, epoch: 0, reads: 0, lastReadMs: 0 },
     }),
     dispose() {
       disposed = true;
