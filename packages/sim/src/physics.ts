@@ -16,13 +16,15 @@
 //   in a fixed order, so the same inputs give the same states on the same runtime.
 //   (Planck times each step with Date.now for its own profile; nothing reads it,
 //   and it never reaches the simulation.)
-import { Box, Edge, World, type Body, type Contact, type Fixture } from "planck";
+import { AABB, Box, Edge, World, type Body, type Contact, type Fixture } from "planck";
 import type { PiecePhysics, PropKind, PropPhysics } from "@webwiz/content";
 import { SPEED_CAP_EM_S } from "@webwiz/protocol";
 import type { Level } from "./level.js";
 import { FIXED_DT, type PropSurface } from "./world.js";
 
 export const PX_PER_M = 32;
+/** A contact counts as holding a body up when its normal points this close to straight up (cos of about 45°). */
+const SUPPORT_NORMAL = 0.7;
 const VELOCITY_ITERATIONS = 8;
 const POSITION_ITERATIONS = 3;
 /** How far, in px, a prop's bottom may sit below a platform and still land on it (Planck's contact slop is ~0.3 px). */
@@ -1208,9 +1210,54 @@ export const createPhysics = (opts: PhysicsOptions) => {
     };
   };
 
+  /**
+   * Who holds whom up (A2): every touching contact between two props whose normal points
+   * up into one of them, as [lower, upper] ids, in id order. From the solver's contacts,
+   * never from boxes.
+   */
+  const supports = (): [number, number][] => {
+    const idOf = new Map<Body, number>();
+    for (const prop of props.values()) idOf.set(prop.body, prop.id);
+    const out: [number, number][] = [];
+    for (let c = world.getContactList(); c; c = c.getNext()) {
+      if (!c.isTouching() || !c.isEnabled()) continue;
+      const a = idOf.get(c.getFixtureA().getBody());
+      const b = idOf.get(c.getFixtureB().getBody());
+      if (a === undefined || b === undefined || a === b) continue;
+      // The world manifold's normal points from A to B; down is +y on the page.
+      const n = c.getWorldManifold(null)?.normal;
+      if (!n) continue;
+      if (n.y < -SUPPORT_NORMAL) out.push([a, b]);
+      else if (n.y > SUPPORT_NORMAL) out.push([b, a]);
+    }
+    return out.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  };
+
+  /** A prop's fixtures' bounds now (the union of their AABBs), page px. */
+  const bounds = (id: number): { x: number; y: number; w: number; h: number } => {
+    const body = get(id).body;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let f = body.getFixtureList(); f; f = f.getNext()) {
+      const shape = f.getShape();
+      // Planck pads a polygon's bounds by its skin radius: the body's own edge is inside it.
+      const skin = shape.getRadius();
+      for (let i = 0; i < shape.getChildCount(); i++) {
+        const box = new AABB();
+        shape.computeAABB(box, body.getTransform(), i);
+        x0 = Math.min(x0, box.lowerBound.x + skin);
+        y0 = Math.min(y0, box.lowerBound.y + skin);
+        x1 = Math.max(x1, box.upperBound.x - skin);
+        y1 = Math.max(y1, box.upperBound.y - skin);
+      }
+    }
+    return { x: px(x0), y: px(y0), w: px(x1 - x0), h: px(y1 - y0) };
+  };
+
   return {
     setLevel,
     addProp,
+    supports,
+    bounds,
     carry,
     throwProp,
     placeProp,

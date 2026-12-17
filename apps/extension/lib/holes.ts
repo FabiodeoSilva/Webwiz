@@ -40,6 +40,8 @@ export type HolesStatus = {
   hidden: number;
   text: number;
   textChars: number[];
+  /** Each open hole's box, document px (end-to-end checks of where things are). */
+  boxes: PageBox[];
   refused: number;
   /** Our sheet is adopted now. */
   sheet: boolean;
@@ -350,6 +352,10 @@ export const createHoles = (o: HolesOptions) => {
       open: holes.size,
       hidden: [...holes.values()].filter((h) => h.source.kind === "element").length,
       text: [...holes.values()].filter((h) => h.source.kind === "text").length,
+      boxes: [...holes.values()].flatMap((h) => {
+        const b = union(h.rects);
+        return b ? [b] : [];
+      }),
       textChars: [...holes.values()].flatMap((h) => (h.source.kind === "text" ? [graphemeStarts(h.source.ranges.map((r) => r.toString()).join("")).length] : [])),
       refused,
       sheet: sheet !== null,
