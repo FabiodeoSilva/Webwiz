@@ -352,7 +352,7 @@ export const startPlay = (o: PlayOptions) => {
       const beforeWizard = { ...prev, w: world.wizard.w, h: world.wizard.h };
       const grabbed = commands.some((c) => c.t === "grab");
       // Planck steps the props first; the controller then reads this step's prop surfaces (ADR-023, decision 3).
-      o.props.step(world.wizard, { x: viewport.scrollX, y: viewport.scrollY, w: viewport.width, h: viewport.height });
+      o.props.step(world.wizard);
       world.surfaces = o.props.surfaces();
       world.wizard.hands = o.props.handsBusy() ? "carrying" : "empty"; // read from props (ADR-025, decision 4)
       const before = world.wizard.contact;

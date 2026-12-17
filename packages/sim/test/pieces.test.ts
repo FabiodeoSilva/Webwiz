@@ -68,13 +68,13 @@ const paragraph = (widths = WIDTHS): Word[] => {
 };
 const FLOOR = LINE_TOPS[4]!; // he stands on the fifth line
 
-const scene = (o: { pieces?: PiecePhysics; spawnX?: number; spawnY?: number; widths?: number[] } = {}) => {
+const scene = (o: { pieces?: PiecePhysics; spawnX?: number; spawnY?: number; widths?: number[]; canLoosen?: (bodies: number) => boolean } = {}) => {
   const tuning = o.pieces ?? PIECES;
   const words = paragraph(o.widths);
   const platforms: PlatformInput[] = LINE_TOPS.map((y, i) => ({ x0: 100, x1: 900, y, blockId: i, charStart: 0, charEnd: 10, kind: "line" }));
   const lv = level({ width: 1000, height: 1200, platforms });
   const world = createWorld(lv, WIZ, { x: o.spawnX ?? 300, y: (o.spawnY ?? FLOOR) - WIZ.wizardHeight });
-  const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(1), pieces: tuning });
+  const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(1), pieces: tuning, ...(o.canLoosen ? { canLoosen: o.canLoosen } : {}) });
   // One compound per line: every word on it, 6 px apart (under an em).
   const lines = LINE_TOPS.map((_, line) => physics.addCompound(words.filter((w) => w.line === line)));
   const byKey = new Map(words.map((w) => [w.key, w]));
@@ -309,6 +309,39 @@ describe("P1 under the laws: live words as compound bodies", () => {
     expect(s.world.wizard.y + s.world.wizard.h).toBe(LINE_TOPS[1]); // the line below
     expect(s.world.wizard.airJumpsLeft).toBe(WIZ.airJumps);
     checkLaws(s);
+  });
+
+  describe("no room for another loose piece (architect, ruling 3: none past 30 drawn props)", () => {
+    it("the landing that breaks the support in law test 6 lands as on a solid: nothing cracks, he lands on the top line", () => {
+      const s = scene({ spawnX: 480, spawnY: LINE_TOPS[0]! - 400, widths: [90], pieces: { ...PIECES, cohesionSpeed: 50, hardLandingDropPx: 60 }, canLoosen: () => false });
+      for (let i = 0; i < 120 && s.world.wizard.contact.kind !== "ground"; i++) s.tick();
+      s.settle(); // the landing's events, struck inside the last step
+      expect(s.world.wizard.contact.kind).toBe("ground");
+      expect(s.world.wizard.y + s.world.wizard.h).toBe(LINE_TOPS[0]);
+      expect(s.loose()).toEqual([]);
+      expect(s.events.filter((e) => e.kind === "cracked" || e.kind === "cut")).toEqual([]);
+      checkLaws(s);
+    });
+
+    it("a kick that would free a word takes the whole blow, as a solid; with room, the same kick frees it", () => {
+      const kickOnce = (room: boolean) => {
+        const s = scene({ canLoosen: (bodies) => room && bodies < 30 });
+        const w = s.words.find((x) => x.key === "4:1")!;
+        const r = s.physics.strike(blow({ x: w.x - w.w / 2 - 30, y: w.y }, { x: w.x, y: w.y }, 900, 20));
+        s.settle();
+        return { r, loose: s.loose(), events: s.events };
+      };
+      const free = kickOnce(true).r;
+      if (free.hit !== "piece") throw new Error(`the kick hit ${free.hit}`);
+      expect(free.loose).not.toBeNull();
+      const solid = kickOnce(false);
+      const r = solid.r;
+      if (r.hit !== "piece") throw new Error(`the kick hit ${r.hit}`);
+      expect(r.loose).toBeNull();
+      expect(r.taken).toBeCloseTo(Math.hypot(r.impulse.x, r.impulse.y));
+      expect(solid.loose).toEqual([]);
+      expect(solid.events).toEqual([]);
+    });
   });
 
   describe("judged ledge catches and collapses (ported from the closed #155–#156 stack, each planted)", () => {

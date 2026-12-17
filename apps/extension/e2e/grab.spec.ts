@@ -45,7 +45,8 @@ test("throw, settle and heal home, each through the authority; the page is untou
   if (expectedLatencyMs > 0) expect(phases.has("throwing") || phases.has("settling")).toBe(true);
 
   // Heals home after the healAfter tuning (25 s), through the authority, once its hole is clear.
-  await expect.poll(async () => (await status(serviceWorker)).props.props.length, { timeout: 40_000, intervals: [250] }).toBe(0);
+  // Words it knocked loose on its way stay while he's on the page (L8); dismiss restores them.
+  await expect.poll(async () => (await status(serviceWorker)).props.props.filter((p) => !p.item.startsWith("piece-")).length, { timeout: 40_000, intervals: [250] }).toBe(0);
 
   await toggleGame(serviceWorker, TOASTER); // dismiss
   await expect.poll(() => serialize(page)).toBe(before);
