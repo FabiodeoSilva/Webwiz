@@ -89,3 +89,52 @@ test("a kick breaks the word at the boot: it leaves exactly its hole, and dismis
   expect(await serialize(page)).toBe(before.dom);
   expect(await pageLooks(page)).toBe(before.looks);
 });
+
+/** Steps right and kicks until a word breaks off (or 12 tries). */
+const kickUntilFreed = async (page: Page, sw: Worker, freed: number) => {
+  for (let tries = 0; tries < 12 && (await status(sw)).props.pieces.freed <= freed; tries++) {
+    await page.keyboard.down("ArrowRight");
+    await page.waitForTimeout(tries === 0 ? 30 : 60);
+    await page.keyboard.up("ArrowRight");
+    await page.waitForTimeout(150);
+    await page.keyboard.press("KeyX");
+    await page.waitForTimeout(400);
+  }
+};
+
+test("the site drops our sheet during play: the pieces go home, no word is drawn twice, he still moves, nothing new breaks off; dismiss restores the page", async ({ context, serviceWorker }, info) => {
+  // Decision record after #161, finding 1, step 4: sheet loss fails closed.
+  test.skip(info.project.name === "timing");
+  test.setTimeout(120_000);
+  const page = await context.newPage();
+  const before = await summon(page, serviceWorker);
+  await kickUntilFreed(page, serviceWorker, 0);
+  await expect.poll(async () => (await status(serviceWorker)).props.props.filter((p) => p.kind === "word").length, { timeout: 5000 }).toBeGreaterThan(0);
+  await page.evaluate(() => {
+    document.adoptedStyleSheets = [];
+  });
+  // Every hidden word shows again, so no piece is drawn: they all went home.
+  await expect.poll(async () => {
+    const s = await status(serviceWorker);
+    return { dropped: s.props.holes.dropped, open: s.props.holes.open, words: s.props.props.filter((p) => p.kind === "word").length };
+  }, { timeout: 5000 }).toEqual({ dropped: true, open: 0, words: 0 });
+  const after = await status(serviceWorker);
+  expect(after.props.pieces.healed).toBeGreaterThan(0);
+  expect(after.props.pieces.aborted).toBe(0);
+  // He isn't trapped: he walks.
+  const x0 = after.wizard.x;
+  await page.keyboard.down("ArrowLeft");
+  await page.waitForTimeout(500);
+  await page.keyboard.up("ArrowLeft");
+  await expect.poll(async () => Math.abs((await status(serviceWorker)).wizard.x - x0), { timeout: 3000 }).toBeGreaterThan(20);
+  // Nothing new breaks off while the sheet is gone.
+  const freed = (await status(serviceWorker)).props.pieces.freed;
+  await kickUntilFreed(page, serviceWorker, freed);
+  const end = await status(serviceWorker);
+  expect(end.props.pieces.freed).toBe(freed);
+  expect(end.props.holes.open).toBe(0);
+  await toggleGame(serviceWorker, TOASTER);
+  await expect.poll(async () => (await gameStatus(serviceWorker, TOASTER))?.playing ?? false, { timeout: 5000 }).toBe(false);
+  expect(await serialize(page)).toBe(before.dom);
+  expect(await pageLooks(page)).toBe(before.looks);
+});

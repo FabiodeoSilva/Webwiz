@@ -664,6 +664,7 @@ export const startPlay = (o: PlayOptions) => {
   const rescans = { requested: {} as Partial<Record<RescanTrigger, number>>, restarts: 0 };
   const requestRescan = (kind: "layout" | "content", trigger: RescanTrigger) => {
     rescans.requested[trigger] = (rescans.requested[trigger] ?? 0) + 1;
+    o.props.geometryChanged(); // at once, not after the debounce: a word read before this may not break (finding 6)
     pending = pending === "content" ? "content" : kind;
     if (kind === "content") scanning = false; // the scan's text nodes may be stale: stop reading them now
     // Liveness (week 3 review): triggers settle for 150 ms, restarts are at least

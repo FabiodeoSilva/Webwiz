@@ -121,13 +121,21 @@ export type PhysicsOptions = {
   rng: () => number;
   /** Live pieces' tuning (P1); without it, addCompound refuses. */
   pieces?: PiecePhysics;
-  /**
-   * Whether the game can draw one more loose piece now, given the dynamic bodies there are (architect, ruling 3 on P1 under
-   * the laws: none past 30 drawn props until pieces share one canvas). When it can't, a
-   * strike on a live word lands as on a solid: nothing cracks, nothing splits.
-   */
-  canLoosen?: (bodies: number) => boolean;
 };
+
+/**
+ * What the host lets break this call (decision record after #161, finding 1): data,
+ * prepared before the step or strike. A compound comes off the page only if every one
+ * of its atoms is admissible (its source checks passed, its claim is free, its mask can
+ * be applied) and the budget covers it whole; else the strike lands as on a solid. A
+ * split of a loose compound takes one body from the budget, never its atoms again.
+ * Without a gate (the sim's own tests), only maxDynamicProps limits.
+ */
+export type FractureGate = {
+  admissible: { has(key: string): boolean };
+  budget: { bodies: number; atoms: number };
+};
+const OPEN_GATE: FractureGate = { admissible: { has: () => true }, budget: { bodies: Infinity, atoms: Infinity } };
 
 export const createPhysics = (opts: PhysicsOptions) => {
   const { physics, rng } = opts;
@@ -432,7 +440,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
   // strength splits, an attachment over its strength breaks and passes the rest on. A
   // part left with no attachment is loose: the same body and id, now dynamic, a prop
   // (L2). A loose compound splits the same way under its contact impulses.
-  type Atom = { key: string; lx: number; ly: number; w: number; h: number; mass: number; attached: boolean };
+  /** An atom: its place in its body (lx, ly) and on the page when it was welded there (hx, hy: its home, for reattach). */
+  type Atom = { key: string; lx: number; ly: number; hx: number; hy: number; w: number; h: number; mass: number; attached: boolean };
   type Compound = { id: number; body: Body; atoms: Atom[]; loose: boolean };
   const compounds = new Map<number, Compound>();
   const pieceEvents: PieceEvent[] = [];
@@ -446,8 +455,16 @@ export const createPhysics = (opts: PhysicsOptions) => {
   const attachStrength = (a: Atom) => Math.max(a.mass, floorMass()) * pieceTuning().attachSpeed;
   /** What the boundary between two neighbouring atoms holds, kg·px/s·px (a bending moment). */
   const cohesionStrength = (a: Atom, b: Atom) => Math.max(Math.min(a.mass, b.mass), floorMass()) * pieceTuning().cohesionSpeed * Math.min(a.h, b.h);
-  /** Room for one more loose body: under the cap, and one the game can draw. */
-  const roomForLoose = () => props.size < physics.maxDynamicProps && (opts.canLoosen?.(props.size) ?? true);
+  /** This call's gate, and what's left of its budget (spent as compounds come off and split). */
+  let gate: FractureGate = OPEN_GATE;
+  let budgetLeft = { bodies: Infinity, atoms: Infinity };
+  const open = (g: FractureGate | undefined) => {
+    gate = g ?? OPEN_GATE;
+    budgetLeft = { ...gate.budget };
+  };
+  /** Room for loose bodies with `atoms` atoms in all, all admissible: under the cap, and in the budget. */
+  const roomFor = (bodies: number, atoms: readonly Atom[]) =>
+    props.size + bodies <= physics.maxDynamicProps && bodies <= budgetLeft.bodies && atoms.length <= budgetLeft.atoms && atoms.every((a) => gate.admissible.has(a.key));
   const attachedAtomCount = () => {
     let n = 0;
     for (const c of compounds.values()) if (!c.loose) n += c.atoms.length;
@@ -512,7 +529,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     if (atoms.length === 0 || attachedAtomCount() + atoms.length > t.maxPieces) return null;
     for (const a of atoms) if (!(a.w > 0 && a.h > 0)) throw new Error("addCompound: w and h must be positive");
     return attachedCompound(
-      atoms.map((a, i) => ({ key: a.key, lx: a.x, ly: a.y, w: a.w, h: a.h, mass: atomMass(a.w, a.h), attached: attached?.[i] ?? true })),
+      atoms.map((a, i) => ({ key: a.key, lx: a.x, ly: a.y, hx: a.x, hy: a.y, w: a.w, h: a.h, mass: atomMass(a.w, a.h), attached: attached?.[i] ?? true })),
       0,
       0,
     );
@@ -546,10 +563,12 @@ export const createPhysics = (opts: PhysicsOptions) => {
   /**
    * An attached compound with no attachment left comes off the page (L2, L3): this
    * body, this id, its atoms where they are, now dynamic and a prop. False (it stays,
-   * held by nothing but kept still) when maxDynamicProps are out.
+   * held by nothing but kept still) when the gate refuses it (finding 1).
    */
   const loosen = (c: Compound): boolean => {
-    if (c.loose || c.atoms.some((a) => a.attached) || !roomForLoose()) return false;
+    if (c.loose || c.atoms.some((a) => a.attached) || !roomFor(1, c.atoms)) return false;
+    budgetLeft.bodies -= 1;
+    budgetLeft.atoms -= c.atoms.length;
     c.loose = true;
     c.body.setType("dynamic");
     buildFixtures(c);
@@ -573,7 +592,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
    * The atom a grab claimed (L1): out of its compound, which splits around it; the
    * words beside it stay attached. False if no attached compound has it.
    */
-  const takeAtom = (key: string): boolean => {
+  const takeAtom = (key: string, g?: FractureGate): boolean => {
+    open(g);
     for (const c of [...compounds.values()].sort((a, b) => a.id - b.id)) {
       if (c.loose) continue;
       const k = c.atoms.findIndex((a) => a.key === key);
@@ -697,18 +717,20 @@ export const createPhysics = (opts: PhysicsOptions) => {
    */
   const loadPath = (c: Compound, k: number, r: StrikeRecord, at: { x: number; y: number }, n: { nx: number; ny: number }, blow: { x: number; y: number }): { loose: number | null; taken: number } => {
     const atoms = c.atoms;
-    // No room for another loose piece: the line takes the whole blow, as a solid would.
-    if (!roomForLoose()) return { loose: null, taken: Math.hypot(blow.x, blow.y) };
-    let load = Math.hypot(blow.x, blow.y);
+    const total = Math.hypot(blow.x, blow.y);
+    // Planned on a copy of the attachments, committed only if what comes off may (finding 1).
+    const attached = atoms.map((a) => a.attached);
+    const events: PieceEvent[] = [];
+    let load = total;
     let absorbed = 0;
     const struck = atoms[k]!;
-    if (struck.attached) {
+    if (attached[k]) {
       const a = attachStrength(struck);
       if (load <= a) return { loose: null, taken: load };
       load -= a;
       absorbed += a;
-      struck.attached = false;
-      pieceEvents.push({ kind: "cracked", atom: struck.key });
+      attached[k] = false;
+      events.push({ kind: "cracked", atom: struck.key });
     }
     const lx = at.x - px(c.body.getPosition().x);
     const cuts: number[] = [];
@@ -723,17 +745,17 @@ export const createPhysics = (opts: PhysicsOptions) => {
         // The lever: from the blow to the boundary, never under half its height (the boundary bends about its edge).
         if (side * Math.max(Math.abs(bx - lx), Math.min(left.h, right.h) / 2) > cohesionStrength(left, right)) {
           cuts.push(b);
-          pieceEvents.push({ kind: "cut", a: left.key, b: right.key });
+          events.push({ kind: "cut", a: left.key, b: right.key });
           break;
         }
         const a = atoms[j]!;
-        if (!a.attached) continue;
+        if (!attached[j]) continue;
         const s = attachStrength(a);
         if (side <= s) break;
         side -= s;
         absorbed += s;
-        a.attached = false;
-        pieceEvents.push({ kind: "cracked", atom: a.key });
+        attached[j] = false;
+        events.push({ kind: "cracked", atom: a.key });
       }
     }
     const ends = [...cuts].sort((x, y) => x - y);
@@ -744,11 +766,15 @@ export const createPhysics = (opts: PhysicsOptions) => {
       start = b + 1;
     }
     runs.push(atoms.map((_, j) => j).filter((j) => j >= start));
+    // What would come off: each run with no attachment left. All of it may, or the line takes the whole blow, as a solid would.
+    const off = runs.filter((run) => run.every((j) => !attached[j]));
+    if (off.length > 0 && !roomFor(off.length, off.flat().map((j) => atoms[j]!))) return { loose: null, taken: total };
+    atoms.forEach((a, j) => (a.attached = attached[j]!));
+    pieceEvents.push(...events);
     const mine = runs.findIndex((run) => run.includes(k));
     settleRuns(c, runs, mine);
-    if (!c.loose) return { loose: null, taken: Math.hypot(blow.x, blow.y) };
+    if (!c.loose) return { loose: null, taken: total };
     // The part of the blow its attachments didn't take, and no more than this free body would take from the striker.
-    const total = Math.hypot(blow.x, blow.y);
     const free = impulseOf(r, n, bodyAt(c.body, at, n).inv, { x: 0, y: 0 });
     const share = total > 0 ? Math.min(Math.max(0, total - absorbed), free ? Math.hypot(free.x, free.y) : 0) / total : 0;
     if (share > 0) c.body.applyLinearImpulse({ x: m(blow.x * share), y: m(blow.y * share) }, { x: m(at.x), y: m(at.y) }, true);
@@ -763,7 +789,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
    * body; a live word through its attachment and cohesion (loadPath). A striking prop
    * gets the reaction.
    */
-  const strike = (r: StrikeRecord): StrikeResult => {
+  const strike = (r: StrikeRecord, g?: FractureGate): StrikeResult => {
+    open(g);
     const grow = r.half ?? { x: 0, y: 0 };
     type Target = { kind: "solid"; id: number; box: Box2 } | { kind: "prop"; id: number; box: Box2 } | { kind: "piece"; c: Compound; k: number; box: Box2 };
     let best: { t: number; nx: number; ny: number; target: Target } | null = null;
@@ -921,7 +948,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
         const ratio = Math.abs(moment) / cohesionStrength(atoms[b]!, atoms[b + 1]!);
         if (ratio > 1 && (!worst || ratio > worst.ratio)) worst = { b, ratio };
       }
-      if (!worst || !roomForLoose()) continue;
+      if (!worst || props.size + 1 > physics.maxDynamicProps || budgetLeft.bodies < 1) continue;
+      budgetLeft.bodies -= 1; // a split moves atoms between bodies: one body, never its atoms again
       const right = recentre(atoms.slice(worst.b + 1));
       const left = recentre(atoms.slice(0, worst.b + 1));
       const at = (lx: number, ly: number) => ({ x: px(p.x) + lx * cos - ly * sin, y: px(p.y) + lx * sin + ly * cos });
@@ -1045,6 +1073,34 @@ export const createPhysics = (opts: PhysicsOptions) => {
     for (let i = hits.length - 1; i >= 0; i--) if (hits[i]!.prop === id) hits.splice(i, 1);
   };
 
+  /**
+   * The abort path (finding 1): a loose compound the host couldn't publish is welded
+   * back where it came from, every atom attached at its home pose, the same id, no
+   * longer a prop. False for anything else. A guard and for failure injection: the gate
+   * makes it no normal outcome.
+   */
+  const reattach = (id: number): boolean => {
+    const c = compounds.get(id);
+    if (!c || !c.loose) return false;
+    props.delete(id);
+    contactLoads.delete(id);
+    sensorMeets.delete(id);
+    posesAtStepStart.delete(id);
+    velocityAtStepStart.delete(id);
+    lastHit.delete(id);
+    for (let i = hits.length - 1; i >= 0; i--) if (hits[i]!.prop === id) hits.splice(i, 1);
+    const home = recentre(c.atoms.map((a) => ({ ...a, lx: a.hx, ly: a.hy, attached: true })));
+    c.loose = false;
+    c.atoms = home.atoms;
+    c.body.setBullet(false);
+    c.body.setType("static");
+    c.body.setTransform({ x: m(home.cx), y: m(home.cy) }, 0);
+    c.body.setLinearVelocity({ x: 0, y: 0 });
+    c.body.setAngularVelocity(0);
+    buildFixtures(c);
+    return true;
+  };
+
   /** A rescan's new level (Section 5.5): walls now, static bodies at the next step. */
   const setLevel = (next: Level): void => {
     level = next;
@@ -1057,7 +1113,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
   };
 
   /** One fixed step of 1/60 s. */
-  const step = (): void => {
+  const step = (g?: FractureGate): void => {
+    open(g);
     stepCount++;
     syncStatics();
     // A carried prop has to stop where it was taken to: its velocity holds for one step only.
@@ -1164,6 +1221,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     addCompound,
     removeCompound,
     takeAtom,
+    reattach,
     strike,
     /** Every compound's atoms where they are now (attached or loose), by id. */
     atoms: atomsOf,
@@ -1176,6 +1234,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
     pieceCount: () => ({ atoms: attachedAtomCount(), attached: [...compounds.values()].filter((c) => !c.loose).length, loose: [...compounds.values()].filter((c) => c.loose).length }),
     /** What happened to the live words since the last call, in order (and forgets it). */
     takeEvents: (): PieceEvent[] => pieceEvents.splice(0),
+    /** How many dynamic or carried bodies there are (props and loose pieces). */
+    propCount: (): number => props.size,
     /** Every prop, in id order. */
     props: (): PropState[] => [...props.values()].sort((a, b) => a.id - b.id).map(state),
     prop: (id: number): PropState => state(get(id)),

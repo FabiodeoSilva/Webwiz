@@ -425,7 +425,7 @@ describe("P1 under the laws: live words as compound bodies", () => {
         s.physics.strike(blow({ x: 352, y: 280 }, { x: 352, y: 300 }, 500, 1));
         expect(s.physics.compounds().loose).toContain(id);
         s.physics.placeProp(id, 120, 200);
-        s.physics.throwProp(id, 0, 1400, 0);
+        s.physics.throwProp(id, 0, 1400);
         let n = 0;
         for (let i = 0; i < 120; i++) {
           s.physics.step(gateOf({ bodies }));

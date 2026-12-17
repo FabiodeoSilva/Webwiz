@@ -31,13 +31,15 @@ describe("finding 6: a live word's source checks", () => {
     expect(sourceIntact(rec, 3)).toBe(true);
   });
 
-  it("a node disconnected and then reinserted: not intact (its range moved off it)", () => {
+  it("a node disconnected and then reinserted: not intact once the mutation moved the generation on", () => {
+    // In a browser the removal also moves the range off the node (checked in Chromium,
+    // e2e/pieces.spec.ts); happy-dom's ranges don't follow, so this is the generation's case.
     const rec = recordSource([rangeOf(4, 11)], 0);
     const node = textNode();
     node.remove();
     p.append(node);
     expect(node.textContent).toBe("The toaster browns the bread.");
-    expect(sourceIntact(rec, 0)).toBe(false);
+    expect(sourceIntact(rec, 1)).toBe(false);
   });
 
   it("identical text in a new node: not intact", () => {

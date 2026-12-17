@@ -344,6 +344,8 @@ export const createHoles = (o: HolesOptions) => {
       if ([...holes.values()].some((h) => h.source.kind === "text")) ensureHighlight();
       syncSheet();
     },
+    /** Whether the site dropped our sheet (cheap: inside the frame). */
+    dropped: (): boolean => dropped,
     status: (): HolesStatus => ({
       open: holes.size,
       hidden: [...holes.values()].filter((h) => h.source.kind === "element").length,
