@@ -121,6 +121,12 @@ export type PhysicsOptions = {
   rng: () => number;
   /** Live pieces' tuning (P1); without it, addCompound refuses. */
   pieces?: PiecePhysics;
+  /**
+   * Whether the game can draw one more loose piece now, given the dynamic bodies there are (architect, ruling 3 on P1 under
+   * the laws: none past 30 drawn props until pieces share one canvas). When it can't, a
+   * strike on a live word lands as on a solid: nothing cracks, nothing splits.
+   */
+  canLoosen?: (bodies: number) => boolean;
 };
 
 export const createPhysics = (opts: PhysicsOptions) => {
@@ -440,6 +446,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
   const attachStrength = (a: Atom) => Math.max(a.mass, floorMass()) * pieceTuning().attachSpeed;
   /** What the boundary between two neighbouring atoms holds, kg·px/s·px (a bending moment). */
   const cohesionStrength = (a: Atom, b: Atom) => Math.max(Math.min(a.mass, b.mass), floorMass()) * pieceTuning().cohesionSpeed * Math.min(a.h, b.h);
+  /** Room for one more loose body: under the cap, and one the game can draw. */
+  const roomForLoose = () => props.size < physics.maxDynamicProps && (opts.canLoosen?.(props.size) ?? true);
   const attachedAtomCount = () => {
     let n = 0;
     for (const c of compounds.values()) if (!c.loose) n += c.atoms.length;
@@ -541,7 +549,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
    * held by nothing but kept still) when maxDynamicProps are out.
    */
   const loosen = (c: Compound): boolean => {
-    if (c.loose || c.atoms.some((a) => a.attached) || props.size >= physics.maxDynamicProps) return false;
+    if (c.loose || c.atoms.some((a) => a.attached) || !roomForLoose()) return false;
     c.loose = true;
     c.body.setType("dynamic");
     buildFixtures(c);
@@ -689,6 +697,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
    */
   const loadPath = (c: Compound, k: number, r: StrikeRecord, at: { x: number; y: number }, n: { nx: number; ny: number }, blow: { x: number; y: number }): { loose: number | null; taken: number } => {
     const atoms = c.atoms;
+    // No room for another loose piece: the line takes the whole blow, as a solid would.
+    if (!roomForLoose()) return { loose: null, taken: Math.hypot(blow.x, blow.y) };
     let load = Math.hypot(blow.x, blow.y);
     let absorbed = 0;
     const struck = atoms[k]!;
@@ -911,7 +921,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
         const ratio = Math.abs(moment) / cohesionStrength(atoms[b]!, atoms[b + 1]!);
         if (ratio > 1 && (!worst || ratio > worst.ratio)) worst = { b, ratio };
       }
-      if (!worst || props.size >= physics.maxDynamicProps) continue;
+      if (!worst || !roomForLoose()) continue;
       const right = recentre(atoms.slice(worst.b + 1));
       const left = recentre(atoms.slice(0, worst.b + 1));
       const at = (lx: number, ly: number) => ({ x: px(p.x) + lx * cos - ly * sin, y: px(p.y) + lx * sin + ly * cos });

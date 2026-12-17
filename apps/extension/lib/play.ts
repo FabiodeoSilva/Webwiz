@@ -19,7 +19,7 @@ import { createCommandLog } from "@webwiz/effects";
 import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
 import { CLIMB_MS, type CombatFrame, climbOffset, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type WizardPose } from "@webwiz/render";
-import { FIXED_DT, createDropWatch, createLandingJudge, createMelee, cancelMelee, kickRecord, watchDrop, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
+import { FIXED_DT, createDropWatch, createLandingJudge, resetDrop, createMelee, cancelMelee, kickRecord, watchDrop, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
 import { createKeyInput, isTyping } from "./input";
 import type { ContextHint } from "./controls";
 import { floorProbe } from "./floor-probe";
@@ -258,6 +258,7 @@ export const startPlay = (o: PlayOptions) => {
     impact = null;
     if (renormalized) o.props.textChanged();
     if (swarm) { swarm.bugs = []; swarm.spiders = []; } // IDs belong to the old level
+    resetDrop(dropWatch); // a new level's coordinates: the fall starts again from here
     if (renormalized) {
       world.level = level;
       detach(world.wizard); // the text moved: air, every contact and lock cleared (ADR-025, decision 4)
@@ -354,7 +355,7 @@ export const startPlay = (o: PlayOptions) => {
       const beforeWizard = { ...prev, w: world.wizard.w, h: world.wizard.h };
       const grabbed = commands.some((c) => c.t === "grab");
       // Planck steps the props first; the controller then reads this step's prop surfaces (ADR-023, decision 3).
-      o.props.step(world.wizard, { x: viewport.scrollX, y: viewport.scrollY, w: viewport.width, h: viewport.height });
+      o.props.step(world.wizard);
       world.surfaces = o.props.surfaces();
       world.wizard.hands = o.props.handsBusy() ? "carrying" : "empty"; // read from props (ADR-025, decision 4)
       const before = world.wizard.contact;
@@ -383,6 +384,7 @@ export const startPlay = (o: PlayOptions) => {
             detach(world.wizard);
             Object.assign(world.wizard, { x: o.spawn.x, y: o.spawn.y, vx: 0, vy: 0 });
             prev = { x: o.spawn.x, y: o.spawn.y };
+            resetDrop(dropWatch); // nor is a respawn
             climb = null;
             hangCorner = null;
             o.links.cancelKick();
@@ -864,6 +866,7 @@ export const startPlay = (o: PlayOptions) => {
       impact = null;
       Object.assign(world.wizard, { x, y, vx: 0, vy: 0 });
       prev = { x, y };
+      resetDrop(dropWatch); // a placement is no fall
       o.targeting.invalidate();
       return true;
     },

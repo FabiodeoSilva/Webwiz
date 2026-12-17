@@ -66,12 +66,15 @@ P1 (#153) proved feasibility. Before any finer granularity, it must rest on thes
 ### L7. Layout epochs
 
 - The epoch rises only on a real layout change: resize, zoom, font load, or a page mutation outside our layers. Our own holes, incremental scanning and scrolling never raise it.
-- On a new epoch, attached pieces rebuild from the new geometry. Loose pieces keep their frozen shape. Unheld loose pieces that are far from the wizard heal. Held pieces stay held. Every reference carries its epoch; a stale one does nothing.
+- On a new epoch, attached pieces rebuild from the new geometry. Loose pieces keep their frozen shape. Every loose piece nobody holds heals, near the wizard or far (the owner's ruling, 2026-12-17). Held pieces stay held. Every reference carries its epoch; a stale one does nothing.
 
 ### L8. Useful pieces aren't taken away
 
-- A piece never heals while it's held, stood on, touching the wizard or a prop, supporting another piece, or inside the live zone.
-- It heals only when all of that has been true for `healAfter` of **simulation** time and it's out of view. Healing restores the source and removes the body in one step.
+*Owner's ruling, 2026-12-17, replacing the `healAfter` timer:*
+
+- Pieces never heal while the player is on the page.
+- Only at the body cap does a piece heal, to make room: the oldest idle one, the farthest from the wizard among equals. A piece in use never heals, even then: held, stood on, touching the wizard or a prop, or supporting another piece. Healing restores the source and removes the body in one step.
+- Dismissing, leaving the page and a real layout change (L7) restore everything.
 - Ephemeral pieces can be held and thrown, but not stowed in the bag or carried to another page. Link travel drops them, and they heal.
 
 ### Tests for the laws
@@ -84,8 +87,8 @@ Named tests, each planted:
 4. A side kick on a word's end spins it.
 5. A kick through a solid hits the solid.
 6. A hard landing that breaks the support fires no landed event and refills no air jump, and the wizard lands on the line below.
-7. A resize heals far, unheld loose pieces and keeps held ones.
-8. A piece used as a bridge never heals while stood on.
+7. A resize heals every unheld loose piece and keeps held ones.
+8. A piece used as a bridge never heals: not stood on, not left alone, not at the cap while he stands on it. At the cap, once he's off it, it does.
 
 Also a seeded random run of strikes checking L1 and L3 every step. The frame-budget gate holds.
 
@@ -123,9 +126,11 @@ The first build (rigid page welds and neighbour springs) is replaced by the laws
 - **The kick:** once per kick at its first active tick, X's boot swept from the front of his body to 12 px beyond it. The boot is 20 px tall, centred 5 px above the floor (the melee's tolerance): on real pages the boot's point sits in the 9 px gap between lines, so a point would strike nothing. It reaches the word at his shin and the top of the word just ahead of his feet.
 - **L5, occlusion:** the path is cast against solids, props and words; the first hit takes the strike.
 - **L6, landings:** a landing is judged before it resolves. The judge strikes the line under his feet with a landing's mass (what takes the smallest word at a 270 px drop); if words come loose, their holes open, his speed drops by what they took, and he keeps falling (no landed event, no air-jump refill), at most 3 times a step.
+- **Ledge catches (architect, ruling 1 on P1 under the laws):** a hard catch is judged like a landing, at the 8 px under the hands at the ledge's edge (either side); the drop counts from his hands, not his feet. If the word breaks, he doesn't catch it and keeps falling, looking again for a ledge or floor below (at most 3 tries a step). The drop tracker resets on respawn, a teleport (a jump of more than 64 px in one step) and a level change, so a fall never carries over. A word whose text changed on the page since it was read is refused before a break commits: no claim, no body, and the next read rebuilds it. Tests: `sim/test/pieces.test.ts` (judged ledge catches and collapses), `extension/test/pieces-laws.test.ts` (the changed-text refusal), each planted.
 - **Thrown props** strike along their path from the step's start pose and velocity, with their own half-size; the struck prop or word takes the impulse, the thrower the reaction. A prop in the hand never strikes; a gently placed prop breaks nothing.
-- **L7, epochs:** only a rescan (resize, the root's size, an image or the fonts loading, appearance, a content change) starts an epoch. It drops the attached compounds and heals loose pieces nobody holds outside the zone; held ones stay (named test 7). Scrolling doesn't.
-- **L8, healing:** a piece in use never heals: held, stood on, touching the wizard or a prop, holding another piece up, or in the zone. Its idle clock runs only while none of that is true; it heals in one step once idle for `healAfter` (25 s) and out of view (named test 8). A grabbed word still heals as before (ADR-023): after `healAfter` at rest, once its hole is clear.
+- **L7, epochs:** only a rescan (resize, the root's size, an image or the fonts loading, appearance, a content change) starts an epoch. It drops the attached compounds and heals every loose piece nobody holds; held ones stay (named test 7). Scrolling doesn't.
+- **L8, healing (the owner's ruling, 2026-12-17):** no timer. While he's on the page, a piece heals only at the cap: 150 bodies, or `MAX_DRAWN_PROPS` (30) props drawn. Then one piece heals per step: the oldest not in use, the farthest from him among equals. In use means held, stood on, touching him or a prop, or holding another piece up (named test 8). A grabbed word still heals as before (ADR-023): after `healAfter` at rest, once its hole is clear.
+- **Drawn props (architect, ruling 3):** each loose word is its own element in the document layer until pieces share one pooled canvas. Until then, no new loose piece breaks off past 30 drawn props: with no room, a strike on a live word lands as on a solid, so nothing cracks and nothing splits (`PhysicsOptions.canLoosen`). The element budget is unchanged.
 - **Ephemeral:** a piece is never an item, never in the hand's Store record, the bag or a ghost run.
 - **Cap:** `maxDynamicProps` is 150 (the budget ruling); pieces count against it.
 

@@ -7,7 +7,7 @@ import { DEFAULT_PIECE_PHYSICS, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING } from "@we
 import { seededRng } from "@webwiz/protocol";
 import { FIXED_DT, buildLevel, createPhysics, createWorld, groundOf, step, type PlatformInput, type StrikeRecord } from "@webwiz/sim";
 import { claimGrab, claimLoose, createLedger, type LiveAtom } from "../lib/ledger";
-import { healOnEpoch, healsNow, idleAfter, useOf, type Box } from "../lib/piece-heal";
+import { healAtCap, healOnEpoch, useOf, type Box } from "../lib/piece-heal";
 
 const levelOf = (platforms: PlatformInput[]) => buildLevel({ platforms, solids: [], width: 1200, height: 1000, contentEmPx: 16 });
 
@@ -67,25 +67,35 @@ describe("L1: one owner per piece of the page", () => {
   });
 });
 
-describe("L7: a new layout epoch", () => {
-  it("law test 7: a resize heals far, unheld loose pieces and keeps held ones and those in the zone", () => {
-    const zone: Box = { x: 0, y: 0, w: 520, h: 240 };
-    const far: Box = { x: 900, y: 600, w: 40, h: 18 };
-    const near: Box = { x: 200, y: 100, w: 40, h: 18 };
-    const heal = healOnEpoch(
-      [
-        { key: "far", held: false, box: far },
-        { key: "held far", held: true, box: far },
-        { key: "near", held: false, box: near },
-      ],
-      zone,
-    );
-    expect(heal).toEqual(["far"]);
+describe("a break commits only over the text it was read with", () => {
+  it("a loose word whose text changed on the page since its read is refused: no claim, still live for the next read", () => {
+    let text = "word";
+    const atom = { key: "a", interval: { block: "f:0", start: 0, end: 4 }, unchanged: () => text === "word" };
+    const ledger = createLedger();
+    const live = new Map([["a", atom]]);
+    text = "WORD"; // a script rewrote it
+    expect(claimLoose(ledger, live, "piece:1", ["a"])).toBeNull();
+    expect(ledger.ownerOf(atom.interval)).toBeNull();
+    expect(live.has("a")).toBe(true);
+    text = "word";
+    expect(claimLoose(ledger, live, "piece:1", ["a"])).toEqual([atom]);
+    expect(ledger.ownerOf(atom.interval)).toBe("piece:1");
   });
 });
 
-describe("L8: useful pieces aren't taken away", () => {
-  it("law test 8: a piece used as a bridge never heals while stood on; left alone out of view, it heals after healAfter", () => {
+describe("L7: a real layout change", () => {
+  it("law test 7: a resize heals every loose piece nobody holds, near him or far, and keeps held ones", () => {
+    const heal = healOnEpoch([
+      { key: "far", held: false },
+      { key: "held", held: true },
+      { key: "near", held: false },
+    ]);
+    expect(heal).toEqual(["far", "near"]);
+  });
+});
+
+describe("L8: pieces never heal while the player is here, except at the body cap", () => {
+  it("law test 8: a bridge never heals, stood on or left alone; at the cap it heals only once he's off it", () => {
     // Two ledges with a gap between them, and a loose word lying across it.
     const lv = levelOf([
       { x0: 100, x1: 400, y: 500, blockId: 0, charStart: 0, charEnd: 10, kind: "line" },
@@ -97,41 +107,56 @@ describe("L8: useful pieces aren't taken away", () => {
     expect(physics.compounds().loose).toEqual([id]);
     const tuning = { ...DEFAULT_TUNING, wizardWidth: 30, airJumps: 0 };
     const world = createWorld(lv, tuning, { x: 415, y: 300 });
-    const healAfter = 25;
-    const zone: Box = { x: 5000, y: 5000, w: 10, h: 10 }; // the zone elsewhere: only standing on it keeps it
-    let idle = 0;
     let stoodSteps = 0;
-    const tick = () => {
+    const tick = (atCap: boolean) => {
       physics.step();
       world.surfaces = physics.surfaces();
       step(world, [], FIXED_DT);
       const s = physics.prop(id);
       const box = { x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h };
       const ground = groundOf(world.wizard);
-      const use = useOf({ box, held: false, stoodOn: ground?.kind === "prop" && ground.id === id, wizard: { x: world.wizard.x, y: world.wizard.y, w: world.wizard.w, h: world.wizard.h }, others: [], zone });
+      const him = { x: world.wizard.x, y: world.wizard.y, w: world.wizard.w, h: world.wizard.h };
+      const use = useOf({ box, held: false, stoodOn: ground?.kind === "prop" && ground.id === id, wizard: him, others: [] });
       if (use.stoodOn) stoodSteps++;
-      idle = idleAfter(idle, use, FIXED_DT);
-      return { use, heals: healsNow(idle, healAfter, false) };
+      return healAtCap({ atCap, wizard: him, pieces: [{ key: id, use, looseSince: 0, box }] });
     };
-    // He stands on it for twice healAfter: it never heals.
-    for (let i = 0; i < Math.ceil((2 * healAfter) / FIXED_DT); i++) expect(tick().heals).toBe(false);
-    expect(stoodSteps).toBeGreaterThan(Math.ceil((1.9 * healAfter) / FIXED_DT));
-    // He leaves: healAfter later, out of view, it heals, and not a step before.
+    // Under the cap: a minute stood on, then a minute alone, and it never heals.
+    for (let i = 0; i < Math.ceil(60 / FIXED_DT); i++) expect(tick(false)).toBeNull();
+    expect(stoodSteps).toBeGreaterThan(Math.ceil(59 / FIXED_DT));
+    // At the cap while he stands on it: still never.
+    for (let i = 0; i < 60; i++) expect(tick(true)).toBeNull();
     Object.assign(world.wizard, { x: 700, y: 500 - world.wizard.h, vx: 0, vy: 0 });
-    let healedAt = -1;
-    for (let i = 0; i < Math.ceil((healAfter + 2) / FIXED_DT) && healedAt < 0; i++) if (tick().heals) healedAt = (i + 1) * FIXED_DT;
-    expect(healedAt).toBeGreaterThanOrEqual(healAfter - 0.1);
-    expect(healedAt).toBeLessThan(healAfter + 1);
+    for (let i = 0; i < Math.ceil(60 / FIXED_DT); i++) expect(tick(false)).toBeNull();
+    // At the cap, with him gone: it's the one that heals.
+    expect(tick(true)).toBe(id);
   });
 
-  it("held, touching the wizard or a prop, holding another piece up, or in the zone: in use", () => {
+  it("at the cap the oldest piece not in use heals, the farthest from him among equals; none when all are in use", () => {
+    const him: Box = { x: 0, y: 0, w: 20, h: 40 };
+    const idle = { held: false, stoodOn: false, touchingWizard: false, touchingProp: false, supporting: false };
+    const at = (x: number): Box => ({ x, y: 500, w: 40, h: 18 });
+    const pieces = [
+      { key: "new far", use: idle, looseSince: 50, box: at(3000) },
+      { key: "old near", use: idle, looseSince: 10, box: at(100) },
+      { key: "old far", use: idle, looseSince: 10, box: at(900) },
+      { key: "oldest, held", use: { ...idle, held: true }, looseSince: 1, box: at(2000) },
+    ];
+    expect(healAtCap({ atCap: false, wizard: him, pieces })).toBeNull();
+    expect(healAtCap({ atCap: true, wizard: him, pieces })).toBe("old far");
+    for (const use of ["held", "stoodOn", "touchingWizard", "touchingProp", "supporting"] as const) {
+      expect(healAtCap({ atCap: true, wizard: him, pieces: pieces.map((p) => ({ ...p, use: { ...idle, [use]: true } })) }), use).toBeNull();
+    }
+  });
+
+  it("held, stood on, touching the wizard or a prop, or holding another piece up: in use", () => {
     const box: Box = { x: 100, y: 100, w: 40, h: 18 };
     const away: Box = { x: 900, y: 900, w: 10, h: 10 };
-    const base = { box, held: false, stoodOn: false, wizard: away, others: [] as Box[], zone: away };
+    const base = { box, held: false, stoodOn: false, wizard: away, others: [] as Box[] };
     expect(Object.values(useOf(base)).some(Boolean)).toBe(false);
     expect(useOf({ ...base, held: true }).held).toBe(true);
+    expect(useOf({ ...base, stoodOn: true }).stoodOn).toBe(true);
     expect(useOf({ ...base, wizard: { x: 140, y: 90, w: 20, h: 40 } }).touchingWizard).toBe(true);
     expect(useOf({ ...base, others: [{ x: 110, y: 80, w: 20, h: 20 }] }).supporting).toBe(true);
-    expect(useOf({ ...base, zone: { x: 0, y: 0, w: 200, h: 200 } }).inZone).toBe(true);
+    expect(useOf({ ...base, others: [{ x: 140.5, y: 100, w: 20, h: 18 }] }).touchingProp).toBe(true);
   });
 });

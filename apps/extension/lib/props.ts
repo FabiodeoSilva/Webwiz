@@ -40,7 +40,7 @@ import { JAY_CARRY_PX, createPropView, isImageUrl, setPageLook, type DocumentLay
 import { createPhysics, groundOf, type ClassifierRule, type Hit, type Hitter, type Level, type Physics, type PropSurface, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
 import { createHoles, type HolesStatus } from "./holes";
 import { claimGrab, createLedger } from "./ledger";
-import { healOnEpoch, healsNow, idleAfter, near, useOf } from "./piece-heal";
+import { healAtCap, healOnEpoch, useOf } from "./piece-heal";
 import { createPieces, type LiveWord, type PiecesStatus } from "./pieces";
 
 /** Objects the game mints for its local room carry this prefix, so they never collide
@@ -74,6 +74,12 @@ export type Press =
   | { kind: "drop" };
 const SNAPSHOT_TEXT_MAX = 200;
 const STEP_S = 1 / 60;
+/**
+ * Props drawn at once, pieces included, past which no new loose piece breaks off: a
+ * strike lands as on a solid (architect, ruling 3 on P1 under the laws). Each loose word
+ * is its own element in the document layer until pieces share one canvas.
+ */
+export const MAX_DRAWN_PROPS = 30;
 
 /** "breaking": a live word whose page weld broke, on its way off the page through the room (P1); never in the hands. */
 export type PropPhase = "reaching" | "carried" | "throwing" | "breaking" | "flying" | "settling" | "resting" | "healing";
@@ -119,8 +125,8 @@ type Prop = {
   piece: boolean;
   /** A piece's words: where each is drawn, and its hole. */
   atoms?: { word: LiveWord; view: PropView; hole: number | null }[];
-  /** A piece's idle clock, simulation seconds (L8). */
-  idle?: number;
+  /** The step a piece came loose: the oldest heals first at the cap (L8). */
+  looseSince?: number;
   /** As an item (Section 7.1): kept through links, so it arrives as the same item. */
   item: { id: string; acquiredAt: number; source: SavedSource | null };
   body: number | null;
@@ -262,6 +268,14 @@ export const createProps = (o: PropsOptions) => {
   const holesChanged = () => pieces?.holesChanged();
   /** Layout epochs (L7): every level after the first is a real layout change. */
   let levels = 0;
+  /** Fixed steps taken: when each piece came loose. */
+  let stepCount = 0;
+  /** Drawn props with no body: floating home, or waiting for the room's answer. */
+  const bodiless = () => {
+    let n = 0;
+    for (const p of props.values()) if (p.body === null) n++;
+    return n;
+  };
   const props = new Map<ObjectId, Prop>();
   const grabs: GrabRecord[] = [];
   let reading: Reading | null = null;
@@ -285,7 +299,7 @@ export const createProps = (o: PropsOptions) => {
 
   const ensurePhysics = (): Physics | null => {
     if (!physics && level) {
-      physics = createPhysics({ level, physics: o.physics, gravityPx: o.gravityPx, rng: seededRng(1), ...(o.pieces ? { pieces: o.pieces } : {}) });
+      physics = createPhysics({ level, physics: o.physics, gravityPx: o.gravityPx, rng: seededRng(1), ...(o.pieces ? { pieces: o.pieces } : {}), canLoosen: (bodies) => bodies + bodiless() < MAX_DRAWN_PROPS });
     }
     return physics;
   };
@@ -752,7 +766,7 @@ export const createProps = (o: PropsOptions) => {
       outside: false,
       piece: true,
       atoms,
-      idle: 0,
+      looseSince: stepCount,
       item: { id: `piece-${body}`, acquiredAt: 0, source: null },
       body,
       view: null,
@@ -771,7 +785,8 @@ export const createProps = (o: PropsOptions) => {
     if (!physics || !pieces) return;
     const events = physics.takeEvents();
     if (events.length === 0) return;
-    const { loosened, splits } = pieces.take(events);
+    const { loosened, splits, refused } = pieces.take(events);
+    for (const body of refused) physics.removeProp(body); // never a body with no hole and no owner
     for (const l of loosened) {
       const atoms = l.words.map((word) => {
         const hole = holes.openText(word.ranges, word.rects);
@@ -822,14 +837,12 @@ export const createProps = (o: PropsOptions) => {
       emPx = next.contentEmPx || emPx;
       holes.setLevel(next);
       physics?.setLevel(next);
-      // A new layout epoch (L7): attached words rebuild, breakage resets; loose pieces keep
-      // their shape, and those nobody holds outside the live zone go home.
+      // A real layout change (L7): attached words rebuild, breakage resets, and every loose
+      // piece nobody holds goes home.
       if (levels++ > 0 && pieces) {
         pieces.newEpoch(physics);
-        const zone = wizardAt ? pieces.zoneOf(wizardAt) : null;
         const loose = [...props.values()].filter((p) => p.piece && p.body !== null);
-        const heal = zone ? healOnEpoch(loose.map((p) => ({ key: p, held: p.phase === "carried", box: boxOf(p) })), zone) : loose.filter((p) => p.phase !== "carried");
-        for (const p of heal) healPiece(p);
+        for (const p of healOnEpoch(loose.map((p) => ({ key: p, held: p.phase === "carried" })))) healPiece(p);
       }
     },
     /** The page's reading and classifier, shared with targeting (Section 5.11): normalized once. */
@@ -885,9 +898,10 @@ export const createProps = (o: PropsOptions) => {
         if (grabAt(x, y)) return;
       }
     },
-    /** One fixed step, after the wizard's. A resting broken word out of `view` (document px) heals at once. */
-    step(wizard: Wizard, view?: PageBox) {
+    /** One fixed step, after the wizard's. */
+    step(wizard: Wizard) {
       wizardAt = wizard;
+      stepCount++;
       if (!physics) return;
       for (const p of props.values()) {
         // Still in the hand while a throw waits for its answer: a kinematic body left alone keeps its last velocity.
@@ -908,24 +922,33 @@ export const createProps = (o: PropsOptions) => {
         }
         return !holes.blocked(p.hole, boxes);
       };
-      // Pieces (L8): never taken away while in use; home once idle for healAfter and out of view.
+      // Pieces (L8): never taken away while the player is here, except at the cap: then the
+      // oldest one not in use, the farthest from him among equals, goes home to make room.
       if (pieces) {
-        const zone = pieces.zoneOf(wizard);
-        const ground = groundOf(wizard);
         const all = [...props.values()].filter((q) => q.body !== null);
-        for (const p of all) {
-          if (!p.piece || p.body === null) continue;
-          const box = boxOf(p);
-          const use = useOf({
-            box,
-            held: p.phase === "carried",
-            stoodOn: ground?.kind === "prop" && ground.id === p.body,
-            wizard: { x: wizard.x, y: wizard.y, w: wizard.w, h: wizard.h },
-            others: all.filter((q) => q !== p).map(boxOf),
-            zone,
+        const loose = all.filter((p) => p.piece);
+        const atCap = all.length >= o.physics.maxDynamicProps || props.size >= MAX_DRAWN_PROPS;
+        if (atCap && loose.length > 0) {
+          const ground = groundOf(wizard);
+          const him = { x: wizard.x, y: wizard.y, w: wizard.w, h: wizard.h };
+          const boxes = new Map(all.map((q) => [q, boxOf(q)] as const));
+          const pick = healAtCap({
+            atCap,
+            wizard: him,
+            pieces: loose.map((p) => ({
+              key: p,
+              looseSince: p.looseSince ?? 0,
+              box: boxes.get(p)!,
+              use: useOf({
+                box: boxes.get(p)!,
+                held: p.phase === "carried",
+                stoodOn: ground?.kind === "prop" && ground.id === p.body,
+                wizard: him,
+                others: all.filter((q) => q !== p).map((q) => boxes.get(q)!),
+              }),
+            })),
           });
-          p.idle = idleAfter(p.idle ?? 0, use, STEP_S);
-          if (healsNow(p.idle, o.healAfterS(), view === undefined || near(box, view))) healPiece(p);
+          if (pick) healPiece(pick);
         }
       }
       for (const p of [...props.values()]) {
