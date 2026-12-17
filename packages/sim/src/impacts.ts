@@ -54,10 +54,22 @@ export const landingMass = (t: PiecePhysics, tuning: Tuning, wordDensity: number
  * How far he has dropped: the top of his time in the air, kept from when he last left
  * the ground, a ledge or a wall, read at a landing.
  */
-export type DropWatch = { top: number | null };
-export const createDropWatch = (): DropWatch => ({ top: null });
-/** After each wizard step: where his fall began (null on the ground). */
+export type DropWatch = { top: number | null; last: { x: number; y: number } | null };
+export const createDropWatch = (): DropWatch => ({ top: null, last: null });
+/**
+ * Farther than he can move in one step, px: a teleport (placed, respawned, carried by a
+ * reflow), never a fall. The controller caps a fall at maxFallSpeed (1100 px/s, 18 px a step).
+ */
+export const TELEPORT_PX = 64;
+/** Forget the fall: respawn, placement and a level change start a fresh one. */
+export const resetDrop = (watch: DropWatch): void => {
+  watch.top = null;
+  watch.last = null;
+};
+/** After each wizard step: where his fall began (null on the ground; a teleport starts it again). */
 export const watchDrop = (watch: DropWatch, w: Wizard): void => {
+  if (watch.last && Math.hypot(w.x - watch.last.x, w.y - watch.last.y) > TELEPORT_PX) watch.top = null;
+  watch.last = { x: w.x, y: w.y };
   watch.top = w.contact.kind === "air" ? Math.min(watch.top ?? w.y, w.y) : null;
 };
 
@@ -67,7 +79,8 @@ export const watchDrop = (watch: DropWatch, w: Wizard): void => {
  * fall from where it began, never less than his velocity now.
  */
 export const landingRecord = (landing: Landing, watch: DropWatch, w: Wizard, tuning: Tuning, t: PiecePhysics, wordDensity: number): StrikeRecord => {
-  const drop = watch.top === null ? 0 : Math.max(0, landing.y - (watch.top + w.h));
+  // How far he fell: to his feet on a landing, to his top when his hands catch a ledge.
+  const drop = watch.top === null ? 0 : Math.max(0, landing.y - (watch.top + (landing.by === "hands" ? 0 : w.h)));
   const closing = Math.max(landing.vy, Math.sqrt(2 * tuning.gravity * tuning.fallGravityMultiplier * drop));
   const x = (landing.x0 + landing.x1) / 2;
   return {
@@ -102,6 +115,6 @@ export const createLandingJudge = (o: {
   const g = tuning.gravity * tuning.fallGravityMultiplier;
   const closing = Math.max(0, record.v.y - result.taken / record.mass);
   w.vy = Math.min(w.vy, closing);
-  o.watch.top = landing.y - w.h - (closing * closing) / (2 * g);
+  o.watch.top = landing.y - (landing.by === "hands" ? 0 : w.h) - (closing * closing) / (2 * g);
   return true;
 };

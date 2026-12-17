@@ -67,6 +67,22 @@ describe("L1: one owner per piece of the page", () => {
   });
 });
 
+describe("a break commits only over the text it was read with", () => {
+  it("a loose word whose text changed on the page since its read is refused: no claim, still live for the next read", () => {
+    let text = "word";
+    const atom = { key: "a", interval: { block: "f:0", start: 0, end: 4 }, unchanged: () => text === "word" };
+    const ledger = createLedger();
+    const live = new Map([["a", atom]]);
+    text = "WORD"; // a script rewrote it
+    expect(claimLoose(ledger, live, "piece:1", ["a"])).toBeNull();
+    expect(ledger.ownerOf(atom.interval)).toBeNull();
+    expect(live.has("a")).toBe(true);
+    text = "word";
+    expect(claimLoose(ledger, live, "piece:1", ["a"])).toEqual([atom]);
+    expect(ledger.ownerOf(atom.interval)).toBe("piece:1");
+  });
+});
+
 describe("L7: a new layout epoch", () => {
   it("law test 7: a resize heals far, unheld loose pieces and keeps held ones and those in the zone", () => {
     const zone: Box = { x: 0, y: 0, w: 520, h: 240 };

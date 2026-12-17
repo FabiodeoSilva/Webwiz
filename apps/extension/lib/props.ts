@@ -771,7 +771,8 @@ export const createProps = (o: PropsOptions) => {
     if (!physics || !pieces) return;
     const events = physics.takeEvents();
     if (events.length === 0) return;
-    const { loosened, splits } = pieces.take(events);
+    const { loosened, splits, refused } = pieces.take(events);
+    for (const body of refused) physics.removeProp(body); // never a body with no hole and no owner
     for (const l of loosened) {
       const atoms = l.words.map((word) => {
         const hole = holes.openText(word.ranges, word.rects);
