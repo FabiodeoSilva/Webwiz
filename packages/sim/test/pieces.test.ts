@@ -16,6 +16,7 @@ import {
   createPhysics,
   createWorld,
   kickRecord,
+  resetDrop,
   step,
   watchDrop,
   type NewAtom,
@@ -308,6 +309,137 @@ describe("P1 under the laws: live words as compound bodies", () => {
     expect(s.world.wizard.y + s.world.wizard.h).toBe(LINE_TOPS[1]); // the line below
     expect(s.world.wizard.airJumpsLeft).toBe(WIZ.airJumps);
     checkLaws(s);
+  });
+
+  describe("judged ledge catches and collapses (ported from the closed #155–#156 stack, each planted)", () => {
+    // Wide words and weak cohesion, as in law test 6: the struck word goes alone.
+    const weak = { ...PIECES, cohesionSpeed: 50, hardLandingDropPx: 60 };
+    /** He falls beside a line's end, his top `drop` px above it, with nothing pressed. */
+    const besideEnd = (side: -1 | 1, drop: number, pieces = weak) => {
+      const s = scene({ widths: [90], pieces, spawnX: side === 1 ? 100 - WIZ.wizardWidth - 2 : 902 });
+      Object.assign(s.world.wizard, { y: LINE_TOPS[0]! - drop, vx: 0, vy: 0 });
+      s.world.wizard.airJumpsLeft = 0;
+      return s;
+    };
+    const endWord = (side: -1 | 1) => (side === 1 ? "0:0" : "0:8");
+
+    for (const side of [1, -1] as const) {
+      it(`a hard catch on a line's ${side === 1 ? "left" : "right"} end breaks its end word: no hang there, no air jump back, still falling`, () => {
+        const s = besideEnd(side, 400);
+        let caughtTop = false;
+        for (let i = 0; i < 60 && !s.loose().some((e) => e.atoms.includes(endWord(side))); i++) {
+          s.tick();
+          const c = s.world.wizard.contact;
+          if (c.kind === "ledge" && c.corner.y === LINE_TOPS[0]) caughtTop = true;
+        }
+        expect(s.loose().some((e) => e.atoms.includes(endWord(side)))).toBe(true);
+        expect(caughtTop).toBe(false); // the top line's end never held him
+        const c = s.world.wizard.contact;
+        expect(c.kind === "ledge" && c.corner.y === LINE_TOPS[0]).toBe(false);
+        expect(s.world.wizard.airJumpsLeft).toBe(0); // a catch that broke gives nothing back
+        checkLaws(s);
+      });
+    }
+
+    it("an ordinary catch (a short fall) holds and breaks nothing", () => {
+      for (const side of [1, -1] as const) {
+        const s = besideEnd(side, 60, PIECES);
+        for (let i = 0; i < 60 && s.world.wizard.contact.kind !== "ledge"; i++) s.tick();
+        const c = s.world.wizard.contact;
+        expect(c.kind === "ledge" && c.corner.y === LINE_TOPS[0] && c.side === side).toBe(true);
+        expect(s.loose()).toEqual([]);
+      }
+    });
+
+    it("a narrow hole leaves support: the word under the middle of his feet breaks and he lands on the rest of the line", () => {
+      // Words 22 px wide under his 54 px feet: the struck one goes, its neighbours hold him.
+      const s = scene({ widths: [22], spawnX: 200, spawnY: LINE_TOPS[0]! - 400, pieces: { ...weak, maxPieces: 400 } });
+      for (let i = 0; i < 120 && s.loose().length === 0; i++) s.tick();
+      expect(s.loose().length).toBeGreaterThan(0);
+      for (let i = 0; i < 5 && s.world.wizard.contact.kind !== "ground"; i++) s.tick();
+      expect(s.world.wizard.contact.kind).toBe("ground");
+      expect(s.world.wizard.y + s.world.wizard.h).toBe(LINE_TOPS[0]); // the same line, either side of the hole
+      checkLaws(s);
+    });
+
+    it("another line at the same height still holds him when the one struck breaks", () => {
+      const lv = level({
+        width: 1000,
+        height: 1200,
+        platforms: [
+          { x0: 100, x1: 300, y: 400, blockId: 0, charStart: 0, charEnd: 10, kind: "line" },
+          { x0: 300, x1: 600, y: 400, blockId: 1, charStart: 0, charEnd: 10, kind: "line" },
+          { x0: 100, x1: 900, y: 700, blockId: 2, charStart: 0, charEnd: 10, kind: "line" },
+        ],
+      });
+      const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(1), pieces: weak });
+      physics.addCompound([{ key: "w", x: 260, y: 411, w: 80, h: 18 }]); // the end of the first line, under his feet's middle
+      const world = createWorld(lv, WIZ, { x: 290 - WIZ.wizardWidth / 2, y: 0 }); // feet over both lines, their middle over the word
+      const watch = createDropWatch();
+      let broke = false;
+      world.judge = createLandingJudge({
+        world,
+        physics,
+        watch,
+        pieces: weak,
+        wordDensity: DENSITY,
+        onLoose: () => {
+          broke = physics.takeEvents().some((e) => e.kind === "loose");
+          lv.addHole(1, [{ x: 220, y: 402, w: 80, h: 18 }]);
+        },
+      });
+      for (let i = 0; i < 120 && world.wizard.contact.kind !== "ground"; i++) {
+        physics.step();
+        step(world, [], FIXED_DT);
+        watchDrop(watch, world.wizard);
+      }
+      expect(broke).toBe(true);
+      expect(world.wizard.contact).toMatchObject({ kind: "ground", surface: { kind: "platform", id: 1 } }); // the second line, same height
+      expect(world.wizard.y + world.wizard.h).toBe(400);
+    });
+
+    it("falling debris never stops his fall: he lands on the line below, not on the word falling with him", () => {
+      const s = scene({ spawnX: 480, spawnY: LINE_TOPS[0]! - 400, widths: [90], pieces: weak });
+      for (let i = 0; i < 120 && s.loose().length === 0; i++) s.tick();
+      expect(s.loose().length).toBeGreaterThan(0);
+      for (let i = 0; i < 60 && s.world.wizard.contact.kind !== "ground"; i++) s.tick();
+      expect(s.world.wizard.contact).toMatchObject({ kind: "ground", surface: { kind: "platform" } });
+      expect(s.world.wizard.y + s.world.wizard.h).toBeGreaterThan(LINE_TOPS[0]!);
+      checkLaws(s);
+    });
+
+    it("a jump made right after the break is never pulled back, and the break neither spends nor refills an air jump", () => {
+      const s = scene({ spawnX: 480, spawnY: LINE_TOPS[0]! - 400, widths: [90], pieces: weak });
+      s.world.wizard.airJumpsLeft = 1;
+      for (let i = 0; i < 120 && s.loose().length === 0; i++) s.tick();
+      expect(s.loose().length).toBeGreaterThan(0);
+      expect(s.world.wizard.airJumpsLeft).toBe(1);
+      s.tick([{ t: "jump", down: true }]);
+      expect(s.world.wizard.vy).toBeLessThan(0);
+      const y = s.world.wizard.y;
+      s.tick([{ t: "jump", down: false }]);
+      s.tick();
+      expect(s.world.wizard.y).toBeLessThan(y); // still going up
+      expect(s.world.wizard.airJumpsLeft).toBe(0);
+    });
+  });
+
+  it("the drop watch forgets a fall across a teleport (placed, respawned, a reflow) and on reset", () => {
+    const s = scene();
+    const w = s.world.wizard;
+    const watch = createDropWatch();
+    Object.assign(w, { contact: { kind: "air" }, y: 100 });
+    watchDrop(watch, w);
+    w.y = 110;
+    watchDrop(watch, w);
+    expect(watch.top).toBe(100); // a fall: its top is kept
+    w.y = 600; // placed far below, still in the air
+    watchDrop(watch, w);
+    expect(watch.top).toBe(600); // not a 500 px fall
+    w.y = 610;
+    watchDrop(watch, w);
+    resetDrop(watch);
+    expect(watch).toEqual({ top: null, last: null });
   });
 
   it("a kick breaks the word at the boot, along the kick and up; one kick, one strike", () => {

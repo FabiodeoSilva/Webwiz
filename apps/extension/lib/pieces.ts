@@ -170,7 +170,9 @@ export const createPieces = (o: PiecesOptions) => {
         const target: GrabTarget = { kind: "word", el: holder, box: b, anchor, text: block.text.slice(word.start, word.end), word: { start: word.start, end: word.end } };
         const snapshot = o.snapshot(target, reading);
         if (!snapshot) continue;
-        out.set(key, { key, interval, anchor, box: b, ranges, rects, snapshot, line: p.id });
+        const text = ranges.map((r) => r.toString()).join("");
+        const unchanged = () => ranges.map((r) => r.toString()).join("") === text; // text only, no layout read
+        out.set(key, { key, interval, unchanged, anchor, box: b, ranges, rects, snapshot, line: p.id });
       }
     }
     const d = (t: LiveWord) => Math.hypot(t.box.x + t.box.w / 2 - c.x, t.box.y + t.box.h / 2 - c.y);
@@ -233,9 +235,11 @@ export const createPieces = (o: PiecesOptions) => {
      * remembered; words that came off are claimed for their body (L1) and handed back to
      * open their holes now (L2); a split moves words, and their claims, to the new body.
      */
-    take(events: readonly PieceEvent[]): { loosened: Loosened[]; splits: { from: number; body: number }[] } {
+    take(events: readonly PieceEvent[]): { loosened: Loosened[]; splits: { from: number; body: number }[]; refused: number[] } {
       const loosened: Loosened[] = [];
       const splits: { from: number; body: number }[] = [];
+      /** Loose bodies whose words can't leave the page (claimed elsewhere, or their text changed): the caller drops them. */
+      const refused: number[] = [];
       for (const e of events) {
         if (e.kind === "cracked") {
           cracked.add(e.atom);
@@ -245,7 +249,11 @@ export const createPieces = (o: PiecesOptions) => {
           counts.cut++;
         } else if (e.kind === "loose") {
           const words = e.atoms.map((k) => live.get(k));
-          if (words.some((x) => x === undefined) || !claimLoose(o.ledger, live, pieceOwner(e.id), e.atoms)) continue;
+          if (words.some((x) => x === undefined) || !claimLoose(o.ledger, live, pieceOwner(e.id), e.atoms)) {
+            refused.push(e.id);
+            dirty = true; // read the zone again: the page there isn't what it was
+            continue;
+          }
           loose.set(e.id, words as LiveWord[]);
           counts.freed += words.length;
           loosened.push({ body: e.id, words: words as LiveWord[] });
@@ -261,7 +269,7 @@ export const createPieces = (o: PiecesOptions) => {
           splits.push({ from: e.from, body: e.id });
         }
       }
-      return { loosened, splits };
+      return { loosened, splits, refused };
     },
     /** The words a loose body carries. */
     wordsOf: (body: number): LiveWord[] => loose.get(body) ?? [],

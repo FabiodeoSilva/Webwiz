@@ -177,8 +177,14 @@ export type World = {
   judge?: (landing: Landing) => boolean;
 };
 
-/** A landing about to resolve (L6): the platform, the feet's span and height, and the closing velocity, px/s. */
-export type Landing = { platformId: number; x0: number; x1: number; y: number; vx: number; vy: number };
+/**
+ * A landing about to resolve (L6): the platform, the span that meets it and its height,
+ * and the closing velocity, px/s. `by` is what meets it: his feet, or his hands catching
+ * a ledge (the line's end, `LEDGE_GRIP_PX` of it).
+ */
+export type Landing = { platformId: number; x0: number; x1: number; y: number; vx: number; vy: number; by: "feet" | "hands" };
+/** How much of a line's end his hands take when he catches it as a ledge, px. */
+export const LEDGE_GRIP_PX = 8;
 /** How many times a step looks again for ground after a judged landing broke its support. */
 const LAND_RETRIES = 3;
 
@@ -718,15 +724,24 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
         if (land && land.ground.kind !== "prop") onProp = null;
         if (!world.judge || !land || land.ground.kind !== "platform" || judged.has(land.ground.id) || tries >= LAND_RETRIES) break;
         judged.add(land.ground.id);
-        if (!world.judge({ platformId: land.ground.id, x0: w.x, x1: w.x + w.w, y: land.y, vx: w.vx, vy: w.vy })) break;
+        if (!world.judge({ platformId: land.ground.id, x0: w.x, x1: w.x + w.w, y: land.y, vx: w.vx, vy: w.vy, by: "feet" })) break;
       }
       // Falling past a ledge catches it, unless down is held, he's crouched (B4-02), he just let go of one, or he
       // presses away from that ledge's side (B2-02: toward it, or neither way, catches).
       // Passed in this step: one level with his top already was passed in the last (or
       // is where a lost ledge left him: a different element there isn't caught, B2-05).
-      const catchable =
-        !land && !held.crouch && w.ledgeLock === 0 && w.posture === "stand" ? ledgesIn(world, w.y, ny, t.ledgeReach).filter((h) => h.y > w.y + TOUCH_PX && held.x !== -h.side) : [];
-      const hit = catchable.reduce<LedgeHit | null>((best, h) => (!best || h.y < best.y || (h.y === best.y && h.side < best.side) ? h : best), null);
+      // A catch on a line's end is judged like a landing (L6): his hands strike the end; one
+      // that breaks it is no ledge, and he looks again on what's left, still falling.
+      let hit: LedgeHit | null = null;
+      for (let tries = 0; !land && !held.crouch && w.ledgeLock === 0 && w.posture === "stand"; tries++) {
+        const catchable = ledgesIn(world, w.y, ny, t.ledgeReach).filter((h) => h.y > w.y + TOUCH_PX && held.x !== -h.side);
+        hit = catchable.reduce<LedgeHit | null>((best, h) => (!best || h.y < best.y || (h.y === best.y && h.side < best.side) ? h : best), null);
+        if (!world.judge || !hit || hit.surface.kind !== "platform" || judged.has(hit.surface.id) || tries >= LAND_RETRIES) break;
+        judged.add(hit.surface.id);
+        const [x0, x1] = hit.side === 1 ? [hit.x, hit.x + LEDGE_GRIP_PX] : [hit.x - LEDGE_GRIP_PX, hit.x];
+        if (!world.judge({ platformId: hit.surface.id, x0, x1, y: hit.y, vx: w.vx, vy: w.vy, by: "hands" })) break;
+        hit = null;
+      }
       if (hit) {
         w.x = hit.side === 1 ? hit.x - w.w : hit.x;
         ny = hit.y;
