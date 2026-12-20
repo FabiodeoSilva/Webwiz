@@ -18,11 +18,32 @@
 // Layout is read here (rects, selectors), so every call runs in the task after the
 // frame (ADR-019).
 import { graphemeStarts, structuralPath, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
-import { HOLE_HIGHLIGHT, HOLE_SHEET_MARKER, MAX_HIDDEN_ELEMENTS, holeStylesheet } from "@webwiz/protocol";
+import { HOLE_HIGHLIGHT, HOLE_SELECTOR, HOLE_SHEET_MARKER, MAX_HIDDEN_ELEMENTS, holeStylesheet } from "@webwiz/protocol";
 import { createHoleCatcher, createHoleCatcherPool, type DocumentLayer, type HoleCatcher, type PageBox } from "@webwiz/render";
 import type { HoleRect, Level } from "@webwiz/sim";
+import type { RuleSourceRecord } from "./source";
 
-type Source = { kind: "text"; ranges: Range[] } | { kind: "element"; el: Element; selector: string };
+type Source = { kind: "text"; ranges: Range[] } | { kind: "element"; el: Element; selector: string } | RuleSourceRecord;
+
+/** Preserve the unbroken spans of an empty HR via one clip polygon. Its top
+ * edge connects the visible rectangles with zero-area bridges. No page text
+ * or unverified CSS can enter this rule; it never changes layout dimensions. */
+export const ruleClip = (selector: string, spans: readonly { from: number; to: number }[]): string => {
+  if (selector.length > 512 || !HOLE_SELECTOR.test(selector)) throw new Error("invalid rule selector");
+  const points: string[] = [];
+  const x = (n: number) => `${(100 * n).toFixed(5)}%`;
+  let end = 0;
+  const keep = (a: number, b: number) => {
+    if (b > a) points.push(`${x(a)} 0%`, `${x(a)} 100%`, `${x(b)} 100%`, `${x(b)} 0%`);
+  };
+  for (const s of [...spans].sort((a, b) => a.from - b.from)) {
+    if (!(Number.isFinite(s.from) && Number.isFinite(s.to) && 0 <= s.from && s.from < s.to && s.to <= 1)) throw new Error("invalid rule span");
+    keep(end, s.from);
+    end = Math.max(end, s.to);
+  }
+  keep(end, 1);
+  return `${selector} { clip-path: polygon(${points.length ? points.join(", ") : "0 0, 0 0, 0 0"}) !important; }`;
+};
 type Hole = { id: number; source: Source; rects: HoleRect[]; catcher: HoleCatcher | null }; // null: pooled ephemeral source
 
 export type HolesOptions = {
@@ -107,9 +128,11 @@ export const createHoles = (o: HolesOptions) => {
   };
 
   const measure = (source: Source): HoleRect[] => {
-    if (source.kind === "element") {
+    if (source.kind !== "text") {
       const r = source.el.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 ? [toPage(r)] : [];
+      if (!(r.width > 0 && r.height > 0)) return [];
+      const b = toPage(r);
+      return source.kind === "rule" ? [{ ...b, x: b.x + b.w * source.from, w: b.w * (source.to - source.from) }] : [b];
     }
     return source.ranges.flatMap((range) => [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0).map(toPage));
   };
@@ -140,15 +163,22 @@ export const createHoles = (o: HolesOptions) => {
       return;
     }
     const hidden = [...holes.values()].flatMap((h) => (h.source.kind === "element" ? [h.source.selector] : []));
-    // The observer follows hidden elements only: text holes are ranges, which follow their text by themselves.
-    if (hidden.length > 0 && !observing) {
+    const ruleGroups = new Map<string, RuleSourceRecord[]>();
+    for (const h of holes.values()) if (h.source.kind === "rule") {
+      const group = ruleGroups.get(h.source.selector) ?? [];
+      group.push(h.source);
+      ruleGroups.set(h.source.selector, group);
+    }
+    // The observer follows hidden or clipped elements; text holes are ranges.
+    const elements = hidden.length + ruleGroups.size;
+    if (elements > 0 && !observing) {
       observer.observe(o.doc.body, { childList: true, subtree: true });
       observing = true;
-    } else if (hidden.length === 0 && observing) {
+    } else if (elements === 0 && observing) {
       observer.disconnect();
       observing = false;
     }
-    const css = `${HOLE_SHEET_MARKER}\n${holeStylesheet(hidden)}`;
+    const css = [HOLE_SHEET_MARKER, holeStylesheet(hidden), ...[...ruleGroups].map(([selector, spans]) => ruleClip(selector, spans))].join("\n");
     if (sheet === null) {
       sheet = new CSSStyleSheet();
       sheet.replaceSync(css);
@@ -188,9 +218,9 @@ export const createHoles = (o: HolesOptions) => {
     const lost: number[] = [];
     let moved = false;
     for (const hole of holes.values()) {
-      if (hole.source.kind !== "element") continue;
+      if (hole.source.kind === "text") continue;
       const selector = hole.source.el.isConnected ? selectorOf(hole.source.el) : null;
-      if (!selector) lost.push(hole.id);
+      if (!selector || selector.length > 512) lost.push(hole.id);
       else if (selector !== hole.source.selector) {
         hole.source.selector = selector;
         moved = true;
@@ -318,6 +348,24 @@ export const createHoles = (o: HolesOptions) => {
       syncSheet();
       return hole.id;
     },
+    /** A measured HR fragment leaves only its own stripe, using the same
+     * pooled geometry and adopted sheet as text pieces. No layout read. */
+    openRule(source: RuleSourceRecord, rects: readonly HoleRect[]): number | null {
+      if (dropped || !source.el.isConnected || source.el.localName !== "hr" ||
+          selectorOf(source.el) !== source.selector || source.selector.length > 512 ||
+          !(Number.isFinite(source.from) && Number.isFinite(source.to) && 0 <= source.from && source.from < source.to && source.to <= 1) ||
+          rects.length !== 1 || [...holes.values()].some((h) => h.source.kind === "rule" && h.source.el === source.el && h.source.from < source.to && source.from < h.source.to)) {
+        refused++;
+        return null;
+      }
+      const hole: Hole = { id: nextId++, source: { ...source }, rects: rects.map((r) => ({ ...r })), catcher: null };
+      if (!pool.set(hole.id, hole.rects)) { refused++; return null; }
+      holes.set(hole.id, hole);
+      place(hole);
+      syncSheet();
+      return hole.id;
+    },
+    ruleMasked: (el: Element) => [...holes.values()].some((h) => h.source.kind === "rule" && h.source.el === el),
     close,
     pooledRemaining: pool.remaining,
     batchPooled: pool.batch,
@@ -342,9 +390,9 @@ export const createHoles = (o: HolesOptions) => {
       const lost: number[] = [];
       const measured: { hole: Hole; selector: string | null; rects: HoleRect[] }[] = [];
       for (const hole of holes.values()) {
-        const selector = hole.source.kind === "element"
+        const selector = hole.source.kind !== "text"
           ? (hole.source.el.isConnected ? selectorOf(hole.source.el) : null) : null;
-        if (hole.source.kind === "element" && !selector) {
+        if (hole.source.kind !== "text" && (!selector || selector.length > 512)) {
           lost.push(hole.id);
           continue;
         }
@@ -362,7 +410,7 @@ export const createHoles = (o: HolesOptions) => {
         if (!pool.replace(pooled)) throw new Error("source-hole rectangle budget exceeded on reflow");
         for (const { hole, selector, rects } of measured) {
           if (holes.get(hole.id) !== hole) continue;
-          if (hole.source.kind === "element" && selector) hole.source.selector = selector;
+          if (hole.source.kind !== "text" && selector) hole.source.selector = selector;
           hole.rects = rects;
           place(hole);
         }

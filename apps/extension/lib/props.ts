@@ -44,6 +44,7 @@ import { commitDebrisPaint, rasterDebris } from "./debris-routing";
 import { claimGrab, createLedger } from "./ledger";
 import { healOnEpoch, near, pickAtCap, TOUCH_SLACK_PX } from "./piece-heal";
 import { createPieces, type LiveWord, type PiecesStatus } from "./pieces";
+import { isRuleSource } from "./source";
 
 /** Objects the game mints for its local room carry this prefix, so they never collide
  * with IDs a room server mints (week 6, answer 7; ADR doc, ObjectId). */
@@ -217,6 +218,7 @@ export type PropsOptions = {
   pieces?: PiecePhysics;
   /** Letter-sized compounds are an opt-in playtest, not a saved mode. */
   physicalLetters?: boolean;
+  physicalRules?: boolean;
   /** Experimental playtest/e2e only; default keeps native selectable DOM props. */
   debrisCanvas?: boolean;
   debrisFault?(error: Error): void;
@@ -275,6 +277,8 @@ export const createProps = (o: PropsOptions) => {
     ? createPieces({
         tuning: o.pieces,
         letters: o.physicalLetters === true,
+        rules: o.physicalRules === true,
+        ruleMasked: holes.ruleMasked,
         read: () => read(),
         blockRefOf: (id) => o.blockRefOf?.(id) ?? null,
         taken: (box) => taken(box),
@@ -870,7 +874,14 @@ export const createProps = (o: PropsOptions) => {
    * holes now, from what the zone measured, and are drawn where their body is; a loose
    * body that split takes its words with it. No layout read, no room.
    */
-  const atomView = (word: LiveWord) => createPropView(o.layer, { ...itemLook(word.snapshot, emPx), w: word.box.w, h: word.box.h });
+  const atomView = (word: LiveWord) => {
+    const view = createPropView(o.layer, { ...itemLook(word.snapshot, emPx), w: word.box.w, h: word.box.h });
+    if (isRuleSource(word.source)) {
+      view.el.classList.remove("text");
+      view.el.style.backgroundColor = word.source.color;
+    }
+    return view;
+  };
   const absorb = () => {
     if (!physics || !pieces) return;
     const events = physics.takeEvents();
@@ -880,7 +891,7 @@ export const createProps = (o: PropsOptions) => {
     for (const body of refused) abortBody(body, false);
     for (const l of loosened) {
       const atoms = holes.batchPooled(() => publishBody(l.words, {
-        open: (word) => holes.openText(word.ranges, word.rects),
+        open: (word) => isRuleSource(word.source) ? holes.openRule(word.source, word.rects) : holes.openText(word.ranges, word.rects),
         close: (hole) => holes.close(hole),
         view: atomView,
       }));

@@ -373,8 +373,9 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     disposables.add(saveRun);
     /** The level in play, for anchors from the level (set each frame). */
     let levelNow: Level | null = null;
-    const physicalLetters = (import.meta.env.MODE === "playtest" || import.meta.env.MODE === "e2e") &&
-      (import.meta.env as Record<string, string | undefined>)["WXT_PHYSICAL_LETTERS"] === "1";
+    const physicsPreview = import.meta.env.MODE === "playtest" || import.meta.env.MODE === "e2e";
+    const physicalRules = physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PHYSICAL_RULES"] === "1";
+    const physicalLetters = physicalRules || (physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PHYSICAL_LETTERS"] === "1");
     const props = createProps({
       doc,
       page,
@@ -388,7 +389,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       debrisCanvas: import.meta.env.MODE === "playtest" && (import.meta.env as Record<string, string | undefined>)["WXT_DEBRIS_CANVAS"] === "1",
       debrisFault: crashed,
       // Physics P1: the words around the wizard are live (weld and break); never on a special page.
-      ...(page ? { pieces: physicalLetters ? LETTER_PIECE_PHYSICS : DEFAULT_PIECE_PHYSICS, physicalLetters } : {}),
+      ...(page ? { pieces: physicalLetters ? LETTER_PIECE_PHYSICS : DEFAULT_PIECE_PHYSICS, physicalLetters, physicalRules } : {}),
       blockRefOf: (id) => play?.blocks.refOf(id) ?? null,
       gravityPx: DEFAULT_TUNING.gravity,
       now: () => win.performance.now(),

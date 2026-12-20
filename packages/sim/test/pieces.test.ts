@@ -475,6 +475,19 @@ describe("P1 under the laws: live words as compound bodies", () => {
       expect(run(-1.15, true)).toEqual(["b", "c", "d"]);
     });
 
+    it("a one-pixel rule snaps under a blow that a two-pixel rule survives", () => {
+      const run = (h: number) => {
+        const s = scene({ pieces: { ...PIECES, minAreaPx2: 120 } });
+        const id = s.physics.addCompound([0, 1, 2].map((i) => ({ key: `r${i}`, x: 330 + i * 24, y: 300, w: 24, h, material: "rule" })))!;
+        const hit = s.physics.strike(blow({ x: 330, y: 280 }, { x: 330, y: 301 }, 95, 1));
+        expect(hit.hit).toBe("piece");
+        const events = s.physics.takeEvents();
+        return { loose: s.physics.compounds().loose.includes(id), cuts: events.filter((e) => e.kind === "cut").length };
+      };
+      expect(run(1)).toEqual({ loose: true, cuts: 1 });
+      expect(run(2)).toEqual({ loose: false, cuts: 0 });
+    });
+
     it("a split takes a body from the budget: with none left, the loose compound stays whole", () => {
       const splits = (bodies: number) => {
         const s = scene();

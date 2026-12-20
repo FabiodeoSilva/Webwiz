@@ -64,7 +64,7 @@ const PUSH_MAX_PX_S = 1000;
 export type NewProp = { kind: PropKind; x: number; y: number; w: number; h: number };
 
 /** A word of a live run (docs/plans/physics.md, P1): its key, centre and size, document px. */
-export type NewAtom = { key: string; x: number; y: number; w: number; h: number };
+export type NewAtom = { key: string; x: number; y: number; w: number; h: number; material?: "rule" };
 /** A live word where it is now: centre, size, angle, and whether its attachment to the page holds. */
 export type AtomState = { key: string; x: number; y: number; w: number; h: number; angle: number; attached: boolean };
 /**
@@ -445,7 +445,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
   // part left with no attachment is loose: the same body and id, now dynamic, a prop
   // (L2). A loose compound splits the same way under its contact impulses.
   /** An atom: its place in its body (lx, ly) and on the page when it was welded there (hx, hy: its home, for reattach). */
-  type Atom = { key: string; lx: number; ly: number; hx: number; hy: number; w: number; h: number; mass: number; attached: boolean };
+  type Atom = { key: string; lx: number; ly: number; hx: number; hy: number; w: number; h: number; mass: number; attached: boolean; material?: "rule" };
   type Compound = { id: number; body: Body; atoms: Atom[]; loose: boolean };
   const compounds = new Map<number, Compound>();
   const pieceEvents: PieceEvent[] = [];
@@ -456,9 +456,10 @@ export const createPhysics = (opts: PhysicsOptions) => {
   const atomMass = (w: number, h: number) => (w * h * physics.density.word) / (PX_PER_M * PX_PER_M);
   const floorMass = () => ((opts.pieces?.minAreaPx2 ?? 0) * physics.density.word) / (PX_PER_M * PX_PER_M);
   /** What an atom's attachment holds, kg·px/s. */
-  const attachStrength = (a: Atom) => Math.max(a.mass, floorMass()) * pieceTuning().attachSpeed;
+  const attachStrength = (a: Atom) => Math.max(a.mass, floorMass() * (a.material === "rule" ? a.h : 1)) * pieceTuning().attachSpeed;
   /** What the boundary between two neighbouring atoms holds, kg·px/s·px (a bending moment). */
-  const cohesionStrength = (a: Atom, b: Atom) => Math.max(Math.min(a.mass, b.mass), floorMass()) * pieceTuning().cohesionSpeed * Math.min(a.h, b.h);
+  const bondMass = (a: Atom, b: Atom) => a.material === "rule" && b.material === "rule" ? Math.min(a.mass, b.mass) : Math.max(Math.min(a.mass, b.mass), floorMass());
+  const cohesionStrength = (a: Atom, b: Atom) => bondMass(a, b) * pieceTuning().cohesionSpeed * Math.min(a.h, b.h);
   /** This call's gate, and what's left of its budget (spent as compounds come off and split). */
   let gate: FractureGate = OPEN_GATE;
   let budgetLeft = { bodies: Infinity, atoms: Infinity, rects: Infinity };
@@ -544,7 +545,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     if (atoms.length === 0 || attachedAtomCount() + atoms.length > t.maxPieces) return null;
     for (const a of atoms) if (!(a.w > 0 && a.h > 0)) throw new Error("addCompound: w and h must be positive");
     return attachedCompound(
-      atoms.map((a, i) => ({ key: a.key, lx: a.x, ly: a.y, hx: a.x, hy: a.y, w: a.w, h: a.h, mass: atomMass(a.w, a.h), attached: attached?.[i] ?? true })),
+      atoms.map((a, i) => ({ key: a.key, lx: a.x, ly: a.y, hx: a.x, hy: a.y, w: a.w, h: a.h, mass: atomMass(a.w, a.h), attached: attached?.[i] ?? true, ...(a.material ? { material: a.material } : {}) })),
       0,
       0,
     );
@@ -976,7 +977,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
         }
         const bend = Math.abs(moment) / cohesionStrength(atoms[b]!, atoms[b + 1]!);
         const slip = axialSpeed !== undefined && axialSpeed > 0
-          ? Math.abs(axial) / (Math.max(Math.min(atoms[b]!.mass, atoms[b + 1]!.mass), floorMass()) * axialSpeed)
+          ? Math.abs(axial) / (bondMass(atoms[b]!, atoms[b + 1]!) * axialSpeed)
           : 0;
         const ratio = Math.max(bend, slip);
         if (ratio > 1 && (!worst || ratio > worst.ratio)) worst = { b, ratio };

@@ -8,18 +8,21 @@
 //
 // Breakage (cracked attachments, cut boundaries) lasts while the layout does: a new
 // epoch (a real layout change, L7) drops it and the zone is read again, its words whole.
-import { REST_BLOCK_BASE, elementOf, graphemeStarts, langOf, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
+import { REST_BLOCK_BASE, elementOf, graphemeStarts, langOf, sourceOf, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
 import type { PiecePhysics } from "@webwiz/content";
 import type { Anchor, BlockRef, PropSnapshot } from "@webwiz/protocol";
 import { validHoleRect, type PageBox } from "@webwiz/render";
 import type { HoleRect, Level, NewAtom, PieceEvent, Physics, Wizard } from "@webwiz/sim";
 import { claimLoose, type Interval, type Ledger, type LiveAtom } from "./ledger";
-import { admissibleOf, recordSource, sourceIntact, type SourceRecord } from "./source";
+import { admissibleOf, isRuleSource, recordSource, sourceIntact, type SourceRecord } from "./source";
+import { measureRule } from "./rule-pieces";
 
 export type PiecesOptions = {
   tuning: PiecePhysics;
   /** P2 candidate: split verified plain words into immutable grapheme atoms. */
   letters?: boolean;
+  rules?: boolean;
+  ruleMasked?(el: Element): boolean;
   read(): Reading;
   /** The article's block for a platform's blockId (the scanner's), or null. */
   blockRefOf(blockId: number): BlockRef | null;
@@ -258,6 +261,26 @@ export const createPieces = (o: PiecesOptions) => {
       live.clear();
       const words = wordsIn(level, w).slice(0, o.tuning.maxPieces);
       const wanted: LiveWord[] = [];
+      if (o.rules) {
+        const zone = zoneOf(w);
+        const platforms = level.platformsIn(zone.x, zone.y, zone.x + zone.w, zone.y + zone.h).filter((p) => p.kind === "rule" && p.source !== undefined);
+        const doc = o.read().doc;
+        // Only the existing rule platforms in this zone qualify. Reserve a
+        // share of the existing atom budget, not an additional budget.
+        if (platforms.length) {
+          const bySource = new Map(platforms.map((p) => [p.source, p]));
+          const candidates = [...doc.querySelectorAll("hr")].flatMap((el) => {
+            const p = bySource.get(sourceOf(el));
+            return p ? measureRule(el, p, zone, generation, o.ruleMasked?.(el) ?? false, emPx) : [];
+          });
+          const c = centreOf(w);
+          const distance = (a: LiveWord) => Math.hypot(a.box.x + a.box.w / 2 - c.x, a.box.y + a.box.h / 2 - c.y);
+          for (const a of candidates.sort((a, b) => distance(a) - distance(b) || (a.key < b.key ? -1 : 1))) {
+            if (wanted.length >= Math.floor(o.tuning.maxPieces / 3)) break;
+            if (o.ledger.ownerOf(a.interval) === null && !o.taken(a.box)) wanted.push({ ...a, unchanged: () => sourceIntact(a.source, generation) });
+          }
+        }
+      }
       if (o.letters) {
         // Nearest whole cohorts first. Count glyphs, not words, and do not
         // admit a partial cohort just to fill the final few fixture slots.
@@ -269,7 +292,7 @@ export const createPieces = (o: PiecesOptions) => {
           for (const a of available) wanted.push({ ...a, unchanged: () => sourceIntact(a.source, generation) });
           if (wanted.length === o.tuning.maxPieces) break;
         }
-      } else wanted.push(...words);
+      } else wanted.push(...words.slice(0, o.tuning.maxPieces - wanted.length));
       const byLine = new Map<number, LiveWord[]>();
       for (const x of wanted) byLine.set(x.line, [...(byLine.get(x.line) ?? []), x]);
       for (const line of [...byLine.keys()].sort((a, b) => a - b)) {
@@ -277,7 +300,7 @@ export const createPieces = (o: PiecesOptions) => {
         let run: LiveWord[] = [];
         const flush = () => {
           if (run.length === 0) return;
-          const atoms: NewAtom[] = run.map((x) => ({ key: x.key, x: x.box.x + x.box.w / 2, y: x.box.y + x.box.h / 2, w: x.box.w, h: x.box.h }));
+          const atoms: NewAtom[] = run.map((x) => ({ key: x.key, x: x.box.x + x.box.w / 2, y: x.box.y + x.box.h / 2, w: x.box.w, h: x.box.h, ...(isRuleSource(x.source) ? { material: "rule" as const } : {}) }));
           const id = physics.addCompound(atoms, run.map((x) => !cracked.has(x.key)));
           if (id !== null) for (const x of run) live.set(x.key, x);
           run = [];
@@ -286,7 +309,7 @@ export const createPieces = (o: PiecesOptions) => {
           const prev = run.at(-1);
           if (prev && (x.box.x - (prev.box.x + prev.box.w) > o.tuning.neighbourGapEm * emPx ||
               cutPairs.has(pairKey(prev.key, x.key)) ||
-              (o.letters && (prev.group !== x.group || prev.interval.end !== x.interval.start)))) flush();
+              ((o.letters || isRuleSource(x.source)) && (prev.group !== x.group || prev.interval.end !== x.interval.start)))) flush();
           run.push(x);
         }
         flush();

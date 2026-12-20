@@ -185,7 +185,7 @@ export const groupLines = (fragments: readonly Fragment[]): Line[] => {
 // a reflow and not a stranger in its place (B2-05).
 const sourceIds = new WeakMap<Element, number>();
 let nextSource = 1;
-const sourceOf = (el: Element | undefined): number | undefined => {
+export const sourceOf = (el: Element | undefined): number | undefined => {
   if (!el) return undefined;
   let id = sourceIds.get(el);
   if (id === undefined) sourceIds.set(el, (id = nextSource++));

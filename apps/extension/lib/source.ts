@@ -3,9 +3,10 @@
 // text alone never authorizes a break: the exact nodes must still be in the page and
 // still the containers of the word's ranges, no range collapsed, the text unchanged
 // code unit for code unit, and the geometry generation the one it was measured in.
+import { structuralPath } from "@webwiz/adapters";
 import type { Interval, Ledger } from "./ledger";
 
-export type SourceRecord = {
+export type TextSourceRecord = {
   ranges: readonly Range[];
   /** Each range's start and end node when it was read. */
   starts: readonly Node[];
@@ -15,7 +16,20 @@ export type SourceRecord = {
   generation: number;
 };
 
-export const recordSource = (ranges: readonly Range[], generation: number): SourceRecord => ({
+/** An empty, uniformly painted horizontal rule. Fractional span survives reflow. */
+export type RuleSourceRecord = {
+  kind: "rule";
+  el: Element;
+  selector: string;
+  from: number;
+  to: number;
+  color: string;
+  generation: number;
+};
+export type SourceRecord = TextSourceRecord | RuleSourceRecord;
+export const isRuleSource = (s: SourceRecord): s is RuleSourceRecord => "kind" in s;
+
+export const recordSource = (ranges: readonly Range[], generation: number): TextSourceRecord => ({
   ranges: [...ranges],
   starts: ranges.map((r) => r.startContainer),
   ends: ranges.map((r) => r.endContainer),
@@ -26,6 +40,7 @@ export const recordSource = (ranges: readonly Range[], generation: number): Sour
 /** Whether the word is still exactly what was read (DOM only: no layout read, no normalization). */
 export const sourceIntact = (s: SourceRecord, generation: number): boolean => {
   if (s.generation !== generation) return false;
+  if (isRuleSource(s)) return s.el.isConnected && s.el.localName === "hr" && structuralPath(s.el.ownerDocument, s.el) === s.selector;
   for (let i = 0; i < s.ranges.length; i++) {
     const r = s.ranges[i]!;
     const start = s.starts[i]!;
