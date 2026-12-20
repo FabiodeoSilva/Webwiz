@@ -33,10 +33,14 @@ for (const name of LONGEST) {
     const r = measureTunneling(level);
     console.log(
       `${name} tunneling at ${r.speedPx.toFixed(0)} px/s: ${r.passThroughs} pass-throughs in ${r.throws} throws onto ${r.lines} lines ` +
-        `(landed ${r.landed}, bounced or slid off ${r.other}; on lines ≥ ${WIDE_LINE_PX} px ${r.wideLanded} of ${r.wideThrows}; ${r.skippedInSolid} not thrown, starting inside a solid)`,
+        `(landed ${r.landed}, bounced or slid off ${r.other}, unsettled ${r.timeout}; on lines ≥ ${WIDE_LINE_PX} px ${r.wideLanded} of ${r.wideThrows}; ${r.skippedInSolid} not thrown, starting inside a solid)`,
     );
     // On a pass-through, keep the scanned Level: the measurement replays exactly from it.
-    if (r.passThroughs > 0) await info.attach(`${name}-level.json`, { body: JSON.stringify(level), contentType: "application/json" });
+    if (r.passThroughs > 0 || r.wideLanded / r.wideThrows <= 0.75) {
+      await info.attach(`${name}-level.json`, { body: JSON.stringify(level), contentType: "application/json" });
+      await info.attach(`${name}-outcomes.json`, { body: JSON.stringify(r), contentType: "application/json" });
+    }
+    expect(r.landed + r.other + r.timeout + r.passThroughs).toBe(r.throws);
     expect(r.examples).toEqual([]);
     expect(r.passThroughs).toBe(0);
     expect(r.throws).toBeGreaterThan(1000);

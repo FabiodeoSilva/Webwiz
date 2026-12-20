@@ -49,10 +49,11 @@ jobs:
 
       - name: Which areas changed
         id: changed
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          files=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
-          if echo "$files" | grep -qE '^(packages/(protocol|adapters)/|packages/test-fixtures/|apps/extension/e2e/anchors)'; then echo "anchors=true" >> "$GITHUB_OUTPUT"; fi
-          if echo "$files" | grep -qE '^(packages/(sim|adapters)/|apps/extension/e2e/tunneling)'; then echo "physics=true" >> "$GITHUB_OUTPUT"; fi
+          set -o pipefail
+          git diff --no-renames --name-only -z "origin/$BASE_REF...HEAD" | node --experimental-strip-types tools/gates/affected.ts >> "$GITHUB_OUTPUT"
 
       - name: Import rules and lint
         run: pnpm lint --quiet
@@ -71,10 +72,10 @@ jobs:
         run: pnpm --filter @webwiz/extension build:e2e
       - name: End-to-end at 0 ms, the latency core at 250 ms, start-up at 0 ms
         run: pnpm --filter @webwiz/extension exec playwright test --project e2e --project latency-250-core --project startup
-      - name: S11 pairwise (anchor code or fixtures changed)
+      - name: S11 pairwise (affected dependencies)
         if: steps.changed.outputs.anchors == 'true'
         run: pnpm --filter @webwiz/extension exec playwright test --project s11-matrix
-      - name: Tunneling (the sim or the scanner changed)
+      - name: Tunneling (affected dependencies)
         if: steps.changed.outputs.physics == 'true'
         run: pnpm --filter @webwiz/extension exec playwright test --project tunneling
       - uses: actions/upload-artifact@v4
