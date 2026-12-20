@@ -1,11 +1,11 @@
 // P4 image material. Use the same CSS-pixel area and density as the
 // Planck wrapper, never natural image dimensions, bytes or file type.
 import { IMAGE_MATERIAL } from "@webwiz/content";
-import { PX_PER_M } from "@webwiz/sim";
+import { matterMass } from "@webwiz/sim";
 
 export const imageMassKg = (box: { w: number; h: number }, density: number): number => {
   if (!(Number.isFinite(box.w) && Number.isFinite(box.h) && Number.isFinite(density) && box.w > 0 && box.h > 0 && density > 0)) return Infinity;
-  return box.w * box.h * density / (PX_PER_M * PX_PER_M);
+  return matterMass(box.w, box.h, { density });
 };
 export const imageLiftable = (massKg: number): boolean =>
   Number.isFinite(massKg) && massKg > 0 && massKg <= IMAGE_MATERIAL.carryLimitKg;

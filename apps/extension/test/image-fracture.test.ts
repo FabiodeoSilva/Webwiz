@@ -4,7 +4,7 @@ import { sourceOf } from "@webwiz/adapters";
 import { CLASSIFIER_RULES, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING, LETTER_PIECE_PHYSICS, IMAGE_MATERIAL } from "@webwiz/content";
 import { LocalRoomAuthority, seededRng } from "@webwiz/protocol";
 import { createDocumentLayer } from "@webwiz/render";
-import { buildLevel, createPhysics, createWorld, type NewAtom } from "@webwiz/sim";
+import { buildLevel, createPhysics, createWorld, defaultMatterMaterial, type NewAtom } from "@webwiz/sim";
 import { createProps } from "../lib/props";
 import { imageTiles } from "../lib/image-pieces";
 
@@ -54,9 +54,9 @@ describe("P4.2 image fracture", () => {
   });
   it("preserves image density in each loose body, and reserves an entire cohort before fracture", () => {
     const level = buildLevel({ platforms: [], solids: [{ ...box, blockId: -1 }], width: 1000, height: 1000, contentEmPx: 16 });
-    const p = createPhysics({ level, physics: DEFAULT_PROP_PHYSICS, gravityPx: DEFAULT_TUNING.gravity, rng: seededRng(1), pieces: { ...LETTER_PIECE_PHYSICS, imageFractureSpeed: IMAGE_MATERIAL.fractureSpeed } });
-    const atoms: NewAtom[] = imageTiles(box, density).map((t) => ({ key: String(t.index), x: t.box.x + t.box.w / 2, y: t.box.y + t.box.h / 2, w: t.box.w, h: t.box.h, material: "image", sourceSolid: 0 }));
-    p.addCompound(atoms);
+    const p = createPhysics({ level, physics: DEFAULT_PROP_PHYSICS, gravityPx: DEFAULT_TUNING.gravity, rng: seededRng(1), pieces: LETTER_PIECE_PHYSICS });
+    const atoms: NewAtom[] = imageTiles(box, density).map((t) => ({ key: String(t.index), x: t.box.x + t.box.w / 2, y: t.box.y + t.box.h / 2, w: t.box.w, h: t.box.h, material: { ...defaultMatterMaterial(DEFAULT_PROP_PHYSICS, LETTER_PIECE_PHYSICS), density }, sourceSolid: 0 }));
+    p.addCompound(atoms, undefined, { fracture: { mode: "shatter", count: atoms.length, threshold: { basis: "total-mass", speed: IMAGE_MATERIAL.fractureSpeed } }, propKind: "image" });
     const admissible = new Set(atoms.map((a) => a.key));
     expect(p.strike(kick, { admissible, budget: { bodies: 3, atoms: 4 } })).toMatchObject({ hit: "piece", loose: null });
     expect(p.takeEvents()).toEqual([]);

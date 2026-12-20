@@ -22,7 +22,8 @@ import { SPEED_CAP_EM_S } from "@webwiz/protocol";
 import type { Level } from "./level.js";
 import { FIXED_DT, type PropSurface } from "./world.js";
 
-export const PX_PER_M = 32;
+import { PX_PER_M, attachmentStrength, bondMass, cohesionStrength, bondAxialSpeed, defaultMatterMaterial, matterMass, progressiveMatter, shatterThreshold, validMatterAssembly, validMatterMaterial, type MatterAssembly, type MatterMaterial } from "./matter.js";
+export { PX_PER_M } from "./matter.js";
 /** A contact counts as holding a body up when its normal points this close to straight up (cos of about 45°). */
 const SUPPORT_NORMAL = 0.7;
 const VELOCITY_ITERATIONS = 8;
@@ -64,7 +65,7 @@ const PUSH_MAX_PX_S = 1000;
 export type NewProp = { kind: PropKind; x: number; y: number; w: number; h: number };
 
 /** A word of a live run (docs/plans/physics.md, P1): its key, centre and size, document px. */
-export type NewAtom = { key: string; x: number; y: number; w: number; h: number; material?: "rule" | "image"; sourceSolid?: number };
+export type NewAtom = { key: string; x: number; y: number; w: number; h: number; material?: MatterMaterial; sourceSolid?: number };
 /** A live word where it is now: centre, size, angle, and whether its attachment to the page holds. */
 export type AtomState = { key: string; x: number; y: number; w: number; h: number; angle: number; attached: boolean };
 /**
@@ -445,21 +446,14 @@ export const createPhysics = (opts: PhysicsOptions) => {
   // part left with no attachment is loose: the same body and id, now dynamic, a prop
   // (L2). A loose compound splits the same way under its contact impulses.
   /** An atom: its place in its body (lx, ly) and on the page when it was welded there (hx, hy: its home, for reattach). */
-  type Atom = { key: string; lx: number; ly: number; hx: number; hy: number; w: number; h: number; mass: number; attached: boolean; material?: "rule" | "image"; sourceSolid?: number };
-  type Compound = { id: number; body: Body; atoms: Atom[]; loose: boolean };
+  type Atom = { key: string; lx: number; ly: number; hx: number; hy: number; w: number; h: number; mass: number; attached: boolean; material: MatterMaterial; sourceSolid?: number };
+  type Compound = { id: number; body: Body; atoms: Atom[]; loose: boolean; assembly: MatterAssembly };
   const compounds = new Map<number, Compound>();
   const pieceEvents: PieceEvent[] = [];
   const pieceTuning = (): PiecePhysics => {
     if (!opts.pieces) throw new Error("no live pieces in this physics");
     return opts.pieces;
   };
-  const atomMass = (w: number, h: number, material?: NewAtom["material"]) => (w * h * (material === "image" ? physics.density.image : physics.density.word)) / (PX_PER_M * PX_PER_M);
-  const floorMass = () => ((opts.pieces?.minAreaPx2 ?? 0) * physics.density.word) / (PX_PER_M * PX_PER_M);
-  /** What an atom's attachment holds, kg·px/s. */
-  const attachStrength = (a: Atom) => Math.max(a.mass, floorMass() * (a.material === "rule" ? a.h : 1)) * pieceTuning().attachSpeed;
-  /** What the boundary between two neighbouring atoms holds, kg·px/s·px (a bending moment). */
-  const bondMass = (a: Atom, b: Atom) => a.material === "rule" && b.material === "rule" ? Math.min(a.mass, b.mass) : Math.max(Math.min(a.mass, b.mass), floorMass());
-  const cohesionStrength = (a: Atom, b: Atom) => bondMass(a, b) * pieceTuning().cohesionSpeed * Math.min(a.h, b.h);
   /** This call's gate, and what's left of its budget (spent as compounds come off and split). */
   let gate: FractureGate = OPEN_GATE;
   let budgetLeft = { bodies: Infinity, atoms: Infinity, rects: Infinity };
@@ -496,9 +490,9 @@ export const createPhysics = (opts: PhysicsOptions) => {
     }
     for (const a of c.atoms) {
       c.body.createFixture(new Box(m(a.w / 2), m(a.h / 2), { x: m(a.lx), y: m(a.ly) }), {
-        density: a.material === "image" ? physics.density.image : physics.density.word,
-        friction: physics.friction,
-        restitution: physics.restitution,
+        density: a.material.density,
+        friction: a.material.friction,
+        restitution: a.material.restitution,
         filterCategoryBits: c.loose ? GROUP_PROP : GROUP_PIECE,
         filterMaskBits: c.loose ? MASK_ALL : GROUP_PROP,
         isSensor: !c.loose,
@@ -524,11 +518,11 @@ export const createPhysics = (opts: PhysicsOptions) => {
   });
 
   /** A static, attached compound of atoms at page positions (centres, px), atoms with their attachment flags. */
-  const attachedCompound = (atoms: readonly Atom[], cx: number, cy: number): number => {
+  const attachedCompound = (atoms: readonly Atom[], cx: number, cy: number, assembly: MatterAssembly): number => {
     const id = nextId++;
     const r = recentre(atoms);
     const body = world.createBody({ type: "static", position: { x: m(cx + r.cx), y: m(cy + r.cy) } });
-    const c: Compound = { id, body, atoms: r.atoms, loose: false };
+    const c: Compound = { id, body, atoms: r.atoms, loose: false, assembly };
     buildFixtures(c);
     compounds.set(id, c);
     return id;
@@ -540,15 +534,26 @@ export const createPhysics = (opts: PhysicsOptions) => {
    * before, held by its neighbours). Null when it would take the live atoms past
    * maxPieces.
    */
-  const addCompound = (atoms: readonly NewAtom[], attached?: readonly boolean[]): number | null => {
+  const addCompound = (atoms: readonly NewAtom[], attached?: readonly boolean[], assembly: MatterAssembly = progressiveMatter()): number | null => {
     const t = pieceTuning();
     if (atoms.length === 0 || attachedAtomCount() + atoms.length > t.maxPieces) return null;
-    for (const a of atoms) if (!(a.w > 0 && a.h > 0)) throw new Error("addCompound: w and h must be positive");
-    return attachedCompound(
-      atoms.map((a, i) => ({ key: a.key, lx: a.x, ly: a.y, hx: a.x, hy: a.y, w: a.w, h: a.h, mass: atomMass(a.w, a.h, a.material), attached: attached?.[i] ?? true, ...(a.material ? { material: a.material } : {}), ...(a.sourceSolid !== undefined ? { sourceSolid: a.sourceSolid } : {}) })),
-      0,
-      0,
-    );
+    if (!validMatterAssembly(assembly) || (assembly.fracture.mode === "shatter" && assembly.fracture.count !== atoms.length)) return null;
+    const fallback = defaultMatterMaterial(physics, t);
+    const records: Atom[] = [];
+    for (const [i, a] of atoms.entries()) {
+      if (!(a.w > 0 && a.h > 0) || ![a.x,a.y,a.w,a.h].every(Number.isFinite)) throw new Error("addCompound: finite position and positive size required");
+      const material = { ...(a.material ?? fallback) };
+      if (!validMatterMaterial(material)) return null;
+      const mass = matterMass(a.w, a.h, material);
+      if (!(Number.isFinite(mass) && mass > 0)) return null;
+      records.push({ key: a.key, lx: a.x, ly: a.y, hx: a.x, hy: a.y, w: a.w, h: a.h, mass, attached: attached?.[i] ?? true, material,
+        ...(a.sourceSolid !== undefined ? { sourceSolid: a.sourceSolid } : {}) });
+    }
+    // Caller-owned objects may be changed after addCompound. Copy fracture
+    // data just as we copy geometry/material; replay never depends on aliases.
+    const f = assembly.fracture;
+    const own: MatterAssembly = { propKind: assembly.propKind, fracture: f.mode === "shatter" ? { ...f, threshold: { ...f.threshold } } : { ...f } };
+    return attachedCompound(records, 0, 0, own);
   };
 
   /** An attached compound leaves the simulation (the live zone moved on). A loose one is a prop: removeProp. */
@@ -568,7 +573,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     const p = c.body.getPosition();
     const ox = px(p.x);
     const oy = px(p.y);
-    const ids = runs.map((run, i) => (i === keep ? c.id : attachedCompound(run.map((j) => c.atoms[j]!), ox, oy)));
+    const ids = runs.map((run, i) => (i === keep ? c.id : attachedCompound(run.map((j) => c.atoms[j]!), ox, oy, c.assembly)));
     const kept = recentre(runs[keep]!.map((j) => c.atoms[j]!));
     c.atoms = kept.atoms;
     c.body.setTransform({ x: m(ox + kept.cx), y: m(oy + kept.cy) }, 0);
@@ -592,7 +597,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     c.body.setBullet(true);
     c.body.setAwake(true);
     const size = boundsOf(c.atoms);
-    props.set(c.id, { id: c.id, kind: c.atoms.every((a) => a.material === "image") ? "image" : "word", w: size.w, h: size.h, body: c.body, mode: "flying" });
+    props.set(c.id, { id: c.id, kind: c.assembly.propKind, w: size.w, h: size.h, body: c.body, mode: "flying" });
     posesAtStepStart.delete(c.id);
     pieceEvents.push({ kind: "loose", id: c.id, atoms: c.atoms.map((a) => a.key), ...(batch !== undefined ? { batch } : {}) });
     return true;
@@ -735,16 +740,13 @@ export const createPhysics = (opts: PhysicsOptions) => {
   const loadPath = (c: Compound, k: number, r: StrikeRecord, at: { x: number; y: number }, n: { nx: number; ny: number }, blow: { x: number; y: number }): { loose: number | null; taken: number } => {
     const atoms = c.atoms;
     const total = Math.hypot(blow.x, blow.y);
-    // A horizontal stroke fractures as a single event into exactly three
-    // independent bodies. Reserve the entire stroke before changing anything.
-    // Only the impacted piece takes residual contact impulse; the others
-    // begin in their real home poses and fall under gravity.
-    if (atoms[k]!.material === "rule" || atoms[k]!.material === "image") {
-      const material = atoms[k]!.material;
+    // Shatter releases an authored cohort in one transaction. Only the
+    // impacted atom takes residual contact impulse; other pieces fall freely.
+    const fracture = c.assembly.fracture;
+    if (fracture.mode === "shatter") {
       const count = atoms.length;
-      const threshold = material === "image" ? atoms.reduce((sum, a) => sum + a.mass, 0) * (pieceTuning().imageFractureSpeed ?? Infinity) : attachStrength(atoms[k]!);
-      if ((material === "rule" ? count !== 3 : ![4,9,16].includes(count)) || !atoms.every((a) => a.material === material) ||
-          total <= threshold || !roomFor(count, atoms)) return { loose: null, taken: total };
+      const threshold = shatterThreshold(fracture, atoms, k);
+      if (count !== fracture.count || total <= threshold || !roomFor(count, atoms)) return { loose: null, taken: total };
       for (const a of atoms) {
         if (a.attached) pieceEvents.push({ kind: "cracked", atom: a.key });
         a.attached = false;
@@ -764,7 +766,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     let absorbed = 0;
     const struck = atoms[k]!;
     if (attached[k]) {
-      const a = attachStrength(struck);
+      const a = attachmentStrength(struck);
       if (load <= a) return { loose: null, taken: load };
       load -= a;
       absorbed += a;
@@ -789,7 +791,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
         }
         const a = atoms[j]!;
         if (!attached[j]) continue;
-        const s = attachStrength(a);
+        const s = attachmentStrength(a);
         if (side <= s) break;
         side -= s;
         absorbed += s;
@@ -836,10 +838,10 @@ export const createPhysics = (opts: PhysicsOptions) => {
     const consider = (target: Target) => {
       const h = rayBox(r.from, r.to, target.box, grow);
       if (!h) return;
-      // A live image is also a static scanner solid. Only its own exact face
+      // A live surface can also be a static scanner solid. Only its own exact face
       // may be replaced on a tie; an unrelated nearer wall still blocks it.
       const ownFace = best && best.target.kind === "solid" && target.kind === "piece" &&
-        target.c.atoms[target.k]!.material === "image" && target.c.atoms[target.k]!.sourceSolid === best.target.id &&
+        target.c.atoms[target.k]!.sourceSolid === best.target.id &&
         Math.abs(h.t - best.t) < 1e-8;
       if (!best || h.t < best.t || ownFace) best = { ...h, target };
     };
@@ -950,7 +952,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
         // The normal points from A to B: B is pushed along it, A against it.
         // The solver's tangent is (normal.y, -normal.x). Include friction
         // for P2's axial load; P1 keeps its original normal-only behavior.
-        const jt = opts.pieces?.looseAxialSpeed === undefined ? 0 : (impulse.tangentImpulses[i] ?? 0);
+        const jt = c.atoms.some((a) => a.material.axialSpeed !== undefined) ? (impulse.tangentImpulses[i] ?? 0) : 0;
         list.push({ x: px(pt.x), y: px(pt.y), jx: px(sign * (wm.normal.x * jn + wm.normal.y * jt)), jy: px(sign * (wm.normal.y * jn - wm.normal.x * jt)) });
       }
       contactLoads.set(c.id, list);
@@ -978,9 +980,9 @@ export const createPhysics = (opts: PhysicsOptions) => {
       const total = atoms.reduce((s, a) => s + a.mass, 0);
       const cbar = atoms.reduce((s, a) => s + a.mass * a.lx, 0) / total;
       const inertia = atoms.reduce((s, a) => s + a.mass * ((a.lx - cbar) ** 2 + (a.w * a.w + a.h * a.h) / 12), 0);
-      const axialSpeed = opts.pieces?.looseAxialSpeed;
       let worst: { b: number; ratio: number } | null = null;
       for (let b = 0; b < atoms.length - 1; b++) {
+        const axialSpeed = bondAxialSpeed(atoms[b]!, atoms[b + 1]!);
         const xb = (atoms[b]!.lx + atoms[b]!.w / 2 + atoms[b + 1]!.lx - atoms[b + 1]!.w / 2) / 2;
         let moment = 0;
         let axial = 0;
@@ -1023,13 +1025,13 @@ export const createPhysics = (opts: PhysicsOptions) => {
       const lv = vAt(lc);
       const nid = nextId++;
       const body = world.createBody({ type: "dynamic", position: { x: m(rc.x), y: m(rc.y) }, angle, allowSleep: true, bullet: true });
-      const child: Compound = { id: nid, body, atoms: right.atoms, loose: true };
+      const child: Compound = { id: nid, body, atoms: right.atoms, loose: true, assembly: c.assembly };
       compounds.set(nid, child);
       buildFixtures(child);
       body.setLinearVelocity(rv);
       body.setAngularVelocity(spin);
       const rs = boundsOf(child.atoms);
-      props.set(nid, { id: nid, kind: "word", w: rs.w, h: rs.h, body, mode: "flying" });
+      props.set(nid, { id: nid, kind: child.assembly.propKind, w: rs.w, h: rs.h, body, mode: "flying" });
       c.atoms = left.atoms;
       c.body.setTransform({ x: m(lc.x), y: m(lc.y) }, angle);
       buildFixtures(c);

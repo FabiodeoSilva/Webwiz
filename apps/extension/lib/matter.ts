@@ -1,0 +1,28 @@
+// Translate measured visual primitives to the same material/assembly input.
+// DOM identity, masks and texture snapshots never enter the solver. These
+// mappings preserve the current P1–P4 preview feel; later primitives can use
+// an existing material or author another numeric profile, without sim branches.
+import { IMAGE_MATERIAL, type PiecePhysics, type PropPhysics } from "@webwiz/content";
+import { defaultMatterMaterial, progressiveMatter, type MatterAssembly, type NewAtom } from "@webwiz/sim";
+import type { LiveWord } from "./pieces";
+import { isImageSource, isRuleSource } from "./source";
+
+export const matterOf = (words: readonly LiveWord[], physics: PropPhysics, tuning: PiecePhysics): { atoms: NewAtom[]; assembly: MatterAssembly } => {
+  const base = defaultMatterMaterial(physics, tuning);
+  const first = words[0]?.source;
+  const assembly: MatterAssembly = first && isRuleSource(first)
+    ? { fracture: { mode: "shatter", count: 3, threshold: { basis: "contact-attachment" } }, propKind: "word" }
+    : first && isImageSource(first)
+      ? { fracture: { mode: "shatter", count: first.count, threshold: { basis: "total-mass", speed: IMAGE_MATERIAL.fractureSpeed } }, propKind: "image" }
+      : progressiveMatter();
+  const atoms = words.map((w): NewAtom => ({
+    key: w.key, x: w.box.x + w.box.w / 2, y: w.box.y + w.box.h / 2, w: w.box.w, h: w.box.h,
+    material: isRuleSource(w.source)
+      ? { ...base, attachmentFloorKg: base.attachmentFloorKg * w.box.h, bondFloorKg: 0 }
+      : isImageSource(w.source)
+        ? { ...base, density: physics.density.image }
+        : base,
+    ...(w.sourceSolid !== undefined ? { sourceSolid: w.sourceSolid } : {}),
+  }));
+  return { atoms, assembly };
+};

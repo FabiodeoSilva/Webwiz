@@ -14,6 +14,7 @@ import {
   createLandingJudge,
   createMelee,
   createPhysics,
+  defaultMatterMaterial,
   createWorld,
   kickRecord,
   resetDrop,
@@ -478,7 +479,10 @@ describe("P1 under the laws: live words as compound bodies", () => {
     it("a one-pixel rule breaks into exactly three bodies under a blow a two-pixel rule survives", () => {
       const run = (h: number, bodies = Infinity, deny: string[] = []) => {
         const s = scene({ pieces: { ...PIECES, minAreaPx2: 120 } });
-        const id = s.physics.addCompound([0, 1, 2].map((i) => ({ key: `r${i}`, x: 330 + i * 24, y: 300, w: 24, h, material: "rule" })))!;
+        const base = defaultMatterMaterial(PROPS, { ...PIECES, minAreaPx2: 120 });
+        const material = { ...base, attachmentFloorKg: base.attachmentFloorKg * h, bondFloorKg: 0 };
+        const id = s.physics.addCompound([0, 1, 2].map((i) => ({ key: `r${i}`, x: 330 + i * 24, y: 300, w: 24, h, material })), undefined,
+          { fracture: { mode: "shatter", count: 3, threshold: { basis: "contact-attachment" } }, propKind: "word" })!;
         const hit = s.physics.strike(blow({ x: 354, y: 280 }, { x: 354, y: 301 }, 95, 1), gateOf({ bodies, deny }));
         expect(hit.hit).toBe("piece");
         const events = s.physics.takeEvents();

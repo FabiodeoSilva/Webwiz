@@ -14,7 +14,7 @@
 // The hit test reads layout, so a grab press is handled in the task after the frame
 // (with the scan), never inside the frame (ADR-019).
 import { anchorAt, createClassifier, elementOf, graphemeStarts, liftableAt, liftableAtAnchor, wikiPath, readPage, textStyleOf, type GrabTarget, type Reading, type TextStyle } from "@webwiz/adapters";
-import { ABILITIES, EDITION_NAMESPACES, IMAGE_MATERIAL, type GrabGranularity, type PiecePhysics, type PropPhysics } from "@webwiz/content";
+import { ABILITIES, EDITION_NAMESPACES, type GrabGranularity, type PiecePhysics, type PropPhysics } from "@webwiz/content";
 import {
   type BlockRef,
   blockRef,
@@ -288,7 +288,7 @@ export const createProps = (o: PropsOptions) => {
         ruleMasked: holes.ruleMasked,
         ruleOwner: (p) => o.ruleOwner?.(p) ?? null,
         images: o.imageFracture === true,
-        imageDensity: o.physics.density.image,
+        propPhysics: o.physics,
         imageOwner: (s) => o.imageOwner?.(s) ?? null,
         // A pending Authority grab (or arriving saved item) owns the whole source.
         // Do not fracture it during the request/confirm window.
@@ -337,7 +337,7 @@ export const createProps = (o: PropsOptions) => {
 
   const ensurePhysics = (): Physics | null => {
     if (!physics && level) {
-      physics = createPhysics({ level, physics: o.physics, gravityPx: o.gravityPx, rng: seededRng(1), ...(o.pieces ? { pieces: o.imageFracture ? { ...o.pieces, imageFractureSpeed: IMAGE_MATERIAL.fractureSpeed } : o.pieces } : {}) });
+      physics = createPhysics({ level, physics: o.physics, gravityPx: o.gravityPx, rng: seededRng(1), ...(o.pieces ? { pieces: o.pieces } : {}) });
     }
     return physics;
   };

@@ -9,12 +9,13 @@
 // Breakage (cracked attachments, cut boundaries) lasts while the layout does: a new
 // epoch (a real layout change, L7) drops it and the zone is read again, its words whole.
 import { REST_BLOCK_BASE, elementOf, graphemeStarts, langOf, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
-import type { PiecePhysics } from "@webwiz/content";
+import { DEFAULT_PROP_PHYSICS, type PiecePhysics, type PropPhysics } from "@webwiz/content";
 import type { Anchor, BlockRef, PropSnapshot } from "@webwiz/protocol";
 import { validHoleRect, type PageBox } from "@webwiz/render";
-import type { HoleRect, Level, NewAtom, PieceEvent, Physics, Platform, Solid, Wizard } from "@webwiz/sim";
+import type { HoleRect, Level, PieceEvent, Physics, Platform, Solid, Wizard } from "@webwiz/sim";
 import { claimLoose, type Interval, type Ledger, type LiveAtom } from "./ledger";
 import { admissibleOf, isImageSource, isRuleSource, recordSource, sourceIntact, type SourceRecord } from "./source";
+import { matterOf } from "./matter";
 import { measureImage } from "./image-pieces";
 import { measureRule } from "./rule-pieces";
 
@@ -24,7 +25,7 @@ export type PiecesOptions = {
   letters?: boolean;
   rules?: boolean;
   images?: boolean;
-  imageDensity?: number;
+  propPhysics?: PropPhysics;
   imageOwner?(s: Solid): Element | null;
   imageAvailable?(el: Element): boolean;
   ruleMasked?(el: Element): boolean;
@@ -127,6 +128,7 @@ export const pieceOwner = (body: number) => `piece:${body}`;
 export const createPieces = (o: PiecesOptions) => {
   /** Live (attached) words by key (block fingerprint, copy and start offset). */
   const live = new Map<string, LiveWord>();
+  const materialPhysics = o.propPhysics ?? DEFAULT_PROP_PHYSICS;
   /** Words whose attachment cracked, and neighbour pairs cut: kept until the layout changes. */
   const cracked = new Set<string>();
   const cutPairs = new Set<string>();
@@ -276,11 +278,11 @@ export const createPieces = (o: PiecesOptions) => {
         for (const solid of solids.sort((a,b) => distance(a) - distance(b) || a.id - b.id)) {
           const el = o.imageOwner?.(solid);
           if (!el || o.imageAvailable?.(el) === false) continue;
-          const group = measureImage(el, solid, generation, emPx, o.imageDensity ?? 2);
+          const group = measureImage(el, solid, generation, emPx, materialPhysics.density.image);
           if (!group.length || n + group.length > Math.floor(o.tuning.maxPieces / 3) ||
               group.some((a) => live.has(a.key) || o.ledger.ownerOf(a.interval) !== null || o.taken(a.box))) continue;
-          const atoms = group.map((a): NewAtom => ({ key: a.key, x: a.box.x + a.box.w / 2, y: a.box.y + a.box.h / 2, w: a.box.w, h: a.box.h, material: "image", sourceSolid: solid.id }));
-          if (physics.addCompound(atoms) === null) continue;
+          const { atoms, assembly } = matterOf(group, materialPhysics, o.tuning);
+          if (physics.addCompound(atoms, undefined, assembly) === null) continue;
           for (const a of group) live.set(a.key, { ...a, unchanged: () => sourceIntact(a.source, generation) });
           n += group.length;
         }
@@ -321,8 +323,8 @@ export const createPieces = (o: PiecesOptions) => {
         let run: LiveWord[] = [];
         const flush = () => {
           if (run.length === 0) return;
-          const atoms: NewAtom[] = run.map((x) => ({ key: x.key, x: x.box.x + x.box.w / 2, y: x.box.y + x.box.h / 2, w: x.box.w, h: x.box.h, ...(isRuleSource(x.source) ? { material: "rule" as const } : {}) }));
-          const id = physics.addCompound(atoms, run.map((x) => isRuleSource(x.source) || !cracked.has(x.key)));
+          const { atoms, assembly } = matterOf(run, materialPhysics, o.tuning);
+          const id = physics.addCompound(atoms, run.map((x) => isRuleSource(x.source) || !cracked.has(x.key)), assembly);
           if (id !== null) for (const x of run) live.set(x.key, x);
           run = [];
         };
