@@ -16,7 +16,7 @@ on:
       lane:
         description: Which lane to run on this branch
         type: choice
-        options: [nightly, weekly]
+        options: [nightly, weekly, debris]
         default: nightly
 
 permissions:
@@ -189,3 +189,35 @@ jobs:
           name: s11-matrix-results-${{ strategy.job-index }}
           path: apps/extension/test-results
           retention-days: 7
+
+  # ── Manual P1.5 measurement only. No draft PR automatically runs this lane.
+  # This does not replace or weaken any deterministic/runtime gate above.
+  debris-benchmark:
+    if: github.event_name == 'workflow_dispatch' && inputs.lane == 'debris'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Lint, typecheck, unit tests, build, gates (unchanged)
+        run: pnpm check
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install Chromium
+        run: pnpm --filter @webwiz/extension exec playwright install --with-deps chromium
+      - name: Paired debris benchmarks (single worker)
+        run: pnpm --filter @webwiz/extension bench:debris
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: debris-benchmark-results
+          path: apps/extension/test-results/debris-benchmark
+          if-no-files-found: ignore
+          retention-days: 30

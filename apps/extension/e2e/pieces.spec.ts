@@ -158,6 +158,7 @@ test("pooled path in Chromium catches exact rectangles including overlap, not ga
   const pool = createHoleCatcherPool(layer);
   expect(pool.set(1, [{ x: 20, y: 30, w: 40, h: 40 }, { x: 40, y: 30, w: 40, h: 40 }])).toBe(true);
   expect(pool.set(2, [{ x: 110, y: 30, w: 30, h: 40 }, { x: 20, y: 900, w: 40, h: 40 }])).toBe(true);
+  // eslint-disable-next-line no-restricted-properties -- Serialize our own synthetic test SVG, never page HTML.
   const markup = layer.root.querySelector("svg")!.outerHTML;
   const hostStyle = layer.host.style.cssText;
   pool.destroy();
