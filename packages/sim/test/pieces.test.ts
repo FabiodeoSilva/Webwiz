@@ -27,6 +27,7 @@ import {
   type StrikeResult,
 } from "../src/index.js";
 import { TUNING, level } from "./support/movement.js";
+import { fractureCensus, type CensusBody } from "./support/fracture-census.js";
 
 // The tests' own numbers (sim takes content's as input), equal to content's defaults today.
 const PROPS: PropPhysics = { density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 }, friction: 0.6, restitution: 0, throwSpeedMax: 1400, throwSpin: 6, staticMarginPx: 160, maxStaticBodies: 300, maxDynamicProps: 150, hitSpeedMin: 150 };
@@ -135,7 +136,7 @@ const scene = (o: { pieces?: PiecePhysics; spawnX?: number; spawnY?: number; wid
     for (let i = 0; i < n; i++) tick(i === 0 ? commands : []);
   };
   const loose = () => events.flatMap((e) => (e.kind === "loose" ? [e] : []));
-  return { lv, world, physics, words, lines, tick, ticks, events, loose, holes, kicks, landed, drops, settle, gate, steps: () => steps };
+  return { lv, world, physics, words, byKey, lines, tick, ticks, events, loose, holes, kicks, landed, drops, settle, gate, steps: () => steps };
 };
 type Scene = ReturnType<typeof scene>;
 type PieceHit = Extract<StrikeResult, { hit: "piece" }>;
@@ -149,28 +150,28 @@ const blow = (from: { x: number; y: number }, to: { x: number; y: number }, spee
 /** L1 and L3 at one moment: every word in exactly one compound, rigid, and holes only under loose words. */
 const checkLaws = (s: Scene) => {
   const { attached, loose } = s.physics.compounds();
-  const seen = new Map<string, number>();
+  const looseIds = new Set(loose);
+  const census: CensusBody[] = [];
   for (const id of [...attached, ...loose]) {
     const atoms = s.physics.atoms(id);
-    expect(atoms.length).toBeGreaterThan(0);
-    for (const a of atoms) {
-      expect(seen.has(a.key), `word ${a.key} in two compounds`).toBe(false);
-      seen.set(a.key, id);
-    }
-    // Rigid (L3): neighbouring atoms keep the page's spacing.
+    census.push({ id, loose: looseIds.has(id), atoms: atoms.map((a) => a.key) });
+    // Rigid (L3): neighbouring atoms keep the page's spacing. O(1) source
+    // lookups rather than searching the entire paragraph for each atom.
     for (let i = 1; i < atoms.length; i++) {
-      const pa = s.words.find((w) => w.key === atoms[i - 1]!.key)!;
-      const pb = s.words.find((w) => w.key === atoms[i]!.key)!;
+      const pa = s.byKey.get(atoms[i - 1]!.key);
+      const pb = s.byKey.get(atoms[i]!.key);
+      if (!pa || !pb) continue; // the identity census below reports it explicitly
       const now = Math.hypot(atoms[i]!.x - atoms[i - 1]!.x, atoms[i]!.y - atoms[i - 1]!.y);
       expect(Math.abs(now - Math.hypot(pb.x - pa.x, pb.y - pa.y))).toBeLessThan(0.01);
     }
-    if (loose.includes(id)) expect(atoms.every((a) => !a.attached)).toBe(true);
+    if (looseIds.has(id)) expect(atoms.every((a) => !a.attached)).toBe(true);
   }
-  // Every word is somewhere: nothing lost, nothing made (L1).
-  expect(seen.size).toBe(s.words.length);
-  // A hole for a word only once, and only for a loose one.
-  expect(new Set(s.holes).size).toBe(s.holes.length);
-  for (const key of s.holes) expect(loose).toContain(seen.get(key));
+  // L1/L2: exact set, multiplicity, both directions of mask coverage, and
+  // event-to-body ownership, including the child of a split.
+  expect(fractureCensus([...s.byKey.keys()], census, s.holes, s.events)).toEqual([]);
+  const props = new Set(s.physics.props().map((p) => p.id));
+  for (const id of loose) expect(props.has(id), `loose body ${id} not a prop`).toBe(true);
+  for (const id of attached) expect(props.has(id), `attached body ${id} also a prop`).toBe(false);
 };
 
 describe("P1 under the laws: live words as compound bodies", () => {
