@@ -50,7 +50,7 @@ const run: RendererBenchmark["run"] = async (s, mode, warmup, frames, trace = fa
     }
     const atoms = tapeAt(s, f);
     const measured = f >= warmup;
-    if (trace && measured) performance.mark("ww-debris-draw-start");
+    if (trace && measured) performance.mark(`ww-debris-draw-start:${f - warmup}`);
     const t = performance.now();
     const surface = mode === "hybrid" ? planDebrisSurface(viewport) : null;
     const paint: DebrisAtom[] = [];
@@ -76,7 +76,7 @@ const run: RendererBenchmark["run"] = async (s, mode, warmup, frames, trace = fa
       reallocations = stats.reallocations;
     }
     const elapsed = performance.now() - t;
-    if (trace && measured) performance.mark("ww-debris-draw-end");
+    if (trace && measured) performance.mark(`ww-debris-draw-end:${f - warmup}`);
     // Exact identity check, outside draw timer. There must be exactly one
     // presentation owner even as the tape switches phase/scroll region.
     const canvasIds = new Set(paint.map((a) => a.id));

@@ -41,15 +41,30 @@ describe("debris benchmark evidence", () => {
   it("counts only layouts on the marked rendering thread inside a draw interval (planted fault)", () => {
     const r = traceReport([
       { name: "Layout", ts: 1, dur: 100, pid: 1, tid: 2 },
-      { name: "ww-debris-draw-start", ts: 10, pid: 1, tid: 2 },
+      { name: "ww-debris-draw-start:0", ts: 10, pid: 1, tid: 2 },
       { name: "Layout", ts: 12, dur: 100, pid: 1, tid: 2 },
       { name: "Layout", ts: 13, dur: 100, pid: 1, tid: 3 },
-      { name: "ww-debris-draw-end", ts: 20, pid: 1, tid: 2 },
+      { name: "ww-debris-draw-end:0", ts: 20, pid: 1, tid: 2 },
       { name: "Layout", ts: 30, dur: 100, pid: 1, tid: 2 },
     ], "renderer");
     expect(r.drawSpans).toBe(1);
     expect(r.forcedLayoutsInDraw).toBe(1);
     expect(() => traceReport([], "renderer")).toThrow();
+  });
+
+  it("pairs equal-time marks out of delivery order and rejects incomplete or cross-thread frames", () => {
+    const marker = (name: string, ts: number, tid = 2) => ({ name, ts, pid: 1, tid });
+    const r = traceReport([
+      marker("ww-debris-draw-end:0", 10), marker("ww-debris-draw-start:0", 10),
+      marker("ww-debris-draw-start:1", 20), // no matching end
+      marker("ww-debris-draw-end:2", 30), // no matching start
+      marker("ww-debris-draw-start:3", 40), marker("ww-debris-draw-end:3", 41, 3),
+      marker("ww-debris-draw-start:4", 50), marker("ww-debris-draw-start:4", 51), marker("ww-debris-draw-end:4", 52),
+      marker("ww-debris-draw-end:5", 61), marker("ww-debris-draw-start:5", 60),
+    ], "renderer");
+    expect(r.drawFrameIds).toEqual([0, 5]);
+    expect(r.invalidDrawFrames).toEqual([1, 2, 3, 4]);
+    expect(r.drawSpans).toBe(2);
   });
 
   it("requires a trace marker and attributes game forced layouts to the actual script", () => {

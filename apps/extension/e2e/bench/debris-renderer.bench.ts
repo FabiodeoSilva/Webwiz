@@ -87,6 +87,8 @@ test("paired renderer-only stress matrix (DOM vs candidate)", async ({ browser }
       traces.push({ scenario: s, mode, report });
       save();
       expect(report.drawSpans).toBe(60);
+      expect(report.drawFrameIds).toEqual(Array.from({ length: 60 }, (_, i) => i));
+      expect(report.invalidDrawFrames).toEqual([]);
       expect(report.forcedLayoutsInDraw).toBe(0);
     }
   }
