@@ -39,6 +39,7 @@ import {
 import { JAY_CARRY_PX, createPropView, isImageUrl, setPageLook, type DocumentLayer, type PageBox, type PageLook, type PropLook, type PropView } from "@webwiz/render";
 import { createPhysics, groundOf, type ClassifierRule, type FractureGate, type Hit, type Hitter, type Level, type Physics, type PropSurface, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
 import { createHoles, type HolesStatus } from "./holes";
+import { createGrabHistory, type GrabRecord } from "./grab-history";
 import { publishBody } from "./fracture";
 import { claimGrab, createLedger } from "./ledger";
 import { healAtCap, healOnEpoch, useOf } from "./piece-heal";
@@ -162,7 +163,7 @@ export type PropObserver = {
   anchorNear(x: number, y: number): Anchor | null;
 };
 
-export type GrabRecord = { obj: ObjectId; kind: string; requestedAt: number; answeredAt: number | null; granted: boolean | null };
+export type { GrabRecord };
 
 export type PropsStatus = {
   /**
@@ -189,7 +190,10 @@ export type PropsStatus = {
     /** How it draws: its picture, or text (an image saved without one draws its file name). */
     look: "image" | "text" | null;
   }[];
+  /** Most recent grab requests; counts include evicted diagnostics. */
   grabs: GrabRecord[];
+  grabTotal: number;
+  grabsDropped: number;
   /** The prop in hand last drawn: over how many frames, and how far it drifted from its place over the drawn wizard, px. */
   carry: { frames: number; maxDriftPx: number } | null;
   statics: { alive: number; wanted: number };
@@ -280,7 +284,7 @@ export const createProps = (o: PropsOptions) => {
     return n;
   };
   const props = new Map<ObjectId, Prop>();
-  const grabs: GrabRecord[] = [];
+  const grabHistory = createGrabHistory();
   let reading: Reading | null = null;
   let physics: Physics | null = null;
   let level: Level | null = null;
@@ -541,8 +545,7 @@ export const createProps = (o: PropsOptions) => {
 
   /** grab.request → grab.granted: only then is anything lifted. */
   const request = (prop: Prop, first: boolean) => {
-    const record: GrabRecord = { obj: prop.obj, kind: prop.snapshot.kind, requestedAt: o.now(), answeredAt: null, granted: null };
-    grabs.push(record);
+    const record = grabHistory.begin(prop.obj, prop.snapshot.kind, o.now());
     void o.room.grab({ obj: prop.obj, t: Math.max(0, o.now()) }).then((res) => {
       record.answeredAt = o.now();
       record.granted = res.ok;
@@ -1234,7 +1237,7 @@ export const createProps = (o: PropsOptions) => {
           look: p.piece ? "text" : p.view === null ? null : "imageSrc" in lookOf(p) ? "image" : "text",
         };
       }),
-      grabs: grabs.map((g) => ({ ...g })),
+      ...grabHistory.snapshot(),
       carry: carryDrift ? { frames: carryDrift.frames, maxDriftPx: carryDrift.max } : null,
       statics: physics?.statics() ?? { alive: 0, wanted: 0 },
       holes: holes.status(),

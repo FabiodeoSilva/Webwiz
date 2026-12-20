@@ -853,6 +853,18 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       // End-to-end builds only: grab at a document point, as if it were in reach.
       ...(import.meta.env.MODE === "e2e"
         ? {
+            // Proves the trace actually attributes a synchronous forced layout to
+            // the injected game.js. The test runs this before its play marker.
+            forceLayoutProbe: () => {
+              const probe = doc.createElement("div");
+              probe.style.cssText = "position:absolute;display:block;visibility:hidden;contain:strict;width:7px;height:1px";
+              layer.root.append(probe);
+              try {
+                const before = probe.getBoundingClientRect().width;
+                probe.style.width = "17px";
+                return { before, after: probe.getBoundingClientRect().width };
+              } finally { probe.remove(); }
+            },
             grabAt: (p: { x: number; y: number; grain?: "character" | "word" | "element" }) => props.grabAt(p.x, p.y, p.grain),
             placeWizard: (p: { x: number; y: number }) => play.place(p.x, p.y),
             dropCarried: () => play.drop(),
