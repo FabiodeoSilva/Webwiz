@@ -924,6 +924,8 @@ export const createProps = (o: PropsOptions) => {
     press(wizard: Wizard, press: Press) {
       pendingPress = { wizard: { ...wizard }, press };
     },
+    /** An input ownership boundary cancels a not-yet-dispatched press, never an authority request or arriving item. */
+    cancelPress: () => { pendingPress = null; },
     hasPending: () => pendingPress !== null || (arriving !== null && level !== null) || (pieces !== null && pieces.due(wizardAt, level)),
     /** The task after the frame: the hit test reads layout here, never inside the frame. */
     afterFrame() {

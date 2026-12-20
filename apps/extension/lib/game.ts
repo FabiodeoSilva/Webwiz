@@ -63,7 +63,7 @@ import {
 import { contextHint, controlsList, keysCardText, shortcutLine } from "./controls";
 import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type BagStatus, type GameInstance } from "./game-instance";
 import { anchorNear, createGhostReplay, ghostPosOf, type GhostReplay } from "./ghost";
-import { isBagKey, isPauseKey } from "./input";
+import { bagKeyIntent, isBagKey, isPauseKey, typingEvent } from "./input";
 import { createLinkTravel } from "./links";
 import { startPlay } from "./play";
 import { createProps, itemName } from "./props";
@@ -473,7 +473,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       "click",
       (event) => {
         const e = event as MouseEvent;
-        if (!menuClosed() || !play.active() || e.button !== 0) return;
+        if (!e.isTrusted || !menuClosed() || !play.active() || e.button !== 0) return;
         const at = { x: e.pageX, y: e.pageY, w: 0, h: 0 };
         const [prop] = props.linksTouching(at, 1, true);
         if (!prop) return;
@@ -534,6 +534,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         }
       },
       aim: () => reach.aim(),
+      cancelGestures: () => { reach.cancelGesture(); win.clearTimeout(clickTimer); clickTimer = 0; },
       // Frames run outside this start-up's try, so each one ends the game on a crash itself.
       guard: (work) => startOrTeardown(work, crashed),
       props,
@@ -809,10 +810,16 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       "keydown",
       (event) => {
         const e = event as KeyboardEvent;
+        if (!e.isTrusted || e.defaultPrevented || play.keyboardSuspended()) return;
+        // A retargeted focus from our own dialog is not a page editor. This
+        // exception is only for an open modal, not the playtest panel.
+        const ownModal = doc.activeElement === screen.host && (menu.view() !== null || bagState !== "closed");
+        if (!ownModal && (doc.activeElement === screen.host || typingEvent(e, doc.activeElement))) return;
         // Esc closes the bag first; the pause menu opens only from play.
-        if (isPauseKey(e, doc.activeElement)) {
+        if (isPauseKey(e, null)) {
           e.preventDefault();
           e.stopPropagation();
+          if (e.repeat) return; // holding Escape is not a series of toggles
           if (bagState === "taking") return; // the Store is answering: the bag closes with its answer
           if (bagState !== "closed") closeBag();
           else if (menu.view() === "claim") answerClaim(false); // Esc on the claim card: leave him
@@ -821,10 +828,10 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
           return;
         }
         if (menu.view() !== null) return; // the page's while paused, I included
-        if (!isBagKey(e, doc.activeElement, DEFAULT_BINDINGS)) return;
-        if (bagState === "closed" && doc.activeElement === screen.host) return; // focus in our own panels (the playtest tuning panel)
+        if (!bagKeyIntent(e, null, DEFAULT_BINDINGS)) return;
         e.preventDefault();
         e.stopPropagation();
+        if (!isBagKey(e, null, DEFAULT_BINDINGS)) return;
         if (bagState === "open" || bagState === "opening") closeBag();
         else if (bagState === "closed" && props.handsBusy()) void stowHeld();
         else if (bagState === "closed") openBag();
@@ -853,6 +860,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       // End-to-end builds only: grab at a document point, as if it were in reach.
       ...(import.meta.env.MODE === "e2e"
         ? {
+            commandLog: () => play.commandLog(),
             grabAt: (p: { x: number; y: number; grain?: "character" | "word" | "element" }) => props.grabAt(p.x, p.y, p.grain),
             placeWizard: (p: { x: number; y: number }) => play.place(p.x, p.y),
             dropCarried: () => play.drop(),
