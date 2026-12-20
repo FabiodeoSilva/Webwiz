@@ -76,9 +76,9 @@ export type Press =
 const SNAPSHOT_TEXT_MAX = 200;
 const STEP_S = 1 / 60;
 /**
- * Props drawn at once, pieces included, past which no new loose piece breaks off: a
- * strike lands as on a solid (architect, ruling 3 on P1 under the laws). Each loose word
- * is its own element in the document layer until pieces share one canvas.
+ * Fracture admission limit (architect, ruling 3 on P1): a loose word reserves one
+ * drawn slot even when several words share a physical body. Ordinary arrivals/grabs
+ * retain their existing policy; they also count when admitting a fracture.
  */
 export const MAX_DRAWN_PROPS = 30;
 
@@ -313,12 +313,30 @@ export const createProps = (o: PropsOptions) => {
    * there, and room for loose bodies under MAX_DRAWN_PROPS. Prepared in the frame,
    * before the step or strike: DOM reads only, no layout.
    */
-  const gate = (): FractureGate => ({
-    admissible: pieces && !holes.dropped() ? pieces.admissible(true) : new Set<string>(),
-    budget: { bodies: Math.max(0, MAX_DRAWN_PROPS - (physics?.propCount() ?? 0) - bodiless()), atoms: Number.POSITIVE_INFINITY }, // drawn atoms: A3
-  });
+  const gate = (reserveOrdinary = 0): FractureGate => {
+    const admissible = pieces && !holes.dropped() ? pieces.admissible(true) : new Set<string>();
+    const rectsByAtom = pieces?.rectCosts(admissible) ?? new Map<string, number>();
+    // Pending/returning ordinary props reserve a slot too. A compound reserves one
+    // draw slot per atom, including in-hand words. Every gate caller drains its
+    // events before another gate is prepared, so these are the committed counts.
+    let drawn = reserveOrdinary;
+    for (const p of props.values()) drawn += p.piece ? (p.atoms?.length ?? 0) : 1;
+    return {
+      admissible,
+      rectsByAtom,
+      budget: {
+        bodies: Math.max(0, MAX_DRAWN_PROPS - (physics?.propCount() ?? 0) - bodiless() - reserveOrdinary),
+        atoms: Math.max(0, MAX_DRAWN_PROPS - drawn),
+        rects: holes.pooledRemaining(),
+      },
+    };
+  };
   /** The engine's takeAtom with this moment's gate: a grab's neighbours come off only as a strike's would. */
-  const gated = (p: Physics | null) => (p ? { takeAtom: (key: string) => p.takeAtom(key, gate()) } : null);
+  const gated = (p: Physics | null) => (p ? { takeAtom: (key: string) => {
+    const taken = p.takeAtom(key, gate(1));
+    absorb(); // claimGrab can call takeAtom more than once; reserve against committed events
+    return taken;
+  } } : null);
 
   /**
    * Whether a room answer is still for a prop on the page: one removed meanwhile (a
@@ -752,10 +770,12 @@ export const createProps = (o: PropsOptions) => {
    * never an object there.
    */
   const healPiece = (p: Prop) => {
-    for (const a of p.atoms ?? []) {
-      a.view.destroy();
-      if (a.hole !== null) holes.close(a.hole);
-    }
+    holes.batchPooled(() => {
+      for (const a of p.atoms ?? []) {
+        a.view.destroy();
+        if (a.hole !== null) holes.close(a.hole);
+      }
+    });
     if (p.body !== null) {
       physics?.removeProp(p.body);
       pieces?.healed(p.body);
@@ -805,11 +825,11 @@ export const createProps = (o: PropsOptions) => {
     // Never a body with no hole and no owner: welded back home (finding 1's abort path).
     for (const body of refused) abortBody(body, false);
     for (const l of loosened) {
-      const atoms = publishBody(l.words, {
+      const atoms = holes.batchPooled(() => publishBody(l.words, {
         open: (word) => holes.openText(word.ranges, word.rects),
         close: (hole) => holes.close(hole),
         view: (word) => createPropView(o.layer, { ...itemLook(word.snapshot, emPx), w: word.box.w, h: word.box.h }),
-      });
+      }));
       if (!atoms) {
         abortBody(l.body, true);
         continue;

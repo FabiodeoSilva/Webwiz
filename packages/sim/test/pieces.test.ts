@@ -401,6 +401,22 @@ describe("P1 under the laws: live words as compound bodies", () => {
       expect(off(1, n).loose).not.toBeNull();
     });
 
+    it("reserves every source rectangle before the compound breaks; missing cost fails closed", () => {
+      const keys = freed().atoms;
+      const costs = new Map(keys.map((key, i) => [key, i + 1]));
+      const total = [...costs.values()].reduce((a, b) => a + b, 0);
+      const strike = (rects: number, rectsByAtom: ReadonlyMap<string, number>) => {
+        const s = scene();
+        const r = s.physics.strike(kick(s), { admissible: { has: () => true }, budget: { bodies: 1, atoms: keys.length, rects }, rectsByAtom }) as PieceHit;
+        s.settle();
+        return { loose: r.loose, events: s.events, atoms: s.loose().flatMap((e) => e.atoms) };
+      };
+      expect(strike(total - 1, costs)).toEqual({ loose: null, events: [], atoms: [] });
+      expect(strike(total, new Map())).toEqual({ loose: null, events: [], atoms: [] });
+      expect(strike(total, new Map([...costs].map(([key]) => [key, 0])))).toEqual({ loose: null, events: [], atoms: [] });
+      expect(strike(total, costs).atoms).toEqual(keys);
+    });
+
     it("a landing on a word that isn't admissible is judged on solid: he lands on it, an air jump back, nothing breaks", () => {
       const s = scene({ spawnX: 480, spawnY: LINE_TOPS[0]! - 400, widths: [90], pieces: { ...PIECES, cohesionSpeed: 50, hardLandingDropPx: 60 }, gate: () => ({ admissible: new Set<string>(), budget: { bodies: Infinity, atoms: Infinity } }) });
       s.world.wizard.airJumpsLeft = 0;
@@ -428,7 +444,7 @@ describe("P1 under the laws: live words as compound bodies", () => {
         s.physics.throwProp(id, 0, 1400);
         let n = 0;
         for (let i = 0; i < 120; i++) {
-          s.physics.step(gateOf({ bodies }));
+          s.physics.step({ ...gateOf({ bodies, atoms: 0 }), budget: { bodies, atoms: 0, rects: 0 } });
           n += s.physics.takeEvents().filter((e) => e.kind === "split").length;
         }
         return n;

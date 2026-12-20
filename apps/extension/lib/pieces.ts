@@ -11,7 +11,7 @@
 import { REST_BLOCK_BASE, elementOf, langOf, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
 import type { PiecePhysics } from "@webwiz/content";
 import type { Anchor, BlockRef, PropSnapshot } from "@webwiz/protocol";
-import type { PageBox } from "@webwiz/render";
+import { validHoleRect, type PageBox } from "@webwiz/render";
 import type { HoleRect, Level, NewAtom, PieceEvent, Physics, Wizard } from "@webwiz/sim";
 import { claimLoose, type Interval, type Ledger, type LiveAtom } from "./ledger";
 import { admissibleOf, recordSource, sourceIntact, type SourceRecord } from "./source";
@@ -301,6 +301,16 @@ export const createPieces = (o: PiecesOptions) => {
       const { admissible, failed } = admissibleOf(live.values(), { ledger: o.ledger, sheet, generation });
       if (failed.length > 0) dirty = true;
       return admissible;
+    },
+    /** Exact cached source-rectangle costs (no layout reads); malformed geometry is inadmissible. */
+    rectCosts(admissible: Set<string>): Map<string, number> {
+      const costs = new Map<string, number>();
+      for (const key of admissible) {
+        const word = live.get(key);
+        if (!word || !word.rects.length || !word.rects.every(validHoleRect)) admissible.delete(key);
+        else costs.set(key, word.rects.length);
+      }
+      return costs;
     },
     /** The page changed in a way that can move words (a mutation, a resize, a style or font change): no word read before may break until read again. */
     geometryChanged() {

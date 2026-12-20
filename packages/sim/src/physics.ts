@@ -133,7 +133,9 @@ export type PhysicsOptions = {
  */
 export type FractureGate = {
   admissible: { has(key: string): boolean };
-  budget: { bodies: number; atoms: number };
+  budget: { bodies: number; atoms: number; rects?: number };
+  /** Measured source rectangle cost by atom; required when rects is finite. */
+  rectsByAtom?: ReadonlyMap<string, number>;
 };
 const OPEN_GATE: FractureGate = { admissible: { has: () => true }, budget: { bodies: Infinity, atoms: Infinity } };
 
@@ -457,14 +459,25 @@ export const createPhysics = (opts: PhysicsOptions) => {
   const cohesionStrength = (a: Atom, b: Atom) => Math.max(Math.min(a.mass, b.mass), floorMass()) * pieceTuning().cohesionSpeed * Math.min(a.h, b.h);
   /** This call's gate, and what's left of its budget (spent as compounds come off and split). */
   let gate: FractureGate = OPEN_GATE;
-  let budgetLeft = { bodies: Infinity, atoms: Infinity };
+  let budgetLeft = { bodies: Infinity, atoms: Infinity, rects: Infinity };
   const open = (g: FractureGate | undefined) => {
     gate = g ?? OPEN_GATE;
-    budgetLeft = { ...gate.budget };
+    budgetLeft = { ...gate.budget, rects: gate.budget.rects ?? Infinity };
+  };
+  /** An unknown or invalid finite reservation cannot be used to open a source hole. */
+  const rectCost = (atoms: readonly Atom[]): number => {
+    if (budgetLeft.rects === Infinity) return 0;
+    let total = 0;
+    for (const a of atoms) {
+      const n = gate.rectsByAtom?.get(a.key);
+      if (n === undefined || !Number.isSafeInteger(n) || n <= 0) return Infinity;
+      total += n;
+    }
+    return total;
   };
   /** Room for loose bodies with `atoms` atoms in all, all admissible: under the cap, and in the budget. */
   const roomFor = (bodies: number, atoms: readonly Atom[]) =>
-    props.size + bodies <= physics.maxDynamicProps && bodies <= budgetLeft.bodies && atoms.length <= budgetLeft.atoms && atoms.every((a) => gate.admissible.has(a.key));
+    props.size + bodies <= physics.maxDynamicProps && bodies <= budgetLeft.bodies && atoms.length <= budgetLeft.atoms && rectCost(atoms) <= budgetLeft.rects && atoms.every((a) => gate.admissible.has(a.key));
   const attachedAtomCount = () => {
     let n = 0;
     for (const c of compounds.values()) if (!c.loose) n += c.atoms.length;
@@ -569,6 +582,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     if (c.loose || c.atoms.some((a) => a.attached) || !roomFor(1, c.atoms)) return false;
     budgetLeft.bodies -= 1;
     budgetLeft.atoms -= c.atoms.length;
+    budgetLeft.rects -= rectCost(c.atoms);
     c.loose = true;
     c.body.setType("dynamic");
     buildFixtures(c);

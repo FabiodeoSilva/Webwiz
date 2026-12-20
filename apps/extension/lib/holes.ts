@@ -19,11 +19,11 @@
 // frame (ADR-019).
 import { graphemeStarts, structuralPath, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
 import { HOLE_HIGHLIGHT, HOLE_SHEET_MARKER, MAX_HIDDEN_ELEMENTS, holeStylesheet } from "@webwiz/protocol";
-import { createHoleCatcher, type DocumentLayer, type HoleCatcher, type PageBox } from "@webwiz/render";
+import { createHoleCatcher, createHoleCatcherPool, type DocumentLayer, type HoleCatcher, type PageBox } from "@webwiz/render";
 import type { HoleRect, Level } from "@webwiz/sim";
 
 type Source = { kind: "text"; ranges: Range[] } | { kind: "element"; el: Element; selector: string };
-type Hole = { id: number; source: Source; rects: HoleRect[]; catcher: HoleCatcher };
+type Hole = { id: number; source: Source; rects: HoleRect[]; catcher: HoleCatcher | null }; // null: pooled ephemeral source
 
 export type HolesOptions = {
   doc: Document;
@@ -37,6 +37,9 @@ export type Refusal = "unmatched" | "limit" | "dropped";
 /** Open holes by kind; `textChars`: how many characters (graphemes) each text hole leaves, never the text. */
 export type HolesStatus = {
   open: number;
+  pooledHoles: number;
+  pooledRects: number;
+  pooledNodes: number;
   hidden: number;
   text: number;
   textChars: number[];
@@ -66,6 +69,7 @@ const overlaps = (a: HoleRect, b: PageBox) => a.x < b.x + b.w && a.x + a.w > b.x
 
 export const createHoles = (o: HolesOptions) => {
   const holes = new Map<number, Hole>();
+  const pool = createHoleCatcherPool(o.layer);
   let nextId = 1;
   let level: Level | null = null;
   let highlight: Highlight | null = null;
@@ -208,13 +212,13 @@ export const createHoles = (o: HolesOptions) => {
     observing = false;
     sheet = null;
     written = "";
-    for (const id of [...holes.keys()]) close(id);
+    pool.batch(() => { for (const id of [...holes.keys()]) close(id); });
   };
 
   const place = (hole: Hole) => {
     level?.addHole(hole.id, hole.rects);
     const box = union(hole.rects);
-    if (box) hole.catcher.moveTo(box);
+    if (box) hole.catcher?.moveTo(box);
   };
 
   /** Heals a hole: the text or element shows again, its surfaces come back. */
@@ -224,7 +228,8 @@ export const createHoles = (o: HolesOptions) => {
     holes.delete(id);
     if (hole.source.kind === "text" && highlight) for (const r of hole.source.ranges) highlight.delete(r);
     level?.removeHole(id);
-    hole.catcher.destroy();
+    if (hole.catcher) hole.catcher.destroy();
+    else pool.remove(id);
     syncSheet();
   };
 
@@ -300,7 +305,11 @@ export const createHoles = (o: HolesOptions) => {
         refused++;
         return null;
       }
-      const hole: Hole = { id: nextId++, source: { kind: "text", ranges: [...ranges] }, rects: rects.map((r) => ({ ...r })), catcher: createHoleCatcher(o.layer, union(rects)!) };
+      const hole: Hole = { id: nextId++, source: { kind: "text", ranges: [...ranges] }, rects: rects.map((r) => ({ ...r })), catcher: null };
+      if (!pool.set(hole.id, hole.rects)) {
+        refused++;
+        return null;
+      }
       holes.set(hole.id, hole);
       for (const r of ranges) ensureHighlight().add(r);
       place(hole);
@@ -308,6 +317,8 @@ export const createHoles = (o: HolesOptions) => {
       return hole.id;
     },
     close,
+    pooledRemaining: pool.remaining,
+    batchPooled: pool.batch,
     /** Where a hole is now (document px), for a prop floating home. */
     box: (id: number): PageBox | null => union(holes.get(id)?.rects ?? []),
     /** Whether a point is inside any hole (that spot can't be grabbed again). */
@@ -327,6 +338,8 @@ export const createHoles = (o: HolesOptions) => {
      */
     relayout() {
       const lost: number[] = [];
+      const measured = new Map<number, HoleRect[]>();
+      const pooled = new Map<number, HoleRect[]>();
       for (const hole of holes.values()) {
         if (hole.source.kind === "element") {
           const selector = hole.source.el.isConnected ? selectorOf(hole.source.el) : null;
@@ -337,7 +350,17 @@ export const createHoles = (o: HolesOptions) => {
           }
           hole.source.selector = selector;
         }
-        hole.rects = measure(hole.source);
+        const rects = measure(hole.source);
+        measured.set(hole.id, rects);
+        if (!hole.catcher) pooled.set(hole.id, rects);
+      }
+      // A real reflow may increase the number of Range rects. Never leave a visible
+      // gap in source protection: reject the entire layout and let the game guard
+      // restore the page rather than silently dropping some occupied regions.
+      if (!pool.replace(pooled)) throw new Error("source-hole rectangle budget exceeded on reflow");
+      for (const [id, rects] of measured) {
+        const hole = holes.get(id)!;
+        hole.rects = rects;
         place(hole);
       }
       for (const id of lost) close(id);
@@ -348,6 +371,7 @@ export const createHoles = (o: HolesOptions) => {
     dropped: (): boolean => dropped,
     status: (): HolesStatus => ({
       open: holes.size,
+      ...pool.status(),
       hidden: [...holes.values()].filter((h) => h.source.kind === "element").length,
       text: [...holes.values()].filter((h) => h.source.kind === "text").length,
       textChars: [...holes.values()].flatMap((h) => (h.source.kind === "text" ? [graphemeStarts(h.source.ranges.map((r) => r.toString()).join("")).length] : [])),
@@ -360,7 +384,8 @@ export const createHoles = (o: HolesOptions) => {
     }),
     /** Teardown: our highlight out of the registry, our stylesheet out of the page, the catchers gone. */
     dispose() {
-      for (const hole of holes.values()) hole.catcher.destroy();
+      for (const hole of holes.values()) hole.catcher?.destroy();
+      pool.destroy();
       holes.clear();
       if (highlight && CSS.highlights.get(HOLE_HIGHLIGHT) === highlight) CSS.highlights.delete(HOLE_HIGHLIGHT);
       highlight = null;

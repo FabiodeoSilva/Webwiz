@@ -4,7 +4,7 @@
 // toast); after the site drops our sheet every grab is refused (`dropped`).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_HIDDEN_ELEMENTS } from "@webwiz/protocol";
-import { createDocumentLayer } from "@webwiz/render";
+import { createDocumentLayer, MAX_POOLED_HOLE_RECTS } from "@webwiz/render";
 import type { GrabTarget, Reading } from "@webwiz/adapters";
 import { createHoles } from "../lib/holes";
 
@@ -35,7 +35,7 @@ const setup = (images: number) => {
   const holes = createHoles({ doc: document, win: window, layer });
   const image = (el: Element): GrabTarget => ({ kind: "image", el, box, anchor: { kind: "box", block: { i: 0, fp: 0, sec: 0 }, u: 0, v: 0 }, text: null }) as unknown as GrabTarget;
   const text: GrabTarget = { kind: "word", el: p, box, anchor: null, text: "Words" } as unknown as GrabTarget;
-  return { holes, imgs, image, text };
+  return { holes, imgs, image, text, p, layer };
 };
 
 describe("holes (H2 follow-ups)", () => {
@@ -50,6 +50,26 @@ describe("holes (H2 follow-ups)", () => {
     expect(holes.status()).toMatchObject({ text: 1, hidden: 0, sheet: true, observing: false });
     holes.close(t!);
     expect(holes.status()).toMatchObject({ open: 0, sheet: false, observing: false });
+  });
+
+  it("reserves pooled rectangles before hiding text and restores them without changing ordinary catchers", () => {
+    const { holes, p, text, layer } = setup(0);
+    const regular = holes.open(text, reading)!;
+    const range = document.createRange();
+    range.selectNodeContents(p);
+    const r = { x: 10, y: 10, w: 20, h: 5 };
+    const piece = holes.openText([range], Array.from({ length: MAX_POOLED_HOLE_RECTS }, () => r))!;
+    expect(holes.status()).toMatchObject({ open: 2, pooledHoles: 1, pooledRects: MAX_POOLED_HOLE_RECTS, pooledNodes: 2 });
+    expect(holes.openText([range], [r])).toBeNull();
+    expect(holes.status()).toMatchObject({ open: 2, pooledHoles: 1, refused: 1 });
+    expect(layer.root.querySelectorAll(".catcher")).toHaveLength(1);
+    holes.close(piece);
+    expect(holes.status()).toMatchObject({ open: 1, pooledHoles: 0, pooledRects: 0, pooledNodes: 0 });
+    expect(holes.pooledRemaining()).toBe(MAX_POOLED_HOLE_RECTS);
+    holes.close(regular);
+    holes.dispose();
+    layer.destroy();
+    expect(document.adoptedStyleSheets).toHaveLength(0);
   });
 
   it("refuses the 65th element hole as `limit`", () => {

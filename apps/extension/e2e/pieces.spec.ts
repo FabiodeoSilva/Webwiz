@@ -3,6 +3,8 @@
 // jumping break none of them; a kick breaks the word at the boot off on its own body,
 // with exactly its hole opened in the same step; dismiss restores the page.
 import type { Page, Worker } from "@playwright/test";
+import { Window } from "happy-dom";
+import { createDocumentLayer, createHoleCatcherPool } from "@webwiz/render";
 import { articleUrl, expect, gameCall, gameStatus, pageLooks, serialize, test, toggleGame } from "./fixtures";
 
 const TOASTER = articleUrl("Toaster");
@@ -79,6 +81,11 @@ test("a kick breaks the word at the boot: it leaves exactly its hole, and dismis
   const words = s.props.props.filter((p) => p.kind === "word");
   expect(s.props.holes.open).toBe(atomsOf(words));
   expect(s.props.holes.text).toBe(atomsOf(words));
+  expect(s.props.holes.pooledHoles).toBe(atomsOf(words));
+  expect(s.props.holes.pooledNodes).toBe(2);
+  expect(s.props.holes.pooledRects).toBeGreaterThanOrEqual(atomsOf(words));
+  expect(s.props.holes.pooledRects).toBeLessThanOrEqual(120);
+  expect(atomsOf(words)).toBeLessThanOrEqual(30);
   // Exactly their holes: the hidden text is the pieces' characters, no more, no less.
   expect(s.props.holes.textChars.reduce((n, c) => n + c, 0)).toBe(words.reduce((n, p) => n + p.chars, 0));
   // Never an item: the hand stays empty.
@@ -121,6 +128,7 @@ test("the site drops our sheet during play: the pieces go home, no word is drawn
   const after = await status(serviceWorker);
   expect(after.props.pieces.healed).toBeGreaterThan(0);
   expect(after.props.pieces.aborted).toBe(0);
+  expect(after.props.holes).toMatchObject({ pooledHoles: 0, pooledRects: 0, pooledNodes: 0 });
   // He isn't trapped: he walks.
   const x0 = after.wizard.x;
   await page.keyboard.down("ArrowLeft");
@@ -137,4 +145,58 @@ test("the site drops our sheet during play: the pieces go home, no word is drawn
   await expect.poll(async () => (await gameStatus(serviceWorker, TOASTER))?.playing ?? false, { timeout: 5000 }).toBe(false);
   expect(await serialize(page)).toBe(before.dom);
   expect(await pageLooks(page)).toBe(before.looks);
+});
+
+test("pooled path in Chromium catches exact rectangles including overlap, not gaps, while scrolled", async ({ context }, info) => {
+  test.skip(info.project.name === "timing");
+  // Use the actual renderer's emitted SVG and inline styles, not a handwritten
+  // facsimile. happy-dom only builds the markup; Chromium does all hit testing.
+  const win = new Window();
+  const layer = createDocumentLayer(win.document as unknown as Document, "pooled-test");
+  const pool = createHoleCatcherPool(layer);
+  expect(pool.set(1, [{ x: 20, y: 30, w: 40, h: 40 }, { x: 40, y: 30, w: 40, h: 40 }])).toBe(true);
+  expect(pool.set(2, [{ x: 110, y: 30, w: 30, h: 40 }, { x: 20, y: 900, w: 40, h: 40 }])).toBe(true);
+  const markup = layer.root.querySelector("svg")!.outerHTML;
+  const hostStyle = layer.host.style.cssText;
+  pool.destroy();
+  layer.destroy();
+  await win.happyDOM.close();
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 800, height: 600 });
+  await page.setContent('<style>body{margin:0}#native{display:block;width:100%;height:1800px}</style><a id="native" href="#native">Native link</a>');
+  await page.evaluate(({ markup, hostStyle }) => {
+    const native = document.getElementById("native")!;
+    native.dataset.clicks = "0";
+    native.addEventListener("click", (event) => {
+      event.preventDefault();
+      native.dataset.clicks = String(Number(native.dataset.clicks) + 1);
+    });
+    const host = document.createElement("div");
+    host.id = "pooled-test";
+    host.style.cssText = hostStyle;
+    host.style.width = "800px";
+    host.style.height = "1800px";
+    const shadow = host.attachShadow({ mode: "closed" });
+    const svg = new DOMParser().parseFromString(markup, "text/html").body.firstElementChild!;
+    shadow.appendChild(document.importNode(svg, true));
+    document.documentElement.appendChild(host);
+  }, { markup, hostStyle });
+  const clicks = () => page.locator("#native").getAttribute("data-clicks");
+  await page.mouse.click(25, 40);
+  await page.mouse.click(50, 40); // overlap must not become a gap
+  await page.mouse.click(125, 40);
+  expect(await clicks()).toBe("0");
+  await page.mouse.click(95, 40); // gap between the two groups
+  await page.mouse.click(25, 80); // outside the path
+  expect(await clicks()).toBe("2");
+  await page.evaluate(() => window.scrollTo(0, 850));
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(850);
+  await page.mouse.click(25, 55);
+  expect(await clicks()).toBe("2");
+  await page.mouse.click(85, 55);
+  expect(await clicks()).toBe("3");
+  await page.evaluate(() => document.getElementById("pooled-test")!.remove());
+  await page.mouse.click(25, 55);
+  expect(await clicks()).toBe("4");
+  await page.close();
 });
