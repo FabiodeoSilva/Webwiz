@@ -71,3 +71,15 @@ No change to game caps, healing, inputs, protocol, permissions, or renderer depl
 The isolated benchmark evidence tests prove tape reproducibility, percentile definitions, invalid/zero-sample refusal, and plant the draw-thread/layout and game-script trace violations. They are not renderer or browser performance results.
 
 Five isolated evidence tests passed under Node using the assertion compatibility shim; TS syntax parsed. Native full typecheck/Vitest/Chromium remain pending; no browser measurements collected here.
+
+## P1.6 — qualification / A2 integration candidate (2026-12-20)
+
+The measurement run on the exact P1.5d game source (#176, `97f4587`) is isolated in `codex/p1-6-measurement-20261220` ([Actions run](https://github.com/FabiodeoSilva/Webwiz/actions/runs/50674506695)); the temporary trigger workflow stays out of main and this candidate. The complete non-browser `pnpm check` passed on that checkpoint locally and on the runner. The runner's Chromium installation succeeded. Do not infer higher safe capacity from these facts.
+
+This separate candidate reconciles the exact #172 layout-phase / destination-safe-healing commit and the #176 renderer checkpoint. It preserves both parent histories, ordinary and pooled catchers, the 30 fracture-slot budget, the separate provisional 120 source-rectangle budget and the 150-body limit. The test-only lower drawn cap constrains both fracture admission counts; healing is still evaluated at the existing body/prop cap, not triggered by a new rectangle or loose-atom threshold. No additional healing, offscreen eviction, production canvas enablement, input change, or capacity change. No new ADR is declared accepted by this integration.
+
+- Pooled hole relayout measures all ranges first, then atomically validates/replaces the SVG path in the layout callback's publication phase, after the last geometry read. No SVG write during the measurement phase. A regression checks the old path, counts and boxes remain intact until publication.
+- The viewport probe retains the sampled DPR, discards pending scroll on pause/park/resume, and freezes canvas-owned fragments into DOM when play stops. Camera scheduling and destination-safe healing come from #172; the P1.5 raster remains opt-in only.
+- The failed A2 browser scenarios now move a real resting piece clear of its source and independently verify separation before testing destination blockage; measured in-flow paragraph padding changes replace unreliable fixed-thumbnail height writes. Neither source-safety nor zero-forced-layout assertions is weakened.
+
+**Exit required:** finish the unmodified-checkpoint renderer/game benchmark; run the integrated real-extension cases and original gates, including frame-budget and 250 ms; measure the layout callback's added cost; obtain owner and architect ruling. If timing/geometry evidence fails, fix it without raising thresholds. Graceful quality/budget policy must be based on measured results and cannot remove a visible, interactive or load-bearing body. No P2 or merge until P1 exit.

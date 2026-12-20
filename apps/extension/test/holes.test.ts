@@ -52,6 +52,30 @@ describe("holes (H2 follow-ups)", () => {
     expect(holes.status()).toMatchObject({ open: 0, sheet: false, observing: false });
   });
 
+  it("reads pooled reflow without publishing hit geometry until the layout lane commits", () => {
+    const { holes, p, layer } = setup(0);
+    const range = document.createRange();
+    range.selectNodeContents(p);
+    const id = holes.openText([range], [{ x: 10, y: 10, w: 20, h: 5 }])!;
+    const path = layer.root.querySelector("svg path")!;
+    const original = path.getAttribute("d");
+    vi.mocked(Range.prototype.getClientRects).mockReturnValue([
+      { left: 40, top: 20, width: 30, height: 10 },
+      { left: 10, top: 40, width: 12, height: 10 },
+    ] as unknown as DOMRectList);
+    const publish = holes.prepareRelayout();
+    expect(path.getAttribute("d")).toBe(original);
+    expect(holes.status().pooledRects).toBe(1);
+    expect(holes.box(id)).toEqual({ x: 10, y: 10, w: 20, h: 5 });
+    publish();
+    expect(path.getAttribute("d")).not.toBe(original);
+    expect(holes.status().pooledRects).toBe(2);
+    expect(holes.contains(45, 25)).toBe(true);
+    expect(holes.contains(25, 15)).toBe(false);
+    holes.dispose();
+    layer.destroy();
+  });
+
   it("reserves pooled rectangles before hiding text and restores them without changing ordinary catchers", () => {
     const { holes, p, text, layer } = setup(0);
     const regular = holes.open(text, reading)!;

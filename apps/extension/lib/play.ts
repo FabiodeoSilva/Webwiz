@@ -23,6 +23,8 @@ import { FIXED_DT, createDropWatch, createLandingJudge, resetDrop, createMelee, 
 import { createKeyInput, isTyping } from "./input";
 import type { ContextHint } from "./controls";
 import { floorProbe } from "./floor-probe";
+import { createViewportProbe } from "./viewport-probe";
+import { chooseLayoutLane, type LayoutAction } from "./layout-lane";
 export { floorProbe } from "./floor-probe";
 import type { Props, PropsStatus } from "./props";
 import type { LinkTravel, LinkTravelStatus } from "./links";
@@ -132,6 +134,8 @@ export type PlayStatus = {
     scanBeforePlayable: { units: number; layoutReads: number; elementsWalked: number; frames: number };
     /** ADR-019: engine + drawing + camera time of each play frame, and the most sim steps and document-layer writes in one frame. */
     gameFrames: number[];
+    /** Full pre-paint layout-phase callback cost, separate from the game and scan budgets. */
+    layoutFrames: number[];
     maxGameWork: { steps: number; draws: number };
   };
   props: PropsStatus;
@@ -198,12 +202,9 @@ export const startPlay = (o: PlayOptions) => {
   const gameWork = { steps: 0, draws: 0 };
   let drawsThisFrame = 0;
   const scanFrames = { loading: [scannerBuildMs] as number[], playing: [] as number[] }; // building the scanner is scan work too
-  // ADR-019: nothing of ours forces a layout while playing. Reading the scroll
-  // position needs an up-to-date layout, so wherever the page has one pending, the
-  // read forces it: in the frame (found by trace, after drawing and at the frame's
-  // start) and in the scroll event (found by trace later in play). The scroll and
-  // resize events only mark the viewport stale; it's read in the task right after
-  // the frame, once the browser has laid the page out, where a read costs nothing.
+  // ADR-019, proposed follow-up to amendment 3: passive events only mark the viewport
+  // stale. The probe's layout-phase callback owns page reads; a queued task after
+  // paint does not guarantee clean layout (e.g. an image can finish loading).
   const viewport = { scrollX: win.scrollX, scrollY: win.scrollY, width: win.innerWidth, height: win.innerHeight, dpr: win.devicePixelRatio || 1 };
   let viewportStale = false;
   const markViewportStale = () => {
@@ -272,7 +273,10 @@ export const startPlay = (o: PlayOptions) => {
     return band !== null && band.top <= viewport.scrollY - h && band.bottom >= viewport.scrollY + 2 * h;
   };
 
-  const scanWork = () => {
+  const layoutFrames: number[] = [];
+  // Measure the scanner first; keep any level swap (which can close holes and write
+  // styles) until all other background measurements are done.
+  const scanWork = (): (() => void) | undefined => {
     if (!scanning) return;
     const phase = world ? "playing" : "loading";
     const t0 = win.performance.now();
@@ -292,30 +296,36 @@ export const startPlay = (o: PlayOptions) => {
       beforePlayable.frames++;
     }
     if (scanFrames[phase].length < MAX_FRAME_RECORDS) scanFrames[phase].push(win.performance.now() - t0);
-    if (growing) {
-      if ((!world || swapPending) && (done || enoughToPlay())) {
-        scanner.takeNew(); // already in the level built now
-        scanner.takeNewSolids();
-        swapIn(buildLevel(scanner.levelInput()));
-        swapPending = false;
-        renormalized = false;
-      } else if (world && !swapPending) {
-        const fresh = scanner.takeNew();
-        if (fresh.length > 0) world.level.addPlatforms(fresh);
-        const solids = scanner.takeNewSolids(); // the rest of the page's, once its boxes are read
-        if (solids.length > 0) world.level.addSolids(solids);
+    // band() and levelInput() themselves can read geometry (scroll, page size,
+    // computed font size). Capture them now, not in the publication closure.
+    const willSwap = growing ? (!world || swapPending) && (done || enoughToPlay()) : done;
+    const snapshot = willSwap || done ? scanner.levelInput() : null;
+    return () => {
+      if (growing) {
+        if (willSwap) {
+          scanner.takeNew(); // already in the level built now
+          scanner.takeNewSolids();
+          swapIn(buildLevel(snapshot!));
+          swapPending = false;
+          renormalized = false;
+        } else if (world && !swapPending) {
+          const fresh = scanner.takeNew();
+          if (fresh.length > 0) world.level.addPlatforms(fresh);
+          const solids = scanner.takeNewSolids(); // the rest of the page's, once its boxes are read
+          if (solids.length > 0) world.level.addSolids(solids);
+        }
+        if (!done) return;
+        growing = false;
+        scanning = false;
+        levelInPlay = snapshot!;
+        return;
       }
       if (!done) return;
-      growing = false;
       scanning = false;
-      levelInPlay = scanner.levelInput();
-      return;
-    }
-    if (!done) return;
-    scanning = false;
-    levelInPlay = scanner.levelInput();
-    swapIn(buildLevel(levelInPlay));
-    renormalized = false;
+      levelInPlay = snapshot!;
+      swapIn(buildLevel(levelInPlay));
+      renormalized = false;
+    };
   };
 
   const simWork = (elapsed: number) => {
@@ -463,7 +473,7 @@ export const startPlay = (o: PlayOptions) => {
     // since (a link to a section, a page script), drop this one and plan again from there.
     if (viewport.scrollX !== to.from.x || viewport.scrollY !== to.from.y) return;
     win.scrollTo({ left: to.left, top: to.top, behavior: to.behavior });
-    // It lands where we asked, until the next read confirms it (the page clamps).
+    // The next probe confirms the actual clamped position, including foreign scrolls.
     viewport.scrollX = to.left;
     viewport.scrollY = to.top;
     viewportStale = true;
@@ -473,8 +483,7 @@ export const startPlay = (o: PlayOptions) => {
   let visualOffset = { x: 0, y: 0 };
   const cameraWork = (view: { scrollX: number; scrollY: number; width: number; height: number }, dt: number) => {
     if (!world) return;
-    // The player scrolled and the viewport hasn't been read since (it's read after the
-    // frame): planning now would see the wizard where it was, still in view, and take the
+    // The player scrolled and the viewport hasn't been read since (the layout phase): planning now would see the wizard where it was, still in view, and take the
     // page back. Wait a frame, keeping the player's scroll.
     if (userScrolled && viewportStale) return;
     const w = world.wizard;
@@ -494,48 +503,76 @@ export const startPlay = (o: PlayOptions) => {
     camera = result.state;
     recenter = false;
     userScrolled = false;
-    // Scrolled in the task after the frame, where the page is laid out: a scroll from
-    // inside the frame, after drawing, would force a layout (ADR-019).
+    // Scroll only in the layout-phase callback, before background writes.
     if (result.scrollTo) pendingScroll = { ...result.scrollTo, from: { x: view.scrollX, y: view.scrollY } };
     o.screen.pointTo(result.arrow);
   };
 
-  // The scan runs in a task posted right after each frame, once the browser has
-  // laid the page out: its reads then cost nothing extra. From inside the frame,
-  // the first read after any change (an image loaded, the window resized) would
-  // pay for laying out the whole article.
-  // At most one task waits at a time: two back to back (one slipped past the next
-  // frame, which posted another) let the second read right after the first's
-  // writes, with no rendering between, and that read forces a layout.
-  const afterFrame = new MessageChannel();
-  let afterFramePosted = false;
-  const postAfterFrame = () => {
-    if (afterFramePosted) return;
-    afterFramePosted = true;
-    afterFrame.port2.postMessage(0);
+  // One layout opportunity, one lane. Interactive operations may synchronously
+  // write a toast or activate a page action; do not follow them with geometry reads.
+  // A continuous stream of actions cannot starve background scanning/targeting.
+  let previousAction: LayoutAction | null = null;
+  let lastAction: LayoutAction = "link";
+  const backgroundDue = () => scanning || o.props.liveZoneDue() || relayoutProps ||
+    (world !== null && (o.targeting.due(world.wizard) || o.reactions.due()));
+  const layoutWork = () => {
+    if (paused || parked || doc.visibilityState === "hidden") {
+      pendingScroll = null;
+      return;
+    }
+    const t0 = win.performance.now();
+    const playing = world !== null;
+    try {
+      // A scroll plan is checked against the real position even if its event has
+      // not arrived yet. Never discard a coalesced external scroll event.
+      if (viewportStale || pendingScroll) readViewport();
+      const lane = chooseLayoutLane({
+        props: playing && o.props.hasPendingAction(),
+        link: playing && o.links.hasPending(),
+        background: backgroundDue(),
+        previousAction,
+        lastAction,
+      });
+      if (lane === "props" || lane === "link") {
+        previousAction = lastAction = lane;
+        // These actions can write host or HUD styles. Leave the camera position
+        // alone for this one opportunity; a fresh plan is made next frame.
+        pendingScroll = null;
+        if (lane === "props") o.props.processActions();
+        else o.links.afterFrame(world?.wizard);
+      } else {
+        previousAction = null;
+        // Read phase: no DOM writes. Snapshot each operation before publishing
+        // anything, even if a scan completes or several holes are remeasured.
+        const publishScan = scanning ? scanWork() : undefined;
+        if (o.props.liveZoneDue()) o.props.readLiveZone();
+        const publishHoles = relayoutProps && !scanning ? o.props.prepareRelayout() : undefined;
+        const publishTarget = world && o.targeting.due(world.wizard)
+          ? o.targeting.prepareFrame(world.wizard, world.level) : undefined;
+        const publishHits = world && o.reactions.due() ? o.reactions.prepareFrame() : undefined;
+        // Scroll needs clean layout too: after the last read, before any write.
+        applyScroll();
+        if (publishHoles) {
+          relayoutProps = false;
+          publishHoles();
+        }
+        publishTarget?.();
+        publishHits?.();
+        // A new level invalidates targeting and can close pieces; publish it last.
+        publishScan?.();
+      }
+      if (world) maxLayerElements = Math.max(maxLayerElements, o.layerElements());
+    } finally {
+      if (playing && layoutFrames.length < MAX_FRAME_RECORDS) layoutFrames.push(win.performance.now() - t0);
+    }
   };
-  afterFrame.port1.onmessage = () =>
-    o.guard(() => {
-      afterFramePosted = false;
-      if (viewportStale) readViewport();
-      applyScroll(); // first, while nothing has changed the page since it was laid out
-      if (scanning) scanWork();
-      if (o.props.hasPending()) o.props.afterFrame();
-      if (o.links.hasPending() && !paused && !parked && doc.visibilityState !== "hidden") o.links.afterFrame(world?.wizard);
-      if (relayoutProps && !scanning) {
-        relayoutProps = false;
-        o.props.relayout();
-      }
-      if (world) {
-        o.targeting.afterFrame(world.wizard, world.level);
-        if (o.reactions.due()) o.reactions.afterFrame();
-        maxLayerElements = Math.max(maxLayerElements, o.layerElements());
-      }
-    });
-  disposables.add(() => {
-    afterFrame.port1.onmessage = null;
-    afterFrame.port1.close();
+  const probe = createViewportProbe({
+    root: o.screen.root,
+    doc,
+    ResizeObserver: (win as Window & typeof globalThis).ResizeObserver,
+    onLaidOut: () => o.guard(layoutWork),
   });
+  disposables.add(() => probe.destroy());
 
   let sampleFrames = 0;
   let sampleMs = 0;
@@ -547,15 +584,13 @@ export const startPlay = (o: PlayOptions) => {
       }
       const elapsed = last === null ? 0 : (t - last) / 1000;
       last = t;
-      const posted = scanning || viewportStale || o.props.hasPending() || o.links.hasPending() || relayoutProps || (world !== null && o.targeting.due(world.wizard));
-      if (posted) postAfterFrame();
       const t0 = win.performance.now();
       drawsThisFrame = 0;
       simWork(elapsed);
-      // Hits from this frame's steps: their elements are found after the frame.
-      if (!posted && o.reactions.due()) postAfterFrame();
       cameraWork(viewport, elapsed);
-      if (!posted && !o.reactions.due() && pendingScroll) postAfterFrame();
+      // Includes work queued by this frame's simulation. One request, from rAF
+      // only; the probe is never toggled inside its own observer.
+      if (viewportStale || pendingScroll || backgroundDue() || o.props.hasPendingAction() || o.links.hasPending()) probe.request();
       if (world) {
         o.ghost?.(t, world);
         const ms = win.performance.now() - t0;
@@ -585,6 +620,7 @@ export const startPlay = (o: PlayOptions) => {
   const resume = () => {
     win.cancelAnimationFrame(raf);
     last = null;
+    pendingScroll = null;
     markViewportStale();
     raf = win.requestAnimationFrame(frame);
   };
@@ -754,6 +790,7 @@ export const startPlay = (o: PlayOptions) => {
         maxScanWork: { loading: { ...scanWork_.loading }, playing: { ...scanWork_.playing } },
         scanBeforePlayable: { ...beforePlayable },
         gameFrames,
+        layoutFrames,
         maxGameWork: { ...gameWork },
       },
       props: o.props.status(),
@@ -812,6 +849,7 @@ export const startPlay = (o: PlayOptions) => {
     pause: () => {
       if (paused) return;
       paused = true;
+      pendingScroll = null;
       o.guard(o.props.freezeDebris);
       o.links.cancelKick();
       win.cancelAnimationFrame(raf);
@@ -832,6 +870,7 @@ export const startPlay = (o: PlayOptions) => {
     park: () => {
       if (parked) return;
       parked = true;
+      pendingScroll = null;
       o.guard(o.props.freezeDebris);
       o.links.cancelKick();
       win.cancelAnimationFrame(raf);

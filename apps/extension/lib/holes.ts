@@ -43,6 +43,8 @@ export type HolesStatus = {
   hidden: number;
   text: number;
   textChars: number[];
+  /** Each open hole's box, document px (end-to-end checks of where things are). */
+  boxes: PageBox[];
   refused: number;
   /** Our sheet is adopted now. */
   sheet: boolean;
@@ -336,36 +338,41 @@ export const createHoles = (o: HolesOptions) => {
      * catcher, check each hidden element's selector still matches it exactly (else
      * make it again), and put our highlight back if something took it out.
      */
-    relayout() {
+    prepareRelayout() {
       const lost: number[] = [];
-      const measured = new Map<number, HoleRect[]>();
-      const pooled = new Map<number, HoleRect[]>();
+      const measured: { hole: Hole; selector: string | null; rects: HoleRect[] }[] = [];
       for (const hole of holes.values()) {
-        if (hole.source.kind === "element") {
-          const selector = hole.source.el.isConnected ? selectorOf(hole.source.el) : null;
-          // No exact match any more: stop hiding rather than risk hiding something else.
-          if (!selector) {
-            lost.push(hole.id);
-            continue;
-          }
-          hole.source.selector = selector;
+        const selector = hole.source.kind === "element"
+          ? (hole.source.el.isConnected ? selectorOf(hole.source.el) : null) : null;
+        if (hole.source.kind === "element" && !selector) {
+          lost.push(hole.id);
+          continue;
         }
-        const rects = measure(hole.source);
-        measured.set(hole.id, rects);
-        if (!hole.catcher) pooled.set(hole.id, rects);
+        measured.push({ hole, selector, rects: measure(hole.source) });
       }
-      // A real reflow may increase the number of Range rects. Never leave a visible
-      // gap in source protection: reject the entire layout and let the game guard
-      // restore the page rather than silently dropping some occupied regions.
-      if (!pool.replace(pooled)) throw new Error("source-hole rectangle budget exceeded on reflow");
-      for (const [id, rects] of measured) {
-        const hole = holes.get(id)!;
-        hole.rects = rects;
-        place(hole);
-      }
-      for (const id of lost) close(id);
-      if ([...holes.values()].some((h) => h.source.kind === "text")) ensureHighlight();
-      syncSheet();
+      // Called in the same observer delivery, after ALL geometry reads.
+      return () => {
+        if (dropped) return;
+        // Publication only: pool.replace writes the SVG. Do not do it while the
+        // layout lane is still measuring the rest of the page.
+        const pooled = new Map<number, HoleRect[]>();
+        for (const { hole, rects } of measured) {
+          if (holes.get(hole.id) === hole && !hole.catcher) pooled.set(hole.id, rects);
+        }
+        if (!pool.replace(pooled)) throw new Error("source-hole rectangle budget exceeded on reflow");
+        for (const { hole, selector, rects } of measured) {
+          if (holes.get(hole.id) !== hole) continue;
+          if (hole.source.kind === "element" && selector) hole.source.selector = selector;
+          hole.rects = rects;
+          place(hole);
+        }
+        for (const id of lost) close(id);
+        if ([...holes.values()].some((h) => h.source.kind === "text")) ensureHighlight();
+        syncSheet();
+      };
+    },
+    relayout() {
+      this.prepareRelayout()();
     },
     /** Whether the site dropped our sheet (cheap: inside the frame). */
     dropped: (): boolean => dropped,
@@ -374,6 +381,10 @@ export const createHoles = (o: HolesOptions) => {
       ...pool.status(),
       hidden: [...holes.values()].filter((h) => h.source.kind === "element").length,
       text: [...holes.values()].filter((h) => h.source.kind === "text").length,
+      boxes: [...holes.values()].flatMap((h) => {
+        const b = union(h.rects);
+        return b ? [b] : [];
+      }),
       textChars: [...holes.values()].flatMap((h) => (h.source.kind === "text" ? [graphemeStarts(h.source.ranges.map((r) => r.toString()).join("")).length] : [])),
       refused,
       sheet: sheet !== null,

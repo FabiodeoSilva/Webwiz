@@ -42,7 +42,7 @@ import { createHoles, type HolesStatus } from "./holes";
 import { publishBody } from "./fracture";
 import { commitDebrisPaint, rasterDebris } from "./debris-routing";
 import { claimGrab, createLedger } from "./ledger";
-import { healAtCap, healOnEpoch, useOf } from "./piece-heal";
+import { healOnEpoch, near, pickAtCap, TOUCH_SLACK_PX } from "./piece-heal";
 import { createPieces, type LiveWord, type PiecesStatus } from "./pieces";
 
 /** Objects the game mints for its local room carry this prefix, so they never collide
@@ -298,6 +298,8 @@ export const createProps = (o: PropsOptions) => {
   let level: Level | null = null;
   let nextObj = 1;
   let disposed = false;
+  /** The drawn-props cap: MAX_DRAWN_PROPS, lowered only by end-to-end tests to reach it quickly. */
+  let drawnCap = MAX_DRAWN_PROPS;
   let pendingPress: { wizard: Wizard; press: Press } | null = null;
   /** While the Store stows the held item (M2 S2), presses are dropped: nothing thrown that's already in the bag. */
   let handsLocked = false;
@@ -337,8 +339,8 @@ export const createProps = (o: PropsOptions) => {
       admissible,
       rectsByAtom,
       budget: {
-        bodies: Math.max(0, MAX_DRAWN_PROPS - (physics?.propCount() ?? 0) - bodiless() - reserveOrdinary),
-        atoms: Math.max(0, MAX_DRAWN_PROPS - drawn),
+        bodies: Math.max(0, drawnCap - (physics?.propCount() ?? 0) - bodiless() - reserveOrdinary),
+        atoms: Math.max(0, drawnCap - drawn),
         rects: holes.pooledRemaining(),
       },
     };
@@ -802,6 +804,38 @@ export const createProps = (o: PropsOptions) => {
     holesChanged();
   };
 
+  /** A2: the cap's one candidate, if any, goes home (see `pickAtCap`). */
+  const healAtTheCap = (wizard: Wizard) => {
+    if (!physics) return;
+    const all = [...props.values()].filter((q) => q.body !== null);
+    const loose = all.filter((p) => p.piece);
+    const atCap = all.length >= o.physics.maxDynamicProps || props.size >= drawnCap;
+    if (!atCap || loose.length === 0) return;
+    const ground = groundOf(wizard);
+    const him = { x: wizard.x, y: wizard.y, w: wizard.w, h: wizard.h };
+    const supporting = new Set(physics.supports().map(([lower]) => lower));
+    const pick = pickAtCap(
+      loose.map((p) => {
+        const box = boxOf(p);
+        // What else would be in its holes: him and every other prop, by the engine's fixture bounds.
+        const others: PageBox[] = [him, ...all.filter((q) => q !== p).map((q) => physics!.bounds(q.body!))];
+        return {
+          key: p,
+          looseSince: p.looseSince ?? 0,
+          box,
+          held: p.phase === "carried" || p.phase === "throwing" || p.phase === "reaching",
+          stoodOn: ground?.kind === "prop" && ground.id === p.body,
+          supporting: supporting.has(p.body!),
+          touchingWizard: near(box, him, TOUCH_SLACK_PX),
+          destinationBlocked: (p.atoms ?? []).some((a) => a.hole !== null && holes.blocked(a.hole, others)),
+          sourceCurrent: (p.atoms ?? []).every((a) => a.word.unchanged?.() !== false),
+        };
+      }),
+      him,
+    );
+    if (pick) healPiece(pick);
+  };
+
   /** A piece's record for a loose body: its words, each drawn on its own, with the holes they left. */
   const pieceProp = (body: number, atoms: NonNullable<Prop["atoms"]>): Prop => {
     const first = atoms[0]!.word;
@@ -995,6 +1029,18 @@ export const createProps = (o: PropsOptions) => {
   };
 
   return {
+    /** End-to-end builds only: puts a loose prop at a document point, at rest's start (falling from there). */
+    placePropAt(obj: ObjectId, x: number, y: number): boolean {
+      const p = props.get(obj);
+      if (!p || p.body === null || !physics || p.phase === "carried" || p.phase === "throwing" || p.phase === "reaching") return false;
+      physics.placeProp(p.body, x, y);
+      p.phase = "flying";
+      return true;
+    },
+    /** End-to-end builds only: a lower drawn-props cap, to reach it with a few pieces. */
+    setDrawnCap(n: number) {
+      drawnCap = n;
+    },
     /** The level in play (first, and after each rescan). */
     setLevel(next: Level) {
       level = next;
@@ -1025,14 +1071,17 @@ export const createProps = (o: PropsOptions) => {
     press(wizard: Wizard, press: Press) {
       pendingPress = { wizard: { ...wizard }, press };
     },
-    hasPending: () => pendingPress !== null || (arriving !== null && level !== null) || (pieces !== null && pieces.due(wizardAt, level)),
-    /** The task after the frame: the hit test reads layout here, never inside the frame. */
-    afterFrame() {
-      // The live zone first, while nothing has changed the page since it was laid out.
+    hasPendingAction: () => pendingPress !== null || (arriving !== null && level !== null),
+    liveZoneDue: () => pieces !== null && pieces.due(wizardAt, level),
+    /** DOM read and simulation update only; no page/layer paint mutation. */
+    readLiveZone() {
       if (pieces && !disposed && level && wizardAt && pieces.due(wizardAt, level)) {
         const p = ensurePhysics();
         if (p) pieces.read(p, level, wizardAt, emPx);
       }
+    },
+    /** Exclusive interaction lane: may write or queue an authority action. */
+    processActions() {
       if (arriving && level && !disposed) {
         const item = arriving;
         arriving = null;
@@ -1082,6 +1131,12 @@ export const createProps = (o: PropsOptions) => {
         if (!failedClosed) failClosed(wizard);
         else sendHome(wizard);
       }
+      // Pieces (L8): never taken away while the player is here, except at the cap. Then one
+      // compound that is idle, holds nothing up, isn't touching him, has a clear
+      // destination for every word and a current source for every word goes home, whole,
+      // before the step (A2): the oldest, the farthest from him among equals. With none,
+      // nothing heals, the fracture budget has no room, and a break lands as solid.
+      if (pieces) healAtTheCap(wizard);
       if (props.size > 0 || (pieces !== null && pieces.count() > 0)) physics.step(gate());
       absorb();
       /** Healing waits until nothing else is in the hole: the wizard, or another prop (ADR-023). */
@@ -1094,35 +1149,6 @@ export const createProps = (o: PropsOptions) => {
         }
         return !holes.blocked(p.hole, boxes);
       };
-      // Pieces (L8): never taken away while the player is here, except at the cap: then the
-      // oldest one not in use, the farthest from him among equals, goes home to make room.
-      if (pieces) {
-        const all = [...props.values()].filter((q) => q.body !== null);
-        const loose = all.filter((p) => p.piece);
-        const atCap = all.length >= o.physics.maxDynamicProps || props.size >= MAX_DRAWN_PROPS;
-        if (atCap && loose.length > 0) {
-          const ground = groundOf(wizard);
-          const him = { x: wizard.x, y: wizard.y, w: wizard.w, h: wizard.h };
-          const boxes = new Map(all.map((q) => [q, boxOf(q)] as const));
-          const pick = healAtCap({
-            atCap,
-            wizard: him,
-            pieces: loose.map((p) => ({
-              key: p,
-              looseSince: p.looseSince ?? 0,
-              box: boxes.get(p)!,
-              use: useOf({
-                box: boxes.get(p)!,
-                held: p.phase === "carried",
-                stoodOn: ground?.kind === "prop" && ground.id === p.body,
-                wizard: him,
-                others: all.filter((q) => q !== p).map((q) => boxes.get(q)!),
-              }),
-            })),
-          });
-          if (pick) healPiece(pick);
-        }
-      }
       for (const p of [...props.values()]) {
         if (p.piece) {
           if (p.phase === "flying" && p.body !== null && physics.prop(p.body).mode === "resting") settle(p);
@@ -1216,9 +1242,7 @@ export const createProps = (o: PropsOptions) => {
       return true;
     },
     /** Holes follow a rescan (the page reflowed): measured again, cut again (in the task after the frame). */
-    relayout() {
-      holes.relayout();
-    },
+    prepareRelayout: () => holes.prepareRelayout(),
     /** End-to-end builds: grab at a document point, as if it were in reach (a word, unless asked otherwise). */
     grabAt: (x: number, y: number, grain?: GrabGranularity) => grabAt(x, y, grain),
     /** The item carried in through a link (game.ready's reply): taken in hand once the first level is in. */

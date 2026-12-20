@@ -884,6 +884,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
             grabAt: (p: { x: number; y: number; grain?: "character" | "word" | "element" }) => props.grabAt(p.x, p.y, p.grain),
             placeWizard: (p: { x: number; y: number }) => play.place(p.x, p.y),
             dropCarried: () => play.drop(),
+            setDrawnCap: (n: number) => props.setDrawnCap(n),
+            placePropAt: (p: { obj: string; x: number; y: number }) => props.placePropAt(p.obj as never, p.x, p.y),
             setHealAfter: (s: number) => play.setTuning({ ...play.tuning(), healAfter: s }),
             setCombat: (
               c: Partial<Pick<Tuning, "bugMax" | "bugSpawnEvery" | "hearts" | "hurtInvulnerable" | "bugSpeed" | "bugChaseSpeed" | "spiderMax" | "spiderSpawnEvery" | "spiderChaseLines">>,
