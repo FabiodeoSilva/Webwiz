@@ -21,9 +21,9 @@ import { graphemeStarts, structuralPath, textPieces, type GrabTarget, type Readi
 import { HOLE_HIGHLIGHT, HOLE_SELECTOR, HOLE_SHEET_MARKER, MAX_HIDDEN_ELEMENTS, holeStylesheet } from "@webwiz/protocol";
 import { createHoleCatcher, createHoleCatcherPool, type DocumentLayer, type HoleCatcher, type PageBox } from "@webwiz/render";
 import type { HoleRect, Level } from "@webwiz/sim";
-import type { RuleSourceRecord } from "./source";
+import type { ImageSourceRecord, RuleSourceRecord } from "./source";
 
-type Source = { kind: "text"; ranges: Range[] } | { kind: "element"; el: Element; selector: string } | RuleSourceRecord;
+type Source = { kind: "text"; ranges: Range[] } | { kind: "element"; el: Element; selector: string } | RuleSourceRecord | ImageSourceRecord;
 
 /** Preserve the unbroken spans of an empty HR via one clip polygon. Its top
  * edge connects the visible rectangles with zero-area bridges. No page text
@@ -128,6 +128,8 @@ export const createHoles = (o: HolesOptions) => {
   let trackMaxMs = 0;
   let refused = 0;
   const observer = new MutationObserver(() => track());
+  const imageObserver = new MutationObserver(() => track());
+  let observingImages = false;
 
   const toPage = (r: DOMRect): HoleRect => ({ x: r.left + o.win.scrollX, y: r.top + o.win.scrollY, w: r.width, h: r.height });
 
@@ -178,6 +180,8 @@ export const createHoles = (o: HolesOptions) => {
   /** Our sheet out of the page's list; whatever the site holds stays, in its order. */
   const unadopt = () => {
     observer.disconnect();
+    imageObserver.disconnect();
+    observingImages = false;
     observing = false;
     cancelAnimationFrame(frame);
     const mine = sheet;
@@ -193,7 +197,7 @@ export const createHoles = (o: HolesOptions) => {
       unadopt();
       return;
     }
-    const hidden = [...holes.values()].flatMap((h) => (h.source.kind === "element" ? [h.source.selector] : []));
+    const hidden = [...holes.values()].flatMap((h) => (h.source.kind === "element" || h.source.kind === "image" ? [h.source.selector] : []));
     const ruleGroups = new Map<string, RuleSourceRecord[]>();
     for (const h of holes.values()) if (h.source.kind === "rule") {
       const group = ruleGroups.get(h.source.selector) ?? [];
@@ -208,6 +212,12 @@ export const createHoles = (o: HolesOptions) => {
     } else if (elements === 0 && observing) {
       observer.disconnect();
       observing = false;
+    }
+    const hasImages = [...holes.values()].some((h) => h.source.kind === "image");
+    if (hasImages !== observingImages) {
+      observingImages = hasImages;
+      if (hasImages) imageObserver.observe(o.doc.body, { subtree: true, attributes: true, attributeFilter: ["src", "srcset", "sizes"] });
+      else imageObserver.disconnect();
     }
     const css = [HOLE_SHEET_MARKER, holeStylesheet(hidden), ...[...ruleGroups].map(([selector, spans]) => spans[0]!.side ? borderRulePaint(selector, spans) : ruleClip(selector, spans))].join("\n");
     if (sheet === null) {
@@ -251,7 +261,7 @@ export const createHoles = (o: HolesOptions) => {
     for (const hole of holes.values()) {
       if (hole.source.kind === "text") continue;
       const selector = hole.source.el.isConnected ? selectorOf(hole.source.el) : null;
-      if (!selector || selector.length > 512) lost.push(hole.id);
+      if (!selector || selector.length > 512 || (hole.source.kind === "image" && (hole.source.el.currentSrc || hole.source.el.src) !== hole.source.src)) lost.push(hole.id);
       else if (selector !== hole.source.selector) {
         hole.source.selector = selector;
         moved = true;
@@ -272,6 +282,8 @@ export const createHoles = (o: HolesOptions) => {
     }
     dropped = true;
     observer.disconnect();
+    imageObserver.disconnect();
+    observingImages = false;
     observing = false;
     sheet = null;
     written = "";
@@ -301,8 +313,9 @@ export const createHoles = (o: HolesOptions) => {
   const whyNot = (target: GrabTarget, reading: Reading): Refusal | null => {
     if (dropped) return "dropped";
     if (target.kind === "image") {
+      if ([...holes.values()].some((h) => h.source.kind !== "text" && h.source.el === target.el)) return "unmatched";
       if (selectorOf(target.el) === null) return "unmatched";
-      return [...holes.values()].filter((h) => h.source.kind === "element").length < MAX_HIDDEN_ELEMENTS ? null : "limit";
+      return [...holes.values()].filter((h) => h.source.kind === "element" || h.source.kind === "image").length < MAX_HIDDEN_ELEMENTS ? null : "limit";
     }
     return rangesOf(target, reading).length > 0 ? null : "unmatched";
   };
@@ -331,8 +344,8 @@ export const createHoles = (o: HolesOptions) => {
       let source: Source;
       if (target.kind === "image") {
         const selector = selectorOf(target.el);
-        const hidden = [...holes.values()].filter((h) => h.source.kind === "element").length;
-        if (!selector || hidden >= MAX_HIDDEN_ELEMENTS) {
+        const hidden = [...holes.values()].filter((h) => h.source.kind === "element" || h.source.kind === "image").length;
+        if (!selector || hidden >= MAX_HIDDEN_ELEMENTS || [...holes.values()].some((h) => h.source.kind !== "text" && h.source.el === target.el)) {
           refused++;
           return null;
         }
@@ -398,6 +411,19 @@ export const createHoles = (o: HolesOptions) => {
       syncSheet();
       return hole.id;
     },
+    /** One whole-image mask and collision hole shared by every tile. Cached geometry only. */
+    openImage(source: ImageSourceRecord): number | null {
+      const hidden = [...holes.values()].filter((h) => h.source.kind === "element" || h.source.kind === "image").length;
+      if (dropped || hidden >= MAX_HIDDEN_ELEMENTS || !source.el.isConnected ||
+          (source.el.currentSrc || source.el.src) !== source.src || selectorOf(source.el) !== source.selector ||
+          [...holes.values()].some((h) => h.source.kind !== "text" && h.source.el === source.el)) { refused++; return null; }
+      const hole: Hole = { id: nextId++, source: { ...source }, rects: [{ ...source.whole }], catcher: null };
+      if (!pool.set(hole.id, hole.rects)) { refused++; return null; }
+      holes.set(hole.id, hole);
+      place(hole);
+      syncSheet();
+      return hole.id;
+    },
     ruleMasked: (el: Element) => [...holes.values()].some((h) => h.source.kind === "rule" && h.source.el === el),
     close,
     pooledRemaining: pool.remaining,
@@ -425,7 +451,7 @@ export const createHoles = (o: HolesOptions) => {
       for (const hole of holes.values()) {
         const selector = hole.source.kind !== "text"
           ? (hole.source.el.isConnected ? selectorOf(hole.source.el) : null) : null;
-        if (hole.source.kind !== "text" && (!selector || selector.length > 512)) {
+        if (hole.source.kind !== "text" && (!selector || selector.length > 512 || (hole.source.kind === "image" && (hole.source.el.currentSrc || hole.source.el.src) !== hole.source.src))) {
           lost.push(hole.id);
           continue;
         }
@@ -460,7 +486,7 @@ export const createHoles = (o: HolesOptions) => {
     status: (): HolesStatus => ({
       open: holes.size,
       ...pool.status(),
-      hidden: [...holes.values()].filter((h) => h.source.kind === "element").length,
+      hidden: [...holes.values()].filter((h) => h.source.kind === "element" || h.source.kind === "image").length,
       text: [...holes.values()].filter((h) => h.source.kind === "text").length,
       boxes: [...holes.values()].flatMap((h) => {
         const b = union(h.rects);

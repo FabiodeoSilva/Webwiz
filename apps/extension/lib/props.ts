@@ -14,7 +14,7 @@
 // The hit test reads layout, so a grab press is handled in the task after the frame
 // (with the scan), never inside the frame (ADR-019).
 import { anchorAt, createClassifier, elementOf, graphemeStarts, liftableAt, liftableAtAnchor, wikiPath, readPage, textStyleOf, type GrabTarget, type Reading, type TextStyle } from "@webwiz/adapters";
-import { ABILITIES, EDITION_NAMESPACES, type GrabGranularity, type PiecePhysics, type PropPhysics } from "@webwiz/content";
+import { ABILITIES, EDITION_NAMESPACES, IMAGE_MATERIAL, type GrabGranularity, type PiecePhysics, type PropPhysics } from "@webwiz/content";
 import {
   type BlockRef,
   blockRef,
@@ -37,14 +37,14 @@ import {
   type Throw as ThrowMsg,
 } from "@webwiz/protocol";
 import { JAY_CARRY_PX, createDebrisRenderer, planDebrisSurface, createPropView, isImageUrl, setPageLook, type DocumentLayer, type PageBox, type PageLook, type PropLook, type PropView, type DebrisAtom, type DebrisStats, type DebrisViewport } from "@webwiz/render";
-import { createPhysics, groundOf, type ClassifierRule, type FractureGate, type Hit, type Hitter, type Level, type Physics, type Platform, type PropSurface, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
+import { createPhysics, groundOf, type ClassifierRule, type FractureGate, type Hit, type Hitter, type Level, type Physics, type Platform, type Solid, type PropSurface, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
 import { createHoles, type HolesStatus } from "./holes";
 import { publishBody } from "./fracture";
 import { commitDebrisPaint, rasterDebris } from "./debris-routing";
 import { claimGrab, createLedger } from "./ledger";
 import { healOnEpoch, near, pickAtCap, TOUCH_SLACK_PX } from "./piece-heal";
 import { createPieces, type LiveWord, type PiecesStatus } from "./pieces";
-import { isRuleSource } from "./source";
+import { isImageSource, isRuleSource } from "./source";
 import { imageLiftable, imageMassKg, imageThrowFactor } from "./image-weight";
 
 /** Objects the game mints for its local room carry this prefix, so they never collide
@@ -222,6 +222,8 @@ export type PropsOptions = {
   physicalRules?: boolean;
   /** P4 opt-in image mass and carrying rules. */
   physicalImages?: boolean;
+  imageFracture?: boolean;
+  imageOwner?(s: Solid): Element | null;
   ruleOwner?(p: Platform): Element | null;
   /** Experimental playtest/e2e only; default keeps native selectable DOM props. */
   debrisCanvas?: boolean;
@@ -285,6 +287,12 @@ export const createProps = (o: PropsOptions) => {
         rules: o.physicalRules === true,
         ruleMasked: holes.ruleMasked,
         ruleOwner: (p) => o.ruleOwner?.(p) ?? null,
+        images: o.imageFracture === true,
+        imageDensity: o.physics.density.image,
+        imageOwner: (s) => o.imageOwner?.(s) ?? null,
+        // A pending Authority grab (or arriving saved item) owns the whole source.
+        // Do not fracture it during the request/confirm window.
+        imageAvailable: (el) => ![...props.values()].some((p) => p.target?.el === el),
         read: () => read(),
         blockRefOf: (id) => o.blockRefOf?.(id) ?? null,
         taken: (box) => taken(box),
@@ -329,7 +337,7 @@ export const createProps = (o: PropsOptions) => {
 
   const ensurePhysics = (): Physics | null => {
     if (!physics && level) {
-      physics = createPhysics({ level, physics: o.physics, gravityPx: o.gravityPx, rng: seededRng(1), ...(o.pieces ? { pieces: o.pieces } : {}) });
+      physics = createPhysics({ level, physics: o.physics, gravityPx: o.gravityPx, rng: seededRng(1), ...(o.pieces ? { pieces: o.imageFracture ? { ...o.pieces, imageFractureSpeed: IMAGE_MATERIAL.fractureSpeed } : o.pieces } : {}) });
     }
     return physics;
   };
@@ -471,6 +479,7 @@ export const createProps = (o: PropsOptions) => {
     const again = restingAt(x, y);
     if (again) {
       if (again.piece) {
+        if (again.snapshot.kind === "image" && !imageLiftable(physics!.mass(again.body!))) return refuseHeavy();
         again.phase = "carried"; // a piece is ours alone: no room, in hand at once
         return again.obj;
       }
@@ -823,6 +832,14 @@ export const createProps = (o: PropsOptions) => {
    * is released and its body leaves the simulation. Never through the room: it was
    * never an object there.
    */
+  const imageGroup = (p: Prop): string | null => {
+    const s = p.atoms?.[0]?.word.source;
+    return s && isImageSource(s) ? s.group : null;
+  };
+  const cohortOf = (p: Prop): Prop[] => {
+    const group = imageGroup(p);
+    return group === null ? [p] : [...props.values()].filter((q) => imageGroup(q) === group);
+  };
   const healPiece = (p: Prop) => {
     // A restored source must not retain stale canvas ink (healing can also run in
     // a layout task, with no next draw while paused). Freeze the current fragments
@@ -831,7 +848,7 @@ export const createProps = (o: PropsOptions) => {
     holes.batchPooled(() => {
       for (const a of p.atoms ?? []) {
         a.view?.destroy();
-        if (a.hole !== null) holes.close(a.hole);
+        if (a.hole !== null && (!isImageSource(a.word.source) || cohortOf(p).length === 1)) holes.close(a.hole);
       }
     });
     if (p.body !== null) {
@@ -858,22 +875,23 @@ export const createProps = (o: PropsOptions) => {
       loose.map((p) => {
         const box = boxOf(p);
         // What else would be in its holes: him and every other prop, by the engine's fixture bounds.
-        const others: PageBox[] = [him, ...all.filter((q) => q !== p).map((q) => physics!.bounds(q.body!))];
+        const cohort = cohortOf(p);
+        const others: PageBox[] = [him, ...all.filter((q) => !cohort.includes(q)).map((q) => physics!.bounds(q.body!))];
         return {
           key: p,
           looseSince: p.looseSince ?? 0,
           box,
-          held: p.phase === "carried" || p.phase === "throwing" || p.phase === "reaching",
-          stoodOn: ground?.kind === "prop" && ground.id === p.body,
-          supporting: supporting.has(p.body!),
-          touchingWizard: near(box, him, TOUCH_SLACK_PX),
+          held: cohort.some((q) => q.phase === "carried" || q.phase === "throwing" || q.phase === "reaching"),
+          stoodOn: ground?.kind === "prop" && cohort.some((q) => ground.id === q.body),
+          supporting: cohort.some((q) => supporting.has(q.body!)),
+          touchingWizard: cohort.some((q) => near(boxOf(q), him, TOUCH_SLACK_PX)),
           destinationBlocked: (p.atoms ?? []).some((a) => a.hole !== null && holes.blocked(a.hole, others)),
           sourceCurrent: (p.atoms ?? []).every((a) => a.word.unchanged?.() !== false),
         };
       }),
       him,
     );
-    if (pick) healPiece(pick);
+    if (pick) for (const p of cohortOf(pick)) healPiece(p);
   };
 
   /** A piece's record for a loose body: its words, each drawn on its own, with the holes they left. */
@@ -908,7 +926,11 @@ export const createProps = (o: PropsOptions) => {
    * body that split takes its words with it. No layout read, no room.
    */
   const atomView = (word: LiveWord) => {
-    const view = createPropView(o.layer, { ...itemLook(word.snapshot, emPx), w: word.box.w, h: word.box.h });
+    const source = word.source;
+    const look = isImageSource(source)
+      ? { role: "body" as const, imageSrc: source.src, imageCrop: { u: source.u, v: source.v, du: source.du, dv: source.dv } }
+      : itemLook(word.snapshot, emPx);
+    const view = createPropView(o.layer, { ...look, w: word.box.w, h: word.box.h });
     if (isRuleSource(word.source)) {
       view.el.classList.remove("text");
       view.el.style.backgroundColor = word.source.color;
@@ -938,11 +960,22 @@ export const createProps = (o: PropsOptions) => {
     // Treat the three pieces of a stroke as one publication transaction. An
     // unexpected mask refusal closes ALL its holes and reattaches ALL bodies.
     for (const group of groups.values()) {
-      const atoms = holes.batchPooled(() => publishBody(group.flatMap((l) => l.words), {
-        open: (word) => isRuleSource(word.source) ? holes.openRule(word.source, word.rects) : holes.openText(word.ranges, word.rects),
-        close: (hole) => holes.close(hole),
-        view: atomView,
-      }));
+      const words = group.flatMap((l) => l.words);
+      const source = words[0]?.source;
+      const atoms = holes.batchPooled(() => {
+        if (source && isImageSource(source)) {
+          // One whole hole is necessary: the Level cannot remove quadrants
+          // of a solid independently. All tiles publish or none do.
+          if (words.length !== source.count || !words.every((w) => isImageSource(w.source) && w.source.group === source.group)) return null;
+          const hole = holes.openImage(source);
+          return hole === null ? null : words.map((word) => ({ word, hole, view: atomView(word) }));
+        }
+        return publishBody(words, {
+          open: (word) => isRuleSource(word.source) ? holes.openRule(word.source, word.rects) : holes.openText(word.ranges, word.rects),
+          close: (hole) => holes.close(hole),
+          view: atomView,
+        });
+      });
       if (!atoms) {
         for (const l of group) abortBody(l.body, true);
         continue;
@@ -1118,7 +1151,7 @@ export const createProps = (o: PropsOptions) => {
       if (levels++ > 0 && pieces) {
         pieces.newEpoch(physics);
         const loose = [...props.values()].filter((p) => p.piece && p.body !== null);
-        for (const p of healOnEpoch(loose.map((p) => ({ key: p, held: p.phase === "carried" })))) healPiece(p);
+        for (const p of healOnEpoch(loose.map((p) => ({ key: p, held: cohortOf(p).some((q) => q.phase === "carried") })))) healPiece(p);
       }
     },
     /** The page's reading and classifier, shared with targeting (Section 5.11): normalized once. */
@@ -1203,6 +1236,14 @@ export const createProps = (o: PropsOptions) => {
       // before the step (A2): the oldest, the farthest from him among equals. With none,
       // nothing heals, the fracture budget has no room, and a break lands as solid.
       if (pieces) healAtTheCap(wizard);
+      // The source was removed or changed by the site. Don't keep a stale
+      // image mask or let it consume the fracture budget indefinitely.
+      const imageGround = o.imageFracture ? groundOf(wizard) : null;
+      for (const p of o.imageFracture ? [...props.values()] : []) {
+        if (imageGroup(p) === null || p.body === null || p.phase === "carried" ||
+            (imageGround?.kind === "prop" && imageGround.id === p.body)) continue;
+        if (p.atoms?.some((a) => a.hole !== null && holes.box(a.hole) === null)) healPiece(p);
+      }
       if (props.size > 0 || (pieces !== null && pieces.count() > 0)) physics.step(gate());
       absorb();
       /** Healing waits until nothing else is in the hole: the wizard, or another prop (ADR-023). */
@@ -1424,7 +1465,7 @@ export const createProps = (o: PropsOptions) => {
           from: p.from,
           home: p.target !== null,
           item: p.item.id,
-          look: p.piece ? "text" : p.view === null ? null : "imageSrc" in lookOf(p) ? "image" : "text",
+          look: p.piece ? (p.snapshot.kind === "image" ? "image" : "text") : p.view === null ? null : "imageSrc" in lookOf(p) ? "image" : "text",
         };
       }),
       grabs: grabs.map((g) => ({ ...g })),

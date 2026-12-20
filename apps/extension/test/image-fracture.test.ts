@@ -1,0 +1,115 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { sourceOf } from "@webwiz/adapters";
+import { CLASSIFIER_RULES, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING, LETTER_PIECE_PHYSICS, IMAGE_MATERIAL } from "@webwiz/content";
+import { LocalRoomAuthority, seededRng } from "@webwiz/protocol";
+import { createDocumentLayer } from "@webwiz/render";
+import { buildLevel, createPhysics, createWorld, type NewAtom } from "@webwiz/sim";
+import { createProps } from "../lib/props";
+import { imageTiles } from "../lib/image-pieces";
+
+const SRC = "https://upload.wikimedia.org/wikipedia/commons/a/ab/Test.jpg";
+const box = { x: 100, y: 100, w: 400, h: 300 };
+const density = DEFAULT_PROP_PHYSICS.density.image;
+const kick = { from: { x: 90, y: 150 }, to: { x: 110, y: 150 }, v: { x: 700, y: 0 }, mass: 2 };
+const cleanup: (() => void)[] = [];
+afterEach(() => { for (const f of cleanup.splice(0)) f(); vi.restoreAllMocks(); document.body.replaceChildren(); document.adoptedStyleSheets = []; });
+
+const fixture = (enabled = true) => {
+  const root = document.body.appendChild(document.createElement("article"));
+  const img = root.appendChild(document.createElement("img"));
+  img.src = SRC;
+  Object.defineProperties(img, { complete: { value: true }, naturalWidth: { value: 800 }, naturalHeight: { value: 600 } });
+  vi.spyOn(img, "getBoundingClientRect").mockReturnValue(new DOMRect(box.x, box.y, box.w, box.h));
+  const style = { visibility: "visible", opacity: "1", transform: "none", clipPath: "none", filter: "none",
+    boxShadow: "none", borderRadius: "0px", objectFit: "fill", borderTopWidth: "0px", borderRightWidth: "0px",
+    borderBottomWidth: "0px", borderLeftWidth: "0px", paddingTop: "0px", paddingRight: "0px", paddingBottom: "0px", paddingLeft: "0px" } as CSSStyleDeclaration;
+  vi.spyOn(window, "getComputedStyle").mockReturnValue(style);
+  const newLevel = () => buildLevel({ platforms: [], solids: [{ ...box, blockId: -1, source: sourceOf(img) }], width: 1000, height: 1000, contentEmPx: 16 });
+  const level = newLevel();
+  const layer = createDocumentLayer(document, "image-fracture-test");
+  const props = createProps({ doc: document, page: null, win: window, root, layer, room: new LocalRoomAuthority().as("local"), rules: CLASSIFIER_RULES,
+    physics: DEFAULT_PROP_PHYSICS, pieces: LETTER_PIECE_PHYSICS, physicalImages: enabled, imageFracture: enabled, imageOwner: () => img,
+    gravityPx: DEFAULT_TUNING.gravity, now: () => 0, healAfterS: () => 2, send: () => {}, refused: () => {}, held: () => {},
+    rest: async () => ({ ok: true, data: { rev: 1 } }), restRefused: () => {} });
+  const wizard = createWorld(level, DEFAULT_TUNING, { x: 60, y: 125 }).wizard;
+  props.setLevel(level);
+  props.step(wizard);
+  props.readLiveZone();
+  cleanup.push(() => { props.dispose(); layer.destroy(); });
+  return { props, level, newLevel, layer, root, img, wizard };
+};
+
+describe("P4.2 image fracture", () => {
+  it("partitions visible area without gaps, scales grid by mass, and bounds tile count", () => {
+    for (const b of [box, { ...box, w: 600, h: 500 }, { ...box, w: 1000, h: 1000 }]) {
+      const tiles = imageTiles(b, density);
+      expect([4,9,16]).toContain(tiles.length);
+      expect(tiles.reduce((a,t) => a + t.box.w * t.box.h, 0)).toBeCloseTo(b.w * b.h);
+      expect(tiles.every((t) => t.u >= 0 && t.v >= 0 && t.u + t.du <= 1.000001 && t.v + t.dv <= 1.000001)).toBe(true);
+    }
+    expect(imageTiles(box, density)).toHaveLength(4);
+    expect(imageTiles({ ...box, w: 600, h: 500 }, density)).toHaveLength(9);
+    expect(imageTiles({ ...box, w: 1000, h: 1000 }, density)).toHaveLength(16);
+  });
+  it("preserves image density in each loose body, and reserves an entire cohort before fracture", () => {
+    const level = buildLevel({ platforms: [], solids: [{ ...box, blockId: -1 }], width: 1000, height: 1000, contentEmPx: 16 });
+    const p = createPhysics({ level, physics: DEFAULT_PROP_PHYSICS, gravityPx: DEFAULT_TUNING.gravity, rng: seededRng(1), pieces: { ...LETTER_PIECE_PHYSICS, imageFractureSpeed: IMAGE_MATERIAL.fractureSpeed } });
+    const atoms: NewAtom[] = imageTiles(box, density).map((t) => ({ key: String(t.index), x: t.box.x + t.box.w / 2, y: t.box.y + t.box.h / 2, w: t.box.w, h: t.box.h, material: "image", sourceSolid: 0 }));
+    p.addCompound(atoms);
+    const admissible = new Set(atoms.map((a) => a.key));
+    expect(p.strike(kick, { admissible, budget: { bodies: 3, atoms: 4 } })).toMatchObject({ hit: "piece", loose: null });
+    expect(p.takeEvents()).toEqual([]);
+    expect(p.strike({ ...kick, v: { x: 100, y: 0 } }, { admissible, budget: { bodies: 4, atoms: 4 } })).toMatchObject({ hit: "piece", loose: null });
+    expect(p.strike(kick, { admissible, budget: { bodies: 4, atoms: 4 } })).toMatchObject({ hit: "piece" });
+    const events = p.takeEvents().filter((e) => e.kind === "loose");
+    expect(events).toHaveLength(4);
+    expect(new Set(events.map((e) => e.batch)).size).toBe(1);
+    expect(events.reduce((sum,e) => sum + p.mass(e.id), 0)).toBeCloseTo(box.w * box.h * density / 1024);
+  });
+  it("publishes actual cropped textures, one real source hole, and restores the page on epoch change", () => {
+    const { props, level, newLevel, layer, root } = fixture();
+    const before = root.cloneNode(true);
+    expect(props.status().pieces.live).toBe(4);
+    expect(props.strike(kick).hit).toBe("piece");
+    expect(props.status()).toMatchObject({ holes: { open: 1, hidden: 1 }, pieces: { loose: 4, freed: 4 } });
+    expect(level.solidsIn(90,90,510,410)).toEqual([]);
+    expect(props.status().props.every((p) => p.kind === "image" && p.look === "image" && p.size.w === 200 && p.size.h === 150)).toBe(true);
+    const imgs = [...layer.root.querySelectorAll(".prop img")] as HTMLImageElement[];
+    expect(imgs).toHaveLength(4);
+    expect(imgs.every((i) => i.src === SRC && i.style.width === "400px" && i.style.height === "300px")).toBe(true);
+    expect(new Set(imgs.map((i) => `${i.style.left},${i.style.top}`)).size).toBe(4);
+    expect(root.isEqualNode(before)).toBe(true);
+    const next = newLevel();
+    props.setLevel(next);
+    expect(props.status()).toMatchObject({ props: [], holes: { open: 0 } });
+    expect(next.solidsIn(90,90,510,410)).toHaveLength(1);
+    expect(document.adoptedStyleSheets).toHaveLength(0);
+    expect(root.isEqualNode(before)).toBe(true);
+  });
+  it("allows settled tiles to be grabbed and thrown locally, but not saved as whole images", () => {
+    const { props, wizard, newLevel } = fixture();
+    props.strike(kick);
+    const objects = props.status().props;
+    for (const [i,p] of objects.entries()) props.placePropAt(p.obj, 130 + i * 230, 900);
+    for (let i = 0; i < 180; i++) props.step(wizard);
+    const tile = props.status().props.find((p) => p.phase === "resting");
+    expect(tile?.at).toBeTruthy();
+    expect(props.grabAt(tile!.at!.x, tile!.at!.y)).toBe(tile!.obj);
+    expect(props.holdsProp()).toBe(true);
+    expect(props.heldItem()).toBeNull();
+    props.setLevel(newLevel()); // holding any tile protects the full cohort
+    expect(props.status()).toMatchObject({ holes: { open: 1 }, pieces: { loose: 4 } });
+    props.press(wizard, { kind: "grab", at: null, aim: null });
+    props.processActions();
+    expect(props.status().props.find((p) => p.obj === tile!.obj)?.phase).toBe("flying");
+    expect(props.heldItem()).toBeNull();
+  });
+  it("leaves ordinary image behavior alone when disabled", () => {
+    const { props, level } = fixture(false);
+    expect(props.status().pieces.live).toBe(0);
+    props.strike(kick);
+    expect(props.status().holes.open).toBe(0);
+    expect(level.solidsIn(90,90,510,410)).toHaveLength(1);
+  });
+});

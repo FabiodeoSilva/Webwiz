@@ -374,7 +374,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     /** The level in play, for anchors from the level (set each frame). */
     let levelNow: Level | null = null;
     const physicsPreview = import.meta.env.MODE === "playtest" || import.meta.env.MODE === "e2e";
-    const physicalImages = physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PHYSICAL_IMAGES"] === "1";
+    const imageFracture = physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_IMAGE_FRACTURE"] === "1";
+    const physicalImages = imageFracture || (physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PHYSICAL_IMAGES"] === "1");
     const physicalRules = physicalImages || (physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PHYSICAL_RULES"] === "1");
     const physicalLetters = physicalRules || (physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PHYSICAL_LETTERS"] === "1");
     const props = createProps({
@@ -394,6 +395,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       blockRefOf: (id) => play?.blocks.refOf(id) ?? null,
       ruleOwner: (p) => play?.solidOwner(ruleBox(p)) ?? null,
       physicalImages,
+      imageFracture,
+      imageOwner: (s) => play?.solidOwner(s) ?? null,
       gravityPx: DEFAULT_TUNING.gravity,
       now: () => win.performance.now(),
       // Read live: the playtest panel can change it (play starts below).

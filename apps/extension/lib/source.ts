@@ -29,8 +29,20 @@ export type RuleSourceRecord = {
   thickness?: number;
   generation: number;
 };
-export type SourceRecord = TextSourceRecord | RuleSourceRecord;
-export const isRuleSource = (s: SourceRecord): s is RuleSourceRecord => "kind" in s;
+export type ImageSourceRecord = {
+  kind: "image";
+  el: HTMLImageElement;
+  selector: string;
+  src: string;
+  generation: number;
+  group: string;
+  count: number;
+  u: number; v: number; du: number; dv: number;
+  whole: { x: number; y: number; w: number; h: number };
+};
+export type SourceRecord = TextSourceRecord | RuleSourceRecord | ImageSourceRecord;
+export const isRuleSource = (s: SourceRecord): s is RuleSourceRecord => "kind" in s && s.kind === "rule";
+export const isImageSource = (s: SourceRecord): s is ImageSourceRecord => "kind" in s && s.kind === "image";
 
 export const recordSource = (ranges: readonly Range[], generation: number): TextSourceRecord => ({
   ranges: [...ranges],
@@ -43,6 +55,7 @@ export const recordSource = (ranges: readonly Range[], generation: number): Text
 /** Whether the word is still exactly what was read (DOM only: no layout read, no normalization). */
 export const sourceIntact = (s: SourceRecord, generation: number): boolean => {
   if (s.generation !== generation) return false;
+  if (isImageSource(s)) return s.el.isConnected && s.el.complete && (s.el.currentSrc || s.el.src) === s.src && structuralPath(s.el.ownerDocument, s.el) === s.selector;
   if (isRuleSource(s)) return s.el.isConnected && (s.side !== undefined || s.el.localName === "hr") && structuralPath(s.el.ownerDocument, s.el) === s.selector;
   for (let i = 0; i < s.ranges.length; i++) {
     const r = s.ranges[i]!;

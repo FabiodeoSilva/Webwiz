@@ -12,9 +12,10 @@ import { REST_BLOCK_BASE, elementOf, graphemeStarts, langOf, textPieces, type Gr
 import type { PiecePhysics } from "@webwiz/content";
 import type { Anchor, BlockRef, PropSnapshot } from "@webwiz/protocol";
 import { validHoleRect, type PageBox } from "@webwiz/render";
-import type { HoleRect, Level, NewAtom, PieceEvent, Physics, Platform, Wizard } from "@webwiz/sim";
+import type { HoleRect, Level, NewAtom, PieceEvent, Physics, Platform, Solid, Wizard } from "@webwiz/sim";
 import { claimLoose, type Interval, type Ledger, type LiveAtom } from "./ledger";
-import { admissibleOf, isRuleSource, recordSource, sourceIntact, type SourceRecord } from "./source";
+import { admissibleOf, isImageSource, isRuleSource, recordSource, sourceIntact, type SourceRecord } from "./source";
+import { measureImage } from "./image-pieces";
 import { measureRule } from "./rule-pieces";
 
 export type PiecesOptions = {
@@ -22,6 +23,10 @@ export type PiecesOptions = {
   /** P2 candidate: split verified plain words into immutable grapheme atoms. */
   letters?: boolean;
   rules?: boolean;
+  images?: boolean;
+  imageDensity?: number;
+  imageOwner?(s: Solid): Element | null;
+  imageAvailable?(el: Element): boolean;
   ruleMasked?(el: Element): boolean;
   ruleOwner?(p: Platform): Element | null;
   read(): Reading;
@@ -46,6 +51,7 @@ export type LiveWord = LiveAtom & {
   snapshot: PropSnapshot;
   /** The platform (line) it sits on. */
   line: number;
+  sourceSolid?: number;
   /** P2: one original word per cohort; a missing interval always cuts the run. */
   group?: string;
   /** What it was read from (finding 6): its nodes, its text, the geometry generation. */
@@ -262,6 +268,24 @@ export const createPieces = (o: PiecesOptions) => {
       live.clear();
       const words = wordsIn(level, w).slice(0, o.tuning.maxPieces);
       const wanted: LiveWord[] = [];
+      if (o.images) {
+        const zone = zoneOf(w), c = centreOf(w);
+        const solids = level.solidsIn(zone.x, zone.y, zone.x + zone.w, zone.y + zone.h);
+        const distance = (s: Solid) => Math.hypot(Math.max(s.x - c.x, c.x - s.x - s.w, 0), Math.max(s.y - c.y, c.y - s.y - s.h, 0));
+        let n = 0;
+        for (const solid of solids.sort((a,b) => distance(a) - distance(b) || a.id - b.id)) {
+          const el = o.imageOwner?.(solid);
+          if (!el || o.imageAvailable?.(el) === false) continue;
+          const group = measureImage(el, solid, generation, emPx, o.imageDensity ?? 2);
+          if (!group.length || n + group.length > Math.floor(o.tuning.maxPieces / 3) ||
+              group.some((a) => live.has(a.key) || o.ledger.ownerOf(a.interval) !== null || o.taken(a.box))) continue;
+          const atoms = group.map((a): NewAtom => ({ key: a.key, x: a.box.x + a.box.w / 2, y: a.box.y + a.box.h / 2, w: a.box.w, h: a.box.h, material: "image", sourceSolid: solid.id }));
+          if (physics.addCompound(atoms) === null) continue;
+          for (const a of group) live.set(a.key, { ...a, unchanged: () => sourceIntact(a.source, generation) });
+          n += group.length;
+        }
+      }
+      const remaining = o.tuning.maxPieces - live.size;
       if (o.rules) {
         const zone = zoneOf(w);
         const platforms = level.platformsIn(zone.x, zone.y, zone.x + zone.w, zone.y + zone.h).filter((p) => p.kind === "rule" && p.source !== undefined);
@@ -270,7 +294,7 @@ export const createPieces = (o: PiecesOptions) => {
         const c = centreOf(w);
         const distance = (p: Platform) => Math.hypot(Math.max(p.x0 - c.x, c.x - p.x1, 0), p.y - c.y);
         for (const p of platforms.sort((a, b) => distance(a) - distance(b) || a.id - b.id)) {
-          if (wanted.length + 3 > Math.floor(o.tuning.maxPieces / 3)) break;
+          if (wanted.length + 3 > Math.min(remaining, Math.floor(o.tuning.maxPieces / 3))) break;
           const el = o.ruleOwner?.(p);
           if (!el) continue;
           const group = measureRule(el, p, zone, generation, o.ruleMasked?.(el) ?? false, emPx);
@@ -285,11 +309,11 @@ export const createPieces = (o: PiecesOptions) => {
         for (const word of words) {
           const group = letterAtoms(word, generation, view?.scrollX ?? 0, view?.scrollY ?? 0) ?? [{ ...word, group: word.key }];
           const available = group.filter((a) => o.ledger.ownerOf(a.interval) === null && !o.taken(a.box));
-          if (wanted.length + available.length > o.tuning.maxPieces) continue;
+          if (wanted.length + available.length > remaining) continue;
           for (const a of available) wanted.push({ ...a, unchanged: () => sourceIntact(a.source, generation) });
-          if (wanted.length === o.tuning.maxPieces) break;
+          if (wanted.length === remaining) break;
         }
-      } else wanted.push(...words.slice(0, o.tuning.maxPieces - wanted.length));
+      } else wanted.push(...words.slice(0, remaining - wanted.length));
       const byLine = new Map<number, LiveWord[]>();
       for (const x of wanted) byLine.set(x.line, [...(byLine.get(x.line) ?? []), x]);
       for (const line of [...byLine.keys()].sort((a, b) => a - b)) {
@@ -377,7 +401,8 @@ export const createPieces = (o: PiecesOptions) => {
      * checks has the zone read again. DOM reads only, never layout: inside the frame.
      */
     admissible(sheet: boolean): Set<string> {
-      const { admissible, failed } = admissibleOf(live.values(), { ledger: o.ledger, sheet, generation });
+      const candidates = [...live.values()].filter((w) => !isImageSource(w.source) || o.imageAvailable?.(w.source.el) !== false);
+      const { admissible, failed } = admissibleOf(candidates, { ledger: o.ledger, sheet, generation });
       if (failed.length > 0) dirty = true;
       return admissible;
     },

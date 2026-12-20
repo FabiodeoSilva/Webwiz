@@ -48,6 +48,8 @@ export const DEFAULT_PROP_PHYSICS: PropPhysics = {
 export const IMAGE_MATERIAL = {
   carryLimitKg: 96,
   fullThrowSpeedKg: 32,
+  /** Whole-cohort fracture threshold per kg; provisional brittle image material. */
+  fractureSpeed: 6,
 } as const;
 
 /**
@@ -73,6 +75,8 @@ export type PiecePhysics = {
    * 700 px/s) don't; thrown ones (up to 1,400 px/s) do.
    */
   attachSpeed: number;
+  /** Optional image cohort fracture impulse per kg (px/s), preview only. */
+  imageFractureSpeed?: number;
   /** A boundary between two atoms holds a bending moment up to the lighter one's mass × this × its height, (px/s)·px. */
   cohesionSpeed: number;
   /** A word smaller than this ink area, px², is as strong as one this size (a floor: tiny words aren't paper). */

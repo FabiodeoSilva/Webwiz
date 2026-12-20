@@ -64,7 +64,7 @@ const PUSH_MAX_PX_S = 1000;
 export type NewProp = { kind: PropKind; x: number; y: number; w: number; h: number };
 
 /** A word of a live run (docs/plans/physics.md, P1): its key, centre and size, document px. */
-export type NewAtom = { key: string; x: number; y: number; w: number; h: number; material?: "rule" };
+export type NewAtom = { key: string; x: number; y: number; w: number; h: number; material?: "rule" | "image"; sourceSolid?: number };
 /** A live word where it is now: centre, size, angle, and whether its attachment to the page holds. */
 export type AtomState = { key: string; x: number; y: number; w: number; h: number; angle: number; attached: boolean };
 /**
@@ -445,7 +445,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
   // part left with no attachment is loose: the same body and id, now dynamic, a prop
   // (L2). A loose compound splits the same way under its contact impulses.
   /** An atom: its place in its body (lx, ly) and on the page when it was welded there (hx, hy: its home, for reattach). */
-  type Atom = { key: string; lx: number; ly: number; hx: number; hy: number; w: number; h: number; mass: number; attached: boolean; material?: "rule" };
+  type Atom = { key: string; lx: number; ly: number; hx: number; hy: number; w: number; h: number; mass: number; attached: boolean; material?: "rule" | "image"; sourceSolid?: number };
   type Compound = { id: number; body: Body; atoms: Atom[]; loose: boolean };
   const compounds = new Map<number, Compound>();
   const pieceEvents: PieceEvent[] = [];
@@ -453,7 +453,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     if (!opts.pieces) throw new Error("no live pieces in this physics");
     return opts.pieces;
   };
-  const atomMass = (w: number, h: number) => (w * h * physics.density.word) / (PX_PER_M * PX_PER_M);
+  const atomMass = (w: number, h: number, material?: NewAtom["material"]) => (w * h * (material === "image" ? physics.density.image : physics.density.word)) / (PX_PER_M * PX_PER_M);
   const floorMass = () => ((opts.pieces?.minAreaPx2 ?? 0) * physics.density.word) / (PX_PER_M * PX_PER_M);
   /** What an atom's attachment holds, kg·px/s. */
   const attachStrength = (a: Atom) => Math.max(a.mass, floorMass() * (a.material === "rule" ? a.h : 1)) * pieceTuning().attachSpeed;
@@ -496,7 +496,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     }
     for (const a of c.atoms) {
       c.body.createFixture(new Box(m(a.w / 2), m(a.h / 2), { x: m(a.lx), y: m(a.ly) }), {
-        density: physics.density.word,
+        density: a.material === "image" ? physics.density.image : physics.density.word,
         friction: physics.friction,
         restitution: physics.restitution,
         filterCategoryBits: c.loose ? GROUP_PROP : GROUP_PIECE,
@@ -545,7 +545,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     if (atoms.length === 0 || attachedAtomCount() + atoms.length > t.maxPieces) return null;
     for (const a of atoms) if (!(a.w > 0 && a.h > 0)) throw new Error("addCompound: w and h must be positive");
     return attachedCompound(
-      atoms.map((a, i) => ({ key: a.key, lx: a.x, ly: a.y, hx: a.x, hy: a.y, w: a.w, h: a.h, mass: atomMass(a.w, a.h), attached: attached?.[i] ?? true, ...(a.material ? { material: a.material } : {}) })),
+      atoms.map((a, i) => ({ key: a.key, lx: a.x, ly: a.y, hx: a.x, hy: a.y, w: a.w, h: a.h, mass: atomMass(a.w, a.h, a.material), attached: attached?.[i] ?? true, ...(a.material ? { material: a.material } : {}), ...(a.sourceSolid !== undefined ? { sourceSolid: a.sourceSolid } : {}) })),
       0,
       0,
     );
@@ -592,7 +592,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     c.body.setBullet(true);
     c.body.setAwake(true);
     const size = boundsOf(c.atoms);
-    props.set(c.id, { id: c.id, kind: "word", w: size.w, h: size.h, body: c.body, mode: "flying" });
+    props.set(c.id, { id: c.id, kind: c.atoms.every((a) => a.material === "image") ? "image" : "word", w: size.w, h: size.h, body: c.body, mode: "flying" });
     posesAtStepStart.delete(c.id);
     pieceEvents.push({ kind: "loose", id: c.id, atoms: c.atoms.map((a) => a.key), ...(batch !== undefined ? { batch } : {}) });
     return true;
@@ -739,16 +739,18 @@ export const createPhysics = (opts: PhysicsOptions) => {
     // independent bodies. Reserve the entire stroke before changing anything.
     // Only the impacted piece takes residual contact impulse; the others
     // begin in their real home poses and fall under gravity.
-    if (atoms[k]!.material === "rule") {
-      const threshold = attachStrength(atoms[k]!);
-      if (atoms.length !== 3 || !atoms.every((a) => a.material === "rule") ||
-          total <= threshold || !roomFor(3, atoms)) return { loose: null, taken: total };
+    if (atoms[k]!.material === "rule" || atoms[k]!.material === "image") {
+      const material = atoms[k]!.material;
+      const count = atoms.length;
+      const threshold = material === "image" ? atoms.reduce((sum, a) => sum + a.mass, 0) * (pieceTuning().imageFractureSpeed ?? Infinity) : attachStrength(atoms[k]!);
+      if ((material === "rule" ? count !== 3 : ![4,9,16].includes(count)) || !atoms.every((a) => a.material === material) ||
+          total <= threshold || !roomFor(count, atoms)) return { loose: null, taken: total };
       for (const a of atoms) {
         if (a.attached) pieceEvents.push({ kind: "cracked", atom: a.key });
         a.attached = false;
       }
-      for (let i = 0; i < 2; i++) pieceEvents.push({ kind: "cut", a: atoms[i]!.key, b: atoms[i + 1]!.key });
-      settleRuns(c, [[0], [1], [2]], k, c.id);
+      for (let i = 0; i < count - 1; i++) pieceEvents.push({ kind: "cut", a: atoms[i]!.key, b: atoms[i + 1]!.key });
+      settleRuns(c, atoms.map((_, i) => [i]), k, c.id);
       const free = impulseOf(r, n, bodyAt(c.body, at, n).inv, { x: 0, y: 0 });
       const share = Math.min(total - threshold, free ? Math.hypot(free.x, free.y) : 0) / total;
       if (share > 0) c.body.applyLinearImpulse({ x: m(blow.x * share), y: m(blow.y * share) }, { x: m(at.x), y: m(at.y) }, true);
@@ -833,7 +835,13 @@ export const createPhysics = (opts: PhysicsOptions) => {
     let best: { t: number; nx: number; ny: number; target: Target } | null = null;
     const consider = (target: Target) => {
       const h = rayBox(r.from, r.to, target.box, grow);
-      if (h && (!best || h.t < best.t)) best = { ...h, target };
+      if (!h) return;
+      // A live image is also a static scanner solid. Only its own exact face
+      // may be replaced on a tie; an unrelated nearer wall still blocks it.
+      const ownFace = best && best.target.kind === "solid" && target.kind === "piece" &&
+        target.c.atoms[target.k]!.material === "image" && target.c.atoms[target.k]!.sourceSolid === best.target.id &&
+        Math.abs(h.t - best.t) < 1e-8;
+      if (!best || h.t < best.t || ownFace) best = { ...h, target };
     };
     const x0 = Math.min(r.from.x, r.to.x) - grow.x;
     const x1 = Math.max(r.from.x, r.to.x) + grow.x;
