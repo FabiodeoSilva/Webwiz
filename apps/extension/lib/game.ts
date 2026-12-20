@@ -327,10 +327,28 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     // Room state through the local authority (ADR-011): its replies come after the
     // build's injected round trip (250 ms in the latency build, CI's second run).
     const latencyMs = Number((import.meta.env as Record<string, string | undefined>)["WXT_LATENCY_MS"] ?? 0) as LatencyMs;
-    const room = withLatency(new LocalRoomAuthority().as("local"), {
+    const localRoom = new LocalRoomAuthority();
+    const delayedRoom = withLatency(localRoom.as("local"), {
       latencyMs,
       delay: (ms) => new Promise<void>((resolve) => win.setTimeout(resolve, ms)),
     });
+    // E2E only: stop a single reply *after* the real room decides it. Tests can
+    // mutate the page or dismiss deterministically without racing a 250-ms timer.
+    let grabBarrier: { ready: boolean; used: boolean; wait: Promise<void>; release: () => void } | null = null;
+    const room = import.meta.env.MODE === "e2e" ? {
+      ...delayedRoom,
+      grab: async (req: Parameters<typeof delayedRoom.grab>[0]) => {
+        const barrier = grabBarrier && !grabBarrier.used ? grabBarrier : null;
+        if (barrier) barrier.used = true;
+        const res = await delayedRoom.grab(req);
+        if (barrier) {
+          barrier.ready = true;
+          await barrier.wait;
+        }
+        return res;
+      },
+    } : delayedRoom;
+    if (import.meta.env.MODE === "e2e") disposables.add(() => grabBarrier?.release());
     // The Store (M2 S1–S3) through operations (H1c): numbered in this document's claim,
     // one in flight, over the same round trip. The worker decides; the view only moves
     // forward; a rejection is felt at once; no answer for 2 s pauses play, "reconnecting".
@@ -854,6 +872,18 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       ...(import.meta.env.MODE === "e2e"
         ? {
             grabAt: (p: { x: number; y: number; grain?: "character" | "word" | "element" }) => props.grabAt(p.x, p.y, p.grain),
+            holdGrabReply: () => {
+              if (grabBarrier) throw new Error("grab barrier already armed");
+              let release!: () => void;
+              const wait = new Promise<void>(resolve => { release = resolve; });
+              grabBarrier = { wait, release, ready: false, used: false };
+            },
+            grabReplyHeld: () => grabBarrier?.ready ?? false,
+            releaseGrabReply: () => {
+              grabBarrier?.release();
+              grabBarrier = null;
+            },
+            roomSnapshot: () => localRoom.snapshot(),
             placeWizard: (p: { x: number; y: number }) => play.place(p.x, p.y),
             dropCarried: () => play.drop(),
             setHealAfter: (s: number) => play.setTuning({ ...play.tuning(), healAfter: s }),

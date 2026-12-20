@@ -41,6 +41,8 @@ import { createPhysics, groundOf, type ClassifierRule, type FractureGate, type H
 import { createHoles, type HolesStatus } from "./holes";
 import { publishBody } from "./fracture";
 import { claimGrab, createLedger } from "./ledger";
+import { captureGrabSource, grabSourceIntact, type GrabSource } from "./grab-source";
+import { returnUnpublishedGrab } from "./grab-rollback";
 import { healAtCap, healOnEpoch, useOf } from "./piece-heal";
 import { createPieces, type LiveWord, type PiecesStatus } from "./pieces";
 
@@ -113,6 +115,8 @@ type Prop = {
   size: { w: number; h: number };
   /** What it was lifted from on this page; null for an item from another page, which has no home here. */
   target: GrabTarget | null;
+  /** An unpublished grab's exact source; released at commit or abort. */
+  pendingSource?: { proof: GrabSource; contentEpoch: number };
   /** The page position its messages fall back on: its target's anchor, or where it arrived. */
   anchor: Anchor;
   from: PropFrom;
@@ -282,6 +286,8 @@ export const createProps = (o: PropsOptions) => {
   const props = new Map<ObjectId, Prop>();
   const grabs: GrabRecord[] = [];
   let reading: Reading | null = null;
+  let contentEpoch = 0;
+  let contentDirty = false;
   let physics: Physics | null = null;
   let level: Level | null = null;
   let nextObj = 1;
@@ -427,6 +433,7 @@ export const createProps = (o: PropsOptions) => {
     const p = ensurePhysics();
     if (!p || p.props().length >= o.physics.maxDynamicProps) return null;
     if (!ABILITIES.wizard.grabs.includes(grain)) return null;
+    if (contentDirty) { o.refused(); return null; } // old reading until the new level swaps in
     // E takes a word, a click a character (ADR-024, decision 3); the article first, then the rest of the page (decision 6).
     let outside = false;
     let target = liftableAt(read(), classifier, o.root, { x, y }, grain);
@@ -436,8 +443,10 @@ export const createProps = (o: PropsOptions) => {
     }
     if (!target || taken(target.box)) return null;
     const r = outside ? readRest() : read();
+    const proof = captureGrabSource(target, r, outside ? o.doc.body : o.root);
+    if (!proof) { o.refused(); return null; }
     // Every displaced element leaves a hole; one that can't be matched exactly isn't lifted.
-    const why = holes.refusal(target, r);
+    const why = holes.refusal(target, r, proof.ranges);
     if (why) {
       // No hole, no grab, and the usual toast: whatever the reason (no exact match, the
       // 64-element limit, or the site dropped our sheet), nothing visible is copied.
@@ -463,6 +472,7 @@ export const createProps = (o: PropsOptions) => {
       snapshot,
       size: { w: target.box.w, h: target.box.h },
       target,
+      pendingSource: { proof, contentEpoch },
       anchor: target.anchor,
       from: "page",
       outside,
@@ -490,10 +500,15 @@ export const createProps = (o: PropsOptions) => {
     const p = ensurePhysics();
     if (!p) return;
     let target: GrabTarget | null = null;
+    let proof: GrabSource | null = null;
     const src = item.source;
-    if (src && o.page && src.lang === o.page.lang && src.pageId === o.page.pageId) {
+    if (!contentDirty && src && o.page && src.lang === o.page.lang && src.pageId === o.page.pageId) {
       const t = liftableAtAnchor(read(), classifier, o.root, src.anchor, grainOf(item.snapshot));
-      if (t && !taken(t.box) && !holes.refusal(t, read()) && sameThing(snapshotOf(t), item.snapshot)) target = t;
+      const candidate = t && captureGrabSource(t, read(), o.root);
+      if (t && candidate && !taken(t.box) && !holes.refusal(t, read(), candidate.ranges) && sameThing(snapshotOf(t), item.snapshot)) {
+        target = t;
+        proof = candidate;
+      }
     }
     const w = wizardAt;
     const anchor = target?.anchor ?? (w ? anchorAt(read(), { x: w.x + w.w / 2, y: w.y + w.h + 2 }) : null) ?? firstAnchor();
@@ -509,6 +524,7 @@ export const createProps = (o: PropsOptions) => {
       snapshot: item.snapshot,
       size: { w: item.snapshot.w * emPx, h: item.snapshot.h * emPx },
       target,
+      ...(proof ? { pendingSource: { proof, contentEpoch } } : {}),
       anchor,
       from: "link",
       outside: false,
@@ -546,38 +562,59 @@ export const createProps = (o: PropsOptions) => {
     void o.room.grab({ obj: prop.obj, t: Math.max(0, o.now()) }).then((res) => {
       record.answeredAt = o.now();
       record.granted = res.ok;
-      if (!live(prop)) return;
+      if (!live(prop)) {
+        if (res.ok) void returnUnpublishedGrab(o.room, res.data, prop.anchor);
+        return;
+      }
       if (!res.ok) {
-        if (first) forget(prop);
+        if (first) { forget(prop); holesChanged(); }
         else prop.phase = "resting";
         return;
       }
       prop.ownership = res.data.ownership;
-      if (!prop.piece) o.observe?.grabbed(o.now(), res.data, prop.snapshot);
       const p = ensurePhysics()!;
       if (first) {
+        // A reaching prop reserves a body slot; if that invariant was invalidated,
+        // never publish a fresh page lift that the simulation cannot represent.
+        if (prop.from === "page" && p.propCount() >= o.physics.maxDynamicProps) {
+          forget(prop);
+          holesChanged();
+          o.refused();
+          void returnUnpublishedGrab(o.room, res.data, prop.anchor);
+          return;
+        }
         const target = prop.target;
         if (target) {
-          prop.hole = holes.open(target, readingOf(prop));
+          const source = prop.pendingSource;
+          // No second anchor lookup: a content epoch can change the meaning of a
+          // normalized offset, and the original live ranges may have moved or gone.
+          const exact = source && !contentDirty && source.contentEpoch === contentEpoch && grabSourceIntact(source.proof);
+          prop.hole = exact && source ? holes.open(target, readingOf(prop), source.proof.ranges) : null;
           if (prop.hole !== null) holesChanged();
           if (prop.hole === null && prop.from === "link") {
             prop.target = null; // its spot changed meanwhile: it stays an item from elsewhere
           } else if (prop.hole === null) {
             // The page changed under the grab: give the object back, lift nothing.
             forget(prop);
-            void o.room.heal({ obj: prop.obj });
+            holesChanged(); // the reserved interval becomes live again
+            o.refused();
+            void returnUnpublishedGrab(o.room, res.data, prop.anchor);
             return;
           }
         }
+        delete prop.pendingSource;
         if (prop.from === "page" && prop.target && !prop.outside && !prop.piece) prop.item.source = sourceOf(prop.target);
         prop.view = createPropView(o.layer, lookOf(prop));
         const w = wizardAt;
-        const at = prop.from === "page" && prop.target
-          ? { x: prop.target.box.x + prop.target.box.w / 2, y: prop.target.box.y + prop.target.box.h / 2 }
+        const home = prop.target ? homeBox(prop, prop.target) : null;
+        const at = prop.from === "page" && home
+          ? { x: home.x + home.w / 2, y: home.y + home.h / 2 }
           : w ? carryAt(w, prop) : { x: 0, y: 0 };
         prop.body = p.addProp({ kind: prop.snapshot.kind, x: at.x, y: at.y, w: prop.size.w, h: prop.size.h });
       }
       prop.phase = "carried";
+      // Record only a published lift, never a bare room grant that was rolled back.
+      if (!prop.piece) o.observe?.grabbed(o.now(), res.data, prop.snapshot);
       // Kept through any navigation from now on (ADR-024, decision 4): a mouse click on a link, Back, a reload.
       const item = heldItem();
       if (item) o.held(item);
@@ -915,8 +952,15 @@ export const createProps = (o: PropsOptions) => {
     geometryChanged() {
       pieces?.geometryChanged();
     },
-    /** A content change: the page's text may have moved between blocks. */
+    /** Called at the content mutation checkpoint, before a rescan can replace the reading. */
+    invalidateContent() {
+      contentEpoch++;
+      contentDirty = true;
+    },
+    /** A content rescan has swapped in: new grabs can use the new normalization. */
     textChanged() {
+      contentEpoch++;
+      contentDirty = false;
       reading = null;
       restReading = null;
     },

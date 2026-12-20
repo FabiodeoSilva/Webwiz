@@ -230,19 +230,19 @@ export const createHoles = (o: HolesOptions) => {
 
   /** Whether a grab target could leave a hole: an exact selector, or text to highlight. */
   /** Why a grab target can't leave a hole: no exact match on the page, or too many hidden elements; null if it can. */
-  const whyNot = (target: GrabTarget, reading: Reading): Refusal | null => {
+  const whyNot = (target: GrabTarget, reading: Reading, capturedRanges?: readonly Range[]): Refusal | null => {
     if (dropped) return "dropped";
     if (target.kind === "image") {
       if (selectorOf(target.el) === null) return "unmatched";
       return [...holes.values()].filter((h) => h.source.kind === "element").length < MAX_HIDDEN_ELEMENTS ? null : "limit";
     }
-    return rangesOf(target, reading).length > 0 ? null : "unmatched";
+    return (capturedRanges ?? rangesOf(target, reading)).length > 0 ? null : "unmatched";
   };
 
   return {
     /** Why a grab target couldn't leave a hole (checked before the grab is requested), or null if it can; counts a refusal. */
-    refusal(target: GrabTarget, reading: Reading): Refusal | null {
-      const why = whyNot(target, reading);
+    refusal(target: GrabTarget, reading: Reading, capturedRanges?: readonly Range[]): Refusal | null {
+      const why = whyNot(target, reading, capturedRanges);
       if (why) refused++;
       return why;
     },
@@ -255,7 +255,8 @@ export const createHoles = (o: HolesOptions) => {
      * Opens a hole where a grab target is. Returns its id, or null when it can't be
      * matched exactly (the grab then lifts nothing).
      */
-    open(target: GrabTarget, reading: Reading): number | null {
+    open(target: GrabTarget, reading: Reading, capturedRanges?: readonly Range[]): number | null {
+      if (sheet !== null && !o.doc.adoptedStyleSheets.includes(sheet)) watch(); // fail closed even between frames
       if (dropped) {
         refused++;
         return null;
@@ -270,8 +271,8 @@ export const createHoles = (o: HolesOptions) => {
         }
         source = { kind: "element", el: target.el, selector };
       } else {
-        const ranges = rangesOf(target, reading);
-        if (ranges.length === 0) {
+        const ranges = capturedRanges ? [...capturedRanges] : rangesOf(target, reading);
+        if (ranges.length === 0 || (capturedRanges && ranges.some(r => r.collapsed || !r.startContainer.isConnected || !r.endContainer.isConnected))) {
           refused++;
           return null;
         }

@@ -238,6 +238,7 @@ export const startPlay = (o: PlayOptions) => {
   const swapIn = (level: Level) => {
     o.props.setLevel(level);
     o.targeting.invalidate();
+    if (renormalized) o.props.textChanged();
     if (!world) {
       world = createWorld(level, tuning, o.spawn);
       // Landings judged before they resolve (P1, L6): a strike on the line under his feet, whose holes open in the same call.
@@ -253,7 +254,6 @@ export const startPlay = (o: PlayOptions) => {
     o.links.cancelKick();
     cancelMelee(melee);
     impact = null;
-    if (renormalized) o.props.textChanged();
     if (swarm) { swarm.bugs = []; swarm.spiders = []; } // IDs belong to the old level
     resetDrop(dropWatch); // a new level's coordinates: the fall starts again from here
     if (renormalized) {
@@ -666,7 +666,10 @@ export const startPlay = (o: PlayOptions) => {
     rescans.requested[trigger] = (rescans.requested[trigger] ?? 0) + 1;
     o.props.geometryChanged(); // at once, not after the debounce: a word read before this may not break (finding 6)
     pending = pending === "content" ? "content" : kind;
-    if (kind === "content") scanning = false; // the scan's text nodes may be stale: stop reading them now
+    if (kind === "content") {
+      o.props.invalidateContent(); // reject unpublished grabs against the old reading immediately
+      scanning = false; // the scan's text nodes may be stale: stop reading them now
+    }
     // Liveness (week 3 review): triggers settle for 150 ms, restarts are at least
     // 500 ms apart, and a new trigger never postpones a restart already pending, so a
     // stream of triggers can delay the scan but not starve it.
