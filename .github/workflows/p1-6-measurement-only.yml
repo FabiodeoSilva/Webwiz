@@ -1,0 +1,54 @@
+# Temporary measurement-only branch. Never merge this workflow into main.
+# No change to the existing CI lanes, draft policy, or any game source.
+name: P1.6 checkpoint measurements
+on:
+  push:
+    branches: [codex/p1-6-measurement-20261220]
+permissions:
+  contents: read
+concurrency:
+  group: p1-6-checkpoint-measurements
+  cancel-in-progress: false
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Full non-browser gates (unchanged)
+        id: gates
+        run: pnpm check
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install Chromium
+        id: browser
+        run: pnpm --filter @webwiz/extension exec playwright install --with-deps chromium
+      - name: Paired renderer and real game benchmark (single worker)
+        run: pnpm --filter @webwiz/extension bench:debris
+      - name: Preserve raw benchmark output before other Playwright runs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p1-6-debris-benchmark-results
+          path: apps/extension/test-results/debris-benchmark
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Source/physical debris integration checks
+        if: steps.gates.outcome == 'success' && steps.browser.outcome == 'success' && !cancelled()
+        run: pnpm --filter @webwiz/extension exec playwright test --project e2e --workers=1 --output test-results/p1-6-integration 'pieces.spec.ts|source.spec.ts'
+      - name: Preserve integration evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p1-6-integration-results
+          path: apps/extension/test-results/p1-6-integration
+          if-no-files-found: ignore
+          retention-days: 30
