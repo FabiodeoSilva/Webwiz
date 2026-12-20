@@ -475,17 +475,27 @@ describe("P1 under the laws: live words as compound bodies", () => {
       expect(run(-1.15, true)).toEqual(["b", "c", "d"]);
     });
 
-    it("a one-pixel rule snaps under a blow that a two-pixel rule survives", () => {
-      const run = (h: number) => {
+    it("a one-pixel rule breaks into exactly three bodies under a blow a two-pixel rule survives", () => {
+      const run = (h: number, bodies = Infinity, deny: string[] = []) => {
         const s = scene({ pieces: { ...PIECES, minAreaPx2: 120 } });
         const id = s.physics.addCompound([0, 1, 2].map((i) => ({ key: `r${i}`, x: 330 + i * 24, y: 300, w: 24, h, material: "rule" })))!;
-        const hit = s.physics.strike(blow({ x: 330, y: 280 }, { x: 330, y: 301 }, 95, 1));
+        const hit = s.physics.strike(blow({ x: 354, y: 280 }, { x: 354, y: 301 }, 95, 1), gateOf({ bodies, deny }));
         expect(hit.hit).toBe("piece");
         const events = s.physics.takeEvents();
-        return { loose: s.physics.compounds().loose.includes(id), cuts: events.filter((e) => e.kind === "cut").length };
+        const ids = s.physics.compounds().loose;
+        const atomKeys = ids.flatMap((body) => s.physics.atoms(body).map((a) => a.key)).sort();
+        if (ids.length) {
+          expect(ids).toContain(id);
+          expect(ids.every((body) => s.physics.atoms(body).length === 1)).toBe(true);
+          expect(events.filter((e) => e.kind === "loose").map((e) => e.batch)).toEqual([id,id,id]);
+          expect(s.physics.atoms(id)[0]!.key).toBe("r1");
+        } else expect(s.physics.atoms(id).map((a) => a.attached)).toEqual([true,true,true]);
+        return { loose: ids.length, keys: atomKeys, cuts: events.filter((e) => e.kind === "cut").length };
       };
-      expect(run(1)).toEqual({ loose: true, cuts: 1 });
-      expect(run(2)).toEqual({ loose: false, cuts: 0 });
+      expect(run(1)).toEqual({ loose: 3, keys: ["r0","r1","r2"], cuts: 2 });
+      expect(run(2)).toEqual({ loose: 0, keys: [], cuts: 0 });
+      expect(run(1, 2)).toEqual({ loose: 0, keys: [], cuts: 0 });
+      expect(run(1, Infinity, ["r2"])).toEqual({ loose: 0, keys: [], cuts: 0 });
     });
 
     it("a split takes a body from the budget: with none left, the loose compound stays whole", () => {

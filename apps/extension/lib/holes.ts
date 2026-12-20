@@ -44,6 +44,28 @@ export const ruleClip = (selector: string, spans: readonly { from: number; to: n
   keep(end, 1);
   return `${selector} { clip-path: polygon(${points.length ? points.join(", ") : "0 0, 0 0, 0 0"}) !important; }`;
 };
+/** Paint only a single horizontal border; never clip its element or text.
+ * Equal adjacent gradient stops form hard, non-fading gaps. No image URL. */
+export const borderRulePaint = (selector: string, spans: readonly RuleSourceRecord[]): string => {
+  if (selector.length > 512 || !HOLE_SELECTOR.test(selector)) throw new Error("invalid border selector");
+  const first = spans[0];
+  if (!first || (first.side !== "top" && first.side !== "bottom") || !/^rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)$/.test(first.color)) throw new Error("invalid border source");
+  const stops: string[] = [];
+  const x = (n: number) => `${(100 * n).toFixed(5)}%`;
+  let end = 0;
+  for (const span of [...spans].sort((a, b) => a.from - b.from)) {
+    if (span.side !== first.side || span.color !== first.color || !(Number.isFinite(span.from) && Number.isFinite(span.to) && 0 <= span.from && span.from < span.to && span.to <= 1)) throw new Error("invalid border span");
+    if (span.from < end) throw new Error("overlapping border spans");
+    if (span.from > end) stops.push(`${first.color} ${x(end)}`, `${first.color} ${x(span.from)}`);
+    stops.push(`transparent ${x(span.from)}`, `transparent ${x(span.to)}`);
+    end = span.to;
+  }
+  if (end < 1) stops.push(`${first.color} ${x(end)}`, `${first.color} 100%`);
+  // Keep the computed border color and width intact even when entirely
+  // detached, so the scanner still knows the original stroke on reflow.
+  const width = first.side === "top" ? "1 0 0 0" : "0 0 1 0";
+  return `${selector} { border-image-source: linear-gradient(to right, ${stops.join(", ")}) !important; border-image-slice: 1 0 1 0 !important; border-image-width: ${width} !important; border-image-outset: 0 !important; border-image-repeat: stretch !important; }`;
+};
 type Hole = { id: number; source: Source; rects: HoleRect[]; catcher: HoleCatcher | null }; // null: pooled ephemeral source
 
 export type HolesOptions = {
@@ -132,7 +154,16 @@ export const createHoles = (o: HolesOptions) => {
       const r = source.el.getBoundingClientRect();
       if (!(r.width > 0 && r.height > 0)) return [];
       const b = toPage(r);
-      return source.kind === "rule" ? [{ ...b, x: b.x + b.w * source.from, w: b.w * (source.to - source.from) }] : [b];
+      if (source.kind !== "rule") return [b];
+      const stripe = { ...b };
+      if (source.side) {
+        const style = o.win.getComputedStyle(source.el);
+        const h = Number.parseFloat(source.side === "top" ? style.borderTopWidth : style.borderBottomWidth);
+        if (!(h > 0 && h <= 4)) return [];
+        stripe.y += source.side === "bottom" ? stripe.h - h : 0;
+        stripe.h = h;
+      }
+      return [{ ...stripe, x: stripe.x + stripe.w * source.from, w: stripe.w * (source.to - source.from) }];
     }
     return source.ranges.flatMap((range) => [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0).map(toPage));
   };
@@ -178,7 +209,7 @@ export const createHoles = (o: HolesOptions) => {
       observer.disconnect();
       observing = false;
     }
-    const css = [HOLE_SHEET_MARKER, holeStylesheet(hidden), ...[...ruleGroups].map(([selector, spans]) => ruleClip(selector, spans))].join("\n");
+    const css = [HOLE_SHEET_MARKER, holeStylesheet(hidden), ...[...ruleGroups].map(([selector, spans]) => spans[0]!.side ? borderRulePaint(selector, spans) : ruleClip(selector, spans))].join("\n");
     if (sheet === null) {
       sheet = new CSSStyleSheet();
       sheet.replaceSync(css);
@@ -351,10 +382,11 @@ export const createHoles = (o: HolesOptions) => {
     /** A measured HR fragment leaves only its own stripe, using the same
      * pooled geometry and adopted sheet as text pieces. No layout read. */
     openRule(source: RuleSourceRecord, rects: readonly HoleRect[]): number | null {
-      if (dropped || !source.el.isConnected || source.el.localName !== "hr" ||
+      if (dropped || !source.el.isConnected || (source.side === undefined && source.el.localName !== "hr") ||
+          (source.side !== undefined && (source.side !== "top" && source.side !== "bottom" || !/^rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)$/.test(source.color) || !(source.thickness! >= 1 && source.thickness! <= 4))) ||
           selectorOf(source.el) !== source.selector || source.selector.length > 512 ||
           !(Number.isFinite(source.from) && Number.isFinite(source.to) && 0 <= source.from && source.from < source.to && source.to <= 1) ||
-          rects.length !== 1 || [...holes.values()].some((h) => h.source.kind === "rule" && h.source.el === source.el && h.source.from < source.to && source.from < h.source.to)) {
+          rects.length !== 1 || [...holes.values()].some((h) => h.source.kind === "rule" && h.source.el === source.el && (h.source.side !== source.side || h.source.color !== source.color || (h.source.from < source.to && source.from < h.source.to)))) {
         refused++;
         return null;
       }

@@ -8,11 +8,11 @@
 //
 // Breakage (cracked attachments, cut boundaries) lasts while the layout does: a new
 // epoch (a real layout change, L7) drops it and the zone is read again, its words whole.
-import { REST_BLOCK_BASE, elementOf, graphemeStarts, langOf, sourceOf, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
+import { REST_BLOCK_BASE, elementOf, graphemeStarts, langOf, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
 import type { PiecePhysics } from "@webwiz/content";
 import type { Anchor, BlockRef, PropSnapshot } from "@webwiz/protocol";
 import { validHoleRect, type PageBox } from "@webwiz/render";
-import type { HoleRect, Level, NewAtom, PieceEvent, Physics, Wizard } from "@webwiz/sim";
+import type { HoleRect, Level, NewAtom, PieceEvent, Physics, Platform, Wizard } from "@webwiz/sim";
 import { claimLoose, type Interval, type Ledger, type LiveAtom } from "./ledger";
 import { admissibleOf, isRuleSource, recordSource, sourceIntact, type SourceRecord } from "./source";
 import { measureRule } from "./rule-pieces";
@@ -23,6 +23,7 @@ export type PiecesOptions = {
   letters?: boolean;
   rules?: boolean;
   ruleMasked?(el: Element): boolean;
+  ruleOwner?(p: Platform): Element | null;
   read(): Reading;
   /** The article's block for a platform's blockId (the scanner's), or null. */
   blockRefOf(blockId: number): BlockRef | null;
@@ -92,7 +93,7 @@ export const letterAtoms = (word: LiveWord, generation: number, sx: number, sy: 
 };
 
 /** Words that came off the page in one body (a "loose" event), claimed for it. */
-export type Loosened = { body: number; words: LiveWord[] };
+export type Loosened = { body: number; words: LiveWord[]; batch?: number };
 
 export type PiecesStatus = {
   /** Attached words now, and loose bodies in the simulation. */
@@ -264,21 +265,17 @@ export const createPieces = (o: PiecesOptions) => {
       if (o.rules) {
         const zone = zoneOf(w);
         const platforms = level.platformsIn(zone.x, zone.y, zone.x + zone.w, zone.y + zone.h).filter((p) => p.kind === "rule" && p.source !== undefined);
-        const doc = o.read().doc;
-        // Only the existing rule platforms in this zone qualify. Reserve a
-        // share of the existing atom budget, not an additional budget.
-        if (platforms.length) {
-          const bySource = new Map(platforms.map((p) => [p.source, p]));
-          const candidates = [...doc.querySelectorAll("hr")].flatMap((el) => {
-            const p = bySource.get(sourceOf(el));
-            return p ? measureRule(el, p, zone, generation, o.ruleMasked?.(el) ?? false, emPx) : [];
-          });
-          const c = centreOf(w);
-          const distance = (a: LiveWord) => Math.hypot(a.box.x + a.box.w / 2 - c.x, a.box.y + a.box.h / 2 - c.y);
-          for (const a of candidates.sort((a, b) => distance(a) - distance(b) || (a.key < b.key ? -1 : 1))) {
-            if (wanted.length >= Math.floor(o.tuning.maxPieces / 3)) break;
-            if (o.ledger.ownerOf(a.interval) === null && !o.taken(a.box)) wanted.push({ ...a, unchanged: () => sourceIntact(a.source, generation) });
-          }
+        // The scanner already knows the actual owner, including CSS borders.
+        // Admit a full three-atom cohort, never partial geometry or extra budget.
+        const c = centreOf(w);
+        const distance = (p: Platform) => Math.hypot(Math.max(p.x0 - c.x, c.x - p.x1, 0), p.y - c.y);
+        for (const p of platforms.sort((a, b) => distance(a) - distance(b) || a.id - b.id)) {
+          if (wanted.length + 3 > Math.floor(o.tuning.maxPieces / 3)) break;
+          const el = o.ruleOwner?.(p);
+          if (!el) continue;
+          const group = measureRule(el, p, zone, generation, o.ruleMasked?.(el) ?? false, emPx);
+          if (group.length !== 3 || group.some((a) => o.ledger.ownerOf(a.interval) !== null || o.taken(a.box))) continue;
+          for (const a of group) wanted.push({ ...a, unchanged: () => sourceIntact(a.source, generation) });
         }
       }
       if (o.letters) {
@@ -301,14 +298,14 @@ export const createPieces = (o: PiecesOptions) => {
         const flush = () => {
           if (run.length === 0) return;
           const atoms: NewAtom[] = run.map((x) => ({ key: x.key, x: x.box.x + x.box.w / 2, y: x.box.y + x.box.h / 2, w: x.box.w, h: x.box.h, ...(isRuleSource(x.source) ? { material: "rule" as const } : {}) }));
-          const id = physics.addCompound(atoms, run.map((x) => !cracked.has(x.key)));
+          const id = physics.addCompound(atoms, run.map((x) => isRuleSource(x.source) || !cracked.has(x.key)));
           if (id !== null) for (const x of run) live.set(x.key, x);
           run = [];
         };
         for (const x of words) {
           const prev = run.at(-1);
           if (prev && (x.box.x - (prev.box.x + prev.box.w) > o.tuning.neighbourGapEm * emPx ||
-              cutPairs.has(pairKey(prev.key, x.key)) ||
+              (!isRuleSource(x.source) && cutPairs.has(pairKey(prev.key, x.key))) ||
               ((o.letters || isRuleSource(x.source)) && (prev.group !== x.group || prev.interval.end !== x.interval.start)))) flush();
           run.push(x);
         }
@@ -345,7 +342,7 @@ export const createPieces = (o: PiecesOptions) => {
           }
           loose.set(e.id, words as LiveWord[]);
           counts.freed += words.length;
-          loosened.push({ body: e.id, words: words as LiveWord[] });
+          loosened.push({ body: e.id, words: words as LiveWord[], ...(e.batch !== undefined ? { batch: e.batch } : {}) });
         } else {
           const from = loose.get(e.from);
           // Split off a body that was refused (this step or before): refused too, never an orphan.

@@ -16,7 +16,7 @@ export type TextSourceRecord = {
   generation: number;
 };
 
-/** An empty, uniformly painted horizontal rule. Fractional span survives reflow. */
+/** A uniformly painted horizontal stroke. Fractional span survives reflow. */
 export type RuleSourceRecord = {
   kind: "rule";
   el: Element;
@@ -24,6 +24,9 @@ export type RuleSourceRecord = {
   from: number;
   to: number;
   color: string;
+  /** A border side instead of an empty HR. */
+  side?: "top" | "bottom";
+  thickness?: number;
   generation: number;
 };
 export type SourceRecord = TextSourceRecord | RuleSourceRecord;
@@ -40,7 +43,7 @@ export const recordSource = (ranges: readonly Range[], generation: number): Text
 /** Whether the word is still exactly what was read (DOM only: no layout read, no normalization). */
 export const sourceIntact = (s: SourceRecord, generation: number): boolean => {
   if (s.generation !== generation) return false;
-  if (isRuleSource(s)) return s.el.isConnected && s.el.localName === "hr" && structuralPath(s.el.ownerDocument, s.el) === s.selector;
+  if (isRuleSource(s)) return s.el.isConnected && (s.side !== undefined || s.el.localName === "hr") && structuralPath(s.el.ownerDocument, s.el) === s.selector;
   for (let i = 0; i < s.ranges.length; i++) {
     const r = s.ranges[i]!;
     const start = s.starts[i]!;

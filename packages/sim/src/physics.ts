@@ -75,7 +75,7 @@ export type AtomState = { key: string; x: number; y: number; w: number; h: numbe
 export type PieceEvent =
   | { kind: "cracked"; atom: string }
   | { kind: "cut"; a: string; b: string }
-  | { kind: "loose"; id: number; atoms: string[] }
+  | { kind: "loose"; id: number; atoms: string[]; batch?: number }
   | { kind: "split"; from: number; id: number; atoms: string[] };
 /**
  * A strike (L4, L5): a striker moving from `from` to `to` (document px), its velocity
@@ -581,7 +581,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
    * body, this id, its atoms where they are, now dynamic and a prop. False (it stays,
    * held by nothing but kept still) when the gate refuses it (finding 1).
    */
-  const loosen = (c: Compound): boolean => {
+  const loosen = (c: Compound, batch?: number): boolean => {
     if (c.loose || c.atoms.some((a) => a.attached) || !roomFor(1, c.atoms)) return false;
     budgetLeft.bodies -= 1;
     budgetLeft.atoms -= c.atoms.length;
@@ -594,14 +594,14 @@ export const createPhysics = (opts: PhysicsOptions) => {
     const size = boundsOf(c.atoms);
     props.set(c.id, { id: c.id, kind: "word", w: size.w, h: size.h, body: c.body, mode: "flying" });
     posesAtStepStart.delete(c.id);
-    pieceEvents.push({ kind: "loose", id: c.id, atoms: c.atoms.map((a) => a.key) });
+    pieceEvents.push({ kind: "loose", id: c.id, atoms: c.atoms.map((a) => a.key), ...(batch !== undefined ? { batch } : {}) });
     return true;
   };
 
   /** Each run with no attachment left falls loose (L3): a compound whose last attachment broke is loose whole. */
-  const settleRuns = (c: Compound, runs: number[][], keep: number): number[] => {
+  const settleRuns = (c: Compound, runs: number[][], keep: number, batch?: number): number[] => {
     const ids = runs.length > 1 ? regroupAttached(c, runs, keep) : [c.id];
-    for (const id of ids) loosen(compounds.get(id)!);
+    for (const id of ids) loosen(compounds.get(id)!, batch);
     return ids;
   };
 
@@ -735,6 +735,26 @@ export const createPhysics = (opts: PhysicsOptions) => {
   const loadPath = (c: Compound, k: number, r: StrikeRecord, at: { x: number; y: number }, n: { nx: number; ny: number }, blow: { x: number; y: number }): { loose: number | null; taken: number } => {
     const atoms = c.atoms;
     const total = Math.hypot(blow.x, blow.y);
+    // A horizontal stroke fractures as a single event into exactly three
+    // independent bodies. Reserve the entire stroke before changing anything.
+    // Only the impacted piece takes residual contact impulse; the others
+    // begin in their real home poses and fall under gravity.
+    if (atoms[k]!.material === "rule") {
+      const threshold = attachStrength(atoms[k]!);
+      if (atoms.length !== 3 || !atoms.every((a) => a.material === "rule") ||
+          total <= threshold || !roomFor(3, atoms)) return { loose: null, taken: total };
+      for (const a of atoms) {
+        if (a.attached) pieceEvents.push({ kind: "cracked", atom: a.key });
+        a.attached = false;
+      }
+      for (let i = 0; i < 2; i++) pieceEvents.push({ kind: "cut", a: atoms[i]!.key, b: atoms[i + 1]!.key });
+      settleRuns(c, [[0], [1], [2]], k, c.id);
+      const free = impulseOf(r, n, bodyAt(c.body, at, n).inv, { x: 0, y: 0 });
+      const share = Math.min(total - threshold, free ? Math.hypot(free.x, free.y) : 0) / total;
+      if (share > 0) c.body.applyLinearImpulse({ x: m(blow.x * share), y: m(blow.y * share) }, { x: m(at.x), y: m(at.y) }, true);
+      capSpeed(c.body);
+      return { loose: c.id, taken: Math.min(total, threshold + share * total) };
+    }
     // Planned on a copy of the attachments, committed only if what comes off may (finding 1).
     const attached = atoms.map((a) => a.attached);
     const events: PieceEvent[] = [];

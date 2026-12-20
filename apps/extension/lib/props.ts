@@ -37,7 +37,7 @@ import {
   type Throw as ThrowMsg,
 } from "@webwiz/protocol";
 import { JAY_CARRY_PX, createDebrisRenderer, planDebrisSurface, createPropView, isImageUrl, setPageLook, type DocumentLayer, type PageBox, type PageLook, type PropLook, type PropView, type DebrisAtom, type DebrisStats, type DebrisViewport } from "@webwiz/render";
-import { createPhysics, groundOf, type ClassifierRule, type FractureGate, type Hit, type Hitter, type Level, type Physics, type PropSurface, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
+import { createPhysics, groundOf, type ClassifierRule, type FractureGate, type Hit, type Hitter, type Level, type Physics, type Platform, type PropSurface, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
 import { createHoles, type HolesStatus } from "./holes";
 import { publishBody } from "./fracture";
 import { commitDebrisPaint, rasterDebris } from "./debris-routing";
@@ -219,6 +219,7 @@ export type PropsOptions = {
   /** Letter-sized compounds are an opt-in playtest, not a saved mode. */
   physicalLetters?: boolean;
   physicalRules?: boolean;
+  ruleOwner?(p: Platform): Element | null;
   /** Experimental playtest/e2e only; default keeps native selectable DOM props. */
   debrisCanvas?: boolean;
   debrisFault?(error: Error): void;
@@ -279,6 +280,7 @@ export const createProps = (o: PropsOptions) => {
         letters: o.physicalLetters === true,
         rules: o.physicalRules === true,
         ruleMasked: holes.ruleMasked,
+        ruleOwner: (p) => o.ruleOwner?.(p) ?? null,
         read: () => read(),
         blockRefOf: (id) => o.blockRefOf?.(id) ?? null,
         taken: (box) => taken(box),
@@ -888,19 +890,38 @@ export const createProps = (o: PropsOptions) => {
     if (events.length === 0) return;
     const { loosened, splits, refused } = pieces.take(events);
     // Never a body with no hole and no owner: welded back home (finding 1's abort path).
+    const refusedSet = new Set(refused);
+    const badBatches = new Set(events.flatMap((e) => e.kind === "loose" && e.batch !== undefined && refusedSet.has(e.id) ? [e.batch] : []));
     for (const body of refused) abortBody(body, false);
+    const groups = new Map<string, typeof loosened>();
     for (const l of loosened) {
-      const atoms = holes.batchPooled(() => publishBody(l.words, {
+      if (l.batch !== undefined && badBatches.has(l.batch)) {
+        abortBody(l.body, true);
+        continue;
+      }
+      const key = l.batch === undefined ? `body:${l.body}` : `batch:${l.batch}`;
+      const group = groups.get(key) ?? [];
+      group.push(l);
+      groups.set(key, group);
+    }
+    // Treat the three pieces of a stroke as one publication transaction. An
+    // unexpected mask refusal closes ALL its holes and reattaches ALL bodies.
+    for (const group of groups.values()) {
+      const atoms = holes.batchPooled(() => publishBody(group.flatMap((l) => l.words), {
         open: (word) => isRuleSource(word.source) ? holes.openRule(word.source, word.rects) : holes.openText(word.ranges, word.rects),
         close: (hole) => holes.close(hole),
         view: atomView,
       }));
       if (!atoms) {
-        abortBody(l.body, true);
+        for (const l of group) abortBody(l.body, true);
         continue;
       }
-      const prop = pieceProp(l.body, atoms);
-      props.set(prop.obj, prop);
+      let i = 0;
+      for (const l of group) {
+        const prop = pieceProp(l.body, atoms.slice(i, i + l.words.length));
+        i += l.words.length;
+        props.set(prop.obj, prop);
+      }
     }
     for (const s of splits) {
       const parent = [...props.values()].find((p) => p.piece && p.body === s.from);
