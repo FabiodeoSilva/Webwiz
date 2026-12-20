@@ -42,6 +42,14 @@ export const DEFAULT_PROP_PHYSICS: PropPhysics = {
   hitSpeedMin: 150,
 };
 
+/** P4 image preview: one Wizard carrying capacity and throw energy budget.
+ * With image density 2, 96 kg = 49,152 visible CSS px² (256 × 192 px).
+ * This is gameplay tuning, not a claim about real-world image mass. */
+export const IMAGE_MATERIAL = {
+  carryLimitKg: 96,
+  fullThrowSpeedKg: 32,
+} as const;
+
 /**
  * Live pieces (docs/plans/physics.md, P1 under the laws L1–L8): the plain words near the
  * wizard. A run of neighbouring words is one compound body, one fixture per word (an

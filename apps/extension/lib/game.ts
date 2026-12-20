@@ -374,7 +374,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     /** The level in play, for anchors from the level (set each frame). */
     let levelNow: Level | null = null;
     const physicsPreview = import.meta.env.MODE === "playtest" || import.meta.env.MODE === "e2e";
-    const physicalRules = physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PHYSICAL_RULES"] === "1";
+    const physicalImages = physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PHYSICAL_IMAGES"] === "1";
+    const physicalRules = physicalImages || (physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PHYSICAL_RULES"] === "1");
     const physicalLetters = physicalRules || (physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PHYSICAL_LETTERS"] === "1");
     const props = createProps({
       doc,
@@ -392,6 +393,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       ...(page ? { pieces: physicalLetters ? LETTER_PIECE_PHYSICS : DEFAULT_PIECE_PHYSICS, physicalLetters, physicalRules } : {}),
       blockRefOf: (id) => play?.blocks.refOf(id) ?? null,
       ruleOwner: (p) => play?.solidOwner(ruleBox(p)) ?? null,
+      physicalImages,
       gravityPx: DEFAULT_TUNING.gravity,
       now: () => win.performance.now(),
       // Read live: the playtest panel can change it (play starts below).
@@ -399,6 +401,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       send: tell,
       // Nothing on the page matches it exactly, so it stays (ADR-023, as built E2): say so.
       refused: () => targeting.notice(message("toastGrabRefused"), TOAST_MS),
+      tooHeavy: () => targeting.notice(message("toastImageTooHeavy"), TOAST_MS),
       held: (item) => void session.hand(item),
       rest: (itemId) => store.restHeld(itemId),
       restRefused: () => targeting.notice(message("toastRestFull"), TOAST_MS),

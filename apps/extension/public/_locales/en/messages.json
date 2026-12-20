@@ -15,6 +15,10 @@
     "message": "That piece of the page holds fast: the wizard can't lift it.",
     "description": "Toast when a grab is refused because nothing on the page matches the target exactly, so it couldn't leave a hole."
   },
+  "toastImageTooHeavy": {
+    "message": "That image is too heavy to lift.",
+    "description": "Shown when the visible image is heavier than the wizard can carry."
+  },
   "toastPortalOutside": {
     "message": "This portal leads outside the Great Library.",
     "description": "Toast when the player uses a link to another site (extension doc, Section 5.13). They can pause and click it normally."

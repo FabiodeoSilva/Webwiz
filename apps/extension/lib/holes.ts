@@ -323,7 +323,7 @@ export const createHoles = (o: HolesOptions) => {
      * Opens a hole where a grab target is. Returns its id, or null when it can't be
      * matched exactly (the grab then lifts nothing).
      */
-    open(target: GrabTarget, reading: Reading): number | null {
+    open(target: GrabTarget, reading: Reading, admit?: (box: PageBox) => boolean): number | null {
       if (dropped) {
         refused++;
         return null;
@@ -346,11 +346,12 @@ export const createHoles = (o: HolesOptions) => {
         source = { kind: "text", ranges };
       }
       const rects = measure(source);
-      if (rects.length === 0) {
+      const box = union(rects);
+      if (!box || (admit && !admit(box))) {
         refused++;
         return null;
       }
-      const hole: Hole = { id: nextId++, source, rects, catcher: createHoleCatcher(o.layer, union(rects)!) };
+      const hole: Hole = { id: nextId++, source, rects, catcher: createHoleCatcher(o.layer, box) };
       holes.set(hole.id, hole);
       if (source.kind === "text") for (const r of source.ranges) ensureHighlight().add(r);
       place(hole);

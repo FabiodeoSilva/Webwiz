@@ -45,6 +45,7 @@ import { claimGrab, createLedger } from "./ledger";
 import { healOnEpoch, near, pickAtCap, TOUCH_SLACK_PX } from "./piece-heal";
 import { createPieces, type LiveWord, type PiecesStatus } from "./pieces";
 import { isRuleSource } from "./source";
+import { imageLiftable, imageMassKg, imageThrowFactor } from "./image-weight";
 
 /** Objects the game mints for its local room carry this prefix, so they never collide
  * with IDs a room server mints (week 6, answer 7; ADR doc, ObjectId). */
@@ -219,6 +220,8 @@ export type PropsOptions = {
   /** Letter-sized compounds are an opt-in playtest, not a saved mode. */
   physicalLetters?: boolean;
   physicalRules?: boolean;
+  /** P4 opt-in image mass and carrying rules. */
+  physicalImages?: boolean;
   ruleOwner?(p: Platform): Element | null;
   /** Experimental playtest/e2e only; default keeps native selectable DOM props. */
   debrisCanvas?: boolean;
@@ -233,6 +236,7 @@ export type PropsOptions = {
   send(message: unknown): void;
   /** A grab was refused because nothing on the page matches it exactly (the player gets a toast). */
   refused(): void;
+  tooHeavy?(): void;
   /** What's in hand to the Store, as a hand operation (ADR-024, decision 4; H1c): the item on every confirmed grab, null after a throw or put down. */
   held(item: Item | null): void;
   /**
@@ -452,8 +456,17 @@ export const createProps = (o: PropsOptions) => {
     return undefined;
   };
 
-  /** Grab what's at a document point: a resting prop of ours, else the page. Returns what was requested. */
-  const grabAt = (x: number, y: number, grain: GrabGranularity = "word"): ObjectId | null => {
+  // A deliberate but refused heavy-image target consumes the action rather
+  // than falling through to an unrelated word under E's fallback probes.
+  const TOO_HEAVY = Symbol("heavy-image");
+  const heavy = (box: { w: number; h: number }) => o.physicalImages === true && !imageLiftable(imageMassKg(box, o.physics.density.image));
+  const refuseHeavy = (): typeof TOO_HEAVY => {
+    (o.tooHeavy ?? o.refused)();
+    return TOO_HEAVY;
+  };
+
+  /** Grab what's at a document point: a resting prop of ours, else the page. */
+  const grabAt = (x: number, y: number, grain: GrabGranularity = "word"): ObjectId | null | typeof TOO_HEAVY => {
     if (disposed || carried() || arriving) return null;
     const again = restingAt(x, y);
     if (again) {
@@ -476,6 +489,7 @@ export const createProps = (o: PropsOptions) => {
       outside = target !== null;
     }
     if (!target || taken(target.box)) return null;
+    if (target.kind === "image" && heavy(target.box)) return refuseHeavy();
     const r = outside ? readRest() : read();
     // Every displaced element leaves a hole; one that can't be matched exactly isn't lifted.
     const why = holes.refusal(target, r);
@@ -594,12 +608,24 @@ export const createProps = (o: PropsOptions) => {
         return;
       }
       prop.ownership = res.data.ownership;
-      if (!prop.piece) o.observe?.grabbed(o.now(), res.data, prop.snapshot);
       const p = ensurePhysics()!;
       if (first) {
         const target = prop.target;
         if (target) {
-          prop.hole = holes.open(target, readingOf(prop));
+          // Check the same measured rect that will become the source hole,
+          // before any masking or body allocation. A resize during authority
+          // latency must not bypass the weight limit. Saved arrivals retain
+          // legacy sizing and eligibility, so no existing item is lost.
+          const recheck = o.physicalImages && prop.from === "page" && target.kind === "image"
+            ? (box: PageBox) => {
+                if (heavy(box)) { refuseHeavy(); return false; }
+                prop.size = { w: box.w, h: box.h };
+                prop.snapshot = { ...prop.snapshot, w: box.w / emPx, h: box.h / emPx };
+                prop.target = { ...target, box };
+                return true;
+              }
+            : undefined;
+          prop.hole = holes.open(target, readingOf(prop), recheck);
           if (prop.hole !== null) holesChanged();
           if (prop.hole === null && prop.from === "link") {
             prop.target = null; // its spot changed meanwhile: it stays an item from elsewhere
@@ -619,6 +645,7 @@ export const createProps = (o: PropsOptions) => {
         prop.body = p.addProp({ kind: prop.snapshot.kind, x: at.x, y: at.y, w: prop.size.w, h: prop.size.h });
       }
       prop.phase = "carried";
+      if (!prop.piece) o.observe?.grabbed(o.now(), res.data, prop.snapshot);
       // Kept through any navigation from now on (ADR-024, decision 4): a mouse click on a link, Back, a reload.
       const item = heldItem();
       if (item) o.held(item);
@@ -676,7 +703,11 @@ export const createProps = (o: PropsOptions) => {
     const prop = carried();
     if (!prop || prop.phase !== "carried" || prop.body === null || !physics) return;
     const s = physics.prop(prop.body);
-    const v = how === "place" ? { vx: 0, vy: 0 } : launchOf(wizard, s, how);
+    const launch = how === "place" ? { vx: 0, vy: 0 } : launchOf(wizard, s, how);
+    // Reduce the confirmed launch itself, not just the rendered motion.
+    // Mass is frozen at extraction and already known by the physics wrapper.
+    const factor = o.physicalImages && prop.snapshot.kind === "image" ? imageThrowFactor(physics.mass(prop.body)) : 1;
+    const v = { vx: launch.vx * factor, vy: launch.vy * factor };
     const spot = how === "place" ? placeAt(wizard, prop) : null;
     if (prop.piece) {
       // Ours alone: thrown or put down at once, no room.
@@ -1279,7 +1310,10 @@ export const createProps = (o: PropsOptions) => {
     /** Holes follow a rescan (the page reflowed): measured again, cut again (in the task after the frame). */
     prepareRelayout: () => holes.prepareRelayout(),
     /** End-to-end builds: grab at a document point, as if it were in reach (a word, unless asked otherwise). */
-    grabAt: (x: number, y: number, grain?: GrabGranularity) => grabAt(x, y, grain),
+    grabAt: (x: number, y: number, grain?: GrabGranularity): ObjectId | null => {
+      const result = grabAt(x, y, grain);
+      return result === TOO_HEAVY ? null : result;
+    },
     /** The item carried in through a link (game.ready's reply): taken in hand once the first level is in. */
     arrive(item: Item) {
       if (!disposed) arriving = item;
