@@ -1,5 +1,4 @@
-// P1.5 renderer spike. Deliberately not wired into live props yet: the host must
-// reserve visual/source capacity in the same transaction as the fracture.
+// P1.5 bounded debris painter. The host reserves capacity and owns paint routing.
 // Coordinates are CSS document pixels, never measured from the DOM here.
 import type { DocumentLayer } from "./document-layer.js";
 import type { PropTextStyle } from "./props.js";
@@ -63,6 +62,15 @@ export function visibleDebris(atom: Pick<DebrisAtom, "x" | "y" | "w" | "h" | "an
     atom.y + hy >= surface.y && atom.y - hy <= surface.y + surface.height;
 }
 
+/** True only when the complete rotated AABB is within the backing surface. */
+export function fullyCoveredDebris(atom: Pick<DebrisAtom, "x" | "y" | "w" | "h" | "angle">, surface: DebrisSurface): boolean {
+  const c = Math.abs(Math.cos(atom.angle)), s = Math.abs(Math.sin(atom.angle));
+  const hx = (atom.w * c + atom.h * s) / 2;
+  const hy = (atom.w * s + atom.h * c) / 2;
+  return atom.x - hx >= surface.x && atom.x + hx <= surface.x + surface.width &&
+    atom.y - hy >= surface.y && atom.y + hy <= surface.y + surface.height;
+}
+
 /**
  * Fail before painting; there must never be an invisible collidable atom because
  * the visual layer silently truncates input. The host will reserve this capacity
@@ -83,6 +91,8 @@ export function validateDebris(atoms: readonly DebrisAtom[]): void {
 type SurfaceCanvas = HTMLCanvasElement;
 export type DebrisRenderer = {
   draw(view: DebrisViewport, atoms: readonly DebrisAtom[]): DebrisStats;
+  /** Release the backing without disposing the painter; it may be remounted. */
+  clear(): DebrisStats;
   destroy(): void;
 };
 
@@ -93,14 +103,21 @@ export type DebrisRenderer = {
  * The detached word is approximated by the existing safe text-style snapshot;
  * arbitrary CSS shaping is intentionally not claimed by this spike.
  */
-export function createDebrisRenderer(layer: DocumentLayer): DebrisRenderer {
+export function createDebrisRenderer(layer: DocumentLayer, onFault?: (error: Error) => void): DebrisRenderer {
   let canvas: SurfaceCanvas | null = null;
   let ctx: CanvasRenderingContext2D | null = null;
   let previous: DebrisSurface | null = null;
   let destroyed = false;
   let reallocations = 0;
+  let contextLost = false;
+  const lost = (e: Event) => {
+    if (e.currentTarget !== canvas || destroyed) return;
+    contextLost = true;
+    onFault?.(new Error("debris Canvas2D context lost"));
+  };
   const release = () => {
     if (canvas) {
+      canvas.removeEventListener("contextlost", lost);
       canvas.width = 1;
       canvas.height = 1;
       canvas.remove();
@@ -108,6 +125,7 @@ export function createDebrisRenderer(layer: DocumentLayer): DebrisRenderer {
     canvas = null;
     ctx = null;
     previous = null;
+    contextLost = false;
   };
   const mount = () => {
     const el = layer.root.ownerDocument.createElement("canvas");
@@ -124,10 +142,15 @@ export function createDebrisRenderer(layer: DocumentLayer): DebrisRenderer {
     layer.root.insertBefore(el, layer.root.firstChild);
     canvas = el;
     ctx = context;
+    el.addEventListener("contextlost", lost);
+  };
+  const assertContext = (c: CanvasRenderingContext2D) => {
+    if (contextLost || c.isContextLost?.()) throw new Error("debris Canvas2D context lost");
   };
   return {
     draw(view, atoms) {
       if (destroyed) throw new Error("debris renderer disposed");
+      if (contextLost) throw new Error("debris Canvas2D context lost");
       validateDebris(atoms);
       const surface = planDebrisSurface(view);
       const visible = atoms.filter((atom) => visibleDebris(atom, surface));
@@ -141,6 +164,7 @@ export function createDebrisRenderer(layer: DocumentLayer): DebrisRenderer {
       }
       if (!canvas || !ctx) mount();
       const el = canvas!, c = ctx!;
+      assertContext(c);
       if (el.style.visibility === "hidden") el.style.visibility = "visible";
       if (!previous || previous.pixelWidth !== surface.pixelWidth || previous.pixelHeight !== surface.pixelHeight) {
         // Shrink the necessary axis first: even an intermediate backing
@@ -162,6 +186,7 @@ export function createDebrisRenderer(layer: DocumentLayer): DebrisRenderer {
         el.style.transform = `translate3d(${surface.x}px, ${surface.y}px, 0px)`;
       }
       previous = surface;
+      assertContext(c);
       c.setTransform(1, 0, 0, 1, 0, 0);
       c.clearRect(0, 0, el.width, el.height);
       c.setTransform(surface.scaleX, 0, 0, surface.scaleY, -surface.x * surface.scaleX, -surface.y * surface.scaleY);
@@ -187,8 +212,14 @@ export function createDebrisRenderer(layer: DocumentLayer): DebrisRenderer {
           c.restore();
         }
       }
+      assertContext(c);
       return { submitted: atoms.length, drawn: visible.length, offscreen: atoms.length - visible.length,
         backingPixels: surface.pixelWidth * surface.pixelHeight, reallocations };
+    },
+    clear() {
+      if (destroyed) throw new Error("debris renderer disposed");
+      release();
+      return { submitted: 0, drawn: 0, offscreen: 0, backingPixels: 0, reallocations };
     },
     destroy() {
       if (destroyed) return;

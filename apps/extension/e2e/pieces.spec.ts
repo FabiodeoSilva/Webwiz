@@ -5,7 +5,9 @@
 import type { Page, Worker } from "@playwright/test";
 import { Window } from "happy-dom";
 import { createDocumentLayer, createHoleCatcherPool } from "@webwiz/render";
-import { articleUrl, expect, gameCall, gameStatus, pageLooks, serialize, test, toggleGame } from "./fixtures";
+import { articleUrl, expect, gameCall, gameStatus, htmlChildren, pageLooks, serialize, test, toggleGame, workerState } from "./fixtures";
+
+import { TOAST_MS } from "../lib/timings";
 
 const TOASTER = articleUrl("Toaster");
 const WIZARD_H = 44;
@@ -199,4 +201,69 @@ test("pooled path in Chromium catches exact rectangles including overlap, not ga
   await page.mouse.click(25, 55);
   expect(await clicks()).toBe("4");
   await page.close();
+});
+
+test("candidate painter routes moving fragments, keeps paused/resting fragments native, and restores the page", async ({ context, serviceWorker }, info) => {
+  test.skip(info.project.name === "timing");
+  test.setTimeout(120_000);
+  const page = await context.newPage();
+  const before = await summon(page, serviceWorker);
+  expect(await gameCall(serviceWorker, TOASTER, "setDebrisCanvas", true)).toBe(true);
+  expect((await status(serviceWorker)).props.debris.mode).toBe("canvas-candidate");
+  // Use real kicks, not a fake canvas count. A kicked word may be complex or
+  // rest before the next status read; the peak records actual submitted paint.
+  for (let round = 0; round < 4; round++) {
+    const st = await status(serviceWorker);
+    if (st.props.debris.maxCanvasAtoms > 0) break;
+    await kickUntilFreed(page, serviceWorker, st.props.pieces.freed);
+  }
+  await expect.poll(async () => (await status(serviceWorker)).props.debris.maxCanvasAtoms).toBeGreaterThan(0);
+  const running = await status(serviceWorker);
+  expect(running.props.debris.maxBackingPixels).toBeGreaterThan(0);
+  expect(running.props.debris.maxBackingPixels).toBeLessThanOrEqual(8 * 1024 * 1024);
+  expect(running.props.debris.maxCanvasAtoms).toBeLessThanOrEqual(30);
+  expect(await gameCall(serviceWorker, TOASTER, "setDebrisCanvas", false)).toBe(false); // no mode change mid-fracture
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => (await status(serviceWorker)).paused).toBe(true);
+  const paused = await status(serviceWorker);
+  const atoms = paused.props.props.reduce((n, p) => n + p.atoms, 0);
+  expect(atoms).toBeGreaterThan(0);
+  expect(paused.props.debris).toMatchObject({ canvasAtoms: 0, domAtoms: atoms, backingPixels: 0 });
+  expect(paused.props.holes.pooledHoles).toBe(atoms);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const scrolled = await status(serviceWorker);
+  expect(scrolled.props.debris).toMatchObject({ canvasAtoms: 0, domAtoms: atoms, backingPixels: 0 });
+  expect(scrolled.props.holes.pooledHoles).toBe(atoms);
+  await toggleGame(serviceWorker, TOASTER);
+  await expect.poll(async () => (await gameStatus(serviceWorker, TOASTER))?.playing ?? false).toBe(false);
+  expect(await serialize(page)).toBe(before.dom);
+  expect(await pageLooks(page)).toBe(before.looks);
+});
+
+test("a context-loss event on a real candidate canvas tears down all masks and game layers", async ({ context, serviceWorker }, info) => {
+  test.skip(info.project.name === "timing");
+  test.setTimeout(90_000);
+  const page = await context.newPage();
+  const before = await summon(page, serviceWorker);
+  expect(await gameCall(serviceWorker, TOASTER, "setDebrisCanvas", true)).toBe(true);
+  // Synthetic contextlost, but dispatched on the extension's actual canvas by
+  // an e2e-only observer. It resolves true only if the canvas really existed.
+  const lost = gameCall<boolean>(serviceWorker, TOASTER, "loseNextDebrisContext");
+  const kick = async () => {
+    for (let tries = 0; tries < 12 && (await gameStatus(serviceWorker, TOASTER))?.playing; tries++) {
+      await page.keyboard.down("ArrowRight");
+      await page.waitForTimeout(tries === 0 ? 30 : 60);
+      await page.keyboard.up("ArrowRight");
+      await page.waitForTimeout(150);
+      await page.keyboard.press("KeyX");
+      await page.waitForTimeout(400);
+    }
+  };
+  const [triggered] = await Promise.all([lost, kick()]);
+  expect(triggered).toBe(true);
+  await expect.poll(() => gameStatus(serviceWorker, TOASTER)).toBeNull();
+  await expect.poll(() => workerState(serviceWorker)).toMatchObject({ registered: [], activeGame: null });
+  await expect.poll(() => htmlChildren(page), { timeout: TOAST_MS + 2000 }).toBe(2);
+  expect(await serialize(page)).toBe(before.dom);
+  expect(await pageLooks(page)).toBe(before.looks);
 });

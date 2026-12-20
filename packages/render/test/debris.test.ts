@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEBRIS_LIMITS, createDebrisRenderer, planDebrisSurface, validateDebris, visibleDebris, type DebrisAtom, type DebrisViewport } from "../src/debris.js";
+import { DEBRIS_LIMITS, createDebrisRenderer, planDebrisSurface, validateDebris, visibleDebris, fullyCoveredDebris, type DebrisAtom, type DebrisViewport } from "../src/debris.js";
 import type { DocumentLayer } from "../src/document-layer.js";
 
 const viewport: DebrisViewport = { x: 0, y: 102400, width: 1280, height: 800, dpr: 2 };
@@ -47,6 +47,13 @@ describe("debris surface budget", () => {
       expect(() => planDebrisSurface({ ...viewport, ...bad })).toThrow();
     }
   });
+  it("only fully covered rotated rectangles can relinquish their native DOM view", () => {
+    const s = planDebrisSurface(viewport);
+    const edge = atom({ x: s.x + 10, y: viewport.y + 100, w: 4, h: 40 });
+    expect(fullyCoveredDebris(edge, s)).toBe(true);
+    expect(fullyCoveredDebris({ ...edge, angle: Math.PI / 2 }, s)).toBe(false);
+    expect(fullyCoveredDebris({ ...edge, y: s.y - 10 }, s)).toBe(false);
+  });
   it("culls by the rotated box without dropping an edge contact", () => {
     const s = planDebrisSurface(viewport);
     const a = atom({ x: s.x - 10, y: s.y + 100, w: 4, h: 40 });
@@ -71,7 +78,9 @@ describe("debris identity and budgets", () => {
 });
 
 /** Minimal instrumented canvas, not a browser. All layout access would fail. */
-function rig() {
+function rig(onFault?: (error: Error) => void) {
+  let contextLost = false;
+  const listeners = new Map<string, (event: Event) => void>();
   const calls: string[] = [];
   const transforms: number[][] = [];
   let width = 300, height = 150, writes = 0, mounts = 0, removed = 0;
@@ -79,6 +88,7 @@ function rig() {
   const paint: { font: string; fillStyle: string; direction: string; text: string }[] = [];
   const context = {
     font: "", fillStyle: "", direction: "", textAlign: "", textBaseline: "",
+    isContextLost: () => contextLost,
     setTransform(...args: number[]) { transforms.push(args); },
     clearRect() { calls.push("clear"); }, save() { calls.push("save"); }, restore() { calls.push("restore"); },
     translate() {}, rotate() {}, beginPath() {}, rect() {}, clip() {},
@@ -88,11 +98,19 @@ function rig() {
     get width() { return width; }, set width(value: number) { width = value; writes++; backingAreas.push(width * height); },
     get height() { return height; }, set height(value: number) { height = value; writes++; backingAreas.push(width * height); },
     style: {}, className: "", setAttribute() {}, getContext: () => context,
+    addEventListener(name: string, listener: (event: Event) => void) { listeners.set(name, listener); },
+    removeEventListener(name: string) { listeners.delete(name); },
     remove() { removed++; },
     getBoundingClientRect() { throw new Error("layout read"); },
   };
   const layer = { root: { ownerDocument: { createElement: () => canvas }, firstChild: null, insertBefore: () => { mounts++; } } } as unknown as DocumentLayer;
-  return { renderer: createDebrisRenderer(layer), calls, transforms, paint, backingAreas, mounted: () => mounts, writes: () => writes, removed: () => removed };
+  return { renderer: createDebrisRenderer(layer, onFault), calls, transforms, paint, backingAreas, mounted: () => mounts, writes: () => writes, removed: () => removed,
+    lose(syntheticEvent: boolean) {
+      contextLost = true;
+      if (syntheticEvent) listeners.get("contextlost")?.({ currentTarget: canvas } as unknown as Event);
+    },
+    listenerCount: () => listeners.size,
+  };
 }
 
 describe("debris canvas lifetime (instrumented context)", () => {
@@ -135,6 +153,33 @@ describe("debris canvas lifetime (instrumented context)", () => {
     r.renderer.draw({ ...viewport, width: 7000, height: 128 }, [atom()]);
     r.renderer.draw({ ...viewport, width: 128, height: 7000 }, [atom()]);
     expect(Math.max(...r.backingAreas)).toBeLessThanOrEqual(DEBRIS_LIMITS.maxBackingPixels);
+  });
+  it("clear releases pixels and context-loss listener; the painter can remount after pause", () => {
+    const r = rig();
+    r.renderer.draw(viewport, [atom()]);
+    expect(r.listenerCount()).toBe(1);
+    expect(r.renderer.clear()).toMatchObject({ drawn: 0, backingPixels: 0 });
+    expect(r.listenerCount()).toBe(0);
+    expect(r.removed()).toBe(1);
+    expect(r.renderer.draw(viewport, [atom()]).drawn).toBe(1);
+    expect(r.mounted()).toBe(2);
+    r.renderer.destroy();
+    expect(r.listenerCount()).toBe(0);
+  });
+  it("context-loss event notifies the owner, and silent loss cannot paint as if valid", () => {
+    const errors: Error[] = [];
+    const r = rig((error) => errors.push(error));
+    r.renderer.draw(viewport, [atom()]);
+    r.lose(true);
+    expect(errors.map((error) => error.message)).toEqual(["debris Canvas2D context lost"]);
+    expect(() => r.renderer.draw(viewport, [atom()])).toThrow();
+    r.renderer.destroy();
+    expect(r.listenerCount()).toBe(0);
+    const silent = rig();
+    silent.renderer.draw(viewport, [atom()]);
+    silent.lose(false);
+    expect(() => silent.renderer.draw(viewport, [atom()])).toThrow();
+    silent.renderer.destroy();
   });
   it("fails before any canvas mutation on an invalid frame", () => {
     const r = rig();

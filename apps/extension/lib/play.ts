@@ -204,7 +204,7 @@ export const startPlay = (o: PlayOptions) => {
   // start) and in the scroll event (found by trace later in play). The scroll and
   // resize events only mark the viewport stale; it's read in the task right after
   // the frame, once the browser has laid the page out, where a read costs nothing.
-  const viewport = { scrollX: win.scrollX, scrollY: win.scrollY, width: win.innerWidth, height: win.innerHeight };
+  const viewport = { scrollX: win.scrollX, scrollY: win.scrollY, width: win.innerWidth, height: win.innerHeight, dpr: win.devicePixelRatio || 1 };
   let viewportStale = false;
   const markViewportStale = () => {
     viewportStale = true;
@@ -215,6 +215,7 @@ export const startPlay = (o: PlayOptions) => {
     viewport.scrollY = win.scrollY;
     viewport.width = win.innerWidth;
     viewport.height = win.innerHeight;
+    viewport.dpr = win.devicePixelRatio || 1;
   };
   const reducedMotion = win.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
@@ -435,7 +436,7 @@ export const startPlay = (o: PlayOptions) => {
       width: w.w,
     };
     visualOffset = o.draw(drawn.x, drawn.y, w.w, w.h, pose, look) ?? { x: 0, y: 0 };
-    o.props.draw({ x: drawn.x, y: drawn.y, w: w.w, h: w.h });
+    o.props.draw({ x: drawn.x, y: drawn.y, w: w.w, h: w.h }, { x: viewport.scrollX, y: viewport.scrollY, width: viewport.width, height: viewport.height, dpr: viewport.dpr });
     // One relevant hint at a time, derived from already-known game state.
     // No layout reads, no extra target scans, no key combos.
     if (o.keysCard?.context) {
@@ -584,6 +585,7 @@ export const startPlay = (o: PlayOptions) => {
   const resume = () => {
     win.cancelAnimationFrame(raf);
     last = null;
+    markViewportStale();
     raf = win.requestAnimationFrame(frame);
   };
   disposables.add(() => win.cancelAnimationFrame(raf));
@@ -634,7 +636,11 @@ export const startPlay = (o: PlayOptions) => {
   disposables.listen(doc, "visibilitychange", () => {
     input.releaseAll();
     melee.buffered = 0;
-    if (doc.visibilityState === "hidden") { o.links.cancelKick(); win.cancelAnimationFrame(raf); }
+    if (doc.visibilityState === "hidden") {
+      o.links.cancelKick();
+      win.cancelAnimationFrame(raf);
+      o.guard(o.props.freezeDebris);
+    }
     else if (!paused && !parked) resume();
   });
   // Only the player's own scrolling detaches the camera: not ours, and not the
@@ -806,6 +812,7 @@ export const startPlay = (o: PlayOptions) => {
     pause: () => {
       if (paused) return;
       paused = true;
+      o.guard(o.props.freezeDebris);
       o.links.cancelKick();
       win.cancelAnimationFrame(raf);
       input.releaseAll();
@@ -825,6 +832,7 @@ export const startPlay = (o: PlayOptions) => {
     park: () => {
       if (parked) return;
       parked = true;
+      o.guard(o.props.freezeDebris);
       o.links.cancelKick();
       win.cancelAnimationFrame(raf);
       input.releaseAll();

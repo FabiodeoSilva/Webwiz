@@ -36,10 +36,11 @@ import {
   type Settle,
   type Throw as ThrowMsg,
 } from "@webwiz/protocol";
-import { JAY_CARRY_PX, createPropView, isImageUrl, setPageLook, type DocumentLayer, type PageBox, type PageLook, type PropLook, type PropView } from "@webwiz/render";
+import { JAY_CARRY_PX, createDebrisRenderer, planDebrisSurface, createPropView, isImageUrl, setPageLook, type DocumentLayer, type PageBox, type PageLook, type PropLook, type PropView, type DebrisAtom, type DebrisStats, type DebrisViewport } from "@webwiz/render";
 import { createPhysics, groundOf, type ClassifierRule, type FractureGate, type Hit, type Hitter, type Level, type Physics, type PropSurface, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
 import { createHoles, type HolesStatus } from "./holes";
 import { publishBody } from "./fracture";
+import { commitDebrisPaint, rasterDebris } from "./debris-routing";
 import { claimGrab, createLedger } from "./ledger";
 import { healAtCap, healOnEpoch, useOf } from "./piece-heal";
 import { createPieces, type LiveWord, type PiecesStatus } from "./pieces";
@@ -125,7 +126,7 @@ type Prop = {
    */
   piece: boolean;
   /** A piece's words: where each is drawn, and its hole. */
-  atoms?: { word: LiveWord; view: PropView; hole: number | null }[];
+  atoms?: { word: LiveWord; view: PropView | null; hole: number | null }[];
   /** The step a piece came loose: the oldest heals first at the cap (L8). */
   looseSince?: number;
   /** Sent home by a dropped sheet (finding 1, step 4): goes as soon as it's neither held nor stood on. */
@@ -195,6 +196,8 @@ export type PropsStatus = {
   statics: { alive: number; wanted: number };
   holes: HolesStatus;
   pieces: PiecesStatus;
+  /** Presentation-only counters, never page text. */
+  debris: { mode: "dom" | "canvas-candidate"; canvasAtoms: number; domAtoms: number; backingPixels: number; reallocations: number; maxCanvasAtoms: number; maxBackingPixels: number };
 };
 
 /** A link prop the wizard touches or the player clicks (ADR-023, decision 6). */
@@ -212,6 +215,9 @@ export type PropsOptions = {
   physics: PropPhysics;
   /** Live pieces (P1); without them, no word is live. */
   pieces?: PiecePhysics;
+  /** Experimental playtest/e2e only; default keeps native selectable DOM props. */
+  debrisCanvas?: boolean;
+  debrisFault?(error: Error): void;
   /** The article's block for a platform's blockId (the scanner's), for the live zone. */
   blockRefOf?(blockId: number): BlockRef | null;
   gravityPx: number;
@@ -254,6 +260,12 @@ const sameThing = (a: PropSnapshot | null, b: PropSnapshot): boolean => a !== nu
 export const createProps = (o: PropsOptions) => {
   const classifier = createClassifier(o.rules);
   const holes = createHoles({ doc: o.doc, win: o.win, layer: o.layer });
+  let debrisCanvas = o.debrisCanvas === true;
+  const debris = createDebrisRenderer(o.layer, o.debrisFault);
+  let debrisStats: DebrisStats = { submitted: 0, drawn: 0, offscreen: 0, backingPixels: 0, reallocations: 0 };
+  let lastDrawn: PageBox | null = null;
+  let maxCanvasAtoms = 0;
+  let maxBackingPixels = 0;
   /** One owner per piece of the page (L1): grabs and broken words claim their source here, synchronously. */
   const ledger = createLedger();
   /** Words live around the wizard (P1); null when the game runs without pieces. */
@@ -770,9 +782,13 @@ export const createProps = (o: PropsOptions) => {
    * never an object there.
    */
   const healPiece = (p: Prop) => {
+    // A restored source must not retain stale canvas ink (healing can also run in
+    // a layout task, with no next draw while paused). Freeze the current fragments
+    // into their native views before restoring any canvas-owned source.
+    if (p.atoms?.some((a) => a.view === null)) freezeDebris();
     holes.batchPooled(() => {
       for (const a of p.atoms ?? []) {
-        a.view.destroy();
+        a.view?.destroy();
         if (a.hole !== null) holes.close(a.hole);
       }
     });
@@ -817,6 +833,7 @@ export const createProps = (o: PropsOptions) => {
    * holes now, from what the zone measured, and are drawn where their body is; a loose
    * body that split takes its words with it. No layout read, no room.
    */
+  const atomView = (word: LiveWord) => createPropView(o.layer, { ...itemLook(word.snapshot, emPx), w: word.box.w, h: word.box.h });
   const absorb = () => {
     if (!physics || !pieces) return;
     const events = physics.takeEvents();
@@ -828,7 +845,7 @@ export const createProps = (o: PropsOptions) => {
       const atoms = holes.batchPooled(() => publishBody(l.words, {
         open: (word) => holes.openText(word.ranges, word.rects),
         close: (hole) => holes.close(hole),
-        view: (word) => createPropView(o.layer, { ...itemLook(word.snapshot, emPx), w: word.box.w, h: word.box.h }),
+        view: atomView,
       }));
       if (!atoms) {
         abortBody(l.body, true);
@@ -911,6 +928,70 @@ export const createProps = (o: PropsOptions) => {
       const home = homeBox(prop, prop.target!); // read here, outside the frame; only props with a home heal
       prop.float = { from: { x: s.x, y: s.y }, to: { x: home.x + home.w / 2, y: home.y + home.h / 2 }, t: 0 };
     });
+  };
+
+  /** One paint owner per atom. All positions come from the same physics record.
+   * Keep DOM views until the painter has successfully drawn. A failure goes to the
+   * existing game guard; never drop an atom to make a frame fit. */
+  const drawPieces = (drawn: PageBox | null, view?: DebrisViewport) => {
+    // Avoid a surface plan/allocation in ordinary play or when no debris exists.
+    let hasPieces = false;
+    for (const p of props.values()) if (p.piece) { hasPieces = true; break; }
+    if (!hasPieces) {
+      if (debrisStats.backingPixels > 0) debrisStats = debris.clear();
+      return;
+    }
+    const surface = debrisCanvas && view && view.width > 0 && view.height > 0 ? planDebrisSurface(view) : null;
+    const paint: DebrisAtom[] = [];
+    const retire: NonNullable<Prop["atoms"]> = [];
+    const seen = new Set<string>();
+    for (const p of props.values()) {
+      if (!p.piece) continue;
+      if (!p.atoms || p.body === null || !physics) {
+        if (debrisCanvas) throw new Error("debris body missing from paint");
+        continue;
+      }
+      const s = physics.prop(p.body);
+      const at = p.phase === "carried" && drawn ? carryAt(drawn, p) : { x: s.x, y: s.y };
+      const bodyAtoms = physics.atoms(p.body);
+      const poses = new Map(bodyAtoms.map((a) => [a.key, a]));
+      if (debrisCanvas && (poses.size !== p.atoms.length || poses.size !== bodyAtoms.length)) throw new Error("debris body/paint cardinality mismatch");
+      for (const a of p.atoms) {
+        const pose = poses.get(a.word.key);
+        if (!pose || seen.has(a.word.key)) {
+          if (debrisCanvas) throw new Error("unmatched or duplicate debris pose");
+          if (!pose) continue; // unchanged legacy DOM path
+        }
+        seen.add(a.word.key);
+        const x = pose.x + at.x - s.x, y = pose.y + at.y - s.y;
+        const snapshot = a.word.snapshot;
+        const command: DebrisAtom | null = surface && snapshot.style && snapshot.text ? {
+          id: a.word.key, x, y, angle: pose.angle, w: a.word.box.w, h: a.word.box.h,
+          text: snapshot.text, style: snapshot.style,
+        } : null;
+        if (rasterDebris(command, p.phase, surface)) {
+          paint.push(command);
+          if (a.view) retire.push(a);
+        } else {
+          a.view ??= atomView(a.word);
+          a.view.moveTo(x, y, pose.angle);
+        }
+      }
+    }
+    // An uncovered fragment always has a real DOM view. No spatial culling of
+    // physics or masks, even when the cached viewport is a frame out of date.
+    if (paint.length && view) {
+      debrisStats = commitDebrisPaint(paint.length, () => debris.draw(view, paint), retire);
+      maxCanvasAtoms = Math.max(maxCanvasAtoms, debrisStats.drawn);
+      maxBackingPixels = Math.max(maxBackingPixels, debrisStats.backingPixels);
+    } else if (debrisStats.backingPixels > 0) {
+      debrisStats = debris.clear();
+    }
+  };
+  /** Paused/parked/hidden pages can scroll arbitrarily with no loop. Freeze their
+   * debris into native text and release the canvas; resume routes it anew. */
+  const freezeDebris = () => {
+    if (debrisStats.backingPixels > 0) drawPieces(lastDrawn ?? wizardAt);
   };
 
   return {
@@ -1104,19 +1185,11 @@ export const createProps = (o: PropsOptions) => {
      * (the frame's interpolated position), so it never lags him by a step; its kinematic
      * body follows only for collisions (ADR-024, decision 3).
      */
-    draw(drawn: { x: number; y: number; w: number; h: number }) {
+    draw(drawn: PageBox, view?: DebrisViewport) {
+      lastDrawn = drawn;
+      drawPieces(drawn, view);
       for (const p of props.values()) {
-        if (p.piece && p.atoms && p.body !== null && physics) {
-          // Each word where its body has it; in hand, moved with the wizard as drawn.
-          const s = physics.prop(p.body);
-          const at = p.phase === "carried" ? carryAt(drawn, p) : { x: s.x, y: s.y };
-          const poses = new Map(physics.atoms(p.body).map((a) => [a.key, a]));
-          for (const a of p.atoms) {
-            const pose = poses.get(a.word.key);
-            if (pose) a.view.moveTo(pose.x + at.x - s.x, pose.y + at.y - s.y, pose.angle);
-          }
-          continue;
-        }
+        if (p.piece) continue;
         if (!p.view) continue;
         if ((p.phase === "carried" || p.phase === "throwing") && p.body !== null) {
           const at = carryAt(drawn, p);
@@ -1134,6 +1207,13 @@ export const createProps = (o: PropsOptions) => {
           p.view.moveTo(s.x, s.y, s.angle);
         }
       }
+    },
+    freezeDebris,
+    /** E2E hook: pick the candidate before any fragment exists. Never changes a live paint owner. */
+    setDebrisCanvas(enabled: boolean): boolean {
+      if (disposed || [...props.values()].some((p) => p.piece)) return false;
+      debrisCanvas = enabled;
+      return true;
     },
     /** Holes follow a rescan (the page reflowed): measured again, cut again (in the task after the frame). */
     relayout() {
@@ -1258,11 +1338,20 @@ export const createProps = (o: PropsOptions) => {
       carry: carryDrift ? { frames: carryDrift.frames, maxDriftPx: carryDrift.max } : null,
       statics: physics?.statics() ?? { alive: 0, wanted: 0 },
       holes: holes.status(),
+      debris: {
+        mode: debrisCanvas ? "canvas-candidate" : "dom",
+        canvasAtoms: debrisStats.drawn,
+        domAtoms: [...props.values()].reduce((n, p) => n + (p.atoms?.filter((a) => a.view !== null).length ?? 0), 0),
+        backingPixels: debrisStats.backingPixels,
+        reallocations: debrisStats.reallocations,
+        maxCanvasAtoms,
+        maxBackingPixels,
+      },
       pieces: pieces?.status() ?? { live: 0, loose: 0, freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, aborted: 0, epoch: 0, reads: 0, lastReadMs: 0 },
     }),
     dispose() {
       disposed = true;
-      holes.dispose();
+      try { debris.destroy(); } finally { holes.dispose(); }
     },
   };
 };

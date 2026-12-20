@@ -382,6 +382,9 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       room,
       rules: CLASSIFIER_RULES,
       physics: DEFAULT_PROP_PHYSICS,
+      // Opt-in build, not production; native moving-text selection needs owner approval.
+      debrisCanvas: import.meta.env.MODE === "playtest" && (import.meta.env as Record<string, string | undefined>)["WXT_DEBRIS_CANVAS"] === "1",
+      debrisFault: crashed,
       // Physics P1: the words around the wizard are live (weld and break); never on a special page.
       ...(page ? { pieces: DEFAULT_PIECE_PHYSICS } : {}),
       blockRefOf: (id) => play?.blocks.refOf(id) ?? null,
@@ -853,6 +856,31 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       // End-to-end builds only: grab at a document point, as if it were in reach.
       ...(import.meta.env.MODE === "e2e"
         ? {
+            setDebrisCanvas: (enabled: boolean) => props.setDebrisCanvas(enabled),
+            // Synthetic browser event on a real candidate canvas, not a generic
+            // game fault. Wait for the next mount so tests do not race a short flight.
+            loseNextDebrisContext: () => new Promise<boolean>((resolve) => {
+              let finished = false;
+              let timer = 0;
+              const done = (result: boolean) => {
+                if (finished) return;
+                finished = true;
+                observer.disconnect();
+                win.clearTimeout(timer);
+                resolve(result);
+              };
+              const trigger = () => {
+                const canvas = layer.root.querySelector("canvas.ww-debris");
+                if (!canvas) return;
+                done(true);
+                canvas.dispatchEvent(new Event("contextlost"));
+              };
+              const observer = new MutationObserver(trigger);
+              observer.observe(layer.root, { childList: true });
+              timer = win.setTimeout(() => done(false), 15_000);
+              disposables.add(() => done(false));
+              trigger();
+            }),
             grabAt: (p: { x: number; y: number; grain?: "character" | "word" | "element" }) => props.grabAt(p.x, p.y, p.grain),
             placeWizard: (p: { x: number; y: number }) => play.place(p.x, p.y),
             dropCarried: () => play.drop(),

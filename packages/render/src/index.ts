@@ -17,3 +17,4 @@ export * from "./bag.js";
 export { CLIMB_MS, climbOffset, startClimb, type Climb } from "./climb.js";
 export * from "./jay/index.js";
 export * from "./hole-catcher-pool.js";
+export * from "./debris.js";
