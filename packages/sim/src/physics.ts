@@ -919,7 +919,10 @@ export const createPhysics = (opts: PhysicsOptions) => {
         const pt = wm.points[i];
         if (!pt || !(jn > 0)) continue;
         // The normal points from A to B: B is pushed along it, A against it.
-        list.push({ x: px(pt.x), y: px(pt.y), jx: px(sign * wm.normal.x * jn), jy: px(sign * wm.normal.y * jn) });
+        // The solver's tangent is (normal.y, -normal.x). Include friction
+        // for P2's axial load; P1 keeps its original normal-only behavior.
+        const jt = opts.pieces?.looseAxialSpeed === undefined ? 0 : (impulse.tangentImpulses[i] ?? 0);
+        list.push({ x: px(pt.x), y: px(pt.y), jx: px(sign * (wm.normal.x * jn + wm.normal.y * jt)), jy: px(sign * (wm.normal.y * jn - wm.normal.x * jt)) });
       }
       contactLoads.set(c.id, list);
     });
@@ -927,7 +930,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
 
   /**
    * After a step, each loose compound under contact impulses (L3): the bending moment at
-   * each boundary between neighbouring atoms, as a free body takes the impulses; the
+   * each boundary between neighbouring atoms (plus optional P2 axial impulse), as a free body takes the impulses; the
    * boundary most over its strength splits (one a step, highest ratio first, then atom
    * order). The left part keeps the body and id; the right is a new compound with the
    * parent's velocity where it is.
@@ -946,10 +949,13 @@ export const createPhysics = (opts: PhysicsOptions) => {
       const total = atoms.reduce((s, a) => s + a.mass, 0);
       const cbar = atoms.reduce((s, a) => s + a.mass * a.lx, 0) / total;
       const inertia = atoms.reduce((s, a) => s + a.mass * ((a.lx - cbar) ** 2 + (a.w * a.w + a.h * a.h) / 12), 0);
+      const axialSpeed = opts.pieces?.looseAxialSpeed;
       let worst: { b: number; ratio: number } | null = null;
       for (let b = 0; b < atoms.length - 1; b++) {
         const xb = (atoms[b]!.lx + atoms[b]!.w / 2 + atoms[b + 1]!.lx - atoms[b + 1]!.w / 2) / 2;
         let moment = 0;
+        let axial = 0;
+        const rightMass = axialSpeed === undefined ? 0 : atoms.slice(b + 1).reduce((sum, a) => sum + a.mass, 0);
         for (const l of loads) {
           const dx = l.x - px(p.x);
           const dy = l.y - px(p.y);
@@ -960,8 +966,19 @@ export const createPhysics = (opts: PhysicsOptions) => {
           for (let i = b + 1; i < atoms.length; i++) mb += atoms[i]!.mass * (jv / total + omega * (atoms[i]!.lx - cbar)) * (atoms[i]!.lx - xb);
           if (at > xb) mb -= jv * (at - xb);
           moment += mb;
+          if (axialSpeed !== undefined) {
+            // Internal impulse needed to move the right sub-run with the
+            // whole body. Contacts on that side supply part of it directly.
+            // Gravity in free fall accelerates all atoms alike: no fake load.
+            const ju = l.jx * cos + l.jy * sin;
+            axial += ju * (rightMass / total - (at > xb ? 1 : 0));
+          }
         }
-        const ratio = Math.abs(moment) / cohesionStrength(atoms[b]!, atoms[b + 1]!);
+        const bend = Math.abs(moment) / cohesionStrength(atoms[b]!, atoms[b + 1]!);
+        const slip = axialSpeed !== undefined && axialSpeed > 0
+          ? Math.abs(axial) / (Math.max(Math.min(atoms[b]!.mass, atoms[b + 1]!.mass), floorMass()) * axialSpeed)
+          : 0;
+        const ratio = Math.max(bend, slip);
         if (ratio > 1 && (!worst || ratio > worst.ratio)) worst = { b, ratio };
       }
       if (!worst || props.size + 1 > physics.maxDynamicProps || budgetLeft.bodies < 1) continue;

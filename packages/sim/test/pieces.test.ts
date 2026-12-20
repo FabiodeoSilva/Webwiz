@@ -446,6 +446,35 @@ describe("P1 under the laws: live words as compound bodies", () => {
       expect(s.physics.atoms(id).length).toBeGreaterThan(0);
     });
 
+    it("a gently tilted glyph compound sheds at its loaded end; flat and free-falling words stay whole", () => {
+      const run = (angle: number, contact: boolean, bodies = Infinity, slip = true) => {
+        const s = scene({ pieces: { ...PIECES, minAreaPx2: 120, maxSpinRadS: 8, ...(slip ? { looseAxialSpeed: 32 } : {}) } });
+        const keys = ["a", "b", "c", "d"];
+        const id = s.physics.addCompound(keys.map((key, i) => ({ key, x: 330 + i * 8, y: 300, w: 8, h: 18 })))!;
+        // Crack the four attachments without tearing the joins.
+        for (let i = 0; i < keys.length; i++) s.physics.strike(blow({ x: 330 + i * 8, y: 280 }, { x: 330 + i * 8, y: 300 }, 100, 1));
+        expect(s.physics.compounds().loose).toContain(id);
+        expect(s.physics.atoms(id).map((a) => a.key)).toEqual(keys);
+        s.physics.takeEvents();
+        const extent = Math.abs(Math.sin(angle)) * 16 + Math.abs(Math.cos(angle)) * 9;
+        s.physics.placeProp(id, 500, (contact ? 400 : 100) - extent - 0.5, angle);
+        let first: string[] | undefined;
+        for (let i = 0; i < 12; i++) {
+          s.physics.step(gateOf({ bodies, atoms: 0 }));
+          for (const e of s.physics.takeEvents()) if (e.kind === "split" && !first) first = e.atoms;
+        }
+        const letters = s.physics.compounds().loose.flatMap((body) => s.physics.atoms(body)).map((a) => a.key).sort();
+        expect(letters).toEqual(keys);
+        return first;
+      };
+      expect(run(0, true)).toBeUndefined();
+      expect(run(1.15, false)).toBeUndefined();
+      expect(run(1.15, true, 0)).toBeUndefined();
+      expect(run(1.15, true, Infinity, false)).toBeUndefined();
+      expect(run(1.15, true)).toEqual(["d"]);
+      expect(run(-1.15, true)).toEqual(["b", "c", "d"]);
+    });
+
     it("a split takes a body from the budget: with none left, the loose compound stays whole", () => {
       const splits = (bodies: number) => {
         const s = scene();

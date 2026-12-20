@@ -71,6 +71,8 @@ export type PiecePhysics = {
   minAreaPx2: number;
   /** Optional readable spin ceiling for a letter-fracture playtest (rad/s). */
   maxSpinRadS?: number;
+  /** Loose glyph bonds also yield to along-word load (impulse per kg, px/s). */
+  looseAxialSpeed?: number;
   /** Two words on a line cohere when the gap between them is at most this many em. */
   neighbourGapEm: number;
   /** The X kick: the boot's effective mass, kg, and speed, px/s, along the facing, this share of it upward. */
@@ -114,4 +116,5 @@ export const LETTER_PIECE_PHYSICS: PiecePhysics = {
   ...DEFAULT_PIECE_PHYSICS,
   minAreaPx2: DEFAULT_PIECE_PHYSICS.minAreaPx2 / 6,
   maxSpinRadS: 8,
+  looseAxialSpeed: 32,
 };
