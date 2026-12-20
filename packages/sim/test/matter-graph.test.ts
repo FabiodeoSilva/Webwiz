@@ -1,0 +1,135 @@
+import { describe, expect, it } from "vitest";
+import type { PiecePhysics, PropPhysics } from "@webwiz/content";
+import { seededRng } from "@webwiz/protocol";
+import { buildLevel, createPhysics, defaultMatterMaterial, matterMass, type MatterBond, type MatterMaterial, type NewAtom, type MatterAssembly, type FractureGate } from "../src/index.js";
+
+const PROPS: PropPhysics = { density: { heading:1.2, image:2, link:0.8, word:0.8, crate:1.5 },
+  friction:0.6,restitution:0,throwSpeedMax:1400,throwSpin:6,staticMarginPx:160,maxStaticBodies:300,maxDynamicProps:30,hitSpeedMin:150 };
+const PIECES: PiecePhysics = { maxPieces:60,zoneHalfW:260,zoneHalfH:120,zoneMovePx:80,attachSpeed:900,cohesionSpeed:450,minAreaPx2:720,
+  neighbourGapEm:1,kickMass:2,kickSpeed:700,kickLift:0.35,kickReachPx:7,strikeRestitution:0.2,strikeFriction:0.6,hardLandingDropPx:270 };
+const base: MatterMaterial = { ...defaultMatterMaterial(PROPS,PIECES), density:1, attachmentFloorKg:0, bondFloorKg:0, attachmentSpeed:1, cohesionSpeed:100000, axialSpeed:50 };
+const a = (key:string,x:number,y:number,material=base):NewAtom => ({key,x,y,w:20,h:20,material});
+const bond = (a:string,b:string,strength=1):MatterBond=>({a,b,strength});
+const assembly=(bonds:readonly MatterBond[]):MatterAssembly=>({fracture:{mode:"progressive"},propKind:"crate",bonds});
+const scene=()=>createPhysics({level:buildLevel({platforms:[],solids:[],width:1000,height:1000,contentEmPx:16}),physics:PROPS,gravityPx:2200,rng:seededRng(42),pieces:PIECES});
+const gate=(atoms:readonly NewAtom[],bodies:number):FractureGate=>({admissible:new Set(atoms.map((a)=>a.key)),budget:{bodies,atoms:atoms.length}});
+const hit=(x:number,y:number,dir:1|-1)=>({from:{x:x-dir*30,y},to:{x,y},v:{x:dir*1000,y:0},mass:2});
+const keys=(p:ReturnType<typeof scene>,id:number)=>p.atoms(id).map((a)=>a.key).sort();
+
+describe("U2 physical bond network",()=>{
+  it("releases a 2D component intact when its sole page support cracks",()=>{
+    const p=scene();
+    const atoms=[a("top",100,100),a("bottom",100,120),a("side",120,120)];
+    const id=p.addCompound(atoms,[true,false,false],assembly([bond("top","bottom"),bond("bottom","side")]))!;
+    expect(p.strike(hit(100,100,1))).toMatchObject({hit:"piece",loose:id});
+    expect(keys(p,id)).toEqual(["bottom","side","top"]);
+    expect(p.bonds(id)).toHaveLength(2);
+    expect(p.compounds().loose).toEqual([id]);
+    expect(p.mass(id)).toBeCloseTo(atoms.reduce((s,a)=>s+matterMass(a.w,a.h,a.material!),0));
+  });
+
+  it("keeps a cyclic frame supported through the alternate route, then detaches the correct group after the second cut",()=>{
+    const p=scene();
+    const atoms=[a("A",100,100),a("B",140,100),a("C",140,140),a("D",100,140)];
+    const edges=[bond("A","B",1e-6),bond("B","C"),bond("C","D"),bond("D","A",1e-6)];
+    const id=p.addCompound(atoms,[true,false,false,false],assembly(edges))!;
+    expect(p.strike(hit(140,100,-1))).toMatchObject({hit:"piece",loose:null});
+    expect(p.takeEvents()).toEqual([{kind:"cut",a:"A",b:"B"}]);
+    expect(p.bonds(id)).toHaveLength(3);
+    expect(p.compounds().loose).toEqual([]);
+    expect(keys(p,id)).toEqual(["A","B","C","D"]);
+    expect(p.strike(hit(100,140,1),gate(atoms,0))).toMatchObject({hit:"piece",loose:null});
+    expect(p.takeEvents()).toEqual([]);
+    expect(p.bonds(id)).toHaveLength(3);
+    expect(p.strike(hit(100,140,1),gate(atoms,1))).toMatchObject({hit:"piece",loose:id});
+    expect(keys(p,id)).toEqual(["B","C","D"]);
+    const attached=p.compounds().attached[0]!;
+    expect(keys(p,attached)).toEqual(["A"]);
+    expect(p.bonds(id)).toHaveLength(2);
+    expect(p.mass(id)).toBeCloseTo(3*400/1024);
+  });
+
+  it("reserves all detached branches together before cutting a multi-support assembly",()=>{
+    const p=scene();
+    const atoms=[a("hub",140,100),a("north",140,60),a("south",140,140),a("anchor",180,100,{...base,attachmentSpeed:1e7})];
+    const id=p.addCompound(atoms,[false,false,false,true],assembly([bond("hub","north",1e-6),bond("hub","south",1e-6),bond("hub","anchor")]))!;
+    expect(p.strike(hit(140,100,1),gate(atoms,1))).toMatchObject({hit:"piece",loose:null});
+    expect(p.takeEvents()).toEqual([]);
+    expect(p.bonds(id)).toHaveLength(3);
+    p.strike(hit(140,100,1),gate(atoms,2));
+    const events=p.takeEvents(),loose=events.filter((e)=>e.kind==="loose");
+    expect(loose).toHaveLength(2);
+    expect(loose.flatMap((e)=>e.atoms).sort()).toEqual(["north","south"]);
+    expect(loose.every((e)=>e.batch===id)).toBe(true);
+    expect(keys(p,id)).toEqual(["anchor","hub"]);
+    expect(p.bonds(id)).toHaveLength(1);
+  });
+
+  it("takes out support only when all resulting loose components fit, then splits a loose vertical network on impact",()=>{
+    const run=(bodies:number)=>{
+      const p=scene();
+      const atoms=[a("support",70,100),a("top",110,100),a("bottom",110,130)];
+      const id=p.addCompound(atoms,[true,false,false],assembly([bond("support","top"),bond("top","bottom",1e-6)]))!;
+      expect(p.takeAtom("support",gate(atoms,0))).toBe(false);
+      expect(keys(p,id)).toEqual(["bottom","support","top"]);
+      expect(p.takeAtom("support",gate(atoms,1))).toBe(true);
+      expect(keys(p,id)).toEqual(["bottom","top"]);
+      expect(p.compounds().loose).toEqual([id]);
+      p.takeEvents();
+      p.strike(hit(110,100,1));
+      p.step(gate(atoms,bodies));
+      const loose=p.compounds().loose;
+      expect(loose.reduce((s,id)=>s+p.mass(id),0)).toBeCloseTo(800/1024);
+      expect(loose.flatMap((id)=>keys(p,id)).sort()).toEqual(["bottom","top"]);
+      return {loose,events:p.takeEvents(),bonds:loose.flatMap((id)=>p.bonds(id)),
+        momentum:loose.reduce((sum,id)=>({x:sum.x+p.prop(id).vx*p.mass(id),y:sum.y+p.prop(id).vy*p.mass(id)}),{x:0,y:0}),
+        poses:loose.flatMap((id)=>p.atoms(id)).sort((a,b)=>a.key.localeCompare(b.key))};
+    };
+    const blocked=run(0); expect(blocked.loose).toHaveLength(1); expect(blocked.events).toEqual([]); expect(blocked.bonds).toEqual([{a:"bottom",b:"top"}]);
+    const broken=run(1);
+    expect(broken.loose).toHaveLength(2);
+    expect(broken.events.filter((e)=>e.kind==="split")).toHaveLength(1);
+    expect(broken.bonds).toEqual([]);
+    expect(broken.momentum.x).toBeCloseTo(blocked.momentum.x,6);
+    expect(broken.momentum.y).toBeCloseTo(blocked.momentum.y,6);
+    for (const [i,pose] of broken.poses.entries()) {
+      expect(pose.x).toBeCloseTo(blocked.poses[i]!.x,6);
+      expect(pose.y).toBeCloseTo(blocked.poses[i]!.y,6);
+    }
+  });
+
+  it("a thrown prop meeting the network must respect the step's admitted atoms and body budget",()=>{
+    const run=(allowed:boolean)=>{
+      const p=scene(), atoms=[a("target",200,100)];
+      p.addCompound(atoms,[true],assembly([]));
+      const thrown=p.addProp({kind:"word",x:125,y:100,w:20,h:20})!;
+      p.throwProp(thrown,1100,0);
+      const g=allowed?gate(atoms,1):{admissible:new Set<string>(),budget:{bodies:0,atoms:0}};
+      for(let i=0;i<12;i++) p.step(g);
+      return p.takeEvents().filter((e)=>e.kind==="loose");
+    };
+    expect(run(true)).toHaveLength(1);
+    expect(run(false)).toEqual([]);
+  });
+
+  it("rejects malformed/disconnected topology, freezes caller-owned bonds, and keeps authored order deterministic",()=>{
+    const p=scene(), atoms=[a("a",100,100),a("b",120,100),a("c",120,120)];
+    for(const invalid of [[bond("a","b")],[bond("a","a"),bond("a","c")],[bond("a","b"),bond("b","a"),bond("b","c")],[bond("a","missing"),bond("b","c")],[bond("a","b",0),bond("b","c")]]) {
+      expect(p.addCompound(atoms,undefined,assembly(invalid))).toBeNull();
+    }
+    expect(p.addCompound(atoms,[false,false,false],assembly([bond("a","b"),bond("b","c")]))).toBeNull();
+    expect(p.compounds().attached).toEqual([]);
+    const edges=[{a:"a",b:"b",strength:1e-6},{a:"b",b:"c",strength:1}];
+    const id=p.addCompound(atoms,[true,false,false],assembly(edges))!;
+    edges[0]!.strength=1e9;edges.pop();
+    expect(p.bonds(id)).toEqual([{a:"a",b:"b"},{a:"b",b:"c"}]);
+    const run=(reverse:boolean)=>{
+      const p=scene(), records=reverse?[...atoms].reverse():atoms;
+      const e=[bond("a","b",1e-6),bond("b","c")];
+      p.addCompound(records,records.map((a)=>a.key==="a"),assembly(reverse?[...e].reverse():e));
+      p.strike(hit(120,100,-1));
+      return {events:p.takeEvents(),loose:p.compounds().loose,parts:p.compounds().loose.map((id)=>keys(p,id))};
+    };
+    expect(run(true)).toEqual(run(false));
+  });
+});

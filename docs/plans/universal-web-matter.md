@@ -4,7 +4,7 @@ Post-P4.2 direction: do not add another element-specific physics engine for
 containers. Translate measured page paint to physical data. Keep the existing
 Planck wrapper, bounded live zone, source/claim ledger, and reversible masking.
 
-## U1 — material and assembly boundary (this PR)
+## U1 — material and assembly boundary
 
 - A material is a numerical record: density, friction, restitution, attachment
   mass floor and strength rate, bond mass floor, cohesion rate and optional
@@ -24,17 +24,43 @@ Planck wrapper, bounded live zone, source/claim ledger, and reversible masking.
   source masking remain in place. No new permission, persistence or protocol.
 
 This is a behavior-preserving foundation, not a claim that arbitrary CSS is
-already destructible. The current progressive solver still uses a chain and
-does not infer arbitrary topology.
+already destructible. U1 alone used linear chains; U2 adds authored graph topology.
 
 ## U2 — explicit topology
 
-Represent bonds by stable atom IDs, with face/contact geometry and strengths.
-Migrate existing ordered runs as chain graphs and existing shatter cohorts as
-atomic release groups. Permit 2-D connected components and multiple supports;
-after a cut, each unsupported component becomes one rigid body. Keep one
-source claim and one publication transaction per released group. No unbounded
-graph or particle growth.
+- Every compound stores stable-key bonds. Legacy ordered text runs compile
+  to chain graphs (and retain their original load equations). Atomic shatter
+  cohorts retain their all-or-nothing release policy.
+- An authored graph may connect non-neighbouring rectangular atoms in any
+  direction. A bond has a hinge, normal, cross section and strength multiplier;
+  the default hinge is the midpoint of the connected atoms. The engine copies
+  and validates the data, rejects duplicate/unknown edges and disconnected
+  inputs or an initially unsupported network, and bounds explicit graphs to 64 atoms and four bonds per atom.
+- Attached graph impacts distribute residual impulse outward in BFS layers,
+  splitting load at branches and adding the arrivals at convergent nodes.
+  Same-layer connections remain alternate support paths, not recursive
+  transfers. Connected components are calculated after proposed cuts; only
+  those without any surviving attachment become loose. Reserve every departing
+  component together before committing the cut, then publish them as one batch.
+- Loose explicit graphs estimate load at each bond using the rigid body's
+  translational/angular impulse and a component partition. A bridge uses the
+  real cut components; a cycle approximates sharing over crossing bonds. At
+  most one overloaded edge cuts per step; a redundant edge can crack without
+  splitting the body. On a split, preserve the existing atom world poses,
+  linear momentum and angular velocity of the parent rigid motion.
+- Removing an authored graph's support is transactional: refuse before
+  mutation if every newly unsupported component cannot be published.
+  The legacy grab bridge still works on text chains; U3 must honor explicit
+  graph extraction refusal and plan multi-atom grabs before enabling authored
+  graph extraction on real pages.
+- Thrown-object sensor strikes now use the current step's remaining fracture
+  gate, rather than reopening an unlimited default gate for each contact.
+
+U2 is an approximate gameplay fracture solver, not finite-element mechanics.
+Authored graphs are tested in the sim, but the page adapter still emits the
+existing chains and shatter groups. U3 must provide verified paint topology and
+measure browser cost for the new graph path before enabling it in production.
+
 
 ## U3 — visual surface decomposition and containers
 

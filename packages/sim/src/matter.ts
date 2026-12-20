@@ -1,7 +1,5 @@
 // Universal Web Matter, U1: material and assembly are plain simulation inputs.
-// No source tags, browser data, or runtime dependency on content. The current
-// progressive solver still uses neighbouring atoms in a run; shatter is a
-// generic atomic release policy, not a special case for any visual element.
+// No source tags, browser data, or runtime dependency on content. Explicit bond topology is independent of the material and fracture policy.
 import type { PiecePhysics, PropKind, PropPhysics } from "@webwiz/content";
 
 export const PX_PER_M = 32;
@@ -29,7 +27,16 @@ export type MatterFracture =
     }>;
 
 /** Kind labels the legacy prop record, but never determines fracture or mass. */
-export type MatterAssembly = Readonly<{ fracture: MatterFracture; propKind: PropKind }>;
+export type MatterBond = Readonly<{
+  a: string; b: string;
+  /** Optional authored contact/hinge in document px at admission. */
+  point?: Readonly<{ x: number; y: number }>;
+  /** Cross section of the bond in px. Default: projected common width. */
+  spanPx?: number;
+  /** Relative strength of this connection, independent of the end materials. */
+  strength?: number;
+}>;
+export type MatterAssembly = Readonly<{ fracture: MatterFracture; propKind: PropKind; bonds?: readonly MatterBond[] }>;
 export const progressiveMatter = (): MatterAssembly => ({ fracture: { mode: "progressive" }, propKind: "word" });
 
 /** Compatibility defaults for P1/P2. Hosts can supply any material instead. */

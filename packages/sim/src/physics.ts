@@ -23,6 +23,7 @@ import type { Level } from "./level.js";
 import { FIXED_DT, type PropSurface } from "./world.js";
 
 import { PX_PER_M, attachmentStrength, bondMass, cohesionStrength, bondAxialSpeed, defaultMatterMaterial, matterMass, progressiveMatter, shatterThreshold, validMatterAssembly, validMatterMaterial, type MatterAssembly, type MatterMaterial } from "./matter.js";
+import { resolveBonds, componentsOf, bondsWithin, planGraphImpact, worstGraphBond, type GraphAtom, type ResolvedBond } from "./matter-graph.js";
 export { PX_PER_M } from "./matter.js";
 /** A contact counts as holding a body up when its normal points this close to straight up (cos of about 45°). */
 const SUPPORT_NORMAL = 0.7;
@@ -447,7 +448,9 @@ export const createPhysics = (opts: PhysicsOptions) => {
   // (L2). A loose compound splits the same way under its contact impulses.
   /** An atom: its place in its body (lx, ly) and on the page when it was welded there (hx, hy: its home, for reattach). */
   type Atom = { key: string; lx: number; ly: number; hx: number; hy: number; w: number; h: number; mass: number; attached: boolean; material: MatterMaterial; sourceSolid?: number };
-  type Compound = { id: number; body: Body; atoms: Atom[]; loose: boolean; assembly: MatterAssembly };
+  type Compound = { id: number; body: Body; atoms: Atom[]; loose: boolean; assembly: MatterAssembly; bonds: ResolvedBond[]; explicit: boolean };
+  const graphAtoms = (atoms: readonly Atom[]): GraphAtom[] => atoms.map((a) => ({ ...a, x: a.lx, y: a.ly }));
+  const runsOf = (atoms: readonly Atom[], bonds: readonly ResolvedBond[]) => componentsOf(atoms,bonds);
   const compounds = new Map<number, Compound>();
   const pieceEvents: PieceEvent[] = [];
   const pieceTuning = (): PiecePhysics => {
@@ -518,11 +521,11 @@ export const createPhysics = (opts: PhysicsOptions) => {
   });
 
   /** A static, attached compound of atoms at page positions (centres, px), atoms with their attachment flags. */
-  const attachedCompound = (atoms: readonly Atom[], cx: number, cy: number, assembly: MatterAssembly): number => {
+  const attachedCompound = (atoms: readonly Atom[], cx: number, cy: number, assembly: MatterAssembly, bonds: ResolvedBond[], explicit: boolean): number => {
     const id = nextId++;
     const r = recentre(atoms);
     const body = world.createBody({ type: "static", position: { x: m(cx + r.cx), y: m(cy + r.cy) } });
-    const c: Compound = { id, body, atoms: r.atoms, loose: false, assembly };
+    const c: Compound = { id, body, atoms: r.atoms, loose: false, assembly, bonds, explicit };
     buildFixtures(c);
     compounds.set(id, c);
     return id;
@@ -553,7 +556,13 @@ export const createPhysics = (opts: PhysicsOptions) => {
     // data just as we copy geometry/material; replay never depends on aliases.
     const f = assembly.fracture;
     const own: MatterAssembly = { propKind: assembly.propKind, fracture: f.mode === "shatter" ? { ...f, threshold: { ...f.threshold } } : { ...f } };
-    return attachedCompound(records, 0, 0, own);
+    // Same stable ordering as recentre; legacy horizontal runs get explicit
+    // neighbouring bonds, authored networks may connect any two atoms.
+    records.sort((a,b) => a.lx-b.lx || (a.key<b.key?-1:a.key>b.key?1:0));
+    if (assembly.bonds !== undefined && records.every((a) => !a.attached)) return null;
+    const bonds = resolveBonds(graphAtoms(records), assembly.bonds);
+    if (bonds === null) return null;
+    return attachedCompound(records, 0, 0, own, bonds, assembly.bonds !== undefined);
   };
 
   /** An attached compound leaves the simulation (the live zone moved on). A loose one is a prop: removeProp. */
@@ -573,9 +582,14 @@ export const createPhysics = (opts: PhysicsOptions) => {
     const p = c.body.getPosition();
     const ox = px(p.x);
     const oy = px(p.y);
-    const ids = runs.map((run, i) => (i === keep ? c.id : attachedCompound(run.map((j) => c.atoms[j]!), ox, oy, c.assembly)));
+    const ids = runs.map((run, i) => {
+      if (i === keep) return c.id;
+      const group = run.map((j) => c.atoms[j]!);
+      return attachedCompound(group, ox, oy, c.assembly, bondsWithin(c.bonds, group), c.explicit);
+    });
     const kept = recentre(runs[keep]!.map((j) => c.atoms[j]!));
     c.atoms = kept.atoms;
+    c.bonds = bondsWithin(c.bonds, c.atoms);
     c.body.setTransform({ x: m(ox + kept.cx), y: m(oy + kept.cy) }, 0);
     buildFixtures(c);
     return ids;
@@ -620,9 +634,21 @@ export const createPhysics = (opts: PhysicsOptions) => {
       if (c.loose) continue;
       const k = c.atoms.findIndex((a) => a.key === key);
       if (k < 0) continue;
-      const runs = [c.atoms.map((_, j) => j).filter((j) => j < k), c.atoms.map((_, j) => j).filter((j) => j > k)].filter((r) => r.length > 0);
+      const left = c.atoms.filter((_,j)=>j!==k);
+      const index = new Map(c.atoms.map((a,i)=>[a.key,i]));
+      const bonds = bondsWithin(c.bonds,left);
+      const runs = runsOf(left,bonds).map((run)=>run.map((j)=>index.get(left[j]!.key)!));
+      // For explicit networks, removal of a support may free a whole branch.
+      // If it cannot be published, reject the removal before any change.
+      const off = runs.filter((run)=>run.every((j)=>!c.atoms[j]!.attached));
+      if (c.explicit && off.length && !roomFor(off.length,off.flat().map((j)=>c.atoms[j]!))) return false;
+      c.bonds = bonds;
       if (runs.length === 0) removeCompound(c.id);
-      else settleRuns(c, runs, 0);
+      else {
+        // Rebuild even when deleting a leaf leaves just one component.
+        const ids = regroupAttached(c,runs,0);
+        for(const id of ids) loosen(compounds.get(id)!,c.explicit?c.id:undefined);
+      }
       return true;
     }
     return false;
@@ -751,15 +777,36 @@ export const createPhysics = (opts: PhysicsOptions) => {
         if (a.attached) pieceEvents.push({ kind: "cracked", atom: a.key });
         a.attached = false;
       }
-      for (let i = 0; i < count - 1; i++) pieceEvents.push({ kind: "cut", a: atoms[i]!.key, b: atoms[i + 1]!.key });
-      settleRuns(c, atoms.map((_, i) => [i]), k, c.id);
+      for (const e of c.bonds) pieceEvents.push({ kind: "cut", a: e.a, b: e.b });
+      c.bonds = [];
+      settleRuns(c, runsOf(atoms,c.bonds), k, c.id);
       const free = impulseOf(r, n, bodyAt(c.body, at, n).inv, { x: 0, y: 0 });
       const share = Math.min(total - threshold, free ? Math.hypot(free.x, free.y) : 0) / total;
       if (share > 0) c.body.applyLinearImpulse({ x: m(blow.x * share), y: m(blow.y * share) }, { x: m(at.x), y: m(at.y) }, true);
       capSpeed(c.body);
       return { loose: c.id, taken: Math.min(total, threshold + share * total) };
     }
-    // Planned on a copy of the attachments, committed only if what comes off may (finding 1).
+    if (c.explicit) {
+      const origin = c.body.getPosition();
+      const plan = planGraphImpact(graphAtoms(atoms),c.bonds,k,total,{ x:at.x-px(origin.x), y:at.y-px(origin.y) });
+      if (!plan.cracked.length && !plan.cuts.length && plan.components.length === 1 && plan.attached.some(Boolean)) return { loose:null,taken:total };
+      const off=plan.components.filter((run)=>run.every((j)=>!plan.attached[j]));
+      if(off.length && !roomFor(off.length,off.flat().map((j)=>atoms[j]!))) return { loose:null,taken:total };
+      atoms.forEach((a,i)=>a.attached=plan.attached[i]!);
+      c.bonds = plan.surviving;
+      for(const key of plan.cracked) pieceEvents.push({kind:"cracked",atom:key});
+      for(const e of plan.cuts) pieceEvents.push({kind:"cut",a:e.a,b:e.b});
+      const mine=plan.components.findIndex((run)=>run.includes(k));
+      settleRuns(c,plan.components,mine,c.id);
+      if(!c.loose) return {loose:null,taken:total};
+      const free=impulseOf(r,n,bodyAt(c.body,at,n).inv,{x:0,y:0});
+      const share=total>0?Math.min(Math.max(0,total-plan.absorbed),free?Math.hypot(free.x,free.y):0)/total:0;
+      if(share>0)c.body.applyLinearImpulse({x:m(blow.x*share),y:m(blow.y*share)},{x:m(at.x),y:m(at.y)},true);
+      capSpeed(c.body);
+      return {loose:c.id,taken:Math.min(total,plan.absorbed+share*total)};
+    }
+    // Compatibility load distribution on a horizontal run. Connectivity is
+    // now represented by the same graph, rather than inferred during release.
     const attached = atoms.map((a) => a.attached);
     const events: PieceEvent[] = [];
     let load = total;
@@ -799,18 +846,14 @@ export const createPhysics = (opts: PhysicsOptions) => {
         events.push({ kind: "cracked", atom: a.key });
       }
     }
-    const ends = [...cuts].sort((x, y) => x - y);
-    const runs: number[][] = [];
-    let start = 0;
-    for (const b of ends) {
-      runs.push(atoms.map((_, j) => j).filter((j) => j >= start && j <= b));
-      start = b + 1;
-    }
-    runs.push(atoms.map((_, j) => j).filter((j) => j >= start));
+    const removed = new Set(cuts.map((b)=>c.bonds[b]));
+    const surviving=c.bonds.filter((e)=>!removed.has(e));
+    const runs=runsOf(atoms,surviving);
     // What would come off: each run with no attachment left. All of it may, or the line takes the whole blow, as a solid would.
     const off = runs.filter((run) => run.every((j) => !attached[j]));
     if (off.length > 0 && !roomFor(off.length, off.flat().map((j) => atoms[j]!))) return { loose: null, taken: total };
     atoms.forEach((a, j) => (a.attached = attached[j]!));
+    c.bonds=surviving;
     pieceEvents.push(...events);
     const mine = runs.findIndex((run) => run.includes(k));
     settleRuns(c, runs, mine);
@@ -830,8 +873,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
    * body; a live word through its attachment and cohesion (loadPath). A striking prop
    * gets the reaction.
    */
-  const strike = (r: StrikeRecord, g?: FractureGate): StrikeResult => {
-    open(g);
+  /** Internal strikes during a step share that step's remaining budget. */
+  const strikeNow = (r: StrikeRecord): StrikeResult => {
     const grow = r.half ?? { x: 0, y: 0 };
     type Target = { kind: "solid"; id: number; box: Box2 } | { kind: "prop"; id: number; box: Box2 } | { kind: "piece"; c: Compound; k: number; box: Box2 };
     let best: { t: number; nx: number; ny: number; target: Target } | null = null;
@@ -897,6 +940,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
     return { hit: "piece", id, atom, at, impulse: j, ...loadPath(target.c, target.k, r, at, n, j) };
   };
 
+  const strike = (r: StrikeRecord, g?: FractureGate): StrikeResult => { open(g); return strikeNow(r); };
+
   // Props meeting attached words (sensors): noted in the solver's callback, struck after the step (L4, L5).
   const sensorMeets = new Set<number>();
   /** A contact with an attached word's sensor: noted for a prop not in the hand. True for any contact with one. */
@@ -925,7 +970,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
       if (!prop || !start || !v0 || prop.mode === "carried") continue;
       const p = prop.body.getPosition();
       const half = halfBounds(prop.w, prop.h, prop.body.getAngle());
-      strike({ from: { x: start.x, y: start.y }, to: { x: px(p.x), y: px(p.y) }, v: v0, mass: prop.body.getMass(), prop: id, half: { x: half.hw, y: half.hh } });
+      strikeNow({ from: { x: start.x, y: start.y }, to: { x: px(p.x), y: px(p.y) }, v: v0, mass: prop.body.getMass(), prop: id, half: { x: half.hw, y: half.hh } });
     }
     sensorMeets.clear();
   };
@@ -966,6 +1011,34 @@ export const createPhysics = (opts: PhysicsOptions) => {
    * order). The left part keeps the body and id; the right is a new compound with the
    * parent's velocity where it is.
    */
+  const splitLoose = (c:Compound,parts:readonly number[][]) => {
+    const prop=props.get(c.id)!;
+    const p=c.body.getPosition(), angle=c.body.getAngle(), cos=Math.cos(angle), sin=Math.sin(angle);
+    const at=(lx:number,ly:number)=>({x:px(p.x)+lx*cos-ly*sin,y:px(p.y)+lx*sin+ly*cos});
+    const spin=c.body.getAngularVelocity();
+    const poses=parts.map((run)=>{
+      const group=recentre(run.map((i)=>c.atoms[i]!));
+      const pos=at(group.cx,group.cy);
+      return {group,pos,velocity:c.body.getLinearVelocityFromWorldPoint({x:m(pos.x),y:m(pos.y)}),bonds:bondsWithin(c.bonds,group.atoms)};
+    });
+    for(const q of poses.slice(1)){
+      const nid=nextId++;
+      const body=world.createBody({type:"dynamic",position:{x:m(q.pos.x),y:m(q.pos.y)},angle,allowSleep:true,bullet:true});
+      const child:Compound={id:nid,body,atoms:q.group.atoms,loose:true,assembly:c.assembly,bonds:q.bonds,explicit:c.explicit};
+      compounds.set(nid,child);
+      buildFixtures(child);body.setLinearVelocity(q.velocity);body.setAngularVelocity(spin);
+      const size=boundsOf(child.atoms);
+      props.set(nid,{id:nid,kind:child.assembly.propKind,w:size.w,h:size.h,body,mode:"flying"});
+      pieceEvents.push({kind:"split",from:c.id,id:nid,atoms:child.atoms.map((a)=>a.key)});
+    }
+    const keep=poses[0]!;
+    c.atoms=keep.group.atoms;c.bonds=keep.bonds;
+    c.body.setTransform({x:m(keep.pos.x),y:m(keep.pos.y)},angle);
+    buildFixtures(c);c.body.setLinearVelocity(keep.velocity);c.body.setAngularVelocity(spin);
+    const size=boundsOf(c.atoms);prop.w=size.w;prop.h=size.h;
+    posesAtStepStart.delete(c.id);
+  };
+
   const fractureLoose = (): void => {
     for (const id of [...contactLoads.keys()].sort((a, b) => a - b)) {
       const loads = contactLoads.get(id)!;
@@ -977,6 +1050,21 @@ export const createPhysics = (opts: PhysicsOptions) => {
       const cos = Math.cos(angle);
       const sin = Math.sin(angle);
       const atoms = c.atoms;
+      if(c.explicit){
+        const local=loads.map((l)=>{
+          const x=l.x-px(p.x),y=l.y-px(p.y);
+          return {x:x*cos+y*sin,y:-x*sin+y*cos,jx:l.jx*cos+l.jy*sin,jy:-l.jx*sin+l.jy*cos};
+        });
+        const edge=worstGraphBond(graphAtoms(atoms),c.bonds,local);
+        if(!edge)continue;
+        const surviving=c.bonds.filter((e)=>e!==edge),parts=runsOf(atoms,surviving),extra=parts.length-1;
+        if(props.size+extra>physics.maxDynamicProps||extra>budgetLeft.bodies)continue;
+        budgetLeft.bodies-=extra;
+        c.bonds=surviving;
+        pieceEvents.push({kind:"cut",a:edge.a,b:edge.b});
+        if(extra)splitLoose(c,parts);
+        continue;
+      }
       const total = atoms.reduce((s, a) => s + a.mass, 0);
       const cbar = atoms.reduce((s, a) => s + a.mass * a.lx, 0) / total;
       const inertia = atoms.reduce((s, a) => s + a.mass * ((a.lx - cbar) ** 2 + (a.w * a.w + a.h * a.h) / 12), 0);
@@ -1014,34 +1102,11 @@ export const createPhysics = (opts: PhysicsOptions) => {
       }
       if (!worst || props.size + 1 > physics.maxDynamicProps || budgetLeft.bodies < 1) continue;
       budgetLeft.bodies -= 1; // a split moves atoms between bodies: one body, never its atoms again
-      const right = recentre(atoms.slice(worst.b + 1));
-      const left = recentre(atoms.slice(0, worst.b + 1));
-      const at = (lx: number, ly: number) => ({ x: px(p.x) + lx * cos - ly * sin, y: px(p.y) + lx * sin + ly * cos });
-      const vAt = (q: { x: number; y: number }) => c.body.getLinearVelocityFromWorldPoint({ x: m(q.x), y: m(q.y) });
-      const spin = c.body.getAngularVelocity();
-      const rc = at(right.cx, right.cy);
-      const lc = at(left.cx, left.cy);
-      const rv = vAt(rc);
-      const lv = vAt(lc);
-      const nid = nextId++;
-      const body = world.createBody({ type: "dynamic", position: { x: m(rc.x), y: m(rc.y) }, angle, allowSleep: true, bullet: true });
-      const child: Compound = { id: nid, body, atoms: right.atoms, loose: true, assembly: c.assembly };
-      compounds.set(nid, child);
-      buildFixtures(child);
-      body.setLinearVelocity(rv);
-      body.setAngularVelocity(spin);
-      const rs = boundsOf(child.atoms);
-      props.set(nid, { id: nid, kind: child.assembly.propKind, w: rs.w, h: rs.h, body, mode: "flying" });
-      c.atoms = left.atoms;
-      c.body.setTransform({ x: m(lc.x), y: m(lc.y) }, angle);
-      buildFixtures(c);
-      c.body.setLinearVelocity(lv);
-      c.body.setAngularVelocity(spin);
-      const ls = boundsOf(c.atoms);
-      prop.w = ls.w;
-      prop.h = ls.h;
-      posesAtStepStart.delete(id);
-      pieceEvents.push({ kind: "split", from: id, id: nid, atoms: child.atoms.map((a) => a.key) });
+      const edge=c.bonds[worst.b]!;
+      c.bonds=c.bonds.filter((e)=>e!==edge);
+      const parts=runsOf(atoms,c.bonds);
+      splitLoose(c,parts);
+
     }
     contactLoads.clear();
   };
@@ -1343,6 +1408,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
     strike,
     /** Every compound's atoms where they are now (attached or loose), by id. */
     atoms: atomsOf,
+    /** Stable-key connections still present in a compound (debug/tests). */
+    bonds: (id: number): {a:string;b:string}[] => (compounds.get(id)?.bonds ?? []).map(({a,b})=>({a,b})),
     /** Compound ids, attached ones then loose ones, each in id order. */
     compounds: (): { attached: number[]; loose: number[] } => {
       const all = [...compounds.values()].sort((a, b) => a.id - b.id);
