@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- Synthetic deterministic reflow fixture. No network except the routed late image. -->
+<html><head><meta charset="utf-8"><title>Geometry lab</title>
+<script>document.documentElement.className="client-js";RLCONF={"wgPageName":"Geometry_lab","wgTitle":"Geometry lab","wgCurRevisionId":1190000093,"wgRevisionId":1190000093,"wgArticleId":4212393,"wgIsArticle":true,"wgAction":"view","wgNamespaceNumber":0,"wgPageContentLanguage":"en"};</script>
+<style>
+body { margin: 24px; }
+#mw-content-text { max-width: 980px; margin: 0 auto; }
+.mw-parser-output { font: 20px/32px monospace; }
+p { margin: 0; }
+#late-image { display: block; max-width: 100%; height: auto; }
+#anchor-line { margin-top: 112px; }
+#grab-line { margin-top: 128px; }
+/* After host insertion the decoy occupies the word's old line; the variable gap is intentional. */
+#host-inserted { margin-top: 128px; }
+#host-inserted + #grab-line { margin-top: 32px; }
+#fallback-line { margin-top: 84px; }
+#tail { margin-top: 1000px; }
+html.large .mw-parser-output { font-size: 22px; line-height: 36px; }
+</style></head>
+<body class="mediawiki ltr ns-0 ns-subject page-Geometry_lab action-view skin-vector-2022">
+<div id="mw-content-text" class="mw-body-content"><div class="mw-content-ltr mw-parser-output" lang="en" dir="ltr">
+<p>Geometry experiments begin here.</p>
+<img id="late-image" src="https://upload.wikimedia.org/wikipedia/test/geometry-reflow.svg" alt="">
+<p id="anchor-line">A violet clock and seven copper gears circle calmly around a waypoint near the center of the moving paragraph.</p>
+<p id="grab-line">Keep disproportionately safe.</p>
+<p id="fallback-line">A long safe landing platform waits below the open word hole.</p>
+<p id="tail">End of the geometry lab.</p>
+</div></div>
+</body></html>
