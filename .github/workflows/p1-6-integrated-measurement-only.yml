@@ -1,0 +1,57 @@
+# Temporary push-only measurement branch. Never merge this file.
+name: P1.6 integrated qualification
+on:
+  push:
+    branches: [codex/p1-6-integrated-measure-20261220]
+permissions:
+  contents: read
+concurrency:
+  group: p1-6-integrated-qualification
+  cancel-in-progress: false
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Original non-browser gates
+        id: gates
+        run: pnpm check
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install browser
+        id: browser
+        run: pnpm --filter @webwiz/extension exec playwright install --with-deps chromium
+      - name: Build test extensions
+        id: build
+        run: pnpm --filter @webwiz/extension build:e2e
+      - name: Full normal PR browser gates, including A2 and the frame gate
+        run: pnpm --filter @webwiz/extension exec playwright test --project e2e --project latency-250-core --project startup --output test-results/p1-6-pr --reporter=line
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p1-6-pr-qualification
+          path: apps/extension/test-results/p1-6-pr
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Tunneling suite (sim changed)
+        if: steps.build.outcome == 'success' && !cancelled()
+        run: pnpm --filter @webwiz/extension exec playwright test --project tunneling --output test-results/p1-6-tunneling
+      - name: Repeated trace matrix and real game measurements (single worker)
+        if: steps.build.outcome == 'success' && !cancelled()
+        run: pnpm --filter @webwiz/extension exec playwright test --config playwright.debris.config.ts --workers=1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p1-6-integrated-debris-results
+          path: apps/extension/test-results/debris-benchmark
+          if-no-files-found: warn
+          retention-days: 30
