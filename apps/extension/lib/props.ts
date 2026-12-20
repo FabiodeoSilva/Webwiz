@@ -215,6 +215,8 @@ export type PropsOptions = {
   physics: PropPhysics;
   /** Live pieces (P1); without them, no word is live. */
   pieces?: PiecePhysics;
+  /** Letter-sized compounds are an opt-in playtest, not a saved mode. */
+  physicalLetters?: boolean;
   /** Experimental playtest/e2e only; default keeps native selectable DOM props. */
   debrisCanvas?: boolean;
   debrisFault?(error: Error): void;
@@ -272,6 +274,7 @@ export const createProps = (o: PropsOptions) => {
   const pieces = o.pieces
     ? createPieces({
         tuning: o.pieces,
+        letters: o.physicalLetters === true,
         read: () => read(),
         blockRefOf: (id) => o.blockRefOf?.(id) ?? null,
         taken: (box) => taken(box),

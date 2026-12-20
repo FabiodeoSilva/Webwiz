@@ -1143,6 +1143,15 @@ export const createPhysics = (opts: PhysicsOptions) => {
     world.step(FIXED_DT, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
     strikeWithProps();
     fractureLoose();
+    // Limit physical angular velocity, not just the drawn angle. The same
+    // contact pose is used for collisions and rendering; other props are unchanged.
+    const spinCap = opts.pieces?.maxSpinRadS;
+    if (spinCap !== undefined && Number.isFinite(spinCap) && spinCap > 0) {
+      for (const c of compounds.values()) if (c.loose) {
+        const spin = c.body.getAngularVelocity();
+        if (Math.abs(spin) > spinCap) c.body.setAngularVelocity(Math.sign(spin) * spinCap);
+      }
+    }
     for (const prop of props.values()) {
       if (prop.mode !== "carried" && prop.body.isAwake()) catchOnLine(prop);
     }

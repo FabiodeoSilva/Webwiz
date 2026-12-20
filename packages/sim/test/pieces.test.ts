@@ -429,6 +429,23 @@ describe("P1 under the laws: live words as compound bodies", () => {
       checkLaws(s);
     });
 
+    it("glyph-sized compounds break without losing or duplicating letters", () => {
+      const s = scene({ pieces: { ...PIECES, minAreaPx2: 120, maxSpinRadS: 8 } });
+      const id = s.physics.addCompound([
+        { key: "M", x: 330, y: 300, w: 12, h: 18 },
+        { key: "x", x: 340, y: 300, w: 8, h: 18 },
+        { key: "i", x: 346, y: 300, w: 4, h: 18 },
+      ])!;
+      const hit = s.physics.strike(blow({ x: 318, y: 300 }, { x: 330, y: 300 }, 700, 2));
+      expect(hit.hit).toBe("piece");
+      expect(s.physics.compounds().loose.length).toBeGreaterThan(0);
+      for (let i = 0; i < 60; i++) s.physics.step(gateOf());
+      const ids = s.physics.compounds();
+      const letters = [...ids.attached, ...ids.loose].flatMap((body) => s.physics.atoms(body)).filter((a) => ["M", "x", "i"].includes(a.key));
+      expect(letters.map((a) => a.key).sort()).toEqual(["M", "i", "x"]);
+      expect(s.physics.atoms(id).length).toBeGreaterThan(0);
+    });
+
     it("a split takes a body from the budget: with none left, the loose compound stays whole", () => {
       const splits = (bodies: number) => {
         const s = scene();

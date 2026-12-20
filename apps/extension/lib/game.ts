@@ -15,7 +15,7 @@
 // sends game.linkUsed with the item in hand and navigates after the worker's
 // acknowledgment; game.ready's reply hands that item to the next page's game.
 import { boxOf, contentRoot, isEligiblePage, isSpecialPage, readPageIdentity, skinOf, specialPageOf } from "@webwiz/adapters";
-import { CLASSIFIER_RULES, CLOSED_SPECIAL_PAGES, DEFAULT_BINDINGS, DEFAULT_PIECE_PHYSICS, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING, type Tuning } from "@webwiz/content";
+import { CLASSIFIER_RULES, CLOSED_SPECIAL_PAGES, DEFAULT_BINDINGS, DEFAULT_PIECE_PHYSICS, LETTER_PIECE_PHYSICS, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING, type Tuning } from "@webwiz/content";
 import { browserOf, createGhostRecorder, osOf, scrubCrash } from "@webwiz/effects";
 import { createBridge, createDisposables, type Bridge, type RuntimeLike } from "@webwiz/platform";
 import {
@@ -373,6 +373,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     disposables.add(saveRun);
     /** The level in play, for anchors from the level (set each frame). */
     let levelNow: Level | null = null;
+    const physicalLetters = (import.meta.env.MODE === "playtest" || import.meta.env.MODE === "e2e") &&
+      (import.meta.env as Record<string, string | undefined>)["WXT_PHYSICAL_LETTERS"] === "1";
     const props = createProps({
       doc,
       page,
@@ -386,7 +388,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       debrisCanvas: import.meta.env.MODE === "playtest" && (import.meta.env as Record<string, string | undefined>)["WXT_DEBRIS_CANVAS"] === "1",
       debrisFault: crashed,
       // Physics P1: the words around the wizard are live (weld and break); never on a special page.
-      ...(page ? { pieces: DEFAULT_PIECE_PHYSICS } : {}),
+      ...(page ? { pieces: physicalLetters ? LETTER_PIECE_PHYSICS : DEFAULT_PIECE_PHYSICS, physicalLetters } : {}),
       blockRefOf: (id) => play?.blocks.refOf(id) ?? null,
       gravityPx: DEFAULT_TUNING.gravity,
       now: () => win.performance.now(),

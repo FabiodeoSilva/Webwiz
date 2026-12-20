@@ -8,7 +8,7 @@
 //
 // Breakage (cracked attachments, cut boundaries) lasts while the layout does: a new
 // epoch (a real layout change, L7) drops it and the zone is read again, its words whole.
-import { REST_BLOCK_BASE, elementOf, langOf, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
+import { REST_BLOCK_BASE, elementOf, graphemeStarts, langOf, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
 import type { PiecePhysics } from "@webwiz/content";
 import type { Anchor, BlockRef, PropSnapshot } from "@webwiz/protocol";
 import { validHoleRect, type PageBox } from "@webwiz/render";
@@ -18,6 +18,8 @@ import { admissibleOf, recordSource, sourceIntact, type SourceRecord } from "./s
 
 export type PiecesOptions = {
   tuning: PiecePhysics;
+  /** P2 candidate: split verified plain words into immutable grapheme atoms. */
+  letters?: boolean;
   read(): Reading;
   /** The article's block for a platform's blockId (the scanner's), or null. */
   blockRefOf(blockId: number): BlockRef | null;
@@ -40,8 +42,50 @@ export type LiveWord = LiveAtom & {
   snapshot: PropSnapshot;
   /** The platform (line) it sits on. */
   line: number;
+  /** P2: one original word per cohort; a missing interval always cuts the run. */
+  group?: string;
   /** What it was read from (finding 6): its nodes, its text, the geometry generation. */
   source: SourceRecord;
+};
+
+/** Turn a safe, single-node, left-to-right plain word into its actual glyph
+ * boxes. No guessing equal widths, no splitting a shaped/overlapping cluster.
+ * Null means retain P1 word behavior. Normalized/source offsets must match
+ * exactly, and every letter is measured before any of them is published. */
+export const letterAtoms = (word: LiveWord, generation: number, sx: number, sy: number): LiveWord[] | null => {
+  const text = word.snapshot.text;
+  const range = word.ranges[0];
+  if (!text || text.length < 2 || text.length > 20 || !/^[A-Za-z0-9]+$/.test(text) ||
+      word.snapshot.style?.dir === "rtl" || word.ranges.length !== 1 || word.rects.length !== 1 ||
+      !range || range.startContainer !== range.endContainer || range.startContainer.nodeType !== 3 ||
+      range.toString() !== text || range.endOffset - range.startOffset !== text.length ||
+      word.interval.end - word.interval.start !== text.length || word.anchor.kind !== "text") return null;
+  const starts = graphemeStarts(text);
+  const result: LiveWord[] = [];
+  for (let i = 0; i < starts.length; i++) {
+    const start = starts[i]!, end = starts[i + 1] ?? text.length;
+    const glyph = range.cloneRange();
+    glyph.setStart(range.startContainer, range.startOffset + start);
+    glyph.setEnd(range.startContainer, range.startOffset + end);
+    const rects = [...glyph.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+    if (rects.length !== 1) return null;
+    const r = rects[0]!;
+    const b = { x: r.left + sx, y: r.top + sy, w: r.width, h: r.height };
+    if (!validHoleRect(b) || Math.abs(b.y - word.box.y) > 0.5 || Math.abs(b.h - word.box.h) > 0.5 ||
+        b.x < word.box.x - 0.5 || b.x + b.w > word.box.x + word.box.w + 0.5) return null;
+    const prev = result.at(-1);
+    if (prev && b.x < prev.box.x + prev.box.w - 0.5) return null;
+    const offset = word.interval.start + start;
+    const source = recordSource([glyph], generation);
+    result.push({
+      ...word, group: word.key, key: `${word.interval.block}:${offset}`,
+      interval: { block: word.interval.block, start: offset, end: word.interval.start + end },
+      anchor: { ...word.anchor, offset }, box: b, ranges: [glyph], rects: [b], source,
+      unchanged: () => sourceIntact(source, generation),
+      snapshot: { ...word.snapshot, text: text.slice(start, end), w: word.snapshot.w * b.w / word.box.w, h: word.snapshot.h * b.h / word.box.h },
+    });
+  }
+  return result.length > 1 ? result : null;
 };
 
 /** Words that came off the page in one body (a "loose" event), claimed for it. */
@@ -149,7 +193,7 @@ export const createPieces = (o: PiecesOptions) => {
         if (word.end <= p.charStart || word.start < p.charStart || word.start >= p.charEnd) continue;
         const key = `${ref.fp}:${ref.occ}:${word.start}`;
         const interval: Interval = { block: `${ref.fp}:${ref.occ}`, start: word.start, end: word.end };
-        if (out.has(key) || o.ledger.ownerOf(interval) !== null) continue;
+        if (out.has(key) || (!o.letters && o.ledger.ownerOf(interval) !== null)) continue;
         const anchor: Anchor = { kind: "text", block: ref, offset: word.start };
         const parts = textPieces(reading, anchor, word.start, word.end);
         if (parts.length === 0 || parts.some((t) => t.node.parentElement?.closest(NOT_PLAIN))) continue;
@@ -171,7 +215,7 @@ export const createPieces = (o: PiecesOptions) => {
         const b: PageBox = { x: box.x0 + sx, y: box.y0 + sy, w: box.x1 - box.x0, h: box.y1 - box.y0 };
         // One line only: a word broken over two lines would be one body in two places.
         if (rects.some((r) => r.y + r.h / 2 < b.y + b.h / 4 || r.y + r.h / 2 > b.y + (3 * b.h) / 4)) continue;
-        if (b.x < z.x || b.x + b.w > z.x + z.w || b.y < z.y || b.y + b.h > z.y + z.h || o.taken(b)) continue;
+        if (b.x < z.x || b.x + b.w > z.x + z.w || b.y < z.y || b.y + b.h > z.y + z.h || (!o.letters && o.taken(b))) continue;
         const holder = parts[0]!.node.parentElement;
         if (!holder) continue;
         const target: GrabTarget = { kind: "word", el: holder, box: b, anchor, text: block.text.slice(word.start, word.end), word: { start: word.start, end: word.end } };
@@ -212,7 +256,20 @@ export const createPieces = (o: PiecesOptions) => {
       readAt = centreOf(w);
       dropCompounds(physics);
       live.clear();
-      const wanted = wordsIn(level, w).slice(0, o.tuning.maxPieces);
+      const words = wordsIn(level, w).slice(0, o.tuning.maxPieces);
+      const wanted: LiveWord[] = [];
+      if (o.letters) {
+        // Nearest whole cohorts first. Count glyphs, not words, and do not
+        // admit a partial cohort just to fill the final few fixture slots.
+        const view = o.read().doc.defaultView;
+        for (const word of words) {
+          const group = letterAtoms(word, generation, view?.scrollX ?? 0, view?.scrollY ?? 0) ?? [{ ...word, group: word.key }];
+          const available = group.filter((a) => o.ledger.ownerOf(a.interval) === null && !o.taken(a.box));
+          if (wanted.length + available.length > o.tuning.maxPieces) continue;
+          for (const a of available) wanted.push({ ...a, unchanged: () => sourceIntact(a.source, generation) });
+          if (wanted.length === o.tuning.maxPieces) break;
+        }
+      } else wanted.push(...words);
       const byLine = new Map<number, LiveWord[]>();
       for (const x of wanted) byLine.set(x.line, [...(byLine.get(x.line) ?? []), x]);
       for (const line of [...byLine.keys()].sort((a, b) => a - b)) {
@@ -227,7 +284,9 @@ export const createPieces = (o: PiecesOptions) => {
         };
         for (const x of words) {
           const prev = run.at(-1);
-          if (prev && (x.box.x - (prev.box.x + prev.box.w) > o.tuning.neighbourGapEm * emPx || cutPairs.has(pairKey(prev.key, x.key)))) flush();
+          if (prev && (x.box.x - (prev.box.x + prev.box.w) > o.tuning.neighbourGapEm * emPx ||
+              cutPairs.has(pairKey(prev.key, x.key)) ||
+              (o.letters && (prev.group !== x.group || prev.interval.end !== x.interval.start)))) flush();
           run.push(x);
         }
         flush();

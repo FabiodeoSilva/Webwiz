@@ -69,6 +69,8 @@ export type PiecePhysics = {
   cohesionSpeed: number;
   /** A word smaller than this ink area, px², is as strong as one this size (a floor: tiny words aren't paper). */
   minAreaPx2: number;
+  /** Optional readable spin ceiling for a letter-fracture playtest (rad/s). */
+  maxSpinRadS?: number;
   /** Two words on a line cohere when the gap between them is at most this many em. */
   neighbourGapEm: number;
   /** The X kick: the boot's effective mass, kg, and speed, px/s, along the facing, this share of it upward. */
@@ -104,4 +106,12 @@ export const DEFAULT_PIECE_PHYSICS: PiecePhysics = {
   strikeRestitution: 0.2,
   strikeFriction: 0.6,
   hardLandingDropPx: 270,
+};
+
+/** P2 playtest: the area floor represents a glyph rather than a six-letter word.
+ * Keep every existing live/dynamic/drawn budget; the owner tunes fracture feel. */
+export const LETTER_PIECE_PHYSICS: PiecePhysics = {
+  ...DEFAULT_PIECE_PHYSICS,
+  minAreaPx2: DEFAULT_PIECE_PHYSICS.minAreaPx2 / 6,
+  maxSpinRadS: 8,
 };
