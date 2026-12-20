@@ -970,14 +970,17 @@ export const createProps = (o: PropsOptions) => {
     press(wizard: Wizard, press: Press) {
       pendingPress = { wizard: { ...wizard }, press };
     },
-    hasPending: () => pendingPress !== null || (arriving !== null && level !== null) || (pieces !== null && pieces.due(wizardAt, level)),
-    /** The task after the frame: the hit test reads layout here, never inside the frame. */
-    afterFrame() {
-      // The live zone first, while nothing has changed the page since it was laid out.
+    hasPendingAction: () => pendingPress !== null || (arriving !== null && level !== null),
+    liveZoneDue: () => pieces !== null && pieces.due(wizardAt, level),
+    /** DOM read and simulation update only; no page/layer paint mutation. */
+    readLiveZone() {
       if (pieces && !disposed && level && wizardAt && pieces.due(wizardAt, level)) {
         const p = ensurePhysics();
         if (p) pieces.read(p, level, wizardAt, emPx);
       }
+    },
+    /** Exclusive interaction lane: may write or queue an authority action. */
+    processActions() {
       if (arriving && level && !disposed) {
         const item = arriving;
         arriving = null;
@@ -1139,9 +1142,7 @@ export const createProps = (o: PropsOptions) => {
       }
     },
     /** Holes follow a rescan (the page reflowed): measured again, cut again (in the task after the frame). */
-    relayout() {
-      holes.relayout();
-    },
+    prepareRelayout: () => holes.prepareRelayout(),
     /** End-to-end builds: grab at a document point, as if it were in reach (a word, unless asked otherwise). */
     grabAt: (x: number, y: number, grain?: GrabGranularity) => grabAt(x, y, grain),
     /** The item carried in through a link (game.ready's reply): taken in hand once the first level is in. */

@@ -327,24 +327,34 @@ export const createHoles = (o: HolesOptions) => {
      * catcher, check each hidden element's selector still matches it exactly (else
      * make it again), and put our highlight back if something took it out.
      */
-    relayout() {
+    prepareRelayout() {
       const lost: number[] = [];
+      const measured: { hole: Hole; selector: string | null; rects: HoleRect[] }[] = [];
       for (const hole of holes.values()) {
-        if (hole.source.kind === "element") {
-          const selector = hole.source.el.isConnected ? selectorOf(hole.source.el) : null;
-          // No exact match any more: stop hiding rather than risk hiding something else.
-          if (!selector) {
-            lost.push(hole.id);
-            continue;
-          }
-          hole.source.selector = selector;
+        const selector = hole.source.kind === "element"
+          ? (hole.source.el.isConnected ? selectorOf(hole.source.el) : null) : null;
+        if (hole.source.kind === "element" && !selector) {
+          lost.push(hole.id);
+          continue;
         }
-        hole.rects = measure(hole.source);
-        place(hole);
+        measured.push({ hole, selector, rects: measure(hole.source) });
       }
-      for (const id of lost) close(id);
-      if ([...holes.values()].some((h) => h.source.kind === "text")) ensureHighlight();
-      syncSheet();
+      // Called in the same observer delivery, after ALL geometry reads.
+      return () => {
+        if (dropped) return;
+        for (const { hole, selector, rects } of measured) {
+          if (holes.get(hole.id) !== hole) continue;
+          if (hole.source.kind === "element" && selector) hole.source.selector = selector;
+          hole.rects = rects;
+          place(hole);
+        }
+        for (const id of lost) close(id);
+        if ([...holes.values()].some((h) => h.source.kind === "text")) ensureHighlight();
+        syncSheet();
+      };
+    },
+    relayout() {
+      this.prepareRelayout()();
     },
     /** Whether the site dropped our sheet (cheap: inside the frame). */
     dropped: (): boolean => dropped,

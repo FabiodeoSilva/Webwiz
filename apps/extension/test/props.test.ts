@@ -73,12 +73,12 @@ describe("room answers after the prop left", () => {
     const { props, held, errors, answer, wizard, done } = setup();
     props.arrive(item);
     props.step(wizard);
-    props.afterFrame();
+    props.processActions();
     await answer();
     expect(props.holdsProp()).toBe(true);
     held.length = 0;
     props.press(wizard, { kind: "grab", at: null, aim: null }); // in hand: E throws
-    props.afterFrame();
+    props.processActions();
     props.reconcile(null); // the Store holds nothing: the prop leaves the hands and the page
     expect(props.status().props).toHaveLength(0);
     await answer();
@@ -93,7 +93,7 @@ describe("room answers after the prop left", () => {
     const { props, held, errors, grabbed, answer, wizard, done } = setup();
     props.arrive(item);
     props.step(wizard);
-    props.afterFrame(); // grab.request sent for the arrival
+    props.processActions(); // grab.request sent for the arrival
     props.reconcile(null);
     await answer();
     props.step(wizard);

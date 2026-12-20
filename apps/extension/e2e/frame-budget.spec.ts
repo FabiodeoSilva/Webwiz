@@ -89,7 +89,7 @@ test("the longest fixture runs at 50 fps or more while playing, within the frame
 
   const { perf } = (await gameStatus(serviceWorker, url))!;
   const from = (events as unknown as { name: string; ts: number }[]).find((e) => e.name === "webwiz-play-check")?.ts ?? 0;
-  // ADR-019: the frame reads no layout (the viewport comes from scroll and resize events),
+  // ADR-019: the frame reads no layout (the viewport and measurements use the layout phase),
   // so no layout may be forced from game.js while playing: neither the frame nor the scan,
   // which runs after the browser's own layout.
   const forced = (events as unknown as (TraceEvent & { ts: number })[]).filter(
@@ -99,6 +99,9 @@ test("the longest fixture runs at 50 fps or more while playing, within the frame
   expect(from).toBeGreaterThan(0); // the mark is in the trace
   const collections = events.filter((e) => e.name === "MinorGC").length;
   const g = perf.gameFrames;
+  const layout = perf.layoutFrames;
+  expect(layout.length).toBeGreaterThan(0);
+  console.log(`pre-paint layout phase: ${layout.length} callbacks, p95 ${pct(layout, 0.95).toFixed(2)} ms, p99 ${pct(layout, 0.99).toFixed(2)} ms, max ${Math.max(...layout).toFixed(2)} ms`);
   console.log(
     `${LONGEST_FIXTURE}: ${framesPerSecond.toFixed(1)} fps (longest gap ${longestGapMs.toFixed(0)} ms), playable after ${perf.playableAfterMs?.toFixed(0)} ms; ` +
       `game frame over ${g.length} frames: p95 ${pct(g, 0.95).toFixed(2)} ms, p99 ${pct(g, 0.99).toFixed(2)} ms, max ${Math.max(...g).toFixed(2)} ms; ` +
