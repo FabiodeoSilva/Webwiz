@@ -4,8 +4,9 @@
 // an existing material or author another numeric profile, without sim branches.
 import { IMAGE_MATERIAL, type PiecePhysics, type PropPhysics } from "@webwiz/content";
 import { defaultMatterMaterial, progressiveMatter, type MatterAssembly, type NewAtom } from "@webwiz/sim";
+import { paintBonds } from "./paint-pieces";
 import type { LiveWord } from "./pieces";
-import { isImageSource, isRuleSource } from "./source";
+import { isImageSource, isPaintSource, isRuleSource } from "./source";
 
 export const matterOf = (words: readonly LiveWord[], physics: PropPhysics, tuning: PiecePhysics): { atoms: NewAtom[]; assembly: MatterAssembly } => {
   const base = defaultMatterMaterial(physics, tuning);
@@ -14,11 +15,15 @@ export const matterOf = (words: readonly LiveWord[], physics: PropPhysics, tunin
     ? { fracture: { mode: "shatter", count: 3, threshold: { basis: "contact-attachment" } }, propKind: "word" }
     : first && isImageSource(first)
       ? { fracture: { mode: "shatter", count: first.count, threshold: { basis: "total-mass", speed: IMAGE_MATERIAL.fractureSpeed } }, propKind: "image" }
-      : progressiveMatter();
+      : first && isPaintSource(first)
+        ? { fracture: { mode: "shatter", count: first.count, threshold: first.layer === "background" ? { basis: "total-mass", speed: IMAGE_MATERIAL.fractureSpeed } : { basis: "contact-attachment" } }, propKind: "word", bonds: paintBonds(words) }
+        : progressiveMatter();
   const atoms = words.map((w): NewAtom => ({
     key: w.key, x: w.box.x + w.box.w / 2, y: w.box.y + w.box.h / 2, w: w.box.w, h: w.box.h,
     material: isRuleSource(w.source)
       ? { ...base, attachmentFloorKg: base.attachmentFloorKg * w.box.h, bondFloorKg: 0 }
+      : isPaintSource(w.source) && w.source.layer !== "background"
+        ? { ...base, attachmentFloorKg: base.attachmentFloorKg * Math.min(w.box.w, w.box.h), bondFloorKg: 0 }
       : isImageSource(w.source)
         ? { ...base, density: physics.density.image }
         : base,

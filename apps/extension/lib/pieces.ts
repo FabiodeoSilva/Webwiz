@@ -14,9 +14,10 @@ import type { Anchor, BlockRef, PropSnapshot } from "@webwiz/protocol";
 import { validHoleRect, type PageBox } from "@webwiz/render";
 import type { HoleRect, Level, PieceEvent, Physics, Platform, Solid, Wizard } from "@webwiz/sim";
 import { claimLoose, type Interval, type Ledger, type LiveAtom } from "./ledger";
-import { admissibleOf, isImageSource, isRuleSource, recordSource, sourceIntact, type SourceRecord } from "./source";
+import { admissibleOf, isImageSource, isPaintSource, isRuleSource, recordSource, sourceIntact, type SourceRecord } from "./source";
 import { matterOf } from "./matter";
 import { measureImage } from "./image-pieces";
+import { measurePaint } from "./paint-pieces";
 import { measureRule } from "./rule-pieces";
 
 export type PiecesOptions = {
@@ -25,6 +26,8 @@ export type PiecesOptions = {
   letters?: boolean;
   rules?: boolean;
   images?: boolean;
+  paint?: boolean;
+  paintAvailable?(el: Element): boolean;
   propPhysics?: PropPhysics;
   imageOwner?(s: Solid): Element | null;
   imageAvailable?(el: Element): boolean;
@@ -270,7 +273,7 @@ export const createPieces = (o: PiecesOptions) => {
       live.clear();
       const words = wordsIn(level, w).slice(0, o.tuning.maxPieces);
       const wanted: LiveWord[] = [];
-      if (o.images) {
+      if (o.images || o.paint) {
         const zone = zoneOf(w), c = centreOf(w);
         const solids = level.solidsIn(zone.x, zone.y, zone.x + zone.w, zone.y + zone.h);
         const distance = (s: Solid) => Math.hypot(Math.max(s.x - c.x, c.x - s.x - s.w, 0), Math.max(s.y - c.y, c.y - s.y - s.h, 0));
@@ -278,9 +281,10 @@ export const createPieces = (o: PiecesOptions) => {
         for (const solid of solids.sort((a,b) => distance(a) - distance(b) || a.id - b.id)) {
           const el = o.imageOwner?.(solid);
           if (!el || o.imageAvailable?.(el) === false) continue;
-          const group = measureImage(el, solid, generation, emPx, materialPhysics.density.image);
+          const image = o.images ? measureImage(el, solid, generation, emPx, materialPhysics.density.image) : [];
+          const group = image.length ? image : o.paint && o.paintAvailable?.(el) !== false ? measurePaint(el, solid, generation, emPx) : [];
           if (!group.length || n + group.length > Math.floor(o.tuning.maxPieces / 3) ||
-              group.some((a) => live.has(a.key) || o.ledger.ownerOf(a.interval) !== null || o.taken(a.box))) continue;
+              group.some((a) => live.has(a.key) || o.ledger.ownerOf(a.interval) !== null || (!isPaintSource(a.source) && o.taken(a.box)))) continue;
           const { atoms, assembly } = matterOf(group, materialPhysics, o.tuning);
           if (physics.addCompound(atoms, undefined, assembly) === null) continue;
           for (const a of group) live.set(a.key, { ...a, unchanged: () => sourceIntact(a.source, generation) });
@@ -403,7 +407,7 @@ export const createPieces = (o: PiecesOptions) => {
      * checks has the zone read again. DOM reads only, never layout: inside the frame.
      */
     admissible(sheet: boolean): Set<string> {
-      const candidates = [...live.values()].filter((w) => !isImageSource(w.source) || o.imageAvailable?.(w.source.el) !== false);
+      const candidates = [...live.values()].filter((w) => isPaintSource(w.source) ? o.paintAvailable?.(w.source.el) !== false && o.imageAvailable?.(w.source.el) !== false : !isImageSource(w.source) || o.imageAvailable?.(w.source.el) !== false);
       const { admissible, failed } = admissibleOf(candidates, { ledger: o.ledger, sheet, generation });
       if (failed.length > 0) dirty = true;
       return admissible;

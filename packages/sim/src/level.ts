@@ -38,6 +38,9 @@ export type Solid = SolidInput & { readonly id: number };
  */
 export type HoleRect = { x: number; y: number; w: number; h: number };
 
+/** Optional scope for a detached paint layer: never cut overlapping text or another owner. */
+export type HoleScope = { source: number; surface: "solid" | "rule" };
+
 export type LevelInput = {
   platforms: readonly PlatformInput[];
   solids: readonly SolidInput[];
@@ -67,7 +70,7 @@ export type Level = {
   /** Adds solids found later (the rest of the page, scanned after playable; ADR-024, decision 6). */
   addSolids(inputs: readonly SolidInput[]): void;
   /** Cuts a grabbed element's rectangles out of the level (ADR-023); a hole with the same id is replaced. */
-  addHole(id: number, rects: readonly HoleRect[]): void;
+  addHole(id: number, rects: readonly HoleRect[], scope?: HoleScope): void;
   /** Heals a hole: its surfaces come back. */
   removeHole(id: number): void;
   /** The spans of a platform not under a hole, left to right (the whole platform when none). */
@@ -123,20 +126,24 @@ export const buildLevel = (input: LevelInput): Level => {
   };
   for (const p of platforms) platformGrid.add(p.id, p.x0, p.y, p.x1, p.y);
   // Holes, in the order they were made (Map order), so the result never depends on timing.
-  const holes = new Map<number, readonly HoleRect[]>();
+  const holes = new Map<number, { rects: readonly HoleRect[]; scope?: HoleScope }>();
   let version = 0;
   const cutting = (p: Platform): [number, number][] => {
     const spans: [number, number][] = [];
-    for (const rects of holes.values()) {
+    for (const { rects, scope } of holes.values()) {
+      if (scope && (scope.surface !== "rule" || p.kind !== "rule" || p.source !== scope.source)) continue;
       for (const r of rects) {
+        if (scope && (Math.abs(p.x0 - r.x) > 0.25 || Math.abs(p.x1 - r.x - r.w) > 0.25 || Math.abs(p.y - r.y) > 0.25)) continue;
         if (r.x < p.x1 && r.x + r.w > p.x0 && r.y - HOLE_TOLERANCE_PX <= p.y && p.y <= r.y + r.h) spans.push([Math.max(p.x0, r.x), Math.min(p.x1, r.x + r.w)]);
       }
     }
     return spans.sort((a, b) => a[0] - b[0]);
   };
   const covered = (s: Solid) => {
-    for (const rects of holes.values()) {
+    for (const { rects, scope } of holes.values()) {
+      if (scope && (scope.surface !== "solid" || s.source !== scope.source)) continue;
       for (const r of rects) {
+        if (scope && [r.x - s.x, r.y - s.y, r.w - s.w, r.h - s.h].some((d) => Math.abs(d) > 0.25)) continue;
         const k = HOLE_COVER_SLACK_PX;
         if (r.x <= s.x + k && r.y <= s.y + k && r.x + r.w >= s.x + s.w - k && r.y + r.h >= s.y + s.h - k) return true;
       }
@@ -167,9 +174,9 @@ export const buildLevel = (input: LevelInput): Level => {
         .filter((s) => s.x + s.w >= x0 && s.x <= x1 && s.y + s.h >= y0 && s.y <= y1 && (holes.size === 0 || !covered(s))),
     addPlatforms: (inputs) => inputs.forEach(addPlatform),
     addSolids: (inputs) => inputs.forEach(addSolid),
-    addHole: (id, rects) => {
+    addHole: (id, rects, scope) => {
       holes.delete(id);
-      holes.set(id, rects.map((r) => ({ ...r })));
+      holes.set(id, { rects: rects.map((r) => ({ ...r })), ...(scope ? { scope: { ...scope } } : {}) });
       version++;
     },
     removeHole: (id) => {

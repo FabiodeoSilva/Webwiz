@@ -44,7 +44,7 @@ import { commitDebrisPaint, rasterDebris } from "./debris-routing";
 import { claimGrab, createLedger } from "./ledger";
 import { healOnEpoch, near, pickAtCap, TOUCH_SLACK_PX } from "./piece-heal";
 import { createPieces, type LiveWord, type PiecesStatus } from "./pieces";
-import { isImageSource, isRuleSource } from "./source";
+import { isImageSource, isPaintSource, isRuleSource, isSurfaceSource } from "./source";
 import { imageLiftable, imageMassKg, imageThrowFactor } from "./image-weight";
 
 /** Objects the game mints for its local room carry this prefix, so they never collide
@@ -223,6 +223,7 @@ export type PropsOptions = {
   /** P4 opt-in image mass and carrying rules. */
   physicalImages?: boolean;
   imageFracture?: boolean;
+  paintFracture?: boolean;
   imageOwner?(s: Solid): Element | null;
   ruleOwner?(p: Platform): Element | null;
   /** Experimental playtest/e2e only; default keeps native selectable DOM props. */
@@ -288,6 +289,8 @@ export const createProps = (o: PropsOptions) => {
         ruleMasked: holes.ruleMasked,
         ruleOwner: (p) => o.ruleOwner?.(p) ?? null,
         images: o.imageFracture === true,
+        paint: o.paintFracture === true,
+        paintAvailable: holes.paintAvailable,
         propPhysics: o.physics,
         imageOwner: (s) => o.imageOwner?.(s) ?? null,
         // A pending Authority grab (or arriving saved item) owns the whole source.
@@ -832,13 +835,13 @@ export const createProps = (o: PropsOptions) => {
    * is released and its body leaves the simulation. Never through the room: it was
    * never an object there.
    */
-  const imageGroup = (p: Prop): string | null => {
+  const surfaceGroup = (p: Prop): string | null => {
     const s = p.atoms?.[0]?.word.source;
-    return s && isImageSource(s) ? s.group : null;
+    return s && isSurfaceSource(s) ? s.group : null;
   };
   const cohortOf = (p: Prop): Prop[] => {
-    const group = imageGroup(p);
-    return group === null ? [p] : [...props.values()].filter((q) => imageGroup(q) === group);
+    const group = surfaceGroup(p);
+    return group === null ? [p] : [...props.values()].filter((q) => surfaceGroup(q) === group);
   };
   const healPiece = (p: Prop) => {
     // A restored source must not retain stale canvas ink (healing can also run in
@@ -848,7 +851,7 @@ export const createProps = (o: PropsOptions) => {
     holes.batchPooled(() => {
       for (const a of p.atoms ?? []) {
         a.view?.destroy();
-        if (a.hole !== null && (!isImageSource(a.word.source) || cohortOf(p).length === 1)) holes.close(a.hole);
+        if (a.hole !== null && (!isSurfaceSource(a.word.source) || cohortOf(p).length === 1)) holes.close(a.hole);
       }
     });
     if (p.body !== null) {
@@ -931,7 +934,7 @@ export const createProps = (o: PropsOptions) => {
       ? { role: "body" as const, imageSrc: source.src, imageCrop: { u: source.u, v: source.v, du: source.du, dv: source.dv } }
       : itemLook(word.snapshot, emPx);
     const view = createPropView(o.layer, { ...look, w: word.box.w, h: word.box.h });
-    if (isRuleSource(word.source)) {
+    if (isRuleSource(word.source) || isPaintSource(word.source)) {
       view.el.classList.remove("text");
       view.el.style.backgroundColor = word.source.color;
     }
@@ -963,11 +966,11 @@ export const createProps = (o: PropsOptions) => {
       const words = group.flatMap((l) => l.words);
       const source = words[0]?.source;
       const atoms = holes.batchPooled(() => {
-        if (source && isImageSource(source)) {
+        if (source && isSurfaceSource(source)) {
           // One whole hole is necessary: the Level cannot remove quadrants
           // of a solid independently. All tiles publish or none do.
-          if (words.length !== source.count || !words.every((w) => isImageSource(w.source) && w.source.group === source.group)) return null;
-          const hole = holes.openImage(source);
+          if (words.length !== source.count || !words.every((w) => isSurfaceSource(w.source) && w.source.group === source.group)) return null;
+          const hole = isImageSource(source) ? holes.openImage(source) : holes.openPaint(source);
           return hole === null ? null : words.map((word) => ({ word, hole, view: atomView(word) }));
         }
         return publishBody(words, {
@@ -1238,9 +1241,9 @@ export const createProps = (o: PropsOptions) => {
       if (pieces) healAtTheCap(wizard);
       // The source was removed or changed by the site. Don't keep a stale
       // image mask or let it consume the fracture budget indefinitely.
-      const imageGround = o.imageFracture ? groundOf(wizard) : null;
-      for (const p of o.imageFracture ? [...props.values()] : []) {
-        if (imageGroup(p) === null || p.body === null || p.phase === "carried" ||
+      const imageGround = o.imageFracture || o.paintFracture ? groundOf(wizard) : null;
+      for (const p of o.imageFracture || o.paintFracture ? [...props.values()] : []) {
+        if (surfaceGroup(p) === null || p.body === null || p.phase === "carried" ||
             (imageGround?.kind === "prop" && imageGround.id === p.body)) continue;
         if (p.atoms?.some((a) => a.hole !== null && holes.box(a.hole) === null)) healPiece(p);
       }

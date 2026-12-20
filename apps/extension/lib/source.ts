@@ -40,7 +40,23 @@ export type ImageSourceRecord = {
   u: number; v: number; du: number; dv: number;
   whole: { x: number; y: number; w: number; h: number };
 };
-export type SourceRecord = TextSourceRecord | RuleSourceRecord | ImageSourceRecord;
+export type PaintLayer = "background" | "top" | "right" | "bottom" | "left";
+export type PaintSourceRecord = {
+  kind: "paint";
+  el: HTMLElement;
+  selector: string;
+  layer: PaintLayer;
+  sourceId: number;
+  color: string;
+  generation: number;
+  group: string;
+  count: number;
+  whole: { x: number; y: number; w: number; h: number };
+};
+export type SourceRecord = TextSourceRecord | RuleSourceRecord | ImageSourceRecord | PaintSourceRecord;
+export const isPaintSource = (s: SourceRecord): s is PaintSourceRecord => "kind" in s && s.kind === "paint";
+export const isSurfaceSource = (s: SourceRecord): s is ImageSourceRecord | PaintSourceRecord => isImageSource(s) || isPaintSource(s);
+export const emptyPaintBox = (el: HTMLElement) => el.childNodes.length === 0;
 export const isRuleSource = (s: SourceRecord): s is RuleSourceRecord => "kind" in s && s.kind === "rule";
 export const isImageSource = (s: SourceRecord): s is ImageSourceRecord => "kind" in s && s.kind === "image";
 
@@ -55,6 +71,7 @@ export const recordSource = (ranges: readonly Range[], generation: number): Text
 /** Whether the word is still exactly what was read (DOM only: no layout read, no normalization). */
 export const sourceIntact = (s: SourceRecord, generation: number): boolean => {
   if (s.generation !== generation) return false;
+  if (isPaintSource(s)) return s.el.isConnected && structuralPath(s.el.ownerDocument, s.el) === s.selector && (s.layer !== "background" || emptyPaintBox(s.el));
   if (isImageSource(s)) return s.el.isConnected && s.el.complete && (s.el.currentSrc || s.el.src) === s.src && structuralPath(s.el.ownerDocument, s.el) === s.selector;
   if (isRuleSource(s)) return s.el.isConnected && (s.side !== undefined || s.el.localName === "hr") && structuralPath(s.el.ownerDocument, s.el) === s.selector;
   for (let i = 0; i < s.ranges.length; i++) {

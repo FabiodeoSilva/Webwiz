@@ -17,13 +17,14 @@
 //
 // Layout is read here (rects, selectors), so every call runs in the task after the
 // frame (ADR-019).
-import { graphemeStarts, structuralPath, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
+import { graphemeStarts, sourceOf, structuralPath, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
 import { HOLE_HIGHLIGHT, HOLE_SELECTOR, HOLE_SHEET_MARKER, MAX_HIDDEN_ELEMENTS, holeStylesheet } from "@webwiz/protocol";
-import { createHoleCatcher, createHoleCatcherPool, type DocumentLayer, type HoleCatcher, type PageBox } from "@webwiz/render";
+import { createHoleCatcher, createHoleCatcherPool, validHoleRect, type DocumentLayer, type HoleCatcher, type PageBox } from "@webwiz/render";
 import type { HoleRect, Level } from "@webwiz/sim";
-import type { ImageSourceRecord, RuleSourceRecord } from "./source";
+import { emptyPaintBox, type PaintSourceRecord, type ImageSourceRecord, type RuleSourceRecord } from "./source";
+import { opaquePaint, paintRect } from "./paint-pieces";
 
-type Source = { kind: "text"; ranges: Range[] } | { kind: "element"; el: Element; selector: string } | RuleSourceRecord | ImageSourceRecord;
+type Source = { kind: "text"; ranges: Range[] } | { kind: "element"; el: Element; selector: string } | RuleSourceRecord | ImageSourceRecord | PaintSourceRecord;
 
 /** Preserve the unbroken spans of an empty HR via one clip polygon. Its top
  * edge connects the visible rectangles with zero-area bridges. No page text
@@ -65,6 +66,14 @@ export const borderRulePaint = (selector: string, spans: readonly RuleSourceReco
   // detached, so the scanner still knows the original stroke on reflow.
   const width = first.side === "top" ? "1 0 0 0" : "0 0 1 0";
   return `${selector} { border-image-source: linear-gradient(to right, ${stops.join(", ")}) !important; border-image-slice: 1 0 1 0 !important; border-image-width: ${width} !important; border-image-outset: 0 !important; border-image-repeat: stretch !important; }`;
+};
+/** Mask only the verified surface. Keep original computed paint dimensions. */
+export const paintMask = (source: PaintSourceRecord): string => {
+  const { selector, layer } = source;
+  if (selector.length > 512 || !HOLE_SELECTOR.test(selector) || !opaquePaint(source.color)) throw new Error("invalid paint source");
+  if (layer === "background") return `${selector} { clip-path: polygon(0 0, 0 0, 0 0) !important; }`;
+  if (!["top", "right", "bottom", "left"].includes(layer)) throw new Error("invalid paint layer");
+  return `${selector} { border-image-source: linear-gradient(transparent, transparent) !important; border-image-slice: 1 !important; border-image-width: 1 !important; border-image-outset: 0 !important; border-image-repeat: stretch !important; }`;
 };
 type Hole = { id: number; source: Source; rects: HoleRect[]; catcher: HoleCatcher | null }; // null: pooled ephemeral source
 
@@ -156,6 +165,13 @@ export const createHoles = (o: HolesOptions) => {
       const r = source.el.getBoundingClientRect();
       if (!(r.width > 0 && r.height > 0)) return [];
       const b = toPage(r);
+      if (source.kind === "paint") {
+        const cs = o.win.getComputedStyle(source.el);
+        if (source.layer === "background") return emptyPaintBox(source.el) && cs.backgroundColor === source.color ? [b] : [];
+        const side = source.layer;
+        const h = Number.parseFloat(cs.getPropertyValue(`border-${side}-width`));
+        return h >= 1 && cs.getPropertyValue(`border-${side}-color`) === source.color ? [paintRect(b, side, h)] : [];
+      }
       if (source.kind !== "rule") return [b];
       const stripe = { ...b };
       if (source.side) {
@@ -205,7 +221,8 @@ export const createHoles = (o: HolesOptions) => {
       ruleGroups.set(h.source.selector, group);
     }
     // The observer follows hidden or clipped elements; text holes are ranges.
-    const elements = hidden.length + ruleGroups.size;
+    const paints = [...holes.values()].flatMap((h) => h.source.kind === "paint" ? [h.source] : []);
+    const elements = hidden.length + ruleGroups.size + paints.length;
     if (elements > 0 && !observing) {
       observer.observe(o.doc.body, { childList: true, subtree: true });
       observing = true;
@@ -219,7 +236,7 @@ export const createHoles = (o: HolesOptions) => {
       if (hasImages) imageObserver.observe(o.doc.body, { subtree: true, attributes: true, attributeFilter: ["src", "srcset", "sizes"] });
       else imageObserver.disconnect();
     }
-    const css = [HOLE_SHEET_MARKER, holeStylesheet(hidden), ...[...ruleGroups].map(([selector, spans]) => spans[0]!.side ? borderRulePaint(selector, spans) : ruleClip(selector, spans))].join("\n");
+    const css = [HOLE_SHEET_MARKER, holeStylesheet(hidden), ...[...ruleGroups].map(([selector, spans]) => spans[0]!.side ? borderRulePaint(selector, spans) : ruleClip(selector, spans)), ...paints.map(paintMask)].join("\n");
     if (sheet === null) {
       sheet = new CSSStyleSheet();
       sheet.replaceSync(css);
@@ -261,7 +278,7 @@ export const createHoles = (o: HolesOptions) => {
     for (const hole of holes.values()) {
       if (hole.source.kind === "text") continue;
       const selector = hole.source.el.isConnected ? selectorOf(hole.source.el) : null;
-      if (!selector || selector.length > 512 || (hole.source.kind === "image" && (hole.source.el.currentSrc || hole.source.el.src) !== hole.source.src)) lost.push(hole.id);
+      if (!selector || selector.length > 512 || (hole.source.kind === "paint" && hole.source.layer === "background" && !emptyPaintBox(hole.source.el)) || (hole.source.kind === "image" && (hole.source.el.currentSrc || hole.source.el.src) !== hole.source.src)) lost.push(hole.id);
       else if (selector !== hole.source.selector) {
         hole.source.selector = selector;
         moved = true;
@@ -291,7 +308,7 @@ export const createHoles = (o: HolesOptions) => {
   };
 
   const place = (hole: Hole) => {
-    level?.addHole(hole.id, hole.rects);
+    level?.addHole(hole.id, hole.rects, hole.source.kind === "paint" ? { source: hole.source.sourceId, surface: "solid" } : undefined);
     const box = union(hole.rects);
     if (box) hole.catcher?.moveTo(box);
   };
@@ -330,7 +347,7 @@ export const createHoles = (o: HolesOptions) => {
     /** The level in play (first, and after each rescan): every open hole is cut into it. */
     setLevel(next: Level) {
       level = next;
-      for (const hole of holes.values()) level.addHole(hole.id, hole.rects);
+      for (const hole of holes.values()) next.addHole(hole.id, hole.rects, hole.source.kind === "paint" ? { source: hole.source.sourceId, surface: "solid" } : undefined);
     },
     /**
      * Opens a hole where a grab target is. Returns its id, or null when it can't be
@@ -424,6 +441,24 @@ export const createHoles = (o: HolesOptions) => {
       syncSheet();
       return hole.id;
     },
+    /** A paint mask never consumes clicks on a descendant or an overlapping layer. */
+    openPaint(source: PaintSourceRecord): number | null {
+      if (dropped || !source.el.isConnected || sourceOf(source.el) !== source.sourceId ||
+          (source.layer === "background" && !emptyPaintBox(source.el)) ||
+          selectorOf(source.el) !== source.selector || source.selector.length > 512 ||
+          !HOLE_SELECTOR.test(source.selector) || !opaquePaint(source.color) ||
+          !["background", "top", "right", "bottom", "left"].includes(source.layer) ||
+          !validHoleRect(source.whole) || [...holes.values()].some((h) => h.source.kind !== "text" && h.source.el === source.el)) {
+        refused++;
+        return null;
+      }
+      const hole: Hole = { id: nextId++, source: { ...source }, rects: [{ ...source.whole }], catcher: null };
+      holes.set(hole.id, hole);
+      place(hole);
+      syncSheet();
+      return hole.id;
+    },
+    paintAvailable: (el: Element) => ![...holes.values()].some((h) => h.source.kind !== "text" && h.source.el === el),
     ruleMasked: (el: Element) => [...holes.values()].some((h) => h.source.kind === "rule" && h.source.el === el),
     close,
     pooledRemaining: pool.remaining,
@@ -432,7 +467,7 @@ export const createHoles = (o: HolesOptions) => {
     box: (id: number): PageBox | null => union(holes.get(id)?.rects ?? []),
     /** Whether a point is inside any hole (that spot can't be grabbed again). */
     contains(x: number, y: number): boolean {
-      for (const hole of holes.values()) for (const r of hole.rects) if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return true;
+      for (const hole of holes.values()) if (hole.source.kind !== "paint") for (const r of hole.rects) if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return true;
       return false;
     },
     /** Whether anything in `boxes` is in the hole (healing waits until it's clear). */
@@ -455,7 +490,9 @@ export const createHoles = (o: HolesOptions) => {
           lost.push(hole.id);
           continue;
         }
-        measured.push({ hole, selector, rects: measure(hole.source) });
+        const rects = measure(hole.source);
+        if (hole.source.kind === "paint" && !rects.length) { lost.push(hole.id); continue; }
+        measured.push({ hole, selector, rects });
       }
       // Called in the same observer delivery, after ALL geometry reads.
       return () => {
@@ -464,7 +501,7 @@ export const createHoles = (o: HolesOptions) => {
         // layout lane is still measuring the rest of the page.
         const pooled = new Map<number, HoleRect[]>();
         for (const { hole, rects } of measured) {
-          if (holes.get(hole.id) === hole && !hole.catcher) pooled.set(hole.id, rects);
+          if (holes.get(hole.id) === hole && !hole.catcher && hole.source.kind !== "paint") pooled.set(hole.id, rects);
         }
         if (!pool.replace(pooled)) throw new Error("source-hole rectangle budget exceeded on reflow");
         for (const { hole, selector, rects } of measured) {

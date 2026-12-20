@@ -71,6 +71,28 @@ verified simple surfaces first; complex paint that cannot be reproduced and
 restored stays non-destructive. Containment is separate from rigid cohesion,
 so contents can slide out of a broken, tilted shell.
 
+### U3.1 as built — flat paint preview
+
+`WXT_PAINT_FRACTURE=1` in playtest/e2e enables the earlier physical-web
+previews plus flat paint solids. Eligible blank, borderless, opaque-color
+boxes partition into four tiles; an exact single-side solid stroke on a
+text-bearing box partitions into three. Thin horizontal one-way strokes
+remain on P3. Each cohort has authored edge-adjacency bonds and detaches
+atomically through the existing material solver and source ledger. The
+collision hole is scoped by original source identity, exact rectangle and
+surface type; the adopted sheet masks the source without editing markup.
+Paint holes do not intercept clicks or claim text. Cohort healing restores
+the source once, not once per fragment.
+
+Decisions needing playtest: provisional flat panel toughness reuses the
+image mass-based threshold; stroke attachment scales with the measured
+short cross section. Multi-sided frames need explicit corner ownership,
+and backgrounds behind children need a selective paint mask and scanner
+candidate independent of solid geometry. Neither is approximated here.
+No containment/spill, attached-paint grabbing or universal carry tuning yet.
+The flag is off in ordinary builds. Chromium visual and timing gates remain
+a checkpoint, not asserted by the unit fixture.
+
 ## U4 — shared material operations
 
 Generalize lifting and throwing using material mass/capacity; migrate supported
