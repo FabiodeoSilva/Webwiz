@@ -289,3 +289,25 @@ it("rolls back a refused multi-atom extraction without losing an earlier owner c
   expect(claimGrab(ledger, live, physics, "grab", affected)).toBe(true);
   expect([...live.keys()]).toEqual(["c"]);
 });
+
+it("S2b whole-image extraction and tiled fracture share one source claim",()=>{
+  const {physics,ledger}=line();
+  const atoms=Array.from({length:4},(_,i)=>({key:`image:${i}`,x:100+20*(i%2),y:100+20*Math.floor(i/2),w:20,h:20,
+    sourceSpan:{block:"image:1",start:i,end:i+1}}));
+  const id=physics.addCompound(atoms,undefined,{propKind:"image",fracture:{mode:"shatter",count:4,threshold:{basis:"contact-attachment"}}})!;
+  const live=new Map<string,LiveAtom>(atoms.map(a=>[a.key,{key:a.key,interval:a.sourceSpan}]));
+  expect(physics.takeAtoms([atoms[0]!.key])).toBe(false);
+  expect(physics.atoms(id)).toHaveLength(4);
+  const span={block:"image:1",start:0,end:16};
+  expect(claimGrab(ledger,live,physics,"whole",span)).toBe(true);
+  expect(live.size).toBe(0);
+  expect(physics.compounds().attached).not.toContain(id);
+  const body=physics.addProp({kind:"image",x:110,y:110,w:40,h:40,matter:{key:"whole",sourceSpan:span}})!;
+  expect(body).not.toBeNull();
+  expect(physics.addCompound(atoms)).toBeNull();
+  expect(ledger.ownerOf(atoms[3]!.sourceSpan)).toBe("whole");
+  physics.removeProp(body);
+  ledger.release("whole");
+  expect(physics.addCompound(atoms)).not.toBeNull();
+  expect(ledger.ownerOf(span)).toBeNull();
+});
