@@ -16,3 +16,5 @@ export type { Ability, ClassifierRule, GrabGranularity, Material, PiecePhysics, 
 export * from "./physics.js";
 
 export * from "./matter.js";
+
+export * from "./support.js";

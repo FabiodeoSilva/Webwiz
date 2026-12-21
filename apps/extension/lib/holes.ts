@@ -479,6 +479,7 @@ export const createHoles = (o: HolesOptions) => {
       return hole.id;
     },
     paintAvailable,
+    detachedFrameSides: (el: Element): PaintSourceRecord[] => [...holes.values()].flatMap((h) => h.source.kind === "paint" && h.source.frame && h.source.el === el ? [h.source] : []),
     frameMasked: (el: Element) => [...holes.values()].some((h) => h.source.kind === "paint" && !!h.source.frame && h.source.el === el),
     ruleMasked: (el: Element) => [...holes.values()].some((h) => h.source.kind === "rule" && h.source.el === el),
     close,

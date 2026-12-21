@@ -17,6 +17,7 @@ import { claimLoose, type Interval, type Ledger, type LiveAtom } from "./ledger"
 import { admissibleOf, isImageSource, isPaintSource, isRuleSource, recordSource, sourceIntact, type SourceRecord, type PaintSourceRecord } from "./source";
 import { matterOf } from "./matter";
 import { measureImage } from "./image-pieces";
+import { frameSupportNetwork, type FrameCohort } from "./frame-support";
 import { measurePaint } from "./paint-pieces";
 import { measureRule } from "./rule-pieces";
 
@@ -29,6 +30,8 @@ export type PiecesOptions = {
   paint?: boolean;
   paintAvailable?(source: PaintSourceRecord): boolean;
   paintFrames?(): boolean;
+  structureFrames?: boolean;
+  detachedFrameSides?(el: Element): readonly PaintSourceRecord[];
   frameMasked?(el: Element): boolean;
   propPhysics?: PropPhysics;
   imageOwner?(s: Solid): Element | null;
@@ -249,6 +252,7 @@ export const createPieces = (o: PiecesOptions) => {
 
   /** Every attached compound out of the simulation (those a fracture split off too). */
   const dropCompounds = (physics: Physics | null) => {
+    if (o.structureFrames) physics?.setSupportNetworks([]);
     for (const id of physics?.compounds().attached ?? []) physics!.removeCompound(id);
   };
 
@@ -281,12 +285,20 @@ export const createPieces = (o: PiecesOptions) => {
         const distance = (s: Solid) => Math.hypot(Math.max(s.x - c.x, c.x - s.x - s.w, 0), Math.max(s.y - c.y, c.y - s.y - s.h, 0));
         let n = 0;
         const frames = o.paint && o.paintFrames?.() === true;
+        const frameCohorts = new Map<number, FrameCohort[]>();
         const admit = (group: LiveWord[]) => {
           if (!group.length || n + group.length > Math.floor(o.tuning.maxPieces / 3) ||
               group.some((a) => live.has(a.key) || o.ledger.ownerOf(a.interval) !== null ||
                 (isPaintSource(a.source) ? o.paintAvailable?.(a.source) === false : o.taken(a.box)))) return false;
           const { atoms, assembly } = matterOf(group, materialPhysics, o.tuning);
-          if (physics.addCompound(atoms, undefined, assembly) === null) return false;
+          const compound = physics.addCompound(atoms, undefined, assembly);
+          if (compound === null) return false;
+          const source = group[0]?.source;
+          if (o.structureFrames && source && isPaintSource(source) && source.frame) {
+            const cohorts = frameCohorts.get(source.sourceId) ?? [];
+            cohorts.push({ source, compound, keys: group.map((a) => a.key) });
+            frameCohorts.set(source.sourceId, cohorts);
+          }
           for (const a of group) live.set(a.key, { ...a, unchanged: () => sourceIntact(a.source, generation) });
           n += group.length;
           return true;
@@ -309,6 +321,21 @@ export const createPieces = (o: PiecesOptions) => {
             if (!el || o.imageAvailable?.(el) === false) continue;
             admit(measurePaint(el, p, generation, emPx, true, o.frameMasked?.(el) === true));
           }
+        }
+        if (o.structureFrames) {
+          const discard = (cohorts: readonly FrameCohort[]) => {
+            for (const c of cohorts) {
+              physics.removeCompound(c.compound);
+              for (const key of c.keys) live.delete(key);
+            }
+          };
+          const networks = [];
+          for (const cohorts of frameCohorts.values()) {
+            const network = frameSupportNetwork(cohorts, o.detachedFrameSides?.(cohorts[0]!.source.el) ?? []);
+            if (network) networks.push(network);
+            else discard(cohorts); // merged, unmeasured, or outside the budget: no speculative collapse
+          }
+          if (!physics.setSupportNetworks(networks)) for (const cohorts of frameCohorts.values()) discard(cohorts);
         }
       }
       const remaining = o.tuning.maxPieces - live.size;
@@ -427,7 +454,7 @@ export const createPieces = (o: PiecesOptions) => {
      * checks has the zone read again. DOM reads only, never layout: inside the frame.
      */
     admissible(sheet: boolean): Set<string> {
-      const candidates = [...live.values()].filter((w) => isPaintSource(w.source) ? o.paintAvailable?.(w.source) !== false && o.imageAvailable?.(w.source.el) !== false : !isImageSource(w.source) || o.imageAvailable?.(w.source.el) !== false);
+      const candidates = [...live.values()].filter((w) => isPaintSource(w.source) ? !(o.structureFrames && dirty && w.source.frame) && o.paintAvailable?.(w.source) !== false && o.imageAvailable?.(w.source.el) !== false : !isImageSource(w.source) || o.imageAvailable?.(w.source.el) !== false);
       const { admissible, failed } = admissibleOf(candidates, { ledger: o.ledger, sheet, generation });
       if (failed.length > 0) dirty = true;
       return admissible;

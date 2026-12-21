@@ -17,7 +17,7 @@ const kick = { from: { x: 90, y: 145 }, to: { x: 110, y: 145 }, v: { x: 700, y: 
 const cleanup: (() => void)[] = [];
 afterEach(() => { for (const f of cleanup.splice(0)) f(); vi.restoreAllMocks(); document.body.replaceChildren(); document.adoptedStyleSheets = []; });
 
-const fixture = (side: boolean, enabled = true, frame = false) => {
+const fixture = (side: boolean, enabled = true, frame = false, structures = false, omitBottom = false) => {
   const root = document.body.appendChild(document.createElement("article"));
   const el = root.appendChild(document.createElement("div"));
   if (side) el.textContent = "Live text";
@@ -32,13 +32,13 @@ const fixture = (side: boolean, enabled = true, frame = false) => {
   const frameGeometry = rulesOf(boxSolids({ left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h },
     { background: false, top: 2, right: 4, bottom: 2, left: 4 }, true, true));
   const newLevel = () => buildLevel({ platforms: frame ? [
-    ...frameGeometry.platforms.map((p) => ({ ...p, source: sourceOf(el) })),
+    ...(omitBottom ? frameGeometry.platforms.slice(0,1) : frameGeometry.platforms).map((p) => ({ ...p, source: sourceOf(el) })),
     { kind: "line", x0: 105, x1: 195, y: 125, blockId: 0, charStart: 0, charEnd: 9 },
   ] : [], solids: frame ? frameGeometry.solids.map((s) => ({ ...s, source: sourceOf(el) })) : [surface], width: 1000, height: 1000, contentEmPx: 16 });
   const level = newLevel();
   const layer = createDocumentLayer(document, "paint-fracture");
   const props = createProps({ doc: document, page: null, win: window, root, layer, room: new LocalRoomAuthority().as("local"), rules: CLASSIFIER_RULES,
-    physics: DEFAULT_PROP_PHYSICS, pieces: LETTER_PIECE_PHYSICS, paintFracture: enabled, paintFrames: () => frame, imageOwner: () => el, ruleOwner: () => el,
+    physics: DEFAULT_PROP_PHYSICS, pieces: LETTER_PIECE_PHYSICS, paintFracture: enabled, paintFrames: () => frame, structureFrames: structures, imageOwner: () => el, ruleOwner: () => el,
     gravityPx: DEFAULT_TUNING.gravity, now: () => 0, healAfterS: () => 2, send: () => {}, refused: () => {}, held: () => {},
     rest: async () => ({ ok: true, data: { rev: 1 } }), restRefused: () => {} });
   const wizard = createWorld(level, DEFAULT_TUNING, { x: 60, y: 125 }).wizard;
@@ -208,4 +208,53 @@ it("restores a single frame side without restoring its still-detached neighbor",
   holes.close(topId);
   expect(level.holed(level.platforms[0]!)).toBe(false);
   expect(document.adoptedStyleSheets).toHaveLength(0);
+});
+
+describe("U3.3 structural frame collapse", () => {
+  const bottomHit = { ...kick, from: { x:150, y:200 }, to:{x:150,y:180}, v:{x:0,y:-700} };
+  const rightHit = { ...kick, from: { x:210,y:145 }, to:{x:190,y:145}, v:{x:-700,y:0} };
+  it("retains a beam after one upright breaks, then collapses it with the last upright after a zone rebuild", () => {
+    const {props, level, root}=fixture(true,true,true,true);
+    const original=root.cloneNode(true);
+    expect(props.status().pieces.live).toBe(12);
+    expect(props.strike(kick).hit).toBe("piece");
+    expect(props.status()).toMatchObject({holes:{open:1},pieces:{loose:3}});
+    expect(level.holed(level.platforms[0]!)).toBe(false);
+    props.readLiveZone(); // first side is now an explicit owned mask, not presumed invisible
+    expect(props.status().pieces.live).toBe(9);
+    expect(props.strike(rightHit).hit).toBe("piece");
+    expect(props.status()).toMatchObject({holes:{open:3},pieces:{loose:9}});
+    expect(level.holed(level.platforms[0]!)).toBe(true);
+    expect(level.holed(level.platforms[1]!)).toBe(false);
+    expect(level.holed(level.platforms[2]!)).toBe(false);
+    expect(level.solidsIn(90,90,210,200)).toHaveLength(0);
+    expect(root.isEqualNode(original)).toBe(true);
+  });
+  it("refuses a base collapse if a single fragment would exceed the cap; publishes every side when allowed", () => {
+    const {props, level, root, newLevel}=fixture(true,true,true,true);
+    const original=root.cloneNode(true);
+    props.setDrawnCap(11);
+    expect(props.strike(bottomHit)).toMatchObject({hit:"piece",loose:null});
+    expect(props.status()).toMatchObject({holes:{open:0},pieces:{loose:0,live:12}});
+    expect(level.solidsIn(90,90,210,200)).toHaveLength(2);
+    props.setDrawnCap(30);
+    expect(props.strike(bottomHit).hit).toBe("piece");
+    expect(props.status()).toMatchObject({holes:{open:4},pieces:{loose:12}});
+    expect(level.platforms.map((p)=>level.holed(p))).toEqual([true,true,false]);
+    expect(level.solidsIn(90,90,210,200)).toHaveLength(0);
+    const mask=[...document.adoptedStyleSheets[0]!.cssRules].map((r)=>r.cssText).join("\n");
+    expect(mask).toContain(frameMaskUrl("rgb(20, 80, 100)",["top","right","bottom","left"]));
+    expect(root.isEqualNode(original)).toBe(true);
+    const next=newLevel();props.setLevel(next);
+    expect(props.status().holes.open).toBe(0);
+    expect(next.solidsIn(90,90,210,200)).toHaveLength(2);
+    expect(next.platforms.every((p)=>!next.holed(p))).toBe(true);
+  });
+  it("does not guess that an unmeasured support is destroyed",()=>{
+    const {props,level}=fixture(true,true,true,true,true);
+    expect(props.status().pieces.live).toBe(0);
+    props.strike(kick);
+    expect(props.status().holes.open).toBe(0);
+    expect(level.solidsIn(90,90,210,200)).toHaveLength(2);
+  });
 });

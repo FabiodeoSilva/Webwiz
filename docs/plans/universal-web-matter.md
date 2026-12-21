@@ -117,6 +117,37 @@ structural bonds and contents/spill are not in this slice. Browser pixel
 and timing checks are required at the preview checkpoint, including
 mask decode/paint latency and CSP behavior.
 
+### U3.3 as built — support routes and collapse
+
+`WXT_PAINT_STRUCTURES=1` in playtest/e2e implies U3.2. A support
+network is a bounded graph of complete detachable cohorts, separate from
+the bonds between the atoms inside each cohort. It supplies stable keys,
+rooted attachments, links, and current compound IDs (or explicit known
+detachment). The solver never sees HTML or frame-side names. A rooted
+node keeps its material strength; an unrooted node's strike threshold
+scales with surviving immediate routes to roots, excluding itself.
+A previously isolated restored node is weak, not automatically destroyed.
+
+The first authored structure is the verified uniform frame: the base
+anchors uprights; without a base uprights attach to the page; the top
+has alternate load paths through the uprights. A top without uprights is
+independently attached. Removing a support releases newly unsupported
+cohorts under gravity. Every side still shatters into three; reserve
+ALL newly loose bodies, atom identities and rectangle costs before any
+mutation. All events share a batch, and publication opens all cohort masks
+before rendering any fragment, rolling all masks/claims/bodies back on
+refusal.
+
+Missing geometry is **unknown**, not detached. Do not admit structural
+frames unless every measured side fits the current candidate budget, or
+its mask is explicitly open. Rebuild support networks on zone reads,
+and refuse frame fractures while the geometry/ownership cache is dirty.
+This deliberately excludes some large or partly scanned frames. The
+support solver is an approximate rooted-connectivity model, not stress
+analysis: no continuous deformation, hinge or bending simulation, no
+newly unsupported collapse on heal alone, no contents/spill. Threshold
+multipliers and the assigned frame roots are provisional playtest choices.
+
 ## U4 — shared material operations
 
 Generalize lifting and throwing using material mass/capacity; migrate supported

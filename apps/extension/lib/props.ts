@@ -39,7 +39,7 @@ import {
 import { JAY_CARRY_PX, createDebrisRenderer, planDebrisSurface, createPropView, isImageUrl, setPageLook, type DocumentLayer, type PageBox, type PageLook, type PropLook, type PropView, type DebrisAtom, type DebrisStats, type DebrisViewport } from "@webwiz/render";
 import { createPhysics, groundOf, type ClassifierRule, type FractureGate, type Hit, type Hitter, type Level, type Physics, type Platform, type Solid, type PropSurface, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
 import { createHoles, type HolesStatus } from "./holes";
-import { publishBody } from "./fracture";
+import { publishBody, publishCohorts } from "./fracture";
 import { commitDebrisPaint, rasterDebris } from "./debris-routing";
 import { claimGrab, createLedger } from "./ledger";
 import { healOnEpoch, near, pickAtCap, TOUCH_SLACK_PX } from "./piece-heal";
@@ -225,6 +225,7 @@ export type PropsOptions = {
   imageFracture?: boolean;
   paintFracture?: boolean;
   paintFrames?(): boolean;
+  structureFrames?: boolean;
   imageOwner?(s: Solid): Element | null;
   ruleOwner?(p: Platform): Element | null;
   /** Experimental playtest/e2e only; default keeps native selectable DOM props. */
@@ -293,6 +294,8 @@ export const createProps = (o: PropsOptions) => {
         paint: o.paintFracture === true,
         paintAvailable: holes.paintAvailable,
         paintFrames: o.paintFrames,
+        structureFrames: o.structureFrames,
+        detachedFrameSides: holes.detachedFrameSides,
         frameMasked: holes.frameMasked,
         propPhysics: o.physics,
         imageOwner: (s) => o.imageOwner?.(s) ?? null,
@@ -970,11 +973,24 @@ export const createProps = (o: PropsOptions) => {
       const source = words[0]?.source;
       const atoms = holes.batchPooled(() => {
         if (source && isSurfaceSource(source)) {
-          // One whole hole is necessary: the Level cannot remove quadrants
-          // of a solid independently. All tiles publish or none do.
-          if (words.length !== source.count || !words.every((w) => isSurfaceSource(w.source) && w.source.group === source.group)) return null;
-          const hole = isImageSource(source) ? holes.openImage(source) : holes.openPaint(source);
-          return hole === null ? null : words.map((word) => ({ word, hole, view: atomView(word) }));
+          // A structural cascade may release several distinct source cohorts.
+          // Publish every mask as one transaction, or weld all bodies back.
+          if (!words.every((w) => isSurfaceSource(w.source))) return null;
+          return publishCohorts(words, {
+            key: (w) => isSurfaceSource(w.source) ? w.source.group : "",
+            valid: (cohort) => {
+              const s = cohort[0]?.source;
+              return !!s && isSurfaceSource(s) && cohort.length === s.count &&
+                new Set(cohort.map((w) => w.key)).size === cohort.length &&
+                cohort.every((w) => isSurfaceSource(w.source) && w.source.kind === s.kind && w.source.group === s.group && w.source.count === s.count);
+            },
+            open: (cohort) => {
+              const s = cohort[0]!.source;
+              return isImageSource(s) ? holes.openImage(s) : isPaintSource(s) ? holes.openPaint(s) : null;
+            },
+            close: (hole) => holes.close(hole),
+            view: atomView,
+          });
         }
         return publishBody(words, {
           open: (word) => isRuleSource(word.source) ? holes.openRule(word.source, word.rects) : holes.openText(word.ranges, word.rects),

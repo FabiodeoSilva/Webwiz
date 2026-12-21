@@ -7,7 +7,7 @@ import { DEFAULT_PIECE_PHYSICS, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING } from "@we
 import { seededRng } from "@webwiz/protocol";
 import { FIXED_DT, buildLevel, createPhysics, createWorld, groundOf, step, type PlatformInput, type StrikeRecord } from "@webwiz/sim";
 import { claimGrab, claimLoose, createLedger, type LiveAtom } from "../lib/ledger";
-import { publishBody } from "../lib/fracture";
+import { publishBody, publishCohorts } from "../lib/fracture";
 import { healAtCap, healOnEpoch, useOf, type Box } from "../lib/piece-heal";
 import { createPieces } from "../lib/pieces";
 
@@ -244,4 +244,18 @@ describe("A1: atomic fracture on the host's side (decision record after #161, fi
       ["b", "view b"],
     ]);
   });
+});
+
+it("rolls back every opened cohort when a late structural mask fails",()=>{
+  const words=["a:0","b:0","a:1","b:1"];
+  const key=(w:string)=>w.split(":")[0]!;
+  const opened=new Set<number>(); const views:string[]=[];
+  let next=1;
+  const out=publishCohorts(words,{key,valid:(g)=>g.length===2,
+    open:(g)=>key(g[0]!)==="b"?null:(opened.add(next),next++),
+    close:(h)=>opened.delete(h),view:(w)=>(views.push(w),w)});
+  expect(out).toBeNull();expect(opened.size).toBe(0);expect(views).toEqual([]);
+  const success=publishCohorts(words,{key,valid:(g)=>g.length===2,open:()=>next++,close:()=>{},view:(w)=>w});
+  expect(success?.map((a)=>a.word)).toEqual(words);
+  expect(success?.map((a)=>a.hole)).toEqual([2,3,2,3]);
 });

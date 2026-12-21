@@ -22,6 +22,7 @@ import { SPEED_CAP_EM_S } from "@webwiz/protocol";
 import type { Level } from "./level.js";
 import { FIXED_DT, type PropSurface } from "./world.js";
 
+import { planSupportLoss, validSupportNetwork, type SupportNetwork } from "./support.js";
 import { PX_PER_M, attachmentStrength, bondMass, cohesionStrength, bondAxialSpeed, defaultMatterMaterial, matterMass, progressiveMatter, shatterThreshold, validMatterAssembly, validMatterMaterial, type MatterAssembly, type MatterMaterial } from "./matter.js";
 import { resolveBonds, componentsOf, bondsWithin, planGraphImpact, worstGraphBond, type GraphAtom, type ResolvedBond } from "./matter-graph.js";
 export { PX_PER_M } from "./matter.js";
@@ -452,6 +453,45 @@ export const createPhysics = (opts: PhysicsOptions) => {
   const graphAtoms = (atoms: readonly Atom[]): GraphAtom[] => atoms.map((a) => ({ ...a, x: a.lx, y: a.ly }));
   const runsOf = (atoms: readonly Atom[], bonds: readonly ResolvedBond[]) => componentsOf(atoms,bonds);
   const compounds = new Map<number, Compound>();
+  // Replaced as a whole by the live-zone admission pass. A missing ID is
+  // unknown, never evidence of a destroyed support; null is explicit absence.
+  const supportOf = new Map<number, SupportNetwork>();
+  const setSupportNetworks = (networks: readonly SupportNetwork[]): boolean => {
+    if (networks.length > 64) return false;
+    const next = new Map<number, SupportNetwork>();
+    for (const input of networks) {
+      if (!validSupportNetwork(input)) return false;
+      const network: SupportNetwork = { nodes: input.nodes.map((n) => ({ ...n })), bonds: input.bonds.map((b) => ({ ...b })) };
+      for (const n of network.nodes) if (n.compound !== null) {
+        const c = compounds.get(n.compound);
+        if (!c || c.loose || c.assembly.fracture.mode !== "shatter" ||
+            c.atoms.length !== c.assembly.fracture.count || next.has(n.compound)) return false;
+        next.set(n.compound, network);
+      }
+    }
+    supportOf.clear();
+    for (const [id, network] of next) supportOf.set(id, network);
+    return true;
+  };
+  const supportPlan = (c: Compound): { strength: number; collapse: Compound[] } | null => {
+    const network = supportOf.get(c.id);
+    if (!network) return { strength: 1, collapse: [] };
+    const present = new Set<string>();
+    const byKey = new Map<string, Compound>();
+    for (const n of network.nodes) {
+      if (n.compound === null) continue;
+      const member = compounds.get(n.compound);
+      // A body removed after its successful shatter is an unknown at this
+      // point, not proof of a support collapse. The adapter rebuilds the graph.
+      if (!member) return null;
+      if (member.loose) continue;
+      if (member.assembly.fracture.mode !== "shatter" || member.atoms.length !== member.assembly.fracture.count) return null;
+      present.add(n.key); byKey.set(n.key, member);
+    }
+    const target = network.nodes.find((n) => n.compound === c.id)?.key;
+    const plan = target === undefined ? null : planSupportLoss(network, present, target);
+    return plan ? { strength: plan.strength, collapse: plan.collapse.map((k) => byKey.get(k)!) } : null;
+  };
   const pieceEvents: PieceEvent[] = [];
   const pieceTuning = (): PiecePhysics => {
     if (!opts.pieces) throw new Error("no live pieces in this physics");
@@ -634,6 +674,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
       if (c.loose) continue;
       const k = c.atoms.findIndex((a) => a.key === key);
       if (k < 0) continue;
+      if (supportOf.has(c.id)) return false; // a structural cohort is extracted whole or not at all
       const left = c.atoms.filter((_,j)=>j!==k);
       const index = new Map(c.atoms.map((a,i)=>[a.key,i]));
       const bonds = bondsWithin(c.bonds,left);
@@ -771,15 +812,24 @@ export const createPhysics = (opts: PhysicsOptions) => {
     const fracture = c.assembly.fracture;
     if (fracture.mode === "shatter") {
       const count = atoms.length;
-      const threshold = shatterThreshold(fracture, atoms, k);
-      if (count !== fracture.count || total <= threshold || !roomFor(count, atoms)) return { loose: null, taken: total };
-      for (const a of atoms) {
-        if (a.attached) pieceEvents.push({ kind: "cracked", atom: a.key });
-        a.attached = false;
-      }
-      for (const e of c.bonds) pieceEvents.push({ kind: "cut", a: e.a, b: e.b });
-      c.bonds = [];
-      settleRuns(c, runsOf(atoms,c.bonds), k, c.id);
+      const support = supportPlan(c);
+      if (!support) return { loose: null, taken: total };
+      const threshold = shatterThreshold(fracture, atoms, k) * support.strength;
+      const cascade = [c, ...support.collapse];
+      const releasing = cascade.flatMap((q) => q.atoms);
+      // Reserve the entire cascade before touching any flags, bonds, or body.
+      if (count !== fracture.count || total <= threshold || !roomFor(releasing.length, releasing)) return { loose: null, taken: total };
+      const shatter = (q: Compound, keep: number) => {
+        for (const a of q.atoms) {
+          if (a.attached) pieceEvents.push({ kind: "cracked", atom: a.key });
+          a.attached = false;
+        }
+        for (const e of q.bonds) pieceEvents.push({ kind: "cut", a: e.a, b: e.b });
+        q.bonds = [];
+        settleRuns(q, runsOf(q.atoms,q.bonds), keep, c.id);
+      };
+      shatter(c, k);
+      for (const q of support.collapse) shatter(q, 0);
       const free = impulseOf(r, n, bodyAt(c.body, at, n).inv, { x: 0, y: 0 });
       const share = Math.min(total - threshold, free ? Math.hypot(free.x, free.y) : 0) / total;
       if (share > 0) c.body.applyLinearImpulse({ x: m(blow.x * share), y: m(blow.y * share) }, { x: m(at.x), y: m(at.y) }, true);
@@ -1402,6 +1452,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     surfaces,
     push,
     addCompound,
+    setSupportNetworks,
     removeCompound,
     takeAtom,
     reattach,
