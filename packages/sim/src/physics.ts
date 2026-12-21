@@ -107,6 +107,8 @@ export type StrikeResult =
 const GROUP_PROP = 0x0002;
 const GROUP_PIECE = 0x0004;
 const MASK_ALL = 0xffff;
+// Kinematic hand motion must not impart impulses to loose debris.
+const MASK_CARRIED = 0;
 
 type Geometry = { kind: "platform" | "solid" | "wall"; id: number; /** A platform piece's span (holes cut platforms, ADR-023). */ x0?: number; x1?: number };
 type PropData = { prop: number };
@@ -1003,7 +1005,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
       friction: physics.friction,
       restitution: physics.restitution,
       filterCategoryBits: GROUP_PROP,
-      filterMaskBits: MASK_ALL & ~GROUP_PIECE, // carried: never a piece
+      filterMaskBits: MASK_CARRIED, // no impulses while following the hand
       userData: { prop: id } satisfies PropData,
     });
     props.set(id, { id, kind: p.kind, w: p.w, h: p.h, body, mode: "carried" });
@@ -1020,7 +1022,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
   const carry = (id: number, x: number, y: number): void => {
     const prop = get(id);
     if (prop.mode !== "carried") {
-      maskOf(prop, MASK_ALL & ~GROUP_PIECE);
+      maskOf(prop, MASK_CARRIED);
       prop.mode = "carried";
       prop.body.setBullet(false);
       prop.body.setType("kinematic");
