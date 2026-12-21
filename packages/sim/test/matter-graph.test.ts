@@ -17,6 +17,23 @@ const hit=(x:number,y:number,dir:1|-1)=>({from:{x:x-dir*30,y},to:{x,y},v:{x:dir*
 const keys=(p:ReturnType<typeof scene>,id:number)=>p.atoms(id).map((a)=>a.key).sort();
 
 describe("U2 physical bond network",()=>{
+  it("charges a shared mask once across a shattering cohort, including zero-cost paint masks", () => {
+    const run = (cost: number, rects: number, grouped: boolean) => {
+      const p = scene();
+      const atoms = [a("a",100,100),a("b",120,100),a("c",140,100)];
+      p.addCompound(atoms, undefined, { propKind: "word", fracture: { mode: "shatter", count: 3, threshold: { basis: "contact-attachment" } } });
+      p.strike(hit(100,100,1), { ...gate(atoms,3), budget: { bodies: 3, atoms: 3, rects },
+        rectsByAtom: new Map(atoms.map((a) => [a.key,cost])),
+        ...(grouped ? { rectGroupByAtom: new Map(atoms.map((a) => [a.key,"shared"])) } : {}) });
+      return p.takeEvents().filter((e) => e.kind === "loose").flatMap((e) => e.atoms).sort();
+    };
+    expect(run(1,0,true)).toEqual([]);
+    expect(run(1,1,true)).toEqual(["a","b","c"]);
+    expect(run(1,1,false)).toEqual([]);
+    expect(run(0,0,true)).toEqual(["a","b","c"]);
+    expect(run(0,0,false)).toEqual([]);
+  });
+
   it("releases a 2D component intact when its sole page support cracks",()=>{
     const p=scene();
     const atoms=[a("top",100,100),a("bottom",100,120),a("side",120,120)];

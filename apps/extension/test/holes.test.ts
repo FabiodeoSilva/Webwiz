@@ -76,6 +76,35 @@ describe("holes (H2 follow-ups)", () => {
     layer.destroy();
   });
 
+  it("a measured text hole cuts only its own block, even across level rebuilds", () => {
+    const { holes, p, layer } = setup(0);
+    const range = document.createRange();
+    range.selectNodeContents(p);
+    const source = sourceOf(p)!;
+    const makeLevel = () => buildLevel({ platforms: [
+      { x0: 0, x1: 30, y: 5, kind: "line", blockId: 0, charStart: 0, charEnd: 10, source },
+      { x0: 0, x1: 30, y: 5, kind: "line", blockId: 1, charStart: 0, charEnd: 10, source: sourceOf(document.body) },
+      { x0: 0, x1: 30, y: 5, kind: "rule", blockId: -1, charStart: 0, charEnd: 0, source },
+    ], solids: [{ x: 10, y: 0, w: 10, h: 10, blockId: -1, source }], width: 100, height: 100, contentEmPx: 16 });
+    const first = makeLevel();
+    holes.setLevel(first);
+    const id = holes.openText([range], [{ x: 10, y: 0, w: 10, h: 10 }], source)!;
+    const check = (level: ReturnType<typeof makeLevel>) => {
+      expect(level.piecesOf(level.platforms[0]!)).toEqual([[0,10],[20,30]]);
+      expect(level.piecesOf(level.platforms[1]!)).toEqual([[0,30]]);
+      expect(level.piecesOf(level.platforms[2]!)).toEqual([[0,30]]);
+      expect(level.solidsIn(0,0,30,10)).toHaveLength(1);
+    };
+    check(first);
+    const rebuilt = makeLevel();
+    holes.setLevel(rebuilt);
+    check(rebuilt);
+    holes.close(id);
+    expect(rebuilt.piecesOf(rebuilt.platforms[0]!)).toEqual([[0,30]]);
+    holes.dispose();
+    layer.destroy();
+  });
+
   it("reads pooled reflow without publishing hit geometry until the layout lane commits", () => {
     const { holes, p, layer } = setup(0);
     const range = document.createRange();

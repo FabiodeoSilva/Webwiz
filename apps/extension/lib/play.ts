@@ -546,7 +546,7 @@ export const startPlay = (o: PlayOptions) => {
         // Read phase: no DOM writes. Snapshot each operation before publishing
         // anything, even if a scan completes or several holes are remeasured.
         const publishScan = scanning ? scanWork() : undefined;
-        if (o.props.liveZoneDue()) o.props.readLiveZone();
+        if (!pending && !swapPending && o.props.liveZoneDue()) o.props.readLiveZone();
         const publishHoles = relayoutProps && !scanning ? o.props.prepareRelayout() : undefined;
         const publishTarget = world && o.targeting.due(world.wizard)
           ? o.targeting.prepareFrame(world.wizard, world.level) : undefined;
@@ -758,8 +758,17 @@ export const startPlay = (o: PlayOptions) => {
   });
   resizes.observe(o.root);
   disposables.add(() => resizes.disconnect());
-  const appearance = new MutationObserver(() => requestRescan("layout", "appearance"));
-  appearance.observe(doc.documentElement, { attributes: true, attributeFilter: ["class"] });
+  const appearance = new MutationObserver(() => requestRescan("content", "appearance"));
+  // Paint-only changes need not resize the root. Do not reuse cached line
+  // geometry for appearance changes, even if a block's outer box is unchanged.
+  const appearanceAttributes = ["class", "style", "hidden", "open", "dir", "width", "height", "src", "srcset", "sizes"];
+  appearance.observe(o.root, { attributes: true, subtree: true, attributeFilter: appearanceAttributes });
+  if (doc.body !== o.root) appearance.observe(doc.body, { attributes: true, attributeFilter: appearanceAttributes });
+  if (doc.documentElement !== o.root) appearance.observe(doc.documentElement, { attributes: true, attributeFilter: appearanceAttributes });
+  if (doc.head) appearance.observe(doc.head, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["href", "media", "disabled", "rel"] });
+  disposables.listen(doc, "load", (e) => {
+    if ((e.target as Element | null)?.localName === "link") requestRescan("content", "appearance");
+  }, { capture: true });
   disposables.add(() => appearance.disconnect());
   const content = new MutationObserver(() => requestRescan("content", "content"));
   content.observe(o.root, { childList: true, subtree: true, characterData: true });

@@ -46,6 +46,8 @@ export type PaintSourceRecord = {
   el: HTMLElement;
   selector: string;
   layer: PaintLayer;
+  /** A solid horizontal stroke, not a rectangular panel. */
+  stroke?: boolean;
   /** Measured uniform frame, corners allocated to horizontal strokes. */
   frame?: FrameWidths;
   collision?: "solid" | "rule";

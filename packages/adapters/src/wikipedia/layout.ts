@@ -801,7 +801,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
       useDensity = "B";
     }
     const options = { blockId: (o.blockBase ?? 0) + b.index, textLength: b.text.length, density: useDensity, scrollX: 0, scrollY: 0 };
-    const found = geometryOf(density) === "visible" && b.spans ? visiblePlatforms(groupLines(parts), parts, options) : blockPlatforms(groupLines(parts), options);
+    const found = (geometryOf(density) === "visible" && b.spans ? visiblePlatforms(groupLines(parts), parts, options) : blockPlatforms(groupLines(parts), options)).map((p) => ({ ...p, source: sourceOf(elementOf(b)) }));
     const clipped =
       geometryOf(density) === "visible"
         ? found.filter((p) => p.x1 > 0 && p.x0 < pageWidth).flatMap((p) => clipToSolidsAll(p, solids)) // text placed off the page isn't drawn

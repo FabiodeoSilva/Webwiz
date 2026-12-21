@@ -142,6 +142,8 @@ export type FractureGate = {
   budget: { bodies: number; atoms: number; rects?: number };
   /** Measured source rectangle cost by atom; required when rects is finite. */
   rectsByAtom?: ReadonlyMap<string, number>;
+  /** Shared mask identity; a group costs once per gate. Zero is valid only for an explicit unpooled mask group. */
+  rectGroupByAtom?: ReadonlyMap<string, string>;
 };
 const OPEN_GATE: FractureGate = { admissible: { has: () => true }, budget: { bodies: Infinity, atoms: Infinity } };
 
@@ -552,7 +554,9 @@ export const createPhysics = (opts: PhysicsOptions) => {
   let gate: FractureGate = OPEN_GATE;
   let budgetLeft = { bodies: Infinity, atoms: Infinity, rects: Infinity };
   let capacityDemand: { bodies: number; atoms: number; rects: number } | null = null;
+  const reservedRectGroups = new Set<string>();
   const open = (g: FractureGate | undefined) => {
+    reservedRectGroups.clear();
     capacityDemand = null;
     gate = g ?? OPEN_GATE;
     budgetLeft = { ...gate.budget, rects: gate.budget.rects ?? Infinity };
@@ -561,11 +565,18 @@ export const createPhysics = (opts: PhysicsOptions) => {
   const rectCost = (atoms: readonly Atom[]): number => {
     if (budgetLeft.rects === Infinity) return 0;
     let total = 0;
+    const groups = new Map<string, number>();
     for (const a of atoms) {
       const n = gate.rectsByAtom?.get(a.key);
-      if (n === undefined || !Number.isSafeInteger(n) || n <= 0) return Infinity;
-      total += n;
+      const group = gate.rectGroupByAtom?.get(a.key);
+      if (n === undefined || !Number.isSafeInteger(n) || n < 0 || (n === 0 && !group)) return Infinity;
+      if (group) {
+        const prior = groups.get(group);
+        if (prior !== undefined && prior !== n) return Infinity;
+        groups.set(group, n);
+      } else total += n;
     }
+    for (const [group, n] of groups) if (!reservedRectGroups.has(group)) total += n;
     return total;
   };
   /** Room for loose bodies with `atoms` atoms in all, all admissible: under the cap, and in the budget. */
@@ -710,6 +721,10 @@ export const createPhysics = (opts: PhysicsOptions) => {
     budgetLeft.bodies -= 1;
     budgetLeft.atoms -= c.atoms.length;
     budgetLeft.rects -= rectCost(c.atoms);
+    for (const a of c.atoms) {
+      const group = gate.rectGroupByAtom?.get(a.key);
+      if (group) reservedRectGroups.add(group);
+    }
     c.loose = true;
     c.body.setType("dynamic");
     buildFixtures(c);

@@ -15,7 +15,7 @@ export type PlatformInput = {
   charEnd: number;
   /** A line of text (presets A and C), a block's top edge (preset B), or a thin drawn rule (ADR-023, decision 4: blockId −1, no characters). */
   kind: PlatformKind;
-  /** A rule's source element, stable across rescans (B2-05: a ledge's identity); absent when unknown. */
+  /** Source element, stable across rescans (B2-05: a ledge's identity and scoped text holes); absent when unknown. */
   source?: number;
 };
 export type Platform = PlatformInput & { readonly id: number };
@@ -39,7 +39,7 @@ export type Solid = SolidInput & { readonly id: number };
 export type HoleRect = { x: number; y: number; w: number; h: number };
 
 /** Optional scope for a detached paint layer: never cut overlapping text or another owner. */
-export type HoleScope = { source: number; surface: "solid" | "rule" | "rule-span" };
+export type HoleScope = { source: number; surface: "solid" | "rule" | "rule-span" | "text" };
 
 export type LevelInput = {
   platforms: readonly PlatformInput[];
@@ -131,9 +131,9 @@ export const buildLevel = (input: LevelInput): Level => {
   const cutting = (p: Platform): [number, number][] => {
     const spans: [number, number][] = [];
     for (const { rects, scope } of holes.values()) {
-      if (scope && (scope.surface === "solid" || p.kind !== "rule" || p.source !== scope.source)) continue;
+      if (scope && (scope.surface === "solid" || p.source !== scope.source || (scope.surface === "text" ? p.kind === "rule" : p.kind !== "rule"))) continue;
       for (const r of rects) {
-        if (scope && (Math.abs(p.y - r.y) > 0.25 ||
+        if (scope && scope.surface !== "text" && (Math.abs(p.y - r.y) > 0.25 ||
           (scope.surface === "rule-span"
             ? r.x < p.x0 - 0.25 || r.x + r.w > p.x1 + 0.25
             : Math.abs(p.x0 - r.x) > 0.25 || Math.abs(p.x1 - r.x - r.w) > 0.25))) continue;

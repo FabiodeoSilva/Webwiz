@@ -23,10 +23,10 @@ export const paintRect = (box: PageBox, layer: PaintLayer, thickness: number, fr
   }
 };
 
-export const paintTiles = (box: PageBox, layer: PaintLayer): PageBox[] => {
+export const paintTiles = (box: PageBox, layer: PaintLayer, stroke = false): PageBox[] => {
   if (!validHoleRect(box)) return [];
-  const rows = layer === "background" ? 2 : layer === "left" || layer === "right" ? 3 : 1;
-  const cols = layer === "background" ? 2 : rows === 1 ? 3 : 1;
+  const rows = layer === "background" && !stroke ? 2 : layer === "left" || layer === "right" ? 3 : 1;
+  const cols = layer === "background" && !stroke ? 2 : rows === 1 ? 3 : 1;
   if (box.w / cols < 1 || box.h / rows < 1) return [];
   return Array.from({ length: rows * cols }, (_, i) => ({
     x: box.x + box.w * (i % cols) / cols, y: box.y + box.h * Math.floor(i / cols) / rows,
@@ -55,7 +55,7 @@ export const measurePaint = (el: Element, surface: Solid | Platform, generation:
   if (rule && surface.kind !== "rule") return [];
   const win = el.ownerDocument.defaultView;
   if (!win || !(el instanceof win.HTMLElement) || surface.source === undefined || sourceOf(el) !== surface.source ||
-      el.matches("html, body, hr, img, video, audio, canvas, iframe, object, embed, input, textarea, select") ||
+      el.matches("html, body, img, video, audio, canvas, iframe, object, embed, input, textarea, select") ||
       el.closest("a, button, label, form, [contenteditable]:not([contenteditable=false]), table")) return [];
   const cs = win.getComputedStyle(el);
   if (cs.visibility !== "visible" || cs.opacity !== "1" || cs.transform !== "none" || cs.clipPath !== "none" ||
@@ -102,13 +102,17 @@ export const measurePaint = (el: Element, surface: Solid | Platform, generation:
   } else return [];
   if (!opaquePaint(color) || !validHoleRect(measured) ||
       (!rule && (!close(measured.x, surface.x) || !close(measured.y, surface.y) || !close(measured.w, surface.w) || !close(measured.h, surface.h)))) return [];
+  // Thick, uniformly painted HRs are solid colliders. Keep that collision
+  // geometry and detach three thirds through the shared whole-paint mask.
+  const stroke = el.localName === "hr";
+  if (stroke && (rule || layer !== "background" || measured.h <= 4 || measured.w < 12 || measured.w <= measured.h)) return [];
   const selector = structuralPath(el.ownerDocument, el);
   if (!selector || selector.length > 512) return [];
   const group = `paint:${surface.source}:${layer}`;
   const whole = rule ? { x: surface.x0, y: surface.y, w: surface.x1 - surface.x0, h: measured.h } : { x: surface.x, y: surface.y, w: surface.w, h: surface.h };
-  const tiles = paintTiles(whole, layer);
+  const tiles = paintTiles(whole, layer, stroke);
   return tiles.map((tile, i) => {
-    const source: PaintSourceRecord = { kind: "paint", el, selector, sourceId: surface.source!, layer, color, generation, group, count: tiles.length, whole, ...(frame ? { frame } : {}), collision: rule ? "rule" : "solid" };
+    const source: PaintSourceRecord = { kind: "paint", el, selector, sourceId: surface.source!, layer, color, generation, group, count: tiles.length, whole, ...(stroke ? { stroke } : {}), ...(frame ? { frame } : {}), collision: rule ? "rule" : "solid" };
     return {
       key: `${group}:${i}`, group, interval: { block: group, start: i, end: i + 1 },
       anchor: { kind: "box", block: { fp: 0, occ: 0, sec: 0, ord: 0, quote: "" }, u: (tile.x - whole.x) / whole.w, v: (tile.y - whole.y) / whole.h },

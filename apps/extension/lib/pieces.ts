@@ -63,6 +63,8 @@ export type LiveWord = LiveAtom & {
   /** The platform (line) it sits on. */
   line: number;
   sourceSolid?: number;
+  /** Stable scanner block owner for text masks, inherited by graphemes. */
+  textSource?: number;
   /** P2: one original word per cohort; a missing interval always cuts the run. */
   group?: string;
   /** What it was read from (finding 6): its nodes, its text, the geometry generation. */
@@ -245,7 +247,7 @@ export const createPieces = (o: PiecesOptions) => {
         if (!snapshot) continue;
         const source = recordSource(ranges, generation);
         const unchanged = () => sourceIntact(source, generation); // DOM only, no layout read
-        out.set(key, { key, interval, unchanged, anchor, box: b, ranges, rects, snapshot, line: p.id, source });
+        out.set(key, { key, interval, unchanged, anchor, box: b, ranges, rects, snapshot, line: p.id, source, ...(p.source !== undefined ? { textSource: p.source } : {}) });
       }
     }
     const d = (t: LiveWord) => Math.hypot(t.box.x + t.box.w / 2 - c.x, t.box.y + t.box.h / 2 - c.y);
@@ -508,9 +510,18 @@ export const createPieces = (o: PiecesOptions) => {
       for (const key of admissible) {
         const word = live.get(key);
         if (!word || !word.rects.length || !word.rects.every(validHoleRect)) admissible.delete(key);
-        else costs.set(key, word.rects.length);
+        else costs.set(key, isPaintSource(word.source) ? 0 : isImageSource(word.source) ? 1 : word.rects.length);
       }
       return costs;
+    },
+    /** Surface cohorts publish one mask, not one per tile. Paint has no pooled catcher. */
+    rectGroups(admissible: ReadonlySet<string>): Map<string, string> {
+      const groups = new Map<string, string>();
+      for (const key of admissible) {
+        const source = live.get(key)?.source;
+        if (source && (isImageSource(source) || isPaintSource(source))) groups.set(key, `surface:${source.group}`);
+      }
+      return groups;
     },
     /** The page changed in a way that can move words (a mutation, a resize, a style or font change): no word read before may break until read again. */
     geometryChanged() {

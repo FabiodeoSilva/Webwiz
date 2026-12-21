@@ -375,7 +375,7 @@ export const createProps = (o: PropsOptions) => {
   const gate = (reserveOrdinary = 0): FractureGate => {
     const admissible = pieces && !holes.dropped() ? pieces.admissible(true) : new Set<string>();
     const rectsByAtom = pieces?.rectCosts(admissible) ?? new Map<string, number>();
-    return { admissible, rectsByAtom, budget: capacity(reserveOrdinary) };
+    return { admissible, rectsByAtom, rectGroupByAtom: pieces?.rectGroups(admissible) ?? new Map<string, string>(), budget: capacity(reserveOrdinary) };
   };
   /** The engine's takeAtom with this moment's gate: a grab's neighbours come off only as a strike's would. */
   const gated = (p: Physics | null) => (p ? { takeAtoms: (keys: readonly string[]) => {
@@ -1020,7 +1020,7 @@ export const createProps = (o: PropsOptions) => {
       const words = group.flatMap((l) => l.words);
       const atoms = holes.batchPooled(() => {
         if (!words.some((w) => isSurfaceSource(w.source))) return publishBody(words, {
-          open: (w) => isRuleSource(w.source) ? holes.openRule(w.source, w.rects) : holes.openText(w.ranges, w.rects),
+          open: (w) => isRuleSource(w.source) ? holes.openRule(w.source, w.rects) : holes.openText(w.ranges, w.rects, w.textSource),
           close: (hole) => holes.close(hole),
           view: atomView,
         });
@@ -1037,7 +1037,7 @@ export const createProps = (o: PropsOptions) => {
           open: (cohort) => {
             const w = cohort[0]!, s = w.source;
             return isImageSource(s) ? holes.openImage(s) : isPaintSource(s) ? holes.openPaint(s) :
-              isRuleSource(s) ? holes.openRule(s, w.rects) : holes.openText(w.ranges, w.rects);
+              isRuleSource(s) ? holes.openRule(s, w.rects) : holes.openText(w.ranges, w.rects, w.textSource);
           },
           close: (hole) => holes.close(hole),
           view: atomView,

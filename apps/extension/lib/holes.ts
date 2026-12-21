@@ -25,7 +25,7 @@ import { emptyPaintBox, type PaintSourceRecord, type ImageSourceRecord, type Rul
 import { opaquePaint, paintRect } from "./paint-pieces";
 import { frameMaskUrl } from "./frame-mask";
 
-type Source = { kind: "text"; ranges: Range[] } | { kind: "element"; el: Element; selector: string } | RuleSourceRecord | ImageSourceRecord | PaintSourceRecord;
+type Source = { kind: "text"; ranges: Range[]; textSource?: number } | { kind: "element"; el: Element; selector: string } | RuleSourceRecord | ImageSourceRecord | PaintSourceRecord;
 
 /** Preserve the unbroken spans of an empty HR via one clip polygon. Its top
  * edge connects the visible rectangles with zero-area bridges. No page text
@@ -324,9 +324,9 @@ export const createHoles = (o: HolesOptions) => {
   };
 
   // A visual mask removes only the collider of its own measured surface.
-  // Text ranges retain their existing geometry-based masking protocol.
+  // Measured text fragments also carry their block owner across rescans.
   const scopeOf = (source: Source): HoleScope | undefined => {
-    if (source.kind === "text") return undefined;
+    if (source.kind === "text") return source.textSource === undefined ? undefined : { source: source.textSource, surface: "text" };
     if (source.kind === "paint") return { source: source.sourceId, surface: source.collision ?? "solid" };
     return { source: sourceOf(source.el)!, surface: source.kind === "rule" ? "rule-span" : "solid" };
   };
@@ -401,7 +401,11 @@ export const createHoles = (o: HolesOptions) => {
           refused++;
           return null;
         }
-        source = { kind: "text", ranges };
+        const resolved = target.anchor && reading.table ? reading.table.resolve(target.anchor.block).index : null;
+        const block = resolved === null ? undefined : reading.blocks[resolved];
+        // A whole inline target can span several blocks; only scope an exact block or word.
+        const textSource = block && (target.word || block.el === target.el) ? sourceOf(block.el as Element) : undefined;
+        source = { kind: "text", ranges, ...(textSource !== undefined ? { textSource } : {}) };
       }
       const rects = measure(source);
       const box = union(rects);
@@ -422,12 +426,12 @@ export const createHoles = (o: HolesOptions) => {
      * leaves its hole the same step (docs/plans/physics.md, L2). Null when our sheet was
      * dropped or there's nothing to cut.
      */
-    openText(ranges: readonly Range[], rects: readonly HoleRect[]): number | null {
+    openText(ranges: readonly Range[], rects: readonly HoleRect[], textSource?: number): number | null {
       if (dropped || ranges.length === 0 || rects.length === 0) {
         refused++;
         return null;
       }
-      const hole: Hole = { id: nextId++, source: { kind: "text", ranges: [...ranges] }, rects: rects.map((r) => ({ ...r })), catcher: null };
+      const hole: Hole = { id: nextId++, source: { kind: "text", ranges: [...ranges], ...(textSource !== undefined ? { textSource } : {}) }, rects: rects.map((r) => ({ ...r })), catcher: null };
       if (!pool.set(hole.id, hole.rects)) {
         refused++;
         return null;

@@ -5,12 +5,31 @@ import { createDocumentLayer } from "@webwiz/render";
 import { buildLevel } from "@webwiz/sim";
 import { borderRulePaint, createHoles, ruleClip } from "../lib/holes";
 import { measureRule, ruleSegments } from "../lib/rule-pieces";
-import { isRuleSource, sourceIntact } from "../lib/source";
+import { isPaintSource, isRuleSource, sourceIntact } from "../lib/source";
+import { measurePaint } from "../lib/paint-pieces";
 import { createLedger } from "../lib/ledger";
 
 afterEach(() => { vi.restoreAllMocks(); document.adoptedStyleSheets = []; document.body.replaceChildren(); });
 
 describe("P3 standalone rule fragments", () => {
+  it("a thick flat HR keeps solid geometry and yields exactly three paint fragments", () => {
+    const hr = document.body.appendChild(document.createElement("hr"));
+    vi.spyOn(hr, "getBoundingClientRect").mockReturnValue(new DOMRect(100, 200, 96, 12));
+    const style = {
+      visibility: "visible", opacity: "1", transform: "none", clipPath: "none",
+      boxShadow: "none", filter: "none", borderRadius: "0px", borderImageSource: "none",
+      borderLeftWidth: "0px", borderRightWidth: "0px", borderTopWidth: "0px", borderBottomWidth: "0px",
+      backgroundImage: "none", backgroundClip: "border-box", backgroundColor: "rgb(100, 120, 130)", content: "normal",
+    } as CSSStyleDeclaration;
+    vi.spyOn(window, "getComputedStyle").mockReturnValue(style);
+    const solid = { id: 0, x: 100, y: 200, w: 96, h: 12, blockId: -1, source: sourceOf(hr) };
+    const atoms = measurePaint(hr, solid, 7, 16);
+    expect(atoms.map((a) => a.box)).toEqual([100,132,164].map((x) => ({ x, y: 200, w: 32, h: 12 })));
+    expect(atoms.every((a) => isPaintSource(a.source) && a.source.stroke && a.source.count === 3 && a.sourceSolid === solid.id)).toBe(true);
+    vi.mocked(window.getComputedStyle).mockReturnValue({ ...style, backgroundImage: "linear-gradient(red, blue)" } as CSSStyleDeclaration);
+    expect(measurePaint(hr, solid, 7, 16)).toEqual([]);
+  });
+
   it("measures actual thickness, matches scanner identity, and keeps stable fractions across the live zone", () => {
     const hr = document.body.appendChild(document.createElement("hr"));
     vi.spyOn(hr, "getBoundingClientRect").mockReturnValue(new DOMRect(100, 200, 96, 2));
