@@ -20,3 +20,5 @@ export * from "./matter.js";
 export * from "./support.js";
 
 export * from "./containment.js";
+
+export * from "./matter-source.js";

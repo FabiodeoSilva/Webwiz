@@ -16,6 +16,41 @@ const gate=(atoms:readonly NewAtom[],bodies:number):FractureGate=>({admissible:n
 const hit=(x:number,y:number,dir:1|-1)=>({from:{x:x-dir*30,y},to:{x,y},v:{x:dir*1000,y:0},mass:2});
 const keys=(p:ReturnType<typeof scene>,id:number)=>p.atoms(id).map((a)=>a.key).sort();
 
+describe("semantic matter identity", () => {
+  it("refuses duplicate keys and overlapping source spans before creating any body", () => {
+    const p=scene();
+    const word={...a("word",100,100),sourceSpan:{block:"text:0",start:0,end:4}};
+    const id=p.addCompound([word])!;
+    expect(p.addCompound([a("word",300,300)])).toBeNull();
+    expect(p.addCompound([{...a("letter",300,300),sourceSpan:{block:"text:0",start:1,end:2}}])).toBeNull();
+    expect(p.addCompound([a("new",400,400),a("new",420,400)])).toBeNull();
+    expect(p.compounds().attached).toEqual([id]);
+    expect(p.matterAt("word")).toMatchObject({body:id,phase:"attached",sourceSpan:word.sourceSpan});
+    p.removeCompound(id);
+    expect(p.matterAt("word")).toBeNull();
+    const reactivated=p.addCompound([{...word,x:180}])!;
+    expect(p.matterAt("word")).toMatchObject({body:reactivated,x:180,phase:"attached",sourceSpan:word.sourceSpan});
+  });
+
+  it("preserves source identity through release, carry, throw and restoration", () => {
+    const p=scene();
+    const sourceSpan={block:"text:0",start:0,end:1};
+    const atom={...a("glyph",100,100),sourceSpan};
+    const id=p.addCompound([atom])!;
+    sourceSpan.end=5; // admission owns its source record
+    expect(p.strike(hit(100,100,1))).toMatchObject({hit:"piece",loose:id});
+    expect(p.matterAt("glyph")).toMatchObject({body:id,phase:"dynamic",sourceSpan:{block:"text:0",start:0,end:1}});
+    expect(p.addCompound([{...a("copy",300,300),sourceSpan:{block:"text:0",start:0,end:1}}])).toBeNull();
+    p.carry(id,150,150);
+    expect(p.matterAt("glyph")).toMatchObject({body:id,phase:"carried"});
+    p.throwProp(id,300,0);
+    expect(p.matterAt("glyph")).toMatchObject({body:id,phase:"dynamic"});
+    p.removeProp(id);
+    expect(p.matterAt("glyph")).toBeNull();
+    expect(p.addCompound([{...atom,sourceSpan:{block:"text:0",start:0,end:1}}])).not.toBeNull();
+  });
+});
+
 describe("U2 physical bond network",()=>{
   it("charges a shared mask once across a shattering cohort, including zero-cost paint masks", () => {
     const run = (cost: number, rects: number, grouped: boolean) => {

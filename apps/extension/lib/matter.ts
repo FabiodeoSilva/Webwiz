@@ -19,7 +19,7 @@ export const matterOf = (words: readonly LiveWord[], physics: PropPhysics, tunin
         ? { fracture: { mode: "shatter", count: first.count, threshold: first.layer === "background" && !first.stroke ? { basis: "total-mass", speed: IMAGE_MATERIAL.fractureSpeed } : { basis: "contact-attachment" } }, propKind: "word", bonds: paintBonds(words) }
         : progressiveMatter();
   const atoms = words.map((w): NewAtom => ({
-    key: w.key, x: w.box.x + w.box.w / 2, y: w.box.y + w.box.h / 2, w: w.box.w, h: w.box.h,
+    key: w.key, sourceSpan: w.interval, x: w.box.x + w.box.w / 2, y: w.box.y + w.box.h / 2, w: w.box.w, h: w.box.h,
     material: isRuleSource(w.source)
       ? { ...base, attachmentFloorKg: base.attachmentFloorKg * w.box.h, bondFloorKg: 0 }
       : isPaintSource(w.source) && (w.source.layer !== "background" || w.source.stroke)

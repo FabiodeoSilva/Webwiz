@@ -22,7 +22,7 @@ const line = () => {
     { key: "b", x: 466, w: 44, start: 5, end: 10 },
     { key: "c", x: 518, w: 48, start: 11, end: 17 },
   ];
-  physics.addCompound(words.map((w) => ({ key: w.key, x: w.x, y: 311, w: w.w, h: 18 })));
+  physics.addCompound(words.map((w) => ({ key: w.key, x: w.x, y: 311, w: w.w, h: 18, sourceSpan: { block: "f:0", start: w.start, end: w.end } })));
   const live = new Map<string, LiveAtom>(words.map((w) => [w.key, { key: w.key, interval: { block: "f:0", start: w.start, end: w.end } }]));
   return { physics, live, ledger: createLedger(), words };
 };

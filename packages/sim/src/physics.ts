@@ -26,6 +26,7 @@ import { validContainment, type MatterContainment } from "./containment.js";
 import { planSupportLoss, validSupportNetwork, type SupportNetwork } from "./support.js";
 import { PX_PER_M, attachmentStrength, bondMass, cohesionStrength, bondAxialSpeed, defaultMatterMaterial, matterMass, progressiveMatter, shatterThreshold, validMatterAssembly, validMatterMaterial, type MatterAssembly, type MatterMaterial } from "./matter.js";
 import { resolveBonds, componentsOf, bondsWithin, planGraphImpact, worstGraphBond, type GraphAtom, type ResolvedBond } from "./matter-graph.js";
+import { sourceOverlap, validSourceSpan, type MatterSourceSpan } from "./matter-source.js";
 export { PX_PER_M } from "./matter.js";
 /** A contact counts as holding a body up when its normal points this close to straight up (cos of about 45°). */
 const SUPPORT_NORMAL = 0.7;
@@ -68,9 +69,16 @@ const PUSH_MAX_PX_S = 1000;
 export type NewProp = { kind: PropKind; x: number; y: number; w: number; h: number };
 
 /** A word of a live run (docs/plans/physics.md, P1): its key, centre and size, document px. */
-export type NewAtom = { key: string; x: number; y: number; w: number; h: number; material?: MatterMaterial; sourceSolid?: number };
+export type NewAtom = { key: string; x: number; y: number; w: number; h: number; material?: MatterMaterial; sourceSolid?: number; sourceSpan?: MatterSourceSpan };
 /** A live word where it is now: centre, size, angle, and whether its attachment to the page holds. */
 export type AtomState = { key: string; x: number; y: number; w: number; h: number; angle: number; attached: boolean };
+/** Read projection of existing matter, not another state store. Absent keys
+ * are not necessarily destroyed: dormant source matter has no solver body. */
+export type MatterState = AtomState & {
+  body: number;
+  phase: "attached" | "suspended" | "carried" | "dynamic" | "settled";
+  sourceSpan?: MatterSourceSpan;
+};
 /**
  * What happened to the live words this step (L3): an atom's attachment cracked; the
  * boundary between two atoms was cut; a compound came off the page (the same id, now
@@ -498,7 +506,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
   // part left with no attachment is loose: the same body and id, now dynamic, a prop
   // (L2). A loose compound splits the same way under its contact impulses.
   /** An atom: its place in its body (lx, ly) and on the page when it was welded there (hx, hy: its home, for reattach). */
-  type Atom = { key: string; lx: number; ly: number; hx: number; hy: number; w: number; h: number; mass: number; attached: boolean; material: MatterMaterial; sourceSolid?: number };
+  type Atom = { key: string; lx: number; ly: number; hx: number; hy: number; w: number; h: number; mass: number; attached: boolean; material: MatterMaterial; sourceSolid?: number; sourceSpan?: MatterSourceSpan };
   type Compound = { id: number; body: Body; atoms: Atom[]; loose: boolean; assembly: MatterAssembly; bonds: ResolvedBond[]; explicit: boolean };
   const graphAtoms = (atoms: readonly Atom[]): GraphAtom[] => atoms.map((a) => ({ ...a, x: a.lx, y: a.ly }));
   const runsOf = (atoms: readonly Atom[], bonds: readonly ResolvedBond[]) => componentsOf(atoms,bonds);
@@ -695,6 +703,25 @@ export const createPhysics = (opts: PhysicsOptions) => {
     const t = pieceTuning();
     if (atoms.length === 0 || attachedAtomCount() + atoms.length > t.maxPieces) return null;
     if (!validMatterAssembly(assembly) || (assembly.fracture.mode !== "progressive" && assembly.fracture.count !== atoms.length)) return null;
+    // Identity is global across active and detached compounds, not local to
+    // a bond graph. Source overlap also catches different granularities of
+    // the same matter (e.g. a word and one of its letters).
+    const occupied = new Set<string>();
+    const spans = new Map<string, MatterSourceSpan[]>();
+    const reserve = (a: Pick<NewAtom,"key"|"sourceSpan">): boolean => {
+      if (!a.key || occupied.has(a.key)) return false;
+      occupied.add(a.key);
+      const span = a.sourceSpan;
+      if (!span) return true;
+      if (!validSourceSpan(span)) return false;
+      const list = spans.get(span.block) ?? [];
+      if (list.some((s) => sourceOverlap(s,span))) return false;
+      list.push(span);
+      spans.set(span.block,list);
+      return true;
+    };
+    for (const c of compounds.values()) for (const a of c.atoms) if (!reserve(a)) return null;
+    if (!atoms.every(reserve)) return null;
     const fallback = defaultMatterMaterial(physics, t);
     const records: Atom[] = [];
     for (const [i, a] of atoms.entries()) {
@@ -704,7 +731,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
       const mass = matterMass(a.w, a.h, material);
       if (!(Number.isFinite(mass) && mass > 0)) return null;
       records.push({ key: a.key, lx: a.x, ly: a.y, hx: a.x, hy: a.y, w: a.w, h: a.h, mass, attached: attached?.[i] ?? true, material,
-        ...(a.sourceSolid !== undefined ? { sourceSolid: a.sourceSolid } : {}) });
+        ...(a.sourceSolid !== undefined ? { sourceSolid: a.sourceSolid } : {}),
+        ...(a.sourceSpan ? { sourceSpan: { ...a.sourceSpan } } : {}) });
     }
     // Caller-owned objects may be changed after addCompound. Copy fracture
     // data just as we copy geometry/material; replay never depends on aliases.
@@ -1662,6 +1690,19 @@ export const createPhysics = (opts: PhysicsOptions) => {
     strike,
     /** Every compound's atoms where they are now (attached or loose), by id. */
     atoms: atomsOf,
+    /** Locate the same atom across regrouping, release, carrying and splits. */
+    matterAt: (key: string): MatterState | null => {
+      for (const c of compounds.values()) {
+        const a = c.atoms.find((a) => a.key === key);
+        if (!a) continue;
+        const b = atomBox(c,a);
+        const phase = !c.loose ? (a.attached ? "attached" : "suspended")
+          : props.get(c.id)?.mode === "carried" ? "carried" : c.body.isAwake() ? "dynamic" : "settled";
+        return { key:a.key,x:b.x,y:b.y,w:a.w,h:a.h,angle:b.angle,attached:a.attached,body:c.id,phase,
+          ...(a.sourceSpan ? { sourceSpan:{ ...a.sourceSpan } } : {}) };
+      }
+      return null;
+    },
     /** Stable-key connections still present in a compound (debug/tests). */
     bonds: (id: number): {a:string;b:string}[] => (compounds.get(id)?.bonds ?? []).map(({a,b})=>({a,b})),
     /** Compound ids, attached ones then loose ones, each in id order. */
