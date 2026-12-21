@@ -328,6 +328,22 @@ describe("U3.4c hollow fixture platforms", () => {
     expect(feet(w)).toBeCloseTo(400);
     expect(groundOf(w.wizard)).toMatchObject({kind:"prop",id:7});
   });
+  it("holds and climbs a moving fixture ledge, preserving the fixture identity", () => {
+    const w=createWorld(level(),TUNING,{x:100-TUNING.wizardWidth,y:285});
+    w.surfaces=[fixture("ledge",100,180,300)];
+    w.wizard.vy=900;
+    step(w,[],FIXED_DT);
+    expect(w.wizard.contact).toMatchObject({kind:"ledge",surface:{kind:"prop",id:7,fixture:"ledge"}});
+    w.surfaces=[fixture("ledge",104,184,302,9)];
+    step(w,[],FIXED_DT);
+    expect(w.wizard.contact).toMatchObject({kind:"ledge",surface:{id:9,fixture:"ledge"}});
+    expect(w.wizard.x+w.wizard.w).toBeCloseTo(104);
+    expect(w.wizard.y).toBeCloseTo(302);
+    step(w,[{t:"jump",down:true}],FIXED_DT);
+    expect(groundOf(w.wizard)).toEqual({kind:"prop",id:9,fixture:"ledge"});
+    expect(feet(w)).toBeCloseTo(302);
+  });
+
   it("retains footing on a fixture which moves into a new body after a split",()=>{
     const w=createWorld(level(),TUNING,{x:100,y:350});
     w.surfaces=shell();

@@ -67,7 +67,7 @@ export type Ground = { kind: "platform"; id: number } | { kind: "solid"; id: num
 /** A wall's surface (ADR-025, decision 2): a solid's side, or the level's left or right edge. */
 export type WallSurface = { kind: "solid"; id: number } | { kind: "edge" };
 /** A ledge's surface: a solid's top corner, or the end of a line or rule. */
-export type LedgeSurface = { kind: "platform"; id: number } | { kind: "solid"; id: number };
+export type LedgeSurface = { kind: "platform"; id: number } | { kind: "solid"; id: number } | Extract<Ground, { kind: "prop" }>;
 /**
  * Which ledge it is, whatever its coordinates (B2-05): the end of a text block's line,
  * named by the block and the character at that end; or the corner of a solid or rule,
@@ -255,7 +255,7 @@ const landable = (world: World, p: Platform): boolean => {
 
 const surfaceOf = (world: World, id: number, fixture?: string): PropSurface | undefined =>
   world.surfaces.find((q) => fixture === undefined ? q.id === id && q.fixture === undefined : q.fixture === fixture);
-const propGround = (q: PropSurface): Ground => ({ kind:"prop", id:q.id, ...(q.fixture !== undefined ? { fixture:q.fixture } : {}) });
+const propGround = (q: PropSurface): Extract<Ground, { kind: "prop" }> => ({ kind:"prop", id:q.id, ...(q.fixture !== undefined ? { fixture:q.fixture } : {}) });
 const dropProp = (w: Wizard, q: { id: number; fixture?: string }) => {
   w.droppingProp = q.id;
   if (q.fixture !== undefined) w.droppingFixture = q.fixture;
@@ -360,7 +360,26 @@ const clearance = (world: World, x: number, feet: number, grownTop: number): boo
 /** Standing, or room to stand up where he is. */
 const canStand = (world: World): boolean => world.wizard.posture === "stand" || clearance(world, world.wizard.x, world.wizard.y + world.wizard.h, world.wizard.y);
 
-type LedgeHit = { x: number; y: number; side: -1 | 1; surface: LedgeSurface; edge: LedgeEdge; standX: number };
+type LedgeHit = { x: number; y: number; side: -1 | 1; surface: LedgeSurface; edge: LedgeEdge; standX: number; standY?: number };
+
+/** A real fixture endpoint, not the empty hull. The climb must fit on its
+ * actual upper edge, and a neighbouring tile must not turn a seam into a ledge. */
+const propLedge = (world: World, q: PropSurface, side: -1 | 1): LedgeHit | null => {
+  const { wizard: w, level } = world;
+  if (q.fixture === undefined || q.edge.length < 2 || w.droppingProp === q.id) return null;
+  const first = q.edge[0]!, last = q.edge.at(-1)!;
+  const [x,y] = side === 1 ? first : last;
+  const hangX = side === 1 ? x - w.w : x;
+  if (hangX < 0 || hangX + w.w > level.width || blocked(level, hangX,y,hangX+w.w,y+w.h)) return null;
+  if (world.surfaces.some((other) => other !== q && other.id === q.id &&
+    other.edge[0]![0] < hangX + w.w - TOUCH_PX && other.edge.at(-1)![0] > hangX + TOUCH_PX &&
+    Math.abs((footing({ ...w, x:hangX },other)?.y ?? Infinity) - y) < 1)) return null;
+  const inset = Math.min(w.w, last[0] - first[0]) / 2;
+  const standX = side === 1 ? x + inset - w.w / 2 : x - inset - w.w / 2;
+  const f = footing({ ...w, x:standX },q);
+  if (!f || f.steep !== 0 || !clearance(world,standX,f.y,f.y-w.h)) return null;
+  return { x,y,side,surface:propGround(q),edge:null,standX,standY:f.y };
+};
 
 /** The character at x along a platform (the inverse of anchor's xOf), rounded. */
 const charAt = (p: Platform, x: number): number =>
@@ -416,12 +435,22 @@ const ledgesIn = (world: World, y0: number, y1: number, reach: number): LedgeHit
     consider(s.x, s.y, 1, { kind: "solid", id: s.id }, edge, s.w);
     consider(s.x + s.w, s.y, -1, { kind: "solid", id: s.id }, edge, s.w);
   }
+  for (const q of world.surfaces) for (const side of [-1,1] as const) {
+    const h = propLedge(world,q,side);
+    if (h && h.y >= y0 - TOUCH_PX && h.y <= y1 + TOUCH_PX &&
+        Math.abs((side === 1 ? w.x+w.w : w.x)-h.x) <= reach + TOUCH_PX) hits.push(h);
+  }
   return hits;
 };
 
-/** The ledge he hangs from, found again: the same surface's end on the same side, where it was. */
-const ledgeStill = (world: World, c: Extract<Contact, { kind: "ledge" }>): LedgeHit | undefined =>
-  ledgesIn(world, c.corner.y, c.corner.y, 0).find((h) => h.side === c.side && h.surface.kind === c.surface.kind && h.surface.id === c.surface.id && Math.abs(h.x - c.corner.x) <= TOUCH_PX);
+/** A moving ledge follows its fixture identity, including a split into a new body. */
+const ledgeStill = (world: World, c: Extract<Contact, { kind: "ledge" }>): LedgeHit | undefined => {
+  if (c.surface.kind === "prop") {
+    const q = surfaceOf(world,c.surface.id,c.surface.fixture);
+    return q ? propLedge(world,q,c.side) ?? undefined : undefined;
+  }
+  return ledgesIn(world, c.corner.y, c.corner.y, 0).find((h) => h.side === c.side && h.surface.kind === c.surface.kind && h.surface.id === c.surface.id && Math.abs(h.x - c.corner.x) <= TOUCH_PX);
+};
 
 /**
  * A rescanned level, for a wizard not re-placed by his ground anchor: ground (but a
@@ -459,6 +488,7 @@ export const refindContact = (world: World): void => {
  */
 const ledgeAgain = (world: World, c: Extract<Contact, { kind: "ledge" }>): LedgeHit | null => {
   const { wizard: w, level } = world;
+  if (c.surface.kind === "prop") return ledgeStill(world,c) ?? null;
   const edge = c.edge;
   if (edge === null) return null;
   const ends: { x: number; y: number }[] = [];
@@ -527,9 +557,23 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
     w.contact = AIR;
     w.wallCoyote = 0;
   }
-  if (w.contact.kind === "ledge" && !ledgeStill(world, w.contact)) {
-    w.contact = AIR;
-    w.coyote = 0;
+  if (w.contact.kind === "ledge") {
+    const h = ledgeStill(world,w.contact);
+    if (!h) {
+      w.contact = AIR;
+      w.coyote = 0;
+    } else if (h.surface.kind === "prop") {
+      const x = h.side === 1 ? h.x-w.w : h.x;
+      // A moving grip must not carry the hanging wizard through a page solid.
+      if (blocked(level,Math.min(x,w.x),Math.min(h.y,w.y),Math.max(x,w.x)+w.w,Math.max(h.y,w.y)+w.h)) {
+        w.contact = AIR;
+        w.coyote = 0;
+        w.ledgeLock = t.ledgeLetGoLock;
+      } else {
+        w.x=x; w.y=h.y;
+        w.contact={kind:"ledge",side:h.side,surface:h.surface,edge:h.edge,corner:{x:h.x,y:h.y}};
+      }
+    }
   }
 
   w.jumpBuffer = pressed ? t.jumpBuffer : Math.max(0, w.jumpBuffer - dt);
@@ -550,13 +594,13 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
       w.jumpBuffer = 0; // one action per keydown: no jump after the let-go
       pressed = false;
       wantJump = false;
-    } else if (wantJump && clearance(world, ledgeStill(world, hang)?.standX ?? w.x, hang.corner.y, hang.corner.y - w.h)) {
+    } else if (wantJump && clearance(world, ledgeStill(world, hang)?.standX ?? w.x, ledgeStill(world,hang)?.standY ?? hang.corner.y, (ledgeStill(world,hang)?.standY ?? hang.corner.y) - w.h)) {
       const top = ledgeStill(world, hang);
       if (top) w.x = top.standX;
-      w.y = hang.corner.y - w.h;
+      w.y = (top?.standY ?? hang.corner.y) - w.h;
       w.vx = 0;
       w.vy = 0;
-      w.contact = { kind: "ground", surface: { kind: hang.surface.kind, id: hang.surface.id } };
+      w.contact = { kind: "ground", surface: hang.surface };
       w.coyote = t.coyoteTime;
       w.jumpBuffer = 0;
       pressed = false;

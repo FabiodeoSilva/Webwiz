@@ -345,6 +345,44 @@ export const createPhysics = (opts: PhysicsOptions) => {
     if (!from) return;
     const c = prop.body.getPosition();
     const to: Pose = { x: px(c.x), y: px(c.y), angle: prop.body.getAngle() };
+    const compound = compounds.get(prop.id);
+    if (compound?.assembly.geometry === "fixtures") {
+      // Test each actual fixture's swept lower edge. A hollow object's centre
+      // is not a collision surface. Use the earliest missed crossing for the
+      // entire rigid body, preserving the cavity and relative fixture poses.
+      let best: { t: number; correction: number; platform: number; x: number } | null = null;
+      for (const a of compound.atoms) {
+        const local = (p: Pose): Pose => ({ x:p.x+a.lx*Math.cos(p.angle)-a.ly*Math.sin(p.angle),
+          y:p.y+a.lx*Math.sin(p.angle)+a.ly*Math.cos(p.angle), angle:p.angle });
+        const start=local(from), end=local(to);
+        if (end.y <= start.y) continue;
+        const reach=Math.hypot(a.w,a.h);
+        for (const p of level.platformsIn(Math.min(start.x,end.x)-reach,start.y-reach,Math.max(start.x,end.x)+reach,end.y+reach)) {
+          if (start.y > p.y || end.y <= p.y) continue;
+          for (const [x0,x1] of level.piecesOf(p)) {
+            if (end.x < x0 || end.x > x1) continue;
+            const t0=entryTime(start,end,a.w,a.h,x0,x1);
+            const below=(t:number)=>(lowestPointOverPx(local(poseAt(from,to,t)),a.w,a.h,x0,x1) ?? -Infinity)-p.y;
+            if (below(t0)>ONE_WAY_TOLERANCE_PX || below(1)<0) continue;
+            let lo=t0, hi=1;
+            if (below(lo)<0) for(let i=0;i<30;i++) {
+              const mid=(lo+hi)/2;
+              if(below(mid)<0) lo=mid; else hi=mid;
+            }
+            if (!best || lo<best.t) best={t:lo,correction:Math.max(0,below(lo)),platform:p.id,x:clamp(local(poseAt(from,to,lo)).x,x0,x1)};
+          }
+        }
+      }
+      if (best) {
+        const at=poseAt(from,to,best.t);
+        const p=level.platforms[best.platform]!;
+        prop.body.setTransform({x:m(at.x),y:m(at.y-best.correction)},at.angle);
+        const v=prop.body.getLinearVelocity();
+        if(px(v.y)>=physics.hitSpeedMin) pushHit({prop:prop.id,on:"platform",id:p.id,blockId:p.blockId,x:best.x,y:p.y,speed:px(v.y)});
+        prop.body.setLinearVelocity({x:v.x,y:Math.min(0,v.y)});
+      }
+      return;
+    }
     if (to.y <= from.y) return; // rising: a one-way line lets it through
     const reach = Math.max(prop.w, prop.h);
     const crossed = level
@@ -1453,7 +1491,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
       }
     }
     for (const prop of props.values()) {
-      if (prop.mode !== "carried" && prop.body.isAwake() && compounds.get(prop.id)?.assembly.geometry !== "fixtures") catchOnLine(prop);
+      if (prop.mode !== "carried" && prop.body.isAwake()) catchOnLine(prop);
     }
     for (const prop of props.values()) {
       if (prop.mode === "carried") { prop.body.setLinearVelocity({ x: 0, y: 0 }); prop.body.setAngularVelocity(0); }
