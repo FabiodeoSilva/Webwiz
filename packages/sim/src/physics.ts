@@ -946,7 +946,9 @@ export const createPhysics = (opts: PhysicsOptions) => {
     for (const c of [...compounds.values()].sort((a, b) => a.id - b.id)) {
       if (c.loose || !c.atoms.some((a) => requested.has(a.key))) continue;
       if (supportOf.has(c.id)) return false;
-      if (c.assembly.fracture.mode === "shatter") return false;
+      // Whole-source extraction may retire every attached tile at once.
+      // A partial extraction must never punch a hole in a shatter cohort.
+      if (c.assembly.fracture.mode === "shatter" && !c.atoms.every(a=>requested.has(a.key))) return false;
       if (c.assembly.fracture.mode === "release" && (c.assembly.geometry === "fixtures" || c.atoms.length !== 1)) return false;
       const left = c.atoms.filter((a) => !requested.delete(a.key));
       const index = new Map(c.atoms.map((a, i) => [a.key, i]));
