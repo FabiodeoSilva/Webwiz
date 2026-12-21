@@ -8,11 +8,15 @@ import type { LiveWord } from "./pieces";
 import { imageMassKg } from "./image-weight";
 import { sourceIntact, type ImageSourceRecord } from "./source";
 
+const MAX_IMAGE_GRID = 4;
+/** Whole-image claims cover every possible tile index, even after reflow. */
+export const wholeImageSpan = (el: Element) => ({ block: `image:${sourceOf(el)!}`, start: 0, end: MAX_IMAGE_GRID ** 2 });
+
 export const imageTiles = (box: PageBox, density: number) => {
   if (!validHoleRect(box) || box.w < 40 || box.h < 40) return [];
   const mass = imageMassKg(box, density);
   if (!Number.isFinite(mass)) return [];
-  const n = Math.min(4, Math.max(2, Math.ceil(Math.sqrt(mass / IMAGE_MATERIAL.carryLimitKg))));
+  const n = Math.min(MAX_IMAGE_GRID, Math.max(2, Math.ceil(Math.sqrt(mass / IMAGE_MATERIAL.carryLimitKg))));
   return Array.from({ length: n * n }, (_, i) => {
     const col = i % n, row = Math.floor(i / n);
     return {
