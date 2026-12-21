@@ -144,7 +144,9 @@ type Prop = {
   /** The hole it left (ADR-023), from the grab's grant until it heals. */
   hole: number | null;
   restSteps: number;
-  /** Floating home: from where it was to the centre of its spot, measured when the heal was confirmed. */
+  /** A room heal has been granted; physical retirement waits for safe support. */
+  healGranted?: boolean;
+  /** Floating home: from where it was to the centre of its spot, measured when the heal begins. */
   float: { from: { x: number; y: number }; to: { x: number; y: number }; t: number } | null;
   /** In flight since a confirmed throw, for the observer: the message and the bounces seen so far (ADR-002 keyframes). */
   flight?: { t0: number; msg: ThrowMsg; keyframes: ThrowMsg["keyframes"]; vy: number } | null;
@@ -946,12 +948,13 @@ export const createProps = (o: PropsOptions) => {
       ...(p.atoms??[]).flatMap(a=>a.hole===null?[]:[a.hole])];
     const retained=new Set([...props.values()].filter(p=>!retiring.has(p)).flatMap(maskIds));
     const closing=new Set(group.flatMap(maskIds).filter(id=>!retained.has(id)));
+    const retiredPieces: number[]=[];
     for (const p of group) {
       p.view?.destroy();
       for (const a of p.atoms??[]) a.view?.destroy();
       if (p.body!==null) {
         physics?.removeProp(p.body);
-        if (p.piece) pieces?.healed(p.body);
+        if (p.piece) retiredPieces.push(p.body);
       }
       p.body=null;
       p.view=null;
@@ -959,6 +962,7 @@ export const createProps = (o: PropsOptions) => {
       p.hole=null;
     }
     holes.batchPooled(()=>{for(const id of closing) holes.close(id);});
+    for(const body of retiredPieces) pieces?.healed(body);
     for(const p of group) forget(p);
     holesChanged();
   };
@@ -1180,11 +1184,9 @@ export const createProps = (o: PropsOptions) => {
       }
       if (!prop.piece) o.observe?.healed(o.now(), { obj: prop.obj });
       prop.ownership = res.data.ownership;
-      const s = physics!.prop(prop.body!);
-      physics!.removeProp(prop.body!);
-      prop.body = null;
-      const home = homeBox(prop, prop.target!); // read here, outside the frame; only props with a home heal
-      prop.float = { from: { x: s.x, y: s.y }, to: { x: home.x + home.w / 2, y: home.y + home.h / 2 }, t: 0 };
+      // The grant may arrive after Jay has stepped onto the prop, or after
+      // another body has landed on it. Keep it physical until safe to retire.
+      prop.healGranted=true;
     });
   };
 
@@ -1385,6 +1387,12 @@ export const createProps = (o: PropsOptions) => {
         }
         return !holes.blocked(p.hole, boxes);
       };
+      const safeToFloat = (p:Prop):boolean => {
+        if (p.body===null || physics!.prop(p.body).mode!=="resting") return false;
+        const ground=groundOf(wizard);
+        if (ground?.kind==="prop" && ground.id===p.body) return false;
+        return !physics!.supports().some(([lower])=>lower===p.body) && clear(p);
+      };
       for (const p of [...props.values()]) {
         if (p.piece) {
           if (p.phase === "flying" && p.body !== null && physics.prop(p.body).mode === "resting") settle(p);
@@ -1394,7 +1402,13 @@ export const createProps = (o: PropsOptions) => {
         if (p.phase === "flying" && p.body !== null && physics.prop(p.body).mode === "resting") settle(p);
         else if (p.phase === "resting" && p.target) {
           p.restSteps = Math.min(p.restSteps + 1, Math.ceil(o.healAfterS() / STEP_S));
-          if (p.restSteps * STEP_S >= o.healAfterS() && clear(p)) heal(p);
+          if (p.restSteps * STEP_S >= o.healAfterS() && safeToFloat(p)) heal(p);
+        } else if (p.healGranted && p.body!==null && p.target && safeToFloat(p)) {
+          const pose=physics.prop(p.body);
+          const home=homeBox(p,p.target);
+          physics.removeProp(p.body);
+          p.body=null;
+          p.float={from:{x:pose.x,y:pose.y},to:{x:home.x+home.w/2,y:home.y+home.h/2},t:0};
         } else if (p.float) {
           p.float.t = Math.min(1, p.float.t + STEP_S / HEAL_FLOAT_S);
           // Home, and the hole closes, but never around the wizard or a prop.
