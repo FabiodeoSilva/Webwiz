@@ -98,7 +98,7 @@ export type PieceEvent =
  * (its bounds, px), which the path is grown by; `prop` is the striking prop, which
  * takes the reaction.
  */
-export type StrikeRecord = { from: { x: number; y: number }; to: { x: number; y: number }; v: { x: number; y: number }; mass: number; half?: { x: number; y: number }; prop?: number };
+export type StrikeRecord = { from: { x: number; y: number }; to: { x: number; y: number }; v: { x: number; y: number }; mass: number; half?: { x: number; y: number }; prop?: number; /** A support excluded from a forward kick, not the striker. */ ignoreProp?: number };
 export type StrikeResult =
   | { hit: "none" }
   | { hit: "solid"; id: number; at: { x: number; y: number } }
@@ -1225,7 +1225,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     const y1 = Math.max(r.from.y, r.to.y) + grow.y;
     for (const s of level.solidsIn(x0, y0, x1, y1)) consider({ kind: "solid", id: s.id, box: { x: s.x + s.w / 2, y: s.y + s.h / 2, w: s.w, h: s.h, angle: 0 } });
     for (const prop of [...props.values()].sort((a, b) => a.id - b.id)) {
-      if (prop.id === r.prop || prop.mode === "carried") continue;
+      if (prop.id === r.prop || prop.id === r.ignoreProp || prop.mode === "carried") continue;
       const c = compounds.get(prop.id);
       if (c) for (const a of c.atoms) consider({ kind: "prop", id: prop.id, box: atomBox(c, a) });
       else {
