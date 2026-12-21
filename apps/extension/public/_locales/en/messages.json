@@ -720,5 +720,37 @@
         "content": "$1"
       }
     }
-  }
+  },
+  "labTitle": {"message": "Physics Laboratory"},
+  "labSubtitle": {"message": "Jay's private playtest · resets on reload"},
+  "labChamber": {"message": "Chamber"},
+  "labReset": {"message": "Reset chamber"},
+  "labSummon": {"message": "Summon Jay"},
+  "labDismiss": {"message": "Dismiss Jay"},
+  "labIdle": {"message": "Jay is dismissed. Summon to play."},
+  "labStats": {"message": "Live $live$ · Loose $loose$ · Freed $freed$ · Refused $refused$ · Masks $masks$", "placeholders": {"live":{"content":"$1"},"loose":{"content":"$2"},"freed":{"content":"$3"},"refused":{"content":"$4"},"masks":{"content":"$5"}}},
+  "labKeys": {"message": "A/D move · W jump · X kick · E grab/throw · R release · K keys · ` tuning · \\ geometry"},
+  "labOpenTitle": {"message": "Open container"},
+  "labOpenInstruction": {"message": "Kick a side of the U-shaped frame. Grab its material with E or a click, move the mouse around Jay to tip it, and watch the individual letters spill."},
+  "labClosedTitle": {"message": "Closed container"},
+  "labClosedInstruction": {"message": "Repeat the open-container test on a sealed frame. Compare retention when tilted. Drop through the lid with S to land inside."},
+  "labOpenMouth": {"message": "Open top"},
+  "labClosedMouth": {"message": "Closed top"},
+  "labTextTitle": {"message": "Letters and words"},
+  "labTextInstruction": {"message": "Kick and grab words and glyphs at different font sizes. Try shaped and right-to-left text: unsupported clusters should stay intact."},
+  "labRulesTitle": {"message": "Line strength"},
+  "labRulesInstruction": {"message": "Strike the 1, 2 and 4 px rules, then compare the thick 8 px control. Thin rules should break in three; unsupported paint should remain solid."},
+  "labPanelsTitle": {"message": "Solid paint"},
+  "labPanelsInstruction": {"message": "Kick the panels from the approach, throw debris at them, and compare large and small painted surfaces."},
+  "labFramesTitle": {"message": "Structural collapse"},
+  "labFramesInstruction": {"message": "Break one upright, then the other. The top should retain alternate support until it loses its last route. Punctuation intentionally excludes these frames from containment."},
+  "labImagesTitle": {"message": "Images and mass"},
+  "labImagesInstruction": {"message": "Try lifting and throwing images of increasing painted area. Images use Wikimedia's media host and require network access."},
+  "labImpactTitle": {"message": "Hard landings"},
+  "labImpactInstruction": {"message": "Walk off the high rule onto the lower text. Compare normal jumps with hard falls, then try catching the wall edge."},
+  "labStressTitle": {"message": "Debris stress"},
+  "labStressInstruction": {"message": "Break many words and panels. Watch the live and loose counts, collision holes and refusal count. Safe cap healing must not remove what Jay stands on."},
+  "labSpawn": {"message": "START HERE"},
+  "labTextThrow": {"message": "Throw fragments here"},
+  "labImageAlt": {"message": "Toast photograph — image test specimen"}
 }

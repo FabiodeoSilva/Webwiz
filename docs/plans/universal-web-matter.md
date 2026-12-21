@@ -264,3 +264,27 @@ Generalize lifting and throwing using material mass/capacity; migrate supported
 surfaces without adding controls. Magic later applies bounded transformations,
 bond changes and forces to these same objects. Keep source ownership, restoration,
 resource budgets, and the engine's deterministic input/output contract.
+
+## Private physics laboratory (playtest builds only)
+
+Open **Options** from the Web Wizard toolbar icon's context menu
+(or Extension options under the unpacked extension's details).
+Jay summons automatically in a real, extension-owned page. The
+same rig, controls, collider scanner, combat, source masks,
+material graph and physics engine run in nine small authored
+chambers. All physics-preview flags are on here; ordinary pages
+retain their existing preview switches. Switch chambers or choose
+Reset chamber to start from a fresh document; Dismiss Jay restores
+the specimen page. Backquote opens tuning, backslash the level
+inspector, and K the normal keys card. The toolbar counts live,
+loose, freed, refused pieces and open source masks.
+
+The lab has a per-summon memory-only authority sharing the real
+protocol's Store decisions, no Wikipedia identity, no recording,
+no telemetry, no cross-tab claim and no production inventory
+access. This is a controlled fixture, not a substitute for
+Wikipedia playtests. It does not grant new permissions or ship
+in release/e2e builds. The image chamber uses the page's own Commons
+image and may be unavailable offline. Real Chromium verification
+and owner feel approval are required before the lab can serve
+as evidence of the preview's visual or interaction quality.

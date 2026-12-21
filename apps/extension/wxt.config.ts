@@ -11,6 +11,14 @@ const label = process.env["WEBWIZ_BUILD_LABEL"];
 // The permissions gate (tools/gates/permissions.ts) checks the built manifest.
 export default defineConfig({
   manifestVersion: 3,
+  // The extension-owned lab is visible as Options only in playtest builds.
+  // Omit its entire entrypoint before bundling in every release/e2e build.
+  hooks: {
+    "entrypoints:found": (wxt, infos) => {
+      if (wxt.config.mode === "playtest") return;
+      for (let i = infos.length - 1; i >= 0; i--) if (infos[i]!.name === "options") infos.splice(i, 1);
+    },
+  },
   // The e2e suite builds a second copy with injected latency into its own folder.
   outDir: process.env["WEBWIZ_OUT_DIR"] ?? ".output",
   manifest: {

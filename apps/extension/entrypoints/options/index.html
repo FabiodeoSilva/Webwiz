@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="manifest.open_in_tab" content="true">
+  <title>Web Wizard</title>
+  <link rel="stylesheet" href="./lab.css">
+</head>
+<body>
+  <header class="lab-toolbar">
+    <div class="lab-brand"><span class="brand-mark" aria-hidden="true">✦</span><div><strong id="lab-title"></strong><small id="lab-subtitle"></small></div></div>
+    <div class="lab-controls">
+      <label for="chamber" id="chamber-label"></label>
+      <select id="chamber"></select>
+      <button id="reset" type="button"></button>
+      <button id="summon" type="button"></button>
+    </div>
+    <output id="lab-stats" aria-live="off"></output>
+  </header>
+  <main id="mw-content-text" class="lab-main">
+    <article class="mw-parser-output" lang="en" dir="ltr">
+      <div id="arena"></div>
+    </article>
+  </main>
+  <aside class="lab-instructions" aria-labelledby="instruction-title">
+    <strong id="instruction-title"></strong><span id="instruction"></span>
+    <small id="key-help"></small>
+  </aside>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

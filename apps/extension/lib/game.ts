@@ -159,24 +159,31 @@ const toast = (win: Window, text: string): void => {
   toasts[TOAST_KEY] = showToast(win, randomId(), text, TOAST_MS);
 };
 
-export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()): StartResult => {
+export const startGame = (win: Window = window, bridge: Bridge = defaultBridge(), sandbox?: { lab: true }): StartResult => {
   const registry = globalThis as unknown as Record<string, GameInstance | boolean | undefined>;
   // Injection is idempotent: a second game.js finds the running instance and stops (Section 2.3).
   if (registry[GAME_INSTANCE_KEY]) return "already-running";
 
   const doc = win.document;
+  // The only exception to article eligibility is the bundled, explicitly
+  // opened playtest Options page. It uses a separate in-memory bridge, never
+  // a simulated Wikipedia identity or the real service worker's Store.
+  const lab = import.meta.env.MODE === "playtest" && sandbox?.lab === true &&
+    win.location.protocol === "chrome-extension:" && win.location.pathname === "/options.html" &&
+    win.location.host === (globalThis as { chrome?: { runtime?: Runtime } }).chrome?.runtime?.id;
+  if (sandbox && !lab) return "ineligible";
   // Toasts for these cases come with the screen layer (Section 5.2, step 3).
   // Any page in normal view, every edition and namespace (ADR-024, decision 7).
-  if (!isEligiblePage(doc)) return "ineligible";
+  if (!lab && !isEligiblePage(doc)) return "ineligible";
   // Special pages play with no identity, so nothing is saved, recorded or anchored
   // there; an account or settings form turns the wizard away (ADR-024, amendment 1).
-  const special = isSpecialPage(doc);
+  const special = !lab && isSpecialPage(doc);
   if (special && isClosedSpecialPage(specialPageOf(doc))) {
     toast(win, message("toastPageClosed"));
     return "closed";
   }
-  const page = special ? null : readPageIdentity(doc, new URL(win.location.href));
-  if (!special && !page) return "no-identity";
+  const page = special || lab ? null : readPageIdentity(doc, new URL(win.location.href));
+  if (!special && !lab && !page) return "no-identity";
   // No extension context (updated or removed since injection, Section 7.4): nothing to report to.
   if (!bridge.alive()) return "orphaned";
 
@@ -375,7 +382,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     /** The level in play, for anchors from the level (set each frame). */
     let levelNow: Level | null = null;
     const physicsPreview = import.meta.env.MODE === "playtest" || import.meta.env.MODE === "e2e";
-    const containmentPreview = physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PAINT_CONTAINMENT"] === "1";
+    const containmentPreview = lab || (physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PAINT_CONTAINMENT"] === "1");
     const structurePreview = containmentPreview || (physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PAINT_STRUCTURES"] === "1");
     const framePreview = structurePreview || (physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PAINT_FRAMES"] === "1");
     const paintFracture = framePreview || (physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PAINT_FRACTURE"] === "1");
@@ -397,7 +404,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       debrisCanvas: import.meta.env.MODE === "playtest" && (import.meta.env as Record<string, string | undefined>)["WXT_DEBRIS_CANVAS"] === "1",
       debrisFault: crashed,
       // Physics P1: the words around the wizard are live (weld and break); never on a special page.
-      ...(page ? { pieces: physicalLetters ? LETTER_PIECE_PHYSICS : DEFAULT_PIECE_PHYSICS, physicalLetters, physicalRules } : {}),
+      ...(page || lab ? { pieces: physicalLetters ? LETTER_PIECE_PHYSICS : DEFAULT_PIECE_PHYSICS, physicalLetters, physicalRules } : {}),
       blockRefOf: (id) => play?.blocks.refOf(id) ?? null,
       ruleOwner: (p) => play?.solidOwner(ruleBox(p)) ?? null,
       physicalImages,
@@ -522,7 +529,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       win,
       root: contentRoot(doc) as Element,
       // End-to-end builds start with no bugs (tests about other things stay still); combat.spec turns them on.
-      tuning: import.meta.env.MODE === "e2e" ? { ...DEFAULT_TUNING, bugMax: 0, spiderMax: 0 } : DEFAULT_TUNING,
+      tuning: lab || import.meta.env.MODE === "e2e" ? { ...DEFAULT_TUNING, bugMax: 0, spiderMax: 0 } : DEFAULT_TUNING,
       spawn,
       disposables,
       screen,
@@ -675,8 +682,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     );
     disposables.add(() => menu.destroy());
     const setConsent = (telemetry: boolean, crashReports: boolean) => {
-      sharesStats = telemetry;
-      tell({ v: 1, t: "consent.set", telemetry, crashReports });
+      sharesStats = !lab && telemetry;
+      tell({ v: 1, t: "consent.set", telemetry: !lab && telemetry, crashReports: !lab && crashReports });
     };
     menuClosed = () => menu.view() === null;
     const pause = () => {
