@@ -131,6 +131,23 @@ describe("U2 physical bond network",()=>{
     }
   });
 
+  it("sweeps fast thin projectiles across sensors, respecting a shared step budget", () => {
+    const run = (bodies: number) => {
+      const p=scene();
+      const atoms=[{...a("first",111,100),w:2},{...a("second",111,200),w:2}];
+      for(const target of atoms) p.addCompound([target],[true],assembly([]));
+      for(const y of [100,200]) {
+        const id=p.addProp({kind:"word",x:100,y,w:2,h:4})!;
+        p.throwProp(id,1400,0);
+      }
+      p.step(gate(atoms,bodies));
+      return p.takeEvents().filter((e)=>e.kind==="loose").flatMap((e)=>e.atoms).sort();
+    };
+    expect(run(0)).toEqual([]);
+    expect(run(1)).toEqual(["first"]);
+    expect(run(2)).toEqual(["first","second"]);
+  });
+
   it("a thrown prop meeting the network must respect the step's admitted atoms and body budget",()=>{
     const run=(allowed:boolean)=>{
       const p=scene(), atoms=[a("target",200,100)];

@@ -288,3 +288,27 @@ in release/e2e builds. The image chamber uses the page's own Commons
 image and may be unavailable offline. Real Chromium verification
 and owner feel approval are required before the lab can serve
 as evidence of the preview's visual or interaction quality.
+
+
+## Integrity stabilization after the laboratory
+
+- Source-scoped text, image, rule and paint holes preserve coincident foreign
+  surfaces. Shared image masks reserve one pooled rectangle; paint masks do
+  not use the pool. Thick flat horizontal rules use three solid fragments.
+- The rider's transport is included in the page-wall sweep; a moving support
+  cannot lift Jay through a page ceiling or push him below a solid floor.
+  Real fixture ledges track atom identity across motion and body splits.
+  Debris sides remain one-way as specified by ADR-023; no new wall-jump policy.
+- Fast sensor impacts get a swept fallback; fixture shells use actual fixture
+  paths rather than the empty hull. The same per-step fracture gate applies.
+  One-way rescue also checks the shell's actual fixtures.
+- Readable page CSSOM is sampled in bounded batches during physical preview.
+  The game's own mask sheet is excluded. Cross-origin opaque CSS and changes
+  between samples are not guaranteed detectable immediately.
+- A direct physical kick uses the existing combat impact spark at its actual
+  contact. Stroke attachment floors use measured stroke thickness, not the
+  incidental aspect ratio of a fragment.
+
+These are integrity fixes, not a new material-feel or animation approval.
+Browser timing, high-speed stress cases, CSSOM polling cost, and creative
+playtest tuning remain release gates. No new controls or permissions.

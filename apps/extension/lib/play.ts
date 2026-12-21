@@ -406,7 +406,15 @@ export const startPlay = (o: PlayOptions) => {
       }
       // The kick's boot on the live words (P1): once per kick, at its first active tick.
       const kick = pieceTuning ? kickRecord(world.wizard, melee, pieceTuning) : null;
-      if (kick) o.props.strike(kick);
+      if (kick) {
+        const result = o.props.strike(kick);
+        // The existing short combat spark now follows a real physical hit,
+        // not just an enemy hit. No spark for a missed kick.
+        if ((result.hit === "piece" || result.hit === "prop") &&
+            Math.hypot(result.impulse.x,result.impulse.y) > 0) {
+          impact = { x:result.at.x, y:result.at.y, age:0 };
+        }
+      }
       frameNo++;
     }
     const w = world.wizard;

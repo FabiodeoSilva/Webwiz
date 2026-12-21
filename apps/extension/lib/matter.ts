@@ -23,7 +23,7 @@ export const matterOf = (words: readonly LiveWord[], physics: PropPhysics, tunin
     material: isRuleSource(w.source)
       ? { ...base, attachmentFloorKg: base.attachmentFloorKg * w.box.h, bondFloorKg: 0 }
       : isPaintSource(w.source) && (w.source.layer !== "background" || w.source.stroke)
-        ? { ...base, attachmentFloorKg: base.attachmentFloorKg * Math.min(w.box.w, w.box.h), bondFloorKg: 0 }
+        ? { ...base, attachmentFloorKg: base.attachmentFloorKg * (w.source.layer === "left" || w.source.layer === "right" ? w.source.whole.w : w.source.whole.h), bondFloorKg: 0 }
       : isImageSource(w.source)
         ? { ...base, density: physics.density.image }
         : base,
