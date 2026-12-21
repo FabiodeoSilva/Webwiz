@@ -4,6 +4,7 @@ import { boxSolids, readPage, rulesOf, sourceOf } from "@webwiz/adapters";
 import { CLASSIFIER_RULES, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING, LETTER_PIECE_PHYSICS } from "@webwiz/content";
 import { blockRef, LocalRoomAuthority } from "@webwiz/protocol";
 import { createDocumentLayer } from "@webwiz/render";
+import * as renderModule from "@webwiz/render";
 import { buildLevel, createWorld } from "@webwiz/sim";
 import { createProps } from "../lib/props";
 import { isPaintSource } from "../lib/source";
@@ -355,4 +356,22 @@ it("U3.4c grabs only the physical shell, tilts with the pointer, keeps the tilt 
   expect(released.phase).toBe("flying");
   expect(released.angle).toBeCloseTo(Math.PI/2,3);
   expect(released.at).toEqual(held.at); // no teleport away from its independent contents
+});
+
+it("S2 rolls back a real paint fracture if a late view fails, then permits a fresh strike",()=>{
+  const {props,level,layer}=fixture(true);
+  const create=renderModule.createPropView;
+  let count=0;
+  const fault=vi.spyOn(renderModule,"createPropView").mockImplementation((...args)=>{
+    if (++count===2) throw Error("injected view failure");
+    return create(...args);
+  });
+  expect(props.strike(kick)).toMatchObject({hit:"piece",loose:null});
+  expect(props.status()).toMatchObject({props:[],holes:{open:0},pieces:{loose:0,freed:0}});
+  expect(layer.root.querySelectorAll(".prop")).toHaveLength(0);
+  expect(level.solidsIn(90,90,210,200)).toHaveLength(1);
+  fault.mockRestore();
+  props.readLiveZone();
+  expect(props.strike(kick).hit).toBe("piece");
+  expect(props.status()).toMatchObject({holes:{open:1},pieces:{loose:3,freed:3}});
 });

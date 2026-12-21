@@ -41,7 +41,8 @@ import { createPhysics, groundOf, type ClassifierRule, type FractureGate, type H
 import { createHoles, type HolesStatus } from "./holes";
 import { publishBody, publishCohorts } from "./fracture";
 import { commitDebrisPaint, rasterDebris } from "./debris-routing";
-import { claimGrab, createLedger } from "./ledger";
+import { claimGrab, createLedger, type Interval } from "./ledger";
+import { publishMatter } from "./matter-publication";
 import { healOnEpoch, near, pickAtCap, TOUCH_SLACK_PX } from "./piece-heal";
 import { createPieces, type LiveWord, type PiecesStatus } from "./pieces";
 import { isImageSource, isPaintSource, isRuleSource, isSurfaceSource } from "./source";
@@ -486,6 +487,21 @@ export const createProps = (o: PropsOptions) => {
     return TOO_HEAVY;
   };
 
+  // Only article text spans are canonical today. Whole elements and
+  // rest-of-page objects keep their existing mask/element exclusion rules.
+  const targetSpan = (target: GrabTarget | null, outside: boolean): Interval | undefined => {
+    if (outside || !target?.word || target.anchor.kind!=="text") return undefined;
+    const ref=target.anchor.block;
+    return {block:`${ref.fp}:${ref.occ}`,start:target.word.start,end:target.word.end};
+  };
+  const claimTarget = (obj: ObjectId, target: GrabTarget | null, outside: boolean): boolean => {
+    const span=targetSpan(target,outside);
+    if (!span) return true;
+    const ok=claimGrab(ledger,pieces?.live()??new Map(),gated(physics),obj,span);
+    if (ok) holesChanged();
+    return ok;
+  };
+
   /** Grab what's at a document point: a resting prop of ours, else the page. */
   const grabAt = (x: number, y: number, grain: GrabGranularity = "word"): ObjectId | null | typeof TOO_HEAVY => {
     if (disposed || carried() || arriving) return null;
@@ -535,11 +551,7 @@ export const createProps = (o: PropsOptions) => {
     if (room.atoms < 0 || room.bodies < 0) { o.refused(); return null; }
     const obj: ObjectId = `${LOCAL_OBJECT_PREFIX}p${nextObj++}`;
     // Its source, claimed now (L1): refused if a broken word already holds it; a live word under it leaves its compound.
-    if (!outside && target.word) {
-      const ref = target.anchor.kind === "text" ? target.anchor.block : null;
-      if (ref && !claimGrab(ledger, pieces?.live() ?? new Map(), gated(physics), obj, { block: `${ref.fp}:${ref.occ}`, start: target.word.start, end: target.word.end })) return null;
-      if (ref && o.containmentFrames) holesChanged(); // refresh invalidated cargo relationship before shell admission
-    }
+    if (!claimTarget(obj,target,outside)) return null;
     const prop: Prop = {
       obj,
       phase: "reaching",
@@ -586,8 +598,12 @@ export const createProps = (o: PropsOptions) => {
       lookOfPage();
       looked = true;
     }
+    const obj: ObjectId = `${LOCAL_OBJECT_PREFIX}p${nextObj++}`;
+    // A returning item may only reclaim a home that is still free. Otherwise
+    // preserve the item as a source-less arrival, not a duplicate of the page.
+    if (!claimTarget(obj,target,false)) target=null;
     const prop: Prop = {
-      obj: `${LOCAL_OBJECT_PREFIX}p${nextObj++}`,
+      obj,
       phase: "reaching",
       ownership: 0,
       snapshot: item.snapshot,
@@ -637,41 +653,62 @@ export const createProps = (o: PropsOptions) => {
         return;
       }
       prop.ownership = res.data.ownership;
-      const p = ensurePhysics()!;
       if (first) {
-        const target = prop.target;
-        if (target) {
-          // Check the same measured rect that will become the source hole,
-          // before any masking or body allocation. A resize during authority
-          // latency must not bypass the weight limit. Saved arrivals retain
-          // legacy sizing and eligibility, so no existing item is lost.
-          const recheck = o.physicalImages && prop.from === "page" && target.kind === "image"
-            ? (box: PageBox) => {
-                if (heavy(box)) { refuseHeavy(); return false; }
-                prop.size = { w: box.w, h: box.h };
-                prop.snapshot = { ...prop.snapshot, w: box.w / emPx, h: box.h / emPx };
-                prop.target = { ...target, box };
-                return true;
-              }
-            : undefined;
-          prop.hole = holes.open(target, readingOf(prop), recheck);
-          if (prop.hole !== null) holesChanged();
-          if (prop.hole === null && prop.from === "link") {
-            prop.target = null; // its spot changed meanwhile: it stays an item from elsewhere
-          } else if (prop.hole === null) {
-            // The page changed under the grab: give the object back, lift nothing.
-            forget(prop);
-            void o.room.heal({ obj: prop.obj });
-            return;
+        const p = ensurePhysics();
+        const published = p && publishMatter(tx=>{
+          const target = prop.target;
+          let hole: number | null = null;
+          if (target) {
+            // Recheck the actual source rectangle before allocation. Preserve
+            // the existing saved-arrival sizing and heavy-image policy.
+            const recheck = o.physicalImages && prop.from === "page" && target.kind === "image"
+              ? (box: PageBox) => {
+                  if (heavy(box)) { refuseHeavy(); return false; }
+                  prop.size = { w: box.w, h: box.h };
+                  prop.snapshot = { ...prop.snapshot, w: box.w / emPx, h: box.h / emPx };
+                  prop.target = { ...target, box };
+                  return true;
+                }
+              : undefined;
+            hole = holes.open(target, readingOf(prop), recheck);
+            if (hole === null) {
+              if (prop.from !== "link") return null;
+              prop.target = null;
+              ledger.release(prop.obj);
+              holesChanged();
+            } else {
+              const id=hole;
+              tx.undo(()=>{holes.close(id);holesChanged();});
+            }
           }
+          const span=targetSpan(prop.target,prop.outside);
+          if (span && ledger.ownerOf(span)!==prop.obj) return null;
+          const w=wizardAt;
+          const at=prop.from==="page" && prop.target
+            ? {x:prop.target.box.x+prop.target.box.w/2,y:prop.target.box.y+prop.target.box.h/2}
+            : w?carryAt(w,prop):{x:0,y:0};
+          const body=p.addProp({kind:prop.snapshot.kind,x:at.x,y:at.y,w:prop.size.w,h:prop.size.h,
+            matter:{key:`prop:${prop.obj}`,...(span?{sourceSpan:span}:{})}});
+          if (body===null) return null;
+          tx.undo(()=>p.removeProp(body));
+          const view=createPropView(o.layer,lookOf(prop));
+          tx.undo(()=>view.destroy());
+          const source=prop.from==="page" && prop.target && !prop.outside && !prop.piece ? sourceOf(prop.target) : prop.item.source;
+          return {hole,body,view,source};
+        });
+        if (!published) {
+          // Includes late solver-capacity refusal, not just a refused mask.
+          // Never publish a carried object with no body or leave its claim.
+          forget(prop);
+          holesChanged();
+          void o.room.heal({obj:prop.obj});
+          return;
         }
-        if (prop.from === "page" && prop.target && !prop.outside && !prop.piece) prop.item.source = sourceOf(prop.target);
-        prop.view = createPropView(o.layer, lookOf(prop));
-        const w = wizardAt;
-        const at = prop.from === "page" && prop.target
-          ? { x: prop.target.box.x + prop.target.box.w / 2, y: prop.target.box.y + prop.target.box.h / 2 }
-          : w ? carryAt(w, prop) : { x: 0, y: 0 };
-        prop.body = p.addProp({ kind: prop.snapshot.kind, x: at.x, y: at.y, w: prop.size.w, h: prop.size.h });
+        prop.hole=published.hole;
+        prop.body=published.body;
+        prop.view=published.view;
+        prop.item.source=published.source;
+        if (prop.hole!==null) holesChanged();
       }
       prop.phase = "carried";
       if (!prop.piece) o.observe?.grabbed(o.now(), res.data, prop.snapshot);
@@ -724,6 +761,18 @@ export const createProps = (o: PropsOptions) => {
     return { vx: wizard.facing * cap * 0.7, vy: -cap * 0.3 };
   };
 
+  /** One physical release operation. The authority policy determines when
+   * it is called, not how a body is launched or placed. */
+  const launchMatter = (prop: Prop, v: Point, spot: Point | null) => {
+    if (!physics || prop.body===null) return;
+    if (spot) {
+      const s=physics.prop(prop.body);
+      if (physics.fixtureBody(prop.body)) physics.placeProp(prop.body,s.x,s.y,s.angle);
+      else physics.placeProp(prop.body,spot.x,spot.y);
+    } else physics.throwProp(prop.body,v.x,v.y);
+    prop.phase="flying";
+  };
+
   /**
    * Let go of what's carried, through the room (throw.request → confirmed): thrown
    * (`how`), or put down upright at the wizard's feet, resting on his line (`place`).
@@ -739,15 +788,8 @@ export const createProps = (o: PropsOptions) => {
     const v = { vx: launch.vx * factor, vy: launch.vy * factor };
     const spot = how === "place" ? placeAt(wizard, prop) : null;
     if (prop.piece) {
-      // Ours alone: thrown or put down at once, no room.
-      if (spot) {
-        // A hollow body may contain independently moving cargo. R lets the
-        // shell settle from its current physical pose; do not teleport it
-        // away from its contents to the ordinary prop placement socket.
-        if (physics.fixtureBody(prop.body)) physics.placeProp(prop.body, s.x, s.y, s.angle);
-        else physics.placeProp(prop.body, spot.x, spot.y);
-      } else physics.throwProp(prop.body, v.vx, v.vy);
-      prop.phase = "flying";
+      // Ephemeral matter is local; saved objects wait for the room.
+      launchMatter(prop,{x:v.vx,y:v.vy},spot);
       return;
     }
     const here = anchorAt(read(), { x: s.x, y: s.y + s.h / 2 + 2 }) ?? prop.anchor;
@@ -786,9 +828,7 @@ export const createProps = (o: PropsOptions) => {
         return;
       }
       if (!kept) o.held(null); // out of the hands: the next page starts empty-handed (a resting item already left them)
-      if (spot) physics!.placeProp(prop.body!, spot.x, spot.y);
-      else physics!.throwProp(prop.body!, v.vx, v.vy);
-      prop.phase = "flying";
+      launchMatter(prop,{x:v.vx,y:v.vy},spot);
       if (o.observe) prop.flight = { t0: o.now(), msg, keyframes: [], vy: 0 };
     });
   };
@@ -850,7 +890,7 @@ export const createProps = (o: PropsOptions) => {
   const forget = (p: Prop) => {
     props.delete(p.obj);
     ledger.release(p.obj);
-    if (o.containmentFrames) holesChanged();
+    if (targetSpan(p.target,p.outside) || o.containmentFrames) holesChanged();
   };
 
   /**
@@ -1023,6 +1063,7 @@ export const createProps = (o: PropsOptions) => {
           open: (w) => isRuleSource(w.source) ? holes.openRule(w.source, w.rects) : holes.openText(w.ranges, w.rects, w.textSource),
           close: (hole) => holes.close(hole),
           view: atomView,
+          destroy: view=>view.destroy(),
         });
         return publishCohorts(words, {
           key: (w) => isSurfaceSource(w.source) ? `surface:${w.source.group}` : `atom:${w.key}`,
@@ -1041,6 +1082,7 @@ export const createProps = (o: PropsOptions) => {
           },
           close: (hole) => holes.close(hole),
           view: atomView,
+          destroy: view=>view.destroy(),
         });
       });
       if (!atoms) {
@@ -1361,6 +1403,8 @@ export const createProps = (o: PropsOptions) => {
       const demand = physics.takeCapacityDemand();
       absorb();
       if (demand && r.prop === undefined && wizardAt && result.hit === "piece" && result.loose === null) reclaimFor(wizardAt, demand);
+      // A solver release is provisional until the source and views publish.
+      if (result.hit==="piece" && result.loose!==null && ![...props.values()].some(p=>p.body===result.loose)) return {...result,loose:null};
       return result;
     },
     /** The live pieces' tuning (play computes the strikes with it); null when no word is live. */

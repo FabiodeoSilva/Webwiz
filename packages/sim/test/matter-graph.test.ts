@@ -269,3 +269,39 @@ describe("S1 sparse activation planning", () => {
     expect(p.matterAt("new")).toBeNull();
   });
 });
+
+describe("S2 ordinary matter identity",()=>{
+  it("shares identity admission with attached and detached matter, including activation",()=>{
+    const p=scene(), span={block:"article:0",start:0,end:4};
+    const atom={...a("word",100,100),sourceSpan:span};
+    const ordinary={kind:"word" as const,x:100,y:100,w:20,h:20,matter:{key:"prop:1",sourceSpan:span}};
+    const attached=p.addCompound([atom])!;
+    expect(p.addProp(ordinary)).toBeNull();
+    expect(p.takeAtoms(["word"])).toBe(true);
+    expect(p.matterAt("word")).toBeNull();
+    const id=p.addProp(ordinary)!;
+    expect(id).not.toBe(attached);
+    expect(p.matterAt("prop:1")).toMatchObject({body:id,phase:"carried",sourceSpan:span});
+    expect(p.addProp({...ordinary,matter:{key:"other",sourceSpan:span}})).toBeNull();
+    expect(p.addProp({...ordinary,matter:{key:"prop:1"}})).toBeNull();
+    expect(p.addCompound([atom])).toBeNull();
+    expect(p.activateMatter(plan=>{expect(plan.addCompound([atom])).toBeNull();})).toEqual({retained:0,removed:0,created:0});
+    p.throwProp(id,300,0);
+    expect(p.matterAt("prop:1")).toMatchObject({body:id,phase:"dynamic"});
+    p.removeProp(id);
+    expect(p.matterAt("prop:1")).toBeNull();
+    expect(p.addCompound([atom])).not.toBeNull();
+  });
+  it("owns ordinary source data by value and refuses overlap with a loose compound",()=>{
+    const p=scene(), span={block:"article:0",start:0,end:1};
+    const id=p.addProp({kind:"word",x:100,y:100,w:20,h:20,matter:{key:"carried",sourceSpan:span}})!;
+    span.end=9;
+    expect(p.matterAt("carried")?.sourceSpan?.end).toBe(1);
+    p.removeProp(id);
+    const atom={...a("glyph",100,100),sourceSpan:{block:"article:0",start:0,end:1}};
+    const loose=p.addCompound([atom])!;
+    expect(p.strike(hit(100,100,1))).toMatchObject({hit:"piece",loose});
+    expect(p.addProp({kind:"word",x:300,y:100,w:20,h:20,matter:{key:"copy",sourceSpan:atom.sourceSpan}})).toBeNull();
+    expect(p.compounds().loose).toEqual([loose]);
+  });
+});

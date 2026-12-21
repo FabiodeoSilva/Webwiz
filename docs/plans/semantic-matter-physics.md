@@ -106,12 +106,37 @@ DOM edits, incremental DOM measurement, and preservation across real layout
 epochs remain open. The bounded signature/validation cost needs browser
 measurement. No change to controls, tuning or persistence.
 
-## Subsequent slices (not implemented)
+## S2: interaction publication (first migration)
 
-S2: one interaction transaction. Route grab, kick, throw, support loss and
-restoration through the same matter operations. Keep source ownership,
-solver state, capacity reservations and visual masks atomic, including
-failure injection and rollback. Migrate ordinary props incrementally.
+Ordinary carried props now optionally carry a matter key and source span
+in their existing solver record. The extension assigns a session-local key
+to ordinary objects and the same canonical article-text span as the source
+ledger when applicable. Direct admission and planned activation check these
+records against attached and detached atoms. The existing matterAt projection
+includes ordinary bodies. Returning items use the same text claim path;
+if their source cannot be reclaimed, they remain transported items.
+
+A synchronous host publication boundary stages mask, body and view resources,
+with reverse-order compensation on refusal or acquisition failure. Ordinary
+grabs enter this boundary only after Authority confirmation. Fracture uses
+the same boundary for individual and shared masks and views; its existing
+claim/reattach compensation remains the outer transaction. A failed visual
+publication no longer reports a successful release to the character controller.
+Both local debris and confirmed ordinary throws use one physical launch path.
+
+This does not change Authority or inventory semantics. Source claims are
+still reserved before the asynchronous grab grant, and a refused grab
+re-reads the zone rather than restoring the original attached body ID.
+The transaction compensates successfully acquired resources, not arbitrary
+partial writes inside a throwing allocator. Unexpected cleanup failures
+still go to the existing game guard. Source-less transported items and
+whole-element grabs retain existing mask/element exclusion rules; canonical
+cross-layer image and paint identity is not yet unified. Restoration still
+uses separate timed ordinary and immediate ephemeral policies; a common
+restoration transaction and full failure injection across authority latency
+remain S2 follow-ups. No new gameplay tuning.
+
+## Subsequent slices (not implemented)
 
 S3: one contact query model. Static geometry and dynamic fixtures expose the
 same identity-bearing surface query. Jay, props, impacts and supports use

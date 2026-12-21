@@ -66,7 +66,10 @@ export const HIT_REPEAT_STEPS = 15;
 const PUSH_SHARE = 0.1;
 const PUSH_MAX_PX_S = 1000;
 
-export type NewProp = { kind: PropKind; x: number; y: number; w: number; h: number };
+/** Optional source identity for an ordinary carried object. A transported
+ * item may have a local key without owning any span on this document. */
+export type PropMatter = Readonly<{ key: string; sourceSpan?: MatterSourceSpan }>;
+export type NewProp = { kind: PropKind; x: number; y: number; w: number; h: number; matter?: PropMatter };
 
 /** A word of a live run (docs/plans/physics.md, P1): its key, centre and size, document px. */
 export type NewAtom = { key: string; x: number; y: number; w: number; h: number; material?: MatterMaterial; sourceSolid?: number; sourceSpan?: MatterSourceSpan };
@@ -161,7 +164,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
   const world = new World({ gravity: { x: 0, y: m(opts.gravityPx) }, allowSleep: true });
   const speedCapPx = Math.min(physics.throwSpeedMax, SPEED_CAP_EM_S * level.contentEmPx);
 
-  type Prop = { id: number; kind: PropKind; w: number; h: number; body: Body; mode: PropMode };
+  type Prop = { id: number; kind: PropKind; w: number; h: number; body: Body; mode: PropMode; matter?: PropMatter };
   const props = new Map<number, Prop>();
   let nextId = 1;
 
@@ -730,7 +733,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
   };
 
   /** Shared admission check for both immediate and planned activation. */
-  const uniqueMatter = (groups: Iterable<readonly Atom[]>): boolean => {
+  const ordinaryMatter = (): PropMatter[] => [...props.values()].flatMap(p=>p.matter?[p.matter]:[]);
+  const uniqueMatter = (groups: Iterable<readonly PropMatter[]>): boolean => {
     const occupied = new Set<string>();
     const spans = new Map<string, MatterSourceSpan[]>();
     for (const atoms of groups) for (const a of atoms) {
@@ -750,7 +754,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
   const addCompound = (atoms: readonly NewAtom[], attached?: readonly boolean[], assembly?: MatterAssembly): number | null => {
     if (attachedAtomCount() + atoms.length > pieceTuning().maxPieces) return null;
     const p = prepareCompound(atoms,attached,assembly);
-    if (!p || !uniqueMatter([...Array.from(compounds.values(),c=>c.atoms),p.atoms])) return null;
+    if (!p || !uniqueMatter([...Array.from(compounds.values(),c=>c.atoms),ordinaryMatter(),p.atoms])) return null;
     return instantiate(p);
   };
 
@@ -777,7 +781,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     const loose = [...compounds.values()].filter(c=>c.loose).map(c=>c.atoms);
     const fits = (groups: readonly Prepared[]) =>
       groups.reduce((n,p)=>n+p.atoms.length,0) <= pieceTuning().maxPieces &&
-      uniqueMatter([...loose,...groups.map(p=>p.atoms)]);
+      uniqueMatter([...loose,ordinaryMatter(),...groups.map(p=>p.atoms)]);
     const add = (atoms: readonly NewAtom[], attached?: readonly boolean[], assembly?: MatterAssembly): number | null => {
       const p=prepareCompound(atoms,attached,assembly);
       if (!p || !fits([...staged.values(),p])) return null;
@@ -1470,7 +1474,9 @@ export const createPhysics = (opts: PhysicsOptions) => {
   /** A new carried prop at its spot (centre, px), or null when maxDynamicProps are out. */
   const addProp = (p: NewProp): number | null => {
     if (props.size >= physics.maxDynamicProps) return null;
-    if (!(p.w > 0 && p.h > 0)) throw new Error("addProp: w and h must be positive");
+    if (!(p.w > 0 && p.h > 0) || ![p.x,p.y,p.w,p.h].every(Number.isFinite)) throw new Error("addProp: finite position and positive size required");
+    if (p.matter && !uniqueMatter([...Array.from(compounds.values(),c=>c.atoms),ordinaryMatter(),[p.matter]])) return null;
+    const matter = p.matter ? { key:p.matter.key, ...(p.matter.sourceSpan ? {sourceSpan:{...p.matter.sourceSpan}} : {}) } : undefined;
     const id = nextId++;
     const body = world.createBody({ type: "kinematic", position: { x: m(p.x), y: m(p.y) }, allowSleep: true });
     body.createFixture(new Box(m(p.w / 2), m(p.h / 2)), {
@@ -1481,7 +1487,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
       filterMaskBits: MASK_ALL & ~GROUP_PIECE, // carried: never a piece
       userData: { prop: id } satisfies PropData,
     });
-    props.set(id, { id, kind: p.kind, w: p.w, h: p.h, body, mode: "carried" });
+    props.set(id, { id, kind: p.kind, w: p.w, h: p.h, body, mode: "carried", ...(matter ? {matter} : {}) });
     return id;
   };
 
@@ -1816,6 +1822,13 @@ export const createPhysics = (opts: PhysicsOptions) => {
           : props.get(c.id)?.mode === "carried" ? "carried" : c.body.isAwake() ? "dynamic" : "settled";
         return { key:a.key,x:b.x,y:b.y,w:a.w,h:a.h,angle:b.angle,attached:a.attached,body:c.id,phase,
           ...(a.sourceSpan ? { sourceSpan:{ ...a.sourceSpan } } : {}) };
+      }
+      for (const p of props.values()) {
+        if (p.matter?.key !== key) continue;
+        const at=p.body.getPosition();
+        return { key,body:p.id,x:px(at.x),y:px(at.y),w:p.w,h:p.h,angle:p.body.getAngle(),attached:false,
+          phase:p.mode==="carried"?"carried":p.body.isAwake()?"dynamic":"settled",
+          ...(p.matter.sourceSpan?{sourceSpan:{...p.matter.sourceSpan}}:{}) };
       }
       return null;
     },
