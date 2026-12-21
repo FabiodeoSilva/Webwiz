@@ -3,10 +3,10 @@
 // moves (carried along), jumps off it with its velocity added, and drops through it
 // with down. Rising into one from below or walking into its side passes through.
 // A carried prop isn't a surface. Thin rules are one-way platforms (decision 4).
-import type { PropPhysics, Tuning } from "@webwiz/content";
+import type { PiecePhysics, PropPhysics, Tuning } from "@webwiz/content";
 import { seededRng } from "@webwiz/protocol";
 import { describe, expect, it } from "vitest";
-import { groundOf, onGround, FIXED_DT, buildLevel, createPhysics, createWorld, step, type Command, type LevelInput, type PropSurface, type StepEvent, type World } from "../src/index.js";
+import { GROUND_KICK, kickRecord, groundOf, onGround, FIXED_DT, buildLevel, createPhysics, createWorld, step, type Command, type LevelInput, type PropSurface, type StepEvent, type World } from "../src/index.js";
 
 // The tests' own numbers (sim imports content for types only).
 const TUNING: Tuning = {
@@ -105,6 +105,63 @@ const ride = (world: World, steps: number, start: PropSurface, commands: (i: num
   }
   return { events, last: s };
 };
+
+const KICK_PIECES: PiecePhysics = {
+  maxPieces:60, zoneHalfW:260, zoneHalfH:120, zoneMovePx:80,
+  attachSpeed:900, cohesionSpeed:450, minAreaPx2:720, neighbourGapEm:1,
+  kickMass:2, kickSpeed:700, kickLift:0.35, kickReachPx:7,
+  strikeRestitution:0.2, strikeFriction:0.6, hardLandingDropPx:270,
+};
+
+const kickOnRule = () => {
+  const lv=level();
+  const p=createPhysics({level:lv,physics:PHYS,gravityPx:0,rng:seededRng(1),pieces:KICK_PIECES});
+  const rule=p.addProp({kind:"crate",x:200,y:402,w:240,h:4})!;
+  p.placeProp(rule,200,402);
+  const world=createWorld(lv,TUNING,{x:100,y:356});
+  p.step();
+  world.surfaces=p.surfaces();
+  step(world,[],FIXED_DT);
+  expect(groundOf(world.wizard)).toEqual({kind:"prop",id:rule});
+  return {p,world,rule};
+};
+
+describe("forward kicks on loose supports",()=>{
+  it("walking and repeatedly kicking along a long thin rule does not propel Jay or the rule",()=>{
+    const run=(kicking:boolean)=>{
+      const {p,world,rule}=kickOnRule();
+      for(let i=0;i<30;i++){
+        p.step();
+        world.surfaces=p.surfaces();
+        step(world,i===0?[{t:"move",x:1}]:[],FIXED_DT);
+        if(kicking && i%15===3){
+          const record=kickRecord(world.wizard,{active:{tick:GROUND_KICK.startupTicks,facing:1,struck:false},buffered:0},KICK_PIECES)!;
+          expect(p.strike(record)).toEqual({hit:"none"});
+        }
+      }
+      expect(groundOf(world.wizard)).toEqual({kind:"prop",id:rule});
+      return {x:world.wizard.x,y:world.wizard.y,rule:p.prop(rule)};
+    };
+    expect(run(true)).toEqual(run(false));
+  });
+
+  for(const facing of [-1,1] as const) it(`still kicks a separate object ahead (facing ${facing})`,()=>{
+    const {p,world,rule}=kickOnRule();
+    const x=facing===1?132:88;
+    const target=p.addProp({kind:"word",x,y:390,w:10,h:12})!;
+    p.placeProp(target,x,390);
+    const record=kickRecord(world.wizard,{active:{tick:GROUND_KICK.startupTicks,facing,struck:false},buffered:0},KICK_PIECES)!;
+    expect(p.strike(record)).toMatchObject({hit:"prop",id:target});
+    expect(p.prop(target).vx*facing).toBeGreaterThan(0);
+    expect(p.prop(rule).vx).toBe(0);
+  });
+
+  it("does not shield the rule from an external strike",()=>{
+    const {p,rule}=kickOnRule();
+    expect(p.strike({from:{x:60,y:402},to:{x:90,y:402},v:{x:700,y:0},mass:2})).toMatchObject({hit:"prop",id:rule});
+    expect(p.prop(rule).vx).toBeGreaterThan(0);
+  });
+});
 
 describe("props as surfaces", () => {
   it("lands on a resting prop from above, with an event for its wobble", () => {
