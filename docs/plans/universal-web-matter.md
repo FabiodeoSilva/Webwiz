@@ -93,6 +93,30 @@ No containment/spill, attached-paint grabbing or universal carry tuning yet.
 The flag is off in ordinary builds. Chromium visual and timing gates remain
 a checkpoint, not asserted by the unit fixture.
 
+### U3.2 as built — independent frame sides
+
+`WXT_PAINT_FRAMES=1` in playtest/e2e implies the U3.1 preview. Uniform,
+opaque, square-corner solid borders on text-bearing boxes are eligible;
+horizontal sides own their two corners, vertical sides are shortened to
+the interior span. Each side is an independent 3-fragment shatter cohort
+with authored adjacency. Thin horizontal sides retain one-way collision
+and use the same scoped hole/paint publication path as solid sides.
+
+One mask per frame is synthesized as a 3×3 RGBA PNG and used as a
+nine-slice border-image (no page HTML, external resource or code). This
+preserves computed border widths and colors for rescans and gives the
+same corner ownership to both collision and rendering. A document that
+cannot decode an inline PNG does not admit multi-sided fracture. A mask
+tracks all detached sides; restoring any side restores only its paint
+and collider. No click catcher is added. Scanner partition is preview-only.
+
+Provisional decisions: only uniform solid-color borders are accepted;
+no table borders, styled border images, transformed/rounded frames,
+empty outlined boxes, or backgrounds behind contents. Cross-side
+structural bonds and contents/spill are not in this slice. Browser pixel
+and timing checks are required at the preview checkpoint, including
+mask decode/paint latency and CSP behavior.
+
 ## U4 — shared material operations
 
 Generalize lifting and throwing using material mass/capacity; migrate supported

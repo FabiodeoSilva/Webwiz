@@ -1,11 +1,15 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { sourceOf } from "@webwiz/adapters";
+import { boxSolids, rulesOf, sourceOf } from "@webwiz/adapters";
 import { CLASSIFIER_RULES, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING, LETTER_PIECE_PHYSICS } from "@webwiz/content";
 import { LocalRoomAuthority } from "@webwiz/protocol";
 import { createDocumentLayer } from "@webwiz/render";
 import { buildLevel, createWorld } from "@webwiz/sim";
 import { createProps } from "../lib/props";
+import { isPaintSource } from "../lib/source";
+import { createHoles } from "../lib/holes";
+import { frameMaskPixels, frameMaskUrl } from "../lib/frame-mask";
+import { inflateSync } from "node:zlib";
 import { paintBonds, paintTiles, measurePaint } from "../lib/paint-pieces";
 
 const box = { x: 100, y: 100, w: 100, h: 90 };
@@ -13,22 +17,28 @@ const kick = { from: { x: 90, y: 145 }, to: { x: 110, y: 145 }, v: { x: 700, y: 
 const cleanup: (() => void)[] = [];
 afterEach(() => { for (const f of cleanup.splice(0)) f(); vi.restoreAllMocks(); document.body.replaceChildren(); document.adoptedStyleSheets = []; });
 
-const fixture = (side: boolean, enabled = true) => {
+const fixture = (side: boolean, enabled = true, frame = false) => {
   const root = document.body.appendChild(document.createElement("article"));
   const el = root.appendChild(document.createElement("div"));
   if (side) el.textContent = "Live text";
   vi.spyOn(el, "getBoundingClientRect").mockReturnValue(new DOMRect(box.x, box.y, box.w, box.h));
   const css = { visibility: "visible", opacity: "1", transform: "none", clipPath: "none", filter: "none",
     boxShadow: "none", borderRadius: "0px", borderImageSource: "none", backgroundImage: "none", backgroundClip: "border-box",
-    backgroundColor: "rgb(20, 80, 100)", borderTopWidth: "0px", borderRightWidth: "0px", borderBottomWidth: "0px",
+    backgroundColor: "rgb(20, 80, 100)", borderTopWidth: frame ? "2px" : "0px", borderRightWidth: frame ? "4px" : "0px", borderBottomWidth: frame ? "2px" : "0px",
+    borderTopStyle: "solid", borderRightStyle: "solid", borderBottomStyle: "solid", borderTopColor: "rgb(20, 80, 100)", borderRightColor: "rgb(20, 80, 100)", borderBottomColor: "rgb(20, 80, 100)",
     borderLeftWidth: side ? "4px" : "0px", borderLeftStyle: "solid", borderLeftColor: "rgb(20, 80, 100)", content: "none" } as CSSStyleDeclaration;
   vi.spyOn(window, "getComputedStyle").mockReturnValue(css);
   const surface = { ...box, w: side ? 4 : box.w, blockId: -1, source: sourceOf(el) };
-  const newLevel = () => buildLevel({ platforms: [], solids: [surface], width: 1000, height: 1000, contentEmPx: 16 });
+  const frameGeometry = rulesOf(boxSolids({ left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h },
+    { background: false, top: 2, right: 4, bottom: 2, left: 4 }, true, true));
+  const newLevel = () => buildLevel({ platforms: frame ? [
+    ...frameGeometry.platforms.map((p) => ({ ...p, source: sourceOf(el) })),
+    { kind: "line", x0: 105, x1: 195, y: 125, blockId: 0, charStart: 0, charEnd: 9 },
+  ] : [], solids: frame ? frameGeometry.solids.map((s) => ({ ...s, source: sourceOf(el) })) : [surface], width: 1000, height: 1000, contentEmPx: 16 });
   const level = newLevel();
   const layer = createDocumentLayer(document, "paint-fracture");
   const props = createProps({ doc: document, page: null, win: window, root, layer, room: new LocalRoomAuthority().as("local"), rules: CLASSIFIER_RULES,
-    physics: DEFAULT_PROP_PHYSICS, pieces: LETTER_PIECE_PHYSICS, paintFracture: enabled, imageOwner: () => el,
+    physics: DEFAULT_PROP_PHYSICS, pieces: LETTER_PIECE_PHYSICS, paintFracture: enabled, paintFrames: () => frame, imageOwner: () => el, ruleOwner: () => el,
     gravityPx: DEFAULT_TUNING.gravity, now: () => 0, healAfterS: () => 2, send: () => {}, refused: () => {}, held: () => {},
     rest: async () => ({ ok: true, data: { rev: 1 } }), restRefused: () => {} });
   const wizard = createWorld(level, DEFAULT_TUNING, { x: 60, y: 125 }).wizard;
@@ -105,4 +115,97 @@ describe("U3.1 painted solids", () => {
     expect(props.status().holes.open).toBe(0);
     expect(level.solidsIn(90, 90, 210, 200)).toHaveLength(1);
   });
+});
+
+describe("U3.2 flat frames", () => {
+  it("owns corner pixels exactly once and keeps the ordinary geometry unchanged", () => {
+    const r = { left: 0, top: 0, right: 100, bottom: 80 };
+    const drawn = { background: false, top: 2, right: 4, bottom: 6, left: 3 };
+    const frame = boxSolids(r, drawn, true, true);
+    expect(frame.reduce((sum, s) => sum + s.w * s.h, 0)).toBe(100 * 80 - 93 * 72);
+    expect(frame[2]).toMatchObject({ x: 0, y: 2, w: 3, h: 72 });
+    expect(frame[3]).toMatchObject({ x: 96, y: 2, w: 4, h: 72 });
+    expect(boxSolids(r, drawn, true)[2]).toMatchObject({ y: 0, h: 80 });
+  });
+  it("encodes all 16 side masks as nine-slice PNG pixels without changing corner ownership", () => {
+    const sides = ["top", "right", "bottom", "left"] as const;
+    const owners = ["top", "top", "top", "left", null, "right", "bottom", "bottom", "bottom"];
+    for (let mask = 0; mask < 16; mask++) {
+      const removed = sides.filter((_, i) => (mask & (1 << i)) !== 0);
+      const rgba = frameMaskPixels("rgb(20, 80, 100)", removed);
+      for (const [i, owner] of owners.entries()) {
+        expect([...rgba.slice(i * 4, i * 4 + 4)]).toEqual(owner !== null && !removed.includes(owner as typeof sides[number]) ? [20,80,100,255] : [0,0,0,0]);
+      }
+      const png = Buffer.from(frameMaskUrl("rgb(20, 80, 100)", removed).split(",")[1]!, "base64");
+      expect(png.subarray(0, 8)).toEqual(Buffer.from([137,80,78,71,13,10,26,10]));
+      expect(png.readUInt32BE(16)).toBe(3);
+      expect(png.readUInt32BE(20)).toBe(3);
+      const idat = png.indexOf("IDAT");
+      const raw = inflateSync(png.subarray(idat + 4, idat + 4 + png.readUInt32BE(idat - 4)));
+      expect([...raw]).toEqual(Array.from({length: 3}, (_, i) => [0, ...rgba.slice(i * 12, i * 12 + 12)]).flat());
+    }
+  });
+  it("admits a complete solid/rule cohort, rejects wrong visual geometry and nonuniform paint", () => {
+    const { el, css, level } = fixture(true, true, true);
+    const atoms = measurePaint(el, level.solids[0]!, 0, 16, true);
+    expect(atoms).toHaveLength(3);
+    expect(atoms.every((a) => isPaintSource(a.source) && a.source.frame && a.source.collision === "solid")).toBe(true);
+    const top = measurePaint(el, level.platforms[0]!, 0, 16, true);
+    expect(top).toHaveLength(3);
+    expect(top.every((a) => isPaintSource(a.source) && a.source.layer === "top" && a.source.collision === "rule")).toBe(true);
+    expect(measurePaint(el, { ...level.solids[0]!, h: 90 }, 0, 16, true)).toEqual([]);
+    vi.mocked(window.getComputedStyle).mockReturnValue({ ...css, borderRightColor: "rgb(40, 80, 100)" } as CSSStyleDeclaration);
+    expect(measurePaint(el, level.platforms[0]!, 0, 16, true)).toEqual([]);
+  });
+  it("breaks a vertical side then a one-way horizontal side, preserving the other sides and inner text", () => {
+    const { props, level, root, newLevel } = fixture(true, true, true);
+    const before = root.cloneNode(true);
+    expect(props.status().pieces.live).toBe(12);
+    expect(props.strike(kick).hit).toBe("piece");
+    expect(props.status().holes.open).toBe(1);
+    expect(level.solidsIn(90, 90, 210, 200)).toHaveLength(1);
+    expect(level.platforms.every((p) => !level.holed(p))).toBe(true);
+    // Re-admit after the mask is installed (measured colors/widths stay original).
+    props.readLiveZone();
+    expect(props.status().pieces.live).toBe(9);
+    const downward = { ...kick, from: { x: 150, y: 90 }, to: { x: 150, y: 110 }, v: { x: 0, y: 700 } };
+    expect(props.strike(downward).hit).toBe("piece");
+    expect(props.status()).toMatchObject({ holes: { open: 2 }, pieces: { loose: 6 } });
+    expect(level.holed(level.platforms[0]!)).toBe(true);
+    expect(level.holed(level.platforms[1]!)).toBe(false);
+    expect(level.holed(level.platforms[2]!)).toBe(false);
+    expect(level.solidsIn(90, 90, 210, 200)).toHaveLength(1);
+    const mask = [...document.adoptedStyleSheets[0]!.cssRules].map((r) => r.cssText).join("\n");
+    expect(mask).toContain(frameMaskUrl("rgb(20, 80, 100)", ["left", "top"]));
+    expect(root.isEqualNode(before)).toBe(true);
+    const next = newLevel();
+    props.setLevel(next);
+    expect(props.status().holes.open).toBe(0);
+    expect(next.solidsIn(90, 90, 210, 200)).toHaveLength(2);
+    expect(next.platforms.every((p) => !next.holed(p))).toBe(true);
+    expect(document.adoptedStyleSheets).toHaveLength(0);
+  });
+});
+
+it("restores a single frame side without restoring its still-detached neighbor", () => {
+  const { el, level, layer } = fixture(true, true, true);
+  const holes = createHoles({ doc: document, win: window, layer });
+  cleanup.unshift(() => holes.dispose());
+  holes.setLevel(level);
+  const left = measurePaint(el, level.solids[0]!, 0, 16, true)[0]!.source;
+  const top = measurePaint(el, level.platforms[0]!, 0, 16, true)[0]!.source;
+  if (!isPaintSource(left) || !isPaintSource(top)) throw new Error("missing surfaces");
+  const leftId = holes.openPaint(left)!;
+  const topId = holes.openPaint(top)!;
+  expect(leftId).not.toBeNull();
+  expect(topId).not.toBeNull();
+  expect(holes.openPaint(top)).toBeNull();
+  holes.close(leftId);
+  expect(level.solidsIn(90, 90, 210, 200)).toHaveLength(2);
+  expect(level.holed(level.platforms[0]!)).toBe(true);
+  const mask = [...document.adoptedStyleSheets[0]!.cssRules].map((r) => r.cssText).join("\n");
+  expect(mask).toContain(frameMaskUrl("rgb(20, 80, 100)", ["top"]));
+  holes.close(topId);
+  expect(level.holed(level.platforms[0]!)).toBe(false);
+  expect(document.adoptedStyleSheets).toHaveLength(0);
 });

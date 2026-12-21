@@ -66,6 +66,7 @@ import { anchorNear, createGhostReplay, ghostPosOf, type GhostReplay } from "./g
 import { isBagKey, isPauseKey } from "./input";
 import { createLinkTravel } from "./links";
 import { startPlay } from "./play";
+import { probeFrameMask } from "./frame-mask";
 import { createProps, itemName } from "./props";
 import { createStoreSession } from "./store-session";
 import { createReach } from "./reach";
@@ -374,7 +375,9 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     /** The level in play, for anchors from the level (set each frame). */
     let levelNow: Level | null = null;
     const physicsPreview = import.meta.env.MODE === "playtest" || import.meta.env.MODE === "e2e";
-    const paintFracture = physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PAINT_FRACTURE"] === "1";
+    const framePreview = physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PAINT_FRAMES"] === "1";
+    const paintFracture = framePreview || (physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PAINT_FRACTURE"] === "1");
+    let frameMaskReady = false;
     const imageFracture = paintFracture || (physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_IMAGE_FRACTURE"] === "1");
     const physicalImages = imageFracture || (physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PHYSICAL_IMAGES"] === "1");
     const physicalRules = physicalImages || (physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PHYSICAL_RULES"] === "1");
@@ -398,6 +401,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       physicalImages,
       imageFracture,
       paintFracture,
+      paintFrames: () => frameMaskReady,
       imageOwner: (s) => play?.solidOwner(s) ?? null,
       gravityPx: DEFAULT_TUNING.gravity,
       now: () => win.performance.now(),
@@ -419,6 +423,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       },
     });
     disposables.add(() => props.dispose());
+    if (framePreview) void probeFrameMask(win).then((ok) => { frameMaskReady = ok; if (ok) props.geometryChanged(); });
     // The reach ring (ADR-024, decision 1): the mouse grabs and throws near the wizard.
     // It answers once the pause menu exists (play draws before the menu is made).
     let menuClosed = (): boolean => false;
@@ -508,6 +513,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     tuningNow = () => play.tuning();
     commandsNow = () => play.commandLog();
     const play = startPlay({
+      partitionFrames: framePreview,
       doc,
       win,
       root: contentRoot(doc) as Element,

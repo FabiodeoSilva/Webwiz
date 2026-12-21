@@ -3,7 +3,7 @@
 // text alone never authorizes a break: the exact nodes must still be in the page and
 // still the containers of the word's ranges, no range collapsed, the text unchanged
 // code unit for code unit, and the geometry generation the one it was measured in.
-import { structuralPath } from "@webwiz/adapters";
+import { structuralPath, type FrameWidths } from "@webwiz/adapters";
 import type { Interval, Ledger } from "./ledger";
 
 export type TextSourceRecord = {
@@ -46,6 +46,9 @@ export type PaintSourceRecord = {
   el: HTMLElement;
   selector: string;
   layer: PaintLayer;
+  /** Measured uniform frame, corners allocated to horizontal strokes. */
+  frame?: FrameWidths;
+  collision?: "solid" | "rule";
   sourceId: number;
   color: string;
   generation: number;

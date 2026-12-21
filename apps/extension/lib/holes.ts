@@ -17,12 +17,13 @@
 //
 // Layout is read here (rects, selectors), so every call runs in the task after the
 // frame (ADR-019).
-import { graphemeStarts, sourceOf, structuralPath, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
+import { flatFrameWidths, graphemeStarts, sourceOf, structuralPath, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
 import { HOLE_HIGHLIGHT, HOLE_SELECTOR, HOLE_SHEET_MARKER, MAX_HIDDEN_ELEMENTS, holeStylesheet } from "@webwiz/protocol";
 import { createHoleCatcher, createHoleCatcherPool, validHoleRect, type DocumentLayer, type HoleCatcher, type PageBox } from "@webwiz/render";
 import type { HoleRect, Level } from "@webwiz/sim";
 import { emptyPaintBox, type PaintSourceRecord, type ImageSourceRecord, type RuleSourceRecord } from "./source";
 import { opaquePaint, paintRect } from "./paint-pieces";
+import { frameMaskUrl } from "./frame-mask";
 
 type Source = { kind: "text"; ranges: Range[] } | { kind: "element"; el: Element; selector: string } | RuleSourceRecord | ImageSourceRecord | PaintSourceRecord;
 
@@ -68,12 +69,19 @@ export const borderRulePaint = (selector: string, spans: readonly RuleSourceReco
   return `${selector} { border-image-source: linear-gradient(to right, ${stops.join(", ")}) !important; border-image-slice: 1 0 1 0 !important; border-image-width: ${width} !important; border-image-outset: 0 !important; border-image-repeat: stretch !important; }`;
 };
 /** Mask only the verified surface. Keep original computed paint dimensions. */
-export const paintMask = (source: PaintSourceRecord): string => {
+const compatibleFrame = (a: PaintSourceRecord, b: PaintSourceRecord): boolean =>
+  !!a.frame && !!b.frame && a.sourceId === b.sourceId && a.color === b.color && a.frame.every((v, i) => v === b.frame![i]);
+
+export const paintMask = (sources: readonly PaintSourceRecord[]): string => {
+  const source = sources[0];
+  if (!source) throw new Error("empty paint mask");
   const { selector, layer } = source;
   if (selector.length > 512 || !HOLE_SELECTOR.test(selector) || !opaquePaint(source.color)) throw new Error("invalid paint source");
+  if (sources.length > 1 && sources.some((s) => !compatibleFrame(source, s) || s.selector !== selector)) throw new Error("incompatible paint mask");
   if (layer === "background") return `${selector} { clip-path: polygon(0 0, 0 0, 0 0) !important; }`;
   if (!["top", "right", "bottom", "left"].includes(layer)) throw new Error("invalid paint layer");
-  return `${selector} { border-image-source: linear-gradient(transparent, transparent) !important; border-image-slice: 1 !important; border-image-width: 1 !important; border-image-outset: 0 !important; border-image-repeat: stretch !important; }`;
+  const image = source.frame ? `url("${frameMaskUrl(source.color, sources.map((s) => s.layer))}")` : "linear-gradient(transparent, transparent)";
+  return `${selector} { border-image-source: ${image} !important; border-image-slice: 1 !important; border-image-width: 1 !important; border-image-outset: 0 !important; border-image-repeat: stretch !important; }`;
 };
 type Hole = { id: number; source: Source; rects: HoleRect[]; catcher: HoleCatcher | null }; // null: pooled ephemeral source
 
@@ -170,7 +178,10 @@ export const createHoles = (o: HolesOptions) => {
         if (source.layer === "background") return emptyPaintBox(source.el) && cs.backgroundColor === source.color ? [b] : [];
         const side = source.layer;
         const h = Number.parseFloat(cs.getPropertyValue(`border-${side}-width`));
-        return h >= 1 && cs.getPropertyValue(`border-${side}-color`) === source.color ? [paintRect(b, side, h)] : [];
+        const frame = source.frame ? flatFrameWidths(cs) : null;
+        if (source.frame && (!frame || !source.frame.every((v, i) => v === frame[i]))) return [];
+        const rect = paintRect(b, side, h, frame ?? undefined);
+        return h >= 1 && validHoleRect(rect) && cs.getPropertyValue(`border-${side}-color`) === source.color ? [rect] : [];
       }
       if (source.kind !== "rule") return [b];
       const stripe = { ...b };
@@ -221,8 +232,13 @@ export const createHoles = (o: HolesOptions) => {
       ruleGroups.set(h.source.selector, group);
     }
     // The observer follows hidden or clipped elements; text holes are ranges.
-    const paints = [...holes.values()].flatMap((h) => h.source.kind === "paint" ? [h.source] : []);
-    const elements = hidden.length + ruleGroups.size + paints.length;
+    const paintGroups = new Map<string, PaintSourceRecord[]>();
+    for (const h of holes.values()) if (h.source.kind === "paint") {
+      const group = paintGroups.get(h.source.selector) ?? [];
+      group.push(h.source);
+      paintGroups.set(h.source.selector, group);
+    }
+    const elements = hidden.length + ruleGroups.size + paintGroups.size;
     if (elements > 0 && !observing) {
       observer.observe(o.doc.body, { childList: true, subtree: true });
       observing = true;
@@ -236,7 +252,7 @@ export const createHoles = (o: HolesOptions) => {
       if (hasImages) imageObserver.observe(o.doc.body, { subtree: true, attributes: true, attributeFilter: ["src", "srcset", "sizes"] });
       else imageObserver.disconnect();
     }
-    const css = [HOLE_SHEET_MARKER, holeStylesheet(hidden), ...[...ruleGroups].map(([selector, spans]) => spans[0]!.side ? borderRulePaint(selector, spans) : ruleClip(selector, spans)), ...paints.map(paintMask)].join("\n");
+    const css = [HOLE_SHEET_MARKER, holeStylesheet(hidden), ...[...ruleGroups].map(([selector, spans]) => spans[0]!.side ? borderRulePaint(selector, spans) : ruleClip(selector, spans)), ...[...paintGroups.values()].map(paintMask)].join("\n");
     if (sheet === null) {
       sheet = new CSSStyleSheet();
       sheet.replaceSync(css);
@@ -308,7 +324,7 @@ export const createHoles = (o: HolesOptions) => {
   };
 
   const place = (hole: Hole) => {
-    level?.addHole(hole.id, hole.rects, hole.source.kind === "paint" ? { source: hole.source.sourceId, surface: "solid" } : undefined);
+    level?.addHole(hole.id, hole.rects, hole.source.kind === "paint" ? { source: hole.source.sourceId, surface: hole.source.collision ?? "solid" } : undefined);
     const box = union(hole.rects);
     if (box) hole.catcher?.moveTo(box);
   };
@@ -337,6 +353,10 @@ export const createHoles = (o: HolesOptions) => {
     return rangesOf(target, reading).length > 0 ? null : "unmatched";
   };
 
+  const paintAvailable = (source: PaintSourceRecord): boolean => ![...holes.values()].some((h) =>
+    h.source.kind !== "text" && h.source.el === source.el &&
+      (h.source.kind !== "paint" || h.source.layer === source.layer || !compatibleFrame(h.source, source)));
+
   return {
     /** Why a grab target couldn't leave a hole (checked before the grab is requested), or null if it can; counts a refusal. */
     refusal(target: GrabTarget, reading: Reading): Refusal | null {
@@ -347,7 +367,7 @@ export const createHoles = (o: HolesOptions) => {
     /** The level in play (first, and after each rescan): every open hole is cut into it. */
     setLevel(next: Level) {
       level = next;
-      for (const hole of holes.values()) next.addHole(hole.id, hole.rects, hole.source.kind === "paint" ? { source: hole.source.sourceId, surface: "solid" } : undefined);
+      for (const hole of holes.values()) next.addHole(hole.id, hole.rects, hole.source.kind === "paint" ? { source: hole.source.sourceId, surface: hole.source.collision ?? "solid" } : undefined);
     },
     /**
      * Opens a hole where a grab target is. Returns its id, or null when it can't be
@@ -448,7 +468,7 @@ export const createHoles = (o: HolesOptions) => {
           selectorOf(source.el) !== source.selector || source.selector.length > 512 ||
           !HOLE_SELECTOR.test(source.selector) || !opaquePaint(source.color) ||
           !["background", "top", "right", "bottom", "left"].includes(source.layer) ||
-          !validHoleRect(source.whole) || [...holes.values()].some((h) => h.source.kind !== "text" && h.source.el === source.el)) {
+          !validHoleRect(source.whole) || !paintAvailable(source)) {
         refused++;
         return null;
       }
@@ -458,7 +478,8 @@ export const createHoles = (o: HolesOptions) => {
       syncSheet();
       return hole.id;
     },
-    paintAvailable: (el: Element) => ![...holes.values()].some((h) => h.source.kind !== "text" && h.source.el === el),
+    paintAvailable,
+    frameMasked: (el: Element) => [...holes.values()].some((h) => h.source.kind === "paint" && !!h.source.frame && h.source.el === el),
     ruleMasked: (el: Element) => [...holes.values()].some((h) => h.source.kind === "rule" && h.source.el === el),
     close,
     pooledRemaining: pool.remaining,

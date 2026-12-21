@@ -14,7 +14,7 @@ import type { Anchor, BlockRef, PropSnapshot } from "@webwiz/protocol";
 import { validHoleRect, type PageBox } from "@webwiz/render";
 import type { HoleRect, Level, PieceEvent, Physics, Platform, Solid, Wizard } from "@webwiz/sim";
 import { claimLoose, type Interval, type Ledger, type LiveAtom } from "./ledger";
-import { admissibleOf, isImageSource, isPaintSource, isRuleSource, recordSource, sourceIntact, type SourceRecord } from "./source";
+import { admissibleOf, isImageSource, isPaintSource, isRuleSource, recordSource, sourceIntact, type SourceRecord, type PaintSourceRecord } from "./source";
 import { matterOf } from "./matter";
 import { measureImage } from "./image-pieces";
 import { measurePaint } from "./paint-pieces";
@@ -27,7 +27,9 @@ export type PiecesOptions = {
   rules?: boolean;
   images?: boolean;
   paint?: boolean;
-  paintAvailable?(el: Element): boolean;
+  paintAvailable?(source: PaintSourceRecord): boolean;
+  paintFrames?(): boolean;
+  frameMasked?(el: Element): boolean;
   propPhysics?: PropPhysics;
   imageOwner?(s: Solid): Element | null;
   imageAvailable?(el: Element): boolean;
@@ -278,17 +280,35 @@ export const createPieces = (o: PiecesOptions) => {
         const solids = level.solidsIn(zone.x, zone.y, zone.x + zone.w, zone.y + zone.h);
         const distance = (s: Solid) => Math.hypot(Math.max(s.x - c.x, c.x - s.x - s.w, 0), Math.max(s.y - c.y, c.y - s.y - s.h, 0));
         let n = 0;
+        const frames = o.paint && o.paintFrames?.() === true;
+        const admit = (group: LiveWord[]) => {
+          if (!group.length || n + group.length > Math.floor(o.tuning.maxPieces / 3) ||
+              group.some((a) => live.has(a.key) || o.ledger.ownerOf(a.interval) !== null ||
+                (isPaintSource(a.source) ? o.paintAvailable?.(a.source) === false : o.taken(a.box)))) return false;
+          const { atoms, assembly } = matterOf(group, materialPhysics, o.tuning);
+          if (physics.addCompound(atoms, undefined, assembly) === null) return false;
+          for (const a of group) live.set(a.key, { ...a, unchanged: () => sourceIntact(a.source, generation) });
+          n += group.length;
+          return true;
+        };
         for (const solid of solids.sort((a,b) => distance(a) - distance(b) || a.id - b.id)) {
           const el = o.imageOwner?.(solid);
           if (!el || o.imageAvailable?.(el) === false) continue;
           const image = o.images ? measureImage(el, solid, generation, emPx, materialPhysics.density.image) : [];
-          const group = image.length ? image : o.paint && o.paintAvailable?.(el) !== false ? measurePaint(el, solid, generation, emPx) : [];
-          if (!group.length || n + group.length > Math.floor(o.tuning.maxPieces / 3) ||
-              group.some((a) => live.has(a.key) || o.ledger.ownerOf(a.interval) !== null || (!isPaintSource(a.source) && o.taken(a.box)))) continue;
-          const { atoms, assembly } = matterOf(group, materialPhysics, o.tuning);
-          if (physics.addCompound(atoms, undefined, assembly) === null) continue;
-          for (const a of group) live.set(a.key, { ...a, unchanged: () => sourceIntact(a.source, generation) });
-          n += group.length;
+          const group = image.length ? image : o.paint ? measurePaint(el, solid, generation, emPx, frames, o.frameMasked?.(el) === true) : [];
+          admit(group);
+        }
+        // Thin horizontal frame sides are one-way rule platforms. They share
+        // the same paint ledger, mask, material and cohort path as solid sides.
+        if (frames) {
+          const rules = level.platformsIn(zone.x, zone.y, zone.x + zone.w, zone.y + zone.h).filter((p) => p.kind === "rule" && !level.holed(p));
+          const d = (p: Platform) => Math.hypot(Math.max(p.x0 - c.x, c.x - p.x1, 0), p.y - c.y);
+          for (const p of rules.sort((a,b) => d(a) - d(b) || a.id - b.id)) {
+            if (n + 3 > Math.floor(o.tuning.maxPieces / 3)) break;
+            const el = o.ruleOwner?.(p);
+            if (!el || o.imageAvailable?.(el) === false) continue;
+            admit(measurePaint(el, p, generation, emPx, true, o.frameMasked?.(el) === true));
+          }
         }
       }
       const remaining = o.tuning.maxPieces - live.size;
@@ -407,7 +427,7 @@ export const createPieces = (o: PiecesOptions) => {
      * checks has the zone read again. DOM reads only, never layout: inside the frame.
      */
     admissible(sheet: boolean): Set<string> {
-      const candidates = [...live.values()].filter((w) => isPaintSource(w.source) ? o.paintAvailable?.(w.source.el) !== false && o.imageAvailable?.(w.source.el) !== false : !isImageSource(w.source) || o.imageAvailable?.(w.source.el) !== false);
+      const candidates = [...live.values()].filter((w) => isPaintSource(w.source) ? o.paintAvailable?.(w.source) !== false && o.imageAvailable?.(w.source.el) !== false : !isImageSource(w.source) || o.imageAvailable?.(w.source.el) !== false);
       const { admissible, failed } = admissibleOf(candidates, { ledger: o.ledger, sheet, generation });
       if (failed.length > 0) dirty = true;
       return admissible;

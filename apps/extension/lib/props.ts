@@ -224,6 +224,7 @@ export type PropsOptions = {
   physicalImages?: boolean;
   imageFracture?: boolean;
   paintFracture?: boolean;
+  paintFrames?(): boolean;
   imageOwner?(s: Solid): Element | null;
   ruleOwner?(p: Platform): Element | null;
   /** Experimental playtest/e2e only; default keeps native selectable DOM props. */
@@ -291,6 +292,8 @@ export const createProps = (o: PropsOptions) => {
         images: o.imageFracture === true,
         paint: o.paintFracture === true,
         paintAvailable: holes.paintAvailable,
+        paintFrames: o.paintFrames,
+        frameMasked: holes.frameMasked,
         propPhysics: o.physics,
         imageOwner: (s) => o.imageOwner?.(s) ?? null,
         // A pending Authority grab (or arriving saved item) owns the whole source.

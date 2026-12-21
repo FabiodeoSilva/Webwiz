@@ -71,6 +71,7 @@ export type PlayOptions = {
   guard(work: () => void): void;
   /** Grab, carry, throw and heal (Section 5.8). */
   props: Props;
+  partitionFrames?: boolean;
   /** The selected target, the one outline and inspect (Section 5.11). */
   targeting: Targeting;
   reactions: HitReactions;
@@ -153,7 +154,7 @@ export const startPlay = (o: PlayOptions) => {
   let tuning = o.tuning;
   // The whole page (ADR-024, decision 6): the article first, the rest of the body once playable.
   const makeScanner = (density: PlatformDensity): PageScanner =>
-    createPageScanner({ doc, win, root: o.root, body: doc.body, density, now: () => win.performance.now() });
+    createPageScanner({ doc, win, root: o.root, body: doc.body, density, partitionFrames: o.partitionFrames, now: () => win.performance.now() });
 
   const ctorStart = win.performance.now();
   let scanner = makeScanner(tuning.density);

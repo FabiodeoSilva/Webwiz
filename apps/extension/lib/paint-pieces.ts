@@ -1,21 +1,24 @@
 // U3.1: independent, flat paint surfaces, not element-tag physics.
 // Only admit a paint layer when it matches an existing solid exactly.
-import { sourceOf, structuralPath } from "@webwiz/adapters";
+import { flatFrameWidths, sourceOf, structuralPath, type FrameWidths } from "@webwiz/adapters";
 import { validHoleRect, type PageBox } from "@webwiz/render";
-import type { MatterBond, Solid } from "@webwiz/sim";
+import type { MatterBond, Platform, Solid } from "@webwiz/sim";
 import type { LiveWord } from "./pieces";
 import { emptyPaintBox, sourceIntact, type PaintLayer, type PaintSourceRecord } from "./source";
 
 const SIDES = ["top", "right", "bottom", "left"] as const;
 const close = (a: number, b: number) => Math.abs(a - b) <= 0.25;
-export const opaquePaint = (color: string) => /^rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)$/.test(color);
+export const opaquePaint = (color: string) => {
+  const match = /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/.exec(color);
+  return !!match && match.slice(1).every((v) => Number(v) <= 255);
+};
 
-export const paintRect = (box: PageBox, layer: PaintLayer, thickness: number): PageBox => {
+export const paintRect = (box: PageBox, layer: PaintLayer, thickness: number, frame?: FrameWidths): PageBox => {
   switch (layer) {
     case "top": return { ...box, h: thickness };
     case "bottom": return { ...box, y: box.y + box.h - thickness, h: thickness };
-    case "left": return { ...box, w: thickness };
-    case "right": return { ...box, x: box.x + box.w - thickness, w: thickness };
+    case "left": return { ...box, y: box.y + (frame?.[0] ?? 0), w: thickness, h: box.h - (frame?.[0] ?? 0) - (frame?.[2] ?? 0) };
+    case "right": return { ...box, x: box.x + box.w - thickness, y: box.y + (frame?.[0] ?? 0), w: thickness, h: box.h - (frame?.[0] ?? 0) - (frame?.[2] ?? 0) };
     case "background": return box;
   }
 };
@@ -47,14 +50,16 @@ export const paintBonds = (words: readonly Pick<LiveWord, "key" | "box">[]): Mat
   return bonds;
 };
 
-export const measurePaint = (el: Element, solid: Solid, generation: number, em: number): LiveWord[] => {
+export const measurePaint = (el: Element, surface: Solid | Platform, generation: number, em: number, frames = false, masked = false): LiveWord[] => {
+  const rule = "kind" in surface;
+  if (rule && surface.kind !== "rule") return [];
   const win = el.ownerDocument.defaultView;
-  if (!win || !(el instanceof win.HTMLElement) || solid.source === undefined || sourceOf(el) !== solid.source ||
+  if (!win || !(el instanceof win.HTMLElement) || surface.source === undefined || sourceOf(el) !== surface.source ||
       el.matches("html, body, hr, img, video, audio, canvas, iframe, object, embed, input, textarea, select") ||
       el.closest("a, button, label, form, [contenteditable]:not([contenteditable=false]), table")) return [];
   const cs = win.getComputedStyle(el);
   if (cs.visibility !== "visible" || cs.opacity !== "1" || cs.transform !== "none" || cs.clipPath !== "none" ||
-      cs.filter !== "none" || cs.boxShadow !== "none" || cs.borderRadius !== "0px" || cs.borderImageSource !== "none") return [];
+      cs.filter !== "none" || cs.boxShadow !== "none" || cs.borderRadius !== "0px" || (!masked && cs.borderImageSource !== "none")) return [];
   const r = el.getBoundingClientRect();
   const box = { x: r.left + win.scrollX, y: r.top + win.scrollY, w: r.width, h: r.height };
   const widths = [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].map(Number.parseFloat);
@@ -65,36 +70,51 @@ export const measurePaint = (el: Element, solid: Solid, generation: number, em: 
   let layer: PaintLayer;
   let color: string;
   let measured: PageBox;
-  if (active.length === 0 && emptyPaintBox(el) && cs.backgroundImage === "none" &&
+  let frame: FrameWidths | undefined;
+  if (!rule && active.length === 0 && emptyPaintBox(el) && cs.backgroundImage === "none" &&
       cs.backgroundClip === "border-box" && el.style.getPropertyPriority("clip-path") !== "important") {
     for (const pseudo of ["::before", "::after"]) {
       const content = win.getComputedStyle(el, pseudo).content;
       if (content !== "none" && content !== "normal") return [];
     }
     layer = "background"; color = cs.backgroundColor; measured = box;
-  } else if (active.length === 1) {
-    const i = active[0]!;
-    if (styles[i] !== "solid" || widths[i]! < 1 ||
-        ["border", "border-image", "border-image-source", "border-image-slice", "border-image-width", "border-image-repeat", "border-image-outset"].some((k) => el.style.getPropertyPriority(k) === "important")) return [];
-    layer = SIDES[i]!; color = colors[i]!; measured = paintRect(box, layer, widths[i]!);
-    // The scanner turns thin horizontal strokes into one-way rules; P3 owns those.
-    if ((layer === "top" || layer === "bottom") && measured.h <= 4) return [];
+  } else if (active.length === 1 || (frames && active.length > 1)) {
+    if (["border", "border-image", "border-image-source", "border-image-slice", "border-image-width", "border-image-repeat", "border-image-outset"].some((k) => el.style.getPropertyPriority(k) === "important")) return [];
+    if (active.length > 1) {
+      const widths = flatFrameWidths(cs);
+      if (!widths || widths[0] + widths[2] >= box.h || widths[1] + widths[3] >= box.w) return [];
+      frame = widths;
+    }
+    const matches = active.flatMap((i) => {
+      const layer = SIDES[i]!;
+      if (styles[i] !== "solid" || widths[i]! < 1 || !opaquePaint(colors[i]!)) return [];
+      const rect = paintRect(box, layer, widths[i]!, frame);
+      const thin = (layer === "top" || layer === "bottom") && rect.h <= 4;
+      // Thin single horizontal strokes remain P3. Frame rules use paint masks.
+      if (rule ? !frame || !thin : thin) return [];
+      const match = rule
+        ? close(rect.x, surface.x0) && close(rect.x + rect.w, surface.x1) && close(rect.y, surface.y)
+        : close(rect.x, surface.x) && close(rect.y, surface.y) && close(rect.w, surface.w) && close(rect.h, surface.h);
+      return match ? [{ layer, color: colors[i]!, rect }] : [];
+    });
+    if (matches.length !== 1) return [];
+    ({ layer, color, rect: measured } = matches[0]!);
   } else return [];
   if (!opaquePaint(color) || !validHoleRect(measured) ||
-      !close(measured.x, solid.x) || !close(measured.y, solid.y) || !close(measured.w, solid.w) || !close(measured.h, solid.h)) return [];
+      (!rule && (!close(measured.x, surface.x) || !close(measured.y, surface.y) || !close(measured.w, surface.w) || !close(measured.h, surface.h)))) return [];
   const selector = structuralPath(el.ownerDocument, el);
   if (!selector || selector.length > 512) return [];
-  const group = `paint:${solid.source}:${layer}`;
-  const whole = { x: solid.x, y: solid.y, w: solid.w, h: solid.h };
+  const group = `paint:${surface.source}:${layer}`;
+  const whole = rule ? { x: surface.x0, y: surface.y, w: surface.x1 - surface.x0, h: measured.h } : { x: surface.x, y: surface.y, w: surface.w, h: surface.h };
   const tiles = paintTiles(whole, layer);
   return tiles.map((tile, i) => {
-    const source: PaintSourceRecord = { kind: "paint", el, selector, sourceId: solid.source!, layer, color, generation, group, count: tiles.length, whole };
+    const source: PaintSourceRecord = { kind: "paint", el, selector, sourceId: surface.source!, layer, color, generation, group, count: tiles.length, whole, ...(frame ? { frame } : {}), collision: rule ? "rule" : "solid" };
     return {
       key: `${group}:${i}`, group, interval: { block: group, start: i, end: i + 1 },
       anchor: { kind: "box", block: { fp: 0, occ: 0, sec: 0, ord: 0, quote: "" }, u: (tile.x - whole.x) / whole.w, v: (tile.y - whole.y) / whole.h },
       box: tile, ranges: [], rects: [tile], source, unchanged: () => sourceIntact(source, generation),
       snapshot: { kind: "word", role: "body", w: tile.w / em, h: tile.h / em },
-      line: solid.id, sourceSolid: solid.id,
+      line: surface.id, ...(!rule ? { sourceSolid: surface.id } : {}),
     };
   });
 };
