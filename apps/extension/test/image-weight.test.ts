@@ -75,14 +75,14 @@ describe("P4 image weight", () => {
 
   it("refuses an overweight source before a room request, without masking or falling back to another target", () => {
     const { props, heavy, hit, wizard, waits } = setup(400, 300);
-    const original = document.body.outerHTML;
+    const original = document.body.cloneNode(true);
     props.press(wizard, { kind: "grab", at: { x: 150, y: 150 }, aim: null });
     props.processActions();
     expect(heavy).toHaveBeenCalledOnce();
     expect(hit).toHaveBeenCalledTimes(1);
     expect(waits).toHaveLength(0);
     expect(props.status()).toMatchObject({ props: [], grabs: [], holes: { open: 0 } });
-    expect(document.body.outerHTML).toBe(original);
+    expect(document.body.isEqualNode(original)).toBe(true);
   });
 
   it("checks the current measured mass again on delayed authority grant; growing past the limit opens no hole or ghost", async () => {

@@ -1225,6 +1225,7 @@ export const createProps = (o: PropsOptions) => {
     reading: (): Reading => read(),
     classifier,
     /** The page changed in a way that can move words (a mutation, resize, style or font change, finding 6): no word read before may break until read again. */
+    ownsSheet: (sheet: CSSStyleSheet) => holes.ownsSheet(sheet),
     geometryChanged() {
       pieces?.geometryChanged();
     },

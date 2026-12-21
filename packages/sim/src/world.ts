@@ -661,18 +661,18 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
 
   // 4. Move horizontally; solids and the page edges stop the wizard. A prop he stands on carries him first.
   const riding = groundOf(w);
-  if (riding?.kind === "prop") {
-    const under = surfaceOf(world, riding.id, riding.fixture);
-    if (under) w.x = clamp(w.x + under.dx, 0, level.width - w.w);
-  }
-  let nx = w.x + w.vx * dt;
+  const rideSurface = riding?.kind === "prop" ? surfaceOf(world, riding.id, riding.fixture) : undefined;
+  // Transport and player motion share the same wall sweep. Applying transport
+  // first used to put the wizard inside a wall before collision was tested.
+  const moveX = (rideSurface?.dx ?? 0) + w.vx * dt;
+  let nx = w.x + moveX;
   for (const s of level.solidsIn(Math.min(w.x, nx), w.y, Math.max(w.x, nx) + w.w, w.y + w.h)) {
     if (!(w.y < s.y + s.h - TOUCH_PX && w.y + w.h > s.y + TOUCH_PX)) continue; // standing on it, or under it, isn't a side hit
-    if (w.vx > 0 && w.x + w.w <= s.x && nx + w.w > s.x) nx = s.x - w.w;
-    else if (w.vx < 0 && w.x >= s.x + s.w && nx < s.x + s.w) nx = s.x + s.w;
+    if (moveX > 0 && w.x + w.w <= s.x && nx + w.w > s.x) nx = s.x - w.w;
+    else if (moveX < 0 && w.x >= s.x + s.w && nx < s.x + s.w) nx = s.x + s.w;
   }
   const clampedX = clamp(nx, 0, level.width - w.w);
-  if (clampedX !== nx || nx !== w.x + w.vx * dt) {
+  if (clampedX !== nx || nx !== w.x + moveX) {
     w.vx = 0;
     if (w.locomotion === "slide") w.locomotion = "walk"; // a slide into a wall ends, crouched
   }
@@ -703,8 +703,29 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
       }
     }
     if (under && foot && foot.steep === 0) {
-      w.y = foot.y - w.h;
-      w.contact = { kind:"ground", surface:propGround(under) };
+      const targetY = foot.y - w.h;
+      let safeY = targetY;
+      let support: Ground | null = null;
+      for (const s of level.solidsIn(w.x, Math.min(w.y, targetY), w.x + w.w, Math.max(w.y, targetY) + w.h)) {
+        if (!feetOver(w, s.x, s.x + s.w)) continue;
+        if (targetY < w.y && w.y >= s.y + s.h && safeY < s.y + s.h) safeY = s.y + s.h;
+        else if (targetY > w.y && w.y + w.h <= s.y && safeY + w.h > s.y) {
+          safeY = s.y - w.h;
+          support = { kind: "solid", id: s.id };
+        }
+      }
+      if (safeY + w.h > level.height) {
+        safeY = level.height - w.h;
+        support = { kind: "floor" };
+      }
+      w.y = safeY;
+      if (safeY !== targetY) {
+        // No crushing/teleportation: a one-way prop can pass Jay, but cannot
+        // push him through a solid. Release this support until he clears it.
+        dropProp(w, under);
+        w.contact = support ? { kind: "ground", surface: support } : AIR;
+        w.vy = 0;
+      } else w.contact = { kind:"ground", surface:propGround(under) };
     } else {
       if (foot) w.vx += foot.steep * SLIDE_PX_S; // too steep: he slides off, downhill
       w.contact = AIR;

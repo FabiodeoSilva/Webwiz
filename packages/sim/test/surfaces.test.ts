@@ -130,6 +130,21 @@ describe("props as surfaces", () => {
     expect(world.wizard.x).toBeCloseTo(x + 60, 6);
   });
 
+  it("does not transport a rider through a wall or ceiling", () => {
+    const wall = { x: 130, y: 250, w: 20, h: 200, blockId: -1 };
+    const ceiling = { x: 0, y: 300, w: 300, h: 30, blockId: -1 };
+    const w = createWorld(level({ solids: [wall, ceiling] }), TUNING, { x: 100, y: 356 });
+    ride(w, 5, surface(3, 80, 160, 400));
+    expect(groundOf(w.wizard)).toMatchObject({ kind: "prop", id: 3 });
+    w.surfaces = [surface(3, 100, 180, 400, 20, 0)];
+    step(w, [], FIXED_DT);
+    expect(w.wizard.x + w.wizard.w).toBeLessThanOrEqual(wall.x + 1e-6);
+    w.surfaces = [surface(3, 100, 180, 350, 0, -50)];
+    step(w, [], FIXED_DT);
+    expect(w.wizard.y).toBeGreaterThanOrEqual(ceiling.y + ceiling.h - 1e-6);
+    expect(groundOf(w.wizard)?.kind).not.toBe("prop");
+  });
+
   it("jumps off a prop in flight with its velocity added", () => {
     const world = createWorld(level(), TUNING, { x: 100, y: 356 });
     ride(world, 5, surface(3, 80, 160, 400));

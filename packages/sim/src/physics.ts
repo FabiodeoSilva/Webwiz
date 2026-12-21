@@ -1017,7 +1017,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
    * gets the reaction.
    */
   /** Internal strikes during a step share that step's remaining budget. */
-  const strikeNow = (r: StrikeRecord): StrikeResult => {
+  const strikeNow = (r: StrikeRecord, sensorOnly = false): StrikeResult => {
     const grow = r.half ?? { x: 0, y: 0 };
     type Target = { kind: "solid"; id: number; box: Box2 } | { kind: "prop"; id: number; box: Box2 } | { kind: "piece"; c: Compound; k: number; box: Box2 };
     let best: { t: number; nx: number; ny: number; target: Target } | null = null;
@@ -1050,7 +1050,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
       c.atoms.forEach((a, k) => consider({ kind: "piece", c, k, box: atomBox(c, a) }));
     }
     const hit = best as { t: number; nx: number; ny: number; target: Target } | null;
-    if (!hit) return { hit: "none" };
+    if (!hit || (sensorOnly && hit.target.kind !== "piece")) return { hit: "none" };
     const n = { nx: hit.nx, ny: hit.ny };
     // On the target's own face: back from the grown face by the striker's half-size along the normal.
     const back = Math.abs(n.nx) * grow.x + Math.abs(n.ny) * grow.y;
@@ -1106,14 +1106,36 @@ export const createPhysics = (opts: PhysicsOptions) => {
       sensorMeets.clear();
       return;
     }
-    for (const id of [...sensorMeets].sort((a, b) => a - b)) {
+    // Sensors have no continuous collision detection. Sweep fast moving
+    // bodies even when the solver did not report a sensor contact. The nearest
+    // physical obstacle still occludes the sensor, without a second impulse.
+    if (!attachedAtomCount()) { sensorMeets.clear(); return; }
+    const candidates = new Set(sensorMeets);
+    for (const [id, v] of velocityAtStepStart) if (Math.hypot(v.x, v.y) >= physics.hitSpeedMin) candidates.add(id);
+    for (const id of [...candidates].sort((a, b) => a - b)) {
       const prop = props.get(id);
       const start = posesAtStepStart.get(id)?.now;
       const v0 = velocityAtStepStart.get(id);
-      if (!prop || !start || !v0 || prop.mode === "carried" || compounds.get(id)?.assembly.geometry === "fixtures") continue;
+      if (!prop || !start || !v0 || prop.mode === "carried") continue;
       const p = prop.body.getPosition();
-      const half = halfBounds(prop.w, prop.h, prop.body.getAngle());
-      strikeNow({ from: { x: start.x, y: start.y }, to: { x: px(p.x), y: px(p.y) }, v: v0, mass: prop.body.getMass(), prop: id, half: { x: half.hw, y: half.hh } });
+      const compound = compounds.get(id);
+      if (compound?.assembly.geometry === "fixtures") {
+        // Sweep real fixture centres, never the empty bounding hull. At most
+        // one sensor strike per rigid body per step (shared fracture budget).
+        for (const a of compound.atoms) {
+          const from = { x: start.x + a.lx * Math.cos(start.angle) - a.ly * Math.sin(start.angle),
+            y: start.y + a.lx * Math.sin(start.angle) + a.ly * Math.cos(start.angle) };
+          const to = atomBox(compound, a);
+          const half = halfBounds(a.w, a.h, to.angle);
+          const v = prop.body.getLinearVelocityFromWorldPoint({ x: m(to.x), y: m(to.y) });
+          const hit = strikeNow({ from, to, v: { x: px(v.x), y: px(v.y) }, mass: prop.body.getMass(), prop: id,
+            half: { x: half.hw, y: half.hh } }, true);
+          if (hit.hit !== "none") break;
+        }
+      } else {
+        const half = halfBounds(prop.w, prop.h, prop.body.getAngle());
+        strikeNow({ from: { x: start.x, y: start.y }, to: { x: px(p.x), y: px(p.y) }, v: v0, mass: prop.body.getMass(), prop: id, half: { x: half.hw, y: half.hh } }, !sensorMeets.has(id));
+      }
     }
     sensorMeets.clear();
   };
@@ -1495,8 +1517,10 @@ export const createPhysics = (opts: PhysicsOptions) => {
       const v = prop.body.getLinearVelocity();
       const x = px(c.x);
       const y = px(c.y);
-      const start = posesAtStepStart.get(prop.id)?.now ?? { x, y, angle: 0 };
-      out.push({ id: prop.id, edge: upperEdge(x, y, prop.w, prop.h, prop.body.getAngle()), dx: x - start.x, dy: y - start.y, vx: px(v.x), vy: px(v.y) });
+      const start = posesAtStepStart.get(prop.id)?.now ?? { x, y, angle: prop.body.getAngle() };
+      out.push({ id: prop.id, edge: upperEdge(x, y, prop.w, prop.h, prop.body.getAngle()),
+        previousEdge: upperEdge(start.x, start.y, prop.w, prop.h, start.angle),
+        dx: x - start.x, dy: y - start.y, vx: px(v.x), vy: px(v.y) });
     }
     return out;
   };

@@ -25,6 +25,7 @@ import type { ContextHint } from "./controls";
 import { floorProbe } from "./floor-probe";
 import { createViewportProbe } from "./viewport-probe";
 import { chooseLayoutLane, type LayoutAction } from "./layout-lane";
+import { createCssomWatch } from "./cssom-watch";
 export { floorProbe } from "./floor-probe";
 import type { Props, PropsStatus } from "./props";
 import type { LinkTravel, LinkTravelStatus } from "./links";
@@ -516,6 +517,8 @@ export const startPlay = (o: PlayOptions) => {
   let lastAction: LayoutAction = "link";
   const backgroundDue = () => scanning || o.props.liveZoneDue() || relayoutProps ||
     (world !== null && (o.targeting.due(world.wizard) || o.reactions.due()));
+  const pollCssom = createCssomWatch(doc, o.props.ownsSheet);
+  let nextCssomPoll = 0;
   const layoutWork = () => {
     if (paused || parked || doc.visibilityState === "hidden") {
       pendingScroll = null;
@@ -545,6 +548,10 @@ export const startPlay = (o: PlayOptions) => {
         previousAction = null;
         // Read phase: no DOM writes. Snapshot each operation before publishing
         // anything, even if a scan completes or several holes are remeasured.
+        if (o.props.pieceTuning() && t0 >= nextCssomPoll) {
+          nextCssomPoll = t0 + 250;
+          if (pollCssom()) requestRescan("content", "appearance");
+        }
         const publishScan = scanning ? scanWork() : undefined;
         if (!pending && !swapPending && o.props.liveZoneDue()) o.props.readLiveZone();
         const publishHoles = relayoutProps && !scanning ? o.props.prepareRelayout() : undefined;

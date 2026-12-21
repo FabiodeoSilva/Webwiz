@@ -372,6 +372,8 @@ export const createHoles = (o: HolesOptions) => {
       if (why) refused++;
       return why;
     },
+    /** Identity only: exclude our own mask sheet from the CSSOM watcher. */
+    ownsSheet: (candidate: CSSStyleSheet) => candidate === sheet,
     /** The level in play (first, and after each rescan): every open hole is cut into it. */
     setLevel(next: Level) {
       level = next;
