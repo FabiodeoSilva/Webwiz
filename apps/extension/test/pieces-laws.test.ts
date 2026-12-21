@@ -267,8 +267,25 @@ it("refuses an ordinary grab over protected containment cargo before claiming or
     ["b", { key: "b", interval: { block: "f:0", start: 1, end: 2 }, grabProtected: true }],
   ]);
   const removed: string[] = [];
-  expect(claimGrab(ledger, live, { takeAtom: (key) => (removed.push(key), true) }, "grab", { block: "f:0", start: 0, end: 2 })).toBe(false);
+  expect(claimGrab(ledger, live, { takeAtoms: (keys) => (removed.push(...keys), true) }, "grab", { block: "f:0", start: 0, end: 2 })).toBe(false);
   expect(ledger.size()).toBe(0);
   expect(live.size).toBe(2);
   expect(removed).toEqual([]);
+});
+
+it("rolls back a refused multi-atom extraction without losing an earlier owner claim or any live atom", () => {
+  const { ledger, live, physics } = line();
+  const old = { block: "other", start: 0, end: 3 };
+  ledger.claim("grab", [old]);
+  const affected = { block: "f:0", start: 0, end: 10 };
+  expect(claimGrab(ledger, live, { takeAtoms: (keys) => {
+    expect(keys).toEqual(["a", "b"]);
+    expect(ledger.ownerOf(affected)).toBe("grab");
+    return false;
+  } }, "grab", affected)).toBe(false);
+  expect(ledger.ownerOf(affected)).toBeNull();
+  expect(ledger.ownerOf(old)).toBe("grab");
+  expect([...live.keys()]).toEqual(["a", "b", "c"]);
+  expect(claimGrab(ledger, live, physics, "grab", affected)).toBe(true);
+  expect([...live.keys()]).toEqual(["c"]);
 });

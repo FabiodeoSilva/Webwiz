@@ -22,12 +22,18 @@ export const createLedger = () => {
   return {
     ownerOf,
     /** Claims every interval for `owner`, all or none: refused when any overlaps another owner's claim. */
-    claim(owner: string, intervals: readonly Interval[]): boolean {
+    claim(owner: string, intervals: readonly Interval[], commit?: () => boolean): boolean {
       for (const x of intervals) {
         const held = ownerOf(x);
         if (held !== null && held !== owner) return false;
       }
-      claims.set(owner, [...(claims.get(owner) ?? []), ...intervals.map((x) => ({ ...x }))]);
+      const previous = claims.get(owner);
+      claims.set(owner, [...(previous ?? []), ...intervals.map((x) => ({ ...x }))]);
+      if (commit && !commit()) {
+        if (previous) claims.set(owner, previous);
+        else claims.delete(owner);
+        return false;
+      }
       return true;
     },
     /** Moves some of an owner's intervals to another (a loose compound split in two). */
@@ -63,17 +69,14 @@ export type LiveAtom = { key: string; interval: Interval; unchanged?: () => bool
 export const claimGrab = (
   ledger: Ledger,
   live: Map<string, LiveAtom>,
-  physics: { takeAtom(key: string): boolean } | null,
+  physics: { takeAtoms(keys: readonly string[]): boolean } | null,
   owner: string,
   interval: Interval,
 ): boolean => {
-  if ([...live.values()].some((a) => a.grabProtected && overlap(a.interval, interval))) return false;
-  if (!ledger.claim(owner, [interval])) return false;
-  for (const [key, atom] of [...live]) {
-    if (!overlap(atom.interval, interval)) continue;
-    physics?.takeAtom(key);
-    live.delete(key);
-  }
+  const affected = [...live.values()].filter((a) => overlap(a.interval, interval));
+  if (affected.some((a) => a.grabProtected)) return false;
+  if (!ledger.claim(owner, [interval], () => !affected.length || physics?.takeAtoms(affected.map((a) => a.key)) === true)) return false;
+  for (const atom of affected) live.delete(atom.key);
   return true;
 };
 

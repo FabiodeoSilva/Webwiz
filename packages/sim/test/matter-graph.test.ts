@@ -65,6 +65,22 @@ describe("U2 physical bond network",()=>{
     expect(p.bonds(id)).toHaveLength(1);
   });
 
+  it("preflights extraction across independent compounds as one transaction", () => {
+    const p = scene();
+    const first = [a("support-a",70,100), a("cargo-a",110,100)];
+    const second = [a("support-b",70,180), a("cargo-b",110,180)];
+    const id1 = p.addCompound(first,[true,false],assembly([bond("support-a","cargo-a")]))!;
+    const id2 = p.addCompound(second,[true,false],assembly([bond("support-b","cargo-b")]))!;
+    const atoms = [...first,...second];
+    expect(p.takeAtoms(["support-a","missing"],gate(atoms,2))).toBe(false);
+    expect(p.takeAtoms(["support-a","support-b"],gate(atoms,1))).toBe(false);
+    expect(p.takeEvents()).toEqual([]);
+    expect(keys(p,id1)).toEqual(["cargo-a","support-a"]);
+    expect(keys(p,id2)).toEqual(["cargo-b","support-b"]);
+    expect(p.takeAtoms(["support-a","support-b"],gate(atoms,2))).toBe(true);
+    expect(p.takeEvents().filter((e)=>e.kind==="loose").flatMap((e)=>e.atoms)).toEqual(["cargo-a","cargo-b"]);
+  });
+
   it("takes out support only when all resulting loose components fit, then splits a loose vertical network on impact",()=>{
     const run=(bodies:number)=>{
       const p=scene();

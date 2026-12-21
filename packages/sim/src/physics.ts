@@ -551,7 +551,9 @@ export const createPhysics = (opts: PhysicsOptions) => {
   /** This call's gate, and what's left of its budget (spent as compounds come off and split). */
   let gate: FractureGate = OPEN_GATE;
   let budgetLeft = { bodies: Infinity, atoms: Infinity, rects: Infinity };
+  let capacityDemand: { bodies: number; atoms: number; rects: number } | null = null;
   const open = (g: FractureGate | undefined) => {
+    capacityDemand = null;
     gate = g ?? OPEN_GATE;
     budgetLeft = { ...gate.budget, rects: gate.budget.rects ?? Infinity };
   };
@@ -567,8 +569,20 @@ export const createPhysics = (opts: PhysicsOptions) => {
     return total;
   };
   /** Room for loose bodies with `atoms` atoms in all, all admissible: under the cap, and in the budget. */
-  const roomFor = (bodies: number, atoms: readonly Atom[]) =>
-    props.size + bodies <= physics.maxDynamicProps && bodies <= budgetLeft.bodies && atoms.length <= budgetLeft.atoms && rectCost(atoms) <= budgetLeft.rects && atoms.every((a) => gate.admissible.has(a.key));
+  const roomFor = (bodies: number, atoms: readonly Atom[]) => {
+    const rects = rectCost(atoms);
+    if (!Number.isFinite(rects) || !atoms.every((a) => gate.admissible.has(a.key))) return false;
+    const shortage = {
+      bodies: Math.max(0, bodies - Math.min(physics.maxDynamicProps - props.size, budgetLeft.bodies)),
+      atoms: Math.max(0, atoms.length - budgetLeft.atoms),
+      rects: Math.max(0, rects - budgetLeft.rects),
+    };
+    if (shortage.bodies || shortage.atoms || shortage.rects) {
+      capacityDemand = shortage;
+      return false;
+    }
+    return true;
+  };
   const attachedAtomCount = () => {
     let n = 0;
     for (const c of compounds.values()) if (!c.loose) n += c.atoms.length;
@@ -719,40 +733,41 @@ export const createPhysics = (opts: PhysicsOptions) => {
    * The atom a grab claimed (L1): out of its compound, which splits around it; the
    * words beside it stay attached. False if no attached compound has it.
    */
-  const takeAtom = (key: string, g?: FractureGate): boolean => {
+  const takeAtoms = (keys: readonly string[], g?: FractureGate): boolean => {
     open(g);
+    const requested = new Set(keys);
+    if (requested.size !== keys.length) return false;
+    const plans: { c: Compound; runs: number[][]; bonds: Compound["bonds"] }[] = [];
+    const departing: Atom[] = [];
+    let bodies = 0;
     for (const c of [...compounds.values()].sort((a, b) => a.id - b.id)) {
-      if (c.loose) continue;
-      const k = c.atoms.findIndex((a) => a.key === key);
-      if (k < 0) continue;
-      if (supportOf.has(c.id)) return false; // structural shell extracted whole or not at all
-      if (c.assembly.fracture.mode === "release") {
-        if (c.assembly.geometry === "fixtures" || c.atoms.length !== 1) return false;
-        // A singleton cargo is safe to reserve for a normal grab. Leave its
-        // relation unresolved until the host refreshes the zone: the shell
-        // must not detach while the Authority still owns a pending claim.
-        removeCompound(c.id);
-        return true;
-      }
-      const left = c.atoms.filter((_,j)=>j!==k);
-      const index = new Map(c.atoms.map((a,i)=>[a.key,i]));
-      const bonds = bondsWithin(c.bonds,left);
-      const runs = runsOf(left,bonds).map((run)=>run.map((j)=>index.get(left[j]!.key)!));
-      // For explicit networks, removal of a support may free a whole branch.
-      // If it cannot be published, reject the removal before any change.
-      const off = runs.filter((run)=>run.every((j)=>!c.atoms[j]!.attached));
-      if (c.explicit && off.length && !roomFor(off.length,off.flat().map((j)=>c.atoms[j]!))) return false;
+      if (c.loose || !c.atoms.some((a) => requested.has(a.key))) continue;
+      if (supportOf.has(c.id)) return false;
+      if (c.assembly.fracture.mode === "shatter") return false;
+      if (c.assembly.fracture.mode === "release" && (c.assembly.geometry === "fixtures" || c.atoms.length !== 1)) return false;
+      const left = c.atoms.filter((a) => !requested.delete(a.key));
+      const index = new Map(c.atoms.map((a, i) => [a.key, i]));
+      const bonds = bondsWithin(c.bonds, left);
+      const runs = runsOf(left, bonds).map((run) => run.map((j) => index.get(left[j]!.key)!));
+      const off = runs.filter((run) => run.every((j) => !c.atoms[j]!.attached));
+      bodies += off.length;
+      departing.push(...off.flat().map((j) => c.atoms[j]!));
+      plans.push({ c, runs, bonds });
+    }
+    // No graph, contact, or event is changed until every requested atom and
+    // every branch freed by the whole extraction have been admitted together.
+    if (requested.size || (bodies > 0 && !roomFor(bodies, departing))) return false;
+    for (const { c, runs, bonds } of plans) {
       c.bonds = bonds;
       if (runs.length === 0) removeCompound(c.id);
       else {
-        // Rebuild even when deleting a leaf leaves just one component.
-        const ids = regroupAttached(c,runs,0);
-        for(const id of ids) loosen(compounds.get(id)!,c.explicit?c.id:undefined);
+        const ids = regroupAttached(c, runs, 0);
+        for (const id of ids) loosen(compounds.get(id)!, c.explicit ? c.id : undefined);
       }
-      return true;
     }
-    return false;
+    return true;
   };
+  const takeAtom = (key: string, g?: FractureGate): boolean => takeAtoms([key], g);
 
   /** A box (centre, size, angle), document px. */
   type Box2 = { x: number; y: number; w: number; h: number; angle: number };
@@ -1560,6 +1575,12 @@ export const createPhysics = (opts: PhysicsOptions) => {
     setContainments,
     removeCompound,
     takeAtom,
+    takeAtoms,
+    takeCapacityDemand: () => {
+      const demand = capacityDemand;
+      capacityDemand = null;
+      return demand;
+    },
     reattach,
     strike,
     /** Every compound's atoms where they are now (attached or loose), by id. */

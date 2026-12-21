@@ -39,7 +39,7 @@ export type Solid = SolidInput & { readonly id: number };
 export type HoleRect = { x: number; y: number; w: number; h: number };
 
 /** Optional scope for a detached paint layer: never cut overlapping text or another owner. */
-export type HoleScope = { source: number; surface: "solid" | "rule" };
+export type HoleScope = { source: number; surface: "solid" | "rule" | "rule-span" };
 
 export type LevelInput = {
   platforms: readonly PlatformInput[];
@@ -131,9 +131,12 @@ export const buildLevel = (input: LevelInput): Level => {
   const cutting = (p: Platform): [number, number][] => {
     const spans: [number, number][] = [];
     for (const { rects, scope } of holes.values()) {
-      if (scope && (scope.surface !== "rule" || p.kind !== "rule" || p.source !== scope.source)) continue;
+      if (scope && (scope.surface === "solid" || p.kind !== "rule" || p.source !== scope.source)) continue;
       for (const r of rects) {
-        if (scope && (Math.abs(p.x0 - r.x) > 0.25 || Math.abs(p.x1 - r.x - r.w) > 0.25 || Math.abs(p.y - r.y) > 0.25)) continue;
+        if (scope && (Math.abs(p.y - r.y) > 0.25 ||
+          (scope.surface === "rule-span"
+            ? r.x < p.x0 - 0.25 || r.x + r.w > p.x1 + 0.25
+            : Math.abs(p.x0 - r.x) > 0.25 || Math.abs(p.x1 - r.x - r.w) > 0.25))) continue;
         if (r.x < p.x1 && r.x + r.w > p.x0 && r.y - HOLE_TOLERANCE_PX <= p.y && p.y <= r.y + r.h) spans.push([Math.max(p.x0, r.x), Math.min(p.x1, r.x + r.w)]);
       }
     }

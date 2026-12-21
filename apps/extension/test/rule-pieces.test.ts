@@ -63,13 +63,15 @@ describe("P3 standalone rule fragments", () => {
   it("paints the border without clipping the element, and restores text, DOM and collision geometry", () => {
     const h = document.body.appendChild(document.createElement("h2"));
     h.textContent = "Keep this heading";
-    const before = document.body.outerHTML;
+    const before = document.body.cloneNode(true);
     vi.spyOn(h, "getBoundingClientRect").mockReturnValue(new DOMRect(100, 200, 96, 32));
     const layer = createDocumentLayer(document, "border-test");
     const holes = createHoles({ doc: document, win: window, layer });
     const level = buildLevel({ platforms: [
       { x0: 100, x1: 196, y: 205, kind: "line", blockId: 0, charStart: 0, charEnd: 12 },
-      { x0: 100, x1: 196, y: 230, kind: "rule", blockId: -1, charStart: 0, charEnd: 0 },
+      { x0: 100, x1: 196, y: 230, kind: "rule", blockId: -1, charStart: 0, charEnd: 0, source: sourceOf(h) },
+      { x0: 100, x1: 196, y: 230, kind: "line", blockId: 1, charStart: 0, charEnd: 6 },
+      { x0: 100, x1: 196, y: 230, kind: "rule", blockId: -1, charStart: 0, charEnd: 0, source: sourceOf(document.body) },
     ], solids: [], width: 500, height: 500, contentEmPx: 16 });
     holes.setLevel(level);
     const a = { kind: "rule" as const, el: h, selector: structuralPath(document, h)!, from: 0, to: 0.333333, color: "rgb(30, 40, 50)", generation: 0, side: "bottom" as const, thickness: 2 };
@@ -79,6 +81,8 @@ describe("P3 standalone rule fragments", () => {
     expect(ids.every((id) => id !== null)).toBe(true);
     expect(level.piecesOf(level.platforms[1]!)).toEqual([]);
     expect(level.piecesOf(level.platforms[0]!)).toEqual([[100,196]]);
+    expect(level.piecesOf(level.platforms[2]!)).toEqual([[100,196]]);
+    expect(level.piecesOf(level.platforms[3]!)).toEqual([[100,196]]);
     const css = [...document.adoptedStyleSheets[0]!.cssRules].map((v) => v.cssText).join("\n");
     expect(css).toContain("border-image");
     expect(css).not.toContain("clip-path");
@@ -86,20 +90,20 @@ describe("P3 standalone rule fragments", () => {
     holes.close(ids[0]!);
     expect(borderRulePaint(a.selector, [b,c])).toContain(a.color);
     expect(level.piecesOf(level.platforms[1]!)?.[0]?.[1]).toBeCloseTo(132, 3);
-    expect(document.body.outerHTML).toBe(before);
+    expect(document.body.isEqualNode(before)).toBe(true);
     holes.dispose();
     layer.destroy();
     expect(document.adoptedStyleSheets).toHaveLength(0);
-    expect(document.body.outerHTML).toBe(before);
+    expect(document.body.isEqualNode(before)).toBe(true);
   });
 
   it("opens a real platform hole, clips only its owned fraction, refuses a duplicate, and restores byte-identical DOM", () => {
     const hr = document.body.appendChild(document.createElement("hr"));
-    const before = document.body.outerHTML;
+    const before = document.body.cloneNode(true);
     vi.spyOn(hr, "getBoundingClientRect").mockReturnValue(new DOMRect(100, 200, 96, 2));
     const layer = createDocumentLayer(document, "rule-test");
     const holes = createHoles({ doc: document, win: window, layer });
-    const level = buildLevel({ platforms: [{ x0: 100, x1: 196, y: 200, kind: "rule", blockId: -1, charStart: 0, charEnd: 0 }], solids: [], width: 500, height: 500, contentEmPx: 16 });
+    const level = buildLevel({ platforms: [{ x0: 100, x1: 196, y: 200, kind: "rule", blockId: -1, charStart: 0, charEnd: 0, source: sourceOf(hr) }], solids: [], width: 500, height: 500, contentEmPx: 16 });
     holes.setLevel(level);
     const a = { kind: "rule" as const, el: hr, selector: structuralPath(document, hr)!, from: 0.25, to: 0.5, color: "rgb(80, 90, 100)", generation: 0 };
     const r = { x: 124, y: 200, w: 24, h: 2 };
@@ -110,7 +114,7 @@ describe("P3 standalone rule fragments", () => {
     const css = [...document.adoptedStyleSheets[0]!.cssRules].map((v) => v.cssText).join("\n");
     expect(css).toContain("clip-path");
     expect(ruleClip(a.selector, [a])).toContain("25.00000% 100%, 25.00000% 0%, 50.00000% 0%");
-    expect(document.body.outerHTML).toBe(before);
+    expect(document.body.isEqualNode(before)).toBe(true);
     const b = { ...a, from: 0.75, to: 1 };
     expect(holes.openRule(b, [{ x: 172, y: 200, w: 24, h: 2 }])).not.toBeNull();
     holes.close(id);
@@ -120,6 +124,6 @@ describe("P3 standalone rule fragments", () => {
     expect(document.adoptedStyleSheets).toHaveLength(0);
     holes.dispose();
     layer.destroy();
-    expect(document.body.outerHTML).toBe(before);
+    expect(document.body.isEqualNode(before)).toBe(true);
   });
 });

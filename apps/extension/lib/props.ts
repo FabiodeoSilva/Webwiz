@@ -361,28 +361,26 @@ export const createProps = (o: PropsOptions) => {
    * there, and room for loose bodies under MAX_DRAWN_PROPS. Prepared in the frame,
    * before the step or strike: DOM reads only, no layout.
    */
-  const gate = (reserveOrdinary = 0): FractureGate => {
-    const admissible = pieces && !holes.dropped() ? pieces.admissible(true) : new Set<string>();
-    const rectsByAtom = pieces?.rectCosts(admissible) ?? new Map<string, number>();
-    // Pending/returning ordinary props reserve a slot too. A compound reserves one
-    // draw slot per atom, including in-hand words. Every gate caller drains its
-    // events before another gate is prepared, so these are the committed counts.
+  // Pending ordinary props reserve draw AND body capacity before the Authority
+  // answers. Compound bodies reserve one draw slot per visible atom.
+  const capacity = (reserveOrdinary = 0) => {
     let drawn = reserveOrdinary;
     for (const p of props.values()) drawn += p.piece ? (p.atoms?.length ?? 0) : 1;
     return {
-      admissible,
-      rectsByAtom,
-      budget: {
-        bodies: Math.max(0, drawnCap - (physics?.propCount() ?? 0) - bodiless() - reserveOrdinary),
-        atoms: Math.max(0, drawnCap - drawn),
-        rects: holes.pooledRemaining(),
-      },
+      bodies: Math.min(drawnCap, o.physics.maxDynamicProps) - (physics?.propCount() ?? 0) - bodiless() - reserveOrdinary,
+      atoms: drawnCap - drawn,
+      rects: holes.pooledRemaining(),
     };
   };
+  const gate = (reserveOrdinary = 0): FractureGate => {
+    const admissible = pieces && !holes.dropped() ? pieces.admissible(true) : new Set<string>();
+    const rectsByAtom = pieces?.rectCosts(admissible) ?? new Map<string, number>();
+    return { admissible, rectsByAtom, budget: capacity(reserveOrdinary) };
+  };
   /** The engine's takeAtom with this moment's gate: a grab's neighbours come off only as a strike's would. */
-  const gated = (p: Physics | null) => (p ? { takeAtom: (key: string) => {
-    const taken = p.takeAtom(key, gate(1));
-    absorb(); // claimGrab can call takeAtom more than once; reserve against committed events
+  const gated = (p: Physics | null) => (p ? { takeAtoms: (keys: readonly string[]) => {
+    const taken = p.takeAtoms(keys, gate(1));
+    if (taken) absorb();
     return taken;
   } } : null);
 
@@ -505,7 +503,7 @@ export const createProps = (o: PropsOptions) => {
       return again.obj;
     }
     const p = ensurePhysics();
-    if (!p || p.props().length >= o.physics.maxDynamicProps) return null;
+    if (!p) return null;
     if (!ABILITIES.wizard.grabs.includes(grain)) return null;
     // E takes a word, a click a character (ADR-024, decision 3); the article first, then the rest of the page (decision 6).
     let outside = false;
@@ -531,6 +529,10 @@ export const createProps = (o: PropsOptions) => {
     }
     const snapshot = snapshotOf(target, r);
     if (!snapshot) return null;
+    // Existing local debris can still be picked up at the cap; creating a
+    // new ordinary prop may not bypass the same accounting as fractures.
+    const room = capacity(1);
+    if (room.atoms < 0 || room.bodies < 0) { o.refused(); return null; }
     const obj: ObjectId = `${LOCAL_OBJECT_PREFIX}p${nextObj++}`;
     // Its source, claimed now (L1): refused if a broken word already holds it; a live word under it leaves its compound.
     if (!outside && target.word) {
@@ -906,37 +908,47 @@ export const createProps = (o: PropsOptions) => {
     holesChanged();
   };
 
-  /** A2: the cap's one candidate, if any, goes home (see `pickAtCap`). */
-  const healAtTheCap = (wizard: Wizard) => {
+  /** Reclaim only on real denied fracture demand, never merely because the cap is full.
+   * Plan complete cohorts against all three scarce resources before restoring anything.
+   * The blocked strike is not replayed: the next strike uses the new geometry. */
+  const reclaimFor = (wizard: Wizard, demand: { bodies: number; atoms: number; rects: number }) => {
     if (!physics) return;
     const all = [...props.values()].filter((q) => q.body !== null);
     const loose = all.filter((p) => p.piece);
-    const atCap = all.length >= o.physics.maxDynamicProps || props.size >= drawnCap;
-    if (!atCap || loose.length === 0) return;
     const ground = groundOf(wizard);
     const him = { x: wizard.x, y: wizard.y, w: wizard.w, h: wizard.h };
     const supporting = new Set(physics.supports().map(([lower]) => lower));
-    const pick = pickAtCap(
-      loose.map((p) => {
-        const box = boxOf(p);
-        // What else would be in its holes: him and every other prop, by the engine's fixture bounds.
-        const cohort = cohortOf(p);
-        const others: PageBox[] = [him, ...all.filter((q) => !cohort.includes(q)).map((q) => physics!.bounds(q.body!))];
-        return {
-          key: p,
-          looseSince: p.looseSince ?? 0,
-          box,
-          held: cohort.some((q) => q.phase === "carried" || q.phase === "throwing" || q.phase === "reaching"),
-          stoodOn: ground?.kind === "prop" && cohort.some((q) => ground.id === q.body),
-          supporting: cohort.some((q) => supporting.has(q.body!)),
-          touchingWizard: cohort.some((q) => near(boxOf(q), him, TOUCH_SLACK_PX)),
-          destinationBlocked: cohort.some((q) => (q.atoms ?? []).some((a) => a.hole !== null && holes.blocked(a.hole, others))),
-          sourceCurrent: cohort.every((q) => (q.atoms ?? []).every((a) => a.word.unchanged?.() !== false)),
-        };
-      }),
-      him,
-    );
-    if (pick) for (const p of cohortOf(pick)) healPiece(p);
+    let candidates = loose.map((p) => {
+      const cohort = cohortOf(p);
+      const others: PageBox[] = [him, ...all.filter((q) => !cohort.includes(q)).map((q) => physics!.bounds(q.body!))];
+      return {
+        key: p,
+        looseSince: Math.min(...cohort.map((q) => q.looseSince ?? 0)),
+        box: boxOf(p),
+        held: cohort.some((q) => q.body === null || q.phase !== "resting" || physics!.prop(q.body).mode !== "resting" || !physics!.prop(q.body).sleeping),
+        stoodOn: ground?.kind === "prop" && cohort.some((q) => ground.id === q.body),
+        supporting: cohort.some((q) => supporting.has(q.body!)),
+        touchingWizard: cohort.some((q) => near(boxOf(q), him, TOUCH_SLACK_PX)),
+        destinationBlocked: cohort.some((q) => (q.atoms ?? []).some((a) => a.hole !== null && holes.blocked(a.hole, others))),
+        sourceCurrent: cohort.every((q) => (q.atoms ?? []).every((a) => a.word.unchanged?.() !== false)),
+      };
+    });
+    const selected = new Set<Prop>();
+    const remaining = { ...demand };
+    while (remaining.bodies > 0 || remaining.atoms > 0 || remaining.rects > 0) {
+      const pick = pickAtCap(candidates, him);
+      if (!pick) return; // no partial reclamation for a request that still cannot fit
+      const cohort = cohortOf(pick);
+      const ids = new Set(cohort.flatMap((q) => (q.atoms ?? []).flatMap((a) => a.hole === null ? [] : [a.hole])));
+      const freed = { bodies: cohort.length, atoms: cohort.reduce((n, q) => n + (q.atoms?.length ?? 0), 0), rects: [...ids].reduce((n, id) => n + holes.pooledCost(id), 0) };
+      candidates = candidates.filter((c) => !cohort.includes(c.key));
+      if (!(remaining.bodies > 0 && freed.bodies || remaining.atoms > 0 && freed.atoms || remaining.rects > 0 && freed.rects)) continue;
+      for (const p of cohort) selected.add(p);
+      remaining.bodies -= freed.bodies;
+      remaining.atoms -= freed.atoms;
+      remaining.rects -= freed.rects;
+    }
+    for (const p of selected) healPiece(p);
   };
 
   /** A piece's record for a loose body: its words, each drawn on its own, with the holes they left. */
@@ -1294,12 +1306,6 @@ export const createProps = (o: PropsOptions) => {
         if (!failedClosed) failClosed(wizard);
         else sendHome(wizard);
       }
-      // Pieces (L8): never taken away while the player is here, except at the cap. Then one
-      // compound that is idle, holds nothing up, isn't touching him, has a clear
-      // destination for every word and a current source for every word goes home, whole,
-      // before the step (A2): the oldest, the farthest from him among equals. With none,
-      // nothing heals, the fracture budget has no room, and a break lands as solid.
-      if (pieces) healAtTheCap(wizard);
       // The source was removed or changed by the site. Don't keep a stale
       // image mask or let it consume the fracture budget indefinitely.
       const imageGround = o.imageFracture || o.paintFracture ? groundOf(wizard) : null;
@@ -1351,7 +1357,9 @@ export const createProps = (o: PropsOptions) => {
     strike(r: StrikeRecord): StrikeResult {
       if (!physics || !pieces || (pieces.count() === 0 && props.size === 0)) return { hit: "none" };
       const result = physics.strike(r, gate());
+      const demand = physics.takeCapacityDemand();
       absorb();
+      if (demand && r.prop === undefined && wizardAt && result.hit === "piece" && result.loose === null) reclaimFor(wizardAt, demand);
       return result;
     },
     /** The live pieces' tuning (play computes the strikes with it); null when no word is live. */

@@ -284,7 +284,7 @@ const oneRestingPiece = async (page: Page, sw: Worker) => {
 const overlaps = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) =>
   a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
-test("at the cap, a piece whose hole the wizard stands in stays loose; once he leaves, it goes home", async ({ context, serviceWorker }, info) => {
+test("at the cap, a piece persists even after the wizard leaves its hole", async ({ context, serviceWorker }, info) => {
   test.skip(info.project.name === "timing");
   test.setTimeout(120_000);
   const page = await context.newPage();
@@ -316,10 +316,13 @@ test("at the cap, a piece whose hole the wizard stands in stays loose; once he l
   expect(s1.props.props.some((p) => p.obj === obj)).toBe(true);
   expect(s1.props.pieces.healed).toBe(0);
   expect(s1.props.holes.open).toBeGreaterThan(0);
-  // He leaves: now it goes home, whole.
+  // He leaves: reaching the cap alone never requests reclamation.
   await gameCall(serviceWorker, TOASTER, "placeWizard", { x: hole.x + 600, y: hole.y - 300 });
-  await expect.poll(async () => (await status(serviceWorker)).props.props.some((p) => p.obj === obj), { timeout: 5000 }).toBe(false);
-  expect((await status(serviceWorker)).props.holes.open).toBe(0);
+  await page.waitForTimeout(1000);
+  const after = await status(serviceWorker);
+  expect(after.props.props.some((p) => p.obj === obj)).toBe(true);
+  expect(after.props.holes.open).toBe(s1.props.holes.open);
+  expect(after.props.pieces.healed).toBe(0);
 });
 
 test("at the cap, a piece holding up a prop he stands on stays loose (support from the contact graph)", async ({ context, serviceWorker }, info) => {
@@ -360,10 +363,11 @@ test("at the cap, a piece holding up a prop he stands on stays loose (support fr
   expect(s.props.props.some((p) => p.obj === obj)).toBe(true);
   expect(s.props.pieces.healed).toBe(0);
   expect(s.wizard.ground).toBe("prop");
-  // He steps away from both: the piece still holds the prop up, so the prop on top is the one that goes home.
+  // He steps away from both: without a new fracture demand neither vanishes.
   await gameCall(serviceWorker, TOASTER, "placeWizard", { x: under.at!.x - 400, y: under.at!.y - 200 });
-  await expect.poll(async () => (await status(serviceWorker)).props.pieces.healed, { timeout: 10_000 }).toBe(1);
+  await page.waitForTimeout(1000);
   const after = await status(serviceWorker);
   expect(after.props.props.some((p) => p.obj === obj)).toBe(true);
-  expect(after.props.props.some((p) => p.obj === second.obj)).toBe(false);
+  expect(after.props.props.some((p) => p.obj === second.obj)).toBe(true);
+  expect(after.props.pieces.healed).toBe(0);
 });

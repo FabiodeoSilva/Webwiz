@@ -5,7 +5,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_HIDDEN_ELEMENTS } from "@webwiz/protocol";
 import { createDocumentLayer, MAX_POOLED_HOLE_RECTS } from "@webwiz/render";
-import type { GrabTarget, Reading } from "@webwiz/adapters";
+import { sourceOf, type GrabTarget, type Reading } from "@webwiz/adapters";
+import { buildLevel } from "@webwiz/sim";
 import { createHoles } from "../lib/holes";
 
 const reading = {} as Reading;
@@ -50,6 +51,29 @@ describe("holes (H2 follow-ups)", () => {
     expect(holes.status()).toMatchObject({ text: 1, hidden: 0, sheet: true, observing: false });
     holes.close(t!);
     expect(holes.status()).toMatchObject({ open: 0, sheet: false, observing: false });
+  });
+
+  it("an ordinary image grab scopes its collision hole to the source, including after rebuilding the level", () => {
+    const { holes, imgs, image, layer } = setup(2);
+    const makeLevel = () => buildLevel({ platforms: [{ x0: 0, x1: 10, y: 5, kind: "line", blockId: 0, charStart: 0, charEnd: 2 }],
+      solids: imgs.map((img) => ({ ...box, blockId: -1, source: sourceOf(img) })),
+      width: 100, height: 100, contentEmPx: 16 });
+    const level = makeLevel();
+    holes.setLevel(level);
+    const id = holes.open(image(imgs[0]!), reading)!;
+    expect(id).not.toBeNull();
+    const verify = (l: ReturnType<typeof makeLevel>) => {
+      expect(l.solidsIn(0,0,10,10).map((solid) => solid.source)).toEqual([sourceOf(imgs[1]!)]);
+      expect(l.piecesOf(l.platforms[0]!)).toEqual([[0,10]]);
+    };
+    verify(level);
+    const rebuilt = makeLevel();
+    holes.setLevel(rebuilt);
+    verify(rebuilt);
+    holes.close(id);
+    expect(rebuilt.solidsIn(0,0,10,10)).toHaveLength(2);
+    holes.dispose();
+    layer.destroy();
   });
 
   it("reads pooled reflow without publishing hit geometry until the layout lane commits", () => {

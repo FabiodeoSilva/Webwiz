@@ -20,7 +20,7 @@
 import { flatFrameWidths, graphemeStarts, sourceOf, structuralPath, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
 import { HOLE_HIGHLIGHT, HOLE_SELECTOR, HOLE_SHEET_MARKER, MAX_HIDDEN_ELEMENTS, holeStylesheet } from "@webwiz/protocol";
 import { createHoleCatcher, createHoleCatcherPool, validHoleRect, type DocumentLayer, type HoleCatcher, type PageBox } from "@webwiz/render";
-import type { HoleRect, Level } from "@webwiz/sim";
+import type { HoleRect, HoleScope, Level } from "@webwiz/sim";
 import { emptyPaintBox, type PaintSourceRecord, type ImageSourceRecord, type RuleSourceRecord } from "./source";
 import { opaquePaint, paintRect } from "./paint-pieces";
 import { frameMaskUrl } from "./frame-mask";
@@ -323,8 +323,16 @@ export const createHoles = (o: HolesOptions) => {
     pool.batch(() => { for (const id of [...holes.keys()]) close(id); });
   };
 
+  // A visual mask removes only the collider of its own measured surface.
+  // Text ranges retain their existing geometry-based masking protocol.
+  const scopeOf = (source: Source): HoleScope | undefined => {
+    if (source.kind === "text") return undefined;
+    if (source.kind === "paint") return { source: source.sourceId, surface: source.collision ?? "solid" };
+    return { source: sourceOf(source.el)!, surface: source.kind === "rule" ? "rule-span" : "solid" };
+  };
+
   const place = (hole: Hole) => {
-    level?.addHole(hole.id, hole.rects, hole.source.kind === "paint" ? { source: hole.source.sourceId, surface: hole.source.collision ?? "solid" } : undefined);
+    level?.addHole(hole.id, hole.rects, scopeOf(hole.source));
     const box = union(hole.rects);
     if (box) hole.catcher?.moveTo(box);
   };
@@ -367,7 +375,7 @@ export const createHoles = (o: HolesOptions) => {
     /** The level in play (first, and after each rescan): every open hole is cut into it. */
     setLevel(next: Level) {
       level = next;
-      for (const hole of holes.values()) next.addHole(hole.id, hole.rects, hole.source.kind === "paint" ? { source: hole.source.sourceId, surface: hole.source.collision ?? "solid" } : undefined);
+      for (const hole of holes.values()) next.addHole(hole.id, hole.rects, scopeOf(hole.source));
     },
     /**
      * Opens a hole where a grab target is. Returns its id, or null when it can't be
@@ -484,6 +492,10 @@ export const createHoles = (o: HolesOptions) => {
     ruleMasked: (el: Element) => [...holes.values()].some((h) => h.source.kind === "rule" && h.source.el === el),
     close,
     pooledRemaining: pool.remaining,
+    pooledCost: (id: number): number => {
+      const h = holes.get(id);
+      return h && h.catcher === null && h.source.kind !== "paint" ? h.rects.length : 0;
+    },
     batchPooled: pool.batch,
     /** Where a hole is now (document px), for a prop floating home. */
     box: (id: number): PageBox | null => union(holes.get(id)?.rects ?? []),
