@@ -136,6 +136,39 @@ uses separate timed ordinary and immediate ephemeral policies; a common
 restoration transaction and full failure injection across authority latency
 remain S2 follow-ups. No new gameplay tuning.
 
+## S2b: whole-image ownership, source leases and retirement
+
+Whole-image grabs now reserve the same source namespace as image tiles.
+The full span covers all possible tile indices (up to sixteen), so changing
+the grid on reflow cannot admit a duplicate while the whole image is held.
+The solver permits extraction of an entire attached shatter cohort, never
+a subset. The existing support and containment restrictions still apply.
+
+Before an asynchronous grab, capture exact text-node identity and contents,
+whole-element text and link target, or the image element and URL attributes.
+Before publication, require the captured source to remain connected and
+unchanged. Text grants also require the same cached reading revision.
+An invalid page grab is refused; a transported item whose home became
+invalid remains a source-less arrival. Re-measure the extraction position
+at publication. A late successful grant for a reconciled-away object is
+retired in the room without publishing a local object.
+
+One synchronous retirement operation now handles ordinary float completion,
+stow/reconciliation, loose pieces, epoch restoration and capacity cohorts.
+It plans mask ownership before retiring bodies and views, closes only masks
+with no remaining owner, then releases source claims. Existing float timing,
+capacity eligibility and layout epoch policy remain distinct. A confirmed
+ordinary heal waits for a resting body that supports neither Jay nor another
+body and a clear destination before starting its float; recheck after the
+authority round trip. No new controls or material tuning.
+
+The operation is not a reversible transaction for arbitrary failures inside
+destructors; unexpected exceptions still go to the game guard. Whole heading
+and link spans, rest-of-page text, cross-layer paint/rule identity, persistent
+source revisions across arbitrary edits, and exhaustive authority fault
+injection remain open. Conservative text revision refusal may require a
+retry after an unrelated content edit. Existing room protocol is unchanged.
+
 ## Subsequent slices (not implemented)
 
 S3: one contact query model. Static geometry and dynamic fixtures expose the
