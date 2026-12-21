@@ -6,7 +6,9 @@
 // authorizes a break.
 import { beforeEach, describe, expect, it } from "vitest";
 import { createLedger } from "../lib/ledger";
-import { admissibleOf, recordSource, sourceIntact } from "../lib/source";
+import { readPage, type GrabTarget } from "@webwiz/adapters";
+import { blockRef } from "@webwiz/protocol";
+import { admissibleOf, captureGrabSource, recordSource, sourceIntact } from "../lib/source";
 
 let p: HTMLParagraphElement;
 const textNode = () => p.firstChild as Text;
@@ -108,5 +110,26 @@ describe("finding 1: the admissible set the engine is given", () => {
 
   it("no sheet (the site dropped it): nothing is admissible, and nothing failed its own checks", () => {
     expect(admissibleOf(words(), { ledger: createLedger(), sheet: false, generation: 0 })).toEqual({ admissible: new Set(), failed: [] });
+  });
+});
+
+describe("S2b pending text identity",()=>{
+  const capture=()=>{
+    const reading=readPage(document.body);
+    const target:GrabTarget={kind:"word",el:p,box:{x:0,y:0,w:50,h:20},
+      anchor:{kind:"text",block:blockRef(reading.blocks[0]!),offset:4},
+      word:{start:4,end:11},text:"toaster"};
+    return captureGrabSource(target,reading,document.body);
+  };
+  it("rejects a same-text replacement node",()=>{
+    const current=capture();
+    expect(current()).toBe(true);
+    textNode().replaceWith(document.createTextNode(p.textContent!));
+    expect(current()).toBe(false);
+  });
+  it("rejects a changed text node even if the selected substring survives",()=>{
+    const current=capture();
+    textNode().data="The toaster burns the bread.";
+    expect(current()).toBe(false);
   });
 });
