@@ -365,7 +365,7 @@ export const createPieces = (o: PiecesOptions) => {
             // New bodies have passed all validation; replace the old side
             // sensors only now. No physics step sees both representations.
             for (const c of cohorts) physics.removeCompound(c.compound);
-            for (const w of plan.cargo) live.set(w.key, { ...w, grabProtected: true, unchanged: () => sourceIntact(w.source, generation) });
+            for (const w of plan.cargo) live.set(w.key, { ...w, unchanged: () => sourceIntact(w.source, generation) });
             for (const k of plan.wordKeys) containedWords.add(k);
             return true;
           };

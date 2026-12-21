@@ -286,3 +286,41 @@ describe("the physics' prop surfaces", () => {
     expect(p.prop(a).sleeping).toBe(false);
   });
 });
+
+describe("U3.4c hollow fixture platforms", () => {
+  const fixture = (key: string, x0: number, x1: number, y: number, id=7): PropSurface =>
+    ({ ...surface(id,x0,x1,y), fixture:key });
+  const shell = () => [fixture("left",80,88,300),fixture("right",172,180,300),
+    fixture("base0",80,130,400),fixture("base1",130,180,400)];
+  it("falls through the real opening, stands inside, and walks across a tiled base without falling",()=>{
+    const w=createWorld(level(),TUNING,{x:100,y:220});
+    w.surfaces=shell();
+    for(let i=0;i<60;i++) step(w,[],FIXED_DT);
+    expect(feet(w)).toBeCloseTo(400);
+    expect(groundOf(w.wizard)).toEqual({kind:"prop",id:7,fixture:"base0"});
+    for(let i=0;i<12;i++) step(w,i===0?[{t:"move",x:1}]:[],FIXED_DT);
+    expect(feet(w)).toBeCloseTo(400);
+    expect(groundOf(w.wizard)).toEqual({kind:"prop",id:7,fixture:"base1"});
+    expect(w.wizard.x).toBeGreaterThan(130);
+  });
+  it("drops through the lid but lands on the lower fixture of that same prop",()=>{
+    const w=createWorld(level(),TUNING,{x:120,y:220});
+    w.surfaces=[...shell(),fixture("lid0",80,130,300),fixture("lid1",130,180,300)];
+    for(let i=0;i<50;i++) step(w,[],FIXED_DT);
+    expect(feet(w)).toBeCloseTo(300);
+    step(w,[{t:"crouch",down:true}],FIXED_DT);
+    for(let i=0;i<50;i++) step(w,[],FIXED_DT);
+    expect(feet(w)).toBeCloseTo(400);
+    expect(groundOf(w.wizard)).toMatchObject({kind:"prop",id:7});
+  });
+  it("retains footing on a fixture which moves into a new body after a split",()=>{
+    const w=createWorld(level(),TUNING,{x:100,y:350});
+    w.surfaces=shell();
+    for(let i=0;i<30;i++) step(w,[],FIXED_DT);
+    expect(groundOf(w.wizard)).toMatchObject({id:7,fixture:"base0"});
+    w.surfaces=[fixture("base0",80,130,400,9)];
+    step(w,[],FIXED_DT);
+    expect(groundOf(w.wizard)).toEqual({kind:"prop",id:9,fixture:"base0"});
+    expect(feet(w)).toBeCloseTo(400);
+  });
+});

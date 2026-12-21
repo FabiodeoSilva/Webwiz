@@ -328,3 +328,31 @@ it("U3.4b rolls back paint and text masks when the final glyph publication is re
   expect(root.isEqualNode(original)).toBe(true);
   expect(document.adoptedStyleSheets).toHaveLength(0);
 });
+
+it("U3.4c grabs only the physical shell, tilts with the pointer, keeps the tilt without mouse input, and releases", () => {
+  const { props, level } = fixture(true,true,true,true,false,true,true);
+  expect(props.strike(kick).hit).toBe("piece");
+  const shell = props.status().props.find((p)=>p.atoms===9)!;
+  expect(shell).toBeDefined();
+  expect(props.placePropAt(shell.obj,500,300)).toBe(true);
+  Object.defineProperty(document, "elementsFromPoint", { configurable:true, value:()=>[] });
+  cleanup.push(()=>{ Reflect.deleteProperty(document,"elementsFromPoint"); });
+  expect(props.preview(500,300,"character")).toBeNull(); // empty cavity
+  const w = createWorld(level,DEFAULT_TUNING,{x:500,y:500}).wizard;
+  props.press(w,{kind:"click",at:{x:452,y:300},grain:"character"});
+  props.processActions();
+  expect(props.status().props.find((p)=>p.obj===shell.obj)?.phase).toBe("carried");
+  const middle={x:w.x+w.w/2,y:w.y+w.h/2};
+  for(let i=0;i<40;i++) props.step(w,()=>({x:middle.x+80,y:middle.y}));
+  let held=props.status().props.find((p)=>p.obj===shell.obj)!;
+  expect(held.angle).toBeCloseTo(Math.PI/2,3);
+  for(let i=0;i<10;i++) props.step(w,()=>null);
+  held=props.status().props.find((p)=>p.obj===shell.obj)!;
+  expect(held.angle).toBeCloseTo(Math.PI/2,3);
+  props.press(w,{kind:"putDown"});
+  props.processActions();
+  const released=props.status().props.find((p)=>p.obj===shell.obj)!;
+  expect(released.phase).toBe("flying");
+  expect(released.angle).toBeCloseTo(Math.PI/2,3);
+  expect(released.at).toEqual(held.at); // no teleport away from its independent contents
+});

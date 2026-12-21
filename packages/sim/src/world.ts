@@ -37,6 +37,10 @@ export type { Command };
  */
 export type PropSurface = {
   id: number;
+  /** Stable atom key for a real fixture of a compound. Absent on legacy box props. */
+  fixture?: string;
+  /** Actual previous edge for rotating fixtures (not a translated current edge). */
+  previousEdge?: readonly (readonly [number, number])[];
   /**
    * The upper edge now, left to right, px: two points for a level prop, three for a
    * tilted one (split at its highest corner; ADR-024, decision 3).
@@ -58,7 +62,7 @@ const SLIDE_PX_S = 160;
 /** landedOnProp: the caller pushes that prop down a little (physics.push), so it wobbles. */
 export type StepEvent = { t: "jumped" } | { t: "landed" } | { t: "landedOnProp"; prop: number; speed: number };
 
-export type Ground = { kind: "platform"; id: number } | { kind: "solid"; id: number } | { kind: "prop"; id: number } | { kind: "floor" };
+export type Ground = { kind: "platform"; id: number } | { kind: "solid"; id: number } | { kind: "prop"; id: number; fixture?: string } | { kind: "floor" };
 
 /** A wall's surface (ADR-025, decision 2): a solid's side, or the level's left or right edge. */
 export type WallSurface = { kind: "solid"; id: number } | { kind: "edge" };
@@ -120,6 +124,8 @@ export type Wizard = {
   droppingThrough: number | null;
   /** A prop being dropped through (down), ignored until the wizard is below its top. */
   droppingProp: number | null;
+  /** Drop from a single fixture level rather than all of a hollow body. */
+  droppingFixture?: string;
   /** Seconds left in which a jump still kicks off the last wall touched. */
   wallCoyote: number;
   /** Seconds left of a wall jump's lock: sideways input ignored, and the wall left not caught again. */
@@ -155,6 +161,7 @@ export const detach = (w: Wizard): void => {
   w.ledgeLock = 0;
   w.droppingThrough = null;
   w.droppingProp = null;
+  delete w.droppingFixture;
 };
 
 /** His height in a posture: crouched, crouchHeight (never taller than standing). */
@@ -246,7 +253,14 @@ const landable = (world: World, p: Platform): boolean => {
   return !(tuning.density === "C" && p.kind === "line" && w.vy > tuning.fallThroughSpeed);
 };
 
-const surfaceOf = (world: World, id: number): PropSurface | undefined => world.surfaces.find((q) => q.id === id);
+const surfaceOf = (world: World, id: number, fixture?: string): PropSurface | undefined =>
+  world.surfaces.find((q) => fixture === undefined ? q.id === id && q.fixture === undefined : q.fixture === fixture);
+const propGround = (q: PropSurface): Ground => ({ kind:"prop", id:q.id, ...(q.fixture !== undefined ? { fixture:q.fixture } : {}) });
+const dropProp = (w: Wizard, q: { id: number; fixture?: string }) => {
+  w.droppingProp = q.id;
+  if (q.fixture !== undefined) w.droppingFixture = q.fixture;
+  else delete w.droppingFixture;
+};
 
 /**
  * Where the wizard's feet meet a prop's upper edge: the segment under the foot centre
@@ -573,7 +587,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
   // 2. Drop through a platform (a down press; down does nothing else, ADR-024 decision 1), or jump.
   // On the ground a jump beats a drop pressed in the same step (ADR-025, decision 4).
   const dropThrough = (ground: Ground) => {
-    if (ground.kind === "prop") w.droppingProp = ground.id;
+    if (ground.kind === "prop") dropProp(w, ground);
     else if (ground.kind === "platform") w.droppingThrough = ground.id;
     else return; // the page bottom and solids hold
     w.contact = AIR;
@@ -583,7 +597,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
   if (wantJump) {
     const jump = () => {
       const ground = groundOf(w);
-      const under = ground?.kind === "prop" ? surfaceOf(world, ground.id) : undefined;
+      const under = ground?.kind === "prop" ? surfaceOf(world, ground.id, ground.fixture) : undefined;
       w.vy = held.jump ? -t.jumpSpeed : -t.jumpSpeed * t.jumpCut; // a buffered press already released jumps low
       // He stands up to jump; a sprint (or a slide) carries into the air as a sprint (B4).
       if (w.posture === "crouch") setPosture(world, "stand");
@@ -648,7 +662,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
   // 4. Move horizontally; solids and the page edges stop the wizard. A prop he stands on carries him first.
   const riding = groundOf(w);
   if (riding?.kind === "prop") {
-    const under = surfaceOf(world, riding.id);
+    const under = surfaceOf(world, riding.id, riding.fixture);
     if (under) w.x = clamp(w.x + under.dx, 0, level.width - w.w);
   }
   let nx = w.x + w.vx * dt;
@@ -667,13 +681,34 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
   // 5. Still supported after moving sideways? Walking off an edge starts a fall.
   const standing = groundOf(w);
   if (standing?.kind === "prop") {
-    const under = surfaceOf(world, standing.id);
-    const foot = under ? footing(w, under) : null;
-    if (foot && foot.steep === 0) w.y = foot.y - w.h; // it moved, or he walked along its slope: so does he
-    else {
+    let under = surfaceOf(world, standing.id, standing.fixture);
+    let foot = under ? footing(w, under) : null;
+    if (under?.fixture !== undefined) {
+      // Step across adjoining real fixtures of the same rigid body. Never
+      // jump to a different height of the shell just because x overlaps it.
+      const mid = w.x + w.w / 2;
+      const expected = w.y + w.h + under.dy;
+      const limit = Math.abs(w.vx * dt) * MAX_SLOPE + Math.abs(under.dx) * MAX_SLOPE + 0.5;
+      const alternatives = world.surfaces.flatMap((q) => {
+        if (q.id !== under!.id || q.fixture === undefined || q === under) return [];
+        const f = footing(w, q);
+        if (!f || f.steep !== 0 || Math.abs(f.y - expected) > limit ||
+            mid < q.edge[0]![0] || mid > q.edge.at(-1)![0]) return [];
+        return [{ q, f }];
+      }).sort((a,b) => Math.abs(a.f.y-expected)-Math.abs(b.f.y-expected));
+      const a = alternatives[0];
+      if (a && (!foot || foot.steep !== 0 || mid < under.edge[0]![0] || mid > under.edge.at(-1)![0])) {
+        under = a.q;
+        foot = a.f;
+      }
+    }
+    if (under && foot && foot.steep === 0) {
+      w.y = foot.y - w.h;
+      w.contact = { kind:"ground", surface:propGround(under) };
+    } else {
       if (foot) w.vx += foot.steep * SLIDE_PX_S; // too steep: he slides off, downhill
       w.contact = AIR;
-      if (under) w.droppingProp = under.id; // and falls past it rather than landing on it again
+      if (under) dropProp(w, under); // and falls past it rather than landing on it again
     }
   } else if (standing) {
     const support = supportAt(world);
@@ -713,11 +748,13 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
         }
         onProp = null;
         for (const q of world.surfaces) {
-          if (q.id === w.droppingProp) continue;
           const foot = footing(w, q);
           if (!foot || foot.steep !== 0) continue; // too steep to land on
-          if (feet <= foot.y - q.dy + TOUCH_PX && newFeet >= foot.y && (!land || foot.y < land.y)) {
-            land = { y: foot.y, ground: { kind: "prop", id: q.id } };
+          const before = q.previousEdge ? footing({ ...w, x: w.x - q.dx }, { ...q, edge: q.previousEdge })?.y ?? foot.y - q.dy : foot.y - q.dy;
+          if (w.droppingProp !== null && (q.fixture === w.droppingFixture && q.fixture !== undefined ||
+              q.id === w.droppingProp && (w.droppingFixture === undefined || before <= feet + TOUCH_PX))) continue;
+          if (feet <= before + TOUCH_PX && newFeet >= foot.y && (!land || foot.y < land.y)) {
+            land = { y: foot.y, ground: propGround(q) };
             onProp = q;
           }
         }
@@ -775,9 +812,9 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
   }
 
   if (w.droppingProp !== null) {
-    const through = surfaceOf(world, w.droppingProp);
+    const through = surfaceOf(world, w.droppingProp, w.droppingFixture);
     const below = through ? Math.max(...through.edge.map(([, y]) => y)) : 0;
-    if (!through || w.y + w.h > below + TOUCH_PX) w.droppingProp = null; // below its lowest point
+    if (!through || w.y + w.h > below + TOUCH_PX) { w.droppingProp = null; delete w.droppingFixture; } // below its lowest point
   }
 
   // 8. On a wall: in the air, holding toward a wall that touches his side (not the one a wall jump just left).

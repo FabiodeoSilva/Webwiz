@@ -131,6 +131,8 @@ type Prop = {
   atoms?: { word: LiveWord; view: PropView | null; hole: number | null }[];
   /** The step a piece came loose: the oldest heals first at the cap (L8). */
   looseSince?: number;
+  /** Last requested tilt of a carried fixture shell, session-local. */
+  carryAngle?: number;
   /** Sent home by a dropped sheet (finding 1, step 4): goes as soon as it's neither held nor stood on. */
   homeBound?: boolean;
   /** As an item (Section 7.1): kept through links, so it arrives as the same item. */
@@ -468,9 +470,11 @@ export const createProps = (o: PropsOptions) => {
   const restingAt = (x: number, y: number): Prop | undefined => {
     if (!physics) return undefined;
     for (const p of props.values()) {
-      if (p.phase !== "resting" || p.body === null) continue;
+      if (p.body === null || (p.phase !== "resting" && !(p.phase === "flying" && physics.fixtureBody(p.body)))) continue;
       const s = physics.prop(p.body);
-      if (Math.abs(x - s.x) <= s.w / 2 + 2 && Math.abs(y - s.y) <= s.h / 2 + 2) return p;
+      if (p.phase === "flying" && Math.hypot(s.vx,s.vy) > 180) continue;
+      const fixture = physics.fixtureAt(p.body,x,y,2);
+      if (fixture ?? (Math.abs(x - s.x) <= s.w / 2 + 2 && Math.abs(y - s.y) <= s.h / 2 + 2)) return p;
     }
     return undefined;
   };
@@ -490,7 +494,9 @@ export const createProps = (o: PropsOptions) => {
     const again = restingAt(x, y);
     if (again) {
       if (again.piece) {
-        if (again.snapshot.kind === "image" && !imageLiftable(physics!.mass(again.body!))) return refuseHeavy();
+        const shell = physics!.fixtureBody(again.body!);
+        if ((again.snapshot.kind === "image" || shell) && !imageLiftable(physics!.mass(again.body!))) return refuseHeavy();
+        if (shell) again.carryAngle = physics!.prop(again.body!).angle;
         again.phase = "carried"; // a piece is ours alone: no room, in hand at once
         return again.obj;
       }
@@ -530,6 +536,7 @@ export const createProps = (o: PropsOptions) => {
     if (!outside && target.word) {
       const ref = target.anchor.kind === "text" ? target.anchor.block : null;
       if (ref && !claimGrab(ledger, pieces?.live() ?? new Map(), gated(physics), obj, { block: `${ref.fp}:${ref.occ}`, start: target.word.start, end: target.word.end })) return null;
+      if (ref && o.containmentFrames) holesChanged(); // refresh invalidated cargo relationship before shell admission
     }
     const prop: Prop = {
       obj,
@@ -726,13 +733,18 @@ export const createProps = (o: PropsOptions) => {
     const launch = how === "place" ? { vx: 0, vy: 0 } : launchOf(wizard, s, how);
     // Reduce the confirmed launch itself, not just the rendered motion.
     // Mass is frozen at extraction and already known by the physics wrapper.
-    const factor = o.physicalImages && prop.snapshot.kind === "image" ? imageThrowFactor(physics.mass(prop.body)) : 1;
+    const factor = (o.physicalImages && prop.snapshot.kind === "image") || physics.fixtureBody(prop.body) ? imageThrowFactor(physics.mass(prop.body)) : 1;
     const v = { vx: launch.vx * factor, vy: launch.vy * factor };
     const spot = how === "place" ? placeAt(wizard, prop) : null;
     if (prop.piece) {
       // Ours alone: thrown or put down at once, no room.
-      if (spot) physics.placeProp(prop.body, spot.x, spot.y);
-      else physics.throwProp(prop.body, v.vx, v.vy);
+      if (spot) {
+        // A hollow body may contain independently moving cargo. R lets the
+        // shell settle from its current physical pose; do not teleport it
+        // away from its contents to the ordinary prop placement socket.
+        if (physics.fixtureBody(prop.body)) physics.placeProp(prop.body, s.x, s.y, s.angle);
+        else physics.placeProp(prop.body, spot.x, spot.y);
+      } else physics.throwProp(prop.body, v.vx, v.vy);
       prop.phase = "flying";
       return;
     }
@@ -836,6 +848,7 @@ export const createProps = (o: PropsOptions) => {
   const forget = (p: Prop) => {
     props.delete(p.obj);
     ledger.release(p.obj);
+    if (o.containmentFrames) holesChanged();
   };
 
   /**
@@ -1127,7 +1140,7 @@ export const createProps = (o: PropsOptions) => {
         continue;
       }
       const s = physics.prop(p.body);
-      const at = p.phase === "carried" && drawn ? carryAt(drawn, p) : { x: s.x, y: s.y };
+      const at = p.phase === "carried" && drawn && !physics.fixtureBody(p.body) ? carryAt(drawn, p) : { x: s.x, y: s.y };
       const bodyAtoms = physics.atoms(p.body);
       const poses = new Map(bodyAtoms.map((a) => [a.key, a]));
       if (debrisCanvas && (poses.size !== p.atoms.length || poses.size !== bodyAtoms.length)) throw new Error("debris body/paint cardinality mismatch");
@@ -1257,7 +1270,7 @@ export const createProps = (o: PropsOptions) => {
       }
     },
     /** One fixed step, after the wizard's. */
-    step(wizard: Wizard) {
+    step(wizard: Wizard, aim?: () => { x: number; y: number } | null) {
       wizardAt = wizard;
       stepCount++;
       if (!physics) return;
@@ -1265,7 +1278,16 @@ export const createProps = (o: PropsOptions) => {
         // Still in the hand while a throw waits for its answer: a kinematic body left alone keeps its last velocity.
         if ((p.phase === "carried" || p.phase === "throwing") && p.body !== null) {
           const at = carryAt(wizard, p);
-          physics.carry(p.body, at.x, at.y);
+          if (physics.fixtureBody(p.body)) {
+            const point = aim?.();
+            // Move the pointer around Jay: above is upright, sides tip it,
+            // below turns it upside down. Stop moving to keep the chosen tilt.
+            if (point) {
+              const dx = point.x - (wizard.x + wizard.w / 2), dy = point.y - (wizard.y + wizard.h / 2);
+              if (Math.hypot(dx,dy) >= 12) p.carryAngle = Math.atan2(dx,-dy);
+            }
+            physics.carry(p.body, at.x, at.y, p.carryAngle);
+          } else physics.carry(p.body, at.x, at.y);
         }
       }
       if (pieces && holes.dropped()) {
@@ -1345,7 +1367,14 @@ export const createProps = (o: PropsOptions) => {
       for (const p of props.values()) {
         if ((p.phase !== "flying" && p.phase !== "throwing") || p.body === null) continue;
         const s = physics.prop(p.body);
-        out.push({ x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h, speed: Math.hypot(s.vx, s.vy) });
+        const speed = Math.hypot(s.vx, s.vy);
+        if (physics.fixtureBody(p.body)) {
+          for (const a of physics.atoms(p.body)) {
+            const c = Math.abs(Math.cos(a.angle)), d = Math.abs(Math.sin(a.angle));
+            const w = a.w*c + a.h*d, h = a.w*d + a.h*c;
+            out.push({ x:a.x-w/2, y:a.y-h/2, w, h, speed });
+          }
+        } else out.push({ x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h, speed });
       }
       return out;
     },

@@ -725,7 +725,15 @@ export const createPhysics = (opts: PhysicsOptions) => {
       if (c.loose) continue;
       const k = c.atoms.findIndex((a) => a.key === key);
       if (k < 0) continue;
-      if (supportOf.has(c.id) || c.assembly.fracture.mode === "release") return false; // a structural cohort is extracted whole or not at all
+      if (supportOf.has(c.id)) return false; // structural shell extracted whole or not at all
+      if (c.assembly.fracture.mode === "release") {
+        if (c.assembly.geometry === "fixtures" || c.atoms.length !== 1) return false;
+        // A singleton cargo is safe to reserve for a normal grab. Leave its
+        // relation unresolved until the host refreshes the zone: the shell
+        // must not detach while the Authority still owns a pending claim.
+        removeCompound(c.id);
+        return true;
+      }
       const left = c.atoms.filter((_,j)=>j!==k);
       const index = new Map(c.atoms.map((a,i)=>[a.key,i]));
       const bonds = bondsWithin(c.bonds,left);
@@ -1250,6 +1258,19 @@ export const createPhysics = (opts: PhysicsOptions) => {
     return prop;
   };
 
+  /** Actual shape hit for hollow fixture bodies; never select the empty cavity. */
+  const fixtureBody = (id: number): boolean => compounds.get(id)?.assembly.geometry === "fixtures";
+  const fixtureAt = (id: number, x: number, y: number, slack = 0): boolean | null => {
+    const c = compounds.get(id);
+    if (!c || c.assembly.geometry !== "fixtures") return null; // legacy selection rules
+    return c.atoms.some((a) => {
+      const box = atomBox(c,a);
+      const cos = Math.cos(box.angle), sin = Math.sin(box.angle);
+      const dx = x-box.x, dy = y-box.y;
+      return Math.abs(dx*cos+dy*sin) <= a.w/2+slack && Math.abs(-dx*sin+dy*cos) <= a.h/2+slack;
+    });
+  };
+
   /** Carry: the prop follows the target (centre, px), arriving at the next step. */
   const carry = (id: number, x: number, y: number, angle?: number): void => {
     const prop = get(id);
@@ -1261,7 +1282,10 @@ export const createPhysics = (opts: PhysicsOptions) => {
       prop.body.setAngularVelocity(0);
     }
     const c = prop.body.getPosition();
-    prop.body.setLinearVelocity({ x: (m(x) - c.x) / FIXED_DT, y: (m(y) - c.y) / FIXED_DT });
+    const vx = (m(x) - c.x) / FIXED_DT, vy = (m(y) - c.y) / FIXED_DT;
+    const speed = px(Math.hypot(vx,vy));
+    const share = compounds.get(id)?.assembly.geometry === "fixtures" && speed > 600 ? 600 / speed : 1;
+    prop.body.setLinearVelocity({ x:vx*share, y:vy*share });
     // Explicit tilt is continuous kinematic rotation, not setting contents'
     // poses. The ordinary carry call stops rotation exactly as before.
     const delta = angle === undefined || !Number.isFinite(angle) ? 0 : Math.atan2(Math.sin(angle - prop.body.getAngle()), Math.cos(angle - prop.body.getAngle()));
@@ -1419,7 +1443,24 @@ export const createPhysics = (opts: PhysicsOptions) => {
   const surfaces = (): PropSurface[] => {
     const out: PropSurface[] = [];
     for (const prop of [...props.values()].sort((a, b) => a.id - b.id)) {
-      if (prop.mode === "carried" || compounds.get(prop.id)?.assembly.geometry === "fixtures") continue;
+      if (prop.mode === "carried") continue;
+      const compound = compounds.get(prop.id);
+      if (compound?.assembly.geometry === "fixtures") {
+        const pose = posesAtStepStart.get(prop.id)?.now;
+        for (const atom of compound.atoms) {
+          const box = atomBox(compound, atom);
+          const previous = pose ? {
+            x: pose.x + atom.lx * Math.cos(pose.angle) - atom.ly * Math.sin(pose.angle),
+            y: pose.y + atom.lx * Math.sin(pose.angle) + atom.ly * Math.cos(pose.angle),
+            angle: pose.angle,
+          } : box;
+          const v = prop.body.getLinearVelocityFromWorldPoint({ x:m(box.x), y:m(box.y) });
+          out.push({ id:prop.id, fixture:atom.key, edge:upperEdge(box.x,box.y,box.w,box.h,box.angle),
+            previousEdge:upperEdge(previous.x,previous.y,box.w,box.h,previous.angle),
+            dx:box.x-previous.x, dy:box.y-previous.y, vx:px(v.x), vy:px(v.y) });
+        }
+        continue;
+      }
       const c = prop.body.getPosition();
       const v = prop.body.getLinearVelocity();
       const x = px(c.x);
@@ -1506,6 +1547,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
     supports,
     bounds,
     carry,
+    fixtureAt,
+    fixtureBody,
     throwProp,
     placeProp,
     removeProp,

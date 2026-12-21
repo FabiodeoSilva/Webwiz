@@ -216,6 +216,48 @@ can be updated transactionally; normal grabs elsewhere are unchanged.
 The next slice must finish fixture geometry support and make carry/tilt
 usable without additional keybindings before proposing a playtest ZIP.
 
+### U3.4c as built — playable fixture surfaces and physical carry
+
+The opt-in containment preview now emits the actual upper edges of
+each shell fixture (with its stable atom key and previous rotated
+edge). Jay can drop into an open mouth, walk along an adjoining
+tiled base, ride a moving shell and keep footing if his supporting
+atom moves to another body after a split. S drops from the current
+fixture level, including an adjacent seam, rather than suppressing
+all floors in the compound. Ordinary box props retain their old
+surface behavior. Dynamic fixtures remain one-way for Jay, as
+existing props are; vertical wall/ledge grabbing on moving prop
+geometry is deliberately not added in this checkpoint.
+
+A resting or slow-moving shell can be grabbed by E/click on its
+actual material; clicking the empty cavity does not pick it up.
+Existing mass/throw-energy limits apply to shell mass, not its
+bounding area. While carrying, the latest mouse aim around Jay
+controls tilt (above = upright, sides = tipped, below = inverted).
+The last angle stays when aim expires. Carry translation is
+provisionally capped at 600 CSS px/s for fixture bodies only, and
+the renderer follows their physical pose rather than drawing at
+a teleported hand socket. R releases a shell at its current pose
+and angle so independent cargo is not left behind by teleporting
+the shell. E/click still throws with the normal launch semantics.
+Combat's box proxy uses individual fixture bounds, not the filled
+hull.
+
+Singleton attached cargo can now be reserved for an ordinary grab:
+the removed sensor makes the shell relationship unresolved until
+the zone refreshes, which refuses a shell strike while the
+authority owns a pending claim. This supersedes U3.4b's temporary
+grab protection. No extra key or persistent state.
+
+Remaining limitations: per-fixture high-speed one-way rescue and
+thrown-shell sensor sweeps still need real geometric implementations;
+moving props remain one-way (no dynamic ledge hang/wall jump). The
+tilt controls and 600 px/s cap are provisional; real Chromium
+visual/performance and feel have not been approved. Prioritize the
+manual Physics Laboratory next, then use it to finish those gaps
+and tune the complete physics preview rather than adding more
+material-specific systems.
+
 ## U4 — shared material operations
 
 Generalize lifting and throwing using material mass/capacity; migrate supported

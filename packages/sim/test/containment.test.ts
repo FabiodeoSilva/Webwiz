@@ -67,9 +67,24 @@ describe("U3.4a real shell containment",()=>{
     expect(p.atoms(shell)).toHaveLength(3);
     expect(cargo.every((id)=>p.atoms(id).length===1)).toBe(true);
     expect(p.compounds().loose.reduce((sum,id)=>sum+p.mass(id),0)).toBeCloseTo(all.reduce((sum,a)=>sum+matterMass(a.w,a.h,a.material!),0));
-    // No fake filled-box platform is exposed for a hollow shape.
-    expect(p.surfaces().some((s)=>s.id===shell)).toBe(false);
+    // Three real fixture surfaces; no line spans the open mouth.
+    const surfaces = p.surfaces().filter((s)=>s.id===shell);
+    expect(surfaces.map((s)=>s.fixture).sort()).toEqual(["base","left","right"]);
+    expect(surfaces.some((s)=>s.edge[0]![0] < 200 && s.edge.at(-1)![0] > 200 && s.edge[0]![1] < 160)).toBe(false);
+    expect(p.fixtureAt(shell,200,130)).toBe(false);
+    expect(p.fixtureAt(shell,154,135)).toBe(true);
+    expect(p.fixtureAt(shell,200,176)).toBe(true);
     expect(p.surfaces().filter((s)=>cargo.includes(s.id))).toHaveLength(3);
+  });
+  it("allows singleton cargo extraction but blocks the shell until the host reauthors its relation",()=>{
+    const {p,shell,cargo,relation,gate}=scene();
+    expect(p.takeAtom("A")).toBe(true);
+    expect(p.strike(hit,gate(4))).toMatchObject({hit:"piece",loose:null});
+    expect(p.takeEvents()).toEqual([]);
+    expect(p.setContainments([{...relation,contents:cargo.slice(1)}])).toBe(true);
+    expect(p.strike(hit,gate(3))).toMatchObject({hit:"piece",loose:shell});
+    const events=p.takeEvents().filter((e)=>e.kind==="loose");
+    expect(events.flatMap((e)=>e.atoms)).not.toContain("A");
   });
   it("does not duplicate cargo that was broken off individually before the shell",()=>{
     const {p,shell,cargo,gate}=scene();
