@@ -325,3 +325,22 @@ it("a regrabbed solid fragment cannot impart hand-motion impulses to loose matte
   };
   expect(simulate(true)).toEqual(simulate(false));
 });
+
+it("S2b extracts an entire image cohort but never a partial shatter assembly",()=>{
+  const p=scene();
+  const atoms=[0,1,2,3].map(i=>({...a(`tile:${i}`,100+i*20,100),sourceSpan:{block:"image:1",start:i,end:i+1}}));
+  const assembly:MatterAssembly={propKind:"image",fracture:{mode:"shatter",count:4,threshold:{basis:"total-mass",speed:1}}};
+  const id=p.addCompound(atoms,undefined,assembly)!;
+  const whole={kind:"image" as const,x:130,y:100,w:80,h:20,matter:{key:"whole",sourceSpan:{block:"image:1",start:0,end:16}}};
+  expect(p.takeAtoms(["tile:0"])).toBe(false);
+  expect(p.compounds().attached).toEqual([id]);
+  expect(p.addProp(whole)).toBeNull();
+  expect(p.takeAtoms(atoms.map(a=>a.key))).toBe(true);
+  expect(p.compounds().attached).toEqual([]);
+  const carried=p.addProp(whole)!;
+  expect(p.matterAt("whole")).toMatchObject({body:carried,phase:"carried"});
+  expect(p.addCompound(atoms,undefined,assembly)).toBeNull();
+  expect(p.addCompound([{...a("new-grid",200,100),sourceSpan:{block:"image:1",start:15,end:16}}])).toBeNull();
+  p.removeProp(carried);
+  expect(p.addCompound(atoms,undefined,assembly)).not.toBeNull();
+});
