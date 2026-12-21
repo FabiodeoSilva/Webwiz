@@ -3,7 +3,7 @@
 // text alone never authorizes a break: the exact nodes must still be in the page and
 // still the containers of the word's ranges, no range collapsed, the text unchanged
 // code unit for code unit, and the geometry generation the one it was measured in.
-import { structuralPath, type FrameWidths } from "@webwiz/adapters";
+import { structuralPath, textPieces, type FrameWidths, type GrabTarget, type Reading } from "@webwiz/adapters";
 import type { Interval, Ledger } from "./ledger";
 
 export type TextSourceRecord = {
@@ -105,4 +105,27 @@ export const admissibleOf = (
     else if (o.ledger.ownerOf(w.interval) === null) admissible.add(w.key);
   }
   return { admissible, failed };
+};
+
+// A room grant authorizes an action, not whatever now occupies its old DOM
+// position. Capture source identity before the request; revalidate before masks.
+export const captureGrabSource = (target: GrabTarget, reading: Reading, root: Element): (() => boolean) => {
+  const el=target.el;
+  const connected=()=>el.isConnected && root.contains(el) && el.ownerDocument===reading.doc;
+  if (target.kind==="image") {
+    const img=el as HTMLImageElement;
+    const src=img.currentSrc || img.src;
+    const requested=img.getAttribute("src"), srcset=img.getAttribute("srcset");
+    return ()=>connected() && (img.currentSrc || img.src)===src &&
+      img.getAttribute("src")===requested && img.getAttribute("srcset")===srcset;
+  }
+  if (target.word) {
+    const parts=textPieces(reading,target.anchor,target.word.start,target.word.end);
+    const nodes=parts.map(p=>({node:p.node,text:p.node.data,parent:p.node.parentNode}));
+    // Capture exact node contents, not a live Range that can silently retarget.
+    return ()=>connected() && nodes.length>0 && nodes.every(n=>
+      n.node.isConnected && n.node.parentNode===n.parent && el.contains(n.node) && n.node.data===n.text);
+  }
+  const text=el.textContent, href=el.getAttribute("href");
+  return ()=>connected() && el.textContent===text && el.getAttribute("href")===href;
 };
