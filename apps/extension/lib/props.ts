@@ -45,7 +45,8 @@ import { claimGrab, createLedger, type Interval } from "./ledger";
 import { publishMatter } from "./matter-publication";
 import { healOnEpoch, near, pickAtCap, TOUCH_SLACK_PX } from "./piece-heal";
 import { createPieces, type LiveWord, type PiecesStatus } from "./pieces";
-import { isImageSource, isPaintSource, isRuleSource, isSurfaceSource } from "./source";
+import { captureGrabSource, isImageSource, isPaintSource, isRuleSource, isSurfaceSource } from "./source";
+import { wholeImageSpan } from "./image-pieces";
 import { imageLiftable, imageMassKg, imageThrowFactor } from "./image-weight";
 
 /** Objects the game mints for its local room carry this prefix, so they never collide
@@ -487,9 +488,10 @@ export const createProps = (o: PropsOptions) => {
     return TOO_HEAVY;
   };
 
-  // Only article text spans are canonical today. Whole elements and
-  // rest-of-page objects keep their existing mask/element exclusion rules.
+  // Whole images share the same span space as fractured image tiles.
+  // Article text uses normalized offsets; other whole elements remain legacy.
   const targetSpan = (target: GrabTarget | null, outside: boolean): Interval | undefined => {
+    if (target?.kind==="image") return wholeImageSpan(target.el);
     if (outside || !target?.word || target.anchor.kind!=="text") return undefined;
     const ref=target.anchor.block;
     return {block:`${ref.fp}:${ref.occ}`,start:target.word.start,end:target.word.end};
@@ -643,10 +645,18 @@ export const createProps = (o: PropsOptions) => {
   const request = (prop: Prop, first: boolean) => {
     const record: GrabRecord = { obj: prop.obj, kind: prop.snapshot.kind, requestedAt: o.now(), answeredAt: null, granted: null };
     grabs.push(record);
+    const originalReading=first && prop.target ? readingOf(prop) : null;
+    const sourceCurrent=originalReading && prop.target
+      ? captureGrabSource(prop.target,originalReading,prop.outside?o.doc.body:o.root) : null;
     void o.room.grab({ obj: prop.obj, t: Math.max(0, o.now()) }).then((res) => {
       record.answeredAt = o.now();
       record.granted = res.ok;
-      if (!live(prop)) return;
+      if (!live(prop)) {
+        // A reconciliation may have removed the request before its grant.
+        // Retire a late successful room object, never republish it locally.
+        if (res.ok && !disposed) void o.room.heal({obj:prop.obj});
+        return;
+      }
       if (!res.ok) {
         if (first) forget(prop);
         else prop.phase = "resting";
@@ -656,20 +666,30 @@ export const createProps = (o: PropsOptions) => {
       if (first) {
         const p = ensurePhysics();
         const published = p && publishMatter(tx=>{
-          const target = prop.target;
+          let target = prop.target;
+          if (target && (!sourceCurrent?.() ||
+              (target.kind!=="image" && readingOf(prop)!==originalReading))) {
+            if (prop.from!=="link") return null;
+            // The transported item is real; its proposed home is not.
+            prop.target=target=null;
+            ledger.release(prop.obj);
+            holesChanged();
+          }
           let hole: number | null = null;
           if (target) {
             // Recheck the actual source rectangle before allocation. Preserve
             // the existing saved-arrival sizing and heavy-image policy.
-            const recheck = o.physicalImages && prop.from === "page" && target.kind === "image"
-              ? (box: PageBox) => {
-                  if (heavy(box)) { refuseHeavy(); return false; }
-                  prop.size = { w: box.w, h: box.h };
-                  prop.snapshot = { ...prop.snapshot, w: box.w / emPx, h: box.h / emPx };
-                  prop.target = { ...target, box };
-                  return true;
-                }
-              : undefined;
+            const recheck = (box: PageBox) => {
+              if (o.physicalImages && prop.from==="page" && target?.kind==="image") {
+                if (heavy(box)) { refuseHeavy(); return false; }
+                prop.size={w:box.w,h:box.h};
+                prop.snapshot={...prop.snapshot,w:box.w/emPx,h:box.h/emPx};
+              }
+              // Even if sizing policy is unchanged, extraction begins at
+              // the newly measured source, not the request's stale position.
+              if (target) prop.target={...target,box};
+              return true;
+            };
             hole = holes.open(target, readingOf(prop), recheck);
             if (hole === null) {
               if (prop.from !== "link") return null;
@@ -871,19 +891,10 @@ export const createProps = (o: PropsOptions) => {
     flight.vy = s.vy;
   };
 
-  /** A prop leaves the page and the hands: its hole closes, and the room lets the object go. */
+  /** A prop leaves the page and the hands: retire local matter, then the room. */
   const removeProp = (p: Prop) => {
-    if (p.piece) return healPiece(p);
-    p.view?.destroy();
-    if (p.body !== null) physics?.removeProp(p.body);
-    p.body = null;
-    if (p.hole !== null) {
-      holes.close(p.hole);
-      holesChanged();
-    }
-    p.hole = null;
-    forget(p);
-    void o.room.heal({ obj: p.obj });
+    restoreMatter([p]);
+    if (!p.piece) void o.room.heal({ obj: p.obj });
   };
 
   /** A prop is gone from the page: its claim on the source goes with it (L1). */
@@ -922,31 +933,36 @@ export const createProps = (o: PropsOptions) => {
     }
     return group;
   };
-  const healPiece = (p: Prop) => {
-    // A restored source must not retain stale canvas ink (healing can also run in
-    // a layout task, with no next draw while paused). Freeze the current fragments
-    // into their native views before restoring any canvas-owned source.
-    if (p.atoms?.some((a) => a.view === null)) freezeDebris();
-    holes.batchPooled(() => {
-      const shared = new Set(surfaceHoles(p).length ? [...props.values()].filter((q) => q !== p).flatMap(surfaceHoles) : []);
-      const restored = new Set<number>();
-      for (const a of p.atoms ?? []) {
-        a.view?.destroy();
-        if (a.hole !== null && !shared.has(a.hole) && !restored.has(a.hole)) {
-          holes.close(a.hole);
-          restored.add(a.hole);
-        }
+  /** One synchronous retirement boundary for ordinary and fractured matter.
+   * Plan the masks before changing anything. A shared source is revealed only
+   * after its last displaced owner leaves. No frame or room await in this call.
+   * Retirement is irreversible; unexpected cleanup exceptions go to the guard. */
+  const restoreMatter = (requested: readonly Prop[]) => {
+    const group=[...new Set(requested)].filter(p=>props.get(p.obj)===p);
+    if (!group.length) return;
+    const retiring=new Set(group);
+    if (group.some(p=>p.atoms?.some(a=>a.view===null))) freezeDebris();
+    const maskIds=(p:Prop)=>[...(p.hole===null?[]:[p.hole]),
+      ...(p.atoms??[]).flatMap(a=>a.hole===null?[]:[a.hole])];
+    const retained=new Set([...props.values()].filter(p=>!retiring.has(p)).flatMap(maskIds));
+    const closing=new Set(group.flatMap(maskIds).filter(id=>!retained.has(id)));
+    for (const p of group) {
+      p.view?.destroy();
+      for (const a of p.atoms??[]) a.view?.destroy();
+      if (p.body!==null) {
+        physics?.removeProp(p.body);
+        if (p.piece) pieces?.healed(p.body);
       }
-    });
-    if (p.body !== null) {
-      physics?.removeProp(p.body);
-      pieces?.healed(p.body);
+      p.body=null;
+      p.view=null;
+      p.atoms=[];
+      p.hole=null;
     }
-    p.body = null;
-    p.atoms = [];
-    props.delete(p.obj);
+    holes.batchPooled(()=>{for(const id of closing) holes.close(id);});
+    for(const p of group) forget(p);
     holesChanged();
   };
+  const healPiece = (p: Prop) => restoreMatter([p]);
 
   /** Reclaim only on real denied fracture demand, never merely because the cap is full.
    * Plan complete cohorts against all three scarce resources before restoring anything.
@@ -988,7 +1004,7 @@ export const createProps = (o: PropsOptions) => {
       remaining.atoms -= freed.atoms;
       remaining.rects -= freed.rects;
     }
-    for (const p of selected) healPiece(p);
+    restoreMatter([...selected]);
   };
 
   /** A piece's record for a loose body: its words, each drawn on its own, with the holes they left. */
@@ -1260,7 +1276,7 @@ export const createProps = (o: PropsOptions) => {
       if (levels++ > 0 && pieces) {
         pieces.newEpoch(physics);
         const loose = [...props.values()].filter((p) => p.piece && p.body !== null);
-        for (const p of healOnEpoch(loose.map((p) => ({ key: p, held: cohortOf(p).some((q) => q.phase === "carried") })))) healPiece(p);
+        restoreMatter(healOnEpoch(loose.map((p) => ({ key: p, held: cohortOf(p).some((q) => q.phase === "carried") }))));
       }
     },
     /** The page's reading and classifier, shared with targeting (Section 5.11): normalized once. */
@@ -1383,12 +1399,7 @@ export const createProps = (o: PropsOptions) => {
           p.float.t = Math.min(1, p.float.t + STEP_S / HEAL_FLOAT_S);
           // Home, and the hole closes, but never around the wizard or a prop.
           if (p.float.t >= 1 && clear(p)) {
-            p.view?.destroy();
-            if (p.hole !== null) {
-              holes.close(p.hole);
-              holesChanged();
-            }
-            forget(p);
+            restoreMatter([p]);
           }
         }
       }
