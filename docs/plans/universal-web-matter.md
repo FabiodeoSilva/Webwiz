@@ -148,6 +148,38 @@ analysis: no continuous deformation, hinge or bending simulation, no
 newly unsupported collapse on heal alone, no contents/spill. Threshold
 multipliers and the assigned frame roots are provisional playtest choices.
 
+### U3.4a as built — real cavity and loose cargo (simulation checkpoint)
+
+The new `release` cohort policy breaks page attachments but preserves
+authored internal bonds. `setContainments` associates a release-mode
+shell with independently releasable single-atom cargo groups. Registration
+checks actual disjoint shell fixture rectangles, a valid cavity with
+three or four continuously covered sides, non-overlapping cargo inside
+the cavity, distinct compound identities, and bounded sizes. No nested
+containment yet. All geometry and relationships are data, not DOM types.
+
+A strike reserves the intact shell (one body) and each attached content
+atom (one body each), including all source identities and rectangle costs.
+Release is one batch; already loose cargo is never duplicated. Only the
+shell receives the impact impulse. No weld, joint, artificial inward force,
+parent pose or spill timer acts on the cargo: actual fixture contacts and
+gravity determine whether it remains inside and where it exits. An optional
+bounded continuous carry angle turns the shell through fixed simulation
+steps instead of teleporting the contents. Tests exercise open and closed
+shells: cargo settles, the open shell spills when inverted, and the closed
+shell retains cargo under the same rotation.
+
+Decisions/limitations: this is **simulation only**, no live-page content
+extraction, masks, new controls, or active preview flag. Fixture geometry
+uses actual fixture-wise Planck one-way contacts, not a filled bounding
+rectangle. The legacy bounding-box wizard surface, swept platform rescue,
+and thrown sensor-strike proxies are withheld for fixture-only bodies:
+segmented wizard support and fixture-wise high-speed sweeps need their own
+verification before those hollow shapes enter gameplay. The next adapter
+slice must verify and claim real glyph ranges plus visible shell paint in
+one publication transaction, including mixed-source rollback and safe
+healing of multi-source/split shell cohorts.
+
 ## U4 — shared material operations
 
 Generalize lifting and throwing using material mass/capacity; migrate supported

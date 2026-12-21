@@ -18,3 +18,5 @@ export * from "./physics.js";
 export * from "./matter.js";
 
 export * from "./support.js";
+
+export * from "./containment.js";

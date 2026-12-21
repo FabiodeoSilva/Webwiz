@@ -22,6 +22,7 @@ import { SPEED_CAP_EM_S } from "@webwiz/protocol";
 import type { Level } from "./level.js";
 import { FIXED_DT, type PropSurface } from "./world.js";
 
+import { validContainment, type MatterContainment } from "./containment.js";
 import { planSupportLoss, validSupportNetwork, type SupportNetwork } from "./support.js";
 import { PX_PER_M, attachmentStrength, bondMass, cohesionStrength, bondAxialSpeed, defaultMatterMaterial, matterMass, progressiveMatter, shatterThreshold, validMatterAssembly, validMatterMaterial, type MatterAssembly, type MatterMaterial } from "./matter.js";
 import { resolveBonds, componentsOf, bondsWithin, planGraphImpact, worstGraphBond, type GraphAtom, type ResolvedBond } from "./matter-graph.js";
@@ -114,7 +115,7 @@ const GROUP_PIECE = 0x0004;
 const MASK_ALL = 0xffff;
 
 type Geometry = { kind: "platform" | "solid" | "wall"; id: number; /** A platform piece's span (holes cut platforms, ADR-023). */ x0?: number; x1?: number };
-type PropData = { prop: number };
+type PropData = { prop: number; fixtureAtom?: string };
 type AtomData = { piece: number; atom: string };
 
 export type PhysicsOptions = {
@@ -204,15 +205,24 @@ export const createPhysics = (opts: PhysicsOptions) => {
     // top if its bottom was above the line when it entered the span; one that reached
     // the line's height beside the end goes under, as a one-way line allows.
     const body = propFixture.getBody();
-    const now: Pose = { x: px(body.getPosition().x), y: px(body.getPosition().y), angle: body.getAngle() };
+    const bodyNow: Pose = { x: px(body.getPosition().x), y: px(body.getPosition().y), angle: body.getAngle() };
+    const key = (propFixture.getUserData() as PropData).fixtureAtom;
+    const fixtureAtom = key === undefined ? undefined : compounds.get(prop.id)?.atoms.find((a) => a.key === key);
+    const local = (pose: Pose): Pose => fixtureAtom ? {
+      x: pose.x + fixtureAtom.lx * Math.cos(pose.angle) - fixtureAtom.ly * Math.sin(pose.angle),
+      y: pose.y + fixtureAtom.lx * Math.sin(pose.angle) + fixtureAtom.ly * Math.cos(pose.angle), angle: pose.angle,
+    } : pose;
+    const w = fixtureAtom?.w ?? prop.w, h = fixtureAtom?.h ?? prop.h;
+    const now = local(bodyNow);
     const poses = posesAtStepStart.get(prop.id);
-    let from = poses?.now;
-    if (from && from.x === now.x && from.y === now.y && from.angle === now.angle) from = poses?.prev; // begun before this step moved anything
+    let fromBody = poses?.now;
+    if (fromBody && fromBody.x === bodyNow.x && fromBody.y === bodyNow.y && fromBody.angle === bodyNow.angle) fromBody = poses?.prev; // begun before this step moved anything
+    const from = fromBody ? local(fromBody) : undefined;
     const x0 = geo.x0 ?? platform.x0;
     const x1 = geo.x1 ?? platform.x1;
-    const t = from ? entryTime(from, now, prop.w, prop.h, x0, x1) : 1;
+    const t = from ? entryTime(from, now, w, h, x0, x1) : 1;
     const at: Pose = from ? { x: lerp(from.x, now.x, t), y: lerp(from.y, now.y, t), angle: lerp(from.angle, now.angle, t) } : now;
-    const bottom = lowestPointOverPx(at, prop.w, prop.h, x0, x1);
+    const bottom = lowestPointOverPx(at, w, h, x0, x1);
     return bottom === null || bottom <= platform.y + ONE_WAY_TOLERANCE_PX;
   };
   type Pose = { x: number; y: number; angle: number };
@@ -456,6 +466,47 @@ export const createPhysics = (opts: PhysicsOptions) => {
   // Replaced as a whole by the live-zone admission pass. A missing ID is
   // unknown, never evidence of a destroyed support; null is explicit absence.
   const supportOf = new Map<number, SupportNetwork>();
+  const containmentOf = new Map<number, MatterContainment>();
+  const setContainments = (relations: readonly MatterContainment[]): boolean => {
+    if (relations.length > 64) return false;
+    const next = new Map<number, MatterContainment>(), occupied = new Set<number>();
+    for (const r of relations) {
+      const shell = compounds.get(r.shell);
+      if (!shell || shell.loose || shell.assembly.fracture.mode !== "release" || shell.assembly.geometry !== "fixtures" ||
+          shell.atoms.length !== shell.assembly.fracture.count || !shell.explicit || !r.contents.length || r.contents.length > 64 ||
+          occupied.has(r.shell)) return false;
+      const contents: Atom[] = [];
+      occupied.add(r.shell);
+      for (const id of r.contents) {
+        const c = compounds.get(id);
+        if (occupied.has(id) || !c || c.loose || c.assembly.fracture.mode !== "release" ||
+            c.atoms.length !== 1 || c.assembly.fracture.count !== 1) return false;
+        occupied.add(id);
+        contents.push(c.atoms[0]!);
+      }
+      const atHome = (a: Atom) => ({ x:a.hx,y:a.hy,w:a.w,h:a.h });
+      if (!validContainment(r.cavity, shell.atoms.map(atHome), contents.map(atHome))) return false;
+      next.set(r.shell, { shell:r.shell, contents:[...r.contents].sort((a,b)=>a-b), cavity:{...r.cavity} });
+    }
+    containmentOf.clear();
+    for (const [id, r] of next) containmentOf.set(id,r);
+    return true;
+  };
+  /** Intent only while attached. After release, Planck contacts are the only
+   * relationship: no constraints, parent transforms or teleporting cargo. */
+  const attachedContents = (shell: Compound): Compound[] | null => {
+    const relation = containmentOf.get(shell.id);
+    if (!relation) return [];
+    const result: Compound[] = [];
+    for (const id of relation.contents) {
+      const c = compounds.get(id);
+      if (!c) return null; // unknown, not proof of a missing content body
+      if (c.loose) continue;
+      if (c.assembly.fracture.mode !== "release" || c.atoms.length !== 1 || c.assembly.fracture.count !== 1) return null;
+      result.push(c);
+    }
+    return result;
+  };
   const setSupportNetworks = (networks: readonly SupportNetwork[]): boolean => {
     if (networks.length > 64) return false;
     const next = new Map<number, SupportNetwork>();
@@ -539,7 +590,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
         filterCategoryBits: c.loose ? GROUP_PROP : GROUP_PIECE,
         filterMaskBits: c.loose ? MASK_ALL : GROUP_PROP,
         isSensor: !c.loose,
-        userData: c.loose ? ({ prop: c.id } satisfies PropData) : ({ piece: c.id, atom: a.key } satisfies AtomData),
+        userData: c.loose ? ({ prop: c.id, ...(c.assembly.geometry === "fixtures" ? { fixtureAtom: a.key } : {}) } satisfies PropData) : ({ piece: c.id, atom: a.key } satisfies AtomData),
       });
     }
     if (c.loose) c.body.resetMassData();
@@ -580,7 +631,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
   const addCompound = (atoms: readonly NewAtom[], attached?: readonly boolean[], assembly: MatterAssembly = progressiveMatter()): number | null => {
     const t = pieceTuning();
     if (atoms.length === 0 || attachedAtomCount() + atoms.length > t.maxPieces) return null;
-    if (!validMatterAssembly(assembly) || (assembly.fracture.mode === "shatter" && assembly.fracture.count !== atoms.length)) return null;
+    if (!validMatterAssembly(assembly) || (assembly.fracture.mode !== "progressive" && assembly.fracture.count !== atoms.length)) return null;
     const fallback = defaultMatterMaterial(physics, t);
     const records: Atom[] = [];
     for (const [i, a] of atoms.entries()) {
@@ -595,7 +646,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     // Caller-owned objects may be changed after addCompound. Copy fracture
     // data just as we copy geometry/material; replay never depends on aliases.
     const f = assembly.fracture;
-    const own: MatterAssembly = { propKind: assembly.propKind, fracture: f.mode === "shatter" ? { ...f, threshold: { ...f.threshold } } : { ...f } };
+    const own: MatterAssembly = { propKind: assembly.propKind, fracture: f.mode !== "progressive" ? { ...f, threshold: { ...f.threshold } } : { ...f }, ...(assembly.geometry ? { geometry: assembly.geometry } : {}) };
     // Same stable ordering as recentre; legacy horizontal runs get explicit
     // neighbouring bonds, authored networks may connect any two atoms.
     records.sort((a,b) => a.lx-b.lx || (a.key<b.key?-1:a.key>b.key?1:0));
@@ -674,7 +725,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
       if (c.loose) continue;
       const k = c.atoms.findIndex((a) => a.key === key);
       if (k < 0) continue;
-      if (supportOf.has(c.id)) return false; // a structural cohort is extracted whole or not at all
+      if (supportOf.has(c.id) || c.assembly.fracture.mode === "release") return false; // a structural cohort is extracted whole or not at all
       const left = c.atoms.filter((_,j)=>j!==k);
       const index = new Map(c.atoms.map((a,i)=>[a.key,i]));
       const bonds = bondsWithin(c.bonds,left);
@@ -810,26 +861,30 @@ export const createPhysics = (opts: PhysicsOptions) => {
     // Shatter releases an authored cohort in one transaction. Only the
     // impacted atom takes residual contact impulse; other pieces fall freely.
     const fracture = c.assembly.fracture;
-    if (fracture.mode === "shatter") {
+    if (fracture.mode !== "progressive") {
       const count = atoms.length;
       const support = supportPlan(c);
       if (!support) return { loose: null, taken: total };
       const threshold = shatterThreshold(fracture, atoms, k) * support.strength;
-      const cascade = [c, ...support.collapse];
+      const contents = attachedContents(c);
+      if (!contents) return { loose: null, taken: total };
+      const cascade = [c, ...support.collapse, ...contents];
       const releasing = cascade.flatMap((q) => q.atoms);
+      const bodies = cascade.reduce((sum,q)=>sum+(q.assembly.fracture.mode === "shatter" ? q.atoms.length : 1),0);
       // Reserve the entire cascade before touching any flags, bonds, or body.
-      if (count !== fracture.count || total <= threshold || !roomFor(releasing.length, releasing)) return { loose: null, taken: total };
-      const shatter = (q: Compound, keep: number) => {
+      if (count !== fracture.count || total <= threshold || !roomFor(bodies, releasing)) return { loose: null, taken: total };
+      const release = (q: Compound, keep: number) => {
         for (const a of q.atoms) {
           if (a.attached) pieceEvents.push({ kind: "cracked", atom: a.key });
           a.attached = false;
         }
+        if (q.assembly.fracture.mode === "release") { loosen(q, c.id); return; }
         for (const e of q.bonds) pieceEvents.push({ kind: "cut", a: e.a, b: e.b });
         q.bonds = [];
         settleRuns(q, runsOf(q.atoms,q.bonds), keep, c.id);
       };
-      shatter(c, k);
-      for (const q of support.collapse) shatter(q, 0);
+      release(c, k);
+      for (const q of cascade.slice(1)) release(q, 0);
       const free = impulseOf(r, n, bodyAt(c.body, at, n).inv, { x: 0, y: 0 });
       const share = Math.min(total - threshold, free ? Math.hypot(free.x, free.y) : 0) / total;
       if (share > 0) c.body.applyLinearImpulse({ x: m(blow.x * share), y: m(blow.y * share) }, { x: m(at.x), y: m(at.y) }, true);
@@ -1017,7 +1072,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
       const prop = props.get(id);
       const start = posesAtStepStart.get(id)?.now;
       const v0 = velocityAtStepStart.get(id);
-      if (!prop || !start || !v0 || prop.mode === "carried") continue;
+      if (!prop || !start || !v0 || prop.mode === "carried" || compounds.get(id)?.assembly.geometry === "fixtures") continue;
       const p = prop.body.getPosition();
       const half = halfBounds(prop.w, prop.h, prop.body.getAngle());
       strikeNow({ from: { x: start.x, y: start.y }, to: { x: px(p.x), y: px(p.y) }, v: v0, mass: prop.body.getMass(), prop: id, half: { x: half.hw, y: half.hh } });
@@ -1196,7 +1251,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
   };
 
   /** Carry: the prop follows the target (centre, px), arriving at the next step. */
-  const carry = (id: number, x: number, y: number): void => {
+  const carry = (id: number, x: number, y: number, angle?: number): void => {
     const prop = get(id);
     if (prop.mode !== "carried") {
       maskOf(prop, MASK_ALL & ~GROUP_PIECE);
@@ -1207,6 +1262,12 @@ export const createPhysics = (opts: PhysicsOptions) => {
     }
     const c = prop.body.getPosition();
     prop.body.setLinearVelocity({ x: (m(x) - c.x) / FIXED_DT, y: (m(y) - c.y) / FIXED_DT });
+    // Explicit tilt is continuous kinematic rotation, not setting contents'
+    // poses. The ordinary carry call stops rotation exactly as before.
+    const delta = angle === undefined || !Number.isFinite(angle) ? 0 : Math.atan2(Math.sin(angle - prop.body.getAngle()), Math.cos(angle - prop.body.getAngle()));
+    const spinCap = opts.pieces?.maxSpinRadS;
+    const limit = spinCap !== undefined && Number.isFinite(spinCap) && spinCap > 0 ? spinCap : 8;
+    prop.body.setAngularVelocity(Math.max(-limit, Math.min(limit, delta / FIXED_DT)));
     prop.body.setAwake(true);
   };
 
@@ -1316,10 +1377,10 @@ export const createPhysics = (opts: PhysicsOptions) => {
       }
     }
     for (const prop of props.values()) {
-      if (prop.mode !== "carried" && prop.body.isAwake()) catchOnLine(prop);
+      if (prop.mode !== "carried" && prop.body.isAwake() && compounds.get(prop.id)?.assembly.geometry !== "fixtures") catchOnLine(prop);
     }
     for (const prop of props.values()) {
-      if (prop.mode === "carried") prop.body.setLinearVelocity({ x: 0, y: 0 });
+      if (prop.mode === "carried") { prop.body.setLinearVelocity({ x: 0, y: 0 }); prop.body.setAngularVelocity(0); }
       else prop.mode = prop.body.isAwake() ? "flying" : "resting"; // a resting prop another one knocks flies again
     }
   };
@@ -1358,7 +1419,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
   const surfaces = (): PropSurface[] => {
     const out: PropSurface[] = [];
     for (const prop of [...props.values()].sort((a, b) => a.id - b.id)) {
-      if (prop.mode === "carried") continue;
+      if (prop.mode === "carried" || compounds.get(prop.id)?.assembly.geometry === "fixtures") continue;
       const c = prop.body.getPosition();
       const v = prop.body.getLinearVelocity();
       const x = px(c.x);
@@ -1453,6 +1514,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     push,
     addCompound,
     setSupportNetworks,
+    setContainments,
     removeCompound,
     takeAtom,
     reattach,

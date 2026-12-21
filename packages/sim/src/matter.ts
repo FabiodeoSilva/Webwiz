@@ -20,7 +20,8 @@ export type MatterMaterial = Readonly<{
 export type MatterFracture =
   | Readonly<{ mode: "progressive" }>
   | Readonly<{
-      mode: "shatter";
+      /** Shatter cuts every internal bond; release keeps the connected body. */
+      mode: "shatter" | "release";
       /** Never release an incomplete authored cohort. Any positive count is valid. */
       count: number;
       threshold: Readonly<{ basis: "contact-attachment" } | { basis: "total-mass"; speed: number }>;
@@ -36,7 +37,13 @@ export type MatterBond = Readonly<{
   /** Relative strength of this connection, independent of the end materials. */
   strength?: number;
 }>;
-export type MatterAssembly = Readonly<{ fracture: MatterFracture; propKind: PropKind; bonds?: readonly MatterBond[] }>;
+export type MatterAssembly = Readonly<{
+  fracture: MatterFracture;
+  propKind: PropKind;
+  bonds?: readonly MatterBond[];
+  /** Opt into actual fixture contact geometry instead of a filled bounds proxy. */
+  geometry?: "fixtures";
+}>;
 export const progressiveMatter = (): MatterAssembly => ({ fracture: { mode: "progressive" }, propKind: "word" });
 
 /** Compatibility defaults for P1/P2. Hosts can supply any material instead. */
@@ -59,10 +66,10 @@ export const validMatterMaterial = (m: MatterMaterial): boolean =>
 
 export const validMatterAssembly = (assembly: MatterAssembly): boolean => {
   const f = assembly.fracture;
-  return f.mode === "progressive" || (f.mode === "shatter" &&
+  return (assembly.geometry === undefined || assembly.geometry === "fixtures") && (f.mode === "progressive" || ((f.mode === "shatter" || f.mode === "release") &&
     Number.isSafeInteger(f.count) && f.count > 0 &&
     (f.threshold.basis === "contact-attachment" || (f.threshold.basis === "total-mass" &&
-      Number.isFinite(f.threshold.speed) && f.threshold.speed > 0)));
+      Number.isFinite(f.threshold.speed) && f.threshold.speed > 0))));
 };
 
 export const matterMass = (w: number, h: number, material: Pick<MatterMaterial, "density">): number =>
@@ -85,7 +92,7 @@ export const bondAxialSpeed = (a: MatterBondEnd, b: MatterBondEnd): number | und
   return x === undefined ? y : y === undefined ? x : Math.min(x, y);
 };
 
-export const shatterThreshold = (policy: Extract<MatterFracture, { mode: "shatter" }>, atoms: readonly MatterBondEnd[], contact: number): number =>
+export const shatterThreshold = (policy: Extract<MatterFracture, { mode: "shatter" | "release" }>, atoms: readonly MatterBondEnd[], contact: number): number =>
   policy.threshold.basis === "total-mass"
     ? atoms.reduce((sum, a) => sum + a.mass, 0) * policy.threshold.speed
     : attachmentStrength(atoms[contact]!);
