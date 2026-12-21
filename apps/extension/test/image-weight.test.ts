@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CLASSIFIER_RULES, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING, IMAGE_MATERIAL } from "@webwiz/content";
 import { LocalRoomAuthority, withLatency, type Item } from "@webwiz/protocol";
 import { createDocumentLayer } from "@webwiz/render";
-import { buildLevel } from "@webwiz/sim";
+import { buildLevel, createWorld } from "@webwiz/sim";
 import { createProps } from "../lib/props";
 import { imageLiftable, imageMassKg, imageThrowFactor } from "../lib/image-weight";
 
@@ -46,8 +46,9 @@ const setup = (w: number, h: number, enabled = true) => {
     held: (i) => held.push(i), rest: async () => ({ ok: true, data: { rev: 1 } }), restRefused: () => {},
     observe: observed,
   });
-  props.setLevel(buildLevel({ platforms: [{ x0: 0, x1: 1000, y: 500, blockId: 0, charStart: 0, charEnd: 5, kind: "line" }], solids: [], width: 1000, height: 1000, contentEmPx: 16 }));
-  const wizard = { x: 100, y: 300, w: 20, h: 40, facing: 1 } as Parameters<typeof props.step>[0];
+  const level=buildLevel({ platforms: [{ x0: 0, x1: 1000, y: 500, blockId: 0, charStart: 0, charEnd: 5, kind: "line" }], solids: [], width: 1000, height: 1000, contentEmPx: 16 });
+  props.setLevel(level);
+  const wizard=createWorld(level,DEFAULT_TUNING,{x:100,y:300}).wizard;
   props.step(wizard);
   const answer = async () => {
     for (let i = 0; i < 6; i++) {
@@ -56,7 +57,7 @@ const setup = (w: number, h: number, enabled = true) => {
     }
   };
   cleanup.push(() => { props.dispose(); layer.destroy(); });
-  return { props, heavy, held, observed, wizard, answer, hit, waits, resize: (width: number, height: number) => { w = width; h = height; } };
+  return { props, img, heavy, held, observed, wizard, answer, hit, waits, resize: (width: number, height: number) => { w = width; h = height; } };
 };
 
 describe("P4 image weight", () => {
@@ -122,5 +123,63 @@ describe("P4 image weight", () => {
     await preview.answer();
     expect(preview.props.holdsProp()).toBe(true);
     expect(preview.held[0]?.id).toBe(saved.id);
+  });
+});
+
+describe("S2b delayed grants and restoration",()=>{
+  for(const change of ["replace","remove","src"] as const) it(`refuses a delayed grant after image ${change}`,async()=>{
+    const {props,img,held,observed,answer}=setup(100,100);
+    expect(props.grabAt(150,150)).not.toBeNull();
+    if(change==="replace") img.replaceWith(img.cloneNode(true));
+    else if(change==="remove") img.remove();
+    else img.src="https://upload.wikimedia.org/wikipedia/commons/a/ab/Other.jpg";
+    await answer();
+    expect(props.status()).toMatchObject({props:[],holes:{open:0}});
+    expect(held).toHaveLength(0);
+    expect(observed.grabbed).not.toHaveBeenCalled();
+    expect(document.adoptedStyleSheets).toHaveLength(0);
+    if(change==="src"){
+      expect(props.grabAt(150,150)).not.toBeNull();
+      await answer();
+      expect(props.holdsProp()).toBe(true);
+    }
+  });
+
+  it("does not resurrect a reconciled-away pending grab",async()=>{
+    const {props,answer,observed}=setup(100,100);
+    expect(props.grabAt(150,150)).not.toBeNull();
+    props.reconcile(null);
+    await answer();
+    expect(props.status()).toMatchObject({props:[],holes:{open:0}});
+    expect(observed.grabbed).not.toHaveBeenCalled();
+    expect(props.grabAt(150,150)).not.toBeNull();
+    await answer();
+    expect(props.holdsProp()).toBe(true);
+  });
+
+  it("keeps a prop physical when Jay steps onto it during a delayed heal",async()=>{
+    const {props,wizard,answer}=setup(100,100);
+    const obj=props.grabAt(150,150);
+    if(typeof obj!=="string") throw Error("grab refused");
+    await answer();
+    props.press(wizard,{kind:"putDown"});
+    props.processActions();
+    await answer();
+    expect(props.placePropAt(obj,500,400)).toBe(true);
+    for(let i=0;i<300;i++) props.step(wizard);
+    await answer();
+    expect(props.status().props[0]?.phase).toBe("resting");
+    for(let i=0;i<180;i++) props.step(wizard);
+    expect(props.status().props[0]?.phase).toBe("healing");
+    const surface=props.surfaces()[0]!;
+    wizard.contact={kind:"ground",surface:{kind:"prop",id:surface.id}};
+    await answer();
+    for(let i=0;i<60;i++) props.step(wizard);
+    expect(props.status().props[0]?.at).not.toBeNull();
+    expect(props.status().holes.open).toBe(1);
+    wizard.contact={kind:"air"};
+    for(let i=0;i<60;i++) props.step(wizard);
+    expect(props.status()).toMatchObject({props:[],holes:{open:0}});
+    expect(document.adoptedStyleSheets).toHaveLength(0);
   });
 });
