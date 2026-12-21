@@ -305,3 +305,23 @@ describe("S2 ordinary matter identity",()=>{
     expect(p.compounds().loose).toEqual([loose]);
   });
 });
+
+it("a regrabbed solid fragment cannot impart hand-motion impulses to loose matter",()=>{
+  const simulate=(sweep:boolean)=>{
+    const p=scene();
+    const atom=a("fragment",100,100);
+    const id=p.addCompound([atom])!;
+    expect(p.strike(hit(100,100,1))).toMatchObject({hit:"piece",loose:id});
+    const other=p.addProp({kind:"word",x:200,y:100,w:20,h:20})!;
+    p.placeProp(other,200,100);
+    // Regrab a genuine loose compound, then pass its fixture through
+    // another loose body. Its motion must match free fall in the control.
+    for (const x of [180,200,220,240]) {
+      p.carry(id,sweep?x:100,100);
+      p.step();
+    }
+    expect(p.prop(id).mode).toBe("carried");
+    return p.prop(other);
+  };
+  expect(simulate(true)).toEqual(simulate(false));
+});

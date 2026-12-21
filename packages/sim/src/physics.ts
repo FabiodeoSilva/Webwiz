@@ -124,6 +124,9 @@ export type StrikeResult =
 const GROUP_PROP = 0x0002;
 const GROUP_PIECE = 0x0004;
 const MASK_ALL = 0xffff;
+// Hand motion is kinematic, not a force-limited physical shove. Ordinary
+// carried objects must not transmit that motion to the loose debris pile.
+const MASK_CARRIED = 0;
 
 type Geometry = { kind: "platform" | "solid" | "wall"; id: number; /** A platform piece's span (holes cut platforms, ADR-023). */ x0?: number; x1?: number };
 type PropData = { prop: number; fixtureAtom?: string };
@@ -1484,7 +1487,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
       friction: physics.friction,
       restitution: physics.restitution,
       filterCategoryBits: GROUP_PROP,
-      filterMaskBits: MASK_ALL & ~GROUP_PIECE, // carried: never a piece
+      filterMaskBits: MASK_CARRIED, // no impulses while following the hand
       userData: { prop: id } satisfies PropData,
     });
     props.set(id, { id, kind: p.kind, w: p.w, h: p.h, body, mode: "carried", ...(matter ? {matter} : {}) });
@@ -1514,7 +1517,10 @@ export const createPhysics = (opts: PhysicsOptions) => {
   const carry = (id: number, x: number, y: number, angle?: number): void => {
     const prop = get(id);
     if (prop.mode !== "carried") {
-      maskOf(prop, MASK_ALL & ~GROUP_PIECE);
+      // Hollow shells retain real cargo contacts while carried and tilted.
+      // Their translation and spin are already bounded below. Everything
+      // else follows the hand without pushing, dragging or waking debris.
+      maskOf(prop, fixtureBody(id) ? GROUP_PROP : MASK_CARRIED);
       prop.mode = "carried";
       prop.body.setBullet(false);
       prop.body.setType("kinematic");

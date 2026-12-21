@@ -199,6 +199,57 @@ describe("prop physics (Section 5.8)", () => {
     expect(p.prop(id)).toMatchObject({ x: expect.closeTo(160, 5), y: expect.closeTo(80, 5) });
   });
 
+  for (const regrab of [false,true]) it(`does not launch a resting pile while ${regrab?"regrabbing":"carrying a new prop"}`, () => {
+    const simulate = (sweep: boolean) => {
+      const p = setup();
+      const hand = p.addProp({ kind:"heading", x:100, y:485, w:60, h:24 })!;
+      if (regrab) p.placeProp(hand,100,485);
+      const pile = [490,470,450].map(y=>{
+        const id=p.addProp({kind:"word",x:300,y,w:50,h:20})!;
+        p.placeProp(id,300,y);
+        return id;
+      });
+      run(p,240);
+      expect(pile.every(id=>p.prop(id).sleeping)).toBe(true);
+      // Pickup/hand motion deliberately crosses the stack, then lifts
+      // through it. Compare against an otherwise identical idle pile.
+      for (const [x,y] of [[270,485],[300,475],[300,450],[300,425],[350,400]]) {
+        p.carry(hand,sweep?x!:100,sweep?y!:485);
+        p.step();
+        p.step();
+      }
+      return pile.map(id=>p.prop(id));
+    };
+    expect(simulate(true)).toEqual(simulate(false));
+  });
+
+  it("restores prop contacts when a held object is thrown", () => {
+    const p=setup(level([line(500)]),1,{...DEFAULT_PROP_PHYSICS,throwSpin:0});
+    const target=p.addProp({kind:"word",x:300,y:490,w:40,h:20})!;
+    p.placeProp(target,300,490);
+    run(p,120);
+    const hand=p.addProp({kind:"heading",x:200,y:490,w:40,h:20})!;
+    p.carry(hand,220,490);
+    p.step();
+    p.throwProp(hand,700,0);
+    run(p,20);
+    expect(p.prop(target).x).toBeGreaterThan(310);
+  });
+
+  it("restores prop contacts when a held object is put down on another", () => {
+    const p=setup();
+    const base=p.addProp({kind:"heading",x:300,y:490,w:80,h:20})!;
+    p.placeProp(base,300,490);
+    run(p,120);
+    const hand=p.addProp({kind:"word",x:100,y:450,w:30,h:20})!;
+    p.carry(hand,300,450);
+    p.step();
+    p.placeProp(hand,300,450);
+    run(p,180);
+    expect(Math.abs(p.prop(hand).y-470)).toBeLessThan(2);
+    expect(p.prop(hand).mode).toBe("resting");
+  });
+
   it("puts a carried prop down upright, at rest, standing on the line (ADR-024, decision 1)", () => {
     const p = setup();
     const id = p.addProp({ kind: "word", x: 100, y: 100, w: 40, h: 16 })!;
