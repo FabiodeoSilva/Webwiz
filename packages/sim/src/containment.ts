@@ -6,7 +6,7 @@ export type MatterFootprint = Readonly<{ x: number; y: number; w: number; h: num
 
 const valid = (r: Cavity) => [r.x,r.y,r.w,r.h,r.x+r.w,r.y+r.h].every(Number.isFinite) && r.w > 0 && r.h > 0;
 const rect = (f: MatterFootprint): Cavity => ({x:f.x-f.w/2,y:f.y-f.h/2,w:f.w,h:f.h});
-const overlaps = (a: Cavity,b: Cavity) => a.x < b.x+b.w && a.x+a.w > b.x && a.y < b.y+b.h && a.y+a.h > b.y;
+const overlaps = (a: Cavity,b: Cavity) => Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x) > 1e-7 && Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y) > 1e-7;
 const inside = (a: Cavity,b: Cavity) => a.x >= b.x && a.y >= b.y && a.x+a.w <= b.x+b.w && a.y+a.h <= b.y+b.h;
 const EPS = 0.01;
 const close = (a:number,b:number) => Math.abs(a-b) <= EPS;

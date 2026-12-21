@@ -375,7 +375,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     /** The level in play, for anchors from the level (set each frame). */
     let levelNow: Level | null = null;
     const physicsPreview = import.meta.env.MODE === "playtest" || import.meta.env.MODE === "e2e";
-    const structurePreview = physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PAINT_STRUCTURES"] === "1";
+    const containmentPreview = physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PAINT_CONTAINMENT"] === "1";
+    const structurePreview = containmentPreview || (physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PAINT_STRUCTURES"] === "1");
     const framePreview = structurePreview || (physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PAINT_FRAMES"] === "1");
     const paintFracture = framePreview || (physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PAINT_FRACTURE"] === "1");
     let frameMaskReady = false;
@@ -404,6 +405,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       paintFracture,
       paintFrames: () => frameMaskReady,
       structureFrames: structurePreview,
+      containmentFrames: containmentPreview,
       imageOwner: (s) => play?.solidOwner(s) ?? null,
       gravityPx: DEFAULT_TUNING.gravity,
       now: () => win.performance.now(),

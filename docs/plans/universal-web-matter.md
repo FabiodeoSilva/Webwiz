@@ -180,6 +180,42 @@ slice must verify and claim real glyph ranges plus visible shell paint in
 one publication transaction, including mixed-source rollback and safe
 healing of multi-source/split shell cohorts.
 
+### U3.4b as built — mixed-source live adapter (opt-in checkpoint)
+
+`WXT_PAINT_CONTAINMENT=1` in playtest/e2e implies U3.3. A verified
+uniform three-sided (open-top) or four-sided frame with transparent
+background and a single direct, plain ASCII alphanumeric text node can
+compile to one real shell and individually measured letter bodies.
+Every non-space source character must have an exact range, a preserved
+text style, distinct non-overlapping measured geometry and a free claim
+inside the cavity. The shell requires all measured paint sides, actual
+edge bonds, and the same verified mask capability as U3.2. Nothing
+guesses geometry from the DOM tag. A partial, styled, nested, edited or
+over-budget frame retains previous fracture behavior; no decorative or
+unmeasured contents get copied. Cargo is bounded to 32 glyphs and all
+existing live/drawn/body/rectangle caps still apply. Replace attached
+side sensors only after the new shell and cargo relationship passes
+simulation validation.
+
+The same release batch can now own multiple paint-side masks and
+individual text highlights. All masks open before any view is made;
+a late refusal closes every opened mask and reattaches all bodies.
+Healing follows shared paint hole IDs across all atoms of each body
+(including linked splits), rather than only its first atom. Cap checks
+include the destinations and source validity of the entire shared-mask
+cohort. Text cargo remains individually healable. No new persistent
+state, permissions or controls.
+
+This is a **narrow experimental adapter**: test fixtures exercise
+real DOM ranges through the extension controller using happy-dom with
+mocked browser geometry/highlights, including mixed-source rollback.
+Do not enable by default; real Chromium painting, carry/tilt feel,
+fixture-wise wizard platforms and swept strikes are outstanding.
+Attached cargo refuses ordinary grabs until its whole shell relationship
+can be updated transactionally; normal grabs elsewhere are unchanged.
+The next slice must finish fixture geometry support and make carry/tilt
+usable without additional keybindings before proposing a playtest ZIP.
+
 ## U4 — shared material operations
 
 Generalize lifting and throwing using material mass/capacity; migrate supported

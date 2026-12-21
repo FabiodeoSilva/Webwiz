@@ -12,13 +12,14 @@ import { REST_BLOCK_BASE, elementOf, graphemeStarts, langOf, textPieces, type Gr
 import { DEFAULT_PROP_PHYSICS, type PiecePhysics, type PropPhysics } from "@webwiz/content";
 import type { Anchor, BlockRef, PropSnapshot } from "@webwiz/protocol";
 import { validHoleRect, type PageBox } from "@webwiz/render";
-import type { HoleRect, Level, PieceEvent, Physics, Platform, Solid, Wizard } from "@webwiz/sim";
+import type { HoleRect, Level, MatterAssembly, MatterContainment, PieceEvent, Physics, Platform, Solid, Wizard } from "@webwiz/sim";
 import { claimLoose, type Interval, type Ledger, type LiveAtom } from "./ledger";
 import { admissibleOf, isImageSource, isPaintSource, isRuleSource, recordSource, sourceIntact, type SourceRecord, type PaintSourceRecord } from "./source";
 import { matterOf } from "./matter";
 import { measureImage } from "./image-pieces";
 import { frameSupportNetwork, type FrameCohort } from "./frame-support";
-import { measurePaint } from "./paint-pieces";
+import { measurePaint, paintBonds } from "./paint-pieces";
+import { planFrameContainment } from "./frame-containment";
 import { measureRule } from "./rule-pieces";
 
 export type PiecesOptions = {
@@ -31,6 +32,7 @@ export type PiecesOptions = {
   paintAvailable?(source: PaintSourceRecord): boolean;
   paintFrames?(): boolean;
   structureFrames?: boolean;
+  containmentFrames?: boolean;
   detachedFrameSides?(el: Element): readonly PaintSourceRecord[];
   frameMasked?(el: Element): boolean;
   propPhysics?: PropPhysics;
@@ -253,6 +255,7 @@ export const createPieces = (o: PiecesOptions) => {
   /** Every attached compound out of the simulation (those a fracture split off too). */
   const dropCompounds = (physics: Physics | null) => {
     if (o.structureFrames) physics?.setSupportNetworks([]);
+    if (o.containmentFrames) physics?.setContainments([]);
     for (const id of physics?.compounds().attached ?? []) physics!.removeCompound(id);
   };
 
@@ -279,6 +282,7 @@ export const createPieces = (o: PiecesOptions) => {
       live.clear();
       const words = wordsIn(level, w).slice(0, o.tuning.maxPieces);
       const wanted: LiveWord[] = [];
+      const containedWords = new Set<string>();
       if (o.images || o.paint) {
         const zone = zoneOf(w), c = centreOf(w);
         const solids = level.solidsIn(zone.x, zone.y, zone.x + zone.w, zone.y + zone.h);
@@ -330,12 +334,50 @@ export const createPieces = (o: PiecesOptions) => {
             }
           };
           const networks = [];
+          const containments: MatterContainment[] = [];
+          const tryContainment = (cohorts: readonly FrameCohort[]) => {
+            if (!o.containmentFrames || o.detachedFrameSides?.(cohorts[0]!.source.el).length) return false;
+            const shell = cohorts.flatMap((c) => c.keys.map((key) => live.get(key)!));
+            const plan = planFrameContainment(shell, words, generation, (a) =>
+              o.ledger.ownerOf(a.interval) === null &&
+              (isPaintSource(a.source) ? o.paintAvailable?.(a.source) !== false : !live.has(a.key) && !o.taken(a.box)), letterAtoms);
+            if (!plan || live.size + plan.cargo.length > o.tuning.maxPieces ||
+                plan.cargo.some((w) => cracked.has(w.key))) return false;
+            const release = (count: number): MatterAssembly => ({ propKind: "word",
+              fracture: { mode: "release", count, threshold: { basis: "contact-attachment" } } });
+            const shellAtoms = plan.shell.flatMap((w) => matterOf([w], materialPhysics, o.tuning).atoms);
+            const shellId = physics.addCompound(shellAtoms, undefined, {
+              ...release(shellAtoms.length), geometry: "fixtures", bonds: paintBonds(plan.shell),
+            });
+            if (shellId === null) return false;
+            const ids: number[] = [];
+            for (const w of plan.cargo) {
+              const id = physics.addCompound(matterOf([w], materialPhysics, o.tuning).atoms, undefined, release(1));
+              if (id === null) break;
+              ids.push(id);
+            }
+            const next = { shell: shellId, contents: ids, cavity: plan.cavity };
+            if (ids.length !== plan.cargo.length || !physics.setContainments([...containments, next])) {
+              for (const id of [shellId, ...ids]) physics.removeCompound(id);
+              return false;
+            }
+            containments.push(next);
+            // New bodies have passed all validation; replace the old side
+            // sensors only now. No physics step sees both representations.
+            for (const c of cohorts) physics.removeCompound(c.compound);
+            for (const w of plan.cargo) live.set(w.key, { ...w, grabProtected: true, unchanged: () => sourceIntact(w.source, generation) });
+            for (const k of plan.wordKeys) containedWords.add(k);
+            return true;
+          };
           for (const cohorts of frameCohorts.values()) {
             const network = frameSupportNetwork(cohorts, o.detachedFrameSides?.(cohorts[0]!.source.el) ?? []);
-            if (network) networks.push(network);
+            if (network) { if (!tryContainment(cohorts)) networks.push(network); }
             else discard(cohorts); // merged, unmeasured, or outside the budget: no speculative collapse
           }
-          if (!physics.setSupportNetworks(networks)) for (const cohorts of frameCohorts.values()) discard(cohorts);
+          if (!physics.setSupportNetworks(networks)) {
+            const attached = new Set(physics.compounds().attached);
+            for (const cohorts of frameCohorts.values()) discard(cohorts.filter((c) => attached.has(c.compound)));
+          }
         }
       }
       const remaining = o.tuning.maxPieces - live.size;
@@ -360,6 +402,7 @@ export const createPieces = (o: PiecesOptions) => {
         // admit a partial cohort just to fill the final few fixture slots.
         const view = o.read().doc.defaultView;
         for (const word of words) {
+          if (containedWords.has(word.key)) continue;
           const group = letterAtoms(word, generation, view?.scrollX ?? 0, view?.scrollY ?? 0) ?? [{ ...word, group: word.key }];
           const available = group.filter((a) => o.ledger.ownerOf(a.interval) === null && !o.taken(a.box));
           if (wanted.length + available.length > remaining) continue;

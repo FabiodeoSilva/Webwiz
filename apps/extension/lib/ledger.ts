@@ -53,7 +53,7 @@ export type Ledger = ReturnType<typeof createLedger>;
  * A live attached word, as the ledger and the physics know it. `unchanged`: whether the
  * page still has the text it was read with (a script or an edit can change it between reads).
  */
-export type LiveAtom = { key: string; interval: Interval; unchanged?: () => boolean };
+export type LiveAtom = { key: string; interval: Interval; unchanged?: () => boolean; grabProtected?: boolean };
 
 /**
  * An E-grab's claim (L1): refused when the source is already claimed; else claimed now,
@@ -67,6 +67,7 @@ export const claimGrab = (
   owner: string,
   interval: Interval,
 ): boolean => {
+  if ([...live.values()].some((a) => a.grabProtected && overlap(a.interval, interval))) return false;
   if (!ledger.claim(owner, [interval])) return false;
   for (const [key, atom] of [...live]) {
     if (!overlap(atom.interval, interval)) continue;

@@ -259,3 +259,16 @@ it("rolls back every opened cohort when a late structural mask fails",()=>{
   expect(success?.map((a)=>a.word)).toEqual(words);
   expect(success?.map((a)=>a.hole)).toEqual([2,3,2,3]);
 });
+
+it("refuses an ordinary grab over protected containment cargo before claiming or removing any overlapping atom", () => {
+  const ledger = createLedger();
+  const live = new Map<string, LiveAtom>([
+    ["a", { key: "a", interval: { block: "f:0", start: 0, end: 1 } }],
+    ["b", { key: "b", interval: { block: "f:0", start: 1, end: 2 }, grabProtected: true }],
+  ]);
+  const removed: string[] = [];
+  expect(claimGrab(ledger, live, { takeAtom: (key) => (removed.push(key), true) }, "grab", { block: "f:0", start: 0, end: 2 })).toBe(false);
+  expect(ledger.size()).toBe(0);
+  expect(live.size).toBe(2);
+  expect(removed).toEqual([]);
+});

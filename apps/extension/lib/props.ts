@@ -226,6 +226,7 @@ export type PropsOptions = {
   paintFracture?: boolean;
   paintFrames?(): boolean;
   structureFrames?: boolean;
+  containmentFrames?: boolean;
   imageOwner?(s: Solid): Element | null;
   ruleOwner?(p: Platform): Element | null;
   /** Experimental playtest/e2e only; default keeps native selectable DOM props. */
@@ -295,6 +296,7 @@ export const createProps = (o: PropsOptions) => {
         paintAvailable: holes.paintAvailable,
         paintFrames: o.paintFrames,
         structureFrames: o.structureFrames,
+        containmentFrames: o.containmentFrames,
         detachedFrameSides: holes.detachedFrameSides,
         frameMasked: holes.frameMasked,
         propPhysics: o.physics,
@@ -841,13 +843,29 @@ export const createProps = (o: PropsOptions) => {
    * is released and its body leaves the simulation. Never through the room: it was
    * never an object there.
    */
-  const surfaceGroup = (p: Prop): string | null => {
-    const s = p.atoms?.[0]?.word.source;
-    return s && isSurfaceSource(s) ? s.group : null;
-  };
+  // One body may own several paint masks, and a later split may share
+  // any subset of them. Healing follows actual shared hole ownership,
+  // transitively, not whichever source happens to be first in the body.
+  const surfaceHoles = (p: Prop) => (p.atoms ?? []).flatMap((a) =>
+    a.hole !== null && isSurfaceSource(a.word.source) ? [a.hole] : []);
   const cohortOf = (p: Prop): Prop[] => {
-    const group = surfaceGroup(p);
-    return group === null ? [p] : [...props.values()].filter((q) => surfaceGroup(q) === group);
+    const group = [p];
+    const holes = new Set(surfaceHoles(p));
+    if (!holes.size) return group;
+    const remaining = [...props.values()].filter((q) => q !== p && q.piece);
+    for (let changed = true; changed;) {
+      changed = false;
+      for (let i = remaining.length - 1; i >= 0; i--) {
+        const q = remaining[i]!;
+        const owned = surfaceHoles(q);
+        if (!owned.some((h) => holes.has(h))) continue;
+        for (const h of owned) holes.add(h);
+        group.push(q);
+        remaining.splice(i, 1);
+        changed = true;
+      }
+    }
+    return group;
   };
   const healPiece = (p: Prop) => {
     // A restored source must not retain stale canvas ink (healing can also run in
@@ -855,9 +873,14 @@ export const createProps = (o: PropsOptions) => {
     // into their native views before restoring any canvas-owned source.
     if (p.atoms?.some((a) => a.view === null)) freezeDebris();
     holes.batchPooled(() => {
+      const shared = new Set(surfaceHoles(p).length ? [...props.values()].filter((q) => q !== p).flatMap(surfaceHoles) : []);
+      const restored = new Set<number>();
       for (const a of p.atoms ?? []) {
         a.view?.destroy();
-        if (a.hole !== null && (!isSurfaceSource(a.word.source) || cohortOf(p).length === 1)) holes.close(a.hole);
+        if (a.hole !== null && !shared.has(a.hole) && !restored.has(a.hole)) {
+          holes.close(a.hole);
+          restored.add(a.hole);
+        }
       }
     });
     if (p.body !== null) {
@@ -894,8 +917,8 @@ export const createProps = (o: PropsOptions) => {
           stoodOn: ground?.kind === "prop" && cohort.some((q) => ground.id === q.body),
           supporting: cohort.some((q) => supporting.has(q.body!)),
           touchingWizard: cohort.some((q) => near(boxOf(q), him, TOUCH_SLACK_PX)),
-          destinationBlocked: (p.atoms ?? []).some((a) => a.hole !== null && holes.blocked(a.hole, others)),
-          sourceCurrent: (p.atoms ?? []).every((a) => a.word.unchanged?.() !== false),
+          destinationBlocked: cohort.some((q) => (q.atoms ?? []).some((a) => a.hole !== null && holes.blocked(a.hole, others))),
+          sourceCurrent: cohort.every((q) => (q.atoms ?? []).every((a) => a.word.unchanged?.() !== false)),
         };
       }),
       him,
@@ -970,30 +993,27 @@ export const createProps = (o: PropsOptions) => {
     // unexpected mask refusal closes ALL its holes and reattaches ALL bodies.
     for (const group of groups.values()) {
       const words = group.flatMap((l) => l.words);
-      const source = words[0]?.source;
       const atoms = holes.batchPooled(() => {
-        if (source && isSurfaceSource(source)) {
-          // A structural cascade may release several distinct source cohorts.
-          // Publish every mask as one transaction, or weld all bodies back.
-          if (!words.every((w) => isSurfaceSource(w.source))) return null;
-          return publishCohorts(words, {
-            key: (w) => isSurfaceSource(w.source) ? w.source.group : "",
-            valid: (cohort) => {
-              const s = cohort[0]?.source;
-              return !!s && isSurfaceSource(s) && cohort.length === s.count &&
-                new Set(cohort.map((w) => w.key)).size === cohort.length &&
-                cohort.every((w) => isSurfaceSource(w.source) && w.source.kind === s.kind && w.source.group === s.group && w.source.count === s.count);
-            },
-            open: (cohort) => {
-              const s = cohort[0]!.source;
-              return isImageSource(s) ? holes.openImage(s) : isPaintSource(s) ? holes.openPaint(s) : null;
-            },
-            close: (hole) => holes.close(hole),
-            view: atomView,
-          });
-        }
-        return publishBody(words, {
-          open: (word) => isRuleSource(word.source) ? holes.openRule(word.source, word.rects) : holes.openText(word.ranges, word.rects),
+        if (!words.some((w) => isSurfaceSource(w.source))) return publishBody(words, {
+          open: (w) => isRuleSource(w.source) ? holes.openRule(w.source, w.rects) : holes.openText(w.ranges, w.rects),
+          close: (hole) => holes.close(hole),
+          view: atomView,
+        });
+        return publishCohorts(words, {
+          key: (w) => isSurfaceSource(w.source) ? `surface:${w.source.group}` : `atom:${w.key}`,
+          valid: (cohort) => {
+            const s = cohort[0]?.source;
+            if (!s) return false;
+            if (!isSurfaceSource(s)) return cohort.length === 1;
+            return cohort.length === s.count &&
+              new Set(cohort.map((w) => w.key)).size === cohort.length &&
+              cohort.every((w) => isSurfaceSource(w.source) && w.source.kind === s.kind && w.source.group === s.group && w.source.count === s.count);
+          },
+          open: (cohort) => {
+            const w = cohort[0]!, s = w.source;
+            return isImageSource(s) ? holes.openImage(s) : isPaintSource(s) ? holes.openPaint(s) :
+              isRuleSource(s) ? holes.openRule(s, w.rects) : holes.openText(w.ranges, w.rects);
+          },
           close: (hole) => holes.close(hole),
           view: atomView,
         });
@@ -1262,7 +1282,7 @@ export const createProps = (o: PropsOptions) => {
       // image mask or let it consume the fracture budget indefinitely.
       const imageGround = o.imageFracture || o.paintFracture ? groundOf(wizard) : null;
       for (const p of o.imageFracture || o.paintFracture ? [...props.values()] : []) {
-        if (surfaceGroup(p) === null || p.body === null || p.phase === "carried" ||
+        if (!surfaceHoles(p).length || p.body === null || p.phase === "carried" ||
             (imageGround?.kind === "prop" && imageGround.id === p.body)) continue;
         if (p.atoms?.some((a) => a.hole !== null && holes.box(a.hole) === null)) healPiece(p);
       }
