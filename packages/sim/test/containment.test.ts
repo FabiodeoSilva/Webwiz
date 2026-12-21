@@ -127,3 +127,27 @@ describe("U3.4a real shell containment",()=>{
     expect(run(true).inside).toEqual([true,true,true]);
   });
 });
+
+describe("S1 planned containment replacement", () => {
+  it("reuses side atoms at final-set capacity, refuses invalid cargo without losing sides, and retains the assembled shell", () => {
+    const p=createPhysics({level:buildLevel({platforms:[],solids:[],width:1000,height:1200,contentEmPx:16}),physics:PROPS,gravityPx:1200,rng:seededRng(18),pieces:{...PIECES,maxPieces:6}});
+    const shell={atoms:walls,assembly:{...policy(walls.length),geometry:"fixtures" as const,bonds:[{a:"left",b:"base"},{a:"right",b:"base"}]}};
+    const cargo=contents.map(a=>({atoms:[a],assembly:policy(1)}));
+    const read=(valid:boolean)=>p.activateMatter(plan=>{
+      const sides=walls.map(a=>plan.addCompound([a])!);
+      expect(sides.every(id=>id!==null)).toBe(true);
+      expect(plan.contain(sides,shell,valid?cargo:[...cargo,{atoms:[atom("outside",500,500,10,10)],assembly:policy(1)}],cavity)).toBe(valid);
+      expect(plan.compounds().attached).toHaveLength(valid?4:3);
+    });
+    expect(read(false)).toEqual({retained:0,removed:0,created:3});
+    expect(read(false)).toEqual({retained:3,removed:0,created:0});
+    expect(read(true)).toEqual({retained:0,removed:3,created:4});
+    const id=p.matterAt("left")!.body;
+    expect(p.matterAt("right")!.body).toBe(id);
+    expect(read(true)).toEqual({retained:4,removed:0,created:0});
+    expect(p.matterAt("left")!.body).toBe(id);
+    expect(p.strike(hit,{admissible:new Set([...walls,...contents].map(a=>a.key)),budget:{bodies:3,atoms:6}})).toMatchObject({hit:"piece",loose:null});
+    expect(p.strike(hit,{admissible:new Set([...walls,...contents].map(a=>a.key)),budget:{bodies:4,atoms:6}})).toMatchObject({hit:"piece",loose:id});
+    expect(p.compounds().loose).toHaveLength(4);
+  });
+});

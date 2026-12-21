@@ -218,3 +218,54 @@ describe("U2 physical bond network",()=>{
     expect(run(true)).toEqual(run(false));
   });
 });
+
+describe("S1 sparse activation planning", () => {
+  it("retains unchanged body IDs and changes only the active-set delta", () => {
+    const p=scene();
+    const A=a("A",100,100), B=a("B",200,100), C=a("C",300,100);
+    const read=(atoms: readonly NewAtom[])=>p.activateMatter(plan=>{
+      for (const atom of atoms) expect(plan.addCompound([atom])).not.toBeNull();
+    });
+    expect(read([A,B])).toEqual({retained:0,removed:0,created:2});
+    const first=p.matterAt("A")!.body, second=p.matterAt("B")!.body;
+    expect(read([B,C])).toEqual({retained:1,removed:1,created:1});
+    expect(p.matterAt("A")).toBeNull();
+    expect(p.matterAt("B")!.body).toBe(second);
+    expect(read([B,C])).toEqual({retained:2,removed:0,created:0});
+    expect(read([{...B,x:220},C])).toEqual({retained:1,removed:1,created:1});
+    expect(p.matterAt("B")).toMatchObject({x:220});
+    expect(p.matterAt("B")!.body).not.toBe(second);
+    expect(read([A])).toEqual({retained:0,removed:2,created:1});
+    expect(p.matterAt("A")!.body).not.toBe(first);
+  });
+
+  it("retains cracked attachments and never reactivates detached source coverage", () => {
+    const p=scene();
+    const A={...a("A",100,100),sourceSpan:{block:"t",start:0,end:1}};
+    const B={...a("B",120,100),sourceSpan:{block:"t",start:1,end:2}};
+    const read=()=>p.activateMatter(plan=>{expect(plan.addCompound([A,B],[false,true])).not.toBeNull();});
+    read();
+    const id=p.matterAt("A")!.body;
+    expect(p.matterAt("A")!.phase).toBe("suspended");
+    expect(read()).toEqual({retained:1,removed:0,created:0});
+    expect(p.matterAt("A")!.body).toBe(id);
+    p.strike(hit(120,100,-1));
+    expect(p.compounds().loose).toContain(id);
+    const before=p.matterAt("A");
+    expect(p.activateMatter(plan=>{
+      expect(plan.addCompound([{...A,key:"duplicate"}])).toBeNull();
+      expect(plan.addCompound([a("unrelated",400,400)])).not.toBeNull();
+    })).toEqual({retained:0,removed:0,created:1});
+    expect(p.matterAt("A")).toEqual(before);
+  });
+
+  it("does not touch real fixtures if measurement or plan construction throws", () => {
+    const p=scene(), id=p.addCompound([a("original",100,100)])!;
+    expect(()=>p.activateMatter(plan=>{
+      expect(plan.addCompound([a("new",300,300)])).not.toBeNull();
+      throw Error("measurement failed");
+    })).toThrow("measurement failed");
+    expect(p.compounds().attached).toEqual([id]);
+    expect(p.matterAt("new")).toBeNull();
+  });
+});

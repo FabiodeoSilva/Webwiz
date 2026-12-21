@@ -22,7 +22,7 @@ import { SPEED_CAP_EM_S } from "@webwiz/protocol";
 import type { Level } from "./level.js";
 import { FIXED_DT, type PropSurface } from "./world.js";
 
-import { validContainment, type MatterContainment } from "./containment.js";
+import { validContainment, type Cavity, type MatterContainment } from "./containment.js";
 import { planSupportLoss, validSupportNetwork, type SupportNetwork } from "./support.js";
 import { PX_PER_M, attachmentStrength, bondMass, cohesionStrength, bondAxialSpeed, defaultMatterMaterial, matterMass, progressiveMatter, shatterThreshold, validMatterAssembly, validMatterMaterial, type MatterAssembly, type MatterMaterial } from "./matter.js";
 import { resolveBonds, componentsOf, bondsWithin, planGraphImpact, worstGraphBond, type GraphAtom, type ResolvedBond } from "./matter-graph.js";
@@ -699,29 +699,11 @@ export const createPhysics = (opts: PhysicsOptions) => {
    * before, held by its neighbours). Null when it would take the live atoms past
    * maxPieces.
    */
-  const addCompound = (atoms: readonly NewAtom[], attached?: readonly boolean[], assembly: MatterAssembly = progressiveMatter()): number | null => {
+  type Prepared = { atoms: Atom[]; assembly: MatterAssembly; bonds: ResolvedBond[]; explicit: boolean };
+  const prepareCompound = (atoms: readonly NewAtom[], attached?: readonly boolean[], assembly: MatterAssembly = progressiveMatter()): Prepared | null => {
     const t = pieceTuning();
-    if (atoms.length === 0 || attachedAtomCount() + atoms.length > t.maxPieces) return null;
-    if (!validMatterAssembly(assembly) || (assembly.fracture.mode !== "progressive" && assembly.fracture.count !== atoms.length)) return null;
-    // Identity is global across active and detached compounds, not local to
-    // a bond graph. Source overlap also catches different granularities of
-    // the same matter (e.g. a word and one of its letters).
-    const occupied = new Set<string>();
-    const spans = new Map<string, MatterSourceSpan[]>();
-    const reserve = (a: Pick<NewAtom,"key"|"sourceSpan">): boolean => {
-      if (!a.key || occupied.has(a.key)) return false;
-      occupied.add(a.key);
-      const span = a.sourceSpan;
-      if (!span) return true;
-      if (!validSourceSpan(span)) return false;
-      const list = spans.get(span.block) ?? [];
-      if (list.some((s) => sourceOverlap(s,span))) return false;
-      list.push(span);
-      spans.set(span.block,list);
-      return true;
-    };
-    for (const c of compounds.values()) for (const a of c.atoms) if (!reserve(a)) return null;
-    if (!atoms.every(reserve)) return null;
+    if (!atoms.length || atoms.length > t.maxPieces || !validMatterAssembly(assembly) ||
+        (assembly.fracture.mode !== "progressive" && assembly.fracture.count !== atoms.length)) return null;
     const fallback = defaultMatterMaterial(physics, t);
     const records: Atom[] = [];
     for (const [i, a] of atoms.entries()) {
@@ -744,7 +726,32 @@ export const createPhysics = (opts: PhysicsOptions) => {
     if (assembly.bonds !== undefined && records.every((a) => !a.attached)) return null;
     const bonds = resolveBonds(graphAtoms(records), assembly.bonds);
     if (bonds === null) return null;
-    return attachedCompound(records, 0, 0, own, bonds, assembly.bonds !== undefined);
+    return { atoms: records, assembly: own, bonds, explicit: assembly.bonds !== undefined };
+  };
+
+  /** Shared admission check for both immediate and planned activation. */
+  const uniqueMatter = (groups: Iterable<readonly Atom[]>): boolean => {
+    const occupied = new Set<string>();
+    const spans = new Map<string, MatterSourceSpan[]>();
+    for (const atoms of groups) for (const a of atoms) {
+      if (!a.key || occupied.has(a.key)) return false;
+      occupied.add(a.key);
+      const span = a.sourceSpan;
+      if (!span) continue;
+      if (!validSourceSpan(span)) return false;
+      const list = spans.get(span.block) ?? [];
+      if (list.some((s) => sourceOverlap(s,span))) return false;
+      list.push(span);
+      spans.set(span.block,list);
+    }
+    return true;
+  };
+  const instantiate = (p: Prepared): number => attachedCompound(p.atoms, 0, 0, p.assembly, p.bonds, p.explicit);
+  const addCompound = (atoms: readonly NewAtom[], attached?: readonly boolean[], assembly?: MatterAssembly): number | null => {
+    if (attachedAtomCount() + atoms.length > pieceTuning().maxPieces) return null;
+    const p = prepareCompound(atoms,attached,assembly);
+    if (!p || !uniqueMatter([...Array.from(compounds.values(),c=>c.atoms),p.atoms])) return null;
+    return instantiate(p);
   };
 
   /** An attached compound leaves the simulation (the live zone moved on). A loose one is a prop: removeProp. */
@@ -753,6 +760,114 @@ export const createPhysics = (opts: PhysicsOptions) => {
     if (!c || c.loose) return;
     world.destroyBody(c.body);
     compounds.delete(id);
+  };
+
+  /** Exact comparison of physical inputs, not DOM records or body IDs.
+   * Home coordinates survive recentring. Attachment and resolved bond state
+   * are included so a changed topology cannot accidentally reuse a body. */
+  const atomSignature = (a: Atom) => JSON.stringify([a.key,a.hx,a.hy,a.w,a.h,a.attached,a.material,a.sourceSolid,a.sourceSpan]);
+  const signature = (p: Prepared) => JSON.stringify([p.atoms.map(atomSignature),p.assembly,p.bonds,p.explicit]);
+
+  type ActivationSpec = { atoms: readonly NewAtom[]; attached?: readonly boolean[]; assembly?: MatterAssembly };
+  const activationPlan = () => {
+    const staged = new Map<number, Prepared>();
+    const relations: MatterContainment[] = [];
+    let networks: readonly SupportNetwork[] = [];
+    let next = 1;
+    const loose = [...compounds.values()].filter(c=>c.loose).map(c=>c.atoms);
+    const fits = (groups: readonly Prepared[]) =>
+      groups.reduce((n,p)=>n+p.atoms.length,0) <= pieceTuning().maxPieces &&
+      uniqueMatter([...loose,...groups.map(p=>p.atoms)]);
+    const add = (atoms: readonly NewAtom[], attached?: readonly boolean[], assembly?: MatterAssembly): number | null => {
+      const p=prepareCompound(atoms,attached,assembly);
+      if (!p || !fits([...staged.values(),p])) return null;
+      const id=next++;
+      staged.set(id,p);
+      return id;
+    };
+    return {
+      addCompound: add,
+      removeCompound(id: number): void {
+        if (relations.some(r=>r.shell===id || r.contents.includes(id)) ||
+            networks.some(n=>n.nodes.some(x=>x.compound===id))) throw new Error("activation: remove related matter as a cohort");
+        staged.delete(id);
+      },
+      compounds: () => ({ attached: [...staged.keys()] }),
+      /** Replace side representations with a shell and independently supported
+       * cargo. Validate the final set, not an impossible intermediate duplicate.
+       * Failed replacement leaves the original side plan entirely intact. */
+      contain(sides: readonly number[], shell: ActivationSpec, cargo: readonly ActivationSpec[], cavity: Cavity): boolean {
+        if (!sides.length || new Set(sides).size !== sides.length || relations.length >= 64 ||
+            sides.some(id=>!staged.has(id) || relations.some(r=>r.shell===id || r.contents.includes(id)) ||
+              networks.some(n=>n.nodes.some(x=>x.compound===id)))) return false;
+        const p=prepareCompound(shell.atoms,shell.attached,shell.assembly);
+        if (!p || p.assembly.fracture.mode !== "release" || p.assembly.geometry !== "fixtures" || !p.explicit) return false;
+        const old=sides.flatMap(id=>staged.get(id)!.atoms.map(atomSignature)).sort();
+        const replacement=p.atoms.map(atomSignature).sort();
+        if (old.length!==replacement.length || old.some((x,i)=>x!==replacement[i])) return false;
+        const contents: Prepared[]=[];
+        for (const spec of cargo) {
+          const c=prepareCompound(spec.atoms,spec.attached,spec.assembly);
+          if (!c || c.assembly.fracture.mode!=="release" || c.atoms.length!==1) return false;
+          contents.push(c);
+        }
+        const home=(a: Atom)=>({x:a.hx,y:a.hy,w:a.w,h:a.h});
+        if (!validContainment(cavity,p.atoms.map(home),contents.flatMap(c=>c.atoms.map(home)))) return false;
+        const remaining=[...staged].filter(([id])=>!sides.includes(id)).map(([,p])=>p);
+        if (!fits([...remaining,p,...contents])) return false;
+        for (const id of sides) staged.delete(id);
+        const shellId=next++;
+        staged.set(shellId,p);
+        const ids=contents.map(c=>{const id=next++;staged.set(id,c);return id;});
+        relations.push({shell:shellId,contents:ids,cavity:{...cavity}});
+        return true;
+      },
+      setSupportNetworks(input: readonly SupportNetwork[]): boolean {
+        if (input.length>64) return false;
+        const seen=new Set<number>();
+        for (const network of input) {
+          if (!validSupportNetwork(network)) return false;
+          for (const n of network.nodes) if (n.compound!==null) {
+            const p=staged.get(n.compound);
+            if (!p || p.assembly.fracture.mode!=="shatter" || seen.has(n.compound)) return false;
+            seen.add(n.compound);
+          }
+        }
+        networks=input.map(n=>({nodes:n.nodes.map(x=>({...x})),bonds:n.bonds.map(x=>({...x}))}));
+        return true;
+      },
+      /** Called once, synchronously after planning. Loose bodies are untouched.
+       * Retain exact matches, remove obsolete fixtures, then instantiate only
+       * new or changed compounds. Relations are remapped to real body IDs. */
+      commit() {
+        if (!fits([...staged.values()])) throw new Error("activation: invalid final matter set");
+        const existing=new Map<string,number>();
+        for (const c of compounds.values()) if (!c.loose) existing.set(signature(c),c.id);
+        const ids=new Map<number,number>();
+        for (const [id,p] of staged) {
+          const retained=existing.get(signature(p));
+          if (retained!==undefined) ids.set(id,retained);
+        }
+        const keep=new Set(ids.values());
+        let removed=0, created=0;
+        supportOf.clear();
+        containmentOf.clear();
+        for (const c of [...compounds.values()]) if (!c.loose && !keep.has(c.id)) { removeCompound(c.id); removed++; }
+        for (const [id,p] of staged) if (!ids.has(id)) { ids.set(id,instantiate(p)); created++; }
+        const mapped=networks.map(n=>({...n,nodes:n.nodes.map(x=>({...x,compound:x.compound===null?null:ids.get(x.compound)!}))}));
+        const cavities=relations.map(r=>({...r,shell:ids.get(r.shell)!,contents:r.contents.map(id=>ids.get(id)!)}));
+        // All relation references were validated against the staged set.
+        if (!setSupportNetworks(mapped) || !setContainments(cavities)) throw new Error("activation: invalid committed relations");
+        return { retained:keep.size,removed,created };
+      },
+    };
+  };
+  /** A single synchronous host layout pass. The planner allocates no bodies
+   * and exposes only temporary IDs; only the final diff reaches Planck. */
+  const activateMatter = (build: (plan: Omit<ReturnType<typeof activationPlan>,"commit">) => void) => {
+    const plan=activationPlan();
+    build(plan);
+    return plan.commit();
   };
 
   /**
@@ -1676,6 +1791,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     surfaces,
     push,
     addCompound,
+    activateMatter,
     setSupportNetworks,
     setContainments,
     removeCompound,

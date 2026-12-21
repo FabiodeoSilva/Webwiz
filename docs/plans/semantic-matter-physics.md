@@ -75,18 +75,38 @@ source coverage rather than duplicate it.
 
 This is intentionally not a full graph replacement. Ordinary props still
 use the legacy path, and unclaimed source intervals are not a complete
-catalog of the document. The live-zone rebuild still reconstructs attached
+catalog of the document. At S0 the live-zone rebuild still reconstructs attached
 compounds, and cross-representation geometry (e.g. overlapping visual
 layers) is not unified by span identity. The old layout epoch policy still
 applies. Admission scans the bounded compound set; measure its cost before
 expanding activation limits. No new material tuning or player-facing controls.
 
-## Subsequent slices (not implemented)
+## S1: one activation planner (implemented in the next slice)
 
-S1: one activation planner. Represent geometry/material/source revision
-before solver admission. Resolve overlapping visual representations, preserve
-attachment and bond damage through zone movement, and diff the active set
-instead of rebuilding everything. Test reflow and activation churn.
+The host's layout pass now constructs a desired active set of measured text,
+rules, image tiles, paint and frame cohorts in pure prepared records. Planning
+does not create Planck bodies. Identity, final capacity, materials, bonds and
+containment geometry are checked before publication. A container replaces
+its planned sides with the same shell atoms and independent cargo in one
+operation; a refusal leaves the original side plan available for support
+network fallback. This also fixes the S0 CI regression where creating the
+shell before removing its side bodies violated unique identity.
+
+At commit, exact matches of atom identity, home geometry, material, attachment
+flags, fracture policy and resolved bonds retain their existing solver body.
+Only the active-set delta changes fixtures. Support and containment relations
+are mapped from temporary planning IDs to actual body IDs. Detached bodies
+are not part of the diff. The existing source generation checks and remembered
+cracks/cuts remain in force; real layout epochs still reset attached matter.
+
+This is an incremental activation layer, not a persistent full-page graph.
+It still measures the live zone on refresh, and a changed run is rebuilt as a
+unit. General cross-layer source identity, source revisions across arbitrary
+DOM edits, incremental DOM measurement, and preservation across real layout
+epochs remain open. The bounded signature/validation cost needs browser
+measurement. No change to controls, tuning or persistence.
+
+## Subsequent slices (not implemented)
 
 S2: one interaction transaction. Route grab, kick, throw, support loss and
 restoration through the same matter operations. Keep source ownership,
