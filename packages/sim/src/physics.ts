@@ -60,6 +60,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     step: host.step,
     surfaces: host.surfaces,
     setJay: host.setJay,
+    setJayMatter: host.setJayMatter,
     jayContacts: host.jayContacts,
     bear: host.bear,
     addCompound: host.addCompound,

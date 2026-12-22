@@ -2,6 +2,7 @@
 // dynamic matter, and reports what it touched after each step. The solver never moves him:
 // the controller reads the report one step later (decision 3).
 import { AABB, Box, type Body, type Contact, type Fixture } from "planck";
+import type { JayMatter } from "@webwiz/content";
 import type { JayBody, JayContact } from "../world.js";
 import { type Host, GROUP_JAY, GROUP_PROP, MASK_ALL, m, px, type PhysicsOptions, type PropData } from "./host.js";
 
@@ -11,8 +12,12 @@ const COMING_PX_S = 1;
 const SAME_M = m(1e-6);
 
 export const installJay = (host: Host, opts: PhysicsOptions): void => {
-  const jay = opts.jay;
-  const cosSupport = jay ? Math.cos((jay.supportAngleDeg * Math.PI) / 180) : 1;
+  host.jayMatter = opts.jay ?? null;
+  const cosSupport = () => (host.jayMatter ? Math.cos((host.jayMatter.supportAngleDeg * Math.PI) / 180) : 1);
+  /** The six values can change while he plays (the playtest panel); a game without them has no body for him. */
+  host.setJayMatter = (next: JayMatter): void => {
+    if (host.jayMatter) host.jayMatter = next;
+  };
   const isJay = (f: Fixture) => f.getBody() === host.jay;
   host.isJayContact = (c: Contact): boolean => host.jay !== null && (isJay(c.getFixtureA()) || isJay(c.getFixtureB()));
   /** The contact's normal from the other body into him, or null while it has no manifold. */
@@ -31,7 +36,7 @@ export const installJay = (host: Host, opts: PhysicsOptions): void => {
 
   /** Where his body is this step: the controller's box, moving at its velocity. Null removes him. */
   host.setJay = (b: JayBody | null): void => {
-    if (!jay) return;
+    if (!host.jayMatter) return;
     if (b === null) {
       if (host.jay) host.world.destroyBody(host.jay);
       host.jay = null;
@@ -61,13 +66,14 @@ export const installJay = (host: Host, opts: PhysicsOptions): void => {
    * kinematic shove, so the contact is off. Everything else meets him as a body.
    */
   host.jayPreSolve = (c: Contact): void => {
+    const jay = host.jayMatter;
     if (!jay) return;
     const other = propOf(otherOf(c));
     const n = normalIntoJay(c);
     if (!other?.prop || !n) return;
     const v = other.prop.body.getLinearVelocity();
     const slow = other.prop.mode === "resting" || Math.hypot(px(v.x), px(v.y)) < jay.supportSpeed;
-    if (-n.y >= cosSupport && other.prop.mode !== "carried" && slow) return c.setEnabled(false);
+    if (-n.y >= cosSupport() && other.prop.mode !== "carried" && slow) return c.setEnabled(false);
     // A body too heavy to move (decision 6) doesn't move when he walks into it: he meets it
     // in the report and the controller stops him, so he is inside it by at most one step's
     // motion (decision 3). It still meets him as a body when it is the one coming at him.

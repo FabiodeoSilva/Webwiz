@@ -1,26 +1,28 @@
-import { DEFAULT_TUNING, TUNING_FIELDS, type Tuning } from "@webwiz/content";
+import { DEFAULT_JAY_MATTER, DEFAULT_TUNING, JAY_MATTER_FIELDS, TUNING_FIELDS, type JayMatter, type Tuning } from "@webwiz/content";
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
 import { createTuningPanel } from "../src/index.js";
 
-const setup = (copied: string[] = []) => {
+const setup = (copied: string[] = [], withMatter = false) => {
   const win = new Window();
   const doc = win.document as unknown as Document;
   const host = doc.createElement("div");
   const root = host.attachShadow({ mode: "open" });
   doc.body.appendChild(host);
   const changes: Tuning[] = [];
+  const matters: JayMatter[] = [];
   const panel = createTuningPanel({
     root,
     tuning: DEFAULT_TUNING,
     t: (key) => `«${key}»`,
     onChange: (t) => changes.push(t),
+    ...(withMatter ? { matter: { values: DEFAULT_JAY_MATTER, onChange: (m: JayMatter) => matters.push(m) } } : {}),
     copy: async (text) => {
       copied.push(text);
     },
   });
   const fire = (target: EventTarget, type: string) => target.dispatchEvent(new win.Event(type) as unknown as Event);
-  return { root, panel, changes, fire };
+  return { root, panel, changes, matters, fire };
 };
 
 const input = (root: ShadowRoot, name: string) => root.querySelector(`[name="${name}"]`) as HTMLInputElement;
@@ -66,6 +68,35 @@ describe("tuning panel (S1 playtest build)", () => {
     (root.querySelector(".reset") as HTMLButtonElement).click();
     expect(changes.at(-1)).toEqual(DEFAULT_TUNING);
     expect(Number(input(root, "runSpeed").value)).toBe(DEFAULT_TUNING.runSpeed);
+  });
+
+  it("has no matter section unless given ADR-029's six values", () => {
+    const { root, panel } = setup();
+    panel.toggle();
+    for (const f of JAY_MATTER_FIELDS) expect(input(root, f)).toBeNull();
+    expect(panel.matter).toBeNull();
+  });
+
+  it("with ADR-029's six values: a slider each, reported live, reset with the rest, and copied with the rest (playtest α)", async () => {
+    const copied: string[] = [];
+    const { root, panel, matters, fire } = setup(copied, true);
+    panel.toggle();
+    for (const f of JAY_MATTER_FIELDS) {
+      expect(input(root, f).type).toBe("range");
+      expect(Number(input(root, f).value)).toBe(DEFAULT_JAY_MATTER[f]);
+      expect(root.textContent).toContain(`«matter_${f}»`);
+    }
+    expect(root.textContent).toContain("«matterTitle»");
+    const push = input(root, "pushMassKg");
+    push.value = "50";
+    fire(push, "input");
+    expect(matters.at(-1)).toEqual({ ...DEFAULT_JAY_MATTER, pushMassKg: 50 });
+    (root.querySelector(".copy") as HTMLButtonElement).click();
+    await Promise.resolve();
+    expect(JSON.parse(copied[0] as string)).toEqual({ ...DEFAULT_TUNING, matter: { ...DEFAULT_JAY_MATTER, pushMassKg: 50 } });
+    (root.querySelector(".reset") as HTMLButtonElement).click();
+    expect(matters.at(-1)).toEqual(DEFAULT_JAY_MATTER);
+    expect(Number(input(root, "pushMassKg").value)).toBe(DEFAULT_JAY_MATTER.pushMassKg);
   });
 
   it("keeps its values when hidden and shown again", () => {

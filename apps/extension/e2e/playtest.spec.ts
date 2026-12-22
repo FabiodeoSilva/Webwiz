@@ -1,6 +1,7 @@
 // The S1 playtest build (spike S1): the tuning panel opens on the backquote key and
 // changes movement live, keyboard included, without the game taking its keys; the
 // level inspector toggles on backslash.
+import { DEFAULT_JAY_MATTER, JAY_MATTER_RANGES, TUNING_FIELDS } from "@webwiz/content";
 import { articleUrl, expect, gameStatus, test, toggleGame } from "./fixtures";
 
 const TOASTER = articleUrl("Toaster");
@@ -42,6 +43,14 @@ test("the tuning panel switches the preset live, and the game leaves its keys al
   await page.keyboard.press("Tab"); // the first slider: run speed
   await page.keyboard.press("ArrowRight"); // (to the game: run right)
   await expect.poll(async () => (await gameStatus(serviceWorker, TOASTER))?.tuning.runSpeed).toBe(before.tuning.runSpeed + 10);
+  expect((await gameStatus(serviceWorker, TOASTER))!.keysTaken).toBe(before.keysTaken);
+
+  // ADR-029's six follow the movement sliders (playtest α): his mass first.
+  expect(before.matter).toEqual(DEFAULT_JAY_MATTER);
+  for (let i = 1; i < TUNING_FIELDS.length; i++) await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab"); // his mass
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await gameStatus(serviceWorker, TOASTER))?.matter.jayMassKg).toBe(DEFAULT_JAY_MATTER.jayMassKg + JAY_MATTER_RANGES.jayMassKg.step);
   expect((await gameStatus(serviceWorker, TOASTER))!.keysTaken).toBe(before.keysTaken);
 
   await page.keyboard.press("Backquote"); // close the panel
