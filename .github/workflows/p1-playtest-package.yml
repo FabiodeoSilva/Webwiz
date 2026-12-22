@@ -1,0 +1,36 @@
+# Private playtest package for the reviewed P1 branch. No publication or release.
+name: P1 playtest ZIP
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  playtest:
+    if: github.head_ref == 'codex/webwiz-p1-playtest-package'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build and verify the private playtest
+        env:
+          WXT_PAINT_CONTAINMENT: '1'
+        run: pnpm --filter @webwiz/extension zip:playtest P1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webwiz-P1-playtest
+          path: apps/extension/.output/chrome-mv3-playtest/
+          if-no-files-found: error
+          retention-days: 14
+          include-hidden-files: true
