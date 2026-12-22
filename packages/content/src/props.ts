@@ -42,6 +42,18 @@ export const DEFAULT_PROP_PHYSICS: PropPhysics = {
   hitSpeedMin: 150,
 };
 
+/**
+ * Jay meets matter (ADR-029, decision 9): data the owner tunes by playing. The rest of the
+ * contract's values (pushMassKg, strainFactor, supportSpeed, hitImpulse, the support
+ * angle) join as their parts are built.
+ */
+export type JayMatter = {
+  /** His mass: his weight, jayMassKg × g, presses what he stands on at his feet (decision 5). */
+  jayMassKg: number;
+};
+
+export const DEFAULT_JAY_MATTER: JayMatter = { jayMassKg: 70 };
+
 /** P4 image preview: one Wizard carrying capacity and throw energy budget.
  * With image density 2, 96 kg = 49,152 visible CSS px² (256 × 192 px).
  * This is gameplay tuning, not a claim about real-world image mass. */

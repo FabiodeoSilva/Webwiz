@@ -58,6 +58,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     step: host.step,
     surfaces: host.surfaces,
     push: host.push,
+    bear: host.bear,
     addCompound: host.addCompound,
     activateMatter: host.activateMatter,
     setSupportNetworks: host.setSupportNetworks,

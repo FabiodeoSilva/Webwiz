@@ -269,6 +269,41 @@ const landable = (world: World, p: Platform): boolean => {
 const surfaceOf = (world: World, id: number, fixture?: string): PropSurface | undefined =>
   world.surfaces.find((q) => fixture === undefined ? q.id === id && q.fixture === undefined : q.fixture === fixture);
 const propGround = (q: PropSurface): Extract<Ground, { kind: "prop" }> => ({ kind:"prop", id:q.id, ...(q.fixture !== undefined ? { fixture:q.fixture } : {}) });
+/** The highest point of an edge over x, px (a near-level edge also holds a side's two corners at one x). */
+const edgeTopAt = (q: PropSurface, x: number): number => {
+  let top = Infinity;
+  for (let i = 1; i < q.edge.length; i++) {
+    const [ax, ay] = q.edge[i - 1]!;
+    const [bx, by] = q.edge[i]!;
+    if (x < Math.min(ax, bx) || x > Math.max(ax, bx)) continue;
+    top = Math.min(top, bx === ax ? Math.min(ay, by) : ay + ((by - ay) * (x - ax)) / (bx - ax));
+  }
+  return top;
+};
+
+/**
+ * Jay's weight on the prop he stands on (ADR-029, decision 5): his mass, and where his feet
+ * meet its top, at the two ends of the part of his feet over it. The physics shares the
+ * weight between those points; for now equally, a uniform press along his feet.
+ */
+export type JayLoad = { id: number; fixture?: string; massKg: number; points: readonly { x: number; y: number }[] };
+
+/** His load this step, from the support the controller found last step; null when he isn't on a prop. */
+export const loadOf = (world: World, massKg: number): JayLoad | null => {
+  const ground = groundOf(world.wizard);
+  if (ground?.kind !== "prop") return null;
+  const q = surfaceOf(world, ground.id, ground.fixture);
+  const first = q?.edge[0], last = q?.edge[q.edge.length - 1];
+  if (!q || !first || !last) return null;
+  const w = world.wizard;
+  const x0 = Math.max(w.x, first[0]);
+  const x1 = Math.min(w.x + w.w, last[0]);
+  if (!(x1 >= x0)) return null;
+  const points = [x0, x1].map((x) => ({ x, y: edgeTopAt(q, x) })).filter((p) => Number.isFinite(p.y));
+  if (points.length === 0) return null;
+  return { id: q.id, ...(q.fixture !== undefined ? { fixture: q.fixture } : {}), massKg, points };
+};
+
 const dropProp = (w: Wizard, q: { id: number; fixture?: string }) => {
   w.droppingProp = q.id;
   if (q.fixture !== undefined) w.droppingFixture = q.fixture;
