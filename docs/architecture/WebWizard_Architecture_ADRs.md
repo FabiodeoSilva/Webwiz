@@ -669,6 +669,8 @@ The local authority adds a layer and asynchronous code paths to a game that coul
 5. [ ] Set up the tester roster (email only, privacy notice, deletion after badges are granted).
 6. [ ] Write the "only badges carry over" notice for the tester invite and the save screen.
 
+**As built, `release` (group `physical-web`, PR #203):** the room `Authority` gains one request, `release({ obj, ownership })`. A grant can outlive the local view that asked for it (the prop was reconciled away, its source changed while the request was in flight, the game is ending); the game then hands the object back instead of leaving it held forever. Only the owner can release; the room sends the object `home` and raises its `ownership`, and a repeat of the same release (its acknowledgment lost) confirms again without a second change. Any other `ownership` is `stale`. The game retries once and counts failures in its debug status. It's room state only: no saved format, no `Item` field and no service-worker message changes, and a grab still waits for its confirm (`protocol/test/authority.test.ts`, `extension/test/props.test.ts`, `e2e/latency.spec.ts` at 250 ms).
+
 ---
 
 ## ADR-012: How players meet: meeting places, events, echoes and haunts

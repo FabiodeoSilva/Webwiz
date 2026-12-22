@@ -167,7 +167,7 @@ destructors; unexpected exceptions still go to the game guard. Whole heading
 and link spans, rest-of-page text, cross-layer paint/rule identity, persistent
 source revisions across arbitrary edits, and exhaustive authority fault
 injection remain open. Conservative text revision refusal may require a
-retry after an unrelated content edit. Existing room protocol is unchanged.
+retry after an unrelated content edit. The room protocol gains one request, `release`, so a grant that outlived its view goes home instead of staying held (ADR-011, as-built note); nothing else in it changes.
 
 ## Subsequent slices (not implemented)
 

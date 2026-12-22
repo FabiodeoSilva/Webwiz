@@ -1496,6 +1496,17 @@ On hosted runners, United States' summon → playable median at 0 ms ran from 15
 - **In CI, time is recorded** (median and p90 of 5 summons) and fails only above **1,000 ms**, a catastrophe guard.
 - **The 500 ms median is checked on a reference machine before each tester build:** `pnpm startup:reference` runs the same spec with `STARTUP_BUDGET_MS=500` and logs the machine's CPU; the run's output goes with the build's notes. Reruns of a failed CI job are not a policy (answer 5).
 
+### Amendment 3, as built (group `physical-web`, PR #203): geometry reads after layout, before paint
+
+The Physical Web's play reads more geometry than slice 3 did (hole measures, the live text zone, reaction boxes, the camera's viewport), and a read in a task after the frame raced the page's own layout: the frame-budget gate caught forced layouts of 8.8 ms on CI (#160, #163).
+
+- **One probe owns ordinary play geometry** (`lib/viewport-probe.ts`). A `ResizeObserver` callback runs after layout and before paint, where reading the scroll position and sizes and calling `scrollTo` force nothing. The probe keeps a 1 px sentinel inside a 4 px `contain: strict` box in our closed shadow root; the frame callback toggles its width when the game wants a read or has a scroll waiting, never from inside the observer (that would ask for a second observation and report a "ResizeObserver loop" error to the page). The `MessageChannel` after-paint task is gone.
+- **Two lanes per opportunity** (`lib/layout-lane.ts`, pure). *Background:* the scanner, the level snapshot, the live text zone, hole measures, target and inspect card, hit-effect boxes; then the camera's scroll; then publishing what was measured, the level last (a scan can heal pieces and change our sheet). No geometry read follows those writes in the lane. *Interaction:* one props or link action alone, since it may write (a toast, an allowed page action); the camera skips that opportunity and replans next frame. With both lanes busy they alternate, and so do the two action families.
+- **Paused, parked or hidden,** the callback runs no gameplay; resuming drops any stale scroll plan and asks for a fresh viewport.
+- **A content change rescans; an appearance change remeasures** (`Scanner.remeasure`): our sheet, an image loading or a style change keeps the normalized text and its blocks and re-reads the lines, so the wizard isn't detached from the article (ADR-025) by a change that moved nothing.
+- **Measured, not budgeted:** the frame-budget spec reports the pre-paint callback's full cost (`pre-paint layout phase: n callbacks, p95, p99, max`). Every existing timing and counted threshold is unchanged. The architect's condition for keeping scanning in the callback: **p95 ≤ 4 ms on the reference machine**; above that, scanning moves back to a task after paint and only the viewport, camera and hole reads stay in the callback.
+- Tests: `test/layout-lane.test.ts` (1,000 opportunities under contention), `test/viewport-probe.test.ts`, `e2e/frame-budget.spec.ts` (zero forced layouts, the e2e forced-layout probe of #171 as its positive control), `e2e/live-geometry.spec.ts` (an image's height changing across frames while the wizard runs).
+
 ## ADR-020: Anchor resolution in the page, and the S11 layout test
 
 **Status:** Accepted by the owner (2026-12-02) · **Date:** 2026-12-02 · **Deciders:** architect, project owner, lead engineer · **Implements:** ADR doc, ADR-001 action items 2 (the resolver, all six steps), 3 (layout test) and 4 (revision test, built in week 5)

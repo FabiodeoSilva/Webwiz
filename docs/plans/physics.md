@@ -77,6 +77,14 @@ P1 (#153) proved feasibility. Before any finer granularity, it must rest on thes
 - Dismissing, leaving the page and a real layout change (L7) restore everything.
 - Ephemeral pieces can be held and thrown, but not stowed in the bag or carried to another page. Link travel drops them, and they heal.
 
+*As amended (integrity amendment, built in the `physical-web` group, PR #203):*
+
+- **Capacity is three counts, not one:** loose bodies (at most 30, inside the 150 dynamic-body cap), drawn atoms (30, pending ordinary props included) and pooled source rectangles (120, provisional: `MAX_POOLED_HOLE_RECTS`). A strike is refused for capacity when any of them would overflow; the shortfall to cover is the largest of the three.
+- **Reclaiming doesn't replay the refused strike.** It resolves as solid; the player's next strike sees the refreshed geometry.
+- **Shared masks count once:** cohorts sharing an image or paint mask restore together, and the rectangles they give back are counted once per mask, never once per atom.
+- **A grab takes a slot too:** a new ordinary grab can't exceed the body or drawn-atom budget (it reserves one slot for the neighbour it may break off); re-grabbing a piece that is already loose needs none.
+- Unchanged: no timer, no idle healing at the cap, incidental contacts never reclaim, and leaving, dismissing or a real layout change (L7) restore everything.
+
 ### Tests for the laws
 
 Named tests, each planted:
