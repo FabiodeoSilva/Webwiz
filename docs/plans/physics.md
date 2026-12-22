@@ -79,6 +79,7 @@ P1 (#153) proved feasibility. Before any finer granularity, it must rest on thes
 
 *As amended (integrity amendment, built in the `physical-web` group, PR #203):*
 
+- **A prop under debris (architect's ruling 5 on #203):** a prop that debris rests on (the engine's contact graph) stays until the obstruction clears, then heals home per ADR-023. Debris is never reclaimed to clear a prop's way: reclamation answers capacity only. Dismissing and navigation restore everything. Test: `e2e/grab.spec.ts`, "a prop with debris resting on it" (planted: dropping the support check heals the prop from under the debris).
 - **Capacity is three counts, not one:** loose bodies (at most 30, inside the 150 dynamic-body cap), drawn atoms (30, pending ordinary props included) and pooled source rectangles (120, provisional: `MAX_POOLED_HOLE_RECTS`). A strike is refused for capacity when any of them would overflow; the shortfall to cover is the largest of the three.
 - **Reclaiming doesn't replay the refused strike.** It resolves as solid; the player's next strike sees the refreshed geometry.
 - **Shared masks count once:** cohorts sharing an image or paint mask restore together, and the rectangles they give back are counted once per mask, never once per atom.
