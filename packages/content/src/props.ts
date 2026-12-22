@@ -42,6 +42,16 @@ export const DEFAULT_PROP_PHYSICS: PropPhysics = {
   hitSpeedMin: 150,
 };
 
+/** P4 image preview: one Wizard carrying capacity and throw energy budget.
+ * With image density 2, 96 kg = 49,152 visible CSS px² (256 × 192 px).
+ * This is gameplay tuning, not a claim about real-world image mass. */
+export const IMAGE_MATERIAL = {
+  carryLimitKg: 96,
+  fullThrowSpeedKg: 32,
+  /** Whole-cohort fracture threshold per kg; provisional brittle image material. */
+  fractureSpeed: 6,
+} as const;
+
 /**
  * Live pieces (docs/plans/physics.md, P1 under the laws L1–L8): the plain words near the
  * wizard. A run of neighbouring words is one compound body, one fixture per word (an
@@ -69,6 +79,10 @@ export type PiecePhysics = {
   cohesionSpeed: number;
   /** A word smaller than this ink area, px², is as strong as one this size (a floor: tiny words aren't paper). */
   minAreaPx2: number;
+  /** Optional readable spin ceiling for a letter-fracture playtest (rad/s). */
+  maxSpinRadS?: number;
+  /** Loose glyph bonds also yield to along-word load (impulse per kg, px/s). */
+  looseAxialSpeed?: number;
   /** Two words on a line cohere when the gap between them is at most this many em. */
   neighbourGapEm: number;
   /** The X kick: the boot's effective mass, kg, and speed, px/s, along the facing, this share of it upward. */
@@ -104,4 +118,13 @@ export const DEFAULT_PIECE_PHYSICS: PiecePhysics = {
   strikeRestitution: 0.2,
   strikeFriction: 0.6,
   hardLandingDropPx: 270,
+};
+
+/** P2 playtest: the area floor represents a glyph rather than a six-letter word.
+ * Keep every existing live/dynamic/drawn budget; the owner tunes fracture feel. */
+export const LETTER_PIECE_PHYSICS: PiecePhysics = {
+  ...DEFAULT_PIECE_PHYSICS,
+  minAreaPx2: DEFAULT_PIECE_PHYSICS.minAreaPx2 / 6,
+  maxSpinRadS: 8,
+  looseAxialSpeed: 32,
 };

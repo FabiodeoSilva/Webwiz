@@ -3,17 +3,21 @@
 import { manifest, pageHtml } from "@webwiz/test-fixtures";
 import { articleUrl, expect, gameCall, gameStatus, test, toggleGame } from "./fixtures";
 import { probeScript } from "./support/probe";
+import { longestLegacyFixture } from "./support/longest-fixture";
 
 type Platform = { x0: number; x1: number; y: number; blockId: number; charStart: number; charEnd: number; kind: string };
 type Solid = { x: number; y: number; w: number; h: number };
 type Level = { platforms: Platform[]; solids: Solid[]; width: number; height: number; contentEmPx: number };
 
-const scanned = async (sw: Parameters<typeof gameStatus>[0], url: string) => {
+const waitScanned = async (sw: Parameters<typeof gameStatus>[0], url: string) => {
   await expect.poll(async () => {
     const s = (await gameStatus(sw, url))?.scan;
     return s !== undefined && s.complete;
   }, { timeout: 20_000 }).toBe(true); // the whole page: seconds at the play budget on a slow machine
-  return (await gameCall<Level>(sw, url, "level")) as Level;
+};
+const scanned = async (sw: Parameters<typeof gameStatus>[0], url: string) => {
+  await waitScanned(sw, url);
+  return await gameCall<Level>(sw, url, "level");
 };
 
 /** Blocks of the rest of the page are numbered from here (adapters' REST_BLOCK_BASE; ADR-024, decision 6). */
@@ -23,7 +27,11 @@ const inArticle = (p: Platform) => p.blockId >= 0 && p.blockId < REST_BLOCK_BASE
 
 const byBlock = (platforms: Platform[]) => {
   const map = new Map<number, Platform[]>();
-  for (const p of platforms) map.set(p.blockId, [...(map.get(p.blockId) ?? []), p]);
+  for (const p of platforms) {
+    const list = map.get(p.blockId);
+    if (list) list.push(p);
+    else map.set(p.blockId, [p]);
+  }
   return map;
 };
 
@@ -35,131 +43,28 @@ const displayWidth = (text: string) => [...text].reduce((w, c) => w + (WIDE.test
 const insideSolid = (p: Platform, solids: Solid[]) =>
   solids.some((s) => (p.x0 + p.x1) / 2 > s.x + 1 && (p.x0 + p.x1) / 2 < s.x + s.w - 1 && p.y > s.y + 1 && p.y < s.y + s.h - 1);
 
+// These are four read-only assertions over the same two scans of an immutable
+// captured fixture. One isolated context per fixture (instead of four) keeps
+// every assertion and lets A and B be compared on the same actual page.
 for (const page of manifest().pages) {
-  test.describe(`layout scan on ${page.pageName} (${page.engine})`, () => {
-    test("preset B (tag-based geometry): one top-edge platform per text block, none inside solids", async ({ context, serviceWorker }) => {
-      const url = articleUrl(page.pageName, page.engine);
-      const tab = await context.newPage();
-      await tab.setViewportSize({ width: 1280, height: 800 });
-      await tab.goto(url);
-      await toggleGame(serviceWorker, url);
-      await scanned(serviceWorker, url);
-      await gameCall(serviceWorker, url, "setDensity", "B");
-      await expect.poll(async () => (await gameStatus(serviceWorker, url))?.scan.density).toBe("B");
-      const level = await scanned(serviceWorker, url);
-
-      expect(level.platforms.length).toBeGreaterThan(15);
-      expect(level.platforms.every((p) => p.kind === "block-top" && p.charStart === 0 && p.charEnd > 0)).toBe(true);
-      expect(new Set(level.platforms.map((p) => p.blockId)).size).toBe(level.platforms.length);
-      expect(level.platforms.filter((p) => insideSolid(p, level.solids))).toEqual([]);
-      expect(level.contentEmPx).toBeGreaterThan(10);
-
-      // Every platform of the article's text lies inside its column (the rest of the page has its own).
-      const col = await tab.evaluate(() => {
-        const r = document.querySelector("#mw-content-text .mw-parser-output")!.getBoundingClientRect();
-        return { left: r.left + scrollX, right: r.right + scrollX, top: r.top + scrollY, bottom: r.bottom + scrollY };
-      });
-      expect(level.platforms.some((p) => !inArticle(p)), "the rest of the page is scanned too").toBe(true);
-      for (const p of level.platforms.filter(inArticle)) {
-        expect(p.x0).toBeGreaterThanOrEqual(col.left - 1);
-        expect(p.x1).toBeLessThanOrEqual(col.right + 1);
-        expect(p.y).toBeGreaterThanOrEqual(col.top - 1);
-        expect(p.y).toBeLessThanOrEqual(col.bottom + 1);
-      }
+  test(`layout scan on ${page.pageName} (${page.engine}): both presets and DOM geometry`, async ({ context, serviceWorker }) => {
+    test.setTimeout(90_000);
+    const url = articleUrl(page.pageName, page.engine);
+    const tab = await context.newPage();
+    await tab.setViewportSize({ width: 1280, height: 800 });
+    await tab.goto(url);
+    const expected = await tab.evaluate(() => {
+      const root = document.querySelector("#mw-content-text .mw-parser-output")!;
+      return Array.from(root.querySelectorAll("figure, table, pre")).filter((el) => {
+        const r = el.getBoundingClientRect();
+        return !el.parentElement?.closest("figure, table, pre") && r.width > 0 && r.height > 0;
+      }).length;
     });
-
-    test("preset A (visible surfaces, the default): line platforms with contiguous characters and sane spacing", async ({ context, serviceWorker }) => {
-      const url = articleUrl(page.pageName, page.engine);
-      const tab = await context.newPage();
-      await tab.setViewportSize({ width: 1280, height: 800 });
-      await tab.goto(url);
-      await toggleGame(serviceWorker, url);
-      expect((await gameStatus(serviceWorker, url))?.scan.density).toBe("A");
-      const scannedA = await scanned(serviceWorker, url);
-      // Thin drawn lines are one-way rules (ADR-023, decision 4): no characters, checked here and set aside.
-      const rules = scannedA.platforms.filter((p) => p.kind === "rule");
-      expect(rules.every((p) => p.blockId === -1 && p.charStart === 0 && p.charEnd === 0 && p.x1 > p.x0)).toBe(true);
-      const lines_ = scannedA.platforms.filter((p) => p.kind !== "rule");
-      expect(lines_.filter((p) => insideSolid(p, scannedA.solids))).toEqual([]);
-      // The line checks are about the article's text; the page around it has its own layout.
-      const level = { ...scannedA, platforms: lines_.filter(inArticle) };
-      await gameCall(serviceWorker, url, "setDensity", "B");
-      await expect.poll(async () => (await gameStatus(serviceWorker, url))?.scan.density).toBe("B");
-      const blockLevel = await scanned(serviceWorker, url).then((l) => ({ ...l, platforms: l.platforms.filter(inArticle) }));
-
-      expect(level.platforms.every((p) => p.kind === "line")).toBe(true);
-      // Every block has at least one line; some wrap (a list page's items are mostly one line each).
-      expect(level.platforms.length).toBeGreaterThanOrEqual(blockLevel.platforms.length);
-      expect(Math.max(...[...byBlock(level.platforms).values()].map((l) => l.length))).toBeGreaterThanOrEqual(3);
-      expect(level.platforms.filter((p) => insideSolid(p, level.solids))).toEqual([]);
-      for (const [blockId, all] of byBlock(level.platforms)) {
-        // A line an inline image cuts keeps both sides, with the same characters: one per line here.
-        const lines = all.filter((p, i) => i === 0 || p.charStart !== all[i - 1]!.charStart);
-        // From the block's start, unless a solid covers its first surface or that text is placed off the page.
-        expect(lines[0]?.charStart, `block ${blockId}`).toBeGreaterThanOrEqual(0);
-        for (let i = 1; i < lines.length; i++) {
-          const [prev, cur] = [lines[i - 1] as Platform, lines[i] as Platform];
-          // Contiguous, except where a solid covers a whole surface (an image over a formula): then in order.
-          expect(cur.charStart, `block ${blockId} line ${i}`).toBeGreaterThanOrEqual(prev.charEnd);
-          expect(cur.charStart).toBeGreaterThan(prev.charStart);
-          const gap = cur.y - prev.y;
-          // Down to the next line, or up to the head of the next column (reference lists).
-          // No upper bound: a block's own lines can have nested blocks between them.
-          // Side by side on one line: text with a gap (a table row's label and value) has a surface each.
-          // Cells side by side: the next cell's first surface is to the right, higher or lower.
-          if (cur.x0 >= prev.x1 - 1) continue;
-          if (gap < 0) expect(cur.x0, `block ${blockId} line ${i}: up, so into the next column`).toBeGreaterThan(prev.x0 + 100);
-          else expect(gap, `block ${blockId} line spacing`).toBeGreaterThan(12);
-        }
-      }
-      // Characters per pixel are consistent across a block's full lines: boundaries are where the text
-      // breaks. A prose check: on pages with MathML it doesn't hold (each MathML element adds a space
-      // under ADR-001's spacing rule), so those pages skip it.
-      // Line length is in display-width units, where an East Asian wide character (a
-      // Chinese character, say) counts as 2 (owner ruling, week 4): it's about twice
-      // as wide as a Latin letter.
-      await tab.addScriptTag({ content: await probeScript() });
-      const texts = await tab.evaluate(() => (globalThis as unknown as { __anchorProbe: { blockTexts(): string[] } }).__anchorProbe.blockTexts());
-      if (!pageHtml(page).includes("<math")) for (const [blockId, all] of byBlock(level.platforms)) {
-        const lines = all.filter((p, i) => i === 0 || p.charStart !== all[i - 1]!.charStart);
-        const widest = Math.max(...lines.map((l) => l.x1 - l.x0));
-        const full = lines.slice(0, -1).filter((l) => l.x1 - l.x0 > widest * 0.9);
-        if (full.length < 3) continue;
-        const text = texts[blockId] ?? "";
-        const ratios = full.map((l) => displayWidth(text.slice(l.charStart, l.charEnd)) / (l.x1 - l.x0)).sort((a, b) => a - b);
-        const median = ratios[Math.floor(ratios.length / 2)] as number;
-        for (const r of ratios) expect(Math.abs(r - median) / median).toBeLessThan(0.35);
-      }
-    });
-
-    test("preset B (tag-based geometry): tables and figures are solids", async ({ context, serviceWorker }) => {
-      const url = articleUrl(page.pageName, page.engine);
-      const tab = await context.newPage();
-      await tab.setViewportSize({ width: 1280, height: 800 });
-      await tab.goto(url);
-      const expected = await tab.evaluate(() => {
-        const root = document.querySelector("#mw-content-text .mw-parser-output")!;
-        return Array.from(root.querySelectorAll("figure, table, pre")).filter((el) => {
-          const r = el.getBoundingClientRect();
-          return !el.parentElement?.closest("figure, table, pre") && r.width > 0 && r.height > 0;
-        }).length;
-      });
-      await toggleGame(serviceWorker, url);
-      await scanned(serviceWorker, url);
-      await gameCall(serviceWorker, url, "setDensity", "B");
-      await expect.poll(async () => (await gameStatus(serviceWorker, url))?.scan.density).toBe("B");
-      const level = await scanned(serviceWorker, url);
-      expect(level.solids.length).toBe(expected);
-      expect(expected).toBeGreaterThan(0);
-    });
-
-    test("preset A (visible surfaces): images are solids, drawn frames' top edges are rules, and text inside tables has lines", async ({ context, serviceWorker }) => {
-      const url = articleUrl(page.pageName, page.engine);
-      const tab = await context.newPage();
-      await tab.setViewportSize({ width: 1280, height: 800 });
-      await tab.goto(url);
-      await toggleGame(serviceWorker, url);
-      const level = await scanned(serviceWorker, url);
+    await toggleGame(serviceWorker, url);
+    expect((await gameStatus(serviceWorker, url))?.scan.density).toBe("A");
+    const scannedA = await scanned(serviceWorker, url);
+    await test.step("preset A: images, drawn frames, table cells and paragraph exclusion", async () => {
+      const level = scannedA;
       const drawn = await tab.evaluate(() => {
         const root = document.querySelector("#mw-content-text .mw-parser-output")!;
         const box = (el: Element) => {
@@ -200,6 +105,89 @@ for (const page of manifest().pages) {
       }));
       expect(level.solids.filter((s) => paragraphs.some((p) => near(s.x, p.x) && near(s.y, p.y) && near(s.w, p.w) && near(s.h, p.h) && p.h > 4))).toEqual([]);
     });
+    await gameCall(serviceWorker, url, "setDensity", "B");
+    await expect.poll(async () => (await gameStatus(serviceWorker, url))?.scan.density).toBe("B");
+    const scannedB = await scanned(serviceWorker, url);
+    await test.step("preset B: top-edge blocks, column bounds and no platforms in solids", async () => {
+      const level = scannedB;
+      expect(level.platforms.length).toBeGreaterThan(15);
+      expect(level.platforms.every((p) => p.kind === "block-top" && p.charStart === 0 && p.charEnd > 0)).toBe(true);
+      expect(new Set(level.platforms.map((p) => p.blockId)).size).toBe(level.platforms.length);
+      expect(level.platforms.filter((p) => insideSolid(p, level.solids))).toEqual([]);
+      expect(level.contentEmPx).toBeGreaterThan(10);
+
+      // Every platform of the article's text lies inside its column (the rest of the page has its own).
+      const col = await tab.evaluate(() => {
+        const r = document.querySelector("#mw-content-text .mw-parser-output")!.getBoundingClientRect();
+        return { left: r.left + scrollX, right: r.right + scrollX, top: r.top + scrollY, bottom: r.bottom + scrollY };
+      });
+      expect(level.platforms.some((p) => !inArticle(p)), "the rest of the page is scanned too").toBe(true);
+      for (const p of level.platforms.filter(inArticle)) {
+        expect(p.x0).toBeGreaterThanOrEqual(col.left - 1);
+        expect(p.x1).toBeLessThanOrEqual(col.right + 1);
+        expect(p.y).toBeGreaterThanOrEqual(col.top - 1);
+        expect(p.y).toBeLessThanOrEqual(col.bottom + 1);
+      }
+    });
+    await test.step("preset B: table and figure solid count against the untouched page", async () => {
+      const level = scannedB;
+      expect(level.solids.length).toBe(expected);
+      expect(expected).toBeGreaterThan(0);
+    });
+    await test.step("preset A: line coverage, character order, spacing and prose width against B", async () => {
+      // Thin drawn lines are one-way rules (ADR-023, decision 4): no characters, checked here and set aside.
+      const rules = scannedA.platforms.filter((p) => p.kind === "rule");
+      expect(rules.every((p) => p.blockId === -1 && p.charStart === 0 && p.charEnd === 0 && p.x1 > p.x0)).toBe(true);
+      const lines_ = scannedA.platforms.filter((p) => p.kind !== "rule");
+      expect(lines_.filter((p) => insideSolid(p, scannedA.solids))).toEqual([]);
+      // The line checks are about the article's text; the page around it has its own layout.
+      const level = { ...scannedA, platforms: lines_.filter(inArticle) };
+      const blockLevel = { ...scannedB, platforms: scannedB.platforms.filter(inArticle) };
+      expect(level.platforms.every((p) => p.kind === "line")).toBe(true);
+      // Every block has at least one line; some wrap (a list page's items are mostly one line each).
+      expect(level.platforms.length).toBeGreaterThanOrEqual(blockLevel.platforms.length);
+      const blocks = byBlock(level.platforms);
+      expect(Math.max(...[...blocks.values()].map((l) => l.length))).toBeGreaterThanOrEqual(3);
+      expect(level.platforms.filter((p) => insideSolid(p, level.solids))).toEqual([]);
+      for (const [blockId, all] of blocks) {
+        // A line an inline image cuts keeps both sides, with the same characters: one per line here.
+        const lines = all.filter((p, i) => i === 0 || p.charStart !== all[i - 1]!.charStart);
+        // From the block's start, unless a solid covers its first surface or that text is placed off the page.
+        expect(lines[0]?.charStart, `block ${blockId}`).toBeGreaterThanOrEqual(0);
+        for (let i = 1; i < lines.length; i++) {
+          const [prev, cur] = [lines[i - 1] as Platform, lines[i] as Platform];
+          // Contiguous, except where a solid covers a whole surface (an image over a formula): then in order.
+          expect(cur.charStart, `block ${blockId} line ${i}`).toBeGreaterThanOrEqual(prev.charEnd);
+          expect(cur.charStart).toBeGreaterThan(prev.charStart);
+          const gap = cur.y - prev.y;
+          // Down to the next line, or up to the head of the next column (reference lists).
+          // No upper bound: a block's own lines can have nested blocks between them.
+          // Side by side on one line: text with a gap (a table row's label and value) has a surface each.
+          // Cells side by side: the next cell's first surface is to the right, higher or lower.
+          if (cur.x0 >= prev.x1 - 1) continue;
+          if (gap < 0) expect(cur.x0, `block ${blockId} line ${i}: up, so into the next column`).toBeGreaterThan(prev.x0 + 100);
+          else expect(gap, `block ${blockId} line spacing`).toBeGreaterThan(12);
+        }
+      }
+      // Characters per pixel are consistent across a block's full lines: boundaries are where the text
+      // breaks. A prose check: on pages with MathML it doesn't hold (each MathML element adds a space
+      // under ADR-001's spacing rule), so those pages skip it.
+      // Line length is in display-width units, where an East Asian wide character (a
+      // Chinese character, say) counts as 2 (owner ruling, week 4): it's about twice
+      // as wide as a Latin letter.
+      await tab.addScriptTag({ content: await probeScript() });
+      const texts = await tab.evaluate(() => (globalThis as unknown as { __anchorProbe: { blockTexts(): string[] } }).__anchorProbe.blockTexts());
+      if (!pageHtml(page).includes("<math")) for (const [blockId, all] of blocks) {
+        const lines = all.filter((p, i) => i === 0 || p.charStart !== all[i - 1]!.charStart);
+        const widest = Math.max(...lines.map((l) => l.x1 - l.x0));
+        const full = lines.slice(0, -1).filter((l) => l.x1 - l.x0 > widest * 0.9);
+        if (full.length < 3) continue;
+        const text = texts[blockId] ?? "";
+        const ratios = full.map((l) => displayWidth(text.slice(l.charStart, l.charEnd)) / (l.x1 - l.x0)).sort((a, b) => a - b);
+        const median = ratios[Math.floor(ratios.length / 2)] as number;
+        for (const r of ratios) expect(Math.abs(r - median) / median).toBeLessThan(0.35);
+      }
+    });
   });
 }
 
@@ -209,7 +197,7 @@ for (const page of manifest().pages) {
 // frames of 8 summons are pooled: one summon of the longest fixture is playable
 // after 6–7 frames (ruling 3), where a 95th percentile is just the slowest frame
 // (clarification proposed with the week 2 rulings; the numbers are unchanged).
-const LONGEST = [...manifest().pages.filter((p) => p.engine === "legacy")].sort((a, b) => pageHtml(b).length - pageHtml(a).length)[0]!.pageName;
+const LONGEST = longestLegacyFixture();
 // Ruling 1 on the week 3 report: at least 60 loading frames and 1,000 play frames; enough
 // for the counted checks every lane asserts. Answer 5 on the week 6 report, for the
 // wall-clock percentiles (the nightly `timing` project): pool summons until the play p99
@@ -257,15 +245,17 @@ test(`scan frames stay within budget on the longest fixture (${LONGEST}), pooled
     await tab.goto(url);
     await toggleGame(serviceWorker, url);
     await expect.poll(async () => (await gameStatus(serviceWorker, url))?.playing, { timeout: 15_000 }).toBe(true);
-    await scanned(serviceWorker, url);
+    await waitScanned(serviceWorker, url);
     // No deliberate trigger so far: the first scan restarted at most twice (the ruling 3 stall watch).
     expect((await gameStatus(serviceWorker, url))!.rescans.restarts).toBeLessThanOrEqual(2);
     // Scanning during play: switch to the costliest preset, then reflow the page.
     await gameCall(serviceWorker, url, "setDensity", "A");
-    await scanned(serviceWorker, url);
+    await waitScanned(serviceWorker, url);
+    const beforeResize = (await gameStatus(serviceWorker, url))!.rescans;
     await tab.setViewportSize({ width: 1000, height: 800 });
-    await tab.waitForTimeout(400);
-    await scanned(serviceWorker, url);
+    await expect.poll(async () => (await gameStatus(serviceWorker, url))!.rescans.requested.resize ?? 0).toBeGreaterThan(beforeResize.requested.resize ?? 0);
+    await expect.poll(async () => (await gameStatus(serviceWorker, url))!.rescans.restarts).toBeGreaterThan(beforeResize.restarts);
+    await waitScanned(serviceWorker, url);
     const st = (await gameStatus(serviceWorker, url))!;
     expect(st.rescans.restarts).toBeLessThanOrEqual(3); // the resize: one more
     loading.push(...st.perf.scanFrames.loading);

@@ -18,6 +18,7 @@ const DOCS = [
   ["adr-024", "docs/architecture/ADR-024-everything-is-playable.md"],
   ["adr-025", "docs/architecture/ADR-025-movement-2.md"],
   ["adr-026", "docs/architecture/ADR-026-the-open-web.md"],
+  ["adr-028", "docs/architecture/ADR-028-debris-canvas.md"],
 ];
 
 function sections(path) {

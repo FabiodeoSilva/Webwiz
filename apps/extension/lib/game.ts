@@ -14,8 +14,8 @@
 // Following a link (F on a touched page link, V or a click on a link prop; Section 7.3)
 // sends game.linkUsed with the item in hand and navigates after the worker's
 // acknowledgment; game.ready's reply hands that item to the next page's game.
-import { boxOf, contentRoot, isEligiblePage, isSpecialPage, readPageIdentity, skinOf, specialPageOf } from "@webwiz/adapters";
-import { CLASSIFIER_RULES, CLOSED_SPECIAL_PAGES, DEFAULT_BINDINGS, DEFAULT_PIECE_PHYSICS, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING, type Tuning } from "@webwiz/content";
+import { boxOf, contentRoot, isEligiblePage, isSpecialPage, readPageIdentity, ruleBox, skinOf, specialPageOf } from "@webwiz/adapters";
+import { CLASSIFIER_RULES, CLOSED_SPECIAL_PAGES, DEFAULT_BINDINGS, DEFAULT_PIECE_PHYSICS, LETTER_PIECE_PHYSICS, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING, type Tuning } from "@webwiz/content";
 import { browserOf, createGhostRecorder, osOf, scrubCrash } from "@webwiz/effects";
 import { createBridge, createDisposables, type Bridge, type RuntimeLike } from "@webwiz/platform";
 import {
@@ -63,9 +63,10 @@ import {
 import { contextHint, controlsList, keysCardText, shortcutLine } from "./controls";
 import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type BagStatus, type GameInstance } from "./game-instance";
 import { anchorNear, createGhostReplay, ghostPosOf, type GhostReplay } from "./ghost";
-import { isBagKey, isPauseKey } from "./input";
+import { bagKeyIntent, isBagKey, isPauseKey, typingEvent } from "./input";
 import { createLinkTravel } from "./links";
 import { startPlay } from "./play";
+import { probeFrameMask } from "./frame-mask";
 import { createProps, itemName } from "./props";
 import { createStoreSession } from "./store-session";
 import { createReach } from "./reach";
@@ -158,24 +159,31 @@ const toast = (win: Window, text: string): void => {
   toasts[TOAST_KEY] = showToast(win, randomId(), text, TOAST_MS);
 };
 
-export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()): StartResult => {
+export const startGame = (win: Window = window, bridge: Bridge = defaultBridge(), sandbox?: { lab: true }): StartResult => {
   const registry = globalThis as unknown as Record<string, GameInstance | boolean | undefined>;
   // Injection is idempotent: a second game.js finds the running instance and stops (Section 2.3).
   if (registry[GAME_INSTANCE_KEY]) return "already-running";
 
   const doc = win.document;
+  // The only exception to article eligibility is the bundled, explicitly
+  // opened playtest Options page. It uses a separate in-memory bridge, never
+  // a simulated Wikipedia identity or the real service worker's Store.
+  const lab = __PHYSICS_PREVIEW__ && import.meta.env.MODE === "playtest" && sandbox?.lab === true &&
+    win.location.protocol === "chrome-extension:" && win.location.pathname === "/options.html" &&
+    win.location.host === (globalThis as { chrome?: { runtime?: Runtime } }).chrome?.runtime?.id;
+  if (sandbox && !lab) return "ineligible";
   // Toasts for these cases come with the screen layer (Section 5.2, step 3).
   // Any page in normal view, every edition and namespace (ADR-024, decision 7).
-  if (!isEligiblePage(doc)) return "ineligible";
+  if (!lab && !isEligiblePage(doc)) return "ineligible";
   // Special pages play with no identity, so nothing is saved, recorded or anchored
   // there; an account or settings form turns the wizard away (ADR-024, amendment 1).
-  const special = isSpecialPage(doc);
+  const special = !lab && isSpecialPage(doc);
   if (special && isClosedSpecialPage(specialPageOf(doc))) {
     toast(win, message("toastPageClosed"));
     return "closed";
   }
-  const page = special ? null : readPageIdentity(doc, new URL(win.location.href));
-  if (!special && !page) return "no-identity";
+  const page = special || lab ? null : readPageIdentity(doc, new URL(win.location.href));
+  if (!special && !lab && !page) return "no-identity";
   // No extension context (updated or removed since injection, Section 7.4): nothing to report to.
   if (!bridge.alive()) return "orphaned";
 
@@ -327,10 +335,28 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     // Room state through the local authority (ADR-011): its replies come after the
     // build's injected round trip (250 ms in the latency build, CI's second run).
     const latencyMs = Number((import.meta.env as Record<string, string | undefined>)["WXT_LATENCY_MS"] ?? 0) as LatencyMs;
-    const room = withLatency(new LocalRoomAuthority().as("local"), {
+    const localRoom = new LocalRoomAuthority();
+    const delayedRoom = withLatency(localRoom.as("local"), {
       latencyMs,
       delay: (ms) => new Promise<void>((resolve) => win.setTimeout(resolve, ms)),
     });
+    // E2E only (test hardening 06): hold a single grab reply *after* the real room
+    // decides it, so a test can change the page or dismiss without racing a timer.
+    let grabBarrier: { ready: boolean; used: boolean; wait: Promise<void>; release: () => void } | null = null;
+    const room = import.meta.env.MODE === "e2e" ? {
+      ...delayedRoom,
+      grab: async (req: Parameters<typeof delayedRoom.grab>[0]) => {
+        const barrier = grabBarrier && !grabBarrier.used ? grabBarrier : null;
+        if (barrier) barrier.used = true;
+        const res = await delayedRoom.grab(req);
+        if (barrier) {
+          barrier.ready = true;
+          await barrier.wait;
+        }
+        return res;
+      },
+    } : delayedRoom;
+    if (import.meta.env.MODE === "e2e") disposables.add(() => grabBarrier?.release());
     // The Store (M2 S1–S3) through operations (H1c): numbered in this document's claim,
     // one in flight, over the same round trip. The worker decides; the view only moves
     // forward; a rejection is felt at once; no answer for 2 s pauses play, "reconnecting".
@@ -346,7 +372,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         if (gone || payload.kind !== "hand") return; // the bag and putting down say so themselves
         // What's in hand wasn't saved: show what is (I10), and say so.
         const view = session.view();
-        if (view) props.reconcile(view.items.find((i) => i.held) ?? null);
+        if (view) props.reconcile(view.items.find((i) => i.held) ?? null, false);
         targeting.notice(message("toastStoreRejected"), TOAST_MS);
       },
       reconnecting: (on) => {
@@ -373,6 +399,11 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     disposables.add(saveRun);
     /** The level in play, for anchors from the level (set each frame). */
     let levelNow: Level | null = null;
+    // The physics preset is fixed at build time (wxt.config.ts): `preview` turns on every
+    // preview kind at once (letters, rules, images, paint, frames, structures, containment);
+    // `p1`, what players get, compiles them out. The lab only exists in preview builds.
+    const preview = __PHYSICS_PREVIEW__;
+    let frameMaskReady = false;
     const props = createProps({
       doc,
       page,
@@ -382,9 +413,21 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       room,
       rules: CLASSIFIER_RULES,
       physics: DEFAULT_PROP_PHYSICS,
+      // Opt-in build, not production; native moving-text selection needs owner approval.
+      // The debris canvas stays opt-in (ADR-028): compiled only into preview, used only in the lab.
+      debrisCanvas: __PHYSICS_PREVIEW__ && lab,
+      debrisFault: crashed,
       // Physics P1: the words around the wizard are live (weld and break); never on a special page.
-      ...(page ? { pieces: DEFAULT_PIECE_PHYSICS } : {}),
+      ...(page || lab ? { pieces: preview ? LETTER_PIECE_PHYSICS : DEFAULT_PIECE_PHYSICS, physicalLetters: preview, physicalRules: preview } : {}),
       blockRefOf: (id) => play?.blocks.refOf(id) ?? null,
+      ruleOwner: (p) => play?.solidOwner(ruleBox(p)) ?? null,
+      physicalImages: preview,
+      imageFracture: preview,
+      paintFracture: preview,
+      paintFrames: () => frameMaskReady,
+      structureFrames: preview,
+      containmentFrames: preview,
+      imageOwner: (s) => play?.solidOwner(s) ?? null,
       gravityPx: DEFAULT_TUNING.gravity,
       now: () => win.performance.now(),
       // Read live: the playtest panel can change it (play starts below).
@@ -392,6 +435,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       send: tell,
       // Nothing on the page matches it exactly, so it stays (ADR-023, as built E2): say so.
       refused: () => targeting.notice(message("toastGrabRefused"), TOAST_MS),
+      tooHeavy: () => targeting.notice(message("toastImageTooHeavy"), TOAST_MS),
       held: (item) => void session.hand(item),
       rest: (itemId) => store.restHeld(itemId),
       restRefused: () => targeting.notice(message("toastRestFull"), TOAST_MS),
@@ -404,6 +448,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       },
     });
     disposables.add(() => props.dispose());
+    if (__PHYSICS_PREVIEW__) void probeFrameMask(win).then((ok) => { frameMaskReady = ok; if (ok) props.geometryChanged(); });
     // The reach ring (ADR-024, decision 1): the mouse grabs and throws near the wizard.
     // It answers once the pause menu exists (play draws before the menu is made).
     let menuClosed = (): boolean => false;
@@ -473,7 +518,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       "click",
       (event) => {
         const e = event as MouseEvent;
-        if (!menuClosed() || !play.active() || e.button !== 0) return;
+        if (!e.isTrusted || !menuClosed() || !play.active() || e.button !== 0) return;
         const at = { x: e.pageX, y: e.pageY, w: 0, h: 0 };
         const [prop] = props.linksTouching(at, 1, true);
         if (!prop) return;
@@ -493,11 +538,12 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     tuningNow = () => play.tuning();
     commandsNow = () => play.commandLog();
     const play = startPlay({
+      partitionFrames: preview,
       doc,
       win,
       root: contentRoot(doc) as Element,
       // End-to-end builds start with no bugs (tests about other things stay still); combat.spec turns them on.
-      tuning: import.meta.env.MODE === "e2e" ? { ...DEFAULT_TUNING, bugMax: 0, spiderMax: 0 } : DEFAULT_TUNING,
+      tuning: lab || import.meta.env.MODE === "e2e" ? { ...DEFAULT_TUNING, bugMax: 0, spiderMax: 0 } : DEFAULT_TUNING,
       spawn,
       disposables,
       screen,
@@ -534,6 +580,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         }
       },
       aim: () => reach.aim(),
+      cancelGestures: () => { reach.cancelGesture(); win.clearTimeout(clickTimer); clickTimer = 0; },
       // Frames run outside this start-up's try, so each one ends the game on a crash itself.
       guard: (work) => startOrTeardown(work, crashed),
       props,
@@ -650,8 +697,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     );
     disposables.add(() => menu.destroy());
     const setConsent = (telemetry: boolean, crashReports: boolean) => {
-      sharesStats = telemetry;
-      tell({ v: 1, t: "consent.set", telemetry, crashReports });
+      sharesStats = !lab && telemetry;
+      tell({ v: 1, t: "consent.set", telemetry: !lab && telemetry, crashReports: !lab && crashReports });
     };
     menuClosed = () => menu.view() === null;
     const pause = () => {
@@ -712,6 +759,12 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     const takeFromBag = (id: string) => {
       const item = bagItems.get(id);
       if (bagState !== "open" || !item) return;
+      // The game is paused while the bag is open. Keep the item saved in
+      // the bag if we cannot allocate its body and view on this page.
+      if (!props.canArrive()) {
+        targeting.notice(message("toastGrabRefused"), TOAST_MS);
+        return;
+      }
       const asked = bagAsked;
       bagState = "taking";
       void store.takeItem(id, bagRev).then(async (res) => {
@@ -809,10 +862,16 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       "keydown",
       (event) => {
         const e = event as KeyboardEvent;
+        if (!e.isTrusted || e.defaultPrevented || play.keyboardSuspended()) return;
+        // A retargeted focus from our own dialog is not a page editor. This
+        // exception is only for an open modal, not the playtest panel.
+        const ownModal = doc.activeElement === screen.host && (menu.view() !== null || bagState !== "closed");
+        if (!ownModal && (doc.activeElement === screen.host || typingEvent(e, doc.activeElement))) return;
         // Esc closes the bag first; the pause menu opens only from play.
-        if (isPauseKey(e, doc.activeElement)) {
+        if (isPauseKey(e, null)) {
           e.preventDefault();
           e.stopPropagation();
+          if (e.repeat) return; // holding Escape is not a series of toggles
           if (bagState === "taking") return; // the Store is answering: the bag closes with its answer
           if (bagState !== "closed") closeBag();
           else if (menu.view() === "claim") answerClaim(false); // Esc on the claim card: leave him
@@ -821,10 +880,10 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
           return;
         }
         if (menu.view() !== null) return; // the page's while paused, I included
-        if (!isBagKey(e, doc.activeElement, DEFAULT_BINDINGS)) return;
-        if (bagState === "closed" && doc.activeElement === screen.host) return; // focus in our own panels (the playtest tuning panel)
+        if (!bagKeyIntent(e, null, DEFAULT_BINDINGS)) return;
         e.preventDefault();
         e.stopPropagation();
+        if (!isBagKey(e, null, DEFAULT_BINDINGS)) return;
         if (bagState === "open" || bagState === "opening") closeBag();
         else if (bagState === "closed" && props.handsBusy()) void stowHeld();
         else if (bagState === "closed") openBag();
@@ -853,9 +912,61 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       // End-to-end builds only: grab at a document point, as if it were in reach.
       ...(import.meta.env.MODE === "e2e"
         ? {
+            setDebrisCanvas: (enabled: boolean) => props.setDebrisCanvas(enabled),
+            // Synthetic browser event on a real candidate canvas, not a generic
+            // game fault. Wait for the next mount so tests do not race a short flight.
+            loseNextDebrisContext: () => new Promise<boolean>((resolve) => {
+              let finished = false;
+              let timer = 0;
+              const done = (result: boolean) => {
+                if (finished) return;
+                finished = true;
+                observer.disconnect();
+                win.clearTimeout(timer);
+                resolve(result);
+              };
+              const trigger = () => {
+                const canvas = layer.root.querySelector("canvas.ww-debris");
+                if (!canvas) return;
+                done(true);
+                canvas.dispatchEvent(new Event("contextlost"));
+              };
+              const observer = new MutationObserver(trigger);
+              observer.observe(layer.root, { childList: true });
+              timer = win.setTimeout(() => done(false), 15_000);
+              disposables.add(() => done(false));
+              trigger();
+            }),
+            commandLog: () => play.commandLog(),
+            // Proves the trace actually attributes a synchronous forced layout to
+            // the injected game.js. The test runs this before its play marker.
+            forceLayoutProbe: () => {
+              const probe = doc.createElement("div");
+              probe.style.cssText = "position:absolute;display:block;visibility:hidden;contain:strict;width:7px;height:1px";
+              layer.root.append(probe);
+              try {
+                const before = probe.getBoundingClientRect().width;
+                probe.style.width = "17px";
+                return { before, after: probe.getBoundingClientRect().width };
+              } finally { probe.remove(); }
+            },
             grabAt: (p: { x: number; y: number; grain?: "character" | "word" | "element" }) => props.grabAt(p.x, p.y, p.grain),
+            holdGrabReply: () => {
+              if (grabBarrier) throw new Error("grab barrier already armed");
+              let release!: () => void;
+              const wait = new Promise<void>(resolve => { release = resolve; });
+              grabBarrier = { wait, release, ready: false, used: false };
+            },
+            grabReplyHeld: () => grabBarrier?.ready ?? false,
+            releaseGrabReply: () => {
+              grabBarrier?.release();
+              grabBarrier = null;
+            },
+            roomSnapshot: () => localRoom.snapshot(),
             placeWizard: (p: { x: number; y: number }) => play.place(p.x, p.y),
             dropCarried: () => play.drop(),
+            setDrawnCap: (n: number) => props.setDrawnCap(n),
+            placePropAt: (p: { obj: string; x: number; y: number }) => props.placePropAt(p.obj as never, p.x, p.y),
             setHealAfter: (s: number) => play.setTuning({ ...play.tuning(), healAfter: s }),
             setCombat: (
               c: Partial<Pick<Tuning, "bugMax" | "bugSpawnEvery" | "hearts" | "hurtInvulnerable" | "bugSpeed" | "bugChaseSpeed" | "spiderMax" | "spiderSpawnEvery" | "spiderChaseLines">>,

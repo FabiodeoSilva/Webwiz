@@ -107,54 +107,71 @@ export const serialize = (page: Page): Promise<string> =>
  */
 export const pageLooks = (page: Page): Promise<string> =>
   page.evaluate(() => {
-    const ours = [...CSS.highlights.keys()].filter((k) => String(k).startsWith("ww-"));
+    const ours = [...CSS.highlights.keys()].filter((k) => String(k).startsWith("ww-")).sort();
+    const highlights = [...CSS.highlights.entries()].map(([name, highlight]) => [name, highlight.size, highlight.priority, highlight.type]);
     // The article, and the page around it (ADR-024, decision 6: holes anywhere in body).
     const els = [...document.querySelectorAll("#mw-content-text :is(img, a, h2, h3), #mw-content-text p:nth-of-type(-n+5), body :is(header, nav, footer, #footer, #p-views, .vector-toc, #mw-panel) a")];
     const looks = els.map((el) => {
       const c = getComputedStyle(el);
-      return `${c.visibility} ${c.color} ${c.textDecorationLine}`;
+      return [c.visibility, c.color, c.textDecorationLine, c.opacity, c.pointerEvents];
     });
-    // H2: the page's adopted sheets, by their first rule; our hole sheet (its marker first) never stays.
-    const adopted = document.adoptedStyleSheets.map((sheet) => sheet.cssRules[0]?.cssText ?? "");
-    return JSON.stringify({ ours, looks, adopted });
+    // H2: compare every rule; preserving the marker does not prove the sheet survived.
+    const adopted = document.adoptedStyleSheets.map((sheet) => [...sheet.cssRules].map((rule) => rule.cssText));
+    return JSON.stringify({ ours, highlights, looks, adopted });
   });
 
-type Hook = { toggleGame(tabId: number): Promise<string>; gameStatus(tabId: number): Promise<GameStatus | null>; inject(tabId: number): Promise<void> };
+/** A URL convenience target is valid only if it identifies one tab. Use a
+ * numeric ID when exercising duplicate tabs or following navigation. */
+export type TabTarget = string | number;
 
-/** Runs one of the e2e hook's coordinator calls for the tab showing `url` (e2e builds only). */
-const callHook = <R>(sw: Worker, url: string, method: keyof Hook): Promise<R> =>
-  sw.evaluate(
-    async ([pageUrl, name]) => {
-      const api = (globalThis as unknown as { chrome: { tabs: { query(q: { url: string }): Promise<{ id?: number }[]> } } }).chrome;
-      const hook = (globalThis as unknown as { __webwizE2E: Record<string, (tabId: number) => Promise<unknown>> }).__webwizE2E;
-      const [tab] = await api.tabs.query({ url: pageUrl });
-      if (tab?.id === undefined) throw new Error(`no tab at ${pageUrl}`);
-      return hook[name]!(tab.id);
-    },
-    [url, method] as const,
-  ) as Promise<R>;
+export const tabIdsAt = (sw: Worker, url: string): Promise<number[]> =>
+  sw.evaluate(async (href) => {
+    const api = (globalThis as unknown as { chrome: { tabs: { query(q: object): Promise<{ id?: number; url?: string }[]> } } }).chrome;
+    return (await api.tabs.query({})).flatMap((tab) => tab.url === new URL(href).href && tab.id !== undefined ? [tab.id] : []);
+  }, url);
 
-/** Two toolbar clicks on the tab at `url`, `gapMs` apart, without waiting for the first to finish. */
-export const doubleClick = (sw: Worker, url: string, gapMs: number): Promise<string[]> =>
-  sw.evaluate(
-    async ([pageUrl, gap]) => {
-      const api = (globalThis as unknown as { chrome: { tabs: { query(q: { url: string }): Promise<{ id?: number }[]> } } }).chrome;
-      const hook = (globalThis as unknown as { __webwizE2E: { toggleGame(tabId: number): Promise<string> } }).__webwizE2E;
-      const [tab] = await api.tabs.query({ url: pageUrl as string });
-      if (tab?.id === undefined) throw new Error(`no tab at ${pageUrl as string}`);
-      const first = hook.toggleGame(tab.id);
-      await new Promise((r) => setTimeout(r, gap as number));
-      return Promise.all([first, hook.toggleGame(tab.id)]);
-    },
-    [url, gapMs] as const,
-  );
+type HookMethod = "toggleGame" | "gameStatus" | "inject" | "gameCall" | "doubleClick";
+
+/** All coordinator test calls use the same tab resolution, not first-match order. */
+const callHook = <R>(sw: Worker, target: TabTarget, method: HookMethod, arg?: unknown, gameMethod?: string): Promise<R> =>
+  sw.evaluate(async ([tabTarget, name, value, gameName]) => {
+    const api = (globalThis as unknown as { chrome: { tabs: { query(q: object): Promise<{ id?: number; url?: string }[]> } } }).chrome;
+    const hook = (globalThis as unknown as { __webwizE2E: {
+      toggleGame(tabId: number): Promise<string>;
+      gameStatus(tabId: number): Promise<unknown>;
+      inject(tabId: number): Promise<void>;
+      gameCall(tabId: number, method: string, arg: unknown): Promise<unknown>;
+    } }).__webwizE2E;
+    let tabId: number;
+    if (typeof tabTarget === "number") tabId = tabTarget;
+    else {
+      const href = new URL(tabTarget).href;
+      const tabs = await api.tabs.query({});
+      // A URL with no fragment may refer to that same document after an anchor jump.
+      // Never match a different query, article name prefix, or a second copy of it.
+      const matches = tabs.filter((tab) => tab.url === href || (!href.includes("#") && tab.url?.split("#")[0] === href));
+      if (matches.length !== 1 || matches[0]?.id === undefined) throw new Error(`expected one tab at ${href}, found ${matches.length}; use a tab ID`);
+      tabId = matches[0].id;
+    }
+    if (name === "gameCall") return hook.gameCall(tabId, gameName!, value);
+    if (name === "doubleClick") {
+      const first = hook.toggleGame(tabId);
+      await new Promise((r) => setTimeout(r, value as number));
+      return Promise.all([first, hook.toggleGame(tabId)]);
+    }
+    return hook[name](tabId);
+  }, [target, method, arg ?? null, gameMethod ?? null] as const) as Promise<R>;
+
+/** Two toolbar clicks, gapMs apart, without waiting for the first to finish. */
+export const doubleClick = (sw: Worker, target: TabTarget, gapMs: number): Promise<string[]> =>
+  callHook<string[]>(sw, target, "doubleClick", gapMs);
 
 /** Calls the same toggle the toolbar button calls. */
-export const toggleGame = (sw: Worker, url: string) => callHook<string>(sw, url, "toggleGame");
+export const toggleGame = (sw: Worker, target: TabTarget) => callHook<string>(sw, target, "toggleGame");
 /** The running game's status in that tab, or null. */
-export const gameStatus = (sw: Worker, url: string) => callHook<GameStatus | null>(sw, url, "gameStatus");
+export const gameStatus = (sw: Worker, target: TabTarget) => callHook<GameStatus | null>(sw, target, "gameStatus");
 /** Injects game.js directly, bypassing the toggle. */
-export const injectGame = (sw: Worker, url: string) => callHook<void>(sw, url, "inject");
+export const injectGame = (sw: Worker, target: TabTarget) => callHook<void>(sw, target, "inject");
 
 type ActiveGameRecord = { tabId: number; lastPage: { lang: string; pageId: number; rev: number } | null } | null;
 
@@ -177,19 +194,9 @@ export const workerState = (sw: Worker): Promise<{ registered: string[]; activeG
     };
   });
 
-/** Calls a method on the game instance in the tab showing `url`, through the e2e hook. */
-export const gameCall = <R>(sw: Worker, url: string, method: string, arg?: unknown): Promise<R> =>
-  sw.evaluate(
-    async ([pageUrl, name, value]) => {
-      const api = (globalThis as unknown as { chrome: { tabs: { query(q: { url: string }): Promise<{ id?: number; url?: string }[]> } } }).chrome;
-      const hook = (globalThis as unknown as { __webwizE2E: { gameCall(tabId: number, m: string, a: unknown): Promise<unknown> } }).__webwizE2E;
-      const tabs = await api.tabs.query({ url: "https://*.wikipedia.org/*" });
-      const tab = tabs.find((t) => t.url?.startsWith(pageUrl as string));
-      if (tab?.id === undefined) throw new Error(`no tab at ${pageUrl as string}`);
-      return hook.gameCall(tab.id, name as string, value);
-    },
-    [url, method, arg ?? null] as const,
-  ) as Promise<R>;
+/** Calls a method on the game instance through the e2e hook. */
+export const gameCall = <R>(sw: Worker, target: TabTarget, method: string, arg?: unknown): Promise<R> =>
+  callHook<R>(sw, target, "gameCall", arg, method);
 
 /**
  * Every text node in the document, closed shadow roots included (DevTools DOM with

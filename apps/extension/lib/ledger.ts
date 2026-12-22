@@ -1,59 +1,16 @@
-// The source ledger (docs/plans/physics.md, L1): one owner per piece of the page. A
-// claim is a set of normalized source intervals (a block, by fingerprint and copy, and
-// a range of its characters, UTF-16 code units) held by one owner: a grab (its object
-// id) or a live word that broke off (its body). Claims are made synchronously, in the
-// same step as what made them, and an overlapping claim is refused, so an E-grab and a
-// kick on the same word in the same step leave one owner and one copy.
-//
-// Live attached words are the page's, not claims; they stop being live once a claim
-// covers them (claimGrab takes them out of their compound at once).
+// Browser bridge for the simulation's source-ownership authority (L1).
+// Keep the existing host API; source validation and solver publication stay here.
+import { createSourceOwnership, sourceOverlap, type MatterSourceSpan, type MatterSourceOwnership } from "@webwiz/sim";
 
-export type Interval = { block: string; start: number; end: number };
-
-const overlap = (a: Interval, b: Interval) => a.block === b.block && a.start < b.end && b.start < a.end;
-
-export const createLedger = () => {
-  const claims = new Map<string, Interval[]>();
-  /** The owner of a claim overlapping `x`, or null. */
-  const ownerOf = (x: Interval): string | null => {
-    for (const [owner, list] of claims) if (list.some((y) => overlap(x, y))) return owner;
-    return null;
-  };
-  return {
-    ownerOf,
-    /** Claims every interval for `owner`, all or none: refused when any overlaps another owner's claim. */
-    claim(owner: string, intervals: readonly Interval[]): boolean {
-      for (const x of intervals) {
-        const held = ownerOf(x);
-        if (held !== null && held !== owner) return false;
-      }
-      claims.set(owner, [...(claims.get(owner) ?? []), ...intervals.map((x) => ({ ...x }))]);
-      return true;
-    },
-    /** Moves some of an owner's intervals to another (a loose compound split in two). */
-    move(from: string, to: string, which: (x: Interval) => boolean): void {
-      const list = claims.get(from);
-      if (!list) return;
-      const moving = list.filter(which);
-      claims.set(from, list.filter((x) => !which(x)));
-      if (moving.length > 0) claims.set(to, [...(claims.get(to) ?? []), ...moving]);
-    },
-    release(owner: string): void {
-      claims.delete(owner);
-    },
-    clear(): void {
-      claims.clear();
-    },
-    size: () => claims.size,
-  };
-};
-export type Ledger = ReturnType<typeof createLedger>;
+export type Interval = MatterSourceSpan;
+export type Ledger = MatterSourceOwnership;
+export const createLedger = createSourceOwnership;
 
 /**
  * A live attached word, as the ledger and the physics know it. `unchanged`: whether the
  * page still has the text it was read with (a script or an edit can change it between reads).
  */
-export type LiveAtom = { key: string; interval: Interval; unchanged?: () => boolean };
+export type LiveAtom = { key: string; interval: Interval; unchanged?: () => boolean; grabProtected?: boolean };
 
 /**
  * An E-grab's claim (L1): refused when the source is already claimed; else claimed now,
@@ -63,16 +20,14 @@ export type LiveAtom = { key: string; interval: Interval; unchanged?: () => bool
 export const claimGrab = (
   ledger: Ledger,
   live: Map<string, LiveAtom>,
-  physics: { takeAtom(key: string): boolean } | null,
+  physics: { takeAtoms(keys: readonly string[]): boolean } | null,
   owner: string,
   interval: Interval,
 ): boolean => {
-  if (!ledger.claim(owner, [interval])) return false;
-  for (const [key, atom] of [...live]) {
-    if (!overlap(atom.interval, interval)) continue;
-    physics?.takeAtom(key);
-    live.delete(key);
-  }
+  const affected = [...live.values()].filter((a) => sourceOverlap(a.interval, interval));
+  if (affected.some((a) => a.grabProtected)) return false;
+  if (!ledger.claim(owner, [interval], () => !affected.length || physics?.takeAtoms(affected.map((a) => a.key)) === true)) return false;
+  for (const atom of affected) live.delete(atom.key);
   return true;
 };
 
@@ -83,6 +38,7 @@ export const claimGrab = (
  * since it was read: no hole opens over text that isn't the word's.
  */
 export const claimLoose = (ledger: Ledger, live: Map<string, LiveAtom>, owner: string, keys: readonly string[]): LiveAtom[] | null => {
+  if (new Set(keys).size !== keys.length) return null;
   const atoms = keys.map((k) => live.get(k)).filter((a): a is LiveAtom => a !== undefined);
   if (atoms.length !== keys.length || atoms.some((a) => a.unchanged?.() === false)) return null;
   if (!ledger.claim(owner, atoms.map((a) => a.interval))) return null;

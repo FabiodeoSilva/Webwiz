@@ -90,14 +90,30 @@ for (const { pageName, engine } of manifest().pages) {
     let collections = "";
     if (REPORTED.includes(pageName)) {
       const cdp = await context.newCDPSession(page);
-      const events: { name: string }[] = [];
-      cdp.on("Tracing.dataCollected", (e) => events.push(...(e.value as unknown as { name: string }[])));
-      await cdp.send("Tracing.start", { categories: "devtools.timeline,disabled-by-default-v8.gc", transferMode: "ReportEvents" });
-      await summon(page, serviceWorker, url);
-      const done = new Promise((r) => cdp.once("Tracing.tracingComplete", r));
-      await cdp.send("Tracing.end");
-      await done;
-      collections = `; minor collections in a traced summon ${events.filter((e) => e.name === "MinorGC").length}, major ${events.filter((e) => e.name === "MajorGC").length}`;
+      let minor = 0, major = 0;
+      cdp.on("Tracing.dataCollected", (e) => {
+        for (const event of e.value as unknown as { name?: string }[]) {
+          if (event.name === "MinorGC") minor++;
+          if (event.name === "MajorGC") major++;
+        }
+      });
+      let tracing = false;
+      const stopTrace = async () => {
+        if (!tracing) return;
+        const done = new Promise<{ dataLossOccurred?: boolean }>(resolve => cdp.once("Tracing.tracingComplete", resolve));
+        await cdp.send("Tracing.end");
+        tracing = false;
+        expect((await done).dataLossOccurred, "Chromium trace lost data").not.toBe(true);
+      };
+      try {
+        await cdp.send("Tracing.start", { categories: "devtools.timeline,disabled-by-default-v8.gc", transferMode: "ReportEvents" });
+        tracing = true;
+        await summon(page, serviceWorker, url);
+        await stopTrace();
+      } finally {
+        try { await stopTrace(); } finally { await cdp.detach(); }
+      }
+      collections = `; minor collections in a traced summon ${minor}, major ${major}`;
     }
     console.log(
       `${key}: summon → playable median ${median(times).toFixed(0)} ms, p90 ${p90(times).toFixed(0)} ms (${times.map((t) => t.toFixed(0)).join(", ")}); ` +

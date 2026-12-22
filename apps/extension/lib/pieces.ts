@@ -8,16 +8,40 @@
 //
 // Breakage (cracked attachments, cut boundaries) lasts while the layout does: a new
 // epoch (a real layout change, L7) drops it and the zone is read again, its words whole.
-import { REST_BLOCK_BASE, elementOf, langOf, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
-import type { PiecePhysics } from "@webwiz/content";
+import { REST_BLOCK_BASE, elementOf, graphemeStarts, langOf, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
+import { DEFAULT_PROP_PHYSICS, type PiecePhysics, type PropPhysics } from "@webwiz/content";
 import type { Anchor, BlockRef, PropSnapshot } from "@webwiz/protocol";
-import type { PageBox } from "@webwiz/render";
-import type { HoleRect, Level, NewAtom, PieceEvent, Physics, Wizard } from "@webwiz/sim";
+import { validHoleRect, type PageBox } from "@webwiz/render";
+import type { HoleRect, Level, MatterAssembly, PieceEvent, Physics, Platform, Solid, Wizard } from "@webwiz/sim";
 import { claimLoose, type Interval, type Ledger, type LiveAtom } from "./ledger";
-import { admissibleOf, recordSource, sourceIntact, type SourceRecord } from "./source";
+import { admissibleOf, isImageSource, isPaintSource, isRuleSource, recordSource, sourceIntact, type SourceRecord, type PaintSourceRecord } from "./source";
+import { matterOf } from "./matter";
+import { measureImage } from "./image-pieces";
+import { frameSupportNetwork, type FrameCohort } from "./frame-support";
+import { measurePaint, paintBonds } from "./paint-pieces";
+import { planFrameContainment } from "./frame-containment";
+import { measureRule } from "./rule-pieces";
+import { notePreview } from "./preview";
 
 export type PiecesOptions = {
   tuning: PiecePhysics;
+  drawLimit?: () => number;
+  /** P2 candidate: split verified plain words into immutable grapheme atoms. */
+  letters?: boolean;
+  rules?: boolean;
+  images?: boolean;
+  paint?: boolean;
+  paintAvailable?(source: PaintSourceRecord): boolean;
+  paintFrames?(): boolean;
+  structureFrames?: boolean;
+  containmentFrames?: boolean;
+  detachedFrameSides?(el: Element): readonly PaintSourceRecord[];
+  frameMasked?(el: Element): boolean;
+  propPhysics?: PropPhysics;
+  imageOwner?(s: Solid): Element | null;
+  imageAvailable?(el: Element): boolean;
+  ruleMasked?(el: Element): boolean;
+  ruleOwner?(p: Platform): Element | null;
   read(): Reading;
   /** The article's block for a platform's blockId (the scanner's), or null. */
   blockRefOf(blockId: number): BlockRef | null;
@@ -40,12 +64,58 @@ export type LiveWord = LiveAtom & {
   snapshot: PropSnapshot;
   /** The platform (line) it sits on. */
   line: number;
+  sourceSolid?: number;
+  /** Stable scanner block owner for text masks, inherited by graphemes. */
+  textSource?: number;
+  /** P2: one original word per cohort; a missing interval always cuts the run. */
+  group?: string;
   /** What it was read from (finding 6): its nodes, its text, the geometry generation. */
   source: SourceRecord;
 };
 
+/** Turn a safe, single-node, left-to-right plain word into its actual glyph
+ * boxes. No guessing equal widths, no splitting a shaped/overlapping cluster.
+ * Null means retain P1 word behavior. Normalized/source offsets must match
+ * exactly, and every letter is measured before any of them is published. */
+export const letterAtoms = (word: LiveWord, generation: number, sx: number, sy: number): LiveWord[] | null => {
+  notePreview("ww-preview-letters");
+  const text = word.snapshot.text;
+  const range = word.ranges[0];
+  if (!text || text.length < 2 || text.length > 20 || !/^[A-Za-z0-9]+$/.test(text) ||
+      word.snapshot.style?.dir === "rtl" || word.ranges.length !== 1 || word.rects.length !== 1 ||
+      !range || range.startContainer !== range.endContainer || range.startContainer.nodeType !== 3 ||
+      range.toString() !== text || range.endOffset - range.startOffset !== text.length ||
+      word.interval.end - word.interval.start !== text.length || word.anchor.kind !== "text") return null;
+  const starts = graphemeStarts(text);
+  const result: LiveWord[] = [];
+  for (let i = 0; i < starts.length; i++) {
+    const start = starts[i]!, end = starts[i + 1] ?? text.length;
+    const glyph = range.cloneRange();
+    glyph.setStart(range.startContainer, range.startOffset + start);
+    glyph.setEnd(range.startContainer, range.startOffset + end);
+    const rects = [...glyph.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+    if (rects.length !== 1) return null;
+    const r = rects[0]!;
+    const b = { x: r.left + sx, y: r.top + sy, w: r.width, h: r.height };
+    if (!validHoleRect(b) || Math.abs(b.y - word.box.y) > 0.5 || Math.abs(b.h - word.box.h) > 0.5 ||
+        b.x < word.box.x - 0.5 || b.x + b.w > word.box.x + word.box.w + 0.5) return null;
+    const prev = result.at(-1);
+    if (prev && b.x < prev.box.x + prev.box.w - 0.5) return null;
+    const offset = word.interval.start + start;
+    const source = recordSource([glyph], generation);
+    result.push({
+      ...word, group: word.key, key: `${word.interval.block}:${offset}`,
+      interval: { block: word.interval.block, start: offset, end: word.interval.start + end },
+      anchor: { ...word.anchor, offset }, box: b, ranges: [glyph], rects: [b], source,
+      unchanged: () => sourceIntact(source, generation),
+      snapshot: { ...word.snapshot, text: text.slice(start, end), w: word.snapshot.w * b.w / word.box.w, h: word.snapshot.h * b.h / word.box.h },
+    });
+  }
+  return result.length > 1 ? result : null;
+};
+
 /** Words that came off the page in one body (a "loose" event), claimed for it. */
-export type Loosened = { body: number; words: LiveWord[] };
+export type Loosened = { body: number; words: LiveWord[]; batch?: number };
 
 export type PiecesStatus = {
   /** Attached words now, and loose bodies in the simulation. */
@@ -73,6 +143,7 @@ export const pieceOwner = (body: number) => `piece:${body}`;
 export const createPieces = (o: PiecesOptions) => {
   /** Live (attached) words by key (block fingerprint, copy and start offset). */
   const live = new Map<string, LiveWord>();
+  const materialPhysics = o.propPhysics ?? DEFAULT_PROP_PHYSICS;
   /** Words whose attachment cracked, and neighbour pairs cut: kept until the layout changes. */
   const cracked = new Set<string>();
   const cutPairs = new Set<string>();
@@ -149,7 +220,7 @@ export const createPieces = (o: PiecesOptions) => {
         if (word.end <= p.charStart || word.start < p.charStart || word.start >= p.charEnd) continue;
         const key = `${ref.fp}:${ref.occ}:${word.start}`;
         const interval: Interval = { block: `${ref.fp}:${ref.occ}`, start: word.start, end: word.end };
-        if (out.has(key) || o.ledger.ownerOf(interval) !== null) continue;
+        if (out.has(key) || (!o.letters && o.ledger.ownerOf(interval) !== null)) continue;
         const anchor: Anchor = { kind: "text", block: ref, offset: word.start };
         const parts = textPieces(reading, anchor, word.start, word.end);
         if (parts.length === 0 || parts.some((t) => t.node.parentElement?.closest(NOT_PLAIN))) continue;
@@ -171,7 +242,7 @@ export const createPieces = (o: PiecesOptions) => {
         const b: PageBox = { x: box.x0 + sx, y: box.y0 + sy, w: box.x1 - box.x0, h: box.y1 - box.y0 };
         // One line only: a word broken over two lines would be one body in two places.
         if (rects.some((r) => r.y + r.h / 2 < b.y + b.h / 4 || r.y + r.h / 2 > b.y + (3 * b.h) / 4)) continue;
-        if (b.x < z.x || b.x + b.w > z.x + z.w || b.y < z.y || b.y + b.h > z.y + z.h || o.taken(b)) continue;
+        if (b.x < z.x || b.x + b.w > z.x + z.w || b.y < z.y || b.y + b.h > z.y + z.h || (!o.letters && o.taken(b))) continue;
         const holder = parts[0]!.node.parentElement;
         if (!holder) continue;
         const target: GrabTarget = { kind: "word", el: holder, box: b, anchor, text: block.text.slice(word.start, word.end), word: { start: word.start, end: word.end } };
@@ -179,7 +250,7 @@ export const createPieces = (o: PiecesOptions) => {
         if (!snapshot) continue;
         const source = recordSource(ranges, generation);
         const unchanged = () => sourceIntact(source, generation); // DOM only, no layout read
-        out.set(key, { key, interval, unchanged, anchor, box: b, ranges, rects, snapshot, line: p.id, source });
+        out.set(key, { key, interval, unchanged, anchor, box: b, ranges, rects, snapshot, line: p.id, source, ...(p.source !== undefined ? { textSource: p.source } : {}) });
       }
     }
     const d = (t: LiveWord) => Math.hypot(t.box.x + t.box.w / 2 - c.x, t.box.y + t.box.h / 2 - c.y);
@@ -188,6 +259,8 @@ export const createPieces = (o: PiecesOptions) => {
 
   /** Every attached compound out of the simulation (those a fracture split off too). */
   const dropCompounds = (physics: Physics | null) => {
+    if (__PHYSICS_PREVIEW__ && o.structureFrames) physics?.setSupportNetworks([]);
+    if (__PHYSICS_PREVIEW__ && o.containmentFrames) physics?.setContainments([]);
     for (const id of physics?.compounds().attached ?? []) physics!.removeCompound(id);
   };
 
@@ -202,36 +275,152 @@ export const createPieces = (o: PiecesOptions) => {
     },
     /**
      * Reads the zone and makes its words live (in the task after the frame: reads
-     * layout): every attached compound is rebuilt from scratch, one per run of words on
-     * a line no more than neighbourGapEm apart and not cut, each word's cracked
-     * attachment remembered.
+     * layout): plan the desired matter first, then reconcile exact matches in the solver.
+     * Retain unchanged bodies, and remember cracked attachments and cut boundaries.
      */
     read(physics: Physics, level: Level, w: Wizard, emPx: number) {
       const t0 = performance.now();
+      const plannedLive = new Map<string, LiveWord>();
+      physics.activateMatter((activation) => {
+        const words = wordsIn(level, w).slice(0, o.tuning.maxPieces);
+        const wanted: LiveWord[] = [];
+        const containedWords = new Set<string>();
+        if (__PHYSICS_PREVIEW__ && (o.images || o.paint)) {
+          const zone = zoneOf(w), c = centreOf(w);
+          const solids = level.solidsIn(zone.x, zone.y, zone.x + zone.w, zone.y + zone.h);
+          const distance = (s: Solid) => Math.hypot(Math.max(s.x - c.x, c.x - s.x - s.w, 0), Math.max(s.y - c.y, c.y - s.y - s.h, 0));
+          let n = 0;
+          const frames = o.paint && o.paintFrames?.() === true;
+          const frameCohorts = new Map<number, FrameCohort[]>();
+          const admit = (group: LiveWord[]) => {
+            if (!group.length || n + group.length > Math.floor(o.tuning.maxPieces / 3) ||
+                group.some((a) => plannedLive.has(a.key) || o.ledger.ownerOf(a.interval) !== null ||
+                  (isPaintSource(a.source) ? o.paintAvailable?.(a.source) === false : o.taken(a.box)))) return false;
+            const { atoms, assembly } = matterOf(group, materialPhysics, o.tuning);
+            const compound = activation.addCompound(atoms, undefined, assembly);
+            if (compound === null) return false;
+            const source = group[0]?.source;
+            if (o.structureFrames && source && isPaintSource(source) && source.frame) {
+              const cohorts = frameCohorts.get(source.sourceId) ?? [];
+              cohorts.push({ source, compound, keys: group.map((a) => a.key) });
+              frameCohorts.set(source.sourceId, cohorts);
+            }
+            for (const a of group) plannedLive.set(a.key, { ...a, unchanged: () => sourceIntact(a.source, generation) });
+            n += group.length;
+            return true;
+          };
+          for (const solid of solids.sort((a,b) => distance(a) - distance(b) || a.id - b.id)) {
+            const el = o.imageOwner?.(solid);
+            if (!el || o.imageAvailable?.(el) === false) continue;
+            const image = o.images ? measureImage(el, solid, generation, emPx, materialPhysics.density.image) : [];
+            const group = image.length ? image : o.paint ? measurePaint(el, solid, generation, emPx, frames, o.frameMasked?.(el) === true) : [];
+            admit(group);
+          }
+          // Thin horizontal frame sides are one-way rule platforms. They share
+          // the same paint ledger, mask, material and cohort path as solid sides.
+          if (frames) {
+            const rules = level.platformsIn(zone.x, zone.y, zone.x + zone.w, zone.y + zone.h).filter((p) => p.kind === "rule" && !level.holed(p));
+            const d = (p: Platform) => Math.hypot(Math.max(p.x0 - c.x, c.x - p.x1, 0), p.y - c.y);
+            for (const p of rules.sort((a,b) => d(a) - d(b) || a.id - b.id)) {
+              if (n + 3 > Math.floor(o.tuning.maxPieces / 3)) break;
+              const el = o.ruleOwner?.(p);
+              if (!el || o.imageAvailable?.(el) === false) continue;
+              admit(measurePaint(el, p, generation, emPx, true, o.frameMasked?.(el) === true));
+            }
+          }
+          if (o.structureFrames) {
+            const discard = (cohorts: readonly FrameCohort[]) => {
+              for (const c of cohorts) {
+                activation.removeCompound(c.compound);
+                for (const key of c.keys) plannedLive.delete(key);
+              }
+            };
+            const networks = [];
+            const tryContainment = (cohorts: readonly FrameCohort[]) => {
+              if (!o.containmentFrames || o.detachedFrameSides?.(cohorts[0]!.source.el).length) return false;
+              const shell = cohorts.flatMap((c) => c.keys.map((key) => plannedLive.get(key)!));
+              const plan = planFrameContainment(shell, words, generation, (a) =>
+                o.ledger.ownerOf(a.interval) === null &&
+                (isPaintSource(a.source) ? o.paintAvailable?.(a.source) !== false : !plannedLive.has(a.key) && !o.taken(a.box)), letterAtoms, o.drawLimit?.());
+              if (!plan || plannedLive.size + plan.cargo.length > o.tuning.maxPieces ||
+                  plan.cargo.some((w) => cracked.has(w.key))) return false;
+              const release = (count: number): MatterAssembly => ({ propKind: "word",
+                fracture: { mode: "release", count, threshold: { basis: "contact-attachment" } } });
+              const shellAtoms = plan.shell.flatMap((w) => matterOf([w], materialPhysics, o.tuning).atoms);
+              if (!activation.contain(cohorts.map(c=>c.compound), {
+                atoms: shellAtoms, assembly: { ...release(shellAtoms.length), geometry: "fixtures", bonds: paintBonds(plan.shell) },
+              }, plan.cargo.map(w=>({ atoms: matterOf([w], materialPhysics, o.tuning).atoms, assembly: release(1) })), plan.cavity)) return false;
+              for (const w of plan.cargo) plannedLive.set(w.key, { ...w, unchanged: () => sourceIntact(w.source, generation) });
+              for (const k of plan.wordKeys) containedWords.add(k);
+              return true;
+            };
+            for (const cohorts of frameCohorts.values()) {
+              const network = frameSupportNetwork(cohorts, o.detachedFrameSides?.(cohorts[0]!.source.el) ?? []);
+              if (network) { if (!tryContainment(cohorts)) networks.push(network); }
+              else discard(cohorts); // merged, unmeasured, or outside the budget: no speculative collapse
+            }
+            if (!activation.setSupportNetworks(networks)) {
+              const attached = new Set(activation.compounds().attached);
+              for (const cohorts of frameCohorts.values()) discard(cohorts.filter((c) => attached.has(c.compound)));
+            }
+          }
+        }
+        const remaining = o.tuning.maxPieces - plannedLive.size;
+        if (__PHYSICS_PREVIEW__ && o.rules) {
+          const zone = zoneOf(w);
+          const platforms = level.platformsIn(zone.x, zone.y, zone.x + zone.w, zone.y + zone.h).filter((p) => p.kind === "rule" && p.source !== undefined);
+          // The scanner already knows the actual owner, including CSS borders.
+          // Admit a full three-atom cohort, never partial geometry or extra budget.
+          const c = centreOf(w);
+          const distance = (p: Platform) => Math.hypot(Math.max(p.x0 - c.x, c.x - p.x1, 0), p.y - c.y);
+          for (const p of platforms.sort((a, b) => distance(a) - distance(b) || a.id - b.id)) {
+            if (wanted.length + 3 > Math.min(remaining, Math.floor(o.tuning.maxPieces / 3))) break;
+            const el = o.ruleOwner?.(p);
+            if (!el) continue;
+            const group = measureRule(el, p, zone, generation, o.ruleMasked?.(el) ?? false, emPx);
+            if (group.length !== 3 || group.some((a) => o.ledger.ownerOf(a.interval) !== null || o.taken(a.box))) continue;
+            for (const a of group) wanted.push({ ...a, unchanged: () => sourceIntact(a.source, generation) });
+          }
+        }
+        if (__PHYSICS_PREVIEW__ && o.letters) {
+          // Nearest whole cohorts first. Count glyphs, not words, and do not
+          // admit a partial cohort just to fill the final few fixture slots.
+          const view = o.read().doc.defaultView;
+          for (const word of words) {
+            if (containedWords.has(word.key)) continue;
+            const group = letterAtoms(word, generation, view?.scrollX ?? 0, view?.scrollY ?? 0) ?? [{ ...word, group: word.key }];
+            const available = group.filter((a) => o.ledger.ownerOf(a.interval) === null && !o.taken(a.box));
+            if (wanted.length + available.length > remaining) continue;
+            for (const a of available) wanted.push({ ...a, unchanged: () => sourceIntact(a.source, generation) });
+            if (wanted.length === remaining) break;
+          }
+        } else wanted.push(...words.slice(0, remaining - wanted.length));
+        const byLine = new Map<number, LiveWord[]>();
+        for (const x of wanted) byLine.set(x.line, [...(byLine.get(x.line) ?? []), x]);
+        for (const line of [...byLine.keys()].sort((a, b) => a - b)) {
+          const words = byLine.get(line)!.sort((a, b) => a.box.x - b.box.x);
+          let run: LiveWord[] = [];
+          const flush = () => {
+            if (run.length === 0) return;
+            const { atoms, assembly } = matterOf(run, materialPhysics, o.tuning);
+            const id = activation.addCompound(atoms, run.map((x) => isRuleSource(x.source) || !cracked.has(x.key)), assembly);
+            if (id !== null) for (const x of run) plannedLive.set(x.key, x);
+            run = [];
+          };
+          for (const x of words) {
+            const prev = run.at(-1);
+            if (prev && (x.box.x - (prev.box.x + prev.box.w) > o.tuning.neighbourGapEm * emPx ||
+                (!isRuleSource(x.source) && cutPairs.has(pairKey(prev.key, x.key))) ||
+                ((o.letters || isRuleSource(x.source)) && (prev.group !== x.group || prev.interval.end !== x.interval.start)))) flush();
+            run.push(x);
+          }
+          flush();
+        }
+      });
+      live.clear();
+      for (const [key, word] of plannedLive) live.set(key,word);
       dirty = false;
       readAt = centreOf(w);
-      dropCompounds(physics);
-      live.clear();
-      const wanted = wordsIn(level, w).slice(0, o.tuning.maxPieces);
-      const byLine = new Map<number, LiveWord[]>();
-      for (const x of wanted) byLine.set(x.line, [...(byLine.get(x.line) ?? []), x]);
-      for (const line of [...byLine.keys()].sort((a, b) => a - b)) {
-        const words = byLine.get(line)!.sort((a, b) => a.box.x - b.box.x);
-        let run: LiveWord[] = [];
-        const flush = () => {
-          if (run.length === 0) return;
-          const atoms: NewAtom[] = run.map((x) => ({ key: x.key, x: x.box.x + x.box.w / 2, y: x.box.y + x.box.h / 2, w: x.box.w, h: x.box.h }));
-          const id = physics.addCompound(atoms, run.map((x) => !cracked.has(x.key)));
-          if (id !== null) for (const x of run) live.set(x.key, x);
-          run = [];
-        };
-        for (const x of words) {
-          const prev = run.at(-1);
-          if (prev && (x.box.x - (prev.box.x + prev.box.w) > o.tuning.neighbourGapEm * emPx || cutPairs.has(pairKey(prev.key, x.key)))) flush();
-          run.push(x);
-        }
-        flush();
-      }
       counts.reads++;
       counts.lastReadMs = performance.now() - t0;
     },
@@ -263,7 +452,7 @@ export const createPieces = (o: PiecesOptions) => {
           }
           loose.set(e.id, words as LiveWord[]);
           counts.freed += words.length;
-          loosened.push({ body: e.id, words: words as LiveWord[] });
+          loosened.push({ body: e.id, words: words as LiveWord[], ...(e.batch !== undefined ? { batch: e.batch } : {}) });
         } else {
           const from = loose.get(e.from);
           // Split off a body that was refused (this step or before): refused too, never an orphan.
@@ -298,9 +487,29 @@ export const createPieces = (o: PiecesOptions) => {
      * checks has the zone read again. DOM reads only, never layout: inside the frame.
      */
     admissible(sheet: boolean): Set<string> {
-      const { admissible, failed } = admissibleOf(live.values(), { ledger: o.ledger, sheet, generation });
+      const candidates = [...live.values()].filter((w) => isPaintSource(w.source) ? !(o.structureFrames && dirty && w.source.frame) && o.paintAvailable?.(w.source) !== false && o.imageAvailable?.(w.source.el) !== false : !isImageSource(w.source) || o.imageAvailable?.(w.source.el) !== false);
+      const { admissible, failed } = admissibleOf(candidates, { ledger: o.ledger, sheet, generation });
       if (failed.length > 0) dirty = true;
       return admissible;
+    },
+    /** Exact cached source-rectangle costs (no layout reads); malformed geometry is inadmissible. */
+    rectCosts(admissible: Set<string>): Map<string, number> {
+      const costs = new Map<string, number>();
+      for (const key of admissible) {
+        const word = live.get(key);
+        if (!word || !word.rects.length || !word.rects.every(validHoleRect)) admissible.delete(key);
+        else costs.set(key, isPaintSource(word.source) ? 0 : isImageSource(word.source) ? 1 : word.rects.length);
+      }
+      return costs;
+    },
+    /** Surface cohorts publish one mask, not one per tile. Paint has no pooled catcher. */
+    rectGroups(admissible: ReadonlySet<string>): Map<string, string> {
+      const groups = new Map<string, string>();
+      for (const key of admissible) {
+        const source = live.get(key)?.source;
+        if (source && (isImageSource(source) || isPaintSource(source))) groups.set(key, `surface:${source.group}`);
+      }
+      return groups;
     },
     /** The page changed in a way that can move words (a mutation, a resize, a style or font change): no word read before may break until read again. */
     geometryChanged() {

@@ -85,7 +85,96 @@ const shown = (doc: Document, el: Element): boolean => {
  * The block character under a document point, snapped to a whole grapheme; a box
  * anchor for a block without text (a figure); null outside every block.
  */
-export const anchorAt = (reading: Reading, point: PagePoint): Anchor | null => {
+export const anchorAt = (reading: Reading, point: PagePoint): Anchor | null => searchAt(reading, point, reading.blocks);
+
+/**
+ * The blocks' boxes, top and bottom in document px (scrolling the page doesn't move
+ * them), measured once for the outline preview (anchorFrom) and kept until `forget`:
+ * the caller forgets them whenever the layout may have changed (every rescan trigger,
+ * a scroll inside the page) and on a new reading.
+ */
+export type BlockExtents = { readonly reading: Reading; forget(): void; near(y: number, margin: number): NormBlock<Node>[] };
+
+export const blockExtents = (reading: Reading): BlockExtents => {
+  let top: Float64Array | null = null;
+  let bottom: Float64Array | null = null;
+  const measure = () => {
+    const sy = scroll(reading.doc).y;
+    const n = reading.blocks.length;
+    top = new Float64Array(n).fill(Number.NaN);
+    bottom = new Float64Array(n).fill(Number.NaN);
+    reading.blocks.forEach((block, i) => {
+      const el = block.el as Element | undefined;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      if (!hasArea(r)) return;
+      top![i] = r.top + sy;
+      bottom![i] = r.bottom + sy;
+    });
+  };
+  return {
+    reading,
+    forget() {
+      top = bottom = null;
+    },
+    /** The blocks, in reading order, whose box spans document height `y` give or take `margin` px. */
+    near(y, margin) {
+      if (!top || !bottom) measure();
+      const out: NormBlock<Node>[] = [];
+      for (let i = 0; i < top!.length; i++) if (y >= top![i]! - margin && y <= bottom![i]! + margin) out.push(reading.blocks[i]!);
+      return out;
+    },
+  };
+};
+
+/**
+ * anchorAt for the outline preview (ruling 4 on #203), which runs every frame the
+ * target or the pointer moves: the hit element's block first, then the full search.
+ * - When a line of the innermost block holding `hit` is under the point, that block
+ *   is the one anchorAt picks, and only it is measured.
+ * - Otherwise anchorAt's search, over the blocks whose remembered box (`extents`)
+ *   spans the point's height with 2 px to spare, each measured again: on an unchanged
+ *   layout, the blocks anchorAt itself would look at (a page has thousands of blocks;
+ *   one to three span a point).
+ * Nothing it returns is saved or sent: saved anchors and grabs keep anchorAt. S11 and
+ * the probe's lookup check hold the two equal.
+ */
+export const anchorFrom = (reading: Reading, point: PagePoint, hit: Element | null, extents: BlockExtents): Anchor | null => {
+  const byEl = blocksByEl(reading);
+  let block: NormBlock<Node> | undefined;
+  for (let el: Element | null = hit; el && !block; el = el.parentElement) block = byEl.get(el);
+  if (block?.text && block.spans?.length) {
+    const { x: sx, y: sy } = scroll(reading.doc);
+    const cx = point.x - sx;
+    const cy = point.y - sy;
+    const range = reading.doc.createRange();
+    const el = block.el as Element;
+    const rect = el.getBoundingClientRect();
+    if (hasArea(rect) && cy >= rect.top - 0.5 && cy <= rect.bottom + 0.5 && block.spans.some((s) => spanRects(range, s).some((r) => contains(r, cx, cy))) && shown(reading.doc, el)) {
+      const at = charNear(range, block, cx, cy);
+      if (at) {
+        const offset = Math.min(at.span.norm[at.k] ?? 0, block.text.length - 1);
+        return { kind: "text", block: blockRef(block), offset: snapToGrapheme(block.text, offset, textBreaks(block)) };
+      }
+    }
+  }
+  return searchAt(reading, point, extents.reading === reading ? extents.near(point.y, 2) : reading.blocks);
+};
+
+const blockOfEl = new WeakMap<Reading, Map<Element, NormBlock<Node>>>();
+/** The reading's blocks by their element: the first block of each (built once per reading). */
+const blocksByEl = (reading: Reading): Map<Element, NormBlock<Node>> => {
+  let m = blockOfEl.get(reading);
+  if (!m) {
+    m = new Map();
+    for (const b of reading.blocks) if (b.el && !m.has(b.el as Element)) m.set(b.el as Element, b);
+    blockOfEl.set(reading, m);
+  }
+  return m;
+};
+
+/** anchorAt's search, over `blocks` (in reading order). */
+const searchAt = (reading: Reading, point: PagePoint, blocks: readonly NormBlock<Node>[]): Anchor | null => {
   const { x: sx, y: sy } = scroll(reading.doc);
   const cx = point.x - sx;
   const cy = point.y - sy;
@@ -96,7 +185,7 @@ export const anchorAt = (reading: Reading, point: PagePoint): Anchor | null => {
   // text can overflow its box sideways (a hanging indent in a citation list).
   let textHit: { block: NormBlock<Node>; area: number } | undefined;
   let boxHit: { block: NormBlock<Node>; area: number; rect: DOMRect } | undefined;
-  for (const block of reading.blocks) {
+  for (const block of blocks) {
     const el = block.el as Element | undefined;
     if (!el) continue;
     const rect = el.getBoundingClientRect();

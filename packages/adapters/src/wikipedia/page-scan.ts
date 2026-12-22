@@ -84,6 +84,11 @@ export const createPageScanner = (o: PageScannerOptions): PageScanner => {
       rest?.rescan();
       restart();
     },
+    remeasure() {
+      article.remeasure();
+      rest?.remeasure();
+      restart();
+    },
     setFocus(y) {
       article.setFocus(y);
       rest?.setFocus(y);

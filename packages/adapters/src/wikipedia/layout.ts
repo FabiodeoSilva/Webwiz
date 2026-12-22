@@ -185,7 +185,7 @@ export const groupLines = (fragments: readonly Fragment[]): Line[] => {
 // a reflow and not a stranger in its place (B2-05).
 const sourceIds = new WeakMap<Element, number>();
 let nextSource = 1;
-const sourceOf = (el: Element | undefined): number | undefined => {
+export const sourceOf = (el: Element | undefined): number | undefined => {
   if (!el) return undefined;
   let id = sourceIds.get(el);
   if (id === undefined) sourceIds.set(el, (id = nextSource++));
@@ -381,7 +381,21 @@ const MIN_THICKNESS_PX = 1;
  * anything; around text, a thin solid per visible border side (the text inside
  * keeps its own lines).
  */
-export const boxSolids = (r: Box, drawn: Drawn, hasText: boolean): SolidInput[] => {
+/** Uniform flat frame candidate. Original colors/widths remain readable when
+ * our border-image mask is active; visual admission happens in the game. */
+export type FrameWidths = readonly [number, number, number, number];
+export const flatFrameWidths = (cs: CSSStyleDeclaration): FrameWidths | null => {
+  const widths: FrameWidths = [Number.parseFloat(cs.borderTopWidth), Number.parseFloat(cs.borderRightWidth), Number.parseFloat(cs.borderBottomWidth), Number.parseFloat(cs.borderLeftWidth)];
+  const styles = [cs.borderTopStyle, cs.borderRightStyle, cs.borderBottomStyle, cs.borderLeftStyle];
+  const colors = [cs.borderTopColor, cs.borderRightColor, cs.borderBottomColor, cs.borderLeftColor];
+  const active = widths.flatMap((w, i) => w > 0 ? [i] : []);
+  if (active.length < 2 || widths.some((w) => !Number.isFinite(w) || (w > 0 && w < 1)) ||
+      cs.borderRadius !== "0px" || active.some((i) => styles[i] !== "solid" || colors[i] !== colors[active[0]!] ||
+        !/^rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)$/.test(colors[i]!))) return null;
+  return widths;
+};
+
+export const boxSolids = (r: Box, drawn: Drawn, hasText: boolean, partitionFrame = false): SolidInput[] => {
   const w = r.right - r.left;
   const h = r.bottom - r.top;
   if (!(w > 0 && h > 0)) return [];
@@ -392,8 +406,12 @@ export const boxSolids = (r: Box, drawn: Drawn, hasText: boolean): SolidInput[] 
   const out: SolidInput[] = [];
   if (drawn.top > 0) out.push({ x: r.left, y: r.top, w, h: t(drawn.top), blockId: -1 });
   if (drawn.bottom > 0) out.push({ x: r.left, y: r.bottom - t(drawn.bottom), w, h: t(drawn.bottom), blockId: -1 });
-  if (drawn.left > 0) out.push({ x: r.left, y: r.top, w: t(drawn.left), h, blockId: -1 });
-  if (drawn.right > 0) out.push({ x: r.right - t(drawn.right), y: r.top, w: t(drawn.right), h, blockId: -1 });
+  // Horizontal strokes own both corners; vertical strokes own only the middle.
+  const trimTop = partitionFrame && drawn.top > 0 ? t(drawn.top) : 0;
+  const trimBottom = partitionFrame && drawn.bottom > 0 ? t(drawn.bottom) : 0;
+  const sideHeight = h - trimTop - trimBottom;
+  if (drawn.left > 0 && sideHeight > 0) out.push({ x: r.left, y: r.top + trimTop, w: t(drawn.left), h: sideHeight, blockId: -1 });
+  if (drawn.right > 0 && sideHeight > 0) out.push({ x: r.right - t(drawn.right), y: r.top + trimTop, w: t(drawn.right), h: sideHeight, blockId: -1 });
   return out;
 };
 
@@ -520,6 +538,8 @@ export type ScannerOptions = {
    * around the article has laid-out hidden menus (Vector's tools menu) that must not become surfaces.
    */
   visibleOnly?: boolean;
+  /** Preview: give uniform frame corners one geometric owner. */
+  partitionFrames?: boolean;
 };
 
 export type Scanner = {
@@ -540,6 +560,11 @@ export type Scanner = {
   setDensity(density: PlatformDensity): void;
   /** Re-measures everything, nearest the viewport first (layout changed); the text is kept. */
   rescan(): void;
+  /**
+   * Like rescan, but trusts no block's old box: every line is read again (an appearance
+   * change can move lines inside a block whose outer box stayed put). The text is kept.
+   */
+  remeasure(): void;
   /**
    * Where to scan next: blocks nearest this height (document px) go first
    * (ruling 3 on the week 2 report: the frontier stays ahead of the wizard).
@@ -781,7 +806,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
       useDensity = "B";
     }
     const options = { blockId: (o.blockBase ?? 0) + b.index, textLength: b.text.length, density: useDensity, scrollX: 0, scrollY: 0 };
-    const found = geometryOf(density) === "visible" && b.spans ? visiblePlatforms(groupLines(parts), parts, options) : blockPlatforms(groupLines(parts), options);
+    const found = (geometryOf(density) === "visible" && b.spans ? visiblePlatforms(groupLines(parts), parts, options) : blockPlatforms(groupLines(parts), options)).map((p) => ({ ...p, source: sourceOf(elementOf(b)) }));
     const clipped =
       geometryOf(density) === "visible"
         ? found.filter((p) => p.x1 > 0 && p.x0 < pageWidth).flatMap((p) => clipToSolidsAll(p, solids)) // text placed off the page isn't drawn
@@ -829,10 +854,14 @@ export const createScanner = (o: ScannerOptions): Scanner => {
             continue;
           }
           layoutReads++; // the computed style (style, not layout, but counted as a read of the page)
-          const drawn = drawnBy(o.win.getComputedStyle(el) as unknown as StyleLike, pageBackground as string);
+          const cs = o.win.getComputedStyle(el);
+          const drawn = drawnBy(cs as unknown as StyleLike, pageBackground as string);
           if (!drawn || !(drawn.background || drawn.top || drawn.right || drawn.bottom || drawn.left)) continue;
           layoutReads++;
-          for (const solid of boxSolids(toDoc(el.getBoundingClientRect()), drawn, holdsText(el))) addSolid(solid, el);
+          const box = toDoc(el.getBoundingClientRect());
+          const frame = o.partitionFrames && !el.closest("a, button, label, form, [contenteditable]:not([contenteditable=false]), table") ? flatFrameWidths(cs) : null;
+          const partition = !!frame && frame[0] + frame[2] < box.bottom - box.top && frame[1] + frame[3] < box.right - box.left;
+          for (const solid of boxSolids(box, drawn, holdsText(el), partition)) addSolid(solid, el);
         }
         return true;
       }
@@ -984,6 +1013,10 @@ export const createScanner = (o: ScannerOptions): Scanner => {
         const p = platforms.get(b.index);
         return p ? [[b.index, { rect, platforms: p }] as const] : [];
       }));
+      startMeasuring();
+    },
+    remeasure: () => {
+      previous = new Map();
       startMeasuring();
     },
     setFocus: (y) => {

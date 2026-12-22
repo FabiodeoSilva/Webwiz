@@ -7,10 +7,31 @@ import { defineConfig } from "wxt";
  */
 const label = process.env["WEBWIZ_BUILD_LABEL"];
 
+/**
+ * The physics preset (owner decision, 2026-12-22): `p1`, what players get, or
+ * `preview`, every preview kind on (letters, rules, images, paint, frames, structures,
+ * containment, the lab). One compile-time constant, `__PHYSICS_PREVIEW__`, is checked at
+ * each call site, so a p1 build carries none of the preview code (release-marker gate).
+ */
+export const PHYSICS_PRESETS = ["p1", "preview"] as const;
+const preset = process.env["WEBWIZ_PHYSICS"] ?? "p1";
+if (!(PHYSICS_PRESETS as readonly string[]).includes(preset)) throw new Error(`WEBWIZ_PHYSICS must be p1 or preview, not "${preset}"`);
+const preview = preset === "preview";
+
 // The manifest must come out equivalent to the extension doc, Section 3.
 // The permissions gate (tools/gates/permissions.ts) checks the built manifest.
 export default defineConfig({
   manifestVersion: 3,
+  // The extension-owned lab is visible as Options only in preview playtest builds.
+  // Omit its entire entrypoint before bundling in every other build.
+  hooks: {
+    "entrypoints:found": (wxt, infos) => {
+      if (wxt.config.mode === "production" && preview) throw new Error("a release build is always the p1 preset");
+      if (wxt.config.mode === "playtest" && preview) return;
+      for (let i = infos.length - 1; i >= 0; i--) if (infos[i]!.name === "options") infos.splice(i, 1);
+    },
+  },
+  vite: () => ({ define: { __PHYSICS_PREVIEW__: JSON.stringify(preview) } }),
   // The e2e suite builds a second copy with injected latency into its own folder.
   outDir: process.env["WEBWIZ_OUT_DIR"] ?? ".output",
   manifest: {

@@ -7,11 +7,29 @@ import { DEFAULT_PIECE_PHYSICS, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING } from "@we
 import { seededRng } from "@webwiz/protocol";
 import { FIXED_DT, buildLevel, createPhysics, createWorld, groundOf, step, type PlatformInput, type StrikeRecord } from "@webwiz/sim";
 import { claimGrab, claimLoose, createLedger, type LiveAtom } from "../lib/ledger";
-import { publishBody } from "../lib/fracture";
+import { publishBody, publishCohorts } from "../lib/fracture";
 import { healAtCap, healOnEpoch, useOf, type Box } from "../lib/piece-heal";
 import { createPieces } from "../lib/pieces";
+import { sameLayout } from "../lib/same-layout";
+import { fitsFrameRelease } from "../lib/frame-containment";
+
+it("admits only cargo that can release together with the whole frame", () => {
+  expect(fitsFrameRelease(12, 18, 30)).toBe(true);
+  expect(fitsFrameRelease(12, 19, 30)).toBe(false);
+  expect(fitsFrameRelease(12, 20, 30)).toBe(false);
+  expect(fitsFrameRelease(9, 21, 30)).toBe(true);
+});
 
 const levelOf = (platforms: PlatformInput[]) => buildLevel({ platforms, solids: [], width: 1200, height: 1000, contentEmPx: 16 });
+
+it("reuses a measured layout only with matching support, source and offsets", () => {
+  const p: PlatformInput = { x0: 10, x1: 100, y: 50, blockId: 2, source: 9, charStart: 0, charEnd: 7, kind: "line" };
+  const level = levelOf([p]);
+  expect(sameLayout(level, levelOf([{ ...p }]))).toBe(true);
+  for (const change of [{ y: 51 }, { source: 10 }, { charStart: 1 }, { blockId: 3 }]) {
+    expect(sameLayout(level, levelOf([{ ...p, ...change }]))).toBe(false);
+  }
+});
 
 /** Three words on a line, attached as one compound, and the ledger's view of them. */
 const line = () => {
@@ -22,7 +40,7 @@ const line = () => {
     { key: "b", x: 466, w: 44, start: 5, end: 10 },
     { key: "c", x: 518, w: 48, start: 11, end: 17 },
   ];
-  physics.addCompound(words.map((w) => ({ key: w.key, x: w.x, y: 311, w: w.w, h: 18 })));
+  physics.addCompound(words.map((w) => ({ key: w.key, x: w.x, y: 311, w: w.w, h: 18, sourceSpan: { block: "f:0", start: w.start, end: w.end } })));
   const live = new Map<string, LiveAtom>(words.map((w) => [w.key, { key: w.key, interval: { block: "f:0", start: w.start, end: w.end } }]));
   return { physics, live, ledger: createLedger(), words };
 };
@@ -244,4 +262,70 @@ describe("A1: atomic fracture on the host's side (decision record after #161, fi
       ["b", "view b"],
     ]);
   });
+});
+
+it("rolls back every opened cohort when a late structural mask fails",()=>{
+  const words=["a:0","b:0","a:1","b:1"];
+  const key=(w:string)=>w.split(":")[0]!;
+  const opened=new Set<number>(); const views:string[]=[];
+  let next=1;
+  const out=publishCohorts(words,{key,valid:(g)=>g.length===2,
+    open:(g)=>key(g[0]!)==="b"?null:(opened.add(next),next++),
+    close:(h)=>opened.delete(h),view:(w)=>(views.push(w),w)});
+  expect(out).toBeNull();expect(opened.size).toBe(0);expect(views).toEqual([]);
+  const success=publishCohorts(words,{key,valid:(g)=>g.length===2,open:()=>next++,close:()=>{},view:(w)=>w});
+  expect(success?.map((a)=>a.word)).toEqual(words);
+  expect(success?.map((a)=>a.hole)).toEqual([2,3,2,3]);
+});
+
+it("refuses an ordinary grab over protected containment cargo before claiming or removing any overlapping atom", () => {
+  const ledger = createLedger();
+  const live = new Map<string, LiveAtom>([
+    ["a", { key: "a", interval: { block: "f:0", start: 0, end: 1 } }],
+    ["b", { key: "b", interval: { block: "f:0", start: 1, end: 2 }, grabProtected: true }],
+  ]);
+  const removed: string[] = [];
+  expect(claimGrab(ledger, live, { takeAtoms: (keys) => (removed.push(...keys), true) }, "grab", { block: "f:0", start: 0, end: 2 })).toBe(false);
+  expect(ledger.size()).toBe(0);
+  expect(live.size).toBe(2);
+  expect(removed).toEqual([]);
+});
+
+it("rolls back a refused multi-atom extraction without losing an earlier owner claim or any live atom", () => {
+  const { ledger, live, physics } = line();
+  const old = { block: "other", start: 0, end: 3 };
+  ledger.claim("grab", [old]);
+  const affected = { block: "f:0", start: 0, end: 10 };
+  expect(claimGrab(ledger, live, { takeAtoms: (keys) => {
+    expect(keys).toEqual(["a", "b"]);
+    expect(ledger.ownerOf(affected)).toBe("grab");
+    return false;
+  } }, "grab", affected)).toBe(false);
+  expect(ledger.ownerOf(affected)).toBeNull();
+  expect(ledger.ownerOf(old)).toBe("grab");
+  expect([...live.keys()]).toEqual(["a", "b", "c"]);
+  expect(claimGrab(ledger, live, physics, "grab", affected)).toBe(true);
+  expect([...live.keys()]).toEqual(["c"]);
+});
+
+it("S2b whole-image extraction and tiled fracture share one source claim",()=>{
+  const {physics,ledger}=line();
+  const atoms=Array.from({length:4},(_,i)=>({key:`image:${i}`,x:100+20*(i%2),y:100+20*Math.floor(i/2),w:20,h:20,
+    sourceSpan:{block:"image:1",start:i,end:i+1}}));
+  const id=physics.addCompound(atoms,undefined,{propKind:"image",fracture:{mode:"shatter",count:4,threshold:{basis:"contact-attachment"}}})!;
+  const live=new Map<string,LiveAtom>(atoms.map(a=>[a.key,{key:a.key,interval:a.sourceSpan}]));
+  expect(physics.takeAtoms([atoms[0]!.key])).toBe(false);
+  expect(physics.atoms(id)).toHaveLength(4);
+  const span={block:"image:1",start:0,end:16};
+  expect(claimGrab(ledger,live,physics,"whole",span)).toBe(true);
+  expect(live.size).toBe(0);
+  expect(physics.compounds().attached).not.toContain(id);
+  const body=physics.addProp({kind:"image",x:110,y:110,w:40,h:40,matter:{key:"whole",sourceSpan:span}})!;
+  expect(body).not.toBeNull();
+  expect(physics.addCompound(atoms)).toBeNull();
+  expect(ledger.ownerOf(atoms[3]!.sourceSpan)).toBe("whole");
+  physics.removeProp(body);
+  ledger.release("whole");
+  expect(physics.addCompound(atoms)).not.toBeNull();
+  expect(ledger.ownerOf(span)).toBeNull();
 });

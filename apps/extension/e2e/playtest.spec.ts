@@ -52,3 +52,39 @@ test("the tuning panel switches the preset live, and the game leaves its keys al
   await page.screenshot({ path: "test-results/playtest-tools.png" });
   expect(await gameStatus(serviceWorker, TOASTER)).not.toBeNull();
 });
+
+test("the private physics lab summons the real animated Jay and resets chambers", async ({ context, serviceWorker }) => {
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const id = new URL(serviceWorker.url()).host;
+  const status = () => page.evaluate(() => (globalThis as unknown as { __webwizGame?: import("../lib/game-instance").GameInstance }).__webwizGame?.status() ?? null);
+  await page.goto(`chrome-extension://${id}/options.html`);
+  await expect.poll(async () => {
+    const s = await status();
+    return !!s && s.scan.total > 0 && s.scan.scanned === s.scan.total;
+  }, { timeout: 15_000 }).toBe(true);
+  expect((await status())!.page).toBeNull();
+  expect((await status())!.ghost.recording).toBeNull();
+  // Closed shadow roots are deliberately opaque to the page; CDP can inspect
+  // them to ensure the shipped Jay canvas, not his fallback box, was mounted.
+  const cdp = await context.newCDPSession(page);
+  const { root } = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
+  type Node = { nodeName: string; attributes?: string[]; children?: Node[]; shadowRoots?: Node[] };
+  const hasJay = (n: Node): boolean => (n.nodeName === "CANVAS" && (n.attributes ?? []).includes("jay")) ||
+    [...(n.children ?? []), ...(n.shadowRoots ?? [])].some(hasJay);
+  expect(hasJay(root)).toBe(true);
+  await cdp.detach();
+  const before = (await status())!.wizard.x;
+  await page.keyboard.down("d");
+  await expect.poll(async () => (await status())?.wizard.x ?? before).toBeGreaterThan(before + 4);
+  await page.keyboard.up("d");
+  await page.keyboard.press("x");
+  await expect(page.locator("#lab-stats")).toContainText("Live");
+  await page.locator("#chamber").selectOption("rules");
+  await expect(page.locator("hr[data-specimen^=rule-]")).toHaveCount(4);
+  await expect.poll(async () => !!await status()).toBe(true);
+  await page.locator("#summon").click();
+  await expect.poll(status).toBeNull();
+  await page.locator("#summon").click();
+  await expect.poll(async () => !!await status()).toBe(true);
+});

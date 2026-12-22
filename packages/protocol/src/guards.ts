@@ -253,6 +253,9 @@ export const isCorrect = (x: unknown): x is Correct =>
 export const isSettle = (x: unknown): x is Settle =>
   hasShape(x, ["obj", "ownership", "rest"]) && isObjectId(x["obj"]) && isOwnership(x["ownership"]) && isRest(x["rest"]);
 
+export const isRelease = (x: unknown): x is Pick<Settle, "obj" | "ownership"> =>
+  hasShape(x, ["obj", "ownership"]) && isObjectId(x["obj"]) && isOwnership(x["ownership"]);
+
 export const isHeal = (x: unknown): x is Heal => hasShape(x, ["obj"]) && isObjectId(x["obj"]);
 
 // --- Service worker → game (extension doc, Section 8) ---

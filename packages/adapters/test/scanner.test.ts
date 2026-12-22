@@ -185,6 +185,20 @@ describe("rescans keep what didn't move (liveness, week 3 review)", () => {
     expect(scanner.levelInput().platforms.length).toBe(platforms);
   });
 
+  it("a remeasure (an appearance change) measures every line again, and keeps the text and its blocks", () => {
+    const { win, doc, root } = page(20);
+    const clock = { t: 0 };
+    let charReads = 0;
+    const scanner = createScanner({ doc, win, root, density: "A", now: () => clock.t, layout: fakeLayout(clock, () => (charReads++, 0.01)) });
+    while (!scanner.step(8)) clock.t += 16;
+    const before = scanner.levelInput().platforms.map((p) => [p.blockId, p.charStart, p.charEnd]);
+    charReads = 0;
+    scanner.remeasure();
+    while (!scanner.step(2, "playing")) clock.t += 16;
+    expect(charReads).toBeGreaterThan(0); // no box is trusted: paint can change lines inside an unmoved block
+    expect(scanner.levelInput().platforms.map((p) => [p.blockId, p.charStart, p.charEnd])).toEqual(before);
+  });
+
   it("a preset switch measures everything again", () => {
     const { win, doc, root } = page(5);
     const clock = { t: 0 };

@@ -19,10 +19,14 @@ import { createCommandLog } from "@webwiz/effects";
 import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
 import { CLIMB_MS, type CombatFrame, climbOffset, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type WizardPose } from "@webwiz/render";
+import { sameLayout } from "./same-layout";
 import { FIXED_DT, createDropWatch, createLandingJudge, resetDrop, createMelee, cancelMelee, kickRecord, watchDrop, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
-import { createKeyInput, isTyping } from "./input";
+import { browserOrImeKey, createKeyInput, keyOrigin, nativeControl, nativeControlKey, typingEvent } from "./input";
 import type { ContextHint } from "./controls";
 import { floorProbe } from "./floor-probe";
+import { createViewportProbe } from "./viewport-probe";
+import { chooseLayoutLane, type LayoutAction } from "./layout-lane";
+import { createCssomWatch } from "./cssom-watch";
 export { floorProbe } from "./floor-probe";
 import type { Props, PropsStatus } from "./props";
 import type { LinkTravel, LinkTravelStatus } from "./links";
@@ -69,6 +73,7 @@ export type PlayOptions = {
   guard(work: () => void): void;
   /** Grab, carry, throw and heal (Section 5.8). */
   props: Props;
+  partitionFrames?: boolean;
   /** The selected target, the one outline and inspect (Section 5.11). */
   targeting: Targeting;
   reactions: HitReactions;
@@ -85,6 +90,8 @@ export type PlayOptions = {
   sampleFrame?(ms: number): void;
   /** Each play frame, after the steps and the camera, with the frame's time (S12: record the run, draw an echo). */
   ghost?(t: number, world: World): void;
+  /** Discard pending mouse gestures when input ownership changes (no page reads). */
+  cancelGestures?(): void;
   /** The keys card (ADR-025): K opens or closes it while playing, without pausing. */
   keysCard?: { toggle(): void; shown(): boolean; context?(kind: ContextHint | null): void };
 };
@@ -132,6 +139,8 @@ export type PlayStatus = {
     scanBeforePlayable: { units: number; layoutReads: number; elementsWalked: number; frames: number };
     /** ADR-019: engine + drawing + camera time of each play frame, and the most sim steps and document-layer writes in one frame. */
     gameFrames: number[];
+    /** Full pre-paint layout-phase callback cost, separate from the game and scan budgets. */
+    layoutFrames: number[];
     maxGameWork: { steps: number; draws: number };
   };
   props: PropsStatus;
@@ -149,7 +158,7 @@ export const startPlay = (o: PlayOptions) => {
   let tuning = o.tuning;
   // The whole page (ADR-024, decision 6): the article first, the rest of the body once playable.
   const makeScanner = (density: PlatformDensity): PageScanner =>
-    createPageScanner({ doc, win, root: o.root, body: doc.body, density, now: () => win.performance.now() });
+    createPageScanner({ doc, win, root: o.root, body: doc.body, density, partitionFrames: o.partitionFrames, now: () => win.performance.now() });
 
   const ctorStart = win.performance.now();
   let scanner = makeScanner(tuning.density);
@@ -171,6 +180,7 @@ export const startPlay = (o: PlayOptions) => {
   let keysTaken = 0;
   /** What the rescan in progress was for: a content change re-reads the text, so anchors don't carry over. */
   let renormalized = false;
+  let contentChanged = false;
   let world: World | null = null;
   const input = createKeyInput(DEFAULT_BINDINGS);
   const log = createCommandLog();
@@ -198,13 +208,10 @@ export const startPlay = (o: PlayOptions) => {
   const gameWork = { steps: 0, draws: 0 };
   let drawsThisFrame = 0;
   const scanFrames = { loading: [scannerBuildMs] as number[], playing: [] as number[] }; // building the scanner is scan work too
-  // ADR-019: nothing of ours forces a layout while playing. Reading the scroll
-  // position needs an up-to-date layout, so wherever the page has one pending, the
-  // read forces it: in the frame (found by trace, after drawing and at the frame's
-  // start) and in the scroll event (found by trace later in play). The scroll and
-  // resize events only mark the viewport stale; it's read in the task right after
-  // the frame, once the browser has laid the page out, where a read costs nothing.
-  const viewport = { scrollX: win.scrollX, scrollY: win.scrollY, width: win.innerWidth, height: win.innerHeight };
+  // ADR-019, proposed follow-up to amendment 3: passive events only mark the viewport
+  // stale. The probe's layout-phase callback owns page reads; a queued task after
+  // paint does not guarantee clean layout (e.g. an image can finish loading).
+  const viewport = { scrollX: win.scrollX, scrollY: win.scrollY, width: win.innerWidth, height: win.innerHeight, dpr: win.devicePixelRatio || 1 };
   let viewportStale = false;
   const markViewportStale = () => {
     viewportStale = true;
@@ -215,6 +222,7 @@ export const startPlay = (o: PlayOptions) => {
     viewport.scrollY = win.scrollY;
     viewport.width = win.innerWidth;
     viewport.height = win.innerHeight;
+    viewport.dpr = win.devicePixelRatio || 1;
   };
   const reducedMotion = win.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
@@ -235,11 +243,22 @@ export const startPlay = (o: PlayOptions) => {
   let impact: { x: number; y: number; age: number } | null = null;
   const bugRng = seededRng(0x5eed);
   let buggedOuts = 0;
-  const swapIn = (level: Level) => {
+  const swapIn = (level: Level, complete: boolean) => {
+    const preserve = complete && !contentChanged && world && sameLayout(world.level, level);
+    contentChanged = false;
+    if (preserve) {
+      // A paint change can still move a range inside an unchanged line.
+      // Refresh targeting and masks without healing debris or resetting combat.
+      if (renormalized) o.props.textChanged();
+      o.targeting.invalidate();
+      relayoutProps = true;
+      return;
+    }
     o.props.setLevel(level);
     o.targeting.invalidate();
     if (!world) {
       world = createWorld(level, tuning, o.spawn);
+      world.unifiedPropContacts = o.props.unifiedContacts();
       // Landings judged before they resolve (P1, L6): a strike on the line under his feet, whose holes open in the same call.
       const pt = o.props.pieceTuning();
       if (pt) world.judge = createLandingJudge({ world, physics: { strike: (r) => o.props.strike(r) }, watch: dropWatch, pieces: pt, wordDensity: o.props.wordDensity(), onLoose: () => {} });
@@ -271,7 +290,10 @@ export const startPlay = (o: PlayOptions) => {
     return band !== null && band.top <= viewport.scrollY - h && band.bottom >= viewport.scrollY + 2 * h;
   };
 
-  const scanWork = () => {
+  const layoutFrames: number[] = [];
+  // Measure the scanner first; keep any level swap (which can close holes and write
+  // styles) until all other background measurements are done.
+  const scanWork = (): (() => void) | undefined => {
     if (!scanning) return;
     const phase = world ? "playing" : "loading";
     const t0 = win.performance.now();
@@ -291,30 +313,36 @@ export const startPlay = (o: PlayOptions) => {
       beforePlayable.frames++;
     }
     if (scanFrames[phase].length < MAX_FRAME_RECORDS) scanFrames[phase].push(win.performance.now() - t0);
-    if (growing) {
-      if ((!world || swapPending) && (done || enoughToPlay())) {
-        scanner.takeNew(); // already in the level built now
-        scanner.takeNewSolids();
-        swapIn(buildLevel(scanner.levelInput()));
-        swapPending = false;
-        renormalized = false;
-      } else if (world && !swapPending) {
-        const fresh = scanner.takeNew();
-        if (fresh.length > 0) world.level.addPlatforms(fresh);
-        const solids = scanner.takeNewSolids(); // the rest of the page's, once its boxes are read
-        if (solids.length > 0) world.level.addSolids(solids);
+    // band() and levelInput() themselves can read geometry (scroll, page size,
+    // computed font size). Capture them now, not in the publication closure.
+    const willSwap = growing ? (!world || swapPending) && (done || enoughToPlay()) : done;
+    const snapshot = willSwap || done ? scanner.levelInput() : null;
+    return () => {
+      if (growing) {
+        if (willSwap) {
+          scanner.takeNew(); // already in the level built now
+          scanner.takeNewSolids();
+          swapIn(buildLevel(snapshot!), done);
+          swapPending = false;
+          renormalized = false;
+        } else if (world && !swapPending) {
+          const fresh = scanner.takeNew();
+          if (fresh.length > 0) world.level.addPlatforms(fresh);
+          const solids = scanner.takeNewSolids(); // the rest of the page's, once its boxes are read
+          if (solids.length > 0) world.level.addSolids(solids);
+        }
+        if (!done) return;
+        growing = false;
+        scanning = false;
+        levelInPlay = snapshot!;
+        return;
       }
       if (!done) return;
-      growing = false;
       scanning = false;
-      levelInPlay = scanner.levelInput();
-      return;
-    }
-    if (!done) return;
-    scanning = false;
-    levelInPlay = scanner.levelInput();
-    swapIn(buildLevel(levelInPlay));
-    renormalized = false;
+      levelInPlay = snapshot!;
+      swapIn(buildLevel(levelInPlay), true);
+      renormalized = false;
+    };
   };
 
   const simWork = (elapsed: number) => {
@@ -352,7 +380,7 @@ export const startPlay = (o: PlayOptions) => {
       const beforeWizard = { ...prev, w: world.wizard.w, h: world.wizard.h };
       const grabbed = commands.some((c) => c.t === "grab");
       // Planck steps the props first; the controller then reads this step's prop surfaces (ADR-023, decision 3).
-      o.props.step(world.wizard);
+      o.props.step(world.wizard, o.aim);
       world.surfaces = o.props.surfaces();
       world.wizard.hands = o.props.handsBusy() ? "carrying" : "empty"; // read from props (ADR-025, decision 4)
       const before = world.wizard.contact;
@@ -393,7 +421,15 @@ export const startPlay = (o: PlayOptions) => {
       }
       // The kick's boot on the live words (P1): once per kick, at its first active tick.
       const kick = pieceTuning ? kickRecord(world.wizard, melee, pieceTuning) : null;
-      if (kick) o.props.strike(kick);
+      if (kick) {
+        const result = o.props.strike(kick);
+        // The existing short combat spark now follows a real physical hit,
+        // not just an enemy hit. No spark for a missed kick.
+        if ((result.hit === "piece" || result.hit === "prop") &&
+            Math.hypot(result.impulse.x,result.impulse.y) > 0) {
+          impact = { x:result.at.x, y:result.at.y, age:0 };
+        }
+      }
       frameNo++;
     }
     const w = world.wizard;
@@ -435,7 +471,7 @@ export const startPlay = (o: PlayOptions) => {
       width: w.w,
     };
     visualOffset = o.draw(drawn.x, drawn.y, w.w, w.h, pose, look) ?? { x: 0, y: 0 };
-    o.props.draw({ x: drawn.x, y: drawn.y, w: w.w, h: w.h });
+    o.props.draw({ x: drawn.x, y: drawn.y, w: w.w, h: w.h }, { x: viewport.scrollX, y: viewport.scrollY, width: viewport.width, height: viewport.height, dpr: viewport.dpr });
     // One relevant hint at a time, derived from already-known game state.
     // No layout reads, no extra target scans, no key combos.
     if (o.keysCard?.context) {
@@ -462,7 +498,7 @@ export const startPlay = (o: PlayOptions) => {
     // since (a link to a section, a page script), drop this one and plan again from there.
     if (viewport.scrollX !== to.from.x || viewport.scrollY !== to.from.y) return;
     win.scrollTo({ left: to.left, top: to.top, behavior: to.behavior });
-    // It lands where we asked, until the next read confirms it (the page clamps).
+    // The next probe confirms the actual clamped position, including foreign scrolls.
     viewport.scrollX = to.left;
     viewport.scrollY = to.top;
     viewportStale = true;
@@ -472,8 +508,7 @@ export const startPlay = (o: PlayOptions) => {
   let visualOffset = { x: 0, y: 0 };
   const cameraWork = (view: { scrollX: number; scrollY: number; width: number; height: number }, dt: number) => {
     if (!world) return;
-    // The player scrolled and the viewport hasn't been read since (it's read after the
-    // frame): planning now would see the wizard where it was, still in view, and take the
+    // The player scrolled and the viewport hasn't been read since (the layout phase): planning now would see the wizard where it was, still in view, and take the
     // page back. Wait a frame, keeping the player's scroll.
     if (userScrolled && viewportStale) return;
     const w = world.wizard;
@@ -493,48 +528,83 @@ export const startPlay = (o: PlayOptions) => {
     camera = result.state;
     recenter = false;
     userScrolled = false;
-    // Scrolled in the task after the frame, where the page is laid out: a scroll from
-    // inside the frame, after drawing, would force a layout (ADR-019).
+    // Scroll only in the layout-phase callback, before background writes.
     if (result.scrollTo) pendingScroll = { ...result.scrollTo, from: { x: view.scrollX, y: view.scrollY } };
     o.screen.pointTo(result.arrow);
   };
 
-  // The scan runs in a task posted right after each frame, once the browser has
-  // laid the page out: its reads then cost nothing extra. From inside the frame,
-  // the first read after any change (an image loaded, the window resized) would
-  // pay for laying out the whole article.
-  // At most one task waits at a time: two back to back (one slipped past the next
-  // frame, which posted another) let the second read right after the first's
-  // writes, with no rendering between, and that read forces a layout.
-  const afterFrame = new MessageChannel();
-  let afterFramePosted = false;
-  const postAfterFrame = () => {
-    if (afterFramePosted) return;
-    afterFramePosted = true;
-    afterFrame.port2.postMessage(0);
+  // One layout opportunity, one lane. Interactive operations may synchronously
+  // write a toast or activate a page action; do not follow them with geometry reads.
+  // A continuous stream of actions cannot starve background scanning/targeting.
+  let previousAction: LayoutAction | null = null;
+  let lastAction: LayoutAction = "link";
+  const backgroundDue = () => scanning || o.props.liveZoneDue() || relayoutProps ||
+    (world !== null && (o.targeting.due(world.wizard) || o.reactions.due()));
+  // Only preview builds mask page paint through selector rules (U3) that need watching.
+  const pollCssom = __PHYSICS_PREVIEW__ ? createCssomWatch(doc, o.props.ownsSheet) : null;
+  let nextCssomPoll = 0;
+  const layoutWork = () => {
+    if (paused || parked || doc.visibilityState === "hidden") {
+      pendingScroll = null;
+      return;
+    }
+    const t0 = win.performance.now();
+    const playing = world !== null;
+    try {
+      // A scroll plan is checked against the real position even if its event has
+      // not arrived yet. Never discard a coalesced external scroll event.
+      if (viewportStale || pendingScroll) readViewport();
+      const lane = chooseLayoutLane({
+        props: playing && o.props.hasPendingAction(),
+        link: playing && o.links.hasPending(),
+        background: backgroundDue(),
+        previousAction,
+        lastAction,
+      });
+      if (lane === "props" || lane === "link") {
+        previousAction = lastAction = lane;
+        // These actions can write host or HUD styles. Leave the camera position
+        // alone for this one opportunity; a fresh plan is made next frame.
+        pendingScroll = null;
+        if (lane === "props") o.props.processActions();
+        else o.links.afterFrame(world?.wizard);
+      } else {
+        previousAction = null;
+        // Read phase: no DOM writes. Snapshot each operation before publishing
+        // anything, even if a scan completes or several holes are remeasured.
+        if (pollCssom && o.props.pieceTuning() && t0 >= nextCssomPoll) {
+          nextCssomPoll = t0 + 250;
+          if (pollCssom()) appearanceChanged();
+        }
+        const publishScan = scanning ? scanWork() : undefined;
+        if (!pending && !swapPending && o.props.liveZoneDue()) o.props.readLiveZone();
+        const publishHoles = relayoutProps && !scanning ? o.props.prepareRelayout() : undefined;
+        const publishTarget = world && o.targeting.due(world.wizard)
+          ? o.targeting.prepareFrame(world.wizard, world.level) : undefined;
+        const publishHits = world && o.reactions.due() ? o.reactions.prepareFrame() : undefined;
+        // Scroll needs clean layout too: after the last read, before any write.
+        applyScroll();
+        if (publishHoles) {
+          relayoutProps = false;
+          publishHoles();
+        }
+        publishTarget?.();
+        publishHits?.();
+        // A new level invalidates targeting and can close pieces; publish it last.
+        publishScan?.();
+      }
+      if (world) maxLayerElements = Math.max(maxLayerElements, o.layerElements());
+    } finally {
+      if (playing && layoutFrames.length < MAX_FRAME_RECORDS) layoutFrames.push(win.performance.now() - t0);
+    }
   };
-  afterFrame.port1.onmessage = () =>
-    o.guard(() => {
-      afterFramePosted = false;
-      if (viewportStale) readViewport();
-      applyScroll(); // first, while nothing has changed the page since it was laid out
-      if (scanning) scanWork();
-      if (o.props.hasPending()) o.props.afterFrame();
-      if (o.links.hasPending() && !paused && !parked && doc.visibilityState !== "hidden") o.links.afterFrame(world?.wizard);
-      if (relayoutProps && !scanning) {
-        relayoutProps = false;
-        o.props.relayout();
-      }
-      if (world) {
-        o.targeting.afterFrame(world.wizard, world.level);
-        if (o.reactions.due()) o.reactions.afterFrame();
-        maxLayerElements = Math.max(maxLayerElements, o.layerElements());
-      }
-    });
-  disposables.add(() => {
-    afterFrame.port1.onmessage = null;
-    afterFrame.port1.close();
+  const probe = createViewportProbe({
+    root: o.screen.root,
+    doc,
+    ResizeObserver: (win as Window & typeof globalThis).ResizeObserver,
+    onLaidOut: () => o.guard(layoutWork),
   });
+  disposables.add(() => probe.destroy());
 
   let sampleFrames = 0;
   let sampleMs = 0;
@@ -546,15 +616,13 @@ export const startPlay = (o: PlayOptions) => {
       }
       const elapsed = last === null ? 0 : (t - last) / 1000;
       last = t;
-      const posted = scanning || viewportStale || o.props.hasPending() || o.links.hasPending() || relayoutProps || (world !== null && o.targeting.due(world.wizard));
-      if (posted) postAfterFrame();
       const t0 = win.performance.now();
       drawsThisFrame = 0;
       simWork(elapsed);
-      // Hits from this frame's steps: their elements are found after the frame.
-      if (!posted && o.reactions.due()) postAfterFrame();
       cameraWork(viewport, elapsed);
-      if (!posted && !o.reactions.due() && pendingScroll) postAfterFrame();
+      // Includes work queued by this frame's simulation. One request, from rAF
+      // only; the probe is never toggled inside its own observer.
+      if (viewportStale || pendingScroll || backgroundDue() || o.props.hasPendingAction() || o.links.hasPending()) probe.request();
       if (world) {
         o.ghost?.(t, world);
         const ms = win.performance.now() - t0;
@@ -584,57 +652,74 @@ export const startPlay = (o: PlayOptions) => {
   const resume = () => {
     win.cancelAnimationFrame(raf);
     last = null;
+    pendingScroll = null;
+    markViewportStale();
     raf = win.requestAnimationFrame(frame);
   };
   disposables.add(() => win.cancelAnimationFrame(raf));
   o.draw(o.spawn.x, o.spawn.y, WIZARD_SIZE.w, WIZARD_SIZE.h, "stand", null);
   resume();
 
-  // Input (Section 5.11): bound keys are ours, unless focus is in a text field or a
-  // browser shortcut is meant (Ctrl, Alt, Meta). Key-ups always count, so nothing sticks.
+  // Release unpublished input on every ownership boundary, even between two
+  // fixed steps. Already submitted authority work is not canceled here.
+  const releaseInput = () => {
+    input.releaseAll();
+    melee.buffered = 0;
+    o.props.cancelPress();
+    o.links.cancelKick();
+    o.cancelGestures?.();
+  };
+  const keyboardSuspended = () => parked || doc.visibilityState === "hidden";
   const onKey = (down: boolean) => (event: Event) => {
-    if (paused || parked) return; // input is freed: every key is the page's (key-ups too: nothing is held)
+    if (paused || keyboardSuspended()) return;
     const e = event as KeyboardEvent;
-    // Focus inside our own screen layer (the playtest tuning panel's sliders) counts as typing too.
-    const typing = isTyping(doc.activeElement) || doc.activeElement === o.screen.host;
-    if (down && (e.ctrlKey || e.altKey || e.metaKey || e.isComposing || typing)) return;
-    // Repeat after focus loss must not manufacture a new physical strike.
-    if (down && e.repeat && DEFAULT_BINDINGS[e.code] === "kick") { e.preventDefault(); e.stopPropagation(); return; }
-    const action = input.key(e.code, down);
-    if (!action) return;
+    // A page script is not a player's input. In particular F/V can lead to a
+    // real page action. Playwright's real keyboard events are trusted.
+    if (!e.isTrusted) return;
+    const origin = keyOrigin(e, doc.activeElement);
+    const reserved = e.defaultPrevented || browserOrImeKey(e) || typingEvent(e, doc.activeElement)
+      || doc.activeElement === o.screen.host || nativeControlKey(e.code, origin);
+    if (reserved) { releaseInput(); return; }
+    if (DEFAULT_BINDINGS[e.code] === "bag") return; // one owner: game.ts's modal listener
+    const fresh = down && !e.repeat && !input.owns(e.code);
+    const action = input.key(e.code, down, e.repeat);
+    if (!action) return; // unowned up/repeat, or unbound
     e.preventDefault();
     e.stopPropagation();
-    if (down) keysTaken++;
-    if (down && !e.repeat) {
+    if (fresh) {
+      keysTaken++;
       if (action === "left" || action === "right") learned.add("move");
       if (action === "jump") learned.add("jump");
       if (action === "grab" && o.props.holdsProp()) learned.add("throw");
       if (action === "interact") learned.add("interact");
+      if (action === "recenter") recenter = true;
+      if (action === "cycle") o.targeting.cycle();
+      if (action === "inspect") o.targeting.inspect();
+      if (action === "interact" && world) {
+        cancelMelee(melee);
+        input.clearKick();
+        o.links.press(world.wizard, climb === null);
+      }
+      if (action === "putDown" && world) o.props.press(world.wizard, { kind: "putDown" });
+      if (action === "travel") { cancelMelee(melee); input.clearKick(); o.links.travelHeld(); }
+      if (action === "keys") o.keysCard?.toggle();
     }
-    if (down && !e.repeat && action === "recenter") recenter = true;
-    if (down && !e.repeat && action === "cycle") o.targeting.cycle();
-    if (down && !e.repeat && action === "inspect") o.targeting.inspect();
-    if (down && !e.repeat && action === "interact" && world) {
-      cancelMelee(melee);
-      input.clearKick();
-      o.links.press(world.wizard, climb === null);
-    }
-    if (down && !e.repeat && action === "putDown" && world) o.props.press(world.wizard, { kind: "putDown" });
-    if (down && !e.repeat && action === "travel") { cancelMelee(melee); input.clearKick(); o.links.travelHeld(); }
-    if (down && !e.repeat && action === "keys") o.keysCard?.toggle();
   };
   disposables.listen(win, "keydown", onKey(true), { capture: true });
   disposables.listen(win, "keyup", onKey(false), { capture: true });
-  disposables.listen(win, "blur", () => { input.releaseAll(); melee.buffered = 0; });
-  // Focus moving into a page input (the search box) releases the keyboard: a key held
-  // on the way stops moving the wizard (ADR-024, decision 7).
+  disposables.listen(win, "blur", releaseInput);
+  // Focus can move without a key-up (Tab, a mouse click or a page script).
   disposables.listen(doc, "focusin", (e) => {
-    if (isTyping(e.target as Element | null)) { input.releaseAll(); melee.buffered = 0; }
+    const origin = keyOrigin(e, doc.activeElement);
+    if (doc.activeElement === o.screen.host || typingEvent(e, doc.activeElement) || nativeControl(origin)) releaseInput();
   }, { capture: true });
+  disposables.listen(doc, "compositionstart", releaseInput, { capture: true });
   disposables.listen(doc, "visibilitychange", () => {
-    input.releaseAll();
-    melee.buffered = 0;
-    if (doc.visibilityState === "hidden") { o.links.cancelKick(); win.cancelAnimationFrame(raf); }
+    releaseInput();
+    if (doc.visibilityState === "hidden") {
+      win.cancelAnimationFrame(raf);
+      o.guard(o.props.freezeDebris);
+    }
     else if (!paused && !parked) resume();
   });
   // Only the player's own scrolling detaches the camera: not ours, and not the
@@ -659,10 +744,13 @@ export const startPlay = (o: PlayOptions) => {
   // Rescans (Section 5.5). Every request is counted by its trigger, and every
   // restart: a scan that keeps restarting never finishes (the ruling 3 stall).
   let pending: "layout" | "content" | null = null;
+  /** The next layout restart trusts no cached line geometry (an appearance change). */
+  let remeasure = false;
   let timer = 0;
   let lastRestartAt = Number.NEGATIVE_INFINITY;
   const rescans = { requested: {} as Partial<Record<RescanTrigger, number>>, restarts: 0 };
   const requestRescan = (kind: "layout" | "content", trigger: RescanTrigger) => {
+    if (trigger === "content") contentChanged = true;
     rescans.requested[trigger] = (rescans.requested[trigger] ?? 0) + 1;
     o.props.geometryChanged(); // at once, not after the debounce: a word read before this may not break (finding 6)
     pending = pending === "content" ? "content" : kind;
@@ -679,9 +767,12 @@ export const startPlay = (o: PlayOptions) => {
       if (pending === "content") {
         scanner = makeScanner(tuning.density);
         renormalized = true;
+      } else if (remeasure) {
+        scanner.remeasure();
       } else {
         scanner.rescan();
       }
+      remeasure = false;
       // Like the first scan (ruling 3): nearest the wizard first; the new level
       // replaces the old once it covers the viewport and a screen around it, then grows.
       growing = true;
@@ -715,15 +806,31 @@ export const startPlay = (o: PlayOptions) => {
   });
   resizes.observe(o.root);
   disposables.add(() => resizes.disconnect());
-  const appearance = new MutationObserver(() => requestRescan("layout", "appearance"));
-  appearance.observe(doc.documentElement, { attributes: true, attributeFilter: ["class"] });
+  // An appearance change keeps the text (and so anchors: ADR-025 detaches only on a
+  // content change) but trusts no cached line geometry (remeasure).
+  const appearanceChanged = () => {
+    remeasure = true;
+    requestRescan("layout", "appearance");
+  };
+  const appearance = new MutationObserver(appearanceChanged);
+  // Paint-only changes need not resize the root. Do not reuse cached line
+  // geometry for appearance changes, even if a block's outer box is unchanged.
+  const appearanceAttributes = ["class", "style", "hidden", "open", "dir", "width", "height", "src", "srcset", "sizes"];
+  appearance.observe(o.root, { attributes: true, subtree: true, attributeFilter: appearanceAttributes });
+  if (doc.body !== o.root) appearance.observe(doc.body, { attributes: true, attributeFilter: appearanceAttributes });
+  if (doc.documentElement !== o.root) appearance.observe(doc.documentElement, { attributes: true, attributeFilter: appearanceAttributes });
+  if (doc.head) appearance.observe(doc.head, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["href", "media", "disabled", "rel"] });
+  disposables.listen(doc, "load", (e) => {
+    if ((e.target as Element | null)?.localName === "link") appearanceChanged();
+  }, { capture: true });
   disposables.add(() => appearance.disconnect());
   const content = new MutationObserver(() => requestRescan("content", "content"));
   content.observe(o.root, { childList: true, subtree: true, characterData: true });
   disposables.add(() => content.disconnect());
 
   const api = {
-    active: () => world !== null && !paused && !parked && doc.visibilityState !== "hidden",
+    active: () => world !== null && !paused && !keyboardSuspended(),
+    keyboardSuspended,
     status: (): PlayStatus => ({
       wizard: world
         ? { x: world.wizard.x, y: world.wizard.y, onGround: onGround(world.wizard), ground: groundOf(world.wizard)?.kind ?? null, hanging: world.wizard.contact.kind === "ledge", contact: world.wizard.contact.kind }
@@ -748,6 +855,7 @@ export const startPlay = (o: PlayOptions) => {
         maxScanWork: { loading: { ...scanWork_.loading }, playing: { ...scanWork_.playing } },
         scanBeforePlayable: { ...beforePlayable },
         gameFrames,
+        layoutFrames,
         maxGameWork: { ...gameWork },
       },
       props: o.props.status(),
@@ -793,6 +901,7 @@ export const startPlay = (o: PlayOptions) => {
     setDensity: (density: PlatformDensity) => {
       tuning = { ...tuning, density };
       if (world) world.tuning = tuning;
+      contentChanged = true;
       scanner.setDensity(density);
       scanning = true;
       growing = true;
@@ -806,10 +915,10 @@ export const startPlay = (o: PlayOptions) => {
     pause: () => {
       if (paused) return;
       paused = true;
-      o.links.cancelKick();
+      pendingScroll = null;
+      o.guard(o.props.freezeDebris);
       win.cancelAnimationFrame(raf);
-      input.releaseAll();
-      melee.buffered = 0;
+      releaseInput();
     },
     /** Brings the camera back to the wizard on the next frame (the pause menu's entry; H in play). */
     recenter: () => {
@@ -825,10 +934,10 @@ export const startPlay = (o: PlayOptions) => {
     park: () => {
       if (parked) return;
       parked = true;
-      o.links.cancelKick();
+      pendingScroll = null;
+      o.guard(o.props.freezeDebris);
       win.cancelAnimationFrame(raf);
-      input.releaseAll();
-      melee.buffered = 0;
+      releaseInput();
     },
     /** Lets the loop go again once the game is reconciled, unless paused or hidden. */
     unpark: () => {
@@ -844,7 +953,7 @@ export const startPlay = (o: PlayOptions) => {
     scroll: () => ({ x: viewport.scrollX, y: viewport.scrollY }),
     /** A click in the reach ring (ADR-024, decision 1): grab there, or throw toward it. */
     click: (at: { x: number; y: number }, grain: "character" | "word"): void => {
-      if (world && !paused && !parked) o.props.press(world.wizard, { kind: "click", at, grain });
+      if (world && !paused && !keyboardSuspended()) o.props.press(world.wizard, { kind: "click", at, grain });
     },
     /** End-to-end builds only: lets go of what's carried where it is (reaction tests). */
     drop: (): boolean => {

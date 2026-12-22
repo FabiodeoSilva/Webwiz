@@ -16,14 +16,16 @@ on:
       lane:
         description: Which lane to run on this branch
         type: choice
-        options: [nightly, weekly]
+        options: [nightly, weekly, debris]
         default: nightly
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  # A dispatched lane has its own group: dispatching nightly, weekly and debris on one
+  # branch must not cancel one another.
+  group: ci-${{ github.event_name }}-${{ inputs.lane || 'auto' }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -49,10 +51,11 @@ jobs:
 
       - name: Which areas changed
         id: changed
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          files=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
-          if echo "$files" | grep -qE '^(packages/(protocol|adapters)/|packages/test-fixtures/|apps/extension/e2e/anchors)'; then echo "anchors=true" >> "$GITHUB_OUTPUT"; fi
-          if echo "$files" | grep -qE '^(packages/(sim|adapters)/|apps/extension/e2e/tunneling)'; then echo "physics=true" >> "$GITHUB_OUTPUT"; fi
+          set -o pipefail
+          git diff --no-renames --name-only -z "origin/$BASE_REF...HEAD" | node --experimental-strip-types tools/gates/affected.ts >> "$GITHUB_OUTPUT"
 
       - name: Import rules and lint
         run: pnpm lint --quiet
@@ -71,10 +74,10 @@ jobs:
         run: pnpm --filter @webwiz/extension build:e2e
       - name: End-to-end at 0 ms, the latency core at 250 ms, start-up at 0 ms
         run: pnpm --filter @webwiz/extension exec playwright test --project e2e --project latency-250-core --project startup
-      - name: S11 pairwise (anchor code or fixtures changed)
+      - name: S11 pairwise (affected dependencies)
         if: steps.changed.outputs.anchors == 'true'
         run: pnpm --filter @webwiz/extension exec playwright test --project s11-matrix
-      - name: Tunneling (the sim or the scanner changed)
+      - name: Tunneling (affected dependencies)
         if: steps.changed.outputs.physics == 'true'
         run: pnpm --filter @webwiz/extension exec playwright test --project tunneling
       - uses: actions/upload-artifact@v4
@@ -189,3 +192,35 @@ jobs:
           name: s11-matrix-results-${{ strategy.job-index }}
           path: apps/extension/test-results
           retention-days: 7
+
+  # ── Manual P1.5 measurement only. No draft PR automatically runs this lane.
+  # This does not replace or weaken any deterministic/runtime gate above.
+  debris-benchmark:
+    if: github.event_name == 'workflow_dispatch' && inputs.lane == 'debris'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Lint, typecheck, unit tests, build, gates (unchanged)
+        run: pnpm check
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install Chromium
+        run: pnpm --filter @webwiz/extension exec playwright install --with-deps chromium
+      - name: Paired debris benchmarks (single worker)
+        run: pnpm --filter @webwiz/extension bench:debris
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: debris-benchmark-results
+          path: apps/extension/test-results/debris-benchmark
+          if-no-files-found: ignore
+          retention-days: 30

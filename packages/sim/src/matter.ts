@@ -1,0 +1,98 @@
+// Universal Web Matter, U1: material and assembly are plain simulation inputs.
+// No source tags, browser data, or runtime dependency on content. Explicit bond topology is independent of the material and fracture policy.
+import type { PiecePhysics, PropKind, PropPhysics } from "@webwiz/content";
+
+export const PX_PER_M = 32;
+
+/** All quantities are game units, with lengths in CSS px and mass in kg. */
+export type MatterMaterial = Readonly<{
+  density: number;
+  friction: number;
+  restitution: number;
+  attachmentFloorKg: number;
+  attachmentSpeed: number;
+  bondFloorKg: number;
+  cohesionSpeed: number;
+  /** Optional along-bond impulse limit per kg for loose-body fracture. */
+  axialSpeed?: number;
+}>;
+
+export type MatterFracture =
+  | Readonly<{ mode: "progressive" }>
+  | Readonly<{
+      /** Shatter cuts every internal bond; release keeps the connected body. */
+      mode: "shatter" | "release";
+      /** Never release an incomplete authored cohort. Any positive count is valid. */
+      count: number;
+      threshold: Readonly<{ basis: "contact-attachment" } | { basis: "total-mass"; speed: number }>;
+    }>;
+
+/** Kind labels the legacy prop record, but never determines fracture or mass. */
+export type MatterBond = Readonly<{
+  a: string; b: string;
+  /** Optional authored contact/hinge in document px at admission. */
+  point?: Readonly<{ x: number; y: number }>;
+  /** Cross section of the bond in px. Default: projected common width. */
+  spanPx?: number;
+  /** Relative strength of this connection, independent of the end materials. */
+  strength?: number;
+}>;
+export type MatterAssembly = Readonly<{
+  fracture: MatterFracture;
+  propKind: PropKind;
+  bonds?: readonly MatterBond[];
+  /** Opt into actual fixture contact geometry instead of a filled bounds proxy. */
+  geometry?: "fixtures";
+}>;
+export const progressiveMatter = (): MatterAssembly => ({ fracture: { mode: "progressive" }, propKind: "word" });
+
+/** Compatibility defaults for P1/P2. Hosts can supply any material instead. */
+export const defaultMatterMaterial = (physics: PropPhysics, tuning: PiecePhysics): MatterMaterial => {
+  const floor = tuning.minAreaPx2 * physics.density.word / (PX_PER_M * PX_PER_M);
+  return {
+    density: physics.density.word, friction: physics.friction, restitution: physics.restitution,
+    attachmentFloorKg: floor, attachmentSpeed: tuning.attachSpeed,
+    bondFloorKg: floor, cohesionSpeed: tuning.cohesionSpeed,
+    ...(tuning.looseAxialSpeed !== undefined ? { axialSpeed: tuning.looseAxialSpeed } : {}),
+  };
+};
+
+export const validMatterMaterial = (m: MatterMaterial): boolean =>
+  Number.isFinite(m.density) && m.density > 0 &&
+  [m.friction, m.restitution, m.attachmentFloorKg, m.bondFloorKg].every((n) => Number.isFinite(n) && n >= 0) &&
+  m.restitution <= 1 &&
+  [m.attachmentSpeed, m.cohesionSpeed].every((n) => Number.isFinite(n) && n > 0) &&
+  (m.axialSpeed === undefined || (Number.isFinite(m.axialSpeed) && m.axialSpeed > 0));
+
+export const validMatterAssembly = (assembly: MatterAssembly): boolean => {
+  const f = assembly.fracture;
+  return (assembly.geometry === undefined || assembly.geometry === "fixtures") && (f.mode === "progressive" || ((f.mode === "shatter" || f.mode === "release") &&
+    Number.isSafeInteger(f.count) && f.count > 0 &&
+    (f.threshold.basis === "contact-attachment" || (f.threshold.basis === "total-mass" &&
+      Number.isFinite(f.threshold.speed) && f.threshold.speed > 0))));
+};
+
+export const matterMass = (w: number, h: number, material: Pick<MatterMaterial, "density">): number =>
+  w * h * material.density / (PX_PER_M * PX_PER_M);
+
+export type MatterBondEnd = { mass: number; h: number; material: MatterMaterial };
+
+export const attachmentStrength = (a: MatterBondEnd): number =>
+  Math.max(a.mass, a.material.attachmentFloorKg) * a.material.attachmentSpeed;
+
+/** The weaker end limits a heterogeneous bond. Homogeneous P1/P2 is unchanged. */
+export const bondMass = (a: MatterBondEnd, b: MatterBondEnd): number =>
+  Math.max(Math.min(a.mass, b.mass), Math.min(a.material.bondFloorKg, b.material.bondFloorKg));
+
+export const cohesionStrength = (a: MatterBondEnd, b: MatterBondEnd): number =>
+  bondMass(a, b) * Math.min(a.material.cohesionSpeed, b.material.cohesionSpeed) * Math.min(a.h, b.h);
+
+export const bondAxialSpeed = (a: MatterBondEnd, b: MatterBondEnd): number | undefined => {
+  const x = a.material.axialSpeed, y = b.material.axialSpeed;
+  return x === undefined ? y : y === undefined ? x : Math.min(x, y);
+};
+
+export const shatterThreshold = (policy: Extract<MatterFracture, { mode: "shatter" | "release" }>, atoms: readonly MatterBondEnd[], contact: number): number =>
+  policy.threshold.basis === "total-mass"
+    ? atoms.reduce((sum, a) => sum + a.mass, 0) * policy.threshold.speed
+    : attachmentStrength(atoms[contact]!);

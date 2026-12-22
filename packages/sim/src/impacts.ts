@@ -7,7 +7,7 @@
 import type { PiecePhysics, Tuning } from "@webwiz/content";
 import { GROUND_KICK, type Melee } from "./melee.js";
 import type { Physics, StrikeRecord } from "./physics.js";
-import type { Landing, Wizard } from "./world.js";
+import { groundOf, type Landing, type Wizard } from "./world.js";
 
 const PX_PER_M = 32;
 /** How far above the line a landing's strike starts, and how far into it it reaches, px. */
@@ -34,7 +34,12 @@ export const kickRecord = (w: Wizard, melee: Melee, t: PiecePhysics): StrikeReco
   const half = BOOT_HALF_H_PX;
   const y = w.y + w.h - GROUND_KICK.footAboveFloorPx;
   const front = w.x + w.w / 2 + (kick.facing * w.w) / 2;
+  // The boot's generous vertical tolerance overlaps the floor. A forward
+  // kick must not accelerate the same loose body that transports Jay.
+  // Keep attached-page fracture and all external impacts unchanged.
+  const support = groundOf(w);
   return {
+    ...(support?.kind === "prop" ? { ignoreProp: support.id } : {}),
     from: { x: front - kick.facing, y },
     to: { x: front + kick.facing * (GROUND_KICK.reachBeyondBodyPx + t.kickReachPx), y },
     v: { x: kick.facing * t.kickSpeed + w.vx, y: -t.kickLift * t.kickSpeed },
@@ -81,9 +86,13 @@ export const watchDrop = (watch: DropWatch, w: Wizard): void => {
 export const landingRecord = (landing: Landing, watch: DropWatch, w: Wizard, tuning: Tuning, t: PiecePhysics, wordDensity: number): StrikeRecord => {
   // How far he fell: to his feet on a landing, to his top when his hands catch a ledge.
   const drop = watch.top === null ? 0 : Math.max(0, landing.y - (watch.top + (landing.by === "hands" ? 0 : w.h)));
-  const closing = Math.max(landing.vy, Math.sqrt(2 * tuning.gravity * tuning.fallGravityMultiplier * drop));
+  // Moving supports use actual velocity, so rising or receding platforms
+  // cannot get an artificial impact from an old fall-height estimate.
+  const closing = landing.propContact ? landing.vy : Math.max(landing.vy, Math.sqrt(2 * tuning.gravity * tuning.fallGravityMultiplier * drop));
   const x = (landing.x0 + landing.x1) / 2;
   return {
+    ...(landing.solidId !== undefined ? { supportSolid: landing.solidId } : {}),
+    ...(landing.propContact ? { supportProp: landing.propContact } : {}),
     from: { x, y: landing.y - LANDING_FROM_PX },
     to: { x, y: landing.y + LANDING_DEPTH_PX },
     v: { x: landing.vx, y: closing },

@@ -74,11 +74,12 @@ export const createHitReactions = (o: ReactionsOptions) => {
     },
     due: () => pending.length > 0,
     /** The task after the frame: up to MAX_HIT_CLASSIFICATIONS hits become reactions. */
-    afterFrame() {
+    prepareFrame() {
       const batch = pending.splice(0, MAX_HIT_CLASSIFICATIONS);
       maxPerFrame = Math.max(maxPerFrame, batch.length);
-      if (batch.length === 0) return;
+      if (batch.length === 0) return () => {};
       const reading = o.reading();
+      const measured: { box: ReactionBox; effect: (typeof REACTION_EFFECT)[keyof typeof REACTION_EFFECT] }[] = [];
       for (const h of batch) {
         const el = elementHit({ reading, classifier: o.classifier, root: o.root, x: h.x, y: h.y, on: h.on });
         const profile = el ? o.classifier.profileOf(el) : null;
@@ -87,11 +88,17 @@ export const createHitReactions = (o: ReactionsOptions) => {
           missed++;
           continue;
         }
-        view.play(box, REACTION_EFFECT[profile.material]);
+        measured.push({ box, effect: REACTION_EFFECT[profile.material] });
         total++;
         played.push({ kind: profile.kind, material: profile.material, tag: el.localName, id: el.id, box, at: { x: h.x, y: h.y }, on: "solid" in h.on ? "solid" : "platform" });
         if (played.length > PLAYED_KEPT) played.shift();
       }
+      return () => {
+        for (const { box, effect } of measured) view.play(box, effect);
+      };
+    },
+    afterFrame() {
+      this.prepareFrame()();
     },
     /** Effect elements in the document layer (for the element budget). */
     count: () => view.count(),

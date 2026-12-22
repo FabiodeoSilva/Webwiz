@@ -11,7 +11,7 @@ export type PropRole = "h2" | "h3" | "body" | "link" | "crate";
 /** A text prop's own look (ADR-023, decision 6), already checked to be a closed, safe record. */
 export type PropTextStyle = { family: string; sizePx: number; weight: number; italic: boolean; color: string; dir?: "rtl" };
 /** What a prop looks like: its snapshot, in px for this page. */
-export type PropLook = { role: PropRole; text?: string; imageSrc?: string; style?: PropTextStyle; w: number; h: number };
+export type PropLook = { role: PropRole; text?: string; imageSrc?: string; imageCrop?: { u: number; v: number; du: number; dv: number }; style?: PropTextStyle; w: number; h: number };
 export type PageLook = { font: string; text: string; link: string; emPx: number };
 export type PageBox = { x: number; y: number; w: number; h: number };
 
@@ -81,6 +81,11 @@ export const drawLook = (el: HTMLElement, look: PropLook): void => {
     const img = doc.createElement("img");
     img.alt = "";
     img.src = look.imageSrc;
+    if (look.imageCrop) {
+      const { u, v, du, dv } = look.imageCrop;
+      if (![u,v,du,dv].every(Number.isFinite) || u < 0 || v < 0 || du <= 0 || dv <= 0 || u + du > 1.000001 || v + dv > 1.000001) throw new Error("drawLook: invalid image crop");
+      Object.assign(img.style, { position: "absolute", maxWidth: "none", maxHeight: "none", width: `${look.w / du}px`, height: `${look.h / dv}px`, left: `${-u * look.w / du}px`, top: `${-v * look.h / dv}px` });
+    }
     el.appendChild(img);
   } else {
     // Text props draw selectable text (ADR-023, decision 6): the layer stays click-through everywhere else.

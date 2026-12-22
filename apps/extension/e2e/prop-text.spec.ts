@@ -75,32 +75,38 @@ const copyAt = async (page: Page, sw: Worker, at: { x: number; y: number }) => {
   return page.evaluate(() => navigator.clipboard.readText());
 };
 
-test("the wizard grabs words: a paragraph word and a link word draw in their source's style, and copy as text", async ({ context, serviceWorker }) => {
-  test.setTimeout(90_000);
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  const page = await context.newPage();
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto(TOASTER);
-  const before = await serialize(page);
-  const looks = await pageLooks(page);
-  await summon(serviceWorker);
+// The debris canvas is compiled only into preview builds (ADR-028: opt-in).
+test.describe("debris canvas (preview)", () => {
+  test.use({ extensionPath: ".output/preview/chrome-mv3-e2e" });
+  test("candidate debris rendering preserves ordinary paragraph/link props' source style and native copying", async ({ context, serviceWorker }, info) => {
+    test.skip(info.project.name !== "e2e");
+    test.setTimeout(90_000);
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(TOASTER);
+    const before = await serialize(page);
+    const looks = await pageLooks(page);
+    await summon(serviceWorker);
+    expect(await gameCall(serviceWorker, TOASTER, "setDebrisCanvas", true)).toBe(true);
 
-  const plain = await findWord(page, ".mw-parser-output > p", "\\b[a-z]{7,}\\b");
-  const word = await grabAndDrop(page, serviceWorker, plain, "word");
-  expect(word.style).toEqual({ ...plain.style, family: word.style!.family });
-  expect(plain.style.family.replace(/["']/g, "")).toContain(word.style!.family.replace(/["']/g, "").split(",")[0]!.trim());
-  expect(word.linked).toBe(false);
-  expect(await copyAt(page, serviceWorker, word.at!)).toBe(plain.text);
+    const plain = await findWord(page, ".mw-parser-output > p", "\\b[a-z]{7,}\\b");
+    const word = await grabAndDrop(page, serviceWorker, plain, "word");
+    expect(word.style).toEqual({ ...plain.style, family: word.style!.family });
+    expect(plain.style.family.replace(/["']/g, "")).toContain(word.style!.family.replace(/["']/g, "").split(",")[0]!.trim());
+    expect(word.linked).toBe(false);
+    expect(await copyAt(page, serviceWorker, word.at!)).toBe(plain.text);
 
-  const linked = await findWord(page, ".mw-parser-output > p a[href^='/wiki/']:not([href*=':'])", "^[A-Za-z]{5,}$");
-  const link = await grabAndDrop(page, serviceWorker, linked, "link");
-  expect(link.linked).toBe(true);
-  expect(link.style!.color).toBe(linked.style.color); // the link's own color
-  expect(await copyAt(page, serviceWorker, link.at!)).toBe(linked.text);
+    const linked = await findWord(page, ".mw-parser-output > p a[href^='/wiki/']:not([href*=':'])", "^[A-Za-z]{5,}$");
+    const link = await grabAndDrop(page, serviceWorker, linked, "link");
+    expect(link.linked).toBe(true);
+    expect(link.style!.color).toBe(linked.style.color); // the link's own color
+    expect(await copyAt(page, serviceWorker, link.at!)).toBe(linked.text);
 
-  await toggleGame(serviceWorker, TOASTER);
-  await expect.poll(() => serialize(page)).toBe(before);
-  await expect.poll(() => pageLooks(page)).toBe(looks);
+    await toggleGame(serviceWorker, TOASTER);
+    await expect.poll(() => serialize(page)).toBe(before);
+    await expect.poll(() => pageLooks(page)).toBe(looks);
+  });
 });
 
 test("a grab on a heading takes the word under the point, not the whole heading", async ({ context, serviceWorker }) => {

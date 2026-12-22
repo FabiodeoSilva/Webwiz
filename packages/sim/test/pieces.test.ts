@@ -14,6 +14,7 @@ import {
   createLandingJudge,
   createMelee,
   createPhysics,
+  defaultMatterMaterial,
   createWorld,
   kickRecord,
   resetDrop,
@@ -27,6 +28,7 @@ import {
   type StrikeResult,
 } from "../src/index.js";
 import { TUNING, level } from "./support/movement.js";
+import { fractureCensus, type CensusBody } from "./support/fracture-census.js";
 
 // The tests' own numbers (sim takes content's as input), equal to content's defaults today.
 const PROPS: PropPhysics = { density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 }, friction: 0.6, restitution: 0, throwSpeedMax: 1400, throwSpin: 6, staticMarginPx: 160, maxStaticBodies: 300, maxDynamicProps: 150, hitSpeedMin: 150 };
@@ -55,13 +57,13 @@ const WIZ = { ...TUNING, wizardWidth: 54, airJumps: 1 };
 const LINE_TOPS = [400, 422, 444, 466, 488, 510, 532];
 const WIDTHS = [28, 44, 36, 60, 22, 50, 40];
 type Word = NewAtom & { line: number };
-const paragraph = (widths = WIDTHS): Word[] => {
+const paragraph = (widths = WIDTHS, wordTop = 2): Word[] => {
   const out: Word[] = [];
   LINE_TOPS.forEach((top, line) => {
     let x = 100;
     for (let i = 0; x < 900; i++) {
       const w = widths[(i + line) % widths.length]!;
-      out.push({ key: `${line}:${i}`, line, x: x + w / 2, y: top + 2 + 9, w, h: 18 });
+      out.push({ key: `${line}:${i}`, line, x: x + w / 2, y: top + wordTop + 9, w, h: 18 });
       x += w + 6;
     }
   });
@@ -75,9 +77,9 @@ const gateOf = (o: { deny?: readonly string[]; bodies?: number; atoms?: number }
   return { admissible: { has: (k: string) => !deny.has(k) }, budget: { bodies: o.bodies ?? Infinity, atoms: o.atoms ?? Infinity } };
 };
 
-const scene = (o: { pieces?: PiecePhysics; spawnX?: number; spawnY?: number; widths?: number[]; gate?: () => FractureGate } = {}) => {
+const scene = (o: { pieces?: PiecePhysics; spawnX?: number; spawnY?: number; widths?: number[]; wordTop?: number; gate?: () => FractureGate } = {}) => {
   const tuning = o.pieces ?? PIECES;
-  const words = paragraph(o.widths);
+  const words = paragraph(o.widths, o.wordTop);
   const platforms: PlatformInput[] = LINE_TOPS.map((y, i) => ({ x0: 100, x1: 900, y, blockId: i, charStart: 0, charEnd: 10, kind: "line" }));
   const lv = level({ width: 1000, height: 1200, platforms });
   const world = createWorld(lv, WIZ, { x: o.spawnX ?? 300, y: (o.spawnY ?? FLOOR) - WIZ.wizardHeight });
@@ -135,7 +137,7 @@ const scene = (o: { pieces?: PiecePhysics; spawnX?: number; spawnY?: number; wid
     for (let i = 0; i < n; i++) tick(i === 0 ? commands : []);
   };
   const loose = () => events.flatMap((e) => (e.kind === "loose" ? [e] : []));
-  return { lv, world, physics, words, lines, tick, ticks, events, loose, holes, kicks, landed, drops, settle, gate, steps: () => steps };
+  return { lv, world, physics, words, byKey, lines, tick, ticks, events, loose, holes, kicks, landed, drops, settle, gate, steps: () => steps };
 };
 type Scene = ReturnType<typeof scene>;
 type PieceHit = Extract<StrikeResult, { hit: "piece" }>;
@@ -149,28 +151,28 @@ const blow = (from: { x: number; y: number }, to: { x: number; y: number }, spee
 /** L1 and L3 at one moment: every word in exactly one compound, rigid, and holes only under loose words. */
 const checkLaws = (s: Scene) => {
   const { attached, loose } = s.physics.compounds();
-  const seen = new Map<string, number>();
+  const looseIds = new Set(loose);
+  const census: CensusBody[] = [];
   for (const id of [...attached, ...loose]) {
     const atoms = s.physics.atoms(id);
-    expect(atoms.length).toBeGreaterThan(0);
-    for (const a of atoms) {
-      expect(seen.has(a.key), `word ${a.key} in two compounds`).toBe(false);
-      seen.set(a.key, id);
-    }
-    // Rigid (L3): neighbouring atoms keep the page's spacing.
+    census.push({ id, loose: looseIds.has(id), atoms: atoms.map((a) => a.key) });
+    // Rigid (L3): neighbouring atoms keep the page's spacing. O(1) source
+    // lookups rather than searching the entire paragraph for each atom.
     for (let i = 1; i < atoms.length; i++) {
-      const pa = s.words.find((w) => w.key === atoms[i - 1]!.key)!;
-      const pb = s.words.find((w) => w.key === atoms[i]!.key)!;
+      const pa = s.byKey.get(atoms[i - 1]!.key);
+      const pb = s.byKey.get(atoms[i]!.key);
+      if (!pa || !pb) continue; // the identity census below reports it explicitly
       const now = Math.hypot(atoms[i]!.x - atoms[i - 1]!.x, atoms[i]!.y - atoms[i - 1]!.y);
       expect(Math.abs(now - Math.hypot(pb.x - pa.x, pb.y - pa.y))).toBeLessThan(0.01);
     }
-    if (loose.includes(id)) expect(atoms.every((a) => !a.attached)).toBe(true);
+    if (looseIds.has(id)) expect(atoms.every((a) => !a.attached)).toBe(true);
   }
-  // Every word is somewhere: nothing lost, nothing made (L1).
-  expect(seen.size).toBe(s.words.length);
-  // A hole for a word only once, and only for a loose one.
-  expect(new Set(s.holes).size).toBe(s.holes.length);
-  for (const key of s.holes) expect(loose).toContain(seen.get(key));
+  // L1/L2: exact set, multiplicity, both directions of mask coverage, and
+  // event-to-body ownership, including the child of a split.
+  expect(fractureCensus([...s.byKey.keys()], census, s.holes, s.events)).toEqual([]);
+  const props = new Set(s.physics.props().map((p) => p.id));
+  for (const id of loose) expect(props.has(id), `loose body ${id} not a prop`).toBe(true);
+  for (const id of attached) expect(props.has(id), `attached body ${id} also a prop`).toBe(false);
 };
 
 describe("P1 under the laws: live words as compound bodies", () => {
@@ -401,6 +403,22 @@ describe("P1 under the laws: live words as compound bodies", () => {
       expect(off(1, n).loose).not.toBeNull();
     });
 
+    it("reserves every source rectangle before the compound breaks; missing cost fails closed", () => {
+      const keys = freed().atoms;
+      const costs = new Map(keys.map((key, i) => [key, i + 1]));
+      const total = [...costs.values()].reduce((a, b) => a + b, 0);
+      const strike = (rects: number, rectsByAtom: ReadonlyMap<string, number>) => {
+        const s = scene();
+        const r = s.physics.strike(kick(s), { admissible: { has: () => true }, budget: { bodies: 1, atoms: keys.length, rects }, rectsByAtom }) as PieceHit;
+        s.settle();
+        return { loose: r.loose, events: s.events, atoms: s.loose().flatMap((e) => e.atoms) };
+      };
+      expect(strike(total - 1, costs)).toEqual({ loose: null, events: [], atoms: [] });
+      expect(strike(total, new Map())).toEqual({ loose: null, events: [], atoms: [] });
+      expect(strike(total, new Map([...costs].map(([key]) => [key, 0])))).toEqual({ loose: null, events: [], atoms: [] });
+      expect(strike(total, costs).atoms).toEqual(keys);
+    });
+
     it("a landing on a word that isn't admissible is judged on solid: he lands on it, an air jump back, nothing breaks", () => {
       const s = scene({ spawnX: 480, spawnY: LINE_TOPS[0]! - 400, widths: [90], pieces: { ...PIECES, cohesionSpeed: 50, hardLandingDropPx: 60 }, gate: () => ({ admissible: new Set<string>(), budget: { bodies: Infinity, atoms: Infinity } }) });
       s.world.wizard.airJumpsLeft = 0;
@@ -411,6 +429,78 @@ describe("P1 under the laws: live words as compound bodies", () => {
       expect(s.world.wizard.airJumpsLeft).toBe(WIZ.airJumps);
       expect(s.events).toEqual([]);
       checkLaws(s);
+    });
+
+    it("glyph-sized compounds break without losing or duplicating letters", () => {
+      const s = scene({ pieces: { ...PIECES, minAreaPx2: 120, maxSpinRadS: 8 } });
+      const id = s.physics.addCompound([
+        { key: "M", x: 330, y: 300, w: 12, h: 18 },
+        { key: "x", x: 340, y: 300, w: 8, h: 18 },
+        { key: "i", x: 346, y: 300, w: 4, h: 18 },
+      ])!;
+      const hit = s.physics.strike(blow({ x: 318, y: 300 }, { x: 330, y: 300 }, 700, 2));
+      expect(hit.hit).toBe("piece");
+      expect(s.physics.compounds().loose.length).toBeGreaterThan(0);
+      for (let i = 0; i < 60; i++) s.physics.step(gateOf());
+      const ids = s.physics.compounds();
+      const letters = [...ids.attached, ...ids.loose].flatMap((body) => s.physics.atoms(body)).filter((a) => ["M", "x", "i"].includes(a.key));
+      expect(letters.map((a) => a.key).sort()).toEqual(["M", "i", "x"]);
+      expect(s.physics.atoms(id).length).toBeGreaterThan(0);
+    });
+
+    it("a gently tilted glyph compound sheds at its loaded end; flat and free-falling words stay whole", () => {
+      const run = (angle: number, contact: boolean, bodies = Infinity, slip = true) => {
+        const s = scene({ pieces: { ...PIECES, minAreaPx2: 120, maxSpinRadS: 8, ...(slip ? { looseAxialSpeed: 32 } : {}) } });
+        const keys = ["a", "b", "c", "d"];
+        const id = s.physics.addCompound(keys.map((key, i) => ({ key, x: 330 + i * 8, y: 300, w: 8, h: 18 })))!;
+        // Crack the four attachments without tearing the joins.
+        for (let i = 0; i < keys.length; i++) s.physics.strike(blow({ x: 330 + i * 8, y: 280 }, { x: 330 + i * 8, y: 300 }, 100, 1));
+        expect(s.physics.compounds().loose).toContain(id);
+        expect(s.physics.atoms(id).map((a) => a.key)).toEqual(keys);
+        s.physics.takeEvents();
+        const extent = Math.abs(Math.sin(angle)) * 16 + Math.abs(Math.cos(angle)) * 9;
+        s.physics.placeProp(id, 500, (contact ? 400 : 100) - extent - 0.5, angle);
+        let first: string[] | undefined;
+        for (let i = 0; i < 12; i++) {
+          s.physics.step(gateOf({ bodies, atoms: 0 }));
+          for (const e of s.physics.takeEvents()) if (e.kind === "split" && !first) first = e.atoms;
+        }
+        const letters = s.physics.compounds().loose.flatMap((body) => s.physics.atoms(body)).map((a) => a.key).sort();
+        expect(letters).toEqual(keys);
+        return first;
+      };
+      expect(run(0, true)).toBeUndefined();
+      expect(run(1.15, false)).toBeUndefined();
+      expect(run(1.15, true, 0)).toBeUndefined();
+      expect(run(1.15, true, Infinity, false)).toBeUndefined();
+      expect(run(1.15, true)).toEqual(["d"]);
+      expect(run(-1.15, true)).toEqual(["b", "c", "d"]);
+    });
+
+    it("a one-pixel rule breaks into exactly three bodies under a blow a two-pixel rule survives", () => {
+      const run = (h: number, bodies = Infinity, deny: string[] = []) => {
+        const s = scene({ pieces: { ...PIECES, minAreaPx2: 120 } });
+        const base = defaultMatterMaterial(PROPS, { ...PIECES, minAreaPx2: 120 });
+        const material = { ...base, attachmentFloorKg: base.attachmentFloorKg * h, bondFloorKg: 0 };
+        const id = s.physics.addCompound([0, 1, 2].map((i) => ({ key: `r${i}`, x: 330 + i * 24, y: 300, w: 24, h, material })), undefined,
+          { fracture: { mode: "shatter", count: 3, threshold: { basis: "contact-attachment" } }, propKind: "word" })!;
+        const hit = s.physics.strike(blow({ x: 354, y: 280 }, { x: 354, y: 301 }, 95, 1), gateOf({ bodies, deny }));
+        expect(hit.hit).toBe("piece");
+        const events = s.physics.takeEvents();
+        const ids = s.physics.compounds().loose;
+        const atomKeys = ids.flatMap((body) => s.physics.atoms(body).map((a) => a.key)).sort();
+        if (ids.length) {
+          expect(ids).toContain(id);
+          expect(ids.every((body) => s.physics.atoms(body).length === 1)).toBe(true);
+          expect(events.filter((e) => e.kind === "loose").map((e) => e.batch)).toEqual([id,id,id]);
+          expect(s.physics.atoms(id)[0]!.key).toBe("r1");
+        } else expect(s.physics.atoms(id).map((a) => a.attached)).toEqual([true,true,true]);
+        return { loose: ids.length, keys: atomKeys, cuts: events.filter((e) => e.kind === "cut").length };
+      };
+      expect(run(1)).toEqual({ loose: 3, keys: ["r0","r1","r2"], cuts: 2 });
+      expect(run(2)).toEqual({ loose: 0, keys: [], cuts: 0 });
+      expect(run(1, 2)).toEqual({ loose: 0, keys: [], cuts: 0 });
+      expect(run(1, Infinity, ["r2"])).toEqual({ loose: 0, keys: [], cuts: 0 });
     });
 
     it("a split takes a body from the budget: with none left, the loose compound stays whole", () => {
@@ -428,7 +518,7 @@ describe("P1 under the laws: live words as compound bodies", () => {
         s.physics.throwProp(id, 0, 1400);
         let n = 0;
         for (let i = 0; i < 120; i++) {
-          s.physics.step(gateOf({ bodies }));
+          s.physics.step({ ...gateOf({ bodies, atoms: 0 }), budget: { bodies, atoms: 0, rects: 0 } });
           n += s.physics.takeEvents().filter((e) => e.kind === "split").length;
         }
         return n;
@@ -502,6 +592,71 @@ describe("P1 under the laws: live words as compound bodies", () => {
         expect(c.kind === "ledge" && c.corner.y === LINE_TOPS[0] && c.side === side).toBe(true);
         expect(s.loose()).toEqual([]);
       }
+    });
+
+    it("a preview landing loads its exact moving support once, without a legacy push", () => {
+      const lv = level({ width: 1000, height: 1200 });
+      const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(1), pieces: weak });
+      const id = physics.addProp({ kind: "word", x: 300, y: 410, w: 160, h: 20 })!;
+      physics.throwProp(id, 0, 0);
+      const world = createWorld(lv, WIZ, { x: 300 - WIZ.wizardWidth / 2, y: 0 });
+      world.unifiedPropContacts = true;
+      world.surfaces = physics.surfaces();
+      const watch = createDropWatch(), contacts: StrikeRecord[] = [];
+      world.judge = createLandingJudge({ world, watch, pieces: weak, wordDensity: DENSITY,
+        physics: { strike: r => { contacts.push(r); return physics.strike(r); } },
+        onLoose: () => { throw new Error("a dynamic support cannot detach"); } });
+      let legacyPushes = 0;
+      for (let i = 0; i < 120 && world.wizard.contact.kind !== "ground"; i++) {
+        legacyPushes += step(world, [], FIXED_DT).filter(e => e.t === "landedOnProp").length;
+        watchDrop(watch, world.wizard);
+      }
+      expect(contacts).toHaveLength(1);
+      expect(contacts[0]?.supportProp).toMatchObject({ id, normal: { nx: 0, ny: -1 }, at: { y: 400 } });
+      expect(legacyPushes).toBe(0);
+      expect(world.wizard.contact).toMatchObject({ kind: "ground", surface: { kind: "prop", id } });
+      expect(physics.prop(id).vy).toBeGreaterThan(0);
+    });
+
+    it("does not load a receding support or a missing fixture", () => {
+      const lv = level({});
+      const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(1), pieces: weak });
+      const id = physics.addProp({ kind: "word", x: 300, y: 410, w: 160, h: 20 })!;
+      physics.throwProp(id, 0, 600);
+      const support = { id, at: { x: 300, y: 400 }, normal: { nx: 0, ny: -1 } };
+      const record: StrikeRecord = { supportProp: support, from: { x: 300, y: 398 }, to: { x: 300, y: 406 },
+        v: { x: 0, y: 200 }, mass: 2 };
+      expect(physics.strike(record)).toMatchObject({ hit: "prop", impulse: { x: 0, y: 0 } });
+      expect(physics.strike({ ...record, supportProp: { ...support, fixture: "missing" } })).toEqual({ hit: "none" });
+      expect(physics.prop(id).vy).toBeCloseTo(600);
+    });
+
+    it("lets a hard landing strike attached material on its own solid face", () => {
+      const lv = level({ solids: [{ x: 100, y: 400, w: 500, h: 40, blockId: 0 }] });
+      const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(1), pieces: weak });
+      physics.addCompound([{ key: "face", x: 300, y: 410, w: 80, h: 20, sourceSolid: 0 }]);
+      const hit = physics.strike({ from: { x: 300, y: 398 }, to: { x: 300, y: 406 },
+        v: { x: 0, y: 1500 }, mass: 20, supportSolid: 0 });
+      expect(hit).toMatchObject({ hit: "piece", atom: "face" });
+    });
+
+    it("judges the contacted solid but never detaches another source at that face", () => {
+      const lv = level({ width: 1000, height: 1200, platforms: [],
+        solids: [{ x: 100, y: 400, w: 500, h: 40, blockId: 0 }] });
+      const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(1), pieces: weak });
+      physics.addCompound([{ key: "unrelated", x: 300, y: 407, w: 100, h: 18 }]);
+      const world = createWorld(lv, WIZ, { x: 300 - WIZ.wizardWidth / 2, y: 0 });
+      const watch = createDropWatch();
+      const contacts: StrikeRecord[] = [];
+      world.judge = createLandingJudge({ world, watch, pieces: weak, wordDensity: DENSITY,
+        physics: { strike: r => { contacts.push(r); return physics.strike(r); } },
+        onLoose: () => { throw new Error("unrelated source broke"); } });
+      for (let i = 0; i < 120 && world.wizard.contact.kind !== "ground"; i++) {
+        step(world, [], FIXED_DT);
+        watchDrop(watch, world.wizard);
+      }
+      expect(contacts).toMatchObject([{ supportSolid: 0 }]);
+      expect(world.wizard.contact).toMatchObject({ kind: "ground", surface: { kind: "solid", id: 0 } });
     });
 
     it("a narrow hole leaves support: the word under the middle of his feet breaks and he lands on the rest of the line", () => {
@@ -667,6 +822,30 @@ describe("P1 under the laws: live words as compound bodies", () => {
       s.tick();
     }
     expect(s.events).toEqual([]);
+  });
+
+  it("a prop dropped through attached words onto their line makes exactly one hit and breaks nothing (e2e/reactions.spec.ts)", () => {
+    // The words sit on the line, above its top, as the page's text does: a falling prop
+    // meets their sensors before the line. The swept strike that breaks nothing is the
+    // prop's contact with the page, so it is the hit, even after its reaction slows the
+    // prop under hitSpeedMin before the solver meets the line.
+    for (const drop of [60, 100, 150, 300]) {
+      const s = scene({ wordTop: -20 });
+      const w = s.words.find((x) => x.line === 1 && x.x > 400)!;
+      s.physics.takeHits();
+      const dropped = s.physics.addProp({ kind: "link", x: w.x, y: LINE_TOPS[0]! - drop, w: 18, h: 17 })!;
+      s.physics.throwProp(dropped, 0, 0);
+      const hits: ReturnType<typeof s.physics.takeHits> = [];
+      for (let i = 0; i < 240; i++) {
+        s.tick();
+        hits.push(...s.physics.takeHits().filter((h) => h.prop === dropped));
+      }
+      expect(s.events, `a drop of ${drop} px breaks nothing`).toEqual([]);
+      expect(hits, `a drop of ${drop} px`).toHaveLength(1);
+      expect(hits[0]).toMatchObject({ prop: dropped, on: "platform", blockId: 0 });
+      expect(hits[0]!.speed).toBeGreaterThanOrEqual(PROPS.hitSpeedMin);
+      expect(s.physics.prop(dropped).mode).toBe("resting");
+    }
   });
 
   it("a grab takes its word out of its compound (L1): the words beside it stay attached, a second claim finds nothing", () => {

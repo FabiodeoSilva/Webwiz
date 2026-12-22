@@ -131,17 +131,6 @@ export const createTargeting = (o: TargetingOptions) => {
     } else outlined = { box: target.box, of: "element" };
   };
 
-  const show = () => {
-    const i = selectedIndex();
-    outline.show(outlined?.box ?? null);
-    const target = i >= 0 ? targets[i] : undefined;
-    hud.select(target ? nameOf(target) : null);
-    if (card && cardFor !== selected) {
-      card = null;
-      cardFor = null;
-      hud.inspect(null);
-    }
-  };
 
   return {
     /** Is a search due (the frame asks; the work happens after it)? */
@@ -168,7 +157,7 @@ export const createTargeting = (o: TargetingOptions) => {
     selectedIsLink: (): boolean => targets[selectedIndex()]?.profile.kind === "link",
     lookAt: (): Point | null => (outlined ? { x: outlined.box.x + outlined.box.w / 2, y: outlined.box.y + outlined.box.h / 2 } : null),
     /** The task after the frame: find what's in reach, apply Tab and Q, draw. */
-    afterFrame(w: Wizard, level: Level) {
+    prepareFrame(w: Wizard, level: Level) {
       const now = o.now();
       const pointer = o.pointerInRing();
       let aim = pointer?.x !== pointerSeen?.x || pointer?.y !== pointerSeen?.y;
@@ -204,21 +193,35 @@ export const createTargeting = (o: TargetingOptions) => {
         }
       }
       if (aim) aimOutline(w, targets[selectedIndex()]); // hit tests only when something changed
-      show();
+      const previousCard = card;
+      const i = selectedIndex();
+      const target = i >= 0 ? targets[i] : undefined;
+      if (card && cardFor !== selected) {
+        card = null;
+        cardFor = null;
+      }
       if (wantInspect) {
         wantInspect = false;
-        const i = selectedIndex();
-        const target = i >= 0 ? targets[i] : undefined;
         if (card || !target) {
           card = null;
           cardFor = null;
-          hud.inspect(null);
         } else {
           card = cardOf(target);
           cardFor = target.el;
-          hud.inspect(card);
         }
       }
+      const name = target ? nameOf(target) : null;
+      const box = outlined?.box ?? null;
+      const nextCard = card;
+      // No computed style or range reads after rendering the HUD/outline.
+      return () => {
+        outline.show(box);
+        hud.select(name);
+        if (previousCard !== nextCard) hud.inspect(nextCard);
+      };
+    },
+    afterFrame(w: Wizard, level: Level) {
+      this.prepareFrame(w, level)();
     },
     status(): TargetingStatus {
       const i = selectedIndex();

@@ -24,7 +24,7 @@ export const illegal = (w: Wizard): string | null => {
       if (!SIDES.has(c.side) || (c.surface.kind !== "solid" && c.surface.kind !== "edge")) return "malformed wall";
       break;
     case "ledge":
-      if (!SIDES.has(c.side) || (c.surface.kind !== "solid" && c.surface.kind !== "platform") || !Number.isFinite(c.corner.x) || !Number.isFinite(c.corner.y)) return "malformed ledge";
+      if (!SIDES.has(c.side) || (c.surface.kind !== "solid" && c.surface.kind !== "platform" && !(c.surface.kind === "prop" && Number.isSafeInteger(c.surface.id) && !!c.surface.fixture)) || !Number.isFinite(c.corner.x) || !Number.isFinite(c.corner.y)) return "malformed ledge";
       if (w.vx !== 0 || w.vy !== 0) return "moving while hanging";
       break;
     case "air":
@@ -71,6 +71,14 @@ const lineAcross = (world: World, x0: number, x1: number, y0: number, y1: number
  */
 export const unclear = (world: World, b: Before, jumped: boolean): string | null => {
   const w = world.wizard;
+  if (w.contact.kind === "ledge" && w.contact.surface.kind === "prop") {
+    const c = w.contact;
+    const surface = c.surface;
+    const q = world.surfaces.find((q) => q.id === surface.id && q.fixture === ("fixture" in surface ? surface.fixture : undefined));
+    const end = c.side === 1 ? q?.edge[0] : q?.edge.at(-1);
+    if (!end || Math.abs(end[0]-c.corner.x)>EPS || Math.abs(end[1]-c.corner.y)>EPS ||
+        Math.abs((c.side===1?w.x+w.w:w.x)-c.corner.x)>EPS || Math.abs(w.y-c.corner.y)>EPS) return "ledge lost its physical fixture";
+  }
   const hit = world.level
     .solidsIn(w.x, w.y, w.x + w.w, w.y + w.h)
     .find((s) => s.x < w.x + w.w - EPS && s.x + s.w > w.x + EPS && s.y < w.y + w.h - EPS && s.y + s.h > w.y + EPS);

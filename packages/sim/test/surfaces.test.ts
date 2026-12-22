@@ -3,10 +3,10 @@
 // moves (carried along), jumps off it with its velocity added, and drops through it
 // with down. Rising into one from below or walking into its side passes through.
 // A carried prop isn't a surface. Thin rules are one-way platforms (decision 4).
-import type { PropPhysics, Tuning } from "@webwiz/content";
+import type { PiecePhysics, PropPhysics, Tuning } from "@webwiz/content";
 import { seededRng } from "@webwiz/protocol";
 import { describe, expect, it } from "vitest";
-import { groundOf, onGround, FIXED_DT, buildLevel, createPhysics, createWorld, step, type Command, type LevelInput, type PropSurface, type StepEvent, type World } from "../src/index.js";
+import { GROUND_KICK, kickRecord, groundOf, onGround, FIXED_DT, buildLevel, createPhysics, createWorld, step, type Command, type LevelInput, type PropSurface, type StepEvent, type World } from "../src/index.js";
 
 // The tests' own numbers (sim imports content for types only).
 const TUNING: Tuning = {
@@ -106,6 +106,63 @@ const ride = (world: World, steps: number, start: PropSurface, commands: (i: num
   return { events, last: s };
 };
 
+const KICK_PIECES: PiecePhysics = {
+  maxPieces:60, zoneHalfW:260, zoneHalfH:120, zoneMovePx:80,
+  attachSpeed:900, cohesionSpeed:450, minAreaPx2:720, neighbourGapEm:1,
+  kickMass:2, kickSpeed:700, kickLift:0.35, kickReachPx:7,
+  strikeRestitution:0.2, strikeFriction:0.6, hardLandingDropPx:270,
+};
+
+const kickOnRule = () => {
+  const lv=level();
+  const p=createPhysics({level:lv,physics:PHYS,gravityPx:0,rng:seededRng(1),pieces:KICK_PIECES});
+  const rule=p.addProp({kind:"crate",x:200,y:402,w:240,h:4})!;
+  p.placeProp(rule,200,402);
+  const world=createWorld(lv,TUNING,{x:100,y:356});
+  p.step();
+  world.surfaces=p.surfaces();
+  step(world,[],FIXED_DT);
+  expect(groundOf(world.wizard)).toEqual({kind:"prop",id:rule});
+  return {p,world,rule};
+};
+
+describe("forward kicks on loose supports",()=>{
+  it("walking and repeatedly kicking along a long thin rule does not propel Jay or the rule",()=>{
+    const run=(kicking:boolean)=>{
+      const {p,world,rule}=kickOnRule();
+      for(let i=0;i<30;i++){
+        p.step();
+        world.surfaces=p.surfaces();
+        step(world,i===0?[{t:"move",x:1}]:[],FIXED_DT);
+        if(kicking && i%15===3){
+          const record=kickRecord(world.wizard,{active:{tick:GROUND_KICK.startupTicks,facing:1,struck:false},buffered:0},KICK_PIECES)!;
+          expect(p.strike(record)).toEqual({hit:"none"});
+        }
+      }
+      expect(groundOf(world.wizard)).toEqual({kind:"prop",id:rule});
+      return {x:world.wizard.x,y:world.wizard.y,rule:p.prop(rule)};
+    };
+    expect(run(true)).toEqual(run(false));
+  });
+
+  for(const facing of [-1,1] as const) it(`still kicks a separate object ahead (facing ${facing})`,()=>{
+    const {p,world,rule}=kickOnRule();
+    const x=facing===1?132:88;
+    const target=p.addProp({kind:"word",x,y:390,w:10,h:12})!;
+    p.placeProp(target,x,390);
+    const record=kickRecord(world.wizard,{active:{tick:GROUND_KICK.startupTicks,facing,struck:false},buffered:0},KICK_PIECES)!;
+    expect(p.strike(record)).toMatchObject({hit:"prop",id:target});
+    expect(p.prop(target).vx*facing).toBeGreaterThan(0);
+    expect(p.prop(rule).vx).toBe(0);
+  });
+
+  it("does not shield the rule from an external strike",()=>{
+    const {p,rule}=kickOnRule();
+    expect(p.strike({from:{x:60,y:402},to:{x:90,y:402},v:{x:700,y:0},mass:2})).toMatchObject({hit:"prop",id:rule});
+    expect(p.prop(rule).vx).toBeGreaterThan(0);
+  });
+});
+
 describe("props as surfaces", () => {
   it("lands on a resting prop from above, with an event for its wobble", () => {
     const world = createWorld(level(), TUNING, { x: 100, y: 300 });
@@ -128,6 +185,21 @@ describe("props as surfaces", () => {
     expect(onGround(world.wizard)).toBe(true);
     expect(feet(world)).toBeCloseTo(top(last) - last.dy, 6); // where the edge was at the last step's start, moved since
     expect(world.wizard.x).toBeCloseTo(x + 60, 6);
+  });
+
+  it("does not transport a rider through a wall or ceiling", () => {
+    const wall = { x: 130, y: 250, w: 20, h: 200, blockId: -1 };
+    const ceiling = { x: 0, y: 300, w: 300, h: 30, blockId: -1 };
+    const w = createWorld(level({ solids: [wall, ceiling] }), TUNING, { x: 100, y: 356 });
+    ride(w, 5, surface(3, 80, 160, 400));
+    expect(groundOf(w.wizard)).toMatchObject({ kind: "prop", id: 3 });
+    w.surfaces = [surface(3, 100, 180, 400, 20, 0)];
+    step(w, [], FIXED_DT);
+    expect(w.wizard.x + w.wizard.w).toBeLessThanOrEqual(wall.x + 1e-6);
+    w.surfaces = [surface(3, 100, 180, 350, 0, -50)];
+    step(w, [], FIXED_DT);
+    expect(w.wizard.y).toBeGreaterThanOrEqual(ceiling.y + ceiling.h - 1e-6);
+    expect(groundOf(w.wizard)?.kind).not.toBe("prop");
   });
 
   it("jumps off a prop in flight with its velocity added", () => {
@@ -284,5 +356,59 @@ describe("the physics' prop surfaces", () => {
     expect(p.prop(a).sleeping).toBe(true);
     p.push(a, 400);
     expect(p.prop(a).sleeping).toBe(false);
+  });
+});
+
+describe("U3.4c hollow fixture platforms", () => {
+  const fixture = (key: string, x0: number, x1: number, y: number, id=7): PropSurface =>
+    ({ ...surface(id,x0,x1,y), fixture:key });
+  const shell = () => [fixture("left",80,88,300),fixture("right",172,180,300),
+    fixture("base0",80,130,400),fixture("base1",130,180,400)];
+  it("falls through the real opening, stands inside, and walks across a tiled base without falling",()=>{
+    const w=createWorld(level(),TUNING,{x:100,y:220});
+    w.surfaces=shell();
+    for(let i=0;i<60;i++) step(w,[],FIXED_DT);
+    expect(feet(w)).toBeCloseTo(400);
+    expect(groundOf(w.wizard)).toEqual({kind:"prop",id:7,fixture:"base0"});
+    for(let i=0;i<12;i++) step(w,i===0?[{t:"move",x:1}]:[],FIXED_DT);
+    expect(feet(w)).toBeCloseTo(400);
+    expect(groundOf(w.wizard)).toEqual({kind:"prop",id:7,fixture:"base1"});
+    expect(w.wizard.x).toBeGreaterThan(130);
+  });
+  it("drops through the lid but lands on the lower fixture of that same prop",()=>{
+    const w=createWorld(level(),TUNING,{x:120,y:220});
+    w.surfaces=[...shell(),fixture("lid0",80,130,300),fixture("lid1",130,180,300)];
+    for(let i=0;i<50;i++) step(w,[],FIXED_DT);
+    expect(feet(w)).toBeCloseTo(300);
+    step(w,[{t:"crouch",down:true}],FIXED_DT);
+    for(let i=0;i<50;i++) step(w,[],FIXED_DT);
+    expect(feet(w)).toBeCloseTo(400);
+    expect(groundOf(w.wizard)).toMatchObject({kind:"prop",id:7});
+  });
+  it("holds and climbs a moving fixture ledge, preserving the fixture identity", () => {
+    const w=createWorld(level(),TUNING,{x:100-TUNING.wizardWidth,y:285});
+    w.surfaces=[fixture("ledge",100,180,300)];
+    w.wizard.vy=900;
+    step(w,[],FIXED_DT);
+    expect(w.wizard.contact).toMatchObject({kind:"ledge",surface:{kind:"prop",id:7,fixture:"ledge"}});
+    w.surfaces=[fixture("ledge",104,184,302,9)];
+    step(w,[],FIXED_DT);
+    expect(w.wizard.contact).toMatchObject({kind:"ledge",surface:{id:9,fixture:"ledge"}});
+    expect(w.wizard.x+w.wizard.w).toBeCloseTo(104);
+    expect(w.wizard.y).toBeCloseTo(302);
+    step(w,[{t:"jump",down:true}],FIXED_DT);
+    expect(groundOf(w.wizard)).toEqual({kind:"prop",id:9,fixture:"ledge"});
+    expect(feet(w)).toBeCloseTo(302);
+  });
+
+  it("retains footing on a fixture which moves into a new body after a split",()=>{
+    const w=createWorld(level(),TUNING,{x:100,y:350});
+    w.surfaces=shell();
+    for(let i=0;i<30;i++) step(w,[],FIXED_DT);
+    expect(groundOf(w.wizard)).toMatchObject({id:7,fixture:"base0"});
+    w.surfaces=[fixture("base0",80,130,400,9)];
+    step(w,[],FIXED_DT);
+    expect(groundOf(w.wizard)).toEqual({kind:"prop",id:9,fixture:"base0"});
+    expect(feet(w)).toBeCloseTo(400);
   });
 });

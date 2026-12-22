@@ -20,6 +20,26 @@ const block = { fp: 1, occ: 0, sec: 2, ord: 0, quote: "Lead" };
 const at: Anchor = { kind: "text", block, offset: 4 };
 const rest: Rest = { on: at };
 
+it("retires only the caller's exact grant, including after settlement", async () => {
+  const room = new LocalRoomAuthority();
+  const a = room.as("a"), b = room.as("b");
+  const obj = "l:p1";
+  await a.grab({ obj, t: 0 });
+  const grant = { obj, ownership: 1 };
+  expect((await a.heal({ obj })).ok).toBe(false);
+  expect((await b.release(grant)).ok).toBe(false);
+  expect((await a.release(grant)).ok).toBe(true);
+  expect((await a.release(grant)).ok).toBe(true);
+  expect(room.snapshot()).toEqual([]);
+  await a.grab({ obj, t: 1 });
+  expect(await a.release(grant)).toEqual({ ok: false, error: "stale" });
+  expect(room.snapshot()).toMatchObject([{ state: "held", ownership: 3 }]);
+  await a.settle({ obj, ownership: 3, rest });
+  expect((await b.release({ obj, ownership: 3 })).ok).toBe(false);
+  expect((await a.release({ obj, ownership: 3 })).ok).toBe(true);
+  expect(room.snapshot()).toEqual([]);
+});
+
 describe("room messages (ADR-002)", () => {
   it("accept well-formed messages", () => {
     expect(GrabRequestSchema.safeParse({ obj: "h:1", t: 1000 }).success).toBe(true);

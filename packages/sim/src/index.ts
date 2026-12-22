@@ -14,3 +14,11 @@ export * from "./impacts.js";
 // Types the adapters and the game share with content (types only).
 export type { Ability, ClassifierRule, GrabGranularity, Material, PiecePhysics, PlatformDensity, ProfileGeometry, PropKind, PropPhysics, Tuning } from "@webwiz/content";
 export * from "./physics.js";
+
+export * from "./matter.js";
+
+export * from "./support.js";
+
+export * from "./containment.js";
+
+export * from "./matter-source.js";

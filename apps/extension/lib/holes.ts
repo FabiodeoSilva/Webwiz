@@ -17,13 +17,73 @@
 //
 // Layout is read here (rects, selectors), so every call runs in the task after the
 // frame (ADR-019).
-import { graphemeStarts, structuralPath, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
-import { HOLE_HIGHLIGHT, HOLE_SHEET_MARKER, MAX_HIDDEN_ELEMENTS, holeStylesheet } from "@webwiz/protocol";
-import { createHoleCatcher, type DocumentLayer, type HoleCatcher, type PageBox } from "@webwiz/render";
-import type { HoleRect, Level } from "@webwiz/sim";
+import { flatFrameWidths, graphemeStarts, sourceOf, structuralPath, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
+import { HOLE_HIGHLIGHT, HOLE_SELECTOR, HOLE_SHEET_MARKER, MAX_HIDDEN_ELEMENTS, holeStylesheet } from "@webwiz/protocol";
+import { createHoleCatcher, createHoleCatcherPool, validHoleRect, type DocumentLayer, type HoleCatcher, type PageBox } from "@webwiz/render";
+import type { HoleRect, HoleScope, Level } from "@webwiz/sim";
+import { emptyPaintBox, type PaintSourceRecord, type ImageSourceRecord, type RuleSourceRecord } from "./source";
+import { opaquePaint, paintRect } from "./paint-pieces";
+import { frameMaskUrl } from "./frame-mask";
 
-type Source = { kind: "text"; ranges: Range[] } | { kind: "element"; el: Element; selector: string };
-type Hole = { id: number; source: Source; rects: HoleRect[]; catcher: HoleCatcher };
+type Source = { kind: "text"; ranges: Range[]; textSource?: number } | { kind: "element"; el: Element; selector: string } | RuleSourceRecord | ImageSourceRecord | PaintSourceRecord;
+
+/** Preserve the unbroken spans of an empty HR via one clip polygon. Its top
+ * edge connects the visible rectangles with zero-area bridges. No page text
+ * or unverified CSS can enter this rule; it never changes layout dimensions. */
+export const ruleClip = (selector: string, spans: readonly { from: number; to: number }[]): string => {
+  if (selector.length > 512 || !HOLE_SELECTOR.test(selector)) throw new Error("invalid rule selector");
+  const points: string[] = [];
+  const x = (n: number) => `${(100 * n).toFixed(5)}%`;
+  let end = 0;
+  const keep = (a: number, b: number) => {
+    if (b > a) points.push(`${x(a)} 0%`, `${x(a)} 100%`, `${x(b)} 100%`, `${x(b)} 0%`);
+  };
+  for (const s of [...spans].sort((a, b) => a.from - b.from)) {
+    if (!(Number.isFinite(s.from) && Number.isFinite(s.to) && 0 <= s.from && s.from < s.to && s.to <= 1)) throw new Error("invalid rule span");
+    keep(end, s.from);
+    end = Math.max(end, s.to);
+  }
+  keep(end, 1);
+  return `${selector} { clip-path: polygon(${points.length ? points.join(", ") : "0 0, 0 0, 0 0"}) !important; }`;
+};
+/** Paint only a single horizontal border; never clip its element or text.
+ * Equal adjacent gradient stops form hard, non-fading gaps. No image URL. */
+export const borderRulePaint = (selector: string, spans: readonly RuleSourceRecord[]): string => {
+  if (selector.length > 512 || !HOLE_SELECTOR.test(selector)) throw new Error("invalid border selector");
+  const first = spans[0];
+  if (!first || (first.side !== "top" && first.side !== "bottom") || !/^rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)$/.test(first.color)) throw new Error("invalid border source");
+  const stops: string[] = [];
+  const x = (n: number) => `${(100 * n).toFixed(5)}%`;
+  let end = 0;
+  for (const span of [...spans].sort((a, b) => a.from - b.from)) {
+    if (span.side !== first.side || span.color !== first.color || !(Number.isFinite(span.from) && Number.isFinite(span.to) && 0 <= span.from && span.from < span.to && span.to <= 1)) throw new Error("invalid border span");
+    if (span.from < end) throw new Error("overlapping border spans");
+    if (span.from > end) stops.push(`${first.color} ${x(end)}`, `${first.color} ${x(span.from)}`);
+    stops.push(`transparent ${x(span.from)}`, `transparent ${x(span.to)}`);
+    end = span.to;
+  }
+  if (end < 1) stops.push(`${first.color} ${x(end)}`, `${first.color} 100%`);
+  // Keep the computed border color and width intact even when entirely
+  // detached, so the scanner still knows the original stroke on reflow.
+  const width = first.side === "top" ? "1 0 0 0" : "0 0 1 0";
+  return `${selector} { border-image-source: linear-gradient(to right, ${stops.join(", ")}) !important; border-image-slice: 1 0 1 0 !important; border-image-width: ${width} !important; border-image-outset: 0 !important; border-image-repeat: stretch !important; }`;
+};
+/** Mask only the verified surface. Keep original computed paint dimensions. */
+const compatibleFrame = (a: PaintSourceRecord, b: PaintSourceRecord): boolean =>
+  !!a.frame && !!b.frame && a.sourceId === b.sourceId && a.color === b.color && a.frame.every((v, i) => v === b.frame![i]);
+
+export const paintMask = (sources: readonly PaintSourceRecord[]): string => {
+  const source = sources[0];
+  if (!source) throw new Error("empty paint mask");
+  const { selector, layer } = source;
+  if (selector.length > 512 || !HOLE_SELECTOR.test(selector) || !opaquePaint(source.color)) throw new Error("invalid paint source");
+  if (sources.length > 1 && sources.some((s) => !compatibleFrame(source, s) || s.selector !== selector)) throw new Error("incompatible paint mask");
+  if (layer === "background") return `${selector} { clip-path: polygon(0 0, 0 0, 0 0) !important; }`;
+  if (!["top", "right", "bottom", "left"].includes(layer)) throw new Error("invalid paint layer");
+  const image = source.frame ? `url("${frameMaskUrl(source.color, sources.map((s) => s.layer))}")` : "linear-gradient(transparent, transparent)";
+  return `${selector} { border-image-source: ${image} !important; border-image-slice: 1 !important; border-image-width: 1 !important; border-image-outset: 0 !important; border-image-repeat: stretch !important; }`;
+};
+type Hole = { id: number; source: Source; rects: HoleRect[]; catcher: HoleCatcher | null }; // null: pooled ephemeral source
 
 export type HolesOptions = {
   doc: Document;
@@ -37,9 +97,14 @@ export type Refusal = "unmatched" | "limit" | "dropped";
 /** Open holes by kind; `textChars`: how many characters (graphemes) each text hole leaves, never the text. */
 export type HolesStatus = {
   open: number;
+  pooledHoles: number;
+  pooledRects: number;
+  pooledNodes: number;
   hidden: number;
   text: number;
   textChars: number[];
+  /** Each open hole's box, document px (end-to-end checks of where things are). */
+  boxes: PageBox[];
   refused: number;
   /** Our sheet is adopted now. */
   sheet: boolean;
@@ -66,6 +131,7 @@ const overlaps = (a: HoleRect, b: PageBox) => a.x < b.x + b.w && a.x + a.w > b.x
 
 export const createHoles = (o: HolesOptions) => {
   const holes = new Map<number, Hole>();
+  const pool = createHoleCatcherPool(o.layer);
   let nextId = 1;
   let level: Level | null = null;
   let highlight: Highlight | null = null;
@@ -79,6 +145,8 @@ export const createHoles = (o: HolesOptions) => {
   let trackMaxMs = 0;
   let refused = 0;
   const observer = new MutationObserver(() => track());
+  const imageObserver = new MutationObserver(() => track());
+  let observingImages = false;
 
   const toPage = (r: DOMRect): HoleRect => ({ x: r.left + o.win.scrollX, y: r.top + o.win.scrollY, w: r.width, h: r.height });
 
@@ -101,9 +169,30 @@ export const createHoles = (o: HolesOptions) => {
   };
 
   const measure = (source: Source): HoleRect[] => {
-    if (source.kind === "element") {
+    if (source.kind !== "text") {
       const r = source.el.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 ? [toPage(r)] : [];
+      if (!(r.width > 0 && r.height > 0)) return [];
+      const b = toPage(r);
+      if (__PHYSICS_PREVIEW__ && source.kind === "paint") {
+        const cs = o.win.getComputedStyle(source.el);
+        if (source.layer === "background") return emptyPaintBox(source.el) && cs.backgroundColor === source.color ? [b] : [];
+        const side = source.layer;
+        const h = Number.parseFloat(cs.getPropertyValue(`border-${side}-width`));
+        const frame = source.frame ? flatFrameWidths(cs) : null;
+        if (source.frame && (!frame || !source.frame.every((v, i) => v === frame[i]))) return [];
+        const rect = paintRect(b, side, h, frame ?? undefined);
+        return h >= 1 && validHoleRect(rect) && cs.getPropertyValue(`border-${side}-color`) === source.color ? [rect] : [];
+      }
+      if (!__PHYSICS_PREVIEW__ || source.kind !== "rule") return [b];
+      const stripe = { ...b };
+      if (source.side) {
+        const style = o.win.getComputedStyle(source.el);
+        const h = Number.parseFloat(source.side === "top" ? style.borderTopWidth : style.borderBottomWidth);
+        if (!(h > 0 && h <= 4)) return [];
+        stripe.y += source.side === "bottom" ? stripe.h - h : 0;
+        stripe.h = h;
+      }
+      return [{ ...stripe, x: stripe.x + stripe.w * source.from, w: stripe.w * (source.to - source.from) }];
     }
     return source.ranges.flatMap((range) => [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0).map(toPage));
   };
@@ -118,6 +207,8 @@ export const createHoles = (o: HolesOptions) => {
   /** Our sheet out of the page's list; whatever the site holds stays, in its order. */
   const unadopt = () => {
     observer.disconnect();
+    imageObserver.disconnect();
+    observingImages = false;
     observing = false;
     cancelAnimationFrame(frame);
     const mine = sheet;
@@ -133,16 +224,35 @@ export const createHoles = (o: HolesOptions) => {
       unadopt();
       return;
     }
-    const hidden = [...holes.values()].flatMap((h) => (h.source.kind === "element" ? [h.source.selector] : []));
-    // The observer follows hidden elements only: text holes are ranges, which follow their text by themselves.
-    if (hidden.length > 0 && !observing) {
+    const hidden = [...holes.values()].flatMap((h) => (h.source.kind === "element" || h.source.kind === "image" ? [h.source.selector] : []));
+    const ruleGroups = new Map<string, RuleSourceRecord[]>();
+    if (__PHYSICS_PREVIEW__) for (const h of holes.values()) if (h.source.kind === "rule") {
+      const group = ruleGroups.get(h.source.selector) ?? [];
+      group.push(h.source);
+      ruleGroups.set(h.source.selector, group);
+    }
+    // The observer follows hidden or clipped elements; text holes are ranges.
+    const paintGroups = new Map<string, PaintSourceRecord[]>();
+    if (__PHYSICS_PREVIEW__) for (const h of holes.values()) if (h.source.kind === "paint") {
+      const group = paintGroups.get(h.source.selector) ?? [];
+      group.push(h.source);
+      paintGroups.set(h.source.selector, group);
+    }
+    const elements = hidden.length + ruleGroups.size + paintGroups.size;
+    if (elements > 0 && !observing) {
       observer.observe(o.doc.body, { childList: true, subtree: true });
       observing = true;
-    } else if (hidden.length === 0 && observing) {
+    } else if (elements === 0 && observing) {
       observer.disconnect();
       observing = false;
     }
-    const css = `${HOLE_SHEET_MARKER}\n${holeStylesheet(hidden)}`;
+    const hasImages = [...holes.values()].some((h) => h.source.kind === "image");
+    if (hasImages !== observingImages) {
+      observingImages = hasImages;
+      if (hasImages) imageObserver.observe(o.doc.body, { subtree: true, attributes: true, attributeFilter: ["src", "srcset", "sizes"] });
+      else imageObserver.disconnect();
+    }
+    const css = [HOLE_SHEET_MARKER, holeStylesheet(hidden), ...(__PHYSICS_PREVIEW__ ? [...[...ruleGroups].map(([selector, spans]) => spans[0]!.side ? borderRulePaint(selector, spans) : ruleClip(selector, spans)), ...[...paintGroups.values()].map(paintMask)] : [])].join("\n");
     if (sheet === null) {
       sheet = new CSSStyleSheet();
       sheet.replaceSync(css);
@@ -182,9 +292,9 @@ export const createHoles = (o: HolesOptions) => {
     const lost: number[] = [];
     let moved = false;
     for (const hole of holes.values()) {
-      if (hole.source.kind !== "element") continue;
+      if (hole.source.kind === "text") continue;
       const selector = hole.source.el.isConnected ? selectorOf(hole.source.el) : null;
-      if (!selector) lost.push(hole.id);
+      if (!selector || selector.length > 512 || (hole.source.kind === "paint" && hole.source.layer === "background" && !emptyPaintBox(hole.source.el)) || (hole.source.kind === "image" && (hole.source.el.currentSrc || hole.source.el.src) !== hole.source.src)) lost.push(hole.id);
       else if (selector !== hole.source.selector) {
         hole.source.selector = selector;
         moved = true;
@@ -205,16 +315,26 @@ export const createHoles = (o: HolesOptions) => {
     }
     dropped = true;
     observer.disconnect();
+    imageObserver.disconnect();
+    observingImages = false;
     observing = false;
     sheet = null;
     written = "";
-    for (const id of [...holes.keys()]) close(id);
+    pool.batch(() => { for (const id of [...holes.keys()]) close(id); });
+  };
+
+  // A visual mask removes only the collider of its own measured surface.
+  // Measured text fragments also carry their block owner across rescans.
+  const scopeOf = (source: Source): HoleScope | undefined => {
+    if (source.kind === "text") return source.textSource === undefined ? undefined : { source: source.textSource, surface: "text" };
+    if (source.kind === "paint") return { source: source.sourceId, surface: source.collision ?? "solid" };
+    return { source: sourceOf(source.el)!, surface: source.kind === "rule" ? "rule-span" : "solid" };
   };
 
   const place = (hole: Hole) => {
-    level?.addHole(hole.id, hole.rects);
+    level?.addHole(hole.id, hole.rects, scopeOf(hole.source));
     const box = union(hole.rects);
-    if (box) hole.catcher.moveTo(box);
+    if (box) hole.catcher?.moveTo(box);
   };
 
   /** Heals a hole: the text or element shows again, its surfaces come back. */
@@ -222,10 +342,47 @@ export const createHoles = (o: HolesOptions) => {
     const hole = holes.get(id);
     if (!hole) return;
     holes.delete(id);
-    if (hole.source.kind === "text" && highlight) for (const r of hole.source.ranges) highlight.delete(r);
+    if (hole.source.kind === "text" && highlight) {
+      for (const r of hole.source.ranges) highlight.delete(r);
+      if (!highlight.size && CSS.highlights.get(HOLE_HIGHLIGHT) === highlight) CSS.highlights.delete(HOLE_HIGHLIGHT);
+    }
     level?.removeHole(id);
-    hole.catcher.destroy();
+    if (hole.catcher) hole.catcher.destroy();
+    else pool.remove(id);
     syncSheet();
+  };
+
+  // The caller cannot register undo until it has an ID. Own every partial
+  // allocation here, including a failed CSSOM edit after collision changed.
+  const install = (hole: Hole): number | null => {
+    const previousSheet = sheet;
+    const previousCss = written;
+    holes.set(hole.id, hole);
+    try {
+      if (!hole.catcher && hole.source.kind !== "paint" && !pool.set(hole.id, hole.rects)) {
+        holes.delete(hole.id);
+        refused++;
+        return null;
+      }
+      if (hole.source.kind === "text") {
+        for (const range of hole.source.ranges) ensureHighlight().add(range);
+      }
+      place(hole);
+      syncSheet();
+      return hole.id;
+    } catch (error) {
+      try {
+        close(hole.id);
+      } finally {
+        // deleteRule may have succeeded before insertRule failed. The
+        // cached string alone cannot tell whether the sheet is intact.
+        if (previousSheet && sheet === previousSheet) {
+          previousSheet.replaceSync(previousCss);
+          written = previousCss;
+        }
+      }
+      throw error;
+    }
   };
 
   /** Whether a grab target could leave a hole: an exact selector, or text to highlight. */
@@ -233,11 +390,16 @@ export const createHoles = (o: HolesOptions) => {
   const whyNot = (target: GrabTarget, reading: Reading): Refusal | null => {
     if (dropped) return "dropped";
     if (target.kind === "image") {
+      if ([...holes.values()].some((h) => h.source.kind !== "text" && h.source.el === target.el)) return "unmatched";
       if (selectorOf(target.el) === null) return "unmatched";
-      return [...holes.values()].filter((h) => h.source.kind === "element").length < MAX_HIDDEN_ELEMENTS ? null : "limit";
+      return [...holes.values()].filter((h) => h.source.kind === "element" || h.source.kind === "image").length < MAX_HIDDEN_ELEMENTS ? null : "limit";
     }
     return rangesOf(target, reading).length > 0 ? null : "unmatched";
   };
+
+  const paintAvailable = (source: PaintSourceRecord): boolean => ![...holes.values()].some((h) =>
+    h.source.kind !== "text" && h.source.el === source.el &&
+      (h.source.kind !== "paint" || h.source.layer === source.layer || !compatibleFrame(h.source, source)));
 
   return {
     /** Why a grab target couldn't leave a hole (checked before the grab is requested), or null if it can; counts a refusal. */
@@ -246,16 +408,19 @@ export const createHoles = (o: HolesOptions) => {
       if (why) refused++;
       return why;
     },
+    /** Identity only: exclude our own mask sheet from the CSSOM watcher. */
+    ownsSheet: (candidate: CSSStyleSheet) => candidate === sheet,
     /** The level in play (first, and after each rescan): every open hole is cut into it. */
     setLevel(next: Level) {
       level = next;
-      for (const hole of holes.values()) level.addHole(hole.id, hole.rects);
+      for (const hole of holes.values()) next.addHole(hole.id, hole.rects, scopeOf(hole.source));
     },
     /**
      * Opens a hole where a grab target is. Returns its id, or null when it can't be
      * matched exactly (the grab then lifts nothing).
      */
-    open(target: GrabTarget, reading: Reading): number | null {
+    open(target: GrabTarget, reading: Reading, admit?: (box: PageBox) => boolean): number | null {
+      if (sheet !== null && !o.doc.adoptedStyleSheets.includes(sheet)) watch(); // fail closed even between frames (#169)
       if (dropped) {
         refused++;
         return null;
@@ -263,8 +428,8 @@ export const createHoles = (o: HolesOptions) => {
       let source: Source;
       if (target.kind === "image") {
         const selector = selectorOf(target.el);
-        const hidden = [...holes.values()].filter((h) => h.source.kind === "element").length;
-        if (!selector || hidden >= MAX_HIDDEN_ELEMENTS) {
+        const hidden = [...holes.values()].filter((h) => h.source.kind === "element" || h.source.kind === "image").length;
+        if (!selector || hidden >= MAX_HIDDEN_ELEMENTS || [...holes.values()].some((h) => h.source.kind !== "text" && h.source.el === target.el)) {
           refused++;
           return null;
         }
@@ -275,19 +440,26 @@ export const createHoles = (o: HolesOptions) => {
           refused++;
           return null;
         }
-        source = { kind: "text", ranges };
+        const resolved = target.anchor && reading.table ? reading.table.resolve(target.anchor.block).index : null;
+        const block = resolved === null ? undefined : reading.blocks[resolved];
+        // A link's owner is its enclosing text block. Never downgrade an
+        // ambiguous inline extraction to a rectangle across every layer.
+        const owner = block?.el as Element | undefined;
+        if (target.kind === "link" && (!owner || !owner.contains(target.el))) {
+          refused++;
+          return null;
+        }
+        const textSource = owner && (target.word || owner.contains(target.el)) ? owner : target.el;
+        source = { kind: "text", ranges, textSource: sourceOf(textSource)! };
       }
       const rects = measure(source);
-      if (rects.length === 0) {
+      const box = union(rects);
+      if (!box || (admit && !admit(box))) {
         refused++;
         return null;
       }
-      const hole: Hole = { id: nextId++, source, rects, catcher: createHoleCatcher(o.layer, union(rects)!) };
-      holes.set(hole.id, hole);
-      if (source.kind === "text") for (const r of source.ranges) ensureHighlight().add(r);
-      place(hole);
-      syncSheet();
-      return hole.id;
+      const hole: Hole = { id: nextId++, source, rects, catcher: createHoleCatcher(o.layer, box) };
+      return install(hole);
     },
     /**
      * Opens a text hole from ranges and rects measured earlier, in the task after the
@@ -295,24 +467,67 @@ export const createHoles = (o: HolesOptions) => {
      * leaves its hole the same step (docs/plans/physics.md, L2). Null when our sheet was
      * dropped or there's nothing to cut.
      */
-    openText(ranges: readonly Range[], rects: readonly HoleRect[]): number | null {
+    openText(ranges: readonly Range[], rects: readonly HoleRect[], textSource?: number): number | null {
       if (dropped || ranges.length === 0 || rects.length === 0) {
         refused++;
         return null;
       }
-      const hole: Hole = { id: nextId++, source: { kind: "text", ranges: [...ranges] }, rects: rects.map((r) => ({ ...r })), catcher: createHoleCatcher(o.layer, union(rects)!) };
-      holes.set(hole.id, hole);
-      for (const r of ranges) ensureHighlight().add(r);
-      place(hole);
-      syncSheet();
-      return hole.id;
+      const hole: Hole = { id: nextId++, source: { kind: "text", ranges: [...ranges], ...(textSource !== undefined ? { textSource } : {}) }, rects: rects.map((r) => ({ ...r })), catcher: null };
+      return install(hole);
     },
+    /** A measured HR fragment leaves only its own stripe, using the same
+     * pooled geometry and adopted sheet as text pieces. No layout read. */
+    openRule(source: RuleSourceRecord, rects: readonly HoleRect[]): number | null {
+      if (!__PHYSICS_PREVIEW__ || dropped || !source.el.isConnected || (source.side === undefined && source.el.localName !== "hr") ||
+          (source.side !== undefined && (source.side !== "top" && source.side !== "bottom" || !/^rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)$/.test(source.color) || !(source.thickness! >= 1 && source.thickness! <= 4))) ||
+          selectorOf(source.el) !== source.selector || source.selector.length > 512 ||
+          !(Number.isFinite(source.from) && Number.isFinite(source.to) && 0 <= source.from && source.from < source.to && source.to <= 1) ||
+          rects.length !== 1 || [...holes.values()].some((h) => h.source.kind === "rule" && h.source.el === source.el && (h.source.side !== source.side || h.source.color !== source.color || (h.source.from < source.to && source.from < h.source.to)))) {
+        refused++;
+        return null;
+      }
+      const hole: Hole = { id: nextId++, source: { ...source }, rects: rects.map((r) => ({ ...r })), catcher: null };
+      return install(hole);
+    },
+    /** One whole-image mask and collision hole shared by every tile. Cached geometry only. */
+    openImage(source: ImageSourceRecord): number | null {
+      const hidden = [...holes.values()].filter((h) => h.source.kind === "element" || h.source.kind === "image").length;
+      if (dropped || hidden >= MAX_HIDDEN_ELEMENTS || !source.el.isConnected ||
+          (source.el.currentSrc || source.el.src) !== source.src || selectorOf(source.el) !== source.selector ||
+          [...holes.values()].some((h) => h.source.kind !== "text" && h.source.el === source.el)) { refused++; return null; }
+      const hole: Hole = { id: nextId++, source: { ...source }, rects: [{ ...source.whole }], catcher: null };
+      return install(hole);
+    },
+    /** A paint mask never consumes clicks on a descendant or an overlapping layer. */
+    openPaint(source: PaintSourceRecord): number | null {
+      if (!__PHYSICS_PREVIEW__ || dropped || !source.el.isConnected || sourceOf(source.el) !== source.sourceId ||
+          (source.layer === "background" && !emptyPaintBox(source.el)) ||
+          selectorOf(source.el) !== source.selector || source.selector.length > 512 ||
+          !HOLE_SELECTOR.test(source.selector) || !opaquePaint(source.color) ||
+          !["background", "top", "right", "bottom", "left"].includes(source.layer) ||
+          !validHoleRect(source.whole) || !paintAvailable(source)) {
+        refused++;
+        return null;
+      }
+      const hole: Hole = { id: nextId++, source: { ...source }, rects: [{ ...source.whole }], catcher: null };
+      return install(hole);
+    },
+    paintAvailable,
+    detachedFrameSides: (el: Element): PaintSourceRecord[] => [...holes.values()].flatMap((h) => h.source.kind === "paint" && h.source.frame && h.source.el === el ? [h.source] : []),
+    frameMasked: (el: Element) => [...holes.values()].some((h) => h.source.kind === "paint" && !!h.source.frame && h.source.el === el),
+    ruleMasked: (el: Element) => [...holes.values()].some((h) => h.source.kind === "rule" && h.source.el === el),
     close,
+    pooledRemaining: pool.remaining,
+    pooledCost: (id: number): number => {
+      const h = holes.get(id);
+      return h && h.catcher === null && h.source.kind !== "paint" ? h.rects.length : 0;
+    },
+    batchPooled: pool.batch,
     /** Where a hole is now (document px), for a prop floating home. */
     box: (id: number): PageBox | null => union(holes.get(id)?.rects ?? []),
     /** Whether a point is inside any hole (that spot can't be grabbed again). */
     contains(x: number, y: number): boolean {
-      for (const hole of holes.values()) for (const r of hole.rects) if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return true;
+      for (const hole of holes.values()) if (hole.source.kind !== "paint") for (const r of hole.rects) if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return true;
       return false;
     },
     /** Whether anything in `boxes` is in the hole (healing waits until it's clear). */
@@ -325,31 +540,55 @@ export const createHoles = (o: HolesOptions) => {
      * catcher, check each hidden element's selector still matches it exactly (else
      * make it again), and put our highlight back if something took it out.
      */
-    relayout() {
+    prepareRelayout() {
       const lost: number[] = [];
+      const measured: { hole: Hole; selector: string | null; rects: HoleRect[] }[] = [];
       for (const hole of holes.values()) {
-        if (hole.source.kind === "element") {
-          const selector = hole.source.el.isConnected ? selectorOf(hole.source.el) : null;
-          // No exact match any more: stop hiding rather than risk hiding something else.
-          if (!selector) {
-            lost.push(hole.id);
-            continue;
-          }
-          hole.source.selector = selector;
+        const selector = hole.source.kind !== "text"
+          ? (hole.source.el.isConnected ? selectorOf(hole.source.el) : null) : null;
+        if (hole.source.kind !== "text" && (!selector || selector.length > 512 || (hole.source.kind === "image" && (hole.source.el.currentSrc || hole.source.el.src) !== hole.source.src))) {
+          lost.push(hole.id);
+          continue;
         }
-        hole.rects = measure(hole.source);
-        place(hole);
+        const rects = measure(hole.source);
+        if (hole.source.kind === "paint" && !rects.length) { lost.push(hole.id); continue; }
+        measured.push({ hole, selector, rects });
       }
-      for (const id of lost) close(id);
-      if ([...holes.values()].some((h) => h.source.kind === "text")) ensureHighlight();
-      syncSheet();
+      // Called in the same observer delivery, after ALL geometry reads.
+      return () => {
+        if (dropped) return;
+        // Publication only: pool.replace writes the SVG. Do not do it while the
+        // layout lane is still measuring the rest of the page.
+        const pooled = new Map<number, HoleRect[]>();
+        for (const { hole, rects } of measured) {
+          if (holes.get(hole.id) === hole && !hole.catcher && hole.source.kind !== "paint") pooled.set(hole.id, rects);
+        }
+        if (!pool.replace(pooled)) throw new Error("source-hole rectangle budget exceeded on reflow");
+        for (const { hole, selector, rects } of measured) {
+          if (holes.get(hole.id) !== hole) continue;
+          if (hole.source.kind !== "text" && selector) hole.source.selector = selector;
+          hole.rects = rects;
+          place(hole);
+        }
+        for (const id of lost) close(id);
+        if ([...holes.values()].some((h) => h.source.kind === "text")) ensureHighlight();
+        syncSheet();
+      };
+    },
+    relayout() {
+      this.prepareRelayout()();
     },
     /** Whether the site dropped our sheet (cheap: inside the frame). */
     dropped: (): boolean => dropped,
     status: (): HolesStatus => ({
       open: holes.size,
-      hidden: [...holes.values()].filter((h) => h.source.kind === "element").length,
+      ...pool.status(),
+      hidden: [...holes.values()].filter((h) => h.source.kind === "element" || h.source.kind === "image").length,
       text: [...holes.values()].filter((h) => h.source.kind === "text").length,
+      boxes: [...holes.values()].flatMap((h) => {
+        const b = union(h.rects);
+        return b ? [b] : [];
+      }),
       textChars: [...holes.values()].flatMap((h) => (h.source.kind === "text" ? [graphemeStarts(h.source.ranges.map((r) => r.toString()).join("")).length] : [])),
       refused,
       sheet: sheet !== null,
@@ -360,7 +599,8 @@ export const createHoles = (o: HolesOptions) => {
     }),
     /** Teardown: our highlight out of the registry, our stylesheet out of the page, the catchers gone. */
     dispose() {
-      for (const hole of holes.values()) hole.catcher.destroy();
+      for (const hole of holes.values()) hole.catcher?.destroy();
+      pool.destroy();
       holes.clear();
       if (highlight && CSS.highlights.get(HOLE_HIGHLIGHT) === highlight) CSS.highlights.delete(HOLE_HIGHLIGHT);
       highlight = null;

@@ -66,8 +66,19 @@ const standOn = async (sw: Worker, at: Point, url: string = TOASTER) => {
 };
 
 /** A document point to the viewport, now. */
+/** A document point in the viewport, once the camera has stopped moving the page (it follows him after a move). */
 const toView = async (page: Page, p: Point): Promise<Point> => {
-  const s = await page.evaluate(() => ({ x: scrollX, y: scrollY }));
+  const s = await page.evaluate(async () => {
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    let last = { x: scrollX, y: scrollY };
+    for (let still = 0, i = 0; still < 6 && i < 300; i++) {
+      await frame();
+      const now = { x: scrollX, y: scrollY };
+      still = now.x === last.x && now.y === last.y ? still + 1 : 0;
+      last = now;
+    }
+    return last;
+  });
   return { x: p.x - s.x, y: p.y - s.y };
 };
 
@@ -254,4 +265,24 @@ test("E grabs exactly what the outline shows", async ({ context, serviceWorker }
   const prop = (await status(serviceWorker)).props.props[0]!;
   expect(prop.size.w).toBeCloseTo(outlined.w, 0);
   expect(prop.size.h).toBeCloseTo(outlined.h, 0);
+});
+
+test("Escape and I are single physical presses, not repeat-driven modal toggles", async ({ context, serviceWorker: sw }) => {
+  const page = await context.newPage();
+  await start(page, sw);
+  await page.keyboard.down("Escape");
+  expect(await status(sw)).toMatchObject({ paused: true, menu: "main" });
+  for (let i = 0; i < 3; i++) await page.keyboard.down("Escape");
+  expect(await status(sw)).toMatchObject({ paused: true, menu: "main" });
+  await page.keyboard.up("Escape");
+  await page.keyboard.press("Escape");
+  expect(await status(sw)).toMatchObject({ paused: false, menu: null });
+
+  await page.keyboard.down("KeyI");
+  await expect.poll(async () => (await status(sw)).bag.state).toBe("open");
+  for (let i = 0; i < 3; i++) await page.keyboard.down("KeyI");
+  expect(await status(sw)).toMatchObject({ paused: true, bag: { state: "open" } });
+  await page.keyboard.up("KeyI");
+  await page.keyboard.press("KeyI");
+  expect(await status(sw)).toMatchObject({ paused: false, bag: { state: "closed" } });
 });

@@ -10,7 +10,7 @@
 // links, navigation boxes) is never liftable.
 import { blockRef, type Anchor } from "@webwiz/protocol";
 import type { Ability, ClassifierRule, GrabGranularity, Material, ProfileGeometry } from "@webwiz/sim";
-import { anchorAt, boxOf, elementOf, textBreaks, type PageBox, type PagePoint, type Reading } from "./anchors.js";
+import { anchorAt, anchorFrom, boxOf, elementOf, textBreaks, type BlockExtents, type PageBox, type PagePoint, type Reading } from "./anchors.js";
 import { graphemeStarts } from "./grapheme.js";
 
 export type ElementProfile = {
@@ -210,7 +210,18 @@ export const pageElementAt = (doc: Document, x: number, y: number): Element | nu
 export const liftableAt = (reading: Reading, classifier: Classifier, root: Element, point: PagePoint, grab: GrabGranularity): GrabTarget | null => {
   const s = scrollOf(reading.doc);
   const hit = pageElementAt(reading.doc, point.x - s.x, point.y - s.y);
-  return hit ? liftableFrom(reading, classifier, root, hit, point, grab) : null;
+  return hit ? liftableFrom(reading, classifier, root, hit, point, grab, null) : null;
+};
+
+/**
+ * liftableAt for the outline preview only (ruling 4 on #203): the same target, its
+ * anchor found from the hit element's block first (anchorFrom, with the reading's
+ * `extents`). Nothing it returns is saved or sent; a grab goes through liftableAt.
+ */
+export const previewAt = (reading: Reading, classifier: Classifier, root: Element, point: PagePoint, grab: GrabGranularity, extents: BlockExtents): GrabTarget | null => {
+  const s = scrollOf(reading.doc);
+  const hit = pageElementAt(reading.doc, point.x - s.x, point.y - s.y);
+  return hit ? liftableFrom(reading, classifier, root, hit, point, grab, extents) : null;
 };
 
 /**
@@ -230,10 +241,11 @@ export const liftableAtAnchor = (reading: Reading, classifier: Classifier, root:
     const img = [...hit.querySelectorAll("img")].find((el) => holds(el.getBoundingClientRect(), point.x - s.x, point.y - s.y));
     if (img) hit = img;
   }
-  return liftableFrom(reading, classifier, root, hit, point, grab);
+  return liftableFrom(reading, classifier, root, hit, point, grab, null);
 };
 
-const liftableFrom = (reading: Reading, classifier: Classifier, root: Element, hit: Element, point: PagePoint, grab: GrabGranularity): GrabTarget | null => {
+/** `extents`: the preview's anchor lookup (anchorFrom); null for anchorAt's full search. */
+const liftableFrom = (reading: Reading, classifier: Classifier, root: Element, hit: Element, point: PagePoint, grab: GrabGranularity, extents: BlockExtents | null): GrabTarget | null => {
   const doc = reading.doc;
   const s = scrollOf(doc);
   const cx = point.x - s.x;
@@ -255,7 +267,7 @@ const liftableFrom = (reading: Reading, classifier: Classifier, root: Element, h
     const anchor = imageAnchor(reading, el, cx, cy);
     return anchor && r.width > 0 && r.height > 0 ? { kind: "image", el, box: toPage(doc, r), anchor, text: null } : null;
   }
-  const anchor = anchorAt(reading, point);
+  const anchor = extents ? anchorFrom(reading, point, hit, extents) : anchorAt(reading, point);
   if (!anchor) return null;
 
   const unit = textUnit(profile, grab);
