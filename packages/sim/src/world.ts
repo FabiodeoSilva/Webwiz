@@ -342,6 +342,12 @@ export type JayLoad =
 const STRAIN_GRACE_STEPS = 15;
 /** A body he walks into that moves on at less than this share of his speed is held fast by something else. */
 const BLOCKED_SHARE = 0.5;
+/**
+ * A body strikes him only coming at him faster than this, px/s. One resting against him reads
+ * ±1e-9 from the solver: its contact impulse is its lean, not a blow, and moving him by it
+ * would wake it again every step, so it never sleeps.
+ */
+const STRIKE_PX_S = 1;
 
 const meetMatter = (world: World, events: StepEvent[]): void => {
   const m = world.matter;
@@ -353,7 +359,7 @@ const meetMatter = (world: World, events: StepEvent[]): void => {
     const n = c.normal;
     const approach = c.velocity.x * n.x + c.velocity.y * n.y;
     const closing = c.relative.x * n.x + c.relative.y * n.y;
-    if (c.impulse > 0 && approach > 0 && closing > 0) {
+    if (c.impulse > 0 && approach > STRIKE_PX_S && closing > 0) {
       const j = c.impulse * Math.min(1, approach / closing);
       const dv = (j / m.jayMassKg) * PX_PER_M;
       w.vx += n.x * dv;

@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { seededRng, type Command } from "@webwiz/protocol";
 import type { JayMatter, PiecePhysics, PropKind, PropPhysics } from "@webwiz/content";
-import { FIXED_DT, createPhysics, defaultMatterMaterial, type FractureGate, type MatterMaterial, type PieceEvent, createWorld, groundOf, jayBodyOf, loadOf, onGround, step, type StepEvent } from "../src/index.js";
+import { FIXED_DT, createPhysics, defaultMatterMaterial, type FractureGate, type MatterMaterial, type PieceEvent, type StrikeRecord, createWorld, groundOf, jayBodyOf, loadOf, onGround, step, type StepEvent } from "../src/index.js";
 import { TUNING, level } from "./support/movement.js";
 
 const PROPS: PropPhysics = { density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 }, friction: 0.6, restitution: 0, throwSpeedMax: 1400, throwSpin: 0, staticMarginPx: 160, maxStaticBodies: 300, maxDynamicProps: 150, hitSpeedMin: 150 };
@@ -50,6 +50,51 @@ const scene = (o: { boxes?: Box[]; solids?: { x: number; y: number; w: number; h
 const overlapX = (w: { x: number; w: number }, p: { x: number; w: number }) => Math.min(w.x + w.w, p.x + p.w / 2) - Math.max(w.x, p.x - p.w / 2);
 
 describe("ADR-029: Jay meets matter through the solver", () => {
+  it("a word he knocks loose inside his box meets him only once it's beside him, and falls asleep", () => {
+    // He stands on a line with words lying on it inside his box. Met at once, his body pushes
+    // the loose word out the shortest way, down through the line: it falls through, or (the
+    // e2e census flake) the line catches it back, every step, and it never sleeps.
+    const PIECES: PiecePhysics = { maxPieces: 200, zoneHalfW: 260, zoneHalfH: 120, zoneMovePx: 80, attachSpeed: 900, cohesionSpeed: 450, minAreaPx2: 720, neighbourGapEm: 1, kickMass: 2, kickSpeed: 700, kickLift: 0.35, kickReachPx: 7, strikeRestitution: 0.2, strikeFriction: 0.6, hardLandingDropPx: 270, loadCapacity: 200, loadBreakSteps: 6 };
+    const gate: FractureGate = { admissible: { has: () => true }, budget: { bodies: Infinity, atoms: Infinity } };
+    const LINE = 1000;
+    for (const wordX of [512, 530, 548]) {
+      const lv = level({ width: 2000, height: FLOOR, platforms: [{ x0: 200, x1: 900, y: LINE, blockId: 0, charStart: 0, charEnd: 50, kind: "line" }] });
+      const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(7), jay: MATTER, maxSlopeDeg: WIZ.maxSlopeDeg, pieces: PIECES });
+      physics.addCompound([{ key: "0:0", x: wordX, y: LINE - 8, w: 47, h: 15 }]);
+      const world = createWorld(lv, WIZ, { x: 500, y: LINE - WIZ.wizardHeight });
+      world.matter = MATTER;
+      const tick = () => {
+        physics.setJay(jayBodyOf(world.wizard));
+        physics.bear(loadOf(world, MATTER.jayMassKg));
+        physics.step(gate);
+        world.surfaces = physics.surfaces();
+        world.contacts = physics.jayContacts();
+        step(world, [], FIXED_DT);
+      };
+      for (let i = 0; i < 10; i++) tick();
+      const blow: StrikeRecord = { from: { x: wordX - 30, y: LINE - 8 }, to: { x: wordX, y: LINE - 8 }, v: { x: 300, y: 0 }, mass: 2 };
+      physics.strike(blow, gate);
+      expect(physics.compounds().loose.length, `x ${wordX}: knocked loose`).toBe(1);
+      for (let i = 0; i < steps(4); i++) tick();
+      const [piece] = physics.props();
+      // Still on the line it lay on (not pushed down through it), and asleep.
+      expect({ wordX, onLine: piece!.y < LINE, sleeping: piece!.sleeping }).toEqual({ wordX, onLine: true, sleeping: true });
+      expect(world.wizard.x).toBe(500);
+    }
+  });
+
+  it("a word resting against him falls asleep, and he doesn't drift (a lean is not a blow)", () => {
+    for (const overlap of [0, 4, 8, 12]) for (const drop of [0, 10]) {
+      const s = scene({ jayX: 500 });
+      const id = s.physics.addProp({ kind: "word", x: 500 + WIZ.wizardWidth + 23 - overlap, y: FLOOR - 8 - drop, w: 47, h: 15 })!;
+      s.physics.throwProp(id, 0, 0); // let go against his side
+      for (let i = 0; i < steps(6); i++) s.tick();
+      expect({ overlap, drop, sleeping: s.prop(id).sleeping }).toEqual({ overlap, drop, sleeping: true });
+      expect(s.world.wizard.vx).toBe(0);
+      expect(s.world.wizard.x).toBe(500);
+    }
+  });
+
   it("T1: standing on a resting prop he is supported, and can jump and use coyote time from it", () => {
     const s = scene({ boxes: [{ kind: "crate", x: 600, y: FLOOR - 20, w: 160, h: 40 }], jayX: 560, jayY: FLOOR - 40 - 30 });
     for (let i = 0; i < steps(0.5); i++) s.tick();

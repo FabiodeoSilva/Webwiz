@@ -330,6 +330,7 @@ export type Host = {
   clearLeftHands: () => void;
   /** Whether the prop's box and his overlap across (it is over, in or under him). */
   inJayColumn: (prop: Prop) => boolean;
+  bornInJay: (prop: Prop) => void;
   state: (prop: Prop) => PropState;
   supports: () => [number, number][];
   bounds: (id: number) => { x: number; y: number; w: number; h: number; };
