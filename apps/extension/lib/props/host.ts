@@ -10,6 +10,7 @@ import { createPhysics, type ClassifierRule, type FractureGate, type Hit, type H
 import { createHoles, type HolesStatus } from "../holes";
 import { createGrabHistory, type GrabRecord } from "../grab-history";
 import { createLedger, type Interval } from "../ledger";
+import { countTransactions, type RestoreCause, type TxCounts, type TxObserver } from "./transactions";
 import { createPieces, type LiveWord, type PiecesStatus } from "../pieces";
 import { wholeImageSpan } from "../image-pieces";
 
@@ -176,6 +177,8 @@ export type PropsStatus = {
   statics: { alive: number; wanted: number };
   holes: HolesStatus;
   pieces: PiecesStatus;
+  /** Matter transactions so far (#206): grants, publications, releases, restorations, layout epochs. */
+  transactions: TxCounts;
   /** Presentation-only counters, never page text. */
   debris: { mode: "dom" | "canvas-candidate"; canvasAtoms: number; domAtoms: number; backingPixels: number; reallocations: number; maxCanvasAtoms: number; maxBackingPixels: number };
 };
@@ -233,6 +236,8 @@ export type PropsOptions = {
   restRefused(): void;
   /** Confirmed room messages, for a ghost run (S12). */
   observe?: PropObserver;
+  /** Sees every matter transaction at its commit or refusal (#206); the host counts them too. */
+  transactions?: TxObserver;
 };
 
 export const fileNameOf = (src: string): string | undefined => {
@@ -255,6 +260,8 @@ export const TOO_HEAVY: unique symbol = Symbol("heavy-image");
 
 /** The shared state and operations of one createProps: each module installs its operations here. */
 export type Host = {
+  tx: TxObserver;
+  txCounts: TxCounts;
   classifier: ReturnType<typeof createClassifier>;
   holes: ReturnType<typeof createHoles>;
   debrisCanvas: boolean;
@@ -330,12 +337,12 @@ export type Host = {
   restOf: (prop: Prop) => Rest;
   settle: (prop: Prop) => void;
   watchFlight: (p: Prop) => void;
-  removeProp: (p: Prop) => void;
+  removeProp: (p: Prop, via?: RestoreCause) => void;
   forget: (p: Prop) => void;
   surfaceHoles: (p: Prop) => number[];
   cohortOf: (p: Prop) => Prop[];
-  restoreMatter: (requested: readonly Prop[]) => void;
-  healPiece: (p: Prop) => void;
+  restoreMatter: (requested: readonly Prop[], via?: RestoreCause) => void;
+  healPiece: (p: Prop, via?: RestoreCause) => void;
   reclaimFor: (wizard: Wizard, demand: { bodies: number; atoms: number; rects: number; }) => void;
   pieceProp: (body: number, atoms: NonNullable<Prop["atoms"]>) => Prop;
   atomView: (word: LiveWord) => PropView;
@@ -359,6 +366,9 @@ export type Host = {
 /** The host with its state, before the modules install their operations. */
 export const createHost = (o: PropsOptions): Host => {
   const host = {} as Host;
+  const counted = countTransactions();
+  host.txCounts = counted.counts;
+  host.tx = (r) => { counted.observe(r); o.transactions?.(r); };
   host.classifier = createClassifier(o.rules);
   host.holes = createHoles({ doc: o.doc, win: o.win, layer: o.layer });
   host.debrisCanvas = __PHYSICS_PREVIEW__ && o.debrisCanvas === true;

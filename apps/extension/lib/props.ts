@@ -64,10 +64,16 @@ export const createProps = (o: PropsOptions) => {
       host.physics?.setLevel(next);
       // A real layout change (L7): attached words rebuild, breakage resets, and every loose
       // piece nobody holds goes home.
-      if (host.levels++ > 0 && host.pieces) {
+      if (host.levels++ > 0) {
+        if (!host.pieces) {
+          host.tx({ tx: "epoch", epoch: host.levels - 1, kept: [] });
+          return;
+        }
         host.pieces.newEpoch(host.physics);
         const loose = [...host.props.values()].filter((p) => p.piece && p.body !== null);
-        host.restoreMatter(healOnEpoch(loose.map((p) => ({ key: p, held: host.cohortOf(p).some((q) => q.phase === "carried") }))));
+        const going = healOnEpoch(loose.map((p) => ({ key: p, held: host.cohortOf(p).some((q) => q.phase === "carried") })));
+        host.tx({ tx: "epoch", epoch: host.levels - 1, kept: loose.filter((p) => !going.includes(p)).map((p) => p.obj) });
+        host.restoreMatter(going, "epoch");
       }
     },
     /** The page's reading and classifier, shared with targeting (Section 5.11): normalized once. */
@@ -257,7 +263,7 @@ export const createProps = (o: PropsOptions) => {
     stowCarried(itemId: string): boolean {
       const p = host.carried();
       if (!p || p.phase !== "carried" || p.item.id !== itemId) return false;
-      host.removeProp(p);
+      host.removeProp(p, "removed");
       return true;
     },
     /**
@@ -274,7 +280,7 @@ export const createProps = (o: PropsOptions) => {
         const inHand = p.phase === "carried" || p.phase === "throwing" || p.phase === "reaching";
         if (inHand && held !== null && p.item.id === held.id) continue;
         // Debris belongs to the simulation. It has no inventory target either.
-        if (!p.piece && (inHand || (resume && p.from === "link" && p.target === null))) host.removeProp(p);
+        if (!p.piece && (inHand || (resume && p.from === "link" && p.target === null))) host.removeProp(p, "removed");
       }
       if (held && !host.carried()) host.arriving = held;
     },
@@ -356,6 +362,7 @@ export const createProps = (o: PropsOptions) => {
         maxBackingPixels: host.maxBackingPixels,
       },
       pieces: host.pieces?.status() ?? { live: 0, loose: 0, freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, aborted: 0, epoch: 0, reads: 0, lastReadMs: 0 },
+      transactions: { ...host.txCounts },
     }),
     dispose() {
       o.doc.removeEventListener("scroll", host.innerScroll, { capture: true });
