@@ -1,0 +1,118 @@
+# ADR-029: Jay meets matter through the solver (S3)
+
+**Status:** Proposed · **Date:** 2026-12-22 · **Deciders:** the owner (feel), the architect
+**Depends on:** #203 (the Physical Web group), the post-merge split (#207 and the props/physics split)
+**Supersedes, when built:** the legacy centre push in `p1`, scripted sensor strikes against Jay, the `preview`-only unified contacts
+
+## Context
+
+Contact between things in the game is decided four ways today:
+
+1. **Jay's controller** (`packages/sim/src/world.ts`) against the level's grid of lines and solids.
+2. **Planck**, for props and loose pieces.
+3. **Scripted sensor strikes**, when something meets attached words. This path caused the reaction regression (`f4b700d`).
+4. **A centre push** between Jay and props in `p1` (`PUSH_SHARE`, `PUSH_MAX_PX_S` in `physics.ts`). Unified contacts exist only in `preview`.
+
+The target is one contact model for every pair of things. Jay can't simply become a dynamic rigid body. The ADR-025 move set depends on things a solver doesn't give: coyote time, ledge grabs, one-way lines, drop-through, wall jumps and air control. Making Jay a kinematic body is the obvious alternative, but a kinematic body has infinite mass. It shoves anything it touches, feels nothing, and carries no weight onto what it stands on. So this ADR sets the contract between the controller and the solver, before any S3 code.
+
+## Decision
+
+**1. The controller keeps authority over Jay's motion.** Movement, the move set, and level lines and solids stay in `world.ts`, unchanged. The solver never moves Jay.
+
+**2. Jay is one kinematic body in Planck.** It is a box matching his feet-sized body, and its velocity each step is the controller's intended displacement divided by `dt`. Jay's body collides with dynamic matter: props, pieces and loose atoms. It does not collide with level geometry, which the controller handles, or with carried props, which are already kinematic.
+
+**3. Each fixed step runs in this order:**
+
+```
+controller.intend(input, external, dt)  → intended velocity v
+physics.setJay(v)                       → kinematic velocity
+physics.step(dt)                        → Planck resolves every pair once
+report = physics.jayContacts()          → sorted by matter key
+controller.resolve(report)              → support, resistance, being pushed (applies next step)
+```
+
+The one-step lag is deliberate and bounded. In any single step, Jay can over-push or over-stand by at most `|v|·dt`. Tests T3 and T4 hold that bound.
+
+**4. The contact report.** For each body touching Jay, the solver reports:
+
+- the matter key
+- the contact normal, pointing from the other body into Jay
+- the normal impulse
+- the relative velocity
+- the body's mass
+- the body's state: resting, moving, held or attached
+
+The report is pure data, sorted by matter key, so replays stay deterministic.
+
+**5. Support.** A contact supports Jay when all of these hold:
+
+- the normal points up (normal · up ≥ cos 40°);
+- the other body is resting, moving slower than `supportSpeed`, or attached;
+- the other body isn't held.
+
+The controller then treats the body's top as ground, with the same coyote time and jump rules as a line. Jay's weight (`jayMassKg × g`) goes to his supports as a force at the contact points, split by share of normal impulse. That force is the only load the controller applies. On attached matter it enters the break check through the solver's contact impulse (L4), so a fragile ledge can fail under Jay. No scripted impulse is involved.
+
+**6. Resistance.** When a report shows a horizontal contact with body mass `M`, the next step clamps Jay's intended speed into that body:
+
+```
+v_push = v_walk × min(1, pushMassKg / M)
+```
+
+If `M` is more than `strainFactor × pushMassKg`, the body doesn't move. Jay stops, and the contact raises a `strain` event, which P2 uses for flexing and cracking feedback.
+
+**7. Being pushed.** A dynamic body striking Jay with normal impulse `J` gives him `Δv = J / jayMassKg`, added to the controller's external velocity, which decays through the controller's own friction. Above `hitImpulse`, it raises the M3 hit reaction (knockback). The legacy centre push is removed. Jay landing on a prop now gives the prop his weight (point 5) instead of a speed share.
+
+**8. Attached matter.** Attached words stay sensors for props, as in today's L4 path. Jay's contact with attached matter goes through point 5, so his weight loads ledges. After this ADR is built, no path applies a hand-written impulse to Jay or to a prop.
+
+**9. Tuning lives in `packages/content`.** These values are data:
+
+- `jayMassKg`
+- `pushMassKg`
+- `strainFactor`
+- `supportSpeed`
+- `hitImpulse`
+- the 40° support angle
+
+The owner tunes them by playing. Starting values: `jayMassKg` 70, `pushMassKg` 32 (the current full-throw mass), `strainFactor` 3, `supportSpeed` 30 px/s.
+
+## Options considered
+
+| Option | Feel | One contact model | Cost | Verdict |
+| --- | --- | --- | --- | --- |
+| A. Jay as a dynamic rigid body | Lost: no coyote, ledges or one-way lines without fighting the solver | Yes | High: endless tuning | Rejected |
+| B. Jay as a kinematic body, with this contract | Kept: the controller owns motion | Yes | Medium: one report and a clamp | **Chosen** |
+| C. Keep the controller and the scripted pushes | Kept | No: four paths remain | Low now, high later | Rejected: the regression shows its cost |
+
+## Tests (named, written before the code)
+
+- **T1** Standing on a resting prop: Jay is supported, and can jump and use coyote time from it.
+- **T2** Standing on a fragile attached ledge: Jay's weight breaks it, and he falls in the step after the break, never before (L6).
+- **T3** Walking into a prop heavier than `strainFactor × pushMassKg`: Jay stops within one step, the prop moves at most `v·dt`, and `strain` fires once.
+- **T4** Pushing a light prop: the prop moves at `v_push`, and Jay doesn't sink into it.
+- **T5** A prop thrown at Jay: knockback proportional to `J`; the hit reaction fires above `hitImpulse` and not below.
+- **T6** Jay on a prop on a prop: the weight reaches the bottom prop, and nothing pops.
+- **T7** Deterministic replay: identical traces over two runs.
+- **T8** The fuzzer's invariants (I1–I11) hold over seeded sequences that include Jay's contacts.
+- **Removed path:** no reference to `PUSH_SHARE` or `PUSH_MAX_PX_S` remains, and the release-marker gate confirms there's no `preview`-only contact path.
+
+## Consequences
+
+**Easier:**
+
+- one contact model
+- heavy objects and strain feedback for P2
+- ledges that fail under weight
+- knockback from thrown matter, for M3
+
+**Harder:**
+
+- a one-step lag that has to be tuned by feel
+- one more data contract between the sim's modules
+
+**Revisit:** whether the lag can be felt at 60 Hz on the reference machine. If it can, add a pre-solve sweep for support only.
+
+## Action items
+
+1. [ ] The builder implements this after the props/physics split, behind no flag, with T1–T8 first.
+2. [ ] The owner plays and tunes the six values.
+3. [ ] Consolidate into the extension doc at M3's end.
