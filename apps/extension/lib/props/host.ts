@@ -3,7 +3,7 @@
 // its operations on the host; every call between them goes through it, so moving code
 // between modules never changes what runs.
 import { blockExtents, createClassifier, graphemeStarts, readPage, type BlockExtents, type GrabTarget, type Reading, type TextStyle } from "@webwiz/adapters";
-import { DEFAULT_JAY_MATTER, type GrabGranularity, type PiecePhysics, type PropPhysics } from "@webwiz/content";
+import { DEFAULT_JAY_MATTER, type GrabGranularity, type JayMatter, type PiecePhysics, type PropPhysics } from "@webwiz/content";
 import { type BlockRef, blockRef, codePointStart, seededRng, type Anchor, type GrabGranted, type Heal, type Item, type ObjectId, type PageRef, type PropSnapshot, type Res, type Rest, type RoomAuthority, type SavedSource, type Settle, type Throw as ThrowMsg } from "@webwiz/protocol";
 import { createDebrisRenderer, type DocumentLayer, type PageBox, type PageLook, type PropLook, type PropView, type DebrisStats, type DebrisViewport } from "@webwiz/render";
 import { createPhysics, type ClassifierRule, type FractureGate, type Hit, type Hitter, type Level, type Physics, type Platform, type PropSurface, type Solid, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
@@ -299,6 +299,8 @@ export type Host = {
   forgetExtents: () => void;
   innerScroll: (e: Event) => void;
   ensurePhysics: () => Physics | null;
+  /** ADR-029's six values: the defaults, or the playtest panel's. */
+  jayMatter: JayMatter;
   capacity: (reserveOrdinary?: number) => { bodies: number; atoms: number; rects: number; };
   canArrive: () => boolean;
   gate: (reserveOrdinary?: number) => FractureGate;
@@ -365,6 +367,7 @@ export type Host = {
 /** The host with its state, before the modules install their operations. */
 export const createHost = (o: PropsOptions): Host => {
   const host = {} as Host;
+  host.jayMatter = DEFAULT_JAY_MATTER;
   const counted = countTransactions();
   host.txCounts = counted.counts;
   host.tx = (r) => { counted.observe(r); o.transactions?.(r); };
@@ -465,7 +468,7 @@ export const createHost = (o: PropsOptions): Host => {
 
   host.ensurePhysics = (): Physics | null => {
     if (!host.physics && host.level) {
-      host.physics = createPhysics({ level: host.level, physics: o.physics, gravityPx: o.gravityPx, rng: seededRng(1), jay: DEFAULT_JAY_MATTER, ...(o.pieces ? { pieces: o.pieces } : {}) });
+      host.physics = createPhysics({ level: host.level, physics: o.physics, gravityPx: o.gravityPx, rng: seededRng(1), jay: host.jayMatter, ...(o.pieces ? { pieces: o.pieces } : {}) });
     }
     return host.physics;
   };

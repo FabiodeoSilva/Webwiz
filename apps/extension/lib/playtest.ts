@@ -2,7 +2,7 @@
 // in the screen layer and the level inspector in the document layer, toggled by
 // the playtest keys. game.ts mounts them only when built with `--mode playtest`,
 // so the production build drops this module and both tools (checked by a gate).
-import { DEFAULT_TUNING, PLAYTEST_BINDINGS } from "@webwiz/content";
+import { DEFAULT_JAY_MATTER, DEFAULT_TUNING, PLAYTEST_BINDINGS } from "@webwiz/content";
 import { createLevelInspector } from "@webwiz/level-inspector";
 import type { Disposables } from "@webwiz/platform";
 import { createTuningPanel } from "@webwiz/tuning-panel";
@@ -27,6 +27,7 @@ export const mountPlaytestTools = (o: {
     tuning: DEFAULT_TUNING,
     t,
     onChange: (tuning) => o.play.setTuning(tuning),
+    matter: { values: DEFAULT_JAY_MATTER, onChange: (matter) => o.play.setJayMatter(matter) },
     copy: (text) => o.win.navigator.clipboard.writeText(text),
   });
   const inspector = createLevelInspector(o.documentRoot, () => o.play.level());

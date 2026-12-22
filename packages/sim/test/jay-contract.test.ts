@@ -85,6 +85,20 @@ describe("ADR-029: Jay meets matter through the solver", () => {
     expect(s.events.filter((e) => e.t === "strain")).toHaveLength(1);
   });
 
+  it("the six values change live (playtest α): with a larger pushMassKg he pushes T3's heavy prop", () => {
+    const heavy = { kind: "image" as const, x: 900, y: FLOOR - 100, w: 260, h: 200 };
+    const strong = { ...MATTER, pushMassKg: 150 }; // 3 × 150 kg over its mass: not heavy for him now
+    expect(massOf(heavy.kind, heavy.w, heavy.h)).toBeLessThan(strong.strainFactor * strong.pushMassKg);
+    const s = scene({ boxes: [heavy], jayX: 640 });
+    s.physics.setJayMatter(strong);
+    s.world.matter = strong;
+    const startX = s.prop(s.ids[0]!).x;
+    s.tick([{ t: "move", x: 1 }]);
+    for (let i = 0; i < steps(1.5); i++) s.tick();
+    expect(s.prop(s.ids[0]!).x - startX).toBeGreaterThan(40);
+    expect(s.events.some((e) => e.t === "strain")).toBe(false);
+  });
+
   it("T4: pushing a light prop, it moves at v_push and he doesn't sink into it", () => {
     const light = { kind: "word" as const, x: 800, y: FLOOR - 15, w: 60, h: 30 };
     expect(massOf(light.kind, light.w, light.h)).toBeLessThan(MATTER.pushMassKg); // v_push = v_walk

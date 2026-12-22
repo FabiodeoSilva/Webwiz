@@ -14,7 +14,7 @@
 //   stops and input is freed); keys are released when the window loses focus.
 import { createPageScanner, elementAtPath, structuralPath, type PageScanner } from "@webwiz/adapters";
 import type { PlatformDensity, Tuning } from "@webwiz/content";
-import { DEFAULT_BINDINGS, DEFAULT_JAY_MATTER } from "@webwiz/content";
+import { DEFAULT_BINDINGS, DEFAULT_JAY_MATTER, type JayMatter } from "@webwiz/content";
 import { createCommandLog } from "@webwiz/effects";
 import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
@@ -121,6 +121,8 @@ export type PlayStatus = {
   keysCard: boolean;
   /** The movement values in use (the S1 tuning panel changes them). */
   tuning: Tuning;
+  /** ADR-029's six values in use (the playtest panel changes them). */
+  matter: JayMatter;
   /** Rescan requests by trigger, and how many times a scan was restarted (ruling 3 stall watch). */
   rescans: { requested: Partial<Record<RescanTrigger, number>>; restarts: number };
   /** Section 9 checks: summon → playable, and the longest frame of engine plus drawing plus camera. */
@@ -156,6 +158,7 @@ export type PlayStatus = {
 export const startPlay = (o: PlayOptions) => {
   const { doc, win, disposables } = o;
   let tuning = o.tuning;
+  let matter: JayMatter = DEFAULT_JAY_MATTER; // ADR-029's six (the playtest panel can change them)
   // The whole page (ADR-024, decision 6): the article first, the rest of the body once playable.
   const makeScanner = (density: PlatformDensity): PageScanner =>
     createPageScanner({ doc, win, root: o.root, body: doc.body, density, partitionFrames: o.partitionFrames, now: () => win.performance.now() });
@@ -258,7 +261,7 @@ export const startPlay = (o: PlayOptions) => {
     o.targeting.invalidate();
     if (!world) {
       world = createWorld(level, tuning, o.spawn);
-      world.matter = DEFAULT_JAY_MATTER;
+      world.matter = matter;
       // Landings judged before they resolve (P1, L6): a strike on the line under his feet, whose holes open in the same call.
       const pt = o.props.pieceTuning();
       if (pt) world.judge = createLandingJudge({ world, physics: { strike: (r) => o.props.strike(r) }, watch: dropWatch, pieces: pt, wordDensity: o.props.wordDensity(), onLoose: () => {} });
@@ -381,7 +384,7 @@ export const startPlay = (o: PlayOptions) => {
       const grabbed = commands.some((c) => c.t === "grab");
       // Planck steps the props first, with his weight on what he stood on (ADR-029, decision 5);
       // the controller then reads this step's prop surfaces (ADR-023, decision 3).
-      o.props.bear(loadOf(world, DEFAULT_JAY_MATTER.jayMassKg));
+      o.props.bear(loadOf(world, matter.jayMassKg));
       o.props.setJay(jayBodyOf(world.wizard));
       o.props.step(world.wizard, o.aim);
       world.surfaces = o.props.surfaces();
@@ -849,6 +852,7 @@ export const startPlay = (o: PlayOptions) => {
       keysTaken,
       keysCard: o.keysCard?.shown() ?? false,
       tuning: { ...tuning },
+      matter: { ...matter },
       rescans: { requested: { ...rescans.requested }, restarts: rescans.restarts },
       perf: {
         playableAfterMs,
@@ -870,6 +874,12 @@ export const startPlay = (o: PlayOptions) => {
     }),
     // The level in play: the growing one, or the last complete one.
     level: () => (growing && !swapPending ? scanner.levelInput() : (levelInPlay ?? scanner.levelInput())),
+    /** ADR-029's six values, live (playtest α: the tuning panel). */
+    setJayMatter: (next: JayMatter) => {
+      matter = { ...next };
+      if (world) world.matter = matter;
+      o.props.setJayMatter(matter);
+    },
     /** New movement values, live (the S1 tuning panel); a new preset rescans. */
     setTuning: (next: Tuning) => {
       if (swarm && next.hearts !== tuning.hearts) swarm.hearts = next.hearts; // a new heart count starts full
