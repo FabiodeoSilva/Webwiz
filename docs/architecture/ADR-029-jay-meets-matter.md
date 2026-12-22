@@ -92,6 +92,7 @@ The owner tunes them by playing. Starting values: `jayMassKg` 70, `pushMassKg` 3
 - **T5** A prop thrown at Jay: knockback proportional to `J`; the hit reaction fires above `hitImpulse` and not below.
 - **T6** Jay on a prop on a prop: the weight reaches the bottom prop, and nothing pops.
 - **T7** Deterministic replay: identical traces over two runs.
+- **T9** The lever (owner report, 2026-12-22): a rule resting across a support, with Jay standing near one end, tips toward that end within 0.5 s, and moving to the other end tips it back. Today it doesn't move, because `push()` applies one landing impulse at the prop's centre of mass, which gives no torque, and nothing at all while Jay stands. This test fails before ADR-029 and passes after.
 - **T8** The fuzzer's invariants (I1–I11) hold over seeded sequences that include Jay's contacts.
 - **Removed path:** no reference to `PUSH_SHARE` or `PUSH_MAX_PX_S` remains, and the release-marker gate confirms there's no `preview`-only contact path.
 
@@ -114,5 +115,6 @@ The owner tunes them by playing. Starting values: `jayMassKg` 70, `pushMassKg` 3
 ## Action items
 
 1. [ ] The builder implements this after the props/physics split, behind no flag, with T1–T8 first.
-2. [ ] The owner plays and tunes the six values.
-3. [ ] Consolidate into the extension doc at M3's end.
+2. [ ] Build Jay's weight at the contact points (decision 5) first within A2, with T9, so the lever works before the rest of the contract.
+3. [ ] The owner plays and tunes the six values.
+4. [ ] Consolidate into the extension doc at M3's end.
