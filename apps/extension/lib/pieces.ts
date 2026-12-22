@@ -12,16 +12,12 @@ import { REST_BLOCK_BASE, elementOf, graphemeStarts, langOf, textPieces, type Gr
 import { DEFAULT_PROP_PHYSICS, type PiecePhysics, type PropPhysics } from "@webwiz/content";
 import type { Anchor, BlockRef, PropSnapshot } from "@webwiz/protocol";
 import { validHoleRect, type PageBox } from "@webwiz/render";
-import type { HoleRect, Level, MatterAssembly, PieceEvent, Physics, Platform, Solid, Wizard } from "@webwiz/sim";
+import type { HoleRect, Level, PieceEvent, Physics, Platform, Solid, Wizard } from "@webwiz/sim";
 import { claimLoose, type Interval, type Ledger, type LiveAtom } from "./ledger";
 import { admissibleOf, isImageSource, isPaintSource, isRuleSource, recordSource, sourceIntact, type SourceRecord, type PaintSourceRecord } from "./source";
 import { matterOf } from "./matter";
-import { measureImage } from "./image-pieces";
-import { frameSupportNetwork, type FrameCohort } from "./frame-support";
-import { measurePaint, paintBonds } from "./paint-pieces";
-import { planFrameContainment } from "./frame-containment";
-import { measureRule } from "./rule-pieces";
 import { notePreview } from "./preview";
+import { ZONE_KINDS, type ZoneRead } from "./pieces/kinds";
 
 export type PiecesOptions = {
   tuning: PiecePhysics;
@@ -285,116 +281,16 @@ export const createPieces = (o: PiecesOptions) => {
         const words = wordsIn(level, w).slice(0, o.tuning.maxPieces);
         const wanted: LiveWord[] = [];
         const containedWords = new Set<string>();
-        if (__PHYSICS_PREVIEW__ && (o.images || o.paint)) {
-          const zone = zoneOf(w), c = centreOf(w);
-          const solids = level.solidsIn(zone.x, zone.y, zone.x + zone.w, zone.y + zone.h);
-          const distance = (s: Solid) => Math.hypot(Math.max(s.x - c.x, c.x - s.x - s.w, 0), Math.max(s.y - c.y, c.y - s.y - s.h, 0));
-          let n = 0;
-          const frames = o.paint && o.paintFrames?.() === true;
-          const frameCohorts = new Map<number, FrameCohort[]>();
-          const admit = (group: LiveWord[]) => {
-            if (!group.length || n + group.length > Math.floor(o.tuning.maxPieces / 3) ||
-                group.some((a) => plannedLive.has(a.key) || o.ledger.ownerOf(a.interval) !== null ||
-                  (isPaintSource(a.source) ? o.paintAvailable?.(a.source) === false : o.taken(a.box)))) return false;
-            const { atoms, assembly } = matterOf(group, materialPhysics, o.tuning);
-            const compound = activation.addCompound(atoms, undefined, assembly);
-            if (compound === null) return false;
-            const source = group[0]?.source;
-            if (o.structureFrames && source && isPaintSource(source) && source.frame) {
-              const cohorts = frameCohorts.get(source.sourceId) ?? [];
-              cohorts.push({ source, compound, keys: group.map((a) => a.key) });
-              frameCohorts.set(source.sourceId, cohorts);
-            }
-            for (const a of group) plannedLive.set(a.key, { ...a, unchanged: () => sourceIntact(a.source, generation) });
-            n += group.length;
-            return true;
-          };
-          for (const solid of solids.sort((a,b) => distance(a) - distance(b) || a.id - b.id)) {
-            const el = o.imageOwner?.(solid);
-            if (!el || o.imageAvailable?.(el) === false) continue;
-            const image = o.images ? measureImage(el, solid, generation, emPx, materialPhysics.density.image) : [];
-            const group = image.length ? image : o.paint ? measurePaint(el, solid, generation, emPx, frames, o.frameMasked?.(el) === true) : [];
-            admit(group);
-          }
-          // Thin horizontal frame sides are one-way rule platforms. They share
-          // the same paint ledger, mask, material and cohort path as solid sides.
-          if (frames) {
-            const rules = level.platformsIn(zone.x, zone.y, zone.x + zone.w, zone.y + zone.h).filter((p) => p.kind === "rule" && !level.holed(p));
-            const d = (p: Platform) => Math.hypot(Math.max(p.x0 - c.x, c.x - p.x1, 0), p.y - c.y);
-            for (const p of rules.sort((a,b) => d(a) - d(b) || a.id - b.id)) {
-              if (n + 3 > Math.floor(o.tuning.maxPieces / 3)) break;
-              const el = o.ruleOwner?.(p);
-              if (!el || o.imageAvailable?.(el) === false) continue;
-              admit(measurePaint(el, p, generation, emPx, true, o.frameMasked?.(el) === true));
-            }
-          }
-          if (o.structureFrames) {
-            const discard = (cohorts: readonly FrameCohort[]) => {
-              for (const c of cohorts) {
-                activation.removeCompound(c.compound);
-                for (const key of c.keys) plannedLive.delete(key);
-              }
-            };
-            const networks = [];
-            const tryContainment = (cohorts: readonly FrameCohort[]) => {
-              if (!o.containmentFrames || o.detachedFrameSides?.(cohorts[0]!.source.el).length) return false;
-              const shell = cohorts.flatMap((c) => c.keys.map((key) => plannedLive.get(key)!));
-              const plan = planFrameContainment(shell, words, generation, (a) =>
-                o.ledger.ownerOf(a.interval) === null &&
-                (isPaintSource(a.source) ? o.paintAvailable?.(a.source) !== false : !plannedLive.has(a.key) && !o.taken(a.box)), letterAtoms, o.drawLimit?.());
-              if (!plan || plannedLive.size + plan.cargo.length > o.tuning.maxPieces ||
-                  plan.cargo.some((w) => cracked.has(w.key))) return false;
-              const release = (count: number): MatterAssembly => ({ propKind: "word",
-                fracture: { mode: "release", count, threshold: { basis: "contact-attachment" } } });
-              const shellAtoms = plan.shell.flatMap((w) => matterOf([w], materialPhysics, o.tuning).atoms);
-              if (!activation.contain(cohorts.map(c=>c.compound), {
-                atoms: shellAtoms, assembly: { ...release(shellAtoms.length), geometry: "fixtures", bonds: paintBonds(plan.shell) },
-              }, plan.cargo.map(w=>({ atoms: matterOf([w], materialPhysics, o.tuning).atoms, assembly: release(1) })), plan.cavity)) return false;
-              for (const w of plan.cargo) plannedLive.set(w.key, { ...w, unchanged: () => sourceIntact(w.source, generation) });
-              for (const k of plan.wordKeys) containedWords.add(k);
-              return true;
-            };
-            for (const cohorts of frameCohorts.values()) {
-              const network = frameSupportNetwork(cohorts, o.detachedFrameSides?.(cohorts[0]!.source.el) ?? []);
-              if (network) { if (!tryContainment(cohorts)) networks.push(network); }
-              else discard(cohorts); // merged, unmeasured, or outside the budget: no speculative collapse
-            }
-            if (!activation.setSupportNetworks(networks)) {
-              const attached = new Set(activation.compounds().attached);
-              for (const cohorts of frameCohorts.values()) discard(cohorts.filter((c) => attached.has(c.compound)));
-            }
-          }
-        }
+        // Built only in preview builds, so a release build carries no preview kind (ADR-028).
+        const z: ZoneRead | null = __PHYSICS_PREVIEW__
+          ? { o, activation, level, w, emPx, words, wanted, plannedLive, containedWords, zoneOf, centreOf, materialPhysics, generation: () => generation, cracked, letterAtoms, remaining: 0 }
+          : null;
+        const kinds = z ? ZONE_KINDS.filter((k) => k.on(o)) : [];
+        for (const k of kinds) if (k.phase === "surface") k.admit(z!);
         const remaining = o.tuning.maxPieces - plannedLive.size;
-        if (__PHYSICS_PREVIEW__ && o.rules) {
-          const zone = zoneOf(w);
-          const platforms = level.platformsIn(zone.x, zone.y, zone.x + zone.w, zone.y + zone.h).filter((p) => p.kind === "rule" && p.source !== undefined);
-          // The scanner already knows the actual owner, including CSS borders.
-          // Admit a full three-atom cohort, never partial geometry or extra budget.
-          const c = centreOf(w);
-          const distance = (p: Platform) => Math.hypot(Math.max(p.x0 - c.x, c.x - p.x1, 0), p.y - c.y);
-          for (const p of platforms.sort((a, b) => distance(a) - distance(b) || a.id - b.id)) {
-            if (wanted.length + 3 > Math.min(remaining, Math.floor(o.tuning.maxPieces / 3))) break;
-            const el = o.ruleOwner?.(p);
-            if (!el) continue;
-            const group = measureRule(el, p, zone, generation, o.ruleMasked?.(el) ?? false, emPx);
-            if (group.length !== 3 || group.some((a) => o.ledger.ownerOf(a.interval) !== null || o.taken(a.box))) continue;
-            for (const a of group) wanted.push({ ...a, unchanged: () => sourceIntact(a.source, generation) });
-          }
-        }
-        if (__PHYSICS_PREVIEW__ && o.letters) {
-          // Nearest whole cohorts first. Count glyphs, not words, and do not
-          // admit a partial cohort just to fill the final few fixture slots.
-          const view = o.read().doc.defaultView;
-          for (const word of words) {
-            if (containedWords.has(word.key)) continue;
-            const group = letterAtoms(word, generation, view?.scrollX ?? 0, view?.scrollY ?? 0) ?? [{ ...word, group: word.key }];
-            const available = group.filter((a) => o.ledger.ownerOf(a.interval) === null && !o.taken(a.box));
-            if (wanted.length + available.length > remaining) continue;
-            for (const a of available) wanted.push({ ...a, unchanged: () => sourceIntact(a.source, generation) });
-            if (wanted.length === remaining) break;
-          }
-        } else wanted.push(...words.slice(0, remaining - wanted.length));
+        if (z) z.remaining = remaining;
+        for (const k of kinds) if (k.phase === "line") k.admit(z!);
+        if (!kinds.some((k) => k.replacesWords)) wanted.push(...words.slice(0, remaining - wanted.length));
         const byLine = new Map<number, LiveWord[]>();
         for (const x of wanted) byLine.set(x.line, [...(byLine.get(x.line) ?? []), x]);
         for (const line of [...byLine.keys()].sort((a, b) => a - b)) {

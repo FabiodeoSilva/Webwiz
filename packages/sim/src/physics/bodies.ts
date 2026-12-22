@@ -1,0 +1,233 @@
+// Bodies (P2 A1): ordinary props and the views the rest of the engine reads: carry, throw,
+// place, surfaces, poses, supports.
+import { AABB, Box, type Body } from "planck";
+import { FIXED_DT, type PropSurface } from "../world.js";
+import { type Host, SUPPORT_NORMAL, PREVIEW, m, px, type PropState, PUSH_SHARE, PUSH_MAX_PX_S, type NewProp, type AtomState, GROUP_PROP, MASK_ALL, MASK_CARRIED, type PropData, type PhysicsOptions, type Prop } from "./host.js";
+
+export const installBodies = (host: Host, opts: PhysicsOptions): void => {
+  /** Every atom of a compound (attached or loose) where it is now: key, centre, size, angle, and whether it's attached. */
+  host.atomsOf = (id: number): AtomState[] => {
+    const c = host.compounds.get(id);
+    if (!c) return [];
+    return c.atoms.map((a) => {
+      const b = host.atomBox(c, a);
+      return { key: a.key, x: b.x, y: b.y, w: a.w, h: a.h, angle: b.angle, attached: a.attached };
+    });
+  };
+  /** A new carried prop at its spot (centre, px), or null when maxDynamicProps are out. */
+  host.addProp = (p: NewProp): number | null => {
+    if (host.props.size >= host.physics.maxDynamicProps) return null;
+    if (!(p.w > 0 && p.h > 0) || ![p.x,p.y,p.w,p.h].every(Number.isFinite)) throw new Error("addProp: finite position and positive size required");
+    if (p.matter && !host.uniqueMatter([...Array.from(host.compounds.values(),c=>c.atoms),host.ordinaryMatter(),[p.matter]])) return null;
+    const matter = p.matter ? { key:p.matter.key, ...(p.matter.sourceSpan ? {sourceSpan:{...p.matter.sourceSpan}} : {}) } : undefined;
+    const id = host.nextId++;
+    const body = host.world.createBody({ type: "kinematic", position: { x: m(p.x), y: m(p.y) }, allowSleep: true });
+    body.createFixture(new Box(m(p.w / 2), m(p.h / 2)), {
+      density: host.physics.density[p.kind], // mass = area × density (Section 5.8)
+      friction: host.physics.friction,
+      restitution: host.physics.restitution,
+      filterCategoryBits: GROUP_PROP,
+      filterMaskBits: MASK_CARRIED, // no impulses while following the hand
+      userData: { prop: id } satisfies PropData,
+    });
+    host.props.set(id, { id, kind: p.kind, w: p.w, h: p.h, body, mode: "carried", ...(matter ? {matter} : {}) });
+    return id;
+  };
+  host.get = (id: number) => {
+    const prop = host.props.get(id);
+    if (!prop) throw new Error(`no prop ${id}`);
+    return prop;
+  };
+  /** Actual shape hit for hollow fixture bodies; never select the empty cavity. */
+  host.fixtureBody = (id: number): boolean => PREVIEW && host.compounds.get(id)?.assembly.geometry === "fixtures";
+  host.fixtureAt = (id: number, x: number, y: number, slack = 0): boolean | null => {
+    const c = host.compounds.get(id);
+    if (!c || c.assembly.geometry !== "fixtures") return null; // legacy selection rules
+    return c.atoms.some((a) => {
+      const box = host.atomBox(c,a);
+      const cos = Math.cos(box.angle), sin = Math.sin(box.angle);
+      const dx = x-box.x, dy = y-box.y;
+      return Math.abs(dx*cos+dy*sin) <= a.w/2+slack && Math.abs(-dx*sin+dy*cos) <= a.h/2+slack;
+    });
+  };
+  /** Carry: the prop follows the target (centre, px), arriving at the next step. */
+  host.carry = (id: number, x: number, y: number, angle?: number): void => {
+    const prop = host.get(id);
+    if (prop.mode !== "carried") {
+      // Hollow shells retain real cargo contacts while carried and tilted.
+      // Their translation and spin are already bounded below. Everything
+      // else follows the hand without pushing, dragging or waking debris.
+      host.maskOf(prop, host.fixtureBody(id) ? GROUP_PROP : MASK_CARRIED);
+      prop.mode = "carried";
+      prop.body.setBullet(false);
+      prop.body.setType("kinematic");
+      prop.body.setAngularVelocity(0);
+    }
+    const c = prop.body.getPosition();
+    const vx = (m(x) - c.x) / FIXED_DT, vy = (m(y) - c.y) / FIXED_DT;
+    const speed = px(Math.hypot(vx,vy));
+    const share = PREVIEW && host.compounds.get(id)?.assembly.geometry === "fixtures" && speed > 600 ? 600 / speed : 1;
+    prop.body.setLinearVelocity({ x:vx*share, y:vy*share });
+    // Explicit tilt is continuous kinematic rotation, not setting contents'
+    // poses. The ordinary carry call stops rotation exactly as before.
+    const delta = angle === undefined || !Number.isFinite(angle) ? 0 : Math.atan2(Math.sin(angle - prop.body.getAngle()), Math.cos(angle - prop.body.getAngle()));
+    const spinCap = opts.pieces?.maxSpinRadS;
+    const limit = spinCap !== undefined && Number.isFinite(spinCap) && spinCap > 0 ? spinCap : 8;
+    prop.body.setAngularVelocity(Math.max(-limit, Math.min(limit, delta / FIXED_DT)));
+    prop.body.setAwake(true);
+  };
+  /** Throw: a dynamic bullet with the velocity (px/s), capped, plus a seeded spin. */
+  host.throwProp = (id: number, vx: number, vy: number): void => {
+    const prop = host.get(id);
+    const speed = Math.hypot(vx, vy);
+    const k = speed > host.speedCapPx ? host.speedCapPx / speed : 1;
+    prop.mode = "flying";
+    host.maskOf(prop, MASK_ALL);
+    prop.body.setType("dynamic");
+    prop.body.setBullet(true);
+    prop.body.setLinearVelocity({ x: m(vx * k), y: m(vy * k) });
+    prop.body.setAngularVelocity((host.rng() * 2 - 1) * host.physics.throwSpin);
+    prop.body.setAwake(true);
+  };
+  /** Put down (ADR-024, decision 1): a dynamic prop at (x, y) px, still and upright (or at `angle`), to rest where it's placed. */
+  host.placeProp = (id: number, x: number, y: number, angle = 0): void => {
+    const prop = host.get(id);
+    prop.mode = "flying";
+    host.maskOf(prop, MASK_ALL);
+    prop.body.setType("dynamic");
+    prop.body.setBullet(false);
+    prop.body.setTransform({ x: m(x), y: m(y) }, angle);
+    prop.body.setLinearVelocity({ x: 0, y: 0 });
+    prop.body.setAngularVelocity(0);
+    prop.body.setAwake(true);
+    host.posesAtStepStart.delete(id);
+  };
+  /** Half the bounds of a w × h box turned by `angle`. */
+  host.halfBounds = (w: number, h: number, angle: number) => {
+    const c = Math.abs(Math.cos(angle));
+    const sn = Math.abs(Math.sin(angle));
+    return { hw: (w * c + h * sn) / 2, hh: (w * sn + h * c) / 2 };
+  };
+  /**
+   * The upper edge of a w × h box centred at (x, y), turned by `angle`: left to right
+   * through its highest corner (ADR-024, decision 3). Level, it's the top side.
+   */
+  host.upperEdge = (x: number, y: number, w: number, h: number, angle: number): (readonly [number, number])[] => {
+    const c = Math.cos(angle);
+    const sn = Math.sin(angle);
+    if (Math.abs(sn) < 1e-9 || Math.abs(c) < 1e-9) {
+      const { hw, hh } = host.halfBounds(w, h, angle);
+      return [
+        [x - hw, y - hh],
+        [x + hw, y - hh],
+      ];
+    }
+    const corners = ([[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]] as const).map(
+      ([u, v]) => [x + u * c - v * sn, y + u * sn + v * c] as const,
+    );
+    const left = corners.reduce((a, b) => (b[0] < a[0] ? b : a));
+    const right = corners.reduce((a, b) => (b[0] > a[0] ? b : a));
+    const high = corners.reduce((a, b) => (b[1] < a[1] ? b : a));
+    return [left, high, right];
+  };
+  /** Every uncarried prop's upper edge, in id order (a carried prop isn't a surface). */
+  host.surfaces = (): PropSurface[] => {
+    const out: PropSurface[] = [];
+    for (const prop of [...host.props.values()].sort((a, b) => a.id - b.id)) {
+      if (prop.mode === "carried") continue;
+      const compound = host.compounds.get(prop.id);
+      if (PREVIEW && compound?.assembly.geometry === "fixtures") {
+        host.note("ww-preview-sim-fixtures");
+        const pose = host.posesAtStepStart.get(prop.id)?.now;
+        for (const atom of compound.atoms) {
+          const box = host.atomBox(compound, atom);
+          const previous = pose ? {
+            x: pose.x + atom.lx * Math.cos(pose.angle) - atom.ly * Math.sin(pose.angle),
+            y: pose.y + atom.lx * Math.sin(pose.angle) + atom.ly * Math.cos(pose.angle),
+            angle: pose.angle,
+          } : box;
+          const v = prop.body.getLinearVelocityFromWorldPoint({ x:m(box.x), y:m(box.y) });
+          out.push({ id:prop.id, fixture:atom.key, edge:host.upperEdge(box.x,box.y,box.w,box.h,box.angle),
+            previousEdge:host.upperEdge(previous.x,previous.y,box.w,box.h,previous.angle),
+            dx:box.x-previous.x, dy:box.y-previous.y, vx:px(v.x), vy:px(v.y) });
+        }
+        continue;
+      }
+      const c = prop.body.getPosition();
+      const v = prop.body.getLinearVelocity();
+      const x = px(c.x);
+      const y = px(c.y);
+      const start = host.posesAtStepStart.get(prop.id)?.now ?? { x, y, angle: prop.body.getAngle() };
+      out.push({ id: prop.id, edge: host.upperEdge(x, y, prop.w, prop.h, prop.body.getAngle()),
+        previousEdge: host.upperEdge(start.x, start.y, prop.w, prop.h, start.angle),
+        dx: x - start.x, dy: y - start.y, vx: px(v.x), vy: px(v.y) });
+    }
+    return out;
+  };
+  /** The wizard landing on a prop: a small downward impulse (px/s of speed it had), so it wobbles. */
+  host.push = (id: number, speed: number): void => {
+    const prop = host.props.get(id);
+    if (!prop || prop.mode === "carried" || !prop.body.isDynamic()) return;
+    const dv = Math.min(speed, PUSH_MAX_PX_S) * PUSH_SHARE;
+    const mass = prop.body.getMass();
+    prop.body.applyLinearImpulse({ x: 0, y: m(dv) * mass }, prop.body.getWorldCenter(), true);
+  };
+  host.state = (prop: Prop): PropState => {
+    const c = prop.body.getPosition();
+    const v = prop.body.getLinearVelocity();
+    return {
+      id: prop.id,
+      kind: prop.kind,
+      x: px(c.x),
+      y: px(c.y),
+      w: prop.w,
+      h: prop.h,
+      angle: prop.body.getAngle(),
+      vx: px(v.x),
+      vy: px(v.y),
+      mode: prop.mode,
+      sleeping: !prop.body.isAwake(),
+    };
+  };
+  /**
+   * Who holds whom up (A2): every touching contact between two props whose normal points
+   * up into one of them, as [lower, upper] ids, in id order. From the solver's contacts,
+   * never from boxes.
+   */
+  host.supports = (): [number, number][] => {
+    const idOf = new Map<Body, number>();
+    for (const prop of host.props.values()) idOf.set(prop.body, prop.id);
+    const out: [number, number][] = [];
+    for (let c = host.world.getContactList(); c; c = c.getNext()) {
+      if (!c.isTouching() || !c.isEnabled()) continue;
+      const a = idOf.get(c.getFixtureA().getBody());
+      const b = idOf.get(c.getFixtureB().getBody());
+      if (a === undefined || b === undefined || a === b) continue;
+      // The world manifold's normal points from A to B; down is +y on the page.
+      const n = c.getWorldManifold(null)?.normal;
+      if (!n) continue;
+      if (n.y < -SUPPORT_NORMAL) out.push([a, b]);
+      else if (n.y > SUPPORT_NORMAL) out.push([b, a]);
+    }
+    return out.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  };
+  /** A prop's fixtures' bounds now (the union of their AABBs), page px. */
+  host.bounds = (id: number): { x: number; y: number; w: number; h: number } => {
+    const body = host.get(id).body;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let f = body.getFixtureList(); f; f = f.getNext()) {
+      const shape = f.getShape();
+      // Planck pads a polygon's bounds by its skin radius: the body's own edge is inside it.
+      const skin = shape.getRadius();
+      for (let i = 0; i < shape.getChildCount(); i++) {
+        const box = new AABB();
+        shape.computeAABB(box, body.getTransform(), i);
+        x0 = Math.min(x0, box.lowerBound.x + skin);
+        y0 = Math.min(y0, box.lowerBound.y + skin);
+        x1 = Math.max(x1, box.upperBound.x - skin);
+        y1 = Math.max(y1, box.upperBound.y - skin);
+      }
+    }
+    return { x: px(x0), y: px(y0), w: px(x1 - x0), h: px(y1 - y0) };
+  };
+};
