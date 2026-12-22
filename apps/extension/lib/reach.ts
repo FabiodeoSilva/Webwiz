@@ -83,11 +83,17 @@ export const createReach = (o: ReachOptions) => {
     const e = event as MouseEvent;
     const at = { x: e.pageX, y: e.pageY };
     if (!centre || Math.hypot(at.x - centre.x, at.y - centre.y) > RING_PX) return; // a catcher's own, outside
+    if (!e.isTrusted) return;
     e.stopPropagation(); // ours: the page's listeners don't hear a click it never got
     if (!o.active() || e.button !== 0) return;
+    const hadFirst = timer !== 0;
     win.clearTimeout(timer);
+    timer = 0;
+    // A second click without a pending first (e.g. pause, blur, late double
+    // click) cannot become a new gesture or throw the just-acquired item.
+    if (e.detail >= 2 && !hadFirst && o.now() - threwAt > RING_CLICK_WAIT_MS) return;
     if (o.holding?.()) {
-      if (e.detail >= 2 && o.now() - threwAt <= RING_CLICK_WAIT_MS) return;
+      if (e.detail >= 2 && (hadFirst || o.now() - threwAt <= RING_CLICK_WAIT_MS)) return;
       threwAt = o.now();
       o.click(at, "character");
       return;
@@ -98,12 +104,15 @@ export const createReach = (o: ReachOptions) => {
       return;
     }
     timer = win.setTimeout(() => {
+      timer = 0;
       // The player may have moved, paused or acquired an item during the wait.
       if (o.active() && !o.holding?.() && centre && Math.hypot(at.x - centre.x, at.y - centre.y) <= RING_PX) o.click(at, "character");
     }, RING_CLICK_WAIT_MS);
   });
 
   return {
+    /** Never reinterpret a click from before a focus or modal transition. */
+    cancelGesture() { win.clearTimeout(timer); timer = 0; threwAt = -Infinity; client = null; ring.setShown(false); },
     /** Centres the ring on the wizard's drawn centre (inside the frame: writes only). */
     moveTo(cx: number, cy: number) {
       centre = { x: cx, y: cy };

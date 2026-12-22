@@ -21,7 +21,7 @@ import type { Disposables } from "@webwiz/platform";
 import { CLIMB_MS, type CombatFrame, climbOffset, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type WizardPose } from "@webwiz/render";
 import { sameLayout } from "./same-layout";
 import { FIXED_DT, createDropWatch, createLandingJudge, resetDrop, createMelee, cancelMelee, kickRecord, watchDrop, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
-import { createKeyInput, isTyping } from "./input";
+import { browserOrImeKey, createKeyInput, keyOrigin, nativeControl, nativeControlKey, typingEvent } from "./input";
 import type { ContextHint } from "./controls";
 import { floorProbe } from "./floor-probe";
 import { createViewportProbe } from "./viewport-probe";
@@ -90,6 +90,8 @@ export type PlayOptions = {
   sampleFrame?(ms: number): void;
   /** Each play frame, after the steps and the camera, with the frame's time (S12: record the run, draw an echo). */
   ghost?(t: number, world: World): void;
+  /** Discard pending mouse gestures when input ownership changes (no page reads). */
+  cancelGestures?(): void;
   /** The keys card (ADR-025): K opens or closes it while playing, without pausing. */
   keysCard?: { toggle(): void; shown(): boolean; context?(kind: ContextHint | null): void };
 };
@@ -658,52 +660,63 @@ export const startPlay = (o: PlayOptions) => {
   o.draw(o.spawn.x, o.spawn.y, WIZARD_SIZE.w, WIZARD_SIZE.h, "stand", null);
   resume();
 
-  // Input (Section 5.11): bound keys are ours, unless focus is in a text field or a
-  // browser shortcut is meant (Ctrl, Alt, Meta). Key-ups always count, so nothing sticks.
+  // Release unpublished input on every ownership boundary, even between two
+  // fixed steps. Already submitted authority work is not canceled here.
+  const releaseInput = () => {
+    input.releaseAll();
+    melee.buffered = 0;
+    o.props.cancelPress();
+    o.links.cancelKick();
+    o.cancelGestures?.();
+  };
+  const keyboardSuspended = () => parked || doc.visibilityState === "hidden";
   const onKey = (down: boolean) => (event: Event) => {
-    if (paused || parked) return; // input is freed: every key is the page's (key-ups too: nothing is held)
+    if (paused || keyboardSuspended()) return;
     const e = event as KeyboardEvent;
-    // Focus inside our own screen layer (the playtest tuning panel's sliders) counts as typing too.
-    const typing = isTyping(doc.activeElement) || doc.activeElement === o.screen.host;
-    if (down && (e.ctrlKey || e.altKey || e.metaKey || e.isComposing || typing)) return;
-    // Repeat after focus loss must not manufacture a new physical strike.
-    if (down && e.repeat && DEFAULT_BINDINGS[e.code] === "kick") { e.preventDefault(); e.stopPropagation(); return; }
-    const action = input.key(e.code, down);
-    if (!action) return;
+    // A page script is not a player's input. In particular F/V can lead to a
+    // real page action. Playwright's real keyboard events are trusted.
+    if (!e.isTrusted) return;
+    const origin = keyOrigin(e, doc.activeElement);
+    const reserved = e.defaultPrevented || browserOrImeKey(e) || typingEvent(e, doc.activeElement)
+      || doc.activeElement === o.screen.host || nativeControlKey(e.code, origin);
+    if (reserved) { releaseInput(); return; }
+    if (DEFAULT_BINDINGS[e.code] === "bag") return; // one owner: game.ts's modal listener
+    const fresh = down && !e.repeat && !input.owns(e.code);
+    const action = input.key(e.code, down, e.repeat);
+    if (!action) return; // unowned up/repeat, or unbound
     e.preventDefault();
     e.stopPropagation();
-    if (down) keysTaken++;
-    if (down && !e.repeat) {
+    if (fresh) {
+      keysTaken++;
       if (action === "left" || action === "right") learned.add("move");
       if (action === "jump") learned.add("jump");
       if (action === "grab" && o.props.holdsProp()) learned.add("throw");
       if (action === "interact") learned.add("interact");
+      if (action === "recenter") recenter = true;
+      if (action === "cycle") o.targeting.cycle();
+      if (action === "inspect") o.targeting.inspect();
+      if (action === "interact" && world) {
+        cancelMelee(melee);
+        input.clearKick();
+        o.links.press(world.wizard, climb === null);
+      }
+      if (action === "putDown" && world) o.props.press(world.wizard, { kind: "putDown" });
+      if (action === "travel") { cancelMelee(melee); input.clearKick(); o.links.travelHeld(); }
+      if (action === "keys") o.keysCard?.toggle();
     }
-    if (down && !e.repeat && action === "recenter") recenter = true;
-    if (down && !e.repeat && action === "cycle") o.targeting.cycle();
-    if (down && !e.repeat && action === "inspect") o.targeting.inspect();
-    if (down && !e.repeat && action === "interact" && world) {
-      cancelMelee(melee);
-      input.clearKick();
-      o.links.press(world.wizard, climb === null);
-    }
-    if (down && !e.repeat && action === "putDown" && world) o.props.press(world.wizard, { kind: "putDown" });
-    if (down && !e.repeat && action === "travel") { cancelMelee(melee); input.clearKick(); o.links.travelHeld(); }
-    if (down && !e.repeat && action === "keys") o.keysCard?.toggle();
   };
   disposables.listen(win, "keydown", onKey(true), { capture: true });
   disposables.listen(win, "keyup", onKey(false), { capture: true });
-  disposables.listen(win, "blur", () => { input.releaseAll(); melee.buffered = 0; });
-  // Focus moving into a page input (the search box) releases the keyboard: a key held
-  // on the way stops moving the wizard (ADR-024, decision 7).
+  disposables.listen(win, "blur", releaseInput);
+  // Focus can move without a key-up (Tab, a mouse click or a page script).
   disposables.listen(doc, "focusin", (e) => {
-    if (isTyping(e.target as Element | null)) { input.releaseAll(); melee.buffered = 0; }
+    const origin = keyOrigin(e, doc.activeElement);
+    if (doc.activeElement === o.screen.host || typingEvent(e, doc.activeElement) || nativeControl(origin)) releaseInput();
   }, { capture: true });
+  disposables.listen(doc, "compositionstart", releaseInput, { capture: true });
   disposables.listen(doc, "visibilitychange", () => {
-    input.releaseAll();
-    melee.buffered = 0;
+    releaseInput();
     if (doc.visibilityState === "hidden") {
-      o.links.cancelKick();
       win.cancelAnimationFrame(raf);
       o.guard(o.props.freezeDebris);
     }
@@ -816,7 +829,8 @@ export const startPlay = (o: PlayOptions) => {
   disposables.add(() => content.disconnect());
 
   const api = {
-    active: () => world !== null && !paused && !parked && doc.visibilityState !== "hidden",
+    active: () => world !== null && !paused && !keyboardSuspended(),
+    keyboardSuspended,
     status: (): PlayStatus => ({
       wizard: world
         ? { x: world.wizard.x, y: world.wizard.y, onGround: onGround(world.wizard), ground: groundOf(world.wizard)?.kind ?? null, hanging: world.wizard.contact.kind === "ledge", contact: world.wizard.contact.kind }
@@ -903,10 +917,8 @@ export const startPlay = (o: PlayOptions) => {
       paused = true;
       pendingScroll = null;
       o.guard(o.props.freezeDebris);
-      o.links.cancelKick();
       win.cancelAnimationFrame(raf);
-      input.releaseAll();
-      melee.buffered = 0;
+      releaseInput();
     },
     /** Brings the camera back to the wizard on the next frame (the pause menu's entry; H in play). */
     recenter: () => {
@@ -924,10 +936,8 @@ export const startPlay = (o: PlayOptions) => {
       parked = true;
       pendingScroll = null;
       o.guard(o.props.freezeDebris);
-      o.links.cancelKick();
       win.cancelAnimationFrame(raf);
-      input.releaseAll();
-      melee.buffered = 0;
+      releaseInput();
     },
     /** Lets the loop go again once the game is reconciled, unless paused or hidden. */
     unpark: () => {
@@ -943,7 +953,7 @@ export const startPlay = (o: PlayOptions) => {
     scroll: () => ({ x: viewport.scrollX, y: viewport.scrollY }),
     /** A click in the reach ring (ADR-024, decision 1): grab there, or throw toward it. */
     click: (at: { x: number; y: number }, grain: "character" | "word"): void => {
-      if (world && !paused && !parked) o.props.press(world.wizard, { kind: "click", at, grain });
+      if (world && !paused && !keyboardSuspended()) o.props.press(world.wizard, { kind: "click", at, grain });
     },
     /** End-to-end builds only: lets go of what's carried where it is (reaction tests). */
     drop: (): boolean => {

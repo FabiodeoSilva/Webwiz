@@ -1,53 +1,87 @@
-// Keyboard rules (extension doc, Section 5.11): bound keys are ours while playing,
-// except while focus is in a text field, select or editable region, such as the
-// wiki's search box.
-// Escape pauses and opens the pause menu, and resumes from it (M1 PR F, Section 2.3).
-
+// Keyboard ownership (Section 5.11): a physical press belongs to play only while
+// eligible. A release or auto-repeat cannot acquire a key on its own. Tab stays
+// with the page. Escape and the bag are routed by game.ts, not by the sim.
 import type { Action } from "@webwiz/content";
 import type { Command } from "@webwiz/protocol";
 
 const EDITABLE_TAGS = new Set(["INPUT", "TEXTAREA", "SELECT"]);
+const EDITABLE_ROLES = new Set(["textbox", "searchbox", "combobox", "spinbutton"]);
 
 export const isTyping = (active: Element | null): boolean => {
   if (!active) return false;
+  if (active.ownerDocument?.designMode?.toLowerCase() === "on") return true;
   if (EDITABLE_TAGS.has(active.tagName.toUpperCase())) return true;
-  const editable = active.closest("[contenteditable]");
-  return !!editable && editable.getAttribute("contenteditable")?.toLowerCase() !== "false";
+  if (EDITABLE_ROLES.has(active.getAttribute("role")?.toLowerCase() ?? "")) return true;
+  // An invalid contenteditable value inherits, not an implicit true. A nested
+  // explicit false is a real boundary; plaintext-only and the empty value edit.
+  for (let edit = active.closest("[contenteditable]"); edit; edit = edit.parentElement?.closest("[contenteditable]") ?? null) {
+    const value = edit.getAttribute("contenteditable")?.toLowerCase();
+    if (value === "false") return false;
+    if (value === "" || value === "true" || value === "plaintext-only") return true;
+  }
+  return false;
 };
 
-export const isPauseKey = (event: { key: string; isComposing?: boolean }, active: Element | null): boolean =>
-  event.key === "Escape" && !event.isComposing && !isTyping(active);
+/** At an open shadow boundary the active element is the host; the composed origin
+ * tells us when the real focused control is an editor. Closed roots stay opaque. */
+export const keyOrigin = (event: Pick<Event, "composedPath">, active: Element | null): Element | null =>
+  (event.composedPath().find(n => (n as Node).nodeType === 1) as Element | undefined) ?? active;
 
-/** I (M2 S2): opens or closes the bag, or stows what's held; as a bound key, never while typing or with a modifier. */
-export const isBagKey = (
-  event: { code: string; repeat?: boolean; isComposing?: boolean; ctrlKey?: boolean; altKey?: boolean; metaKey?: boolean },
-  active: Element | null,
-  bindings: Readonly<Record<string, Action>>,
+export const typingEvent = (event: Pick<Event, "composedPath">, active: Element | null): boolean =>
+  isTyping(keyOrigin(event, active)) || isTyping(active);
+
+// Keep native activation/navigation available after Tab reaches a page control.
+const NATIVE_CONTROL = "a[href],button,summary,audio[controls],video[controls],[role=button],[role=link],[role=slider],[role=checkbox],[role=radio],[role=switch],[role=tab],[role=menuitem]";
+export const nativeControl = (el: Element | null): boolean => !!el?.closest(NATIVE_CONTROL);
+const NATIVE_KEYS = new Set(["Space", "Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
+export const nativeControlKey = (code: string, el: Element | null): boolean => NATIVE_KEYS.has(code) && nativeControl(el);
+
+type KeyIntent = {
+  key?: string; code?: string; repeat?: boolean; isComposing?: boolean; keyCode?: number;
+  ctrlKey?: boolean; altKey?: boolean; metaKey?: boolean; shiftKey?: boolean;
+};
+export const browserOrImeKey = (e: KeyIntent): boolean =>
+  !!(e.ctrlKey || e.altKey || e.metaKey || e.isComposing || e.keyCode === 229 || e.key === "Process");
+
+/** Escape remains the modal toggle; modified Escape (including Shift+Esc) is the browser's.
+ * A repeat is still a reserved modal key, but the caller must not toggle again. */
+export const isPauseKey = (event: KeyIntent, active: Element | null): boolean =>
+  event.key === "Escape" && !event.shiftKey && !browserOrImeKey(event) && !isTyping(active);
+
+/** Bag ownership, including auto-repeat: consume the modal key without toggling. */
+export const bagKeyIntent = (
+  event: KeyIntent, active: Element | null, bindings: Readonly<Record<string, Action>>,
 ): boolean =>
-  bindings[event.code] === "bag" && !event.repeat && !event.isComposing && !event.ctrlKey && !event.altKey && !event.metaKey && !isTyping(active);
+  event.code !== undefined && bindings[event.code] === "bag" && !browserOrImeKey(event) && !isTyping(active);
+
+/** Existing action predicate: only a fresh I press can open, close or stow. */
+export const isBagKey = (event: KeyIntent, active: Element | null, bindings: Readonly<Record<string, Action>>): boolean =>
+  !event.repeat && bagKeyIntent(event, active, bindings);
+
+type HeldState = { x: -1 | 0 | 1; jump: boolean; crouch: boolean; sprint: boolean; low: boolean };
+const neutral = (): HeldState => ({ x: 0, jump: false, crouch: false, sprint: false, low: false });
 
 /**
- * Keys → commands. Each key event updates which actions are held; a change in
- * the derived input (direction, jump, down: the sim's crouch command, which only
- * drops through) queues a command at once, so a tap
- * that starts and ends within one frame still reaches the sim. drain() hands the
- * queue to the next fixed step.
+ * Keys → commands. Every normal tap is retained even within one frame. Only
+ * commands not yet consumed are discarded on ownership loss; the next fixed
+ * step receives releases for precisely the state it last consumed.
  */
 export const createKeyInput = (bindings: Readonly<Record<string, Action>>) => {
-  const held = new Map<string, Action>(); // code → action, for keys down now
-  const directions: ("left" | "right")[] = []; // held directions, last pressed last
-  let current = { x: 0 as -1 | 0 | 1, jump: false, crouch: false, sprint: false, low: false };
+  const held = new Map<string, Action>(); // insertion order = physical press priority
+  let current = neutral();
+  let delivered = neutral();
   let queue: Command[] = [];
 
   const sync = () => {
-    const holding = (a: Action) => [...held.values()].includes(a);
-    const last = directions.at(-1);
-    const next = {
-      x: (last === "left" ? -1 : last === "right" ? 1 : 0) as -1 | 0 | 1,
-      jump: holding("jump"),
-      crouch: holding("drop"),
-      sprint: holding("sprint"),
-      low: holding("crouch"),
+    const actions = [...held.values()];
+    let last: Action | undefined;
+    for (const a of actions) if (a === "left" || a === "right") last = a;
+    const next: HeldState = {
+      x: last === "left" ? -1 : last === "right" ? 1 : 0,
+      jump: actions.includes("jump"),
+      crouch: actions.includes("drop"),
+      sprint: actions.includes("sprint"),
+      low: actions.includes("crouch"),
     };
     if (next.x !== current.x) queue.push({ t: "move", x: next.x });
     if (next.jump !== current.jump) queue.push({ t: "jump", down: next.jump });
@@ -58,30 +92,32 @@ export const createKeyInput = (bindings: Readonly<Record<string, Action>>) => {
   };
 
   return {
-    /** A key went down or up; returns its action, or null if it isn't bound (the page keeps it). */
-    key(code: string, down: boolean): Action | null {
-      const action = bindings[code] ?? null;
-      if (!action) return null;
-      if (down && !held.has(code)) {
-        held.set(code, action);
-        if (action === "kick") queue.push({ t: "kick" });
-        if (action === "grab") queue.push({ t: "grab" }); // a press, not a held state
-        if (action === "left" || action === "right") directions.push(action);
-      } else if (!down && held.has(code)) {
+    /** The action whose physical press play owns, if any. */
+    owns(code: string): boolean { return held.has(code); },
+    key(code: string, down: boolean, repeat = false): Action | null {
+      const owned = held.get(code);
+      if (!down) {
+        if (owned === undefined) return null; // its keydown was never ours
         held.delete(code);
-        if (action === "left" || action === "right") {
-          const stillHeld = [...held.values()].includes(action);
-          if (!stillHeld) directions.splice(0, directions.length, ...directions.filter((d) => d !== action));
-        }
+        sync();
+        return owned;
       }
+      if (owned !== undefined) return owned;
+      if (repeat || !Object.prototype.hasOwnProperty.call(bindings, code)) return null;
+      const action = bindings[code];
+      if (!action) return null;
+      held.set(code, action);
+      if (action === "kick") queue.push({ t: "kick" });
+      if (action === "grab") queue.push({ t: "grab" });
       sync();
       return action;
     },
-    /** Every key up: the window lost focus, or the game paused. */
+    /** Drop unpublished intent and release only the state already delivered.
+     * Idempotent even if invoked repeatedly before another fixed step. */
     releaseAll(): void {
-      queue = queue.filter(c => c.t !== "kick");
       held.clear();
-      directions.length = 0;
+      queue = [];
+      current = delivered;
       sync();
     },
     /** Explicit navigation takes priority; discard only queued physical kicks. */
@@ -89,6 +125,7 @@ export const createKeyInput = (bindings: Readonly<Record<string, Action>>) => {
     drain(): Command[] {
       const out = queue;
       queue = [];
+      delivered = current;
       return out;
     },
   };

@@ -1328,6 +1328,8 @@ export const createProps = (o: PropsOptions) => {
     press(wizard: Wizard, press: Press) {
       pendingPress = { wizard: { ...wizard }, press };
     },
+    /** An input ownership boundary cancels a not-yet-dispatched press, never an authority request or arriving item. */
+    cancelPress: () => { pendingPress = null; },
     hasPendingAction: () => pendingPress !== null || (arriving !== null && level !== null && canArrive()),
     liveZoneDue: () => pieces !== null && pieces.due(wizardAt, level),
     /** DOM read and simulation update only; no page/layer paint mutation. */
