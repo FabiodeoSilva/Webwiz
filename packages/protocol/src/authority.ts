@@ -6,7 +6,7 @@
 // Validation uses the hand-written guards, not Zod: LocalRoomAuthority runs
 // inside the page, and Zod stays out of game.js (CLAUDE.md rule 7).
 
-import { isGrabRequest, isHeal, isObjectId, isSettle, isThrow } from "./guards.js";
+import { isGrabRequest, isHeal, isObjectId, isRelease, isSettle, isThrow } from "./guards.js";
 import type { Res } from "./messages.js";
 import type { GrabGranted, GrabRequest, Heal, Inventory, Item, ObjectId, PlayerId, Rest, Settle, Throw } from "./types.js";
 
@@ -16,6 +16,8 @@ export type RoomAuthority = {
   grab(req: GrabRequest): Promise<Res<GrabGranted>>;
   throw(msg: Throw): Promise<Res<{ ownership: number }>>;
   settle(msg: Settle): Promise<Res<{ ownership: number }>>;
+  /** Abandon a specific grant, independently of timed healing. */
+  release(msg: Pick<Settle, "obj" | "ownership">): Promise<Res<{ ownership: number }>>;
   heal(msg: Heal): Promise<Res<{ ownership: number }>>;
 };
 
@@ -44,7 +46,7 @@ export type RoomObject = {
   rest?: Rest;
 };
 
-type Entry = { state: ObjectState; owner?: PlayerId; ownership: number; rest?: Rest };
+type Entry = { state: ObjectState; grantedTo?: PlayerId; owner?: PlayerId; ownership: number; rest?: Rest };
 
 /**
  * The in-page authority for room state in single-player (ADR-011). It keeps the
@@ -63,6 +65,7 @@ export class LocalRoomAuthority {
       grab: async (req) => this.#grab(player, req),
       throw: async (msg) => this.#throw(player, msg),
       settle: async (msg) => this.#settle(player, msg),
+      release: async (msg) => this.#release(player, msg),
       heal: async (msg) => this.#heal(msg),
     };
   }
@@ -111,8 +114,21 @@ export class LocalRoomAuthority {
     if (!isSettle(msg)) return { ok: false, error: "invalid" };
     const e = this.#holds(player, msg.obj, msg.ownership, ["held", "flying"]);
     if (!e) return { ok: false, error: "stale" };
-    this.#objects.set(msg.obj, { state: "resting", ownership: e.ownership, rest: msg.rest });
+    this.#objects.set(msg.obj, { state: "resting", grantedTo: player, ownership: e.ownership, rest: msg.rest });
     return { ok: true, data: { ownership: e.ownership } };
+  }
+
+  #release(player: PlayerId, msg: Pick<Settle, "obj" | "ownership">): Res<{ ownership: number }> {
+    if (!isRelease(msg)) return { ok: false, error: "invalid" };
+    const e = this.#entry(msg.obj);
+    if ((e.owner ?? e.grantedTo) !== player) return { ok: false, error: "stale" };
+    if (e.state === "home" && e.ownership === msg.ownership + 1) {
+      return { ok: true, data: { ownership: e.ownership } };
+    }
+    if (e.state === "home" || e.ownership !== msg.ownership) return { ok: false, error: "stale" };
+    const ownership = e.ownership + 1;
+    this.#objects.set(msg.obj, { state: "home", grantedTo: player, ownership });
+    return { ok: true, data: { ownership } };
   }
 
   #heal(msg: Heal): Res<{ ownership: number }> {
