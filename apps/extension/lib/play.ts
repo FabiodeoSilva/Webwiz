@@ -538,7 +538,8 @@ export const startPlay = (o: PlayOptions) => {
   let lastAction: LayoutAction = "link";
   const backgroundDue = () => scanning || o.props.liveZoneDue() || relayoutProps ||
     (world !== null && (o.targeting.due(world.wizard) || o.reactions.due()));
-  const pollCssom = createCssomWatch(doc, o.props.ownsSheet);
+  // Only preview builds mask page paint through selector rules (U3) that need watching.
+  const pollCssom = __PHYSICS_PREVIEW__ ? createCssomWatch(doc, o.props.ownsSheet) : null;
   let nextCssomPoll = 0;
   const layoutWork = () => {
     if (paused || parked || doc.visibilityState === "hidden") {
@@ -569,7 +570,7 @@ export const startPlay = (o: PlayOptions) => {
         previousAction = null;
         // Read phase: no DOM writes. Snapshot each operation before publishing
         // anything, even if a scan completes or several holes are remeasured.
-        if (o.props.pieceTuning() && t0 >= nextCssomPoll) {
+        if (pollCssom && o.props.pieceTuning() && t0 >= nextCssomPoll) {
           nextCssomPoll = t0 + 250;
           if (pollCssom()) requestRescan("content", "appearance");
         }

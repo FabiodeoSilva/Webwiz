@@ -1,22 +1,31 @@
-# Private playtest package for the reviewed P1 branch. No publication or release.
-name: P1 playtest ZIP
+# Private playtest package: the owner's ZIP, built from the exact commit under review.
+# No publication or release. The p1 preset is what players get; preview adds every
+# physics preview kind and the lab (owner decision, 2026-12-22).
+name: Playtest ZIP
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      preset:
+        description: Physics preset
+        type: choice
+        options: [p1, preview]
+        default: p1
 
 permissions:
   contents: read
 
 jobs:
   playtest:
-    if: github.head_ref == 'codex/webwiz-p1-playtest-package'
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'group/physical-web'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -25,11 +34,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build and verify the private playtest
         env:
-          WXT_PAINT_CONTAINMENT: '1'
+          WEBWIZ_PHYSICS: ${{ inputs.preset || 'p1' }}
         run: pnpm --filter @webwiz/extension zip:playtest P1
       - uses: actions/upload-artifact@v4
         with:
-          name: webwiz-P1-playtest
+          name: webwiz-P1-${{ inputs.preset || 'p1' }}-playtest
           path: apps/extension/.output/chrome-mv3-playtest/
           if-no-files-found: error
           retention-days: 14

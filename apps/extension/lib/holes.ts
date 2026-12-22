@@ -173,7 +173,7 @@ export const createHoles = (o: HolesOptions) => {
       const r = source.el.getBoundingClientRect();
       if (!(r.width > 0 && r.height > 0)) return [];
       const b = toPage(r);
-      if (source.kind === "paint") {
+      if (__PHYSICS_PREVIEW__ && source.kind === "paint") {
         const cs = o.win.getComputedStyle(source.el);
         if (source.layer === "background") return emptyPaintBox(source.el) && cs.backgroundColor === source.color ? [b] : [];
         const side = source.layer;
@@ -183,7 +183,7 @@ export const createHoles = (o: HolesOptions) => {
         const rect = paintRect(b, side, h, frame ?? undefined);
         return h >= 1 && validHoleRect(rect) && cs.getPropertyValue(`border-${side}-color`) === source.color ? [rect] : [];
       }
-      if (source.kind !== "rule") return [b];
+      if (!__PHYSICS_PREVIEW__ || source.kind !== "rule") return [b];
       const stripe = { ...b };
       if (source.side) {
         const style = o.win.getComputedStyle(source.el);
@@ -226,14 +226,14 @@ export const createHoles = (o: HolesOptions) => {
     }
     const hidden = [...holes.values()].flatMap((h) => (h.source.kind === "element" || h.source.kind === "image" ? [h.source.selector] : []));
     const ruleGroups = new Map<string, RuleSourceRecord[]>();
-    for (const h of holes.values()) if (h.source.kind === "rule") {
+    if (__PHYSICS_PREVIEW__) for (const h of holes.values()) if (h.source.kind === "rule") {
       const group = ruleGroups.get(h.source.selector) ?? [];
       group.push(h.source);
       ruleGroups.set(h.source.selector, group);
     }
     // The observer follows hidden or clipped elements; text holes are ranges.
     const paintGroups = new Map<string, PaintSourceRecord[]>();
-    for (const h of holes.values()) if (h.source.kind === "paint") {
+    if (__PHYSICS_PREVIEW__) for (const h of holes.values()) if (h.source.kind === "paint") {
       const group = paintGroups.get(h.source.selector) ?? [];
       group.push(h.source);
       paintGroups.set(h.source.selector, group);
@@ -252,7 +252,7 @@ export const createHoles = (o: HolesOptions) => {
       if (hasImages) imageObserver.observe(o.doc.body, { subtree: true, attributes: true, attributeFilter: ["src", "srcset", "sizes"] });
       else imageObserver.disconnect();
     }
-    const css = [HOLE_SHEET_MARKER, holeStylesheet(hidden), ...[...ruleGroups].map(([selector, spans]) => spans[0]!.side ? borderRulePaint(selector, spans) : ruleClip(selector, spans)), ...[...paintGroups.values()].map(paintMask)].join("\n");
+    const css = [HOLE_SHEET_MARKER, holeStylesheet(hidden), ...(__PHYSICS_PREVIEW__ ? [...[...ruleGroups].map(([selector, spans]) => spans[0]!.side ? borderRulePaint(selector, spans) : ruleClip(selector, spans)), ...[...paintGroups.values()].map(paintMask)] : [])].join("\n");
     if (sheet === null) {
       sheet = new CSSStyleSheet();
       sheet.replaceSync(css);
@@ -477,7 +477,7 @@ export const createHoles = (o: HolesOptions) => {
     /** A measured HR fragment leaves only its own stripe, using the same
      * pooled geometry and adopted sheet as text pieces. No layout read. */
     openRule(source: RuleSourceRecord, rects: readonly HoleRect[]): number | null {
-      if (dropped || !source.el.isConnected || (source.side === undefined && source.el.localName !== "hr") ||
+      if (!__PHYSICS_PREVIEW__ || dropped || !source.el.isConnected || (source.side === undefined && source.el.localName !== "hr") ||
           (source.side !== undefined && (source.side !== "top" && source.side !== "bottom" || !/^rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)$/.test(source.color) || !(source.thickness! >= 1 && source.thickness! <= 4))) ||
           selectorOf(source.el) !== source.selector || source.selector.length > 512 ||
           !(Number.isFinite(source.from) && Number.isFinite(source.to) && 0 <= source.from && source.from < source.to && source.to <= 1) ||
@@ -499,7 +499,7 @@ export const createHoles = (o: HolesOptions) => {
     },
     /** A paint mask never consumes clicks on a descendant or an overlapping layer. */
     openPaint(source: PaintSourceRecord): number | null {
-      if (dropped || !source.el.isConnected || sourceOf(source.el) !== source.sourceId ||
+      if (!__PHYSICS_PREVIEW__ || dropped || !source.el.isConnected || sourceOf(source.el) !== source.sourceId ||
           (source.layer === "background" && !emptyPaintBox(source.el)) ||
           selectorOf(source.el) !== source.selector || source.selector.length > 512 ||
           !HOLE_SELECTOR.test(source.selector) || !opaquePaint(source.color) ||

@@ -9,14 +9,16 @@ const { version } = JSON.parse(readFileSync("package.json", "utf8"));
 const commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim();
 const dirty = execFileSync("git", ["status", "--porcelain"], { encoding: "utf8" }).trim() ? "+" : "";
 const day = new Date().toISOString().slice(0, 10);
-const label = `${version} · ${name} · ${commit}${dirty} · ${day}`;
+// The physics preset (wxt.config.ts): p1, what players get, unless WEBWIZ_PHYSICS=preview.
+const preset = process.env.WEBWIZ_PHYSICS ?? "p1";
+const label = `${version} · ${name} · ${preset} · ${commit}${dirty} · ${day}`;
 
 execFileSync("pnpm", ["build:playtest"], { stdio: "inherit", env: { ...process.env, WEBWIZ_BUILD_LABEL: label } });
 const out = ".output/chrome-mv3-playtest";
 if (readFileSync(`${out}/background.js`, "utf8").includes("__webwizE2E")) throw new Error("test hooks in a playtest build");
 const manifest = JSON.parse(readFileSync(`${out}/manifest.json`, "utf8"));
 if (manifest.version_name !== label) throw new Error(`manifest label is ${manifest.version_name}, expected ${label}`);
-const zip = `webwiz-${name.replace(/[^A-Za-z0-9.-]+/g, "-")}-${commit}.zip`;
+const zip = `webwiz-${name.replace(/[^A-Za-z0-9.-]+/g, "-")}-${preset}-${commit}.zip`;
 rmSync(`.output/${zip}`, { force: true });
 execFileSync("zip", ["-qr", `../${zip}`, "."], { cwd: out, stdio: "inherit" });
 console.log(`.output/${zip}  (${label})`);

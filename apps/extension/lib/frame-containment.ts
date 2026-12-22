@@ -6,6 +6,7 @@ import { FRAME_SIDES } from "./frame-mask";
 import { paintBonds } from "./paint-pieces";
 import type { LiveWord } from "./pieces";
 import { isPaintSource, type PaintSourceRecord } from "./source";
+import { notePreview } from "./preview";
 
 export type FrameContainmentPlan = {
   cavity: Cavity;
@@ -30,6 +31,7 @@ export const planFrameContainment = (
   split: (w: LiveWord, generation: number, sx: number, sy: number) => LiveWord[] | null,
   drawLimit = Infinity,
 ): FrameContainmentPlan | null => {
+  notePreview("ww-preview-containment");
   const first = shell[0]?.source;
   if (!first || !isPaintSource(first) || !first.frame) return null;
   const el = first.el, win = el.ownerDocument.defaultView;

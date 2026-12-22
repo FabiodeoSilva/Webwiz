@@ -1,6 +1,8 @@
 // Read-only CSSOM polling while physical preview is active. MutationObserver
 // cannot see insertRule/deleteRule or rule.style edits. Never patch page APIs.
+import { notePreview } from "./preview";
 export const createCssomWatch = (doc: Document, own: (sheet: CSSStyleSheet) => boolean) => {
+  notePreview("ww-preview-cssom-watch");
   type Snapshot = { length: number; disabled: boolean; rules: Map<number, number> };
   const seen = new WeakMap<CSSStyleSheet, Snapshot>();
   let sheets: CSSStyleSheet[] = [];

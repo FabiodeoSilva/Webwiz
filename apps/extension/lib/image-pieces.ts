@@ -7,6 +7,7 @@ import type { Solid } from "@webwiz/sim";
 import type { LiveWord } from "./pieces";
 import { imageMassKg } from "./image-weight";
 import { sourceIntact, type ImageSourceRecord } from "./source";
+import { notePreview } from "./preview";
 
 const MAX_IMAGE_GRID = 4;
 /** Whole-image claims cover every possible tile index, even after reflow. */
@@ -27,6 +28,7 @@ export const imageTiles = (box: PageBox, density: number) => {
 };
 
 export const measureImage = (el: Element, solid: Solid, generation: number, em: number, density: number): LiveWord[] => {
+  notePreview("ww-preview-images");
   const win = el.ownerDocument.defaultView;
   if (!win || !(el instanceof win.HTMLImageElement) || !el.complete || !el.naturalWidth || !el.naturalHeight ||
       solid.source === undefined || sourceOf(el) !== solid.source || el.closest("button, label, form, [contenteditable=true]")) return [];

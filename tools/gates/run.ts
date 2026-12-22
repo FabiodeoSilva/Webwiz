@@ -8,6 +8,7 @@ import { checkCodegen } from "./codegen.ts";
 import { checkEndpoint } from "./endpoint.ts";
 import { checkFixtureSize } from "./fixture-size.ts";
 import { checkPermissions } from "./permissions.ts";
+import { checkPhysicsPreview } from "./physics-preview.ts";
 import { checkPlaytestTools } from "./playtest-tools.ts";
 import { checkRemoteCode } from "./remote-code.ts";
 import { checkShortcut } from "./shortcut.ts";
@@ -22,6 +23,7 @@ const results: [string, string[]][] = [
   ["No WebAssembly or remote code", checkRemoteCode()],
   ["No code generation in the game", checkCodegen()],
   ["No playtest tools in production", checkPlaytestTools()],
+  ["No physics preview in production", checkPhysicsPreview()],
   ["Telemetry endpoint empty", checkEndpoint()],
   ["Fixture size", fixtures.problems],
 ];

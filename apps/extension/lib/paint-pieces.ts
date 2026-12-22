@@ -5,6 +5,7 @@ import { validHoleRect, type PageBox } from "@webwiz/render";
 import type { MatterBond, Platform, Solid } from "@webwiz/sim";
 import type { LiveWord } from "./pieces";
 import { emptyPaintBox, sourceIntact, type PaintLayer, type PaintSourceRecord } from "./source";
+import { notePreview } from "./preview";
 
 const SIDES = ["top", "right", "bottom", "left"] as const;
 const close = (a: number, b: number) => Math.abs(a - b) <= 0.25;
@@ -51,6 +52,7 @@ export const paintBonds = (words: readonly Pick<LiveWord, "key" | "box">[]): Mat
 };
 
 export const measurePaint = (el: Element, surface: Solid | Platform, generation: number, em: number, frames = false, masked = false): LiveWord[] => {
+  notePreview("ww-preview-paint");
   const rule = "kind" in surface;
   if (rule && surface.kind !== "rule") return [];
   const win = el.ownerDocument.defaultView;

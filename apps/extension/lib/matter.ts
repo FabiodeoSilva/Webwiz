@@ -11,7 +11,8 @@ import { isImageSource, isPaintSource, isRuleSource } from "./source";
 export const matterOf = (words: readonly LiveWord[], physics: PropPhysics, tuning: PiecePhysics): { atoms: NewAtom[]; assembly: MatterAssembly } => {
   const base = defaultMatterMaterial(physics, tuning);
   const first = words[0]?.source;
-  const assembly: MatterAssembly = first && isRuleSource(first)
+  // Rules, images and paint are preview kinds: a p1 build has only words.
+  const assembly: MatterAssembly = !__PHYSICS_PREVIEW__ ? progressiveMatter() : first && isRuleSource(first)
     ? { fracture: { mode: "shatter", count: 3, threshold: { basis: "contact-attachment" } }, propKind: "word" }
     : first && isImageSource(first)
       ? { fracture: { mode: "shatter", count: first.count, threshold: { basis: "total-mass", speed: IMAGE_MATERIAL.fractureSpeed } }, propKind: "image" }
@@ -20,7 +21,7 @@ export const matterOf = (words: readonly LiveWord[], physics: PropPhysics, tunin
         : progressiveMatter();
   const atoms = words.map((w): NewAtom => ({
     key: w.key, sourceSpan: w.interval, x: w.box.x + w.box.w / 2, y: w.box.y + w.box.h / 2, w: w.box.w, h: w.box.h,
-    material: isRuleSource(w.source)
+    material: !__PHYSICS_PREVIEW__ ? base : isRuleSource(w.source)
       ? { ...base, attachmentFloorKg: base.attachmentFloorKg * w.box.h, bondFloorKg: 0 }
       : isPaintSource(w.source) && (w.source.layer !== "background" || w.source.stroke)
         ? { ...base, attachmentFloorKg: base.attachmentFloorKg * (w.source.layer === "left" || w.source.layer === "right" ? w.source.whole.w : w.source.whole.h), bondFloorKg: 0 }

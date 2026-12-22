@@ -3,6 +3,7 @@
 // PNG is a tiny locally synthesized bitmap, not page content, remote code or
 // an external resource. No canvas, DOM writes, layout reads or canvas taint.
 import type { PaintLayer } from "./source";
+import { notePreview } from "./preview";
 
 export const FRAME_SIDES = ["top", "right", "bottom", "left"] as const;
 export const frameMaskPixels = (color: string, removed: readonly PaintLayer[]): Uint8Array => {
@@ -29,6 +30,7 @@ const chunk = (name: string, bytes: readonly number[]) => {
 
 /** Tiny PNG with a single uncompressed zlib block (exactly 39 raw bytes). */
 export const frameMaskUrl = (color: string, removed: readonly PaintLayer[]): string => {
+  notePreview("ww-preview-frames");
   const rgba = frameMaskPixels(color, removed);
   const raw = Array.from({ length: 3 }, (_, i) => [0, ...rgba.slice(i * 12, i * 12 + 12)]).flat();
   let a = 1, b = 0;

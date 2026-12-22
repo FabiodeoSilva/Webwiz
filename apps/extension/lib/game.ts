@@ -168,7 +168,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
   // The only exception to article eligibility is the bundled, explicitly
   // opened playtest Options page. It uses a separate in-memory bridge, never
   // a simulated Wikipedia identity or the real service worker's Store.
-  const lab = import.meta.env.MODE === "playtest" && sandbox?.lab === true &&
+  const lab = __PHYSICS_PREVIEW__ && import.meta.env.MODE === "playtest" && sandbox?.lab === true &&
     win.location.protocol === "chrome-extension:" && win.location.pathname === "/options.html" &&
     win.location.host === (globalThis as { chrome?: { runtime?: Runtime } }).chrome?.runtime?.id;
   if (sandbox && !lab) return "ineligible";
@@ -381,16 +381,11 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     disposables.add(saveRun);
     /** The level in play, for anchors from the level (set each frame). */
     let levelNow: Level | null = null;
-    const physicsPreview = import.meta.env.MODE === "playtest" || import.meta.env.MODE === "e2e";
-    const containmentPreview = lab || (physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PAINT_CONTAINMENT"] === "1");
-    const structurePreview = containmentPreview || (physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PAINT_STRUCTURES"] === "1");
-    const framePreview = structurePreview || (physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PAINT_FRAMES"] === "1");
-    const paintFracture = framePreview || (physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PAINT_FRACTURE"] === "1");
+    // The physics preset is fixed at build time (wxt.config.ts): `preview` turns on every
+    // preview kind at once (letters, rules, images, paint, frames, structures, containment);
+    // `p1`, what players get, compiles them out. The lab only exists in preview builds.
+    const preview = __PHYSICS_PREVIEW__;
     let frameMaskReady = false;
-    const imageFracture = paintFracture || (physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_IMAGE_FRACTURE"] === "1");
-    const physicalImages = imageFracture || (physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PHYSICAL_IMAGES"] === "1");
-    const physicalRules = physicalImages || (physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PHYSICAL_RULES"] === "1");
-    const physicalLetters = physicalRules || (physicsPreview && (import.meta.env as Record<string, string | undefined>)["WXT_PHYSICAL_LETTERS"] === "1");
     const props = createProps({
       doc,
       page,
@@ -401,18 +396,19 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       rules: CLASSIFIER_RULES,
       physics: DEFAULT_PROP_PHYSICS,
       // Opt-in build, not production; native moving-text selection needs owner approval.
-      debrisCanvas: import.meta.env.MODE === "playtest" && (import.meta.env as Record<string, string | undefined>)["WXT_DEBRIS_CANVAS"] === "1",
+      // The debris canvas stays opt-in (ADR-028): compiled only into preview, used only in the lab.
+      debrisCanvas: __PHYSICS_PREVIEW__ && lab,
       debrisFault: crashed,
       // Physics P1: the words around the wizard are live (weld and break); never on a special page.
-      ...(page || lab ? { pieces: physicalLetters ? LETTER_PIECE_PHYSICS : DEFAULT_PIECE_PHYSICS, physicalLetters, physicalRules } : {}),
+      ...(page || lab ? { pieces: preview ? LETTER_PIECE_PHYSICS : DEFAULT_PIECE_PHYSICS, physicalLetters: preview, physicalRules: preview } : {}),
       blockRefOf: (id) => play?.blocks.refOf(id) ?? null,
       ruleOwner: (p) => play?.solidOwner(ruleBox(p)) ?? null,
-      physicalImages,
-      imageFracture,
-      paintFracture,
+      physicalImages: preview,
+      imageFracture: preview,
+      paintFracture: preview,
       paintFrames: () => frameMaskReady,
-      structureFrames: structurePreview,
-      containmentFrames: containmentPreview,
+      structureFrames: preview,
+      containmentFrames: preview,
       imageOwner: (s) => play?.solidOwner(s) ?? null,
       gravityPx: DEFAULT_TUNING.gravity,
       now: () => win.performance.now(),
@@ -434,7 +430,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       },
     });
     disposables.add(() => props.dispose());
-    if (framePreview) void probeFrameMask(win).then((ok) => { frameMaskReady = ok; if (ok) props.geometryChanged(); });
+    if (__PHYSICS_PREVIEW__) void probeFrameMask(win).then((ok) => { frameMaskReady = ok; if (ok) props.geometryChanged(); });
     // The reach ring (ADR-024, decision 1): the mouse grabs and throws near the wizard.
     // It answers once the pause menu exists (play draws before the menu is made).
     let menuClosed = (): boolean => false;
@@ -524,7 +520,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     tuningNow = () => play.tuning();
     commandsNow = () => play.commandLog();
     const play = startPlay({
-      partitionFrames: framePreview,
+      partitionFrames: preview,
       doc,
       win,
       root: contentRoot(doc) as Element,

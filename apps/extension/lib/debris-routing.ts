@@ -2,6 +2,7 @@
 // experimental raster surface. Everything else retains the existing native text
 // view, including offscreen atoms (so a foreign scroll never exposes a blank body).
 import { fullyCoveredDebris, type DebrisAtom, type DebrisSurface } from "@webwiz/render";
+import { notePreview } from "./preview";
 
 export const rasterDebris = (atom: DebrisAtom | null, phase: string, surface: DebrisSurface | null): atom is DebrisAtom =>
   atom !== null && phase === "flying" && surface !== null &&
@@ -15,6 +16,7 @@ export const commitDebrisPaint = <T extends { drawn: number }>(
   draw: () => T,
   retire: readonly { view: { destroy(): void } | null }[],
 ): T => {
+  notePreview("ww-preview-debris-canvas");
   const result = draw();
   if (result.drawn !== expected) throw new Error("debris frame lost a covered atom");
   for (const a of retire) {

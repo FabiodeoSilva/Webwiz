@@ -5,6 +5,7 @@ import type { PageBox } from "@webwiz/render";
 import type { Platform } from "@webwiz/sim";
 import type { LiveWord } from "./pieces";
 import { sourceIntact, type RuleSourceRecord } from "./source";
+import { notePreview } from "./preview";
 
 const FRAGMENTS = 3;
 const SPAN_UNITS = 1_000_000;
@@ -27,6 +28,7 @@ export const ruleSegments = (box: PageBox, zone: PageBox) => {
 };
 
 export const measureRule = (el: Element, p: Platform, zone: PageBox, generation: number, masked: boolean, em: number): LiveWord[] => {
+  notePreview("ww-preview-rules");
   const win = el.ownerDocument.defaultView;
   if (!win || p.source === undefined || p.source !== sourceOf(el) || el.closest("a, button, label, form, [contenteditable=true]")) return [];
   if (!(el instanceof win.HTMLElement)) return [];

@@ -47,6 +47,7 @@ import { healOnEpoch, near, pickAtCap, TOUCH_SLACK_PX } from "./piece-heal";
 import { createPieces, type LiveWord, type PiecesStatus } from "./pieces";
 import { captureGrabSource, isImageSource, isPaintSource, isRuleSource, isSurfaceSource } from "./source";
 import { wholeImageSpan } from "./image-pieces";
+import { previewModules } from "./preview";
 import { imageLiftable, imageMassKg, imageThrowFactor } from "./image-weight";
 
 /** Objects the game mints for its local room carry this prefix, so they never collide
@@ -202,6 +203,8 @@ export type PropsStatus = {
   releaseFailures: number;
   capacityRefusals: number;
   containmentEnabled: boolean;
+  /** The physics preview modules that ran ("ww-preview-<kind>"): always empty in a p1 build. */
+  preview: string[];
   /** The prop in hand last drawn: over how many frames, and how far it drifted from its place over the drawn wizard, px. */
   carry: { frames: number; maxDriftPx: number } | null;
   statics: { alive: number; wanted: number };
@@ -284,8 +287,9 @@ const sameThing = (a: PropSnapshot | null, b: PropSnapshot): boolean => a !== nu
 export const createProps = (o: PropsOptions) => {
   const classifier = createClassifier(o.rules);
   const holes = createHoles({ doc: o.doc, win: o.win, layer: o.layer });
-  let debrisCanvas = o.debrisCanvas === true;
-  const debris = createDebrisRenderer(o.layer, o.debrisFault);
+  let debrisCanvas = __PHYSICS_PREVIEW__ && o.debrisCanvas === true;
+  // The debris canvas is compiled only into preview builds (ADR-028: opt-in).
+  const debris = __PHYSICS_PREVIEW__ ? createDebrisRenderer(o.layer, o.debrisFault) : null;
   let debrisStats: DebrisStats = { submitted: 0, drawn: 0, offscreen: 0, backingPixels: 0, reallocations: 0 };
   let lastDrawn: PageBox | null = null;
   let maxCanvasAtoms = 0;
@@ -297,16 +301,16 @@ export const createProps = (o: PropsOptions) => {
     ? createPieces({
         tuning: o.pieces,
         drawLimit: () => drawnCap,
-        letters: o.physicalLetters === true,
-        rules: o.physicalRules === true,
+        letters: __PHYSICS_PREVIEW__ && o.physicalLetters === true,
+        rules: __PHYSICS_PREVIEW__ && o.physicalRules === true,
         ruleMasked: holes.ruleMasked,
         ruleOwner: (p) => o.ruleOwner?.(p) ?? null,
-        images: o.imageFracture === true,
-        paint: o.paintFracture === true,
+        images: __PHYSICS_PREVIEW__ && o.imageFracture === true,
+        paint: __PHYSICS_PREVIEW__ && o.paintFracture === true,
         paintAvailable: holes.paintAvailable,
         paintFrames: o.paintFrames,
-        structureFrames: o.structureFrames,
-        containmentFrames: o.containmentFrames,
+        structureFrames: __PHYSICS_PREVIEW__ && o.structureFrames === true,
+        containmentFrames: __PHYSICS_PREVIEW__ && o.containmentFrames === true,
         detachedFrameSides: holes.detachedFrameSides,
         frameMasked: holes.frameMasked,
         propPhysics: o.physics,
@@ -492,7 +496,7 @@ export const createProps = (o: PropsOptions) => {
   // A deliberate but refused heavy-image target consumes the action rather
   // than falling through to an unrelated word under E's fallback probes.
   const TOO_HEAVY = Symbol("heavy-image");
-  const heavy = (box: { w: number; h: number }) => o.physicalImages === true && !imageLiftable(imageMassKg(box, o.physics.density.image));
+  const heavy = (box: { w: number; h: number }) => __PHYSICS_PREVIEW__ && o.physicalImages === true && !imageLiftable(imageMassKg(box, o.physics.density.image));
   const refuseHeavy = (): typeof TOO_HEAVY => {
     (o.tooHeavy ?? o.refused)();
     return TOO_HEAVY;
@@ -501,7 +505,7 @@ export const createProps = (o: PropsOptions) => {
   // Whole images share the same span space as fractured image tiles.
   // Article text uses normalized offsets; other whole elements remain legacy.
   const targetSpan = (target: GrabTarget | null, outside: boolean): Interval | undefined => {
-    if (target?.kind==="image") return wholeImageSpan(target.el);
+    if (__PHYSICS_PREVIEW__ && target?.kind==="image") return wholeImageSpan(target.el);
     if (outside || !target?.word || target.anchor.kind!=="text") return undefined;
     const ref=target.anchor.block;
     return {block:`${ref.fp}:${ref.occ}`,start:target.word.start,end:target.word.end};
@@ -521,7 +525,7 @@ export const createProps = (o: PropsOptions) => {
     if (again) {
       if (again.piece) {
         const shell = physics!.fixtureBody(again.body!);
-        if ((again.snapshot.kind === "image" || shell) && !imageLiftable(physics!.mass(again.body!))) return refuseHeavy();
+        if (__PHYSICS_PREVIEW__ && (again.snapshot.kind === "image" || shell) && !imageLiftable(physics!.mass(again.body!))) return refuseHeavy();
         if (shell) again.carryAngle = physics!.prop(again.body!).angle;
         again.phase = "carried"; // a piece is ours alone: no room, in hand at once
         return again.obj;
@@ -832,7 +836,7 @@ export const createProps = (o: PropsOptions) => {
     const launch = how === "place" ? { vx: 0, vy: 0 } : launchOf(wizard, s, how);
     // Reduce the confirmed launch itself, not just the rendered motion.
     // Mass is frozen at extraction and already known by the physics wrapper.
-    const factor = (o.physicalImages && prop.snapshot.kind === "image") || physics.fixtureBody(prop.body) ? imageThrowFactor(physics.mass(prop.body)) : 1;
+    const factor = __PHYSICS_PREVIEW__ && ((o.physicalImages && prop.snapshot.kind === "image") || physics.fixtureBody(prop.body)) ? imageThrowFactor(physics.mass(prop.body)) : 1;
     const v = { vx: launch.vx * factor, vy: launch.vy * factor };
     const spot = how === "place" ? placeAt(wizard, prop) : null;
     if (prop.piece) {
@@ -929,7 +933,7 @@ export const createProps = (o: PropsOptions) => {
   const forget = (p: Prop) => {
     props.delete(p.obj);
     ledger.release(p.obj);
-    if (targetSpan(p.target,p.outside) || o.containmentFrames) holesChanged();
+    if (targetSpan(p.target,p.outside) || (__PHYSICS_PREVIEW__ && o.containmentFrames)) holesChanged();
   };
 
   /**
@@ -1224,10 +1228,10 @@ export const createProps = (o: PropsOptions) => {
     let hasPieces = false;
     for (const p of props.values()) if (p.piece) { hasPieces = true; break; }
     if (!hasPieces) {
-      if (debrisStats.backingPixels > 0) debrisStats = debris.clear();
+      if (debris && debrisStats.backingPixels > 0) debrisStats = debris.clear();
       return;
     }
-    const surface = debrisCanvas && view && view.width > 0 && view.height > 0 ? planDebrisSurface(view) : null;
+    const surface = __PHYSICS_PREVIEW__ && debrisCanvas && view && view.width > 0 && view.height > 0 ? planDebrisSurface(view) : null;
     const paint: DebrisAtom[] = [];
     const retire: NonNullable<Prop["atoms"]> = [];
     const seen = new Set<string>();
@@ -1255,7 +1259,7 @@ export const createProps = (o: PropsOptions) => {
           id: a.word.key, x, y, angle: pose.angle, w: a.word.box.w, h: a.word.box.h,
           text: snapshot.text, style: snapshot.style,
         } : null;
-        if (rasterDebris(command, p.phase, surface)) {
+        if (__PHYSICS_PREVIEW__ && rasterDebris(command, p.phase, surface)) {
           paint.push(command);
           if (a.view) retire.push(a);
         } else {
@@ -1266,11 +1270,11 @@ export const createProps = (o: PropsOptions) => {
     }
     // An uncovered fragment always has a real DOM view. No spatial culling of
     // physics or masks, even when the cached viewport is a frame out of date.
-    if (paint.length && view) {
+    if (__PHYSICS_PREVIEW__ && debris && paint.length && view) {
       debrisStats = commitDebrisPaint(paint.length, () => debris.draw(view, paint), retire);
       maxCanvasAtoms = Math.max(maxCanvasAtoms, debrisStats.drawn);
       maxBackingPixels = Math.max(maxBackingPixels, debrisStats.backingPixels);
-    } else if (debrisStats.backingPixels > 0) {
+    } else if (debris && debrisStats.backingPixels > 0) {
       debrisStats = debris.clear();
     }
   };
@@ -1395,8 +1399,9 @@ export const createProps = (o: PropsOptions) => {
       }
       // The source was removed or changed by the site. Don't keep a stale
       // image mask or let it consume the fracture budget indefinitely.
-      const imageGround = o.imageFracture || o.paintFracture ? groundOf(wizard) : null;
-      for (const p of o.imageFracture || o.paintFracture ? [...props.values()] : []) {
+      const surfaceFracture = __PHYSICS_PREVIEW__ && (o.imageFracture || o.paintFracture);
+      const imageGround = surfaceFracture ? groundOf(wizard) : null;
+      for (const p of surfaceFracture ? [...props.values()] : []) {
         if (!surfaceHoles(p).length || p.body === null || p.phase === "carried" ||
             (imageGround?.kind === "prop" && imageGround.id === p.body)) continue;
         if (p.atoms?.some((a) => a.hole !== null && holes.box(a.hole) === null)) healPiece(p);
@@ -1461,7 +1466,7 @@ export const createProps = (o: PropsOptions) => {
       if (result.hit==="piece" && result.loose!==null && ![...props.values()].some(p=>p.body===result.loose)) return {...result,loose:null};
       return result;
     },
-    unifiedContacts: () => o.containmentFrames === true,
+    unifiedContacts: () => __PHYSICS_PREVIEW__ && o.containmentFrames === true,
     /** The live pieces' tuning (play computes the strikes with it); null when no word is live. */
     pieceTuning: (): PiecePhysics | null => o.pieces ?? null,
     /** A word's density (the live words' mass per area, for a landing's strike mass). */
@@ -1523,7 +1528,7 @@ export const createProps = (o: PropsOptions) => {
     freezeDebris,
     /** E2E hook: pick the candidate before any fragment exists. Never changes a live paint owner. */
     setDebrisCanvas(enabled: boolean): boolean {
-      if (disposed || [...props.values()].some((p) => p.piece)) return false;
+      if (!__PHYSICS_PREVIEW__ || disposed || [...props.values()].some((p) => p.piece)) return false;
       debrisCanvas = enabled;
       return true;
     },
@@ -1651,7 +1656,9 @@ export const createProps = (o: PropsOptions) => {
       }),
       releaseFailures,
       capacityRefusals,
-      containmentEnabled: o.containmentFrames === true,
+      containmentEnabled: __PHYSICS_PREVIEW__ && o.containmentFrames === true,
+      /** The physics preview modules that ran: always empty in a p1 build. */
+      preview: previewModules(),
       grabs: grabs.map((g) => ({ ...g })),
       carry: carryDrift ? { frames: carryDrift.frames, maxDriftPx: carryDrift.max } : null,
       statics: physics?.statics() ?? { alive: 0, wanted: 0 },
@@ -1669,7 +1676,7 @@ export const createProps = (o: PropsOptions) => {
     }),
     dispose() {
       disposed = true;
-      try { debris.destroy(); } finally { holes.dispose(); }
+      try { debris?.destroy(); } finally { holes.dispose(); }
     },
   };
 };

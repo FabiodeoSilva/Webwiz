@@ -3,10 +3,12 @@
 import type { SupportNetwork } from "@webwiz/sim";
 import { FRAME_SIDES } from "./frame-mask";
 import type { PaintSourceRecord } from "./source";
+import { notePreview } from "./preview";
 
 export type FrameCohort = { source: PaintSourceRecord; compound: number; keys: readonly string[] };
 
 export const frameSupportNetwork = (cohorts: readonly FrameCohort[], detached: readonly PaintSourceRecord[]): SupportNetwork | null => {
+  notePreview("ww-preview-structures");
   const first = cohorts[0]?.source;
   if (!first?.frame) return null;
   const expected = FRAME_SIDES.filter((_, i) => first.frame![i]! > 0);

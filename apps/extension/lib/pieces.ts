@@ -21,6 +21,7 @@ import { frameSupportNetwork, type FrameCohort } from "./frame-support";
 import { measurePaint, paintBonds } from "./paint-pieces";
 import { planFrameContainment } from "./frame-containment";
 import { measureRule } from "./rule-pieces";
+import { notePreview } from "./preview";
 
 export type PiecesOptions = {
   tuning: PiecePhysics;
@@ -77,6 +78,7 @@ export type LiveWord = LiveAtom & {
  * Null means retain P1 word behavior. Normalized/source offsets must match
  * exactly, and every letter is measured before any of them is published. */
 export const letterAtoms = (word: LiveWord, generation: number, sx: number, sy: number): LiveWord[] | null => {
+  notePreview("ww-preview-letters");
   const text = word.snapshot.text;
   const range = word.ranges[0];
   if (!text || text.length < 2 || text.length > 20 || !/^[A-Za-z0-9]+$/.test(text) ||
@@ -257,8 +259,8 @@ export const createPieces = (o: PiecesOptions) => {
 
   /** Every attached compound out of the simulation (those a fracture split off too). */
   const dropCompounds = (physics: Physics | null) => {
-    if (o.structureFrames) physics?.setSupportNetworks([]);
-    if (o.containmentFrames) physics?.setContainments([]);
+    if (__PHYSICS_PREVIEW__ && o.structureFrames) physics?.setSupportNetworks([]);
+    if (__PHYSICS_PREVIEW__ && o.containmentFrames) physics?.setContainments([]);
     for (const id of physics?.compounds().attached ?? []) physics!.removeCompound(id);
   };
 
@@ -283,7 +285,7 @@ export const createPieces = (o: PiecesOptions) => {
         const words = wordsIn(level, w).slice(0, o.tuning.maxPieces);
         const wanted: LiveWord[] = [];
         const containedWords = new Set<string>();
-        if (o.images || o.paint) {
+        if (__PHYSICS_PREVIEW__ && (o.images || o.paint)) {
           const zone = zoneOf(w), c = centreOf(w);
           const solids = level.solidsIn(zone.x, zone.y, zone.x + zone.w, zone.y + zone.h);
           const distance = (s: Solid) => Math.hypot(Math.max(s.x - c.x, c.x - s.x - s.w, 0), Math.max(s.y - c.y, c.y - s.y - s.h, 0));
@@ -364,7 +366,7 @@ export const createPieces = (o: PiecesOptions) => {
           }
         }
         const remaining = o.tuning.maxPieces - plannedLive.size;
-        if (o.rules) {
+        if (__PHYSICS_PREVIEW__ && o.rules) {
           const zone = zoneOf(w);
           const platforms = level.platformsIn(zone.x, zone.y, zone.x + zone.w, zone.y + zone.h).filter((p) => p.kind === "rule" && p.source !== undefined);
           // The scanner already knows the actual owner, including CSS borders.
@@ -380,7 +382,7 @@ export const createPieces = (o: PiecesOptions) => {
             for (const a of group) wanted.push({ ...a, unchanged: () => sourceIntact(a.source, generation) });
           }
         }
-        if (o.letters) {
+        if (__PHYSICS_PREVIEW__ && o.letters) {
           // Nearest whole cohorts first. Count glyphs, not words, and do not
           // admit a partial cohort just to fill the final few fixture slots.
           const view = o.read().doc.defaultView;
