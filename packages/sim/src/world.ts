@@ -177,9 +177,9 @@ export type World = {
   surfaces: readonly PropSurface[];
   /**
    * A landing judged before it resolves (docs/plans/physics.md, L6): called when a fall
-   * would land on a platform, with where and how fast. True when the strike broke the
+   * would land on a platform or solid, with where and how fast. True when the strike broke the
    * support (the caller has cut it out of the level): the fall goes on against what's
-   * left, with no landing. Each platform is judged once a step. Absent: every landing holds.
+   * left, with no landing. Each support is judged once a step. Absent: every landing holds.
    */
   judge?: (landing: Landing) => boolean;
 };
@@ -189,7 +189,8 @@ export type World = {
  * and the closing velocity, px/s. `by` is what meets it: his feet, or his hands catching
  * a ledge (the line's end, `LEDGE_GRIP_PX` of it).
  */
-export type Landing = { platformId: number; x0: number; x1: number; y: number; vx: number; vy: number; by: "feet" | "hands" };
+export type Landing = ({ platformId: number; solidId?: never } | { solidId: number; platformId?: never }) &
+  { x0: number; x1: number; y: number; vx: number; vy: number; by: "feet" | "hands" };
 /** How much of a line's end his hands take when he catches it as a ledge, px. */
 export const LEDGE_GRIP_PX = 8;
 /** How many times a step looks again for ground after a judged landing broke its support. */
@@ -796,7 +797,17 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
       const newFeet = ny + w.h;
       // The highest ground crossed. A platform landing is judged first (L6): one whose
       // support the strike broke is gone, and the search runs again.
-      const judged = new Set<number>();
+      // Hands and feet share the static-support policy. Dynamic surfaces
+      // already get one relative-speed impulse via landedOnProp below.
+      const judged = new Set<string>();
+      const breaksSupport = (surface: Ground, x0: number, x1: number, y: number, by: Landing["by"]) => {
+        if (!world.judge || surface.kind === "floor" || surface.kind === "prop") return false;
+        const key = surface.kind + ":" + surface.id;
+        if (judged.has(key)) return false;
+        judged.add(key);
+        const support = surface.kind === "platform" ? { platformId: surface.id } : { solidId: surface.id };
+        return world.judge({ ...support, x0, x1, y, vx: w.vx, vy: w.vy, by });
+      };
       let land: { y: number; ground: Ground } | null = null;
       let onProp: PropSurface | null = null;
       for (let tries = 0; ; tries++) {
@@ -824,9 +835,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
           }
         }
         if (land && land.ground.kind !== "prop") onProp = null;
-        if (!world.judge || !land || land.ground.kind !== "platform" || judged.has(land.ground.id) || tries >= LAND_RETRIES) break;
-        judged.add(land.ground.id);
-        if (!world.judge({ platformId: land.ground.id, x0: w.x, x1: w.x + w.w, y: land.y, vx: w.vx, vy: w.vy, by: "feet" })) break;
+        if (!land || tries >= LAND_RETRIES || !breaksSupport(land.ground, w.x, w.x + w.w, land.y, "feet")) break;
       }
       // Falling past a ledge catches it, unless down is held, he's crouched (B4-02), he just let go of one, or he
       // presses away from that ledge's side (B2-02: toward it, or neither way, catches).
@@ -838,10 +847,9 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
       for (let tries = 0; !land && !held.crouch && w.ledgeLock === 0 && w.posture === "stand"; tries++) {
         const catchable = ledgesIn(world, w.y, ny, t.ledgeReach).filter((h) => h.y > w.y + TOUCH_PX && held.x !== -h.side);
         hit = catchable.reduce<LedgeHit | null>((best, h) => (!best || h.y < best.y || (h.y === best.y && h.side < best.side) ? h : best), null);
-        if (!world.judge || !hit || hit.surface.kind !== "platform" || judged.has(hit.surface.id) || tries >= LAND_RETRIES) break;
-        judged.add(hit.surface.id);
+        if (!hit || tries >= LAND_RETRIES) break;
         const [x0, x1] = hit.side === 1 ? [hit.x, hit.x + LEDGE_GRIP_PX] : [hit.x - LEDGE_GRIP_PX, hit.x];
-        if (!world.judge({ platformId: hit.surface.id, x0, x1, y: hit.y, vx: w.vx, vy: w.vy, by: "hands" })) break;
+        if (!breaksSupport(hit.surface, x0, x1, hit.y, "hands")) break;
         hit = null;
       }
       if (hit) {

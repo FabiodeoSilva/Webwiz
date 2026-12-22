@@ -98,7 +98,7 @@ export type PieceEvent =
  * (its bounds, px), which the path is grown by; `prop` is the striking prop, which
  * takes the reaction.
  */
-export type StrikeRecord = { from: { x: number; y: number }; to: { x: number; y: number }; v: { x: number; y: number }; mass: number; half?: { x: number; y: number }; prop?: number; /** A support excluded from a forward kick, not the striker. */ ignoreProp?: number };
+export type StrikeRecord = { supportSolid?: number; from: { x: number; y: number }; to: { x: number; y: number }; v: { x: number; y: number }; mass: number; half?: { x: number; y: number }; prop?: number; /** A support excluded from a forward kick, not the striker. */ ignoreProp?: number };
 export type StrikeResult =
   | { hit: "none" }
   | { hit: "solid"; id: number; at: { x: number; y: number } }
@@ -187,6 +187,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
 
   /** Static bodies by "platform:id" / "solid:id". */
   const statics = new Map<string, Body>();
+  const platformSpans = new Map<string, [number, number][]>();
   let staticsWanted = 0;
   let holesSeen = level.holesVersion();
 
@@ -431,15 +432,18 @@ export const createPhysics = (opts: PhysicsOptions) => {
 
   /** Keeps static bodies for the Level geometry near props, in id order, up to the cap. */
   const syncStatics = () => {
-    // Holes changed (ADR-023): platform bodies are rebuilt from their pieces, and props wake.
-    if (level.holesVersion() !== holesSeen) {
-      holesSeen = level.holesVersion();
-      for (const [key, body] of statics) {
-        if (!key.startsWith("platform:")) continue;
-        world.destroyBody(body);
+    // Keep intact fixtures and sleeping islands when a different source changes.
+    const changed = level.holesVersion() !== holesSeen;
+    holesSeen = level.holesVersion();
+    if (changed) {
+      for (const [key, previous] of platformSpans) {
+        const platform = level.platforms[Number(key.slice("platform:".length))]!;
+        const next = level.piecesOf(platform);
+        if (previous.length === next.length && previous.every(([a,b], i) => a === next[i]![0] && b === next[i]![1])) continue;
+        world.destroyBody(statics.get(key)!);
         statics.delete(key);
+        platformSpans.delete(key);
       }
-      for (const prop of props.values()) if (prop.mode !== "carried") prop.body.setAwake(true);
     }
     const wanted = new Set<string>();
     const margin = physics.staticMarginPx;
@@ -465,16 +469,32 @@ export const createPhysics = (opts: PhysicsOptions) => {
       if (!wanted.has(key)) {
         world.destroyBody(body);
         statics.delete(key);
+        platformSpans.delete(key);
       }
     }
     for (const key of [...wanted].sort()) {
       if (statics.has(key)) continue;
       const [kind, idText] = key.split(":") as ["platform" | "solid", string];
       const id = Number(idText);
+      // Removing a touching fixture wakes its contacts in Planck. Also
+      // handle restored edges and solids that have no contacts yet.
+      if (changed) {
+        const p = kind === "platform" ? level.platforms[id]! : level.solids[id]!;
+        const left = "x0" in p ? p.x0 : p.x;
+        const right = "x1" in p ? p.x1 : p.x + p.w;
+        const bottom = "h" in p ? p.y + p.h : p.y;
+        for (const prop of props.values()) {
+          if (prop.mode === "carried" || prop.body.isAwake()) continue;
+          const b = bounds(prop.id);
+          if (b.x <= right && b.x + b.w >= left && b.y <= bottom + 2 && b.y + b.h >= p.y - 2) prop.body.setAwake(true);
+        }
+      }
       const body = world.createBody({ type: "static" });
       if (kind === "platform") {
         const p = level.platforms[id]!;
-        for (const [x0, x1] of level.piecesOf(p)) {
+        const pieces = level.piecesOf(p);
+        platformSpans.set(key, pieces);
+        for (const [x0, x1] of pieces) {
           body.createFixture(new Edge({ x: m(x0), y: m(p.y) }, { x: m(x1), y: m(p.y) }), {
             friction: physics.friction,
             userData: { kind, id, x0, x1 } satisfies Geometry,
@@ -1241,6 +1261,12 @@ export const createPhysics = (opts: PhysicsOptions) => {
     }
     const hit = best as { t: number; nx: number; ny: number; target: Target } | null;
     if (!hit || (sensorOnly && hit.target.kind !== "piece")) return { hit: "none" };
+    // A solid landing can only break its own attached material. Keep the
+    // ordinary occlusion test above, and never impulse an unrelated body.
+    if (r.supportSolid !== undefined &&
+        (hit.target.kind !== "piece" || hit.target.c.atoms[hit.target.k]!.sourceSolid !== r.supportSolid)) {
+      return { hit: "none" };
+    }
     const n = { nx: hit.nx, ny: hit.ny };
     // On the target's own face: back from the grown face by the striker's half-size along the normal.
     const back = Math.abs(n.nx) * grow.x + Math.abs(n.ny) * grow.y;
@@ -1618,6 +1644,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     holesSeen = level.holesVersion();
     for (const body of statics.values()) world.destroyBody(body);
     statics.clear();
+    platformSpans.clear();
     world.destroyBody(walls);
     walls = makeWalls();
     for (const prop of props.values()) prop.body.setAwake(true); // the ground under it may have moved

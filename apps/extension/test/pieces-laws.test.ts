@@ -10,8 +10,26 @@ import { claimGrab, claimLoose, createLedger, type LiveAtom } from "../lib/ledge
 import { publishBody, publishCohorts } from "../lib/fracture";
 import { healAtCap, healOnEpoch, useOf, type Box } from "../lib/piece-heal";
 import { createPieces } from "../lib/pieces";
+import { sameLayout } from "../lib/same-layout";
+import { fitsFrameRelease } from "../lib/frame-containment";
+
+it("admits only cargo that can release together with the whole frame", () => {
+  expect(fitsFrameRelease(12, 18, 30)).toBe(true);
+  expect(fitsFrameRelease(12, 19, 30)).toBe(false);
+  expect(fitsFrameRelease(12, 20, 30)).toBe(false);
+  expect(fitsFrameRelease(9, 21, 30)).toBe(true);
+});
 
 const levelOf = (platforms: PlatformInput[]) => buildLevel({ platforms, solids: [], width: 1200, height: 1000, contentEmPx: 16 });
+
+it("reuses a measured layout only with matching support, source and offsets", () => {
+  const p: PlatformInput = { x0: 10, x1: 100, y: 50, blockId: 2, source: 9, charStart: 0, charEnd: 7, kind: "line" };
+  const level = levelOf([p]);
+  expect(sameLayout(level, levelOf([{ ...p }]))).toBe(true);
+  for (const change of [{ y: 51 }, { source: 10 }, { charStart: 1 }, { blockId: 3 }]) {
+    expect(sameLayout(level, levelOf([{ ...p, ...change }]))).toBe(false);
+  }
+});
 
 /** Three words on a line, attached as one compound, and the ledger's view of them. */
 const line = () => {

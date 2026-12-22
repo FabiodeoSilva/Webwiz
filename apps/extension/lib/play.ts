@@ -19,6 +19,7 @@ import { createCommandLog } from "@webwiz/effects";
 import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
 import { CLIMB_MS, type CombatFrame, climbOffset, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type WizardPose } from "@webwiz/render";
+import { sameLayout } from "./same-layout";
 import { FIXED_DT, createDropWatch, createLandingJudge, resetDrop, createMelee, cancelMelee, kickRecord, watchDrop, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
 import { createKeyInput, isTyping } from "./input";
 import type { ContextHint } from "./controls";
@@ -177,6 +178,7 @@ export const startPlay = (o: PlayOptions) => {
   let keysTaken = 0;
   /** What the rescan in progress was for: a content change re-reads the text, so anchors don't carry over. */
   let renormalized = false;
+  let contentChanged = false;
   let world: World | null = null;
   const input = createKeyInput(DEFAULT_BINDINGS);
   const log = createCommandLog();
@@ -239,7 +241,17 @@ export const startPlay = (o: PlayOptions) => {
   let impact: { x: number; y: number; age: number } | null = null;
   const bugRng = seededRng(0x5eed);
   let buggedOuts = 0;
-  const swapIn = (level: Level) => {
+  const swapIn = (level: Level, complete: boolean) => {
+    const preserve = complete && !contentChanged && world && sameLayout(world.level, level);
+    contentChanged = false;
+    if (preserve) {
+      // A paint change can still move a range inside an unchanged line.
+      // Refresh targeting and masks without healing debris or resetting combat.
+      if (renormalized) o.props.textChanged();
+      o.targeting.invalidate();
+      relayoutProps = true;
+      return;
+    }
     o.props.setLevel(level);
     o.targeting.invalidate();
     if (!world) {
@@ -307,7 +319,7 @@ export const startPlay = (o: PlayOptions) => {
         if (willSwap) {
           scanner.takeNew(); // already in the level built now
           scanner.takeNewSolids();
-          swapIn(buildLevel(snapshot!));
+          swapIn(buildLevel(snapshot!), done);
           swapPending = false;
           renormalized = false;
         } else if (world && !swapPending) {
@@ -325,7 +337,7 @@ export const startPlay = (o: PlayOptions) => {
       if (!done) return;
       scanning = false;
       levelInPlay = snapshot!;
-      swapIn(buildLevel(levelInPlay));
+      swapIn(buildLevel(levelInPlay), true);
       renormalized = false;
     };
   };
@@ -721,6 +733,7 @@ export const startPlay = (o: PlayOptions) => {
   let lastRestartAt = Number.NEGATIVE_INFINITY;
   const rescans = { requested: {} as Partial<Record<RescanTrigger, number>>, restarts: 0 };
   const requestRescan = (kind: "layout" | "content", trigger: RescanTrigger) => {
+    if (trigger === "content") contentChanged = true;
     rescans.requested[trigger] = (rescans.requested[trigger] ?? 0) + 1;
     o.props.geometryChanged(); // at once, not after the debounce: a word read before this may not break (finding 6)
     pending = pending === "content" ? "content" : kind;
@@ -861,6 +874,7 @@ export const startPlay = (o: PlayOptions) => {
     setDensity: (density: PlatformDensity) => {
       tuning = { ...tuning, density };
       if (world) world.tuning = tuning;
+      contentChanged = true;
       scanner.setDensity(density);
       scanning = true;
       growing = true;

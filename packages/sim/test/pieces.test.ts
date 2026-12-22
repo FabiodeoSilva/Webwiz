@@ -593,6 +593,34 @@ describe("P1 under the laws: live words as compound bodies", () => {
       }
     });
 
+    it("lets a hard landing strike attached material on its own solid face", () => {
+      const lv = level({ solids: [{ x: 100, y: 400, w: 500, h: 40, blockId: 0 }] });
+      const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(1), pieces: weak });
+      physics.addCompound([{ key: "face", x: 300, y: 410, w: 80, h: 20, sourceSolid: 0 }]);
+      const hit = physics.strike({ from: { x: 300, y: 398 }, to: { x: 300, y: 406 },
+        v: { x: 0, y: 1500 }, mass: 20, supportSolid: 0 });
+      expect(hit).toMatchObject({ hit: "piece", atom: "face" });
+    });
+
+    it("judges the contacted solid but never detaches another source at that face", () => {
+      const lv = level({ width: 1000, height: 1200, platforms: [],
+        solids: [{ x: 100, y: 400, w: 500, h: 40, blockId: 0 }] });
+      const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(1), pieces: weak });
+      physics.addCompound([{ key: "unrelated", x: 300, y: 407, w: 100, h: 18 }]);
+      const world = createWorld(lv, WIZ, { x: 300 - WIZ.wizardWidth / 2, y: 0 });
+      const watch = createDropWatch();
+      const contacts: StrikeRecord[] = [];
+      world.judge = createLandingJudge({ world, watch, pieces: weak, wordDensity: DENSITY,
+        physics: { strike: r => { contacts.push(r); return physics.strike(r); } },
+        onLoose: () => { throw new Error("unrelated source broke"); } });
+      for (let i = 0; i < 120 && world.wizard.contact.kind !== "ground"; i++) {
+        step(world, [], FIXED_DT);
+        watchDrop(watch, world.wizard);
+      }
+      expect(contacts).toMatchObject([{ supportSolid: 0 }]);
+      expect(world.wizard.contact).toMatchObject({ kind: "ground", surface: { kind: "solid", id: 0 } });
+    });
+
     it("a narrow hole leaves support: the word under the middle of his feet breaks and he lands on the rest of the line", () => {
       // Words 22 px wide under his 54 px feet: the struck one goes, its neighbours hold him.
       const s = scene({ widths: [22], spawnX: 200, spawnY: LINE_TOPS[0]! - 400, pieces: { ...weak, maxPieces: 400 } });

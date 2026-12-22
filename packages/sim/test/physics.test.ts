@@ -71,6 +71,23 @@ describe("prop physics (Section 5.8)", () => {
     expect(s.sleeping).toBe(true);
   });
 
+  it("wakes a cut support without disturbing sleepers on another platform", () => {
+    const lv = level([line(500, 0, 400), line(500, 600, 1000)]);
+    const p = setup(lv);
+    const drop = (x: number) => {
+      const id = p.addProp({ kind: "word", x, y: 400, w: 40, h: 16 })!;
+      p.throwProp(id, 0, 0);
+      return id;
+    };
+    const near = drop(200), far = drop(800);
+    run(p, 300);
+    expect(p.prop(near).sleeping && p.prop(far).sleeping).toBe(true);
+    lv.addHole(1, [{ x: 100, y: 490, w: 200, h: 20 }]);
+    run(p, 10);
+    expect(p.prop(near).y).toBeGreaterThan(500);
+    expect(p.prop(far).sleeping).toBe(true);
+  });
+
   it("passes up through a line (one-way) and lands on it coming down", () => {
     const p = setup();
     const id = p.addProp({ kind: "word", x: 500, y: 560, w: 40, h: 16 })!;

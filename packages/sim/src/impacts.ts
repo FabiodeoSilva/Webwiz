@@ -89,6 +89,7 @@ export const landingRecord = (landing: Landing, watch: DropWatch, w: Wizard, tun
   const closing = Math.max(landing.vy, Math.sqrt(2 * tuning.gravity * tuning.fallGravityMultiplier * drop));
   const x = (landing.x0 + landing.x1) / 2;
   return {
+    ...(landing.solidId !== undefined ? { supportSolid: landing.solidId } : {}),
     from: { x, y: landing.y - LANDING_FROM_PX },
     to: { x, y: landing.y + LANDING_DEPTH_PX },
     v: { x: landing.vx, y: closing },
