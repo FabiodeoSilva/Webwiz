@@ -109,6 +109,12 @@ export const captureGrabSource = (target: GrabTarget, reading: Reading, root: El
     return ()=>connected() && nodes.length>0 && nodes.every(n=>
       n.node.isConnected && n.node.parentNode===n.parent && el.contains(n.node) && n.node.data===n.text);
   }
+  // Whole-element text: every text node under it, by identity, not just the same
+  // string (a descendant replaced with identical text leaves a stale reading).
+  const walker=el.ownerDocument.createTreeWalker(el,4 /* NodeFilter.SHOW_TEXT */);
+  const nodes:{node:Text;text:string;parent:Node|null}[]=[];
+  for (let n=walker.nextNode(); n; n=walker.nextNode()) nodes.push({node:n as Text,text:(n as Text).data,parent:n.parentNode});
   const text=el.textContent;
-  return ()=>connected() && el.textContent===text;
+  return ()=>connected() && el.textContent===text && nodes.every(n=>
+    n.node.isConnected && n.node.parentNode===n.parent && el.contains(n.node) && n.node.data===n.text);
 };

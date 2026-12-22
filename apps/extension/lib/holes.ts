@@ -420,6 +420,7 @@ export const createHoles = (o: HolesOptions) => {
      * matched exactly (the grab then lifts nothing).
      */
     open(target: GrabTarget, reading: Reading, admit?: (box: PageBox) => boolean): number | null {
+      if (sheet !== null && !o.doc.adoptedStyleSheets.includes(sheet)) watch(); // fail closed even between frames (#169)
       if (dropped) {
         refused++;
         return null;
