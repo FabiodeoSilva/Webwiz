@@ -31,6 +31,15 @@ import { sourceOverlap, validSourceSpan, type MatterSourceSpan } from "./matter-
 export { PX_PER_M } from "./matter.js";
 /** A contact counts as holding a body up when its normal points this close to straight up (cos of about 45°). */
 const SUPPORT_NORMAL = 0.7;
+/**
+ * The physics preset, fixed at build time (apps/extension/wxt.config.ts, Vite `define`):
+ * false in p1 builds, so the bundler drops every path guarded by PREVIEW. Undefined (sim's
+ * own tests, the tools) means preview, so every path stays under test. A compile-time
+ * constant, not a clock or randomness (CLAUDE.md rule 3). p1 never reaches these paths: its
+ * matter is always progressive, with no authored bonds, shells, cargo or support networks.
+ */
+declare const __PHYSICS_PREVIEW__: boolean | undefined;
+const PREVIEW = typeof __PHYSICS_PREVIEW__ === "undefined" || __PHYSICS_PREVIEW__;
 const VELOCITY_ITERATIONS = 8;
 const POSITION_ITERATIONS = 3;
 /** How far, in px, a prop's bottom may sit below a platform and still land on it (Planck's contact slop is ~0.3 px). */
@@ -174,6 +183,10 @@ export const createPhysics = (opts: PhysicsOptions) => {
   type Prop = { id: number; kind: PropKind; w: number; h: number; body: Body; mode: PropMode; matter?: PropMatter };
   const props = new Map<number, Prop>();
   let nextId = 1;
+  // Preview paths that ran, by marker: string literals inside each PREVIEW path, so a p1
+  // build that still carries one fails the release-marker gate (tools/gates/physics-preview.ts).
+  const previewRan = new Set<string>();
+  const note = (marker: `ww-preview-sim-${string}`): void => { previewRan.add(marker); };
 
   // The page's sides and bottom: always there, not counted against the cap.
   const makeWalls = () => {
@@ -381,7 +394,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
     const c = prop.body.getPosition();
     const to: Pose = { x: px(c.x), y: px(c.y), angle: prop.body.getAngle() };
     const compound = compounds.get(prop.id);
-    if (compound?.assembly.geometry === "fixtures") {
+    if (PREVIEW && compound?.assembly.geometry === "fixtures") {
+      note("ww-preview-sim-fixtures");
       // Test each actual fixture's swept lower edge. A hollow object's centre
       // is not a collision surface. Use the earliest missed crossing for the
       // entire rigid body, preserving the cavity and relative fixture poses.
@@ -562,6 +576,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
   const supportOf = new Map<number, SupportNetwork>();
   const containmentOf = new Map<number, MatterContainment>();
   const setContainments = (relations: readonly MatterContainment[]): boolean => {
+    if (!PREVIEW) return relations.length === 0;
+    if (relations.length) note("ww-preview-sim-containment");
     if (relations.length > 64) return false;
     const next = new Map<number, MatterContainment>(), occupied = new Set<number>();
     for (const r of relations) {
@@ -602,6 +618,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
     return result;
   };
   const setSupportNetworks = (networks: readonly SupportNetwork[]): boolean => {
+    if (!PREVIEW) return networks.length === 0;
+    if (networks.length) note("ww-preview-sim-support");
     if (networks.length > 64) return false;
     const next = new Map<number, SupportNetwork>();
     for (const input of networks) {
@@ -844,6 +862,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
        * cargo. Validate the final set, not an impossible intermediate duplicate.
        * Failed replacement leaves the original side plan entirely intact. */
       contain(sides: readonly number[], shell: ActivationSpec, cargo: readonly ActivationSpec[], cavity: Cavity): boolean {
+        if (!PREVIEW) return false;
+        note("ww-preview-sim-containment");
         if (!sides.length || new Set(sides).size !== sides.length || relations.length >= 64 ||
             sides.some(id=>!staged.has(id) || relations.some(r=>r.shell===id || r.contents.includes(id)) ||
               networks.some(n=>n.nodes.some(x=>x.compound===id)))) return false;
@@ -870,6 +890,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
         return true;
       },
       setSupportNetworks(input: readonly SupportNetwork[]): boolean {
+        if (!PREVIEW) return input.length === 0;
+        if (input.length) note("ww-preview-sim-support");
         if (input.length>64) return false;
         const seen=new Set<number>();
         for (const network of input) {
@@ -1114,7 +1136,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
     // Shatter releases an authored cohort in one transaction. Only the
     // impacted atom takes residual contact impulse; other pieces fall freely.
     const fracture = c.assembly.fracture;
-    if (fracture.mode !== "progressive") {
+    if (PREVIEW && fracture.mode !== "progressive") {
+      note("ww-preview-sim-shatter");
       const count = atoms.length;
       const support = supportPlan(c);
       if (!support) return { loose: null, taken: total };
@@ -1144,7 +1167,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
       capSpeed(c.body);
       return { loose: c.id, taken: Math.min(total, threshold + share * total) };
     }
-    if (c.explicit) {
+    if (PREVIEW && c.explicit) {
+      note("ww-preview-sim-graph");
       const origin = c.body.getPosition();
       const plan = planGraphImpact(graphAtoms(atoms),c.bonds,k,total,{ x:at.x-px(origin.x), y:at.y-px(origin.y) });
       if (!plan.cracked.length && !plan.cuts.length && plan.components.length === 1 && plan.attached.some(Boolean)) return { loose:null,taken:total };
@@ -1357,7 +1381,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
       if (!prop || !start || !v0 || prop.mode === "carried") continue;
       const p = prop.body.getPosition();
       const compound = compounds.get(id);
-      if (compound?.assembly.geometry === "fixtures") {
+      if (PREVIEW && compound?.assembly.geometry === "fixtures") {
+        note("ww-preview-sim-fixtures");
         // Sweep real fixture centres, never the empty bounding hull. At most
         // one sensor strike per rigid body per step (shared fracture budget).
         for (const a of compound.atoms) {
@@ -1453,7 +1478,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
       const cos = Math.cos(angle);
       const sin = Math.sin(angle);
       const atoms = c.atoms;
-      if(c.explicit){
+      if(PREVIEW && c.explicit){
+        note("ww-preview-sim-graph");
         const local=loads.map((l)=>{
           const x=l.x-px(p.x),y=l.y-px(p.y);
           return {x:x*cos+y*sin,y:-x*sin+y*cos,jx:l.jx*cos+l.jy*sin,jy:-l.jx*sin+l.jy*cos};
@@ -1551,7 +1577,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
   };
 
   /** Actual shape hit for hollow fixture bodies; never select the empty cavity. */
-  const fixtureBody = (id: number): boolean => compounds.get(id)?.assembly.geometry === "fixtures";
+  const fixtureBody = (id: number): boolean => PREVIEW && compounds.get(id)?.assembly.geometry === "fixtures";
   const fixtureAt = (id: number, x: number, y: number, slack = 0): boolean | null => {
     const c = compounds.get(id);
     if (!c || c.assembly.geometry !== "fixtures") return null; // legacy selection rules
@@ -1579,7 +1605,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     const c = prop.body.getPosition();
     const vx = (m(x) - c.x) / FIXED_DT, vy = (m(y) - c.y) / FIXED_DT;
     const speed = px(Math.hypot(vx,vy));
-    const share = compounds.get(id)?.assembly.geometry === "fixtures" && speed > 600 ? 600 / speed : 1;
+    const share = PREVIEW && compounds.get(id)?.assembly.geometry === "fixtures" && speed > 600 ? 600 / speed : 1;
     prop.body.setLinearVelocity({ x:vx*share, y:vy*share });
     // Explicit tilt is continuous kinematic rotation, not setting contents'
     // poses. The ordinary carry call stops rotation exactly as before.
@@ -1743,7 +1769,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
     for (const prop of [...props.values()].sort((a, b) => a.id - b.id)) {
       if (prop.mode === "carried") continue;
       const compound = compounds.get(prop.id);
-      if (compound?.assembly.geometry === "fixtures") {
+      if (PREVIEW && compound?.assembly.geometry === "fixtures") {
+        note("ww-preview-sim-fixtures");
         const pose = posesAtStepStart.get(prop.id)?.now;
         for (const atom of compound.atoms) {
           const box = atomBox(compound, atom);
@@ -1918,6 +1945,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
     /** Static bodies alive now, and how many the props wanted before the cap. */
     statics: () => ({ alive: statics.size, wanted: staticsWanted }),
     speedCapPx,
+    /** The preview paths that ran ("ww-preview-sim-<kind>"), sorted: always empty in a p1 build. */
+    previewPaths: (): string[] => [...previewRan].sort(),
   };
 };
 

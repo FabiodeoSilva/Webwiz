@@ -37,6 +37,10 @@ const scene=(closed=false) => {
 };
 
 describe("U3.4a real shell containment",()=>{
+  it("notes its preview paths, which a p1 build drops (tools/gates/physics-preview.ts)",()=>{
+    const {p}=scene();
+    expect(p.previewPaths()).toContain("ww-preview-sim-containment");
+  });
   it("validates actual cavity and cargo footprints rather than a tag or a guessed bounding box",()=>{
     expect(validContainment(cavity,walls,contents)).toBe(true);
     expect(validContainment(cavity,walls,[atom("outside",257,120,10,14)])).toBe(false);
