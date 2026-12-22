@@ -3,7 +3,7 @@
 // its operations on the host; every call between them goes through it, so moving code
 // between modules never changes what runs.
 import { blockExtents, createClassifier, graphemeStarts, readPage, type BlockExtents, type GrabTarget, type Reading, type TextStyle } from "@webwiz/adapters";
-import { DEFAULT_JAY_MATTER, type GrabGranularity, type JayMatter, type PiecePhysics, type PropPhysics } from "@webwiz/content";
+import { DEFAULT_JAY_MATTER, MAX_SLOPE_DEG, type GrabGranularity, type JayMatter, type PiecePhysics, type PropPhysics } from "@webwiz/content";
 import { type BlockRef, blockRef, codePointStart, seededRng, type Anchor, type GrabGranted, type Heal, type Item, type ObjectId, type PageRef, type PropSnapshot, type Res, type Rest, type RoomAuthority, type SavedSource, type Settle, type Throw as ThrowMsg } from "@webwiz/protocol";
 import { createDebrisRenderer, type DocumentLayer, type PageBox, type PageLook, type PropLook, type PropView, type DebrisStats, type DebrisViewport } from "@webwiz/render";
 import { createPhysics, gravityField, type ClassifierRule, type FractureGate, type Hit, type Hitter, type Level, type Physics, type Platform, type PropSurface, type Solid, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
@@ -477,7 +477,7 @@ export const createHost = (o: PropsOptions): Host => {
   host.ensurePhysics = (): Physics | null => {
     if (!host.physics && host.level) {
       // The game's one field until spells use the others (P2 A5): gravity, the wizard's.
-      host.physics = createPhysics({ level: host.level, physics: o.physics, gravityPx: o.gravityPx, fields: [gravityField(o.gravityPx)], rng: seededRng(1), jay: host.jayMatter, ...(o.pieces ? { pieces: o.pieces } : {}) });
+      host.physics = createPhysics({ level: host.level, physics: o.physics, gravityPx: o.gravityPx, fields: [gravityField(o.gravityPx)], rng: seededRng(1), jay: host.jayMatter, maxSlopeDeg: MAX_SLOPE_DEG, ...(o.pieces ? { pieces: o.pieces } : {}) });
     }
     return host.physics;
   };

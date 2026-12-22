@@ -129,7 +129,7 @@ export type Geometry = { kind: "platform" | "solid" | "wall"; id: number; /** A 
 export type PropData = { prop: number; fixtureAtom?: string };
 export type AtomData = { piece: number; atom: string };
 
-export type PhysicsOptions = {
+type PhysicsBase = {
   level: Level;
   physics: PropPhysics;
   /** Gravity, px/s² (the wizard's, so props and wizard fall alike): the default field. */
@@ -143,9 +143,12 @@ export type PhysicsOptions = {
   rng: () => number;
   /** Live pieces' tuning (P1); without it, addCompound refuses. */
   pieces?: PiecePhysics;
-  /** Jay meets matter (ADR-029); without it, he has no body and no report. */
-  jay?: JayMatter;
 };
+/**
+ * Jay meets matter (ADR-029); without it, he has no body and no report. With it, the support
+ * angle: tuning.maxSlopeDeg, the controller's own (the ruling on decision 5: one value).
+ */
+export type PhysicsOptions = PhysicsBase & ({ jay?: undefined; maxSlopeDeg?: undefined } | { jay: JayMatter; maxSlopeDeg: number });
 
 /**
  * What the host lets break this call (decision record after #161, finding 1): data,
@@ -302,6 +305,9 @@ export type Host = {
   jayLoad: JayLoad | null;
   bear: (load: JayLoad | null) => void;
   applyJayLoad: () => void;
+  /** Steps in a row each attached atom has been loaded over its load capacity (the ruling on T2). */
+  overload: Map<string, number>;
+  bearOnPage: () => void;
   jay: Body | null;
   jayMatter: JayMatter | null;
   setJayMatter: (next: JayMatter) => void;
@@ -359,6 +365,7 @@ export const installHost = (host: Host, opts: PhysicsOptions): void => {
     host.jayImpulses.clear();
     host.applyFields(); // forces for this step: Planck clears them after
     host.applyJayLoad();
+    host.bearOnPage();
     host.jayLoad = null;
     host.world.step(FIXED_DT, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
     host.settlePlanes();

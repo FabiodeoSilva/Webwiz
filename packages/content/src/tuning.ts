@@ -20,6 +20,12 @@ export type Tuning = {
   airAccel: number; // px/s²
   groundFriction: number; // px/s², slowing with no input on the ground
   gravity: number; // px/s²
+  /**
+   * The steepest surface he stands on, degrees from flat (ADR-024 decision 3; the ruling on
+   * ADR-029's support angle). One value for the controller and the solver's support: a contact
+   * whose normal is within it of up holds him. Always MAX_SLOPE_DEG: not a slider.
+   */
+  maxSlopeDeg: number;
   /** Gravity is multiplied by this while falling (S1 round 1: falls feel heavier than rises). */
   fallGravityMultiplier: number;
   jumpSpeed: number; // px/s, upward
@@ -91,7 +97,11 @@ export type Tuning = {
 };
 
 /** Values for S1 (wizard 54 × 44 px per Section 5.7: his feet under a 220 px drawing, the owner's M3 ruling); round 1's rulings: fall gravity × 1.7, top speed about +30% after a 0.4 s run-up. */
+/** The one support angle (the ruling on ADR-029, decision 5), degrees: controller and contract. */
+export const MAX_SLOPE_DEG = 50;
+
 export const DEFAULT_TUNING: Tuning = {
+  maxSlopeDeg: MAX_SLOPE_DEG,
   density: "A",
   wizardWidth: 54,
   wizardHeight: 44,

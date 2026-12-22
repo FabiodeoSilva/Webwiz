@@ -24,10 +24,10 @@ const PIECES: PiecePhysics = {
   kickReachPx: 7,
   strikeRestitution: 0.2,
   strikeFriction: 0.6,
-  hardLandingDropPx: 270,
+  hardLandingDropPx: 270, loadCapacity: 200, loadBreakSteps: 6,
 };
 const DENSITY = PROPS.density.word;
-const MATTER: JayMatter = { jayMassKg: 70, pushMassKg: 32, strainFactor: 3, supportSpeed: 30, hitImpulse: 200, supportAngleDeg: 40 };
+const MATTER: JayMatter = { jayMassKg: 70, pushMassKg: 32, strainFactor: 3, supportSpeed: 30, hitImpulse: 200 };
 // The wizard as the game has him: 54 px wide, one air jump.
 const WIZ = { ...TUNING, wizardWidth: 54, airJumps: 1 };
 
@@ -75,7 +75,7 @@ const run = (seed: number, cadence: readonly number[], input = tape()) => {
   const world = createWorld(lv, { ...WIZ, bugSpawnEvery: 0.75, spiderSpawnEvery: 1.3 }, { x: 300, y: FLOOR - WIZ.wizardHeight });
   const random = { physics: 0, combat: 0 };
   const pRng = seededRng(seed), cRng = seededRng(seed ^ 0x52A1);
-  const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: () => { random.physics++; return pRng(); }, pieces: PIECES, jay: MATTER });
+  const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: () => { random.physics++; return pRng(); }, pieces: PIECES, jay: MATTER, maxSlopeDeg: WIZ.maxSlopeDeg });
   world.matter = MATTER;
   for (let line = 0; line < LINE_TOPS.length; line++) physics.addCompound(words.filter(w => w.line === line));
   const byKey = new Map(words.map(w => [w.key, w]));

@@ -19,6 +19,7 @@ import {
 
 // The tests' own copy of the tuning, so they don't move when S1 retunes content.
 const TUNING: Tuning = {
+  maxSlopeDeg: 50,
   density: "A",
   wizardWidth: 18,
   wizardHeight: 44,

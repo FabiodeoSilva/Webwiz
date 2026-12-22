@@ -14,7 +14,7 @@ const SAME_M = m(1e-6);
 
 export const installJay = (host: Host, opts: PhysicsOptions): void => {
   host.jayMatter = opts.jay ?? null;
-  const cosSupport = () => (host.jayMatter ? Math.cos((host.jayMatter.supportAngleDeg * Math.PI) / 180) : 1);
+  const cosSupport = () => (opts.maxSlopeDeg !== undefined ? Math.cos((opts.maxSlopeDeg * Math.PI) / 180) : 1);
   /** The six values can change while he plays (the playtest panel); a game without them has no body for him. */
   host.setJayMatter = (next: JayMatter): void => {
     if (host.jayMatter) host.jayMatter = next;

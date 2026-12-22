@@ -10,6 +10,7 @@ import { GROUND_KICK, kickRecord, groundOf, onGround, FIXED_DT, buildLevel, crea
 
 // The tests' own numbers (sim imports content for types only).
 const TUNING: Tuning = {
+  maxSlopeDeg: 50,
   density: "A",
   wizardWidth: 18,
   wizardHeight: 44,
@@ -110,7 +111,7 @@ const KICK_PIECES: PiecePhysics = {
   maxPieces:60, zoneHalfW:260, zoneHalfH:120, zoneMovePx:80,
   attachSpeed:900, cohesionSpeed:450, minAreaPx2:720, neighbourGapEm:1,
   kickMass:2, kickSpeed:700, kickLift:0.35, kickReachPx:7,
-  strikeRestitution:0.2, strikeFriction:0.6, hardLandingDropPx:270,
+  strikeRestitution:0.2, strikeFriction:0.6, hardLandingDropPx:270, loadCapacity:200, loadBreakSteps:6,
 };
 
 const kickOnRule = (pieces: PiecePhysics = KICK_PIECES) => {

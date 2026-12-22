@@ -55,10 +55,6 @@
     "message": "A hit above (N·s)",
     "description": "Playtest build only: the tuning panel."
   },
-  "matter_supportAngleDeg": {
-    "message": "Support angle (degrees from up)",
-    "description": "Playtest build only: the tuning panel."
-  },
   "tuningDensity": {
     "message": "Platform density",
     "description": "S1 playtest build only: the tuning panel."
