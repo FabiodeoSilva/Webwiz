@@ -1,7 +1,7 @@
 // Loaded into a captured page by anchors.spec.ts and anchors-matrix.spec.ts (bundled
 // there, never shipped): the adapters' exact anchors (ADR-020), checked in real
 // Chromium against the browser's own hit test.
-import { anchorAt, anchorOfCaret, boxOf, contentRoot, graphemeAt, graphemeStarts, pointOf, readPage, textBreaks, type Reading } from "@webwiz/adapters";
+import { anchorAt, anchorFrom, anchorOfCaret, blockExtents, pageElementAt, type BlockExtents, boxOf, contentRoot, graphemeAt, graphemeStarts, pointOf, readPage, textBreaks, type Reading } from "@webwiz/adapters";
 import { blockRef, type Anchor } from "@webwiz/protocol";
 
 type Failure = { anchor: Anchor; text: string; check: string; got: unknown; where?: unknown };
@@ -25,6 +25,9 @@ const probePoint = (el: Element | null, box: { x: number; y: number; w: number; 
 
 let reading: Reading | undefined;
 const now = (): Reading => (reading ??= readPage(contentRoot(document) as Element));
+/** The preview's remembered block boxes: one set for the whole run, as the game keeps them between page scrolls. */
+let extents: BlockExtents | undefined;
+const extentsNow = (): BlockExtents => (extents ??= blockExtents(now()));
 
 /** Where the browser puts the caret at a client point, as a text node and offset. */
 const caretAt = (x: number, y: number): { node: Node; offset: number } | null => {
@@ -165,6 +168,40 @@ const probe = {
     return { anchors, excluded, noSpans, unboxed };
   },
 
+  /**
+   * The outline preview's lookup against the full search (ruling 4 on #203) at `count`
+   * seeded points anywhere in shown blocks (character centres, gaps, edges, margins):
+   * each block scrolled into view, then anchorFrom and anchorAt must agree exactly.
+   */
+  lookup(count: number, seed: number): { compared: number; fastPaths: number; mismatches: { point: unknown; fast: unknown; full: unknown }[] } {
+    const r = now();
+    const rnd = seeded(seed ^ 0x5eed);
+    const blocks = r.blocks.filter((b) => b.el && (b.el as Element).getClientRects().length > 0);
+    const mismatches: { point: unknown; fast: unknown; full: unknown }[] = [];
+    let compared = 0;
+    let fastPaths = 0;
+    for (let i = 0; i < count && blocks.length > 0; i++) {
+      const el = blocks[Math.floor(rnd() * blocks.length)]!.el as Element;
+      el.scrollIntoView({ block: "center", inline: "nearest" });
+      const b = el.getBoundingClientRect();
+      if (!(b.width > 0 && b.height > 0)) continue;
+      const cx = Math.min(innerWidth - 1, Math.max(0, b.left + rnd() * b.width));
+      const cy = Math.min(innerHeight - 1, Math.max(0, b.top + rnd() * b.height));
+      const p = { x: cx + scrollX, y: cy + scrollY };
+      const full = anchorAt(r, p);
+      const fast = anchorFrom(r, p, pageElementAt(document, cx, cy), extentsNow());
+      compared++;
+      if (full?.kind === "text") fastPaths++;
+      if (JSON.stringify(fast) !== JSON.stringify(full)) {
+        const show = (x: unknown) => JSON.stringify(x)?.replace(/"(fp|sec|occ|ord)":\d+,?/g, "");
+        const lab = (e: Element) => `${e.tagName.toLowerCase()}.${[...e.classList].slice(0, 2).join(".")}`;
+        const blockEl = (x: Anchor | null) => { const i = x ? r.table.resolve(x.block).index : null; const e = i === null ? null : (r.blocks[i]!.el as Element | undefined); if (!e) return null; const b = e.getBoundingClientRect(); return `${lab(e)} box ${b.left.toFixed(0)},${b.top.toFixed(0)} ${b.width.toFixed(0)}x${b.height.toFixed(0)} pe=${getComputedStyle(e).pointerEvents}`; };
+        mismatches.push({ point: `${cx.toFixed(1)},${cy.toFixed(1)}`, fast: `${show(fast)} @ ${blockEl(fast)}`, full: `${show(full)} @ ${blockEl(full)}` });
+      }
+    }
+    return { compared, fastPaths, mismatches: mismatches.slice(0, 10) };
+  },
+
   /** ADR-020's three checks for each anchor; the failures, with what went wrong. */
   check(anchors: Anchor[]): { checked: number; failures: Failure[]; runEdges: number; formulas: number } {
     const r = now();
@@ -206,6 +243,9 @@ const probe = {
       }
       const back = anchorAt(r, p);
       if (back?.kind !== "text" || back.offset !== a.offset || back.block.fp !== a.block.fp || back.block.occ !== a.block.occ) fail("round trip", back);
+      // The outline preview's lookup (ruling 4 on #203): from the hit element's block, the same anchor as the full search.
+      const fast = anchorFrom(r, p, pageElementAt(document, p.x - scrollX, p.y - scrollY), extentsNow());
+      if (JSON.stringify(fast) !== JSON.stringify(back)) fail("preview lookup", { fast, full: back });
       // (b) the browser's own hit test: carets at the grapheme's two halves are its
       // two edges (which is which depends on the text's direction).
       const want = [a.offset, graphemeAt(text, a.offset, textBreaks(r.blocks[i]!)).end];

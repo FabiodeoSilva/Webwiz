@@ -10,6 +10,8 @@ import { MAIN_SUITE_MOST, overCeilings } from "./support/exclusion-ceilings";
 import { probeScript } from "./support/probe";
 
 const ANCHORS = 200;
+/** Seeded points per layout where the preview's lookup must match the full search. */
+const LOOKUPS = 300;
 const WIDTHS = [1280, 360];
 
 type Failure = { check: string; text: string; got: unknown; where?: unknown };
@@ -40,6 +42,10 @@ for (const page of manifest().pages) {
       expect(result.noSpans, "text blocks without spans (anchored by box, not by character)").toBe(0);
       expect(result.checked).toBe(ANCHORS);
       expect(summary, `${result.failures.length} of ${result.checked} anchors failed`).toEqual([]);
+      // The outline preview's lookup (ruling 4 on #203): the same anchor as the full search, anywhere in a block.
+      const lookup = await tab.evaluate(([n, seed]) => (globalThis as unknown as { __anchorProbe: { lookup(n: number, s: number): { compared: number; fastPaths: number; mismatches: unknown[] } } }).__anchorProbe.lookup(n, seed), [LOOKUPS, width] as const);
+      expect(lookup.compared).toBeGreaterThan(LOOKUPS / 2);
+      expect(lookup.mismatches, `preview lookup differs from the full search (${lookup.compared} points, ${lookup.fastPaths} on text)`).toEqual([]);
     });
   }
 }

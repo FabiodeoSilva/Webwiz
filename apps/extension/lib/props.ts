@@ -13,7 +13,7 @@
 //
 // The hit test reads layout, so a grab press is handled in the task after the frame
 // (with the scan), never inside the frame (ADR-019).
-import { anchorAt, createClassifier, elementOf, graphemeStarts, liftableAt, liftableAtAnchor, wikiPath, readPage, textStyleOf, type GrabTarget, type Reading, type TextStyle } from "@webwiz/adapters";
+import { anchorAt, blockExtents, createClassifier, elementOf, graphemeStarts, liftableAt, liftableAtAnchor, previewAt, wikiPath, readPage, textStyleOf, type BlockExtents, type GrabTarget, type Reading, type TextStyle } from "@webwiz/adapters";
 import { ABILITIES, EDITION_NAMESPACES, type GrabGranularity, type PiecePhysics, type PropPhysics } from "@webwiz/content";
 import {
   type BlockRef,
@@ -363,6 +363,26 @@ export const createProps = (o: PropsOptions) => {
   let restReading: Reading | null = null;
   const readRest = (): Reading => (restReading ??= readPage(o.doc.body, o.root));
   const readingOf = (p: { outside: boolean }): Reading => (p.outside ? readRest() : read());
+  /**
+   * The outline preview's block boxes, per reading (ruling 4 on #203): measured once,
+   * forgotten whenever the layout may have changed (geometryChanged: every rescan
+   * trigger) and on any scroll inside the page (a scroll box moves its blocks without
+   * a page scroll). Scrolling the page itself moves nothing in document px.
+   */
+  let extents: BlockExtents | null = null;
+  let restExtents: BlockExtents | null = null;
+  const extentsOf = (r: Reading): BlockExtents => {
+    if (r === reading) return extents?.reading === r ? extents : (extents = blockExtents(r));
+    return restExtents?.reading === r ? restExtents : (restExtents = blockExtents(r));
+  };
+  const forgetExtents = () => {
+    extents?.forget();
+    restExtents?.forget();
+  };
+  const innerScroll = (e: Event) => {
+    if (e.target !== o.doc) forgetExtents();
+  };
+  o.doc.addEventListener("scroll", innerScroll, { capture: true, passive: true });
 
   const ensurePhysics = (): Physics | null => {
     if (!physics && level) {
@@ -1320,6 +1340,7 @@ export const createProps = (o: PropsOptions) => {
     /** The page changed in a way that can move words (a mutation, resize, style or font change, finding 6): no word read before may break until read again. */
     ownsSheet: (sheet: CSSStyleSheet) => holes.ownsSheet(sheet),
     geometryChanged() {
+      forgetExtents();
       pieces?.geometryChanged();
     },
     /** A content change: the page's text may have moved between blocks. */
@@ -1620,7 +1641,9 @@ export const createProps = (o: PropsOptions) => {
         const s = physics.prop(again.body);
         return { x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h };
       }
-      const target = liftableAt(read(), classifier, o.root, { x, y }, grain) ?? (o.doc.body ? liftableAt(readRest(), classifier, o.doc.body, { x, y }, grain) : null);
+      // The hit element's block first, then remembered block boxes (ruling 4 on #203): the same box as a grab's full search.
+      const r = read();
+      const target = previewAt(r, classifier, o.root, { x, y }, grain, extentsOf(r)) ?? (o.doc.body ? previewAt(readRest(), classifier, o.doc.body, { x, y }, grain, extentsOf(readRest())) : null);
       return target && !taken(target.box) ? target.box : null;
     },
     /** Link props in the simulation whose box meets `box` (grown by `slack` px): touched by the wizard, or clicked (`withHeld`). */
@@ -1680,6 +1703,7 @@ export const createProps = (o: PropsOptions) => {
       pieces: pieces?.status() ?? { live: 0, loose: 0, freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, aborted: 0, epoch: 0, reads: 0, lastReadMs: 0 },
     }),
     dispose() {
+      o.doc.removeEventListener("scroll", innerScroll, { capture: true });
       disposed = true;
       try { debris?.destroy(); } finally { holes.dispose(); }
     },
