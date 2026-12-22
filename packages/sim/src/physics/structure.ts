@@ -1,8 +1,8 @@
 // Structure (P2 A1, preview kinds): support networks and containments of drawn frames,
 // compiled only into preview builds (ADR-028).
-import { validContainment,type MatterContainment } from "../containment.js";
-import { planSupportLoss,validSupportNetwork,type SupportNetwork } from "../support.js";
-import { type Host,PREVIEW,type PhysicsOptions,type Atom,type Compound } from "./host.js";
+import { validContainment, type MatterContainment } from "../containment.js";
+import { planSupportLoss, validSupportNetwork, type SupportNetwork } from "../support.js";
+import { type Host, PREVIEW, type PhysicsOptions, type Atom, type Compound } from "./host.js";
 
 export const installStructure = (host: Host, _opts: PhysicsOptions): void => {
   host.setContainments = (relations: readonly MatterContainment[]): boolean => {

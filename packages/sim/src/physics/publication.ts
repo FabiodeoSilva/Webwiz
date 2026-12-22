@@ -1,8 +1,8 @@
 // Publication (P2 A1): matter leaving its attachment: loosened runs, taken atoms and
 // split loose bodies, each within the gate's budget.
-import { bondMass,cohesionStrength,bondAxialSpeed } from "../matter.js";
-import { bondsWithin,worstGraphBond } from "../matter-graph.js";
-import { type Host,PREVIEW,m,px,type PhysicsOptions,type FractureGate,type Atom,type Compound } from "./host.js";
+import { bondMass, cohesionStrength, bondAxialSpeed } from "../matter.js";
+import { bondsWithin, worstGraphBond } from "../matter-graph.js";
+import { type Host, PREVIEW, m, px, type PhysicsOptions, type FractureGate, type Atom, type Compound } from "./host.js";
 
 export const installPublication = (host: Host, _opts: PhysicsOptions): void => {
   /**

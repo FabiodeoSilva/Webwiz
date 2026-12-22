@@ -1,10 +1,10 @@
 // Contact (P2 A1): contacts and what they mean: one-way edges, hits on the page, strikes
 // (L4–L6) by the wizard and by props, and the impulses they carry.
-import { type Body,type Contact,type Fixture } from "planck";
-import { closingSpeed,contactImpulse,impactPolicy,type ContactNormal } from "../contact.js";
-import { attachmentStrength,cohesionStrength,shatterThreshold } from "../matter.js";
+import { type Body, type Contact, type Fixture } from "planck";
+import { closingSpeed, contactImpulse, impactPolicy, type ContactNormal } from "../contact.js";
+import { attachmentStrength, cohesionStrength, shatterThreshold } from "../matter.js";
 import { planGraphImpact } from "../matter-graph.js";
-import { type Host,PREVIEW,ONE_WAY_TOLERANCE_PX,m,lerp,px,type Hit,MAX_HITS,HIT_REPEAT_STEPS,type PieceEvent,type StrikeRecord,type StrikeResult,type Geometry,type PropData,type AtomData,type PhysicsOptions,type FractureGate,type Pose,type Atom,type Compound,type Box2 } from "./host.js";
+import { type Host, PREVIEW, ONE_WAY_TOLERANCE_PX, m, lerp, px, type Hit, MAX_HITS, HIT_REPEAT_STEPS, type PieceEvent, type StrikeRecord, type StrikeResult, type Geometry, type PropData, type AtomData, type PhysicsOptions, type FractureGate, type Pose, type Atom, type Compound, type Box2 } from "./host.js";
 
 export const installContact = (host: Host, opts: PhysicsOptions): void => {
   host.geometryOf = (f: Fixture) => f.getUserData() as Geometry | PropData | null;

@@ -1,9 +1,9 @@
 // Statics (P2 A1): the page's geometry near the props (Level platforms, solids, walls),
 // rebuilt each step, and a prop caught on a line it crossed.
-import { Box,Edge } from "planck";
+import { Box, Edge } from "planck";
 import type { Level } from "../level.js";
 import { FIXED_DT } from "../world.js";
-import { type Host,PREVIEW,ONE_WAY_TOLERANCE_PX,m,lerp,px,GROUP_PROP,type Geometry,type PhysicsOptions,type Prop,type Pose } from "./host.js";
+import { type Host, PREVIEW, ONE_WAY_TOLERANCE_PX, m, lerp, px, GROUP_PROP, type Geometry, type PhysicsOptions, type Prop, type Pose } from "./host.js";
 
 export const installStatics = (host: Host, _opts: PhysicsOptions): void => {
   // The page's sides and bottom: always there, not counted against the cap.

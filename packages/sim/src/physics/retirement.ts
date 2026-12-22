@@ -1,5 +1,5 @@
 // Retirement (P2 A1): bodies leaving the solver, or going back to their attachment.
-import { type Host,m,type PhysicsOptions } from "./host.js";
+import { type Host, m, type PhysicsOptions } from "./host.js";
 
 export const installRetirement = (host: Host, _opts: PhysicsOptions): void => {
   /** An attached compound leaves the simulation (the live zone moved on). A loose one is a prop: removeProp. */

@@ -2,12 +2,12 @@
 // prepared from atoms, and one activation plan reconciled against the bodies already there.
 import { Box } from "planck";
 import type { PiecePhysics } from "@webwiz/content";
-import { validContainment,type Cavity,type MatterContainment } from "../containment.js";
-import { validSupportNetwork,type SupportNetwork } from "../support.js";
-import { defaultMatterMaterial,matterMass,progressiveMatter,validMatterAssembly,validMatterMaterial,type MatterAssembly } from "../matter.js";
-import { resolveBonds,componentsOf,type GraphAtom,type ResolvedBond } from "../matter-graph.js";
-import { sourceOverlap,validSourceSpan,type MatterSourceSpan } from "../matter-source.js";
-import { type Host,PREVIEW,m,type PropMatter,type NewAtom,GROUP_PROP,GROUP_PIECE,MASK_ALL,type PropData,type AtomData,type PhysicsOptions,type FractureGate,OPEN_GATE,type Atom,type Compound,type Prepared,type ActivationSpec } from "./host.js";
+import { validContainment, type Cavity, type MatterContainment } from "../containment.js";
+import { validSupportNetwork, type SupportNetwork } from "../support.js";
+import { defaultMatterMaterial, matterMass, progressiveMatter, validMatterAssembly, validMatterMaterial, type MatterAssembly } from "../matter.js";
+import { resolveBonds, componentsOf, type GraphAtom, type ResolvedBond } from "../matter-graph.js";
+import { sourceOverlap, validSourceSpan, type MatterSourceSpan } from "../matter-source.js";
+import { type Host, PREVIEW, m, type PropMatter, type NewAtom, GROUP_PROP, GROUP_PIECE, MASK_ALL, type PropData, type AtomData, type PhysicsOptions, type FractureGate, OPEN_GATE, type Atom, type Compound, type Prepared, type ActivationSpec } from "./host.js";
 
 export const installAdmission = (host: Host, opts: PhysicsOptions): void => {
   host.graphAtoms = (atoms: readonly Atom[]): GraphAtom[] => atoms.map((a) => ({ ...a, x: a.lx, y: a.ly }));

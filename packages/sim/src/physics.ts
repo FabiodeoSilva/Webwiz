@@ -21,7 +21,7 @@
 // statics, admission, publication, retirement, contact, bodies and structure. This file
 // wires them and is the API the engine uses.
 import { PX_PER_M } from "./matter.js";
-import { initHost,installHost,type Host,px,type PropState,type Hit,type MatterState,type PieceEvent,type PhysicsOptions } from "./physics/host.js";
+import { initHost, installHost, type Host, px, type PropState, type Hit, type MatterState, type PieceEvent, type PhysicsOptions } from "./physics/host.js";
 import { installStatics } from "./physics/statics.js";
 import { installAdmission } from "./physics/admission.js";
 import { installPublication } from "./physics/publication.js";

@@ -2,17 +2,17 @@
 // module-level helpers. Each module installs its operations on the host; every call between
 // them goes through it. initHost runs the original initializers in their original order
 // (body creation order is part of determinism), after every module has installed.
-import { World,type Body,type Contact,type Fixture } from "planck";
-import type { PiecePhysics,PropKind,PropPhysics } from "@webwiz/content";
+import { World, type Body, type Contact, type Fixture } from "planck";
+import type { PiecePhysics, PropKind, PropPhysics } from "@webwiz/content";
 import { SPEED_CAP_EM_S } from "@webwiz/protocol";
 import { type ContactNormal } from "../contact.js";
 import type { Level } from "../level.js";
-import { FIXED_DT,type PropSurface } from "../world.js";
+import { FIXED_DT, type PropSurface } from "../world.js";
 
-import { type Cavity,type MatterContainment } from "../containment.js";
+import { type Cavity, type MatterContainment } from "../containment.js";
 import { type SupportNetwork } from "../support.js";
-import { PX_PER_M,type MatterAssembly,type MatterMaterial } from "../matter.js";
-import { type GraphAtom,type ResolvedBond } from "../matter-graph.js";
+import { PX_PER_M, type MatterAssembly, type MatterMaterial } from "../matter.js";
+import { type GraphAtom, type ResolvedBond } from "../matter-graph.js";
 import { type MatterSourceSpan } from "../matter-source.js";
 /** A contact counts as holding a body up when its normal points this close to straight up (cos of about 45°). */
 export const SUPPORT_NORMAL = 0.7;

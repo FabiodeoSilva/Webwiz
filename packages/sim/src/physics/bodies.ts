@@ -1,8 +1,8 @@
 // Bodies (P2 A1): ordinary props and the views the rest of the engine reads: carry, throw,
 // place, surfaces, poses, supports.
-import { AABB,Box,type Body } from "planck";
-import { FIXED_DT,type PropSurface } from "../world.js";
-import { type Host,SUPPORT_NORMAL,PREVIEW,m,px,type PropState,PUSH_SHARE,PUSH_MAX_PX_S,type NewProp,type AtomState,GROUP_PROP,MASK_ALL,MASK_CARRIED,type PropData,type PhysicsOptions,type Prop } from "./host.js";
+import { AABB, Box, type Body } from "planck";
+import { FIXED_DT, type PropSurface } from "../world.js";
+import { type Host, SUPPORT_NORMAL, PREVIEW, m, px, type PropState, PUSH_SHARE, PUSH_MAX_PX_S, type NewProp, type AtomState, GROUP_PROP, MASK_ALL, MASK_CARRIED, type PropData, type PhysicsOptions, type Prop } from "./host.js";
 
 export const installBodies = (host: Host, opts: PhysicsOptions): void => {
   /** Every atom of a compound (attached or loose) where it is now: key, centre, size, angle, and whether it's attached. */
