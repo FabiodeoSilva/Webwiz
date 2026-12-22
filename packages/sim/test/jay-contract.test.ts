@@ -3,13 +3,13 @@
 // and reads the solver's report of his contacts one step later (decision 3).
 import { describe, expect, it } from "vitest";
 import { seededRng, type Command } from "@webwiz/protocol";
-import type { JayMatter, PropKind, PropPhysics } from "@webwiz/content";
-import { FIXED_DT, createPhysics, createWorld, groundOf, jayBodyOf, loadOf, onGround, step, type StepEvent } from "../src/index.js";
+import type { JayMatter, PiecePhysics, PropKind, PropPhysics } from "@webwiz/content";
+import { FIXED_DT, createPhysics, defaultMatterMaterial, type FractureGate, type MatterMaterial, type PieceEvent, createWorld, groundOf, jayBodyOf, loadOf, onGround, step, type StepEvent } from "../src/index.js";
 import { TUNING, level } from "./support/movement.js";
 
 const PROPS: PropPhysics = { density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 }, friction: 0.6, restitution: 0, throwSpeedMax: 1400, throwSpin: 0, staticMarginPx: 160, maxStaticBodies: 300, maxDynamicProps: 150, hitSpeedMin: 150 };
 /** ADR-029's starting values; hitImpulse is this builder's starting value, for the owner to tune. */
-const MATTER: JayMatter = { jayMassKg: 70, pushMassKg: 32, strainFactor: 3, supportSpeed: 30, hitImpulse: 200, supportAngleDeg: 40 };
+const MATTER: JayMatter = { jayMassKg: 70, pushMassKg: 32, strainFactor: 3, supportSpeed: 30, hitImpulse: 200 };
 const WIZ = { ...TUNING, wizardWidth: 54, airJumps: 1 };
 const FLOOR = 1200;
 const PX_PER_M = 32;
@@ -20,7 +20,7 @@ const massOf = (kind: PropKind, w: number, h: number) => ((w / PX_PER_M) * (h / 
 type Box = { kind: PropKind; x: number; y: number; w: number; h: number };
 const scene = (o: { boxes?: Box[]; solids?: { x: number; y: number; w: number; h: number; blockId: number }[]; jayX: number; jayY?: number; seed?: number }) => {
   const lv = level({ width: 2000, height: FLOOR, solids: o.solids ?? [] });
-  const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(o.seed ?? 7), jay: MATTER });
+  const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(o.seed ?? 7), jay: MATTER, maxSlopeDeg: WIZ.maxSlopeDeg });
   const ids = (o.boxes ?? []).map((b) => {
     const id = physics.addProp({ kind: b.kind, x: b.x, y: b.y, w: b.w, h: b.h });
     if (id === null) throw new Error("no prop");
@@ -64,6 +64,116 @@ describe("ADR-029: Jay meets matter through the solver", () => {
     for (let i = 0; i < steps(2) && onGround(s.world.wizard); i++) s.tick();
     expect(onGround(s.world.wizard)).toBe(false);
     expect(s.tick([{ t: "jump", down: true }]).some((e) => e.t === "jumped")).toBe(true);
+  });
+
+  /**
+   * T2 (ruling on A2): he stands on a line of attached words. Each step his weight is a load
+   * of jayMassKg × g × dt N·s on the attachments under his feet; one gives way only after the
+   * load passes its load capacity loadBreakSteps steps in a row. As the game does (L2), what
+   * comes off leaves a hole the same step.
+   */
+  /** Content's piece tuning, as the game has it (sim's tests take content's values as their own numbers). */
+  const LEDGE_PIECES: PiecePhysics = { maxPieces: 200, zoneHalfW: 260, zoneHalfH: 120, zoneMovePx: 80, attachSpeed: 900, cohesionSpeed: 450, minAreaPx2: 720, neighbourGapEm: 1, kickMass: 2, kickSpeed: 700, kickLift: 0.35, kickReachPx: 7, strikeRestitution: 0.2, strikeFriction: 0.6, hardLandingDropPx: 270, loadCapacity: 200, loadBreakSteps: 6 };
+  const ledge = (material: (base: MatterMaterial) => MatterMaterial, count = 5) => {
+    const PIECES = LEDGE_PIECES;
+    const gate: FractureGate = { admissible: { has: () => true }, budget: { bodies: Infinity, atoms: Infinity } };
+    const LINE = 1000;
+    const words0 = Array.from({ length: count }, (_, i) => 520 - Math.floor((count - 1) / 2) * 50 + i * 50);
+    const lv = level({ width: 2000, height: FLOOR, platforms: [{ x0: words0[0]! - 25, x1: words0.at(-1)! + 25, y: LINE, blockId: 0, charStart: 0, charEnd: 50, kind: "line" }] });
+    const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(7), jay: MATTER, maxSlopeDeg: WIZ.maxSlopeDeg, pieces: PIECES });
+    const m = material(defaultMatterMaterial(PROPS, PIECES));
+    const words = words0.map((x, i) => ({ key: `0:${i}`, x, y: LINE + 2 + 9, w: 50, h: 18, material: m })); // touching: no line left between their holes
+    physics.addCompound(words);
+    const world = createWorld(lv, WIZ, { x: 520, y: LINE - WIZ.wizardHeight });
+    world.matter = MATTER;
+    const events: PieceEvent[] = [];
+    let nextHole = 1;
+    const byKey = new Map(words.map((w) => [w.key, w]));
+    const tick = (commands: Command[] = []) => {
+      physics.setJay(jayBodyOf(world.wizard));
+      physics.bear(loadOf(world, MATTER.jayMassKg));
+      physics.step(gate);
+      for (const e of physics.takeEvents()) {
+        events.push(e);
+        if (e.kind === "loose") for (const k of e.atoms) { const w = byKey.get(k)!; lv.addHole(nextHole++, [{ x: w.x - w.w / 2, y: w.y - w.h / 2, w: w.w, h: w.h }]); }
+      }
+      world.surfaces = physics.surfaces();
+      world.contacts = physics.jayContacts();
+      step(world, commands, FIXED_DT);
+    };
+    return { world, physics, events, tick };
+  };
+  /** His weight's load per step, N·s, with the tests' gravity. */
+  const WEIGHT_PER_STEP = MATTER.jayMassKg * (WIZ.gravity / PX_PER_M) * FIXED_DT;
+
+  it("T2: on a fragile attached ledge his weight breaks it on the loadBreakSteps-th step, and he falls the step after, never before", () => {
+    // A fragile ledge of the two words he stands on, each holding less than half his weight per step.
+    const s = ledge((base) => ({ ...base, loadCapacity: WEIGHT_PER_STEP / 4 }), 2);
+    let broke = -1;
+    let loaded = 0; // steps his weight was on the page
+    for (let i = 0; i < 30 && broke < 0; i++) {
+      if (onGround(s.world.wizard)) loaded++;
+      s.tick();
+      if (s.events.some((e) => e.kind === "cracked")) broke = loaded;
+      else if (loaded > 0) expect(onGround(s.world.wizard), `step ${i}: standing until it breaks`).toBe(true);
+    }
+    expect(broke).toBe(LEDGE_PIECES.loadBreakSteps);
+    expect(s.events.some((e) => e.kind === "loose")).toBe(true);
+    s.tick();
+    expect(onGround(s.world.wizard), "the step after the break he falls").toBe(false);
+  });
+
+  it("T2: ordinary text holds at least twice his weight per step, so standing and walking on it breaks nothing", () => {
+    // With content's own numbers (the 2× check on content itself: apps/extension/test/tuning-defaults.test.ts).
+    expect(LEDGE_PIECES.loadCapacity).toBeGreaterThanOrEqual(2 * WEIGHT_PER_STEP);
+    const s = ledge((base) => base);
+    for (let i = 0; i < steps(2); i++) s.tick();
+    for (let i = 0; i < steps(1); i++) s.tick([{ t: "move", x: i < steps(0.5) ? 1 : -1 }]);
+    expect(s.events).toEqual([]);
+    expect(onGround(s.world.wizard)).toBe(true);
+  });
+
+  it("T2: a load over capacity that lets up before loadBreakSteps steps in a row breaks nothing", () => {
+    const s = ledge((base) => ({ ...base, loadCapacity: WEIGHT_PER_STEP / 4 }), 2);
+    // Short hops: never loadBreakSteps steps standing in a row.
+    for (let hop = 0; hop < 6; hop++) {
+      for (let i = 0; i < LEDGE_PIECES.loadBreakSteps - 2 && onGround(s.world.wizard); i++) s.tick();
+      s.tick([{ t: "jump", down: true }]);
+      s.tick([{ t: "jump", down: false }]);
+      for (let i = 0; i < steps(1) && !onGround(s.world.wizard); i++) s.tick();
+    }
+    expect(s.events.filter((e) => e.kind === "cracked")).toEqual([]);
+  });
+
+  it("one support angle (the ruling on decision 5): on a 45° face the controller stands him and the solver treats it as support", () => {
+    // A crate leaning at 45° between the floor and a wall. Before the ruling the contract used
+    // 40°, so a face he stood on by the controller was a side contact for the solver.
+    const wall = { x: 1100, y: FLOOR - 400, w: 40, h: 400, blockId: -1 };
+    const L = 240, T = 30, a = Math.PI / 4;
+    const cx = wall.x - (L / 2) * Math.cos(a) - (T / 2) * Math.sin(a);
+    const cy = FLOOR - (L / 2) * Math.sin(a) - (T / 2) * Math.cos(a);
+    const lv = level({ width: 2000, height: FLOOR, solids: [wall] });
+    const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(7), jay: MATTER, maxSlopeDeg: WIZ.maxSlopeDeg });
+    const id = physics.addProp({ kind: "crate", x: cx, y: cy, w: L, h: T })!;
+    physics.placeProp(id, cx, cy, -a);
+    for (let i = 0; i < 60; i++) physics.step();
+    const lean = physics.props()[0]!;
+    expect(Math.abs(Math.abs(lean.angle) - a), "it leans at 45°").toBeLessThan(0.05);
+    const world = createWorld(lv, WIZ, { x: lean.x - WIZ.wizardWidth / 2, y: lean.y - 120 });
+    world.matter = MATTER;
+    let stood = 0;
+    for (let i = 0; i < steps(1.5); i++) {
+      physics.setJay(jayBodyOf(world.wizard));
+      physics.bear(loadOf(world, MATTER.jayMassKg));
+      physics.step();
+      world.surfaces = physics.surfaces();
+      world.contacts = physics.jayContacts();
+      step(world, [], FIXED_DT);
+      // Landing on it and standing, his contact with it is support: disabled in pre-solve, no impulse.
+      for (const c of world.contacts) if (c.id === id) expect(c.impulse, `step ${i}: support, not a side contact`).toBe(0);
+      if (groundOf(world.wizard)?.kind === "prop") stood++;
+    }
+    expect(stood, "the controller stands him on the 45° face").toBeGreaterThan(10);
   });
 
   it("T3: walking into a prop heavier than strainFactor × pushMassKg, he stops within one step, it moves at most v·dt, and strain fires once", () => {
@@ -235,8 +345,8 @@ describe("ADR-029: Jay meets matter through the solver", () => {
     const t = s.prop(s.ids[1]!);
     expect(tilt(r)).toBeGreaterThan(30); // the rule's left end is down
     // The top prop still lies on the rule, not through it: its centre above the rule's top line.
-    // (Not tighter: at 70 kg on a 12 kg crate on a 6 kg rule the solver is soft, and the crate's
-    // loaded corner sinks into the rule by up to ~17 px. An open question in physics.md.)
+    // (Not tighter yet: measured at its lower corners, the crate's loaded corner sinks up to 51 px
+    // into the rule. The ruling's 6 px bound waits on the architect: physics.md, "P2 A2, step 2".)
     const ruleTopAt = (x: number) => r.y + (x - r.x) * Math.tan(r.angle) - r.h / 2 / Math.cos(r.angle);
     expect(t.y).toBeLessThan(ruleTopAt(t.x));
     expect(Math.abs(t.x - r.x)).toBeLessThan(r.w / 2);

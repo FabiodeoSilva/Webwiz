@@ -16,7 +16,7 @@ const PIECES: PiecePhysics = {
   maxPieces: 200, zoneHalfW: 260, zoneHalfH: 120, zoneMovePx: 80,
   attachSpeed: 900, cohesionSpeed: 450, minAreaPx2: 720, neighbourGapEm: 1,
   kickMass: 2, kickSpeed: 700, kickLift: 0.35, kickReachPx: 7,
-  strikeRestitution: 0.2, strikeFriction: 0.6, hardLandingDropPx: 270,
+  strikeRestitution: 0.2, strikeFriction: 0.6, hardLandingDropPx: 270, loadCapacity: 200, loadBreakSteps: 6,
 };
 const levelOf = (dy = 0) => buildLevel({
   platforms: Array.from({ length: 14 }, (_, i) => ({ x0: 100, x1: 1100, y: 600 + i * 100 + dy, blockId: i, charStart: 0, charEnd: 80, kind: "line" as const })),

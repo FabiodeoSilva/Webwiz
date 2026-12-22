@@ -10,8 +10,8 @@ describe("tuning labels (B2-07)", () => {
     expect(TUNING_FIELDS.filter((f) => !has(`tuning_${f}`))).toEqual([]);
   });
 
-  it("every tuning key is a field on the panel (density has its own preset labels)", () => {
-    const keys = Object.keys(DEFAULT_TUNING).filter((k) => k !== "density");
+  it("every tuning key is a field on the panel (density has its own preset labels; maxSlopeDeg is one constant, not a slider)", () => {
+    const keys = Object.keys(DEFAULT_TUNING).filter((k) => k !== "density" && k !== "maxSlopeDeg");
     expect(keys.filter((k) => !(TUNING_FIELDS as readonly string[]).includes(k))).toEqual([]);
     expect(["A", "B", "C"].filter((d) => !has(`tuningDensity${d}`))).toEqual([]);
   });

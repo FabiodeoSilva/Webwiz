@@ -55,8 +55,8 @@ export type PropSurface = {
   vy: number;
 };
 
-/** Slopes steeper than this can't be stood on: the wizard slides off (ADR-024, decision 3). */
-export const MAX_SLOPE = Math.tan((50 * Math.PI) / 180);
+/** Slopes steeper than tuning.maxSlopeDeg can't be stood on: he slides off (ADR-024, decision 3). As a gradient. */
+const slopeOf = (world: World): number => Math.tan((world.tuning.maxSlopeDeg * Math.PI) / 180);
 /** How fast a too-steep slope pushes the wizard off it, sideways, px/s. */
 const SLIDE_PX_S = 160;
 
@@ -320,7 +320,13 @@ const edgeTopAt = (q: PropSurface, x: number): number => {
  * meet its top, at the two ends of the part of his feet over it. The physics shares the
  * weight between those points; for now equally, a uniform press along his feet.
  */
-export type JayLoad = { id: number; fixture?: string; massKg: number; points: readonly { x: number; y: number }[] };
+/**
+ * His weight for the next step (ADR-029, decision 5): on a prop, pressed at his feet; on the
+ * page (a line or a solid), a load on the attachments under his feet (the ruling on T2).
+ */
+export type JayLoad =
+  | { id: number; fixture?: string; massKg: number; points: readonly { x: number; y: number }[] }
+  | { massKg: number; page: { x0: number; x1: number; y: number } };
 
 /**
  * The solver's report of the last step, read before he moves (ADR-029, decisions 6 and 7).
@@ -341,7 +347,7 @@ const meetMatter = (world: World, events: StepEvent[]): void => {
   const m = world.matter;
   if (!m) return;
   const w = world.wizard;
-  const support = Math.cos((m.supportAngleDeg * Math.PI) / 180);
+  const support = Math.cos((world.tuning.maxSlopeDeg * Math.PI) / 180);
   const straining = new Map(world.straining.filter((s) => s.left > 1).map((s) => [s.key, s.left - 1]));
   for (const c of world.contacts) {
     const n = c.normal;
@@ -374,11 +380,12 @@ const meetMatter = (world: World, events: StepEvent[]): void => {
 /** His load this step, from the support the controller found last step; null when he isn't on a prop. */
 export const loadOf = (world: World, massKg: number): JayLoad | null => {
   const ground = groundOf(world.wizard);
+  const w = world.wizard;
+  if (ground?.kind === "platform" || ground?.kind === "solid") return { massKg, page: { x0: w.x, x1: w.x + w.w, y: w.y + w.h } };
   if (ground?.kind !== "prop") return null;
   const q = surfaceOf(world, ground.id, ground.fixture);
   const first = q?.edge[0], last = q?.edge[q.edge.length - 1];
   if (!q || !first || !last) return null;
-  const w = world.wizard;
   const x0 = Math.max(w.x, first[0]);
   const x1 = Math.min(w.x + w.w, last[0]);
   if (!(x1 >= x0)) return null;
@@ -398,7 +405,7 @@ const dropProp = (w: Wizard, q: { id: number; fixture?: string }) => {
  * (kept to the edge's ends while the feet still overlap it). Null when the feet aren't
  * over it; `steep` when that segment is too steep to stand on (its downhill side: −1 or 1).
  */
-const footing = (w: Wizard, q: PropSurface): { x: number; y: number; steep: -1 | 0 | 1; normal: { nx: number; ny: number } } | null => {
+const footing = (w: Wizard, q: PropSurface, maxSlope: number): { x: number; y: number; steep: -1 | 0 | 1; normal: { nx: number; ny: number } } | null => {
   const first = q.edge[0];
   const last = q.edge[q.edge.length - 1];
   if (!first || !last || !feetOver(w, first[0], last[0])) return null;
@@ -408,7 +415,7 @@ const footing = (w: Wizard, q: PropSurface): { x: number; y: number; steep: -1 |
   const steepAt = (i: number) => {
     const [ax, ay] = q.edge[i - 1]!;
     const [bx, by] = q.edge[i]!;
-    return bx <= ax || Math.abs((by - ay) / (bx - ax)) > MAX_SLOPE;
+    return bx <= ax || Math.abs((by - ay) / (bx - ax)) > maxSlope;
   };
   const n = q.edge.length;
   let seg = 1;
@@ -426,7 +433,7 @@ const footing = (w: Wizard, q: PropSurface): { x: number; y: number; steep: -1 |
     const slope = bx > ax ? (by - ay) / (bx - ax) : 0;
     const y = ay + slope * (x - ax);
     const length = Math.hypot(slope, 1);
-    return { x, y, normal: { nx: slope / length, ny: -1 / length }, steep: Math.abs(slope) > MAX_SLOPE ? (slope > 0 ? -1 : 1) : 0 };
+    return { x, y, normal: { nx: slope / length, ny: -1 / length }, steep: Math.abs(slope) > maxSlope ? (slope > 0 ? -1 : 1) : 0 };
   }
 };
 
@@ -520,10 +527,10 @@ const propLedge = (world: World, q: PropSurface, side: -1 | 1): LedgeHit | null 
   if (hangX < 0 || hangX + w.w > level.width || blocked(level, hangX,y,hangX+w.w,y+w.h)) return null;
   if (world.surfaces.some((other) => other !== q && other.id === q.id &&
     other.edge[0]![0] < hangX + w.w - TOUCH_PX && other.edge.at(-1)![0] > hangX + TOUCH_PX &&
-    Math.abs((footing({ ...w, x:hangX },other)?.y ?? Infinity) - y) < 1)) return null;
+    Math.abs((footing({ ...w, x:hangX },other, slopeOf(world))?.y ?? Infinity) - y) < 1)) return null;
   const inset = Math.min(w.w, last[0] - first[0]) / 2;
   const standX = side === 1 ? x + inset - w.w / 2 : x - inset - w.w / 2;
-  const f = footing({ ...w, x:standX },q);
+  const f = footing({ ...w, x:standX },q, slopeOf(world));
   if (!f || f.steep !== 0 || !clearance(world,standX,f.y,f.y-w.h)) return null;
   return { x,y,side,surface:propGround(q),edge:null,standX,standY:f.y };
 };
@@ -881,16 +888,16 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
   const standing = groundOf(w);
   if (standing?.kind === "prop") {
     let under = surfaceOf(world, standing.id, standing.fixture);
-    let foot = under ? footing(w, under) : null;
+    let foot = under ? footing(w, under, slopeOf(world)) : null;
     if (under?.fixture !== undefined) {
       // Step across adjoining real fixtures of the same rigid body. Never
       // jump to a different height of the shell just because x overlaps it.
       const mid = w.x + w.w / 2;
       const expected = w.y + w.h + under.dy;
-      const limit = Math.abs(w.vx * dt) * MAX_SLOPE + Math.abs(under.dx) * MAX_SLOPE + 0.5;
+      const limit = (Math.abs(w.vx * dt) + Math.abs(under.dx)) * slopeOf(world) + 0.5;
       const alternatives = world.surfaces.flatMap((q) => {
         if (q.id !== under!.id || q.fixture === undefined || q === under) return [];
-        const f = footing(w, q);
+        const f = footing(w, q, slopeOf(world));
         if (!f || f.steep !== 0 || Math.abs(f.y - expected) > limit ||
             mid < q.edge[0]![0] || mid > q.edge.at(-1)![0]) return [];
         return [{ q, f }];
@@ -976,9 +983,9 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
           }
         }
         for (const q of world.surfaces) {
-          const foot = footing(w, q);
+          const foot = footing(w, q, slopeOf(world));
           if (!foot || foot.steep !== 0) continue; // too steep to land on
-          const before = q.previousEdge ? footing({ ...w, x: w.x - q.dx }, { ...q, edge: q.previousEdge })?.y ?? foot.y - q.dy : foot.y - q.dy;
+          const before = q.previousEdge ? footing({ ...w, x: w.x - q.dx }, { ...q, edge: q.previousEdge }, slopeOf(world))?.y ?? foot.y - q.dy : foot.y - q.dy;
           if (w.droppingProp !== null && (q.fixture === w.droppingFixture && q.fixture !== undefined ||
               q.id === w.droppingProp && (w.droppingFixture === undefined || before <= feet + TOUCH_PX))) continue;
           if (feet <= before + TOUCH_PX && newFeet >= foot.y && (!land || foot.y < land.y)) {

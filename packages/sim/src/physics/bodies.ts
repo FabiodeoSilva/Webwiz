@@ -182,8 +182,9 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
   const LOAD_RATIO = 10;
   host.applyJayLoad = (): void => {
     const load = host.jayLoad;
-    const prop = load ? host.props.get(load.id) : undefined;
-    if (!load || !prop || prop.mode === "carried" || !prop.body.isDynamic() || load.points.length === 0) return;
+    const prop = load && "id" in load ? host.props.get(load.id) : undefined;
+    if (!load || !("id" in load)) return;
+    if (!prop || prop.mode === "carried" || !prop.body.isDynamic() || load.points.length === 0) return;
     // The solver stays stable only within a mass ratio: on a body much lighter than him his
     // weight is that body's LOAD_RATIO times its own, and a 70 kg wizard on a 0.5 kg word
     // doesn't shove the stack under it apart.

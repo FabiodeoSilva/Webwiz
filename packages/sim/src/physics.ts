@@ -31,6 +31,7 @@ import { installBodies } from "./physics/bodies.js";
 import { installStructure } from "./physics/structure.js";
 import { installJay } from "./physics/jay.js";
 import { installFields } from "./physics/fields.js";
+import { installLoad } from "./physics/load.js";
 export { PX_PER_M } from "./matter.js";
 export { MAX_HITS, HIT_REPEAT_STEPS } from "./physics/host.js";
 export type { PropMode, PropState, Hit, PropMatter, NewProp, NewAtom, AtomState, MatterState, PieceEvent, StrikeRecord, StrikeResult, PhysicsOptions, FractureGate } from "./physics/host.js";
@@ -47,6 +48,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
   installStructure(host, opts);
   installJay(host, opts);
   installFields(host);
+  installLoad(host);
   initHost(host, opts);
   return {
     setLevel: host.setLevel,
