@@ -8,14 +8,16 @@
 // - Requests carry a descriptive User-Agent and Api-User-Agent, plus
 //   WIKIMEDIA_CONTACT when set (never added by default).
 // - A refused request (429, 5xx) stops the run without retrying, and nothing is
-//   written: requests to Wikipedia stay rare (CLAUDE.md).
+//   written: requests to Wikipedia stay rare (CLAUDE.md). The message names the
+//   HTTP status and the server's Retry-After, if it sent one, so a person can
+//   decide when (and from where) to run it again.
 // - Writes packages/content/src/namespaces.json: per edition, the lowercased local
 //   names and aliases of each namespace, spaces for underscores, without the
 //   canonical "special" and "media", which work on every edition. Nothing is
 //   fetched at run time; the game only reads this file.
 
 import { writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const OUT = fileURLToPath(new URL("../../packages/content/src/namespaces.json", import.meta.url));
 const USER_AGENT = `WebWizard-namespaces/0.1 (build-time data for a browser game; read-only${process.env["WIKIMEDIA_CONTACT"] ? `; ${process.env["WIKIMEDIA_CONTACT"]}` : ""})`;
@@ -34,9 +36,13 @@ type SiteInfo = {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Why the run stops: the URL, the HTTP status, and Retry-After as the server sent it (or that it sent none). */
+export const refusal = (url: string, status: number, retryAfter: string | null): string =>
+  `${url}: HTTP ${status}; Retry-After: ${retryAfter ?? "none sent"}; stopping, nothing written, no retry`;
+
 const getJson = async (url: string): Promise<unknown> => {
   const res = await fetch(url, { headers: { "User-Agent": USER_AGENT, "Api-User-Agent": USER_AGENT } });
-  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}; stopping, nothing written`);
+  if (!res.ok) throw new Error(refusal(url, res.status, res.headers.get("retry-after")));
   return res.json();
 };
 
@@ -77,4 +83,5 @@ const main = async () => {
   console.log(`wrote ${OUT}`);
 };
 
-await main();
+// Run only as the script itself, so `refusal` and `namesOf` can be imported without a request.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
