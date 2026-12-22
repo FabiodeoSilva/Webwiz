@@ -103,8 +103,14 @@ for (const width of WIDTHS) {
         await page.waitForTimeout(durationMs / shots);
         await page.screenshot({ path: `${OUT}/replay-${width}px-${i + 1}.png` });
       }
-      await expect.poll(async () => (await status(serviceWorker)).ghost.replay?.props[0]?.mode ?? "gone", { timeout: 10_000 }).toBe("resting");
-      const replay = (await status(serviceWorker)).ghost.replay!;
+      // Read the replay once, where its prop is resting: the echo clears its props 1.5 s
+      // after the run ends, so a second read under load can find none.
+      let seen: Awaited<ReturnType<typeof status>>["ghost"]["replay"] = null;
+      await expect.poll(async () => {
+        seen = (await status(serviceWorker)).ghost.replay;
+        return seen?.props[0]?.mode ?? "gone";
+      }, { timeout: 10_000 }).toBe("resting");
+      const replay = seen!;
       // Every position's words are on this page, at this width. The run ends walking off the
       // article onto the left sidebar (the table of contents): since M2 G1 those positions hang
       // on the sidebar's elements, and at 768 px, where Vector 2022 hides the sidebar, exactly
