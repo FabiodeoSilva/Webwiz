@@ -3,7 +3,8 @@
 // them goes through it. initHost runs the original initializers in their original order
 // (body creation order is part of determinism), after every module has installed.
 import { World, type Body, type Contact, type Fixture } from "planck";
-import type { JayMatter, PiecePhysics, PropKind, PropPhysics } from "@webwiz/content";
+import type { ForceField, JayMatter, PiecePhysics, PropKind, PropPhysics } from "@webwiz/content";
+import type { Accel } from "../fields.js";
 import { SPEED_CAP_EM_S } from "@webwiz/protocol";
 import { type ContactNormal } from "../contact.js";
 import type { Level } from "../level.js";
@@ -130,8 +131,13 @@ export type AtomData = { piece: number; atom: string };
 export type PhysicsOptions = {
   level: Level;
   physics: PropPhysics;
-  /** Gravity, px/s² (the wizard's, so props and wizard fall alike). */
+  /** Gravity, px/s² (the wizard's, so props and wizard fall alike): the default field. */
   gravityPx: number;
+  /**
+   * The force fields (P2 A5), in place of the default field when given: the uniform ones with
+   * no box are the solver's gravity, the rest are given to awake bodies before each step.
+   */
+  fields?: readonly ForceField[];
   /** The seeded generator (CLAUDE.md rule 3). */
   rng: () => number;
   /** Live pieces' tuning (P1); without it, addCompound refuses. */
@@ -298,6 +304,11 @@ export type Host = {
   jay: Body | null;
   jayMatter: JayMatter | null;
   setJayMatter: (next: JayMatter) => void;
+  /** The fields the solver's gravity doesn't cover (P2 A5). */
+  extraFields: ForceField[];
+  setFields: (fields: readonly ForceField[]) => boolean;
+  fieldAt: (x: number, y: number) => Accel | null;
+  applyFields: () => void;
   jaySize: { w: number; h: number } | null;
   jayVelocity: { x: number; y: number };
   jayImpulses: Map<Contact, number>;
@@ -337,7 +348,8 @@ export const installHost = (host: Host, opts: PhysicsOptions): void => {
         cx: px(center.x), cy: px(center.y) });
     }
     host.jayImpulses.clear();
-    host.applyJayLoad(); // a force for this step: Planck clears it after
+    host.applyFields(); // forces for this step: Planck clears them after
+    host.applyJayLoad();
     host.jayLoad = null;
     host.world.step(FIXED_DT, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
     host.clearLeftHands();
@@ -374,6 +386,8 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
   host.jayImpulses = new Map<Contact, number>();
   host.leftHands = new Set<number>();
   host.world = new World({ gravity: { x: 0, y: m(opts.gravityPx) }, allowSleep: true });
+  host.extraFields = [];
+  if (opts.fields && !host.setFields(opts.fields)) throw new Error("physics: invalid force fields");
   host.speedCapPx = Math.min(host.physics.throwSpeedMax, SPEED_CAP_EM_S * host.level.contentEmPx);
   host.props = new Map<number, Prop>();
   host.nextId = 1;

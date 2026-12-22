@@ -6,7 +6,7 @@ import { blockExtents, createClassifier, graphemeStarts, readPage, type BlockExt
 import { DEFAULT_JAY_MATTER, type GrabGranularity, type JayMatter, type PiecePhysics, type PropPhysics } from "@webwiz/content";
 import { type BlockRef, blockRef, codePointStart, seededRng, type Anchor, type GrabGranted, type Heal, type Item, type ObjectId, type PageRef, type PropSnapshot, type Res, type Rest, type RoomAuthority, type SavedSource, type Settle, type Throw as ThrowMsg } from "@webwiz/protocol";
 import { createDebrisRenderer, type DocumentLayer, type PageBox, type PageLook, type PropLook, type PropView, type DebrisStats, type DebrisViewport } from "@webwiz/render";
-import { createPhysics, type ClassifierRule, type FractureGate, type Hit, type Hitter, type Level, type Physics, type Platform, type PropSurface, type Solid, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
+import { createPhysics, gravityField, type ClassifierRule, type FractureGate, type Hit, type Hitter, type Level, type Physics, type Platform, type PropSurface, type Solid, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
 import { createHoles, type HolesStatus } from "../holes";
 import { createGeometry, type GeometryQuery } from "../geometry";
 import { createGrabHistory, type GrabRecord } from "../grab-history";
@@ -476,7 +476,8 @@ export const createHost = (o: PropsOptions): Host => {
 
   host.ensurePhysics = (): Physics | null => {
     if (!host.physics && host.level) {
-      host.physics = createPhysics({ level: host.level, physics: o.physics, gravityPx: o.gravityPx, rng: seededRng(1), jay: host.jayMatter, ...(o.pieces ? { pieces: o.pieces } : {}) });
+      // The game's one field until spells use the others (P2 A5): gravity, the wizard's.
+      host.physics = createPhysics({ level: host.level, physics: o.physics, gravityPx: o.gravityPx, fields: [gravityField(o.gravityPx)], rng: seededRng(1), jay: host.jayMatter, ...(o.pieces ? { pieces: o.pieces } : {}) });
     }
     return host.physics;
   };
