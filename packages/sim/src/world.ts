@@ -217,6 +217,12 @@ export type World = {
   contacts: readonly JayContact[];
   /** The bodies he strains against, each with the steps left before a gap ends it: strain fires once as each starts. */
   straining: readonly { key: string; left: number }[];
+  /**
+   * The force fields at his centre beyond gravity (P2 A5), px/s², set by the caller before each
+   * step: added to his velocity as an external push (ADR-029). Absent: none. Gravity itself
+   * stays the controller's (Tuning.gravity and the fall multiplier).
+   */
+  field?: { ax: number; ay: number };
 };
 
 /**
@@ -844,8 +850,13 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
   w.vx = clamp(w.vx, -cap, cap);
   w.vy = clamp(w.vy, -cap, cap);
 
-  // 3b. Matter (ADR-029): the solver's report of the last step, before he moves.
+  // 3b. Matter (ADR-029): the solver's report of the last step, before he moves; then the fields.
   meetMatter(world, events);
+  if (world.field) {
+    w.vx += world.field.ax * dt;
+    // What he stands on holds him against a pull down, as against a push down.
+    if (!(grounded && world.field.ay > 0)) w.vy += world.field.ay * dt;
+  }
 
   // 4. Move horizontally; solids and the page edges stop the wizard. A prop he stands on carries him first.
   const riding = groundOf(w);

@@ -389,6 +389,10 @@ export const startPlay = (o: PlayOptions) => {
       o.props.step(world.wizard, o.aim);
       world.surfaces = o.props.surfaces();
       world.contacts = o.props.jayContacts();
+      // Fields beyond gravity push him as the solver's report does (P2 A5; none until spells).
+      const field = o.props.fieldAt(world.wizard.x + world.wizard.w / 2, world.wizard.y + world.wizard.h / 2);
+      if (field) world.field = field;
+      else delete world.field;
       world.wizard.hands = o.props.handsBusy() ? "carrying" : "empty"; // read from props (ADR-025, decision 4)
       const before = world.wizard.contact;
       const hung = before.kind === "ledge";
