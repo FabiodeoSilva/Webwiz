@@ -1,0 +1,434 @@
+// The physics host (P2 A1): the state one createPhysics shares across its modules, and the
+// module-level helpers. Each module installs its operations on the host; every call between
+// them goes through it. initHost runs the original initializers in their original order
+// (body creation order is part of determinism), after every module has installed.
+import { World,type Body,type Contact,type Fixture } from "planck";
+import type { PiecePhysics,PropKind,PropPhysics } from "@webwiz/content";
+import { SPEED_CAP_EM_S } from "@webwiz/protocol";
+import { type ContactNormal } from "../contact.js";
+import type { Level } from "../level.js";
+import { FIXED_DT,type PropSurface } from "../world.js";
+
+import { type Cavity,type MatterContainment } from "../containment.js";
+import { type SupportNetwork } from "../support.js";
+import { PX_PER_M,type MatterAssembly,type MatterMaterial } from "../matter.js";
+import { type GraphAtom,type ResolvedBond } from "../matter-graph.js";
+import { type MatterSourceSpan } from "../matter-source.js";
+/** A contact counts as holding a body up when its normal points this close to straight up (cos of about 45°). */
+export const SUPPORT_NORMAL = 0.7;
+/**
+ * The physics preset, fixed at build time (apps/extension/wxt.config.ts, Vite `define`):
+ * false in p1 builds, so the bundler drops every path guarded by PREVIEW. Undefined (sim's
+ * own tests, the tools) means preview, so every path stays under test. A compile-time
+ * constant, not a clock or randomness (CLAUDE.md rule 3). p1 never reaches these paths: its
+ * matter is always progressive, with no authored bonds, shells, cargo or support networks.
+ */
+declare const __PHYSICS_PREVIEW__: boolean | undefined;
+export const PREVIEW = typeof __PHYSICS_PREVIEW__ === "undefined" || __PHYSICS_PREVIEW__;
+export const VELOCITY_ITERATIONS = 8;
+export const POSITION_ITERATIONS = 3;
+/** How far, in px, a prop's bottom may sit below a platform and still land on it (Planck's contact slop is ~0.3 px). */
+export const ONE_WAY_TOLERANCE_PX = 2;
+
+export const m = (px: number) => px / PX_PER_M;
+export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+export const px = (metres: number) => metres * PX_PER_M;
+
+export type PropMode = "carried" | "flying" | "resting";
+
+export type PropState = {
+  id: number;
+  kind: PropKind;
+  /** Centre, document px. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  angle: number;
+  vx: number;
+  vy: number;
+  mode: PropMode;
+  sleeping: boolean;
+};
+
+/** A prop meeting the page: a platform it landed on, or a solid; x, y on the platform or the solid's face. */
+export type Hit = { prop: number; on: "platform" | "solid"; id: number; blockId: number; x: number; y: number; speed: number };
+/** Hits waiting to be taken; the rest of a burst is dropped. */
+export const MAX_HITS = 16;
+/** A prop's contact with the same platform or solid again within this many steps (a tumbling landing) is the same hit. */
+export const HIT_REPEAT_STEPS = 15;
+/** A landing wizard gives a prop this share of his speed downward, at most PUSH_MAX_PX_S of it (a wobble, not a shove). */
+export const PUSH_SHARE = 0.1;
+export const PUSH_MAX_PX_S = 1000;
+
+/** Optional source identity for an ordinary carried object. A transported
+ * item may have a local key without owning any span on this document. */
+export type PropMatter = Readonly<{ key: string; sourceSpan?: MatterSourceSpan }>;
+export type NewProp = { kind: PropKind; x: number; y: number; w: number; h: number; matter?: PropMatter };
+
+/** A word of a live run (docs/plans/physics.md, P1): its key, centre and size, document px. */
+export type NewAtom = { key: string; x: number; y: number; w: number; h: number; material?: MatterMaterial; sourceSolid?: number; sourceSpan?: MatterSourceSpan };
+/** A live word where it is now: centre, size, angle, and whether its attachment to the page holds. */
+export type AtomState = { key: string; x: number; y: number; w: number; h: number; angle: number; attached: boolean };
+/** Read projection of existing matter, not another state store. Absent keys
+ * are not necessarily destroyed: dormant source matter has no solver body. */
+export type MatterState = AtomState & {
+  body: number;
+  phase: "attached" | "suspended" | "carried" | "dynamic" | "settled";
+  sourceSpan?: MatterSourceSpan;
+};
+/**
+ * What happened to the live words this step (L3): an atom's attachment cracked; the
+ * boundary between two atoms was cut; a compound came off the page (the same id, now
+ * a prop); a loose compound split, `from` keeping its id and the right part as `id`.
+ */
+export type PieceEvent =
+  | { kind: "cracked"; atom: string }
+  | { kind: "cut"; a: string; b: string }
+  | { kind: "loose"; id: number; atoms: string[]; batch?: number }
+  | { kind: "split"; from: number; id: number; atoms: string[] };
+/**
+ * A strike (L4, L5): a striker moving from `from` to `to` (document px), its velocity
+ * at contact (px/s, before any cap) and its mass (kg). `half` is the striker's half-size
+ * (its bounds, px), which the path is grown by; `prop` is the striking prop, which
+ * takes the reaction.
+ */
+export type StrikeRecord = {
+  /** Exact moving support, selected by the controller before resolving a landing. */
+  supportProp?: { id: number; fixture?: string; at: { x: number; y: number }; normal: ContactNormal };
+  supportSolid?: number; from: { x: number; y: number }; to: { x: number; y: number }; v: { x: number; y: number }; mass: number; half?: { x: number; y: number }; prop?: number; /** A support excluded from a forward kick, not the striker. */ ignoreProp?: number };
+export type StrikeResult =
+  | { hit: "none" }
+  | { hit: "solid"; id: number; at: { x: number; y: number } }
+  | { hit: "prop"; id: number; at: { x: number; y: number }; impulse: { x: number; y: number } }
+  | {
+      hit: "piece";
+      id: number;
+      atom: string;
+      at: { x: number; y: number };
+      /** The blow along the contact normal and friction (kg·px/s). */
+      impulse: { x: number; y: number };
+      /** What the word took of it: what its attachments held before breaking, and what the loose part was given (kg·px/s). */
+      taken: number;
+      /** The compound that came off the page, if one did (the struck word's). */
+      loose: number | null;
+    };
+
+// Collision groups: the Level's geometry and walls (Planck's default group, 0x0001),
+// props, and pieces. A piece meets only props, and never a prop in the hand: it sits
+// in the page's own lines, so it must not touch the Level, other pieces or what the
+// wizard carries. A piece is a sensor: a prop meeting it fast enough strikes it (an
+// impulse each way), and otherwise passes; props rest on the Level's lines as before.
+export const GROUP_PROP = 0x0002;
+export const GROUP_PIECE = 0x0004;
+export const MASK_ALL = 0xffff;
+// Hand motion is kinematic, not a force-limited physical shove. Ordinary
+// carried objects must not transmit that motion to the loose debris pile.
+export const MASK_CARRIED = 0;
+
+export type Geometry = { kind: "platform" | "solid" | "wall"; id: number; /** A platform piece's span (holes cut platforms, ADR-023). */ x0?: number; x1?: number };
+export type PropData = { prop: number; fixtureAtom?: string };
+export type AtomData = { piece: number; atom: string };
+
+export type PhysicsOptions = {
+  level: Level;
+  physics: PropPhysics;
+  /** Gravity, px/s² (the wizard's, so props and wizard fall alike). */
+  gravityPx: number;
+  /** The seeded generator (CLAUDE.md rule 3). */
+  rng: () => number;
+  /** Live pieces' tuning (P1); without it, addCompound refuses. */
+  pieces?: PiecePhysics;
+};
+
+/**
+ * What the host lets break this call (decision record after #161, finding 1): data,
+ * prepared before the step or strike. A compound comes off the page only if every one
+ * of its atoms is admissible (its source checks passed, its claim is free, its mask can
+ * be applied) and the budget covers it whole; else the strike lands as on a solid. A
+ * split of a loose compound takes one body from the budget, never its atoms again.
+ * Without a gate (the sim's own tests), only maxDynamicProps limits.
+ */
+export type FractureGate = {
+  admissible: { has(key: string): boolean };
+  budget: { bodies: number; atoms: number; rects?: number };
+  /** Measured source rectangle cost by atom; required when rects is finite. */
+  rectsByAtom?: ReadonlyMap<string, number>;
+  /** Shared mask identity; a group costs once per gate. Zero is valid only for an explicit unpooled mask group. */
+  rectGroupByAtom?: ReadonlyMap<string, string>;
+};
+export const OPEN_GATE: FractureGate = { admissible: { has: () => true }, budget: { bodies: Infinity, atoms: Infinity } };
+export type Prop = { id: number; kind: PropKind; w: number; h: number; body: Body; mode: PropMode; matter?: PropMatter };
+export type Pose = { x: number; y: number; angle: number };
+// Live pieces (docs/plans/physics.md, P1, under the laws L1–L8). A run of neighbouring
+// words is one compound body with one fixture per word, an atom (L3: cohesion is the
+// compound, never a chain of joints). Attached, the compound is static and its
+// fixtures are sensors: props pass over it and rest on the Level's lines, and what
+// meets it fast enough strikes it. Each atom is attached to the page on its own;
+// attachment and cohesion are independent (L3). A strike is one record (L4): where the
+// striker comes from, its velocity at contact and its effective mass; the first thing
+// along its path takes it (L5), and the impulse follows the contact normal, at the
+// contact point. On an attached compound the struck atom's attachment takes what it
+// can and the rest travels along the run: a boundary whose bending moment is over its
+// strength splits, an attachment over its strength breaks and passes the rest on. A
+// part left with no attachment is loose: the same body and id, now dynamic, a prop
+// (L2). A loose compound splits the same way under its contact impulses.
+/** An atom: its place in its body (lx, ly) and on the page when it was welded there (hx, hy: its home, for reattach). */
+export type Atom = { key: string; lx: number; ly: number; hx: number; hy: number; w: number; h: number; mass: number; attached: boolean; material: MatterMaterial; sourceSolid?: number; sourceSpan?: MatterSourceSpan };
+export type Compound = { id: number; body: Body; atoms: Atom[]; loose: boolean; assembly: MatterAssembly; bonds: ResolvedBond[]; explicit: boolean };
+/**
+ * A run of neighbouring words on a line, attached to the page: one static compound
+ * (centres and sizes, px; `attached[i]` false for a word whose attachment broke
+ * before, held by its neighbours). Null when it would take the live atoms past
+ * maxPieces.
+ */
+export type Prepared = { atoms: Atom[]; assembly: MatterAssembly; bonds: ResolvedBond[]; explicit: boolean };
+export type ActivationSpec = { atoms: readonly NewAtom[]; attached?: readonly boolean[]; assembly?: MatterAssembly };
+/** A box (centre, size, angle), document px. */
+export type Box2 = { x: number; y: number; w: number; h: number; angle: number };
+
+/** One createPhysics's state and operations: each module installs its operations here. */
+export type Host = {
+  physics: PropPhysics;
+  rng: () => number;
+  level: Level;
+  world: World;
+  speedCapPx: number;
+  props: Map<number, Prop>;
+  nextId: number;
+  previewRan: Set<string>;
+  note: (marker: `ww-preview-sim-${string}`) => void;
+  makeWalls: () => Body;
+  walls: Body;
+  statics: Map<string, Body>;
+  platformSpans: Map<string, [number, number][]>;
+  staticsWanted: number;
+  holesSeen: number;
+  geometryOf: (f: Fixture) => Geometry | PropData | null;
+  isProp: (d: Geometry | PropData | null) => d is PropData;
+  onTop: Map<Contact, boolean>;
+  propOnTop: (contact: Contact) => boolean | null;
+  posesAtStepStart: Map<number, { now: Pose; prev: Pose | undefined; }>;
+  velocityAtStepStart: Map<number, { x: number; y: number; omega: number; cx: number; cy: number; }>;
+  hits: Hit[];
+  clamp: (v: number, lo: number, hi: number) => number;
+  stepCount: number;
+  lastHit: Map<number, { key: string; step: number; }>;
+  pushHit: (hit: Hit) => void;
+  hitOf: (contact: Contact, top: boolean | null) => void;
+  halfWidth: (angle: number, w: number, h: number) => number;
+  entryTime: (a: Pose, b: Pose, w: number, h: number, x0: number, x1: number) => number;
+  lowestPointOverPx: (pose: Pose, w: number, h: number, x0: number, x1: number) => number | null;
+  poseAt: (a: Pose, b: Pose, t: number) => Pose;
+  catchOnLine: (prop: Prop) => void;
+  syncStatics: () => void;
+  maskOf: (prop: Prop, mask: number) => void;
+  graphAtoms: (atoms: readonly Atom[]) => GraphAtom[];
+  runsOf: (atoms: readonly Atom[], bonds: readonly ResolvedBond[]) => number[][];
+  compounds: Map<number, Compound>;
+  supportOf: Map<number, SupportNetwork>;
+  containmentOf: Map<number, Readonly<{ shell: number; contents: readonly number[]; cavity: Cavity; }>>;
+  setContainments: (relations: readonly MatterContainment[]) => boolean;
+  attachedContents: (shell: Compound) => Compound[] | null;
+  setSupportNetworks: (networks: readonly SupportNetwork[]) => boolean;
+  supportPlan: (c: Compound) => { strength: number; collapse: Compound[]; } | null;
+  pieceEvents: PieceEvent[];
+  pieceTuning: () => PiecePhysics;
+  gate: FractureGate;
+  budgetLeft: { bodies: number; atoms: number; rects: number; };
+  capacityDemand: { bodies: number; atoms: number; rects: number } | null;
+  reservedRectGroups: Set<string>;
+  open: (g: FractureGate | undefined) => void;
+  rectCost: (atoms: readonly Atom[]) => number;
+  roomFor: (bodies: number, atoms: readonly Atom[]) => boolean;
+  attachedAtomCount: () => number;
+  buildFixtures: (c: Compound) => void;
+  recentre: (atoms: readonly Atom[]) => { cx: number; cy: number; atoms: Atom[]; };
+  boundsOf: (atoms: readonly Atom[]) => { w: number; h: number; };
+  attachedCompound: (atoms: readonly Atom[], cx: number, cy: number, assembly: MatterAssembly, bonds: ResolvedBond[], explicit: boolean) => number;
+  prepareCompound: (atoms: readonly NewAtom[], attached?: readonly boolean[], assembly?: MatterAssembly) => Prepared | null;
+  ordinaryMatter: () => PropMatter[];
+  uniqueMatter: (groups: Iterable<readonly PropMatter[]>) => boolean;
+  instantiate: (p: Prepared) => number;
+  addCompound: (atoms: readonly NewAtom[], attached?: readonly boolean[], assembly?: MatterAssembly) => number | null;
+  removeCompound: (id: number) => void;
+  atomSignature: (a: Atom) => string;
+  signature: (p: Prepared) => string;
+  activationPlan: () => { addCompound: (atoms: readonly NewAtom[], attached?: readonly boolean[], assembly?: MatterAssembly) => number | null; removeCompound(id: number): void; compounds: () => { attached: number[]; }; contain(sides: readonly number[], shell: ActivationSpec, cargo: readonly ActivationSpec[], cavity: Cavity): boolean; setSupportNetworks(input: readonly SupportNetwork[]): boolean; commit(): { retained: number; removed: number; created: number; }; };
+  activateMatter: (build: (plan: Omit<ReturnType<() => { addCompound: (atoms: readonly NewAtom[], attached?: readonly boolean[], assembly?: MatterAssembly) => number | null; removeCompound(id: number): void; compounds: () => { attached: number[]; }; contain(sides: readonly number[], shell: ActivationSpec, cargo: readonly ActivationSpec[], cavity: Cavity): boolean; setSupportNetworks(input: readonly SupportNetwork[]): boolean; commit(): { retained: number; removed: number; created: number; }; }>, "commit">) => void) => { retained: number; removed: number; created: number; };
+  regroupAttached: (c: Compound, runs: number[][], keep: number) => number[];
+  loosen: (c: Compound, batch?: number) => boolean;
+  settleRuns: (c: Compound, runs: number[][], keep: number, batch?: number) => number[];
+  takeAtoms: (keys: readonly string[], g?: FractureGate) => boolean;
+  takeAtom: (key: string, g?: FractureGate) => boolean;
+  atomBox: (c: Compound, a: Atom) => Box2;
+  onBox: (box: Box2, p: { x: number; y: number; }) => { x: number; y: number; };
+  rayBox: (a: { x: number; y: number; }, b: { x: number; y: number; }, box: Box2, grow: { x: number; y: number; }) => { t: number; nx: number; ny: number; } | null;
+  impulseOf: (r: StrikeRecord, at: { x: number; y: number; }, n: { nx: number; ny: number; }, invTarget: number, vt: { x: number; y: number; }) => { x: number; y: number; } | null;
+  bodyAt: (body: Body, at: { x: number; y: number; }, n: { nx: number; ny: number; }) => { inv: number; v: { x: number; y: number; }; };
+  capSpeed: (body: Body) => void;
+  loadPath: (c: Compound, k: number, r: StrikeRecord, at: { x: number; y: number; }, n: { nx: number; ny: number; }, blow: { x: number; y: number; }) => { loose: number | null; taken: number; };
+  hitProp: (id: number, at: { x: number; y: number; }, n: ContactNormal, r: StrikeRecord, react: (j: { x: number; y: number; }) => void) => StrikeResult;
+  strikeNow: (r: StrikeRecord, mode?: "manual" | "sensor") => StrikeResult;
+  strike: (r: StrikeRecord, g?: FractureGate) => StrikeResult;
+  sensorMeets: Set<number>;
+  pieceContact: (contact: Contact) => boolean;
+  strikeWithProps: () => void;
+  contactLoads: Map<number, { x: number; y: number; jx: number; jy: number; }[]>;
+  splitLoose: (c: Compound, parts: readonly number[][]) => void;
+  fractureLoose: () => void;
+  atomsOf: (id: number) => AtomState[];
+  addProp: (p: NewProp) => number | null;
+  get: (id: number) => Prop;
+  fixtureBody: (id: number) => boolean;
+  fixtureAt: (id: number, x: number, y: number, slack?: number) => boolean | null;
+  carry: (id: number, x: number, y: number, angle?: number) => void;
+  throwProp: (id: number, vx: number, vy: number) => void;
+  placeProp: (id: number, x: number, y: number, angle?: number) => void;
+  removeProp: (id: number) => void;
+  reattach: (id: number) => boolean;
+  setLevel: (next: Level) => void;
+  step: (g?: FractureGate) => void;
+  halfBounds: (w: number, h: number, angle: number) => { hw: number; hh: number; };
+  upperEdge: (x: number, y: number, w: number, h: number, angle: number) => (readonly [number, number])[];
+  surfaces: () => PropSurface[];
+  push: (id: number, speed: number) => void;
+  state: (prop: Prop) => PropState;
+  supports: () => [number, number][];
+  bounds: (id: number) => { x: number; y: number; w: number; h: number; };
+};
+
+/** The host's own operations (used by every module). */
+export const installHost = (host: Host, opts: PhysicsOptions): void => {
+  host.note = (marker: `ww-preview-sim-${string}`): void => { host.previewRan.add(marker); };
+  /** One fixed step of 1/60 s. */
+  host.step = (g?: FractureGate): void => {
+    host.open(g);
+    host.stepCount++;
+    host.syncStatics();
+    // A carried prop has to stop where it was taken to: its velocity holds for one step only.
+    for (const prop of host.props.values()) {
+      const c = prop.body.getPosition();
+      host.posesAtStepStart.set(prop.id, { now: { x: px(c.x), y: px(c.y), angle: prop.body.getAngle() }, prev: host.posesAtStepStart.get(prop.id)?.now });
+      const v = prop.body.getLinearVelocity();
+      const center = prop.body.getWorldCenter();
+      host.velocityAtStepStart.set(prop.id, { x: px(v.x), y: px(v.y), omega: prop.body.getAngularVelocity(),
+        cx: px(center.x), cy: px(center.y) });
+    }
+    host.world.step(FIXED_DT, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
+    host.strikeWithProps();
+    host.fractureLoose();
+    // Limit physical angular velocity, not just the drawn angle. The same
+    // contact pose is used for collisions and rendering; other props are unchanged.
+    const spinCap = opts.pieces?.maxSpinRadS;
+    if (spinCap !== undefined && Number.isFinite(spinCap) && spinCap > 0) {
+      for (const c of host.compounds.values()) if (c.loose) {
+        const spin = c.body.getAngularVelocity();
+        if (Math.abs(spin) > spinCap) c.body.setAngularVelocity(Math.sign(spin) * spinCap);
+      }
+    }
+    for (const prop of host.props.values()) {
+      if (prop.mode !== "carried" && prop.body.isAwake()) host.catchOnLine(prop);
+    }
+    for (const prop of host.props.values()) {
+      if (prop.mode === "carried") { prop.body.setLinearVelocity({ x: 0, y: 0 }); prop.body.setAngularVelocity(0); }
+      else prop.mode = prop.body.isAwake() ? "flying" : "resting"; // a resting prop another one knocks flies again
+    }
+  };
+};
+
+/** The host's state and listeners, in their original order, once every module has installed its operations. */
+export const initHost = (host: Host, opts: PhysicsOptions): void => {
+  host.physics = opts.physics;
+  host.rng = opts.rng;
+  host.level = opts.level;
+  host.world = new World({ gravity: { x: 0, y: m(opts.gravityPx) }, allowSleep: true });
+  host.speedCapPx = Math.min(host.physics.throwSpeedMax, SPEED_CAP_EM_S * host.level.contentEmPx);
+  host.props = new Map<number, Prop>();
+  host.nextId = 1;
+  // Preview paths that ran, by marker: string literals inside each PREVIEW path, so a p1
+  // build that still carries one fails the release-marker gate (tools/gates/physics-preview.ts).
+  host.previewRan = new Set<string>();
+  host.walls = host.makeWalls();
+  /** Static bodies by "platform:id" / "solid:id". */
+  host.statics = new Map<string, Body>();
+  host.platformSpans = new Map<string, [number, number][]>();
+  host.staticsWanted = 0;
+  host.holesSeen = host.level.holesVersion();
+  // One-way platforms: whether a contact counts is decided once, when it begins, from
+  // where the prop is then: on top of the line (its bottom, over the line's span, at
+  // or above it within the tolerance) or not. The decision holds until the contact
+  // ends (Box2D's one-way pattern). Deciding again at every step let a prop that came
+  // on top lose the line mid-contact: one tipping at a line's end, its corner hanging
+  // past the end and below the line, or one whose corner met the line's end from the
+  // side and sank 2.5 px into it the next step (slice 3f).
+  host.onTop = new Map<Contact, boolean>();
+  /** Each prop's pose when the current step began, and when the one before began. */
+  host.posesAtStepStart = new Map<number, { now: Pose; prev: Pose | undefined }>();
+  /** Each prop's velocity when the current step began, px/s (a strike's velocity at contact, L4). */
+  host.velocityAtStepStart = new Map<number, { x: number; y: number; omega: number; cx: number; cy: number }>();
+  host.hits = [];
+  host.stepCount = 0;
+  /** Each prop's last hit: what it hit and at which step. */
+  host.lastHit = new Map<number, { key: string; step: number }>();
+  host.world.on("begin-contact", (contact: Contact) => {
+    if (host.pieceContact(contact)) return;
+    const top = host.propOnTop(contact);
+    if (top !== null) host.onTop.set(contact, top);
+    host.hitOf(contact, top);
+  });
+  host.world.on("end-contact", (contact: Contact) => {
+    host.onTop.delete(contact);
+  });
+  host.world.on("pre-solve", (contact: Contact) => {
+    let top = host.onTop.get(contact);
+    if (top === undefined) {
+      const now = host.propOnTop(contact);
+      if (now === null) return;
+      top = now;
+      host.onTop.set(contact, top);
+    }
+    if (!top) contact.setEnabled(false);
+  });
+  host.compounds = new Map<number, Compound>();
+  // Replaced as a whole by the live-zone admission pass. A missing ID is
+  // unknown, never evidence of a destroyed support; null is explicit absence.
+  host.supportOf = new Map<number, SupportNetwork>();
+  host.containmentOf = new Map<number, MatterContainment>();
+  host.pieceEvents = [];
+  /** This call's gate, and what's left of its budget (spent as compounds come off and split). */
+  host.gate = OPEN_GATE;
+  host.budgetLeft = { bodies: Infinity, atoms: Infinity, rects: Infinity };
+  host.capacityDemand = null;
+  host.reservedRectGroups = new Set<string>();
+  // Props meeting attached words (sensors): noted in the solver's callback, struck after the step (L4, L5).
+  host.sensorMeets = new Set<number>();
+  // Contact impulses on loose compounds, for their fracture (L3).
+  host.contactLoads = new Map<number, { x: number; y: number; jx: number; jy: number }[]>();
+  host.world.on("post-solve", (contact: Contact, impulse) => {
+    if (host.compounds.size === 0) return;
+    const fa = contact.getFixtureA();
+    const fb = contact.getFixtureB();
+    const wm = contact.getWorldManifold(null);
+    if (!wm) return;
+    const count = contact.getManifold().pointCount;
+    ([[fa, -1], [fb, 1]] as const).forEach(([f, sign]) => {
+      const d = f.getUserData() as PropData | null;
+      if (d === null || !("prop" in d)) return;
+      const c = host.compounds.get(d.prop);
+      if (!c || !c.loose || c.atoms.length < 2) return;
+      const list = host.contactLoads.get(c.id) ?? [];
+      for (let i = 0; i < count; i++) {
+        const jn = impulse.normalImpulses[i] ?? 0;
+        const pt = wm.points[i];
+        if (!pt || !(jn > 0)) continue;
+        // The normal points from A to B: B is pushed along it, A against it.
+        // The solver's tangent is (normal.y, -normal.x). Include friction
+        // for P2's axial load; P1 keeps its original normal-only behavior.
+        const jt = c.atoms.some((a) => a.material.axialSpeed !== undefined) ? (impulse.tangentImpulses[i] ?? 0) : 0;
+        list.push({ x: px(pt.x), y: px(pt.y), jx: px(sign * (wm.normal.x * jn + wm.normal.y * jt)), jy: px(sign * (wm.normal.y * jn - wm.normal.x * jt)) });
+      }
+      host.contactLoads.set(c.id, list);
+    });
+  });
+};
