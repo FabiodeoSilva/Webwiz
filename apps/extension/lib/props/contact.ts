@@ -43,8 +43,4 @@ export const installContact = (host: Host, _o: PropsOptions): void => {
   };
   /** This step's prop surfaces for the wizard (ADR-023, decision 3); carried props aren't any. */
   host.surfaces = (): PropSurface[] => host.physics?.surfaces() ?? [];
-  /** The wizard landed on a prop: it wobbles. */
-  host.landedOn = (body: number, speed: number): void => {
-    host.physics?.push(body, speed);
-  };
 };

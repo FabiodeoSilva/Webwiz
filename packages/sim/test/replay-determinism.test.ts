@@ -2,9 +2,9 @@
 // Fixture geometry/tuning comes from the proven P1 kick scene, independently of live balance changes.
 import { describe, expect, it } from "vitest";
 import { seededRng, type Command } from "@webwiz/protocol";
-import type { PiecePhysics, PropPhysics } from "@webwiz/content";
+import type { JayMatter, PiecePhysics, PropPhysics } from "@webwiz/content";
 import { FIXED_DT, createWorld, createPhysics, createSwarm, createMelee, createDropWatch,
-  createLandingJudge, fixedSteps, kickRecord, loadOf, watchDrop, meleePoint, MELEE_TOTAL_TICKS, step, stepCombat, type NewAtom, type PieceEvent, type StrikeResult } from "../src/index.js";
+  createLandingJudge, fixedSteps, jayBodyOf, kickRecord, loadOf, watchDrop, meleePoint, MELEE_TOTAL_TICKS, step, stepCombat, type NewAtom, type PieceEvent, type StrikeResult } from "../src/index.js";
 import { TUNING, level } from "./support/movement.js";
 import { assertReplay, firstDivergence, snapshot, type Frame } from "./support/replay-trace.js";
 
@@ -27,6 +27,7 @@ const PIECES: PiecePhysics = {
   hardLandingDropPx: 270,
 };
 const DENSITY = PROPS.density.word;
+const MATTER: JayMatter = { jayMassKg: 70, pushMassKg: 32, strainFactor: 3, supportSpeed: 30, hitImpulse: 200, supportAngleDeg: 40 };
 // The wizard as the game has him: 54 px wide, one air jump.
 const WIZ = { ...TUNING, wizardWidth: 54, airJumps: 1 };
 
@@ -74,7 +75,8 @@ const run = (seed: number, cadence: readonly number[], input = tape()) => {
   const world = createWorld(lv, { ...WIZ, bugSpawnEvery: 0.75, spiderSpawnEvery: 1.3 }, { x: 300, y: FLOOR - WIZ.wizardHeight });
   const random = { physics: 0, combat: 0 };
   const pRng = seededRng(seed), cRng = seededRng(seed ^ 0x52A1);
-  const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: () => { random.physics++; return pRng(); }, pieces: PIECES });
+  const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: () => { random.physics++; return pRng(); }, pieces: PIECES, jay: MATTER });
+  world.matter = MATTER;
   for (let line = 0; line < LINE_TOPS.length; line++) physics.addCompound(words.filter(w => w.line === line));
   const byKey = new Map(words.map(w => [w.key, w]));
   const holes: { key: string; id: number }[] = [];
@@ -110,12 +112,13 @@ const run = (seed: number, cadence: readonly number[], input = tape()) => {
   const tick = (commands: Command[]) => {
     events.length = strikes.length = 0;
     const before = { ...world.wizard };
-    physics.bear(loadOf(world, 70)); // his weight on what he stands on (ADR-029, decision 5)
+    physics.setJay(jayBodyOf(world.wizard)); // ADR-029: his body, his weight, then the report
+    physics.bear(loadOf(world, MATTER.jayMassKg));
     physics.step();
     settle();
     world.surfaces = physics.surfaces();
+    world.contacts = physics.jayContacts();
     const movement = step(world, commands, FIXED_DT);
-    for (const e of movement) if (e.t === "landedOnProp") physics.push(e.prop, e.speed);
     watchDrop(watch, world.wizard);
     const hitters = physics.props().filter(p => p.mode === "flying").map(p => ({ x: p.x - p.w / 2, y: p.y - p.h / 2, w: p.w, h: p.h, speed: Math.hypot(p.vx, p.vy) }));
     const combat = stepCombat(world, swarm, melee, commands, before, { x: 0, y: 0, w: lv.width, h: lv.height }, () => { random.combat++; return cRng(); }, FIXED_DT, hitters, true);

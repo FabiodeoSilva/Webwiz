@@ -31,7 +31,7 @@ const scene = (weight: boolean) => {
     if (weight) physics.bear(loadOf(world, JAY_KG));
     physics.step();
     world.surfaces = physics.surfaces();
-    for (const e of step(world, commands, FIXED_DT)) if (e.t === "landedOnProp") physics.push(e.prop, e.speed);
+    step(world, commands, FIXED_DT);
   };
   const rule = () => physics.props().find((p) => p.id === id)!;
   return { world, physics, id, tick, rule };
@@ -54,7 +54,7 @@ describe("Jay's weight (ADR-029, decision 5)", () => {
     expect(tilt(s.rule())).toBeLessThan(-30); // now the right end is down
   });
 
-  it("without his weight (the path before ADR-029), the same rule doesn't move while he stands on its end", () => {
+  it("without his weight, the same rule doesn't move while he stands on its end", () => {
     const s = scene(false);
     for (let i = 0; i < steps(0.5); i++) s.tick();
     expect(groundOf(s.world.wizard)).toMatchObject({ kind: "prop", id: s.id });
@@ -103,7 +103,7 @@ describe("Jay's weight (ADR-029, decision 5)", () => {
       physics.bear(loadOf(world, JAY_KG));
       physics.step();
       world.surfaces = physics.surfaces();
-      for (const e of step(world, [], FIXED_DT)) if (e.t === "landedOnProp") physics.push(e.prop, e.speed);
+      step(world, [], FIXED_DT);
     }
     expect(groundOf(world.wizard)).toMatchObject({ kind: "prop", id: top });
     const [u, t] = [under, top].map((id) => physics.props().find((p) => p.id === id)!);

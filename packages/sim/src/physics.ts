@@ -29,6 +29,7 @@ import { installRetirement } from "./physics/retirement.js";
 import { installContact } from "./physics/contact.js";
 import { installBodies } from "./physics/bodies.js";
 import { installStructure } from "./physics/structure.js";
+import { installJay } from "./physics/jay.js";
 export { PX_PER_M } from "./matter.js";
 export { MAX_HITS, HIT_REPEAT_STEPS } from "./physics/host.js";
 export type { PropMode, PropState, Hit, PropMatter, NewProp, NewAtom, AtomState, MatterState, PieceEvent, StrikeRecord, StrikeResult, PhysicsOptions, FractureGate } from "./physics/host.js";
@@ -43,6 +44,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
   installContact(host, opts);
   installBodies(host, opts);
   installStructure(host, opts);
+  installJay(host, opts);
   initHost(host, opts);
   return {
     setLevel: host.setLevel,
@@ -57,7 +59,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
     removeProp: host.removeProp,
     step: host.step,
     surfaces: host.surfaces,
-    push: host.push,
+    setJay: host.setJay,
+    jayContacts: host.jayContacts,
     bear: host.bear,
     addCompound: host.addCompound,
     activateMatter: host.activateMatter,

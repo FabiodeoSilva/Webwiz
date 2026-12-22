@@ -22,7 +22,7 @@ import { graphemeStarts, previewAt, type Reading } from "@webwiz/adapters";
 import { ABILITIES, type GrabGranularity, type PiecePhysics } from "@webwiz/content";
 import type { Item, ObjectId } from "@webwiz/protocol";
 import type { PageBox, PageLook, PropLook, DebrisViewport } from "@webwiz/render";
-import type { Hit, Hitter, JayLoad, Level, PropSurface, StrikeRecord, StrikeResult, Wizard } from "@webwiz/sim";
+import type { Hit, Hitter, JayBody, JayContact, JayLoad, Level, PropSurface, StrikeRecord, StrikeResult, Wizard } from "@webwiz/sim";
 import { healOnEpoch } from "./piece-heal";
 import { previewModules } from "./preview";
 import { REACH_PX, type Press, itemLook, type PropsStatus, type LinkProp, type PropsOptions, TOO_HEAVY, createHost } from "./props/host";
@@ -171,7 +171,6 @@ export const createProps = (o: PropsOptions) => {
      * off leaves the page in this same call (absorb), so a judged landing sees the hole.
      */
     strike: (r: StrikeRecord): StrikeResult => host.strike(r),
-    unifiedContacts: () => __PHYSICS_PREVIEW__ && o.containmentFrames === true,
     /** The live pieces' tuning (play computes the strikes with it); null when no word is live. */
     pieceTuning: (): PiecePhysics | null => o.pieces ?? null,
     /** A word's density (the live words' mass per area, for a landing's strike mass). */
@@ -182,8 +181,10 @@ export const createProps = (o: PropsOptions) => {
     hitters: (): Hitter[] => host.hitters(),
     /** This step's prop surfaces for the wizard (ADR-023, decision 3); carried props aren't any. */
     surfaces: (): PropSurface[] => host.surfaces(),
-    /** The wizard landed on a prop: it wobbles. */
-    landedOn: (body: number, speed: number): void => host.landedOn(body, speed),
+    /** His body for the next step: a kinematic box the solver meets dynamic matter with (ADR-029, decision 2). */
+    setJay: (body: JayBody | null): void => host.physics?.setJay(body),
+    /** What his body touched in the last step, for the controller (decision 4). */
+    jayContacts: (): readonly JayContact[] => host.physics?.jayContacts() ?? [],
     /** His weight on the body he stands on, for the next step (ADR-029, decision 5). */
     bear: (load: JayLoad | null): void => host.physics?.bear(load),
     /**

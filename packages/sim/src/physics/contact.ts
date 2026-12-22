@@ -328,13 +328,6 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     return { hit: "prop", id, at, impulse: j };
   };
   host.strikeNow = (r: StrikeRecord, mode: "manual" | "sensor" = "manual"): StrikeResult => {
-    if (r.supportProp) {
-      const { id, fixture, at, normal } = r.supportProp;
-      const p = host.props.get(id);
-      if (mode !== "manual" || !p || p.mode === "carried" ||
-          (fixture !== undefined && !host.compounds.get(id)?.atoms.some(a => a.key === fixture))) return { hit: "none" };
-      return host.hitProp(id, at, normal, r, () => {});
-    }
     const grow = r.half ?? { x: 0, y: 0 };
     type Target = { kind: "solid"; id: number; box: Box2 } | { kind: "prop"; id: number; box: Box2 } | { kind: "piece"; c: Compound; k: number; box: Box2 };
     let best: { t: number; nx: number; ny: number; target: Target } | null = null;
