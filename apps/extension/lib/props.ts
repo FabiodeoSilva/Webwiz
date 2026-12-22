@@ -39,6 +39,7 @@ import {
 import { JAY_CARRY_PX, createDebrisRenderer, planDebrisSurface, createPropView, isImageUrl, setPageLook, type DocumentLayer, type PageBox, type PageLook, type PropLook, type PropView, type DebrisAtom, type DebrisStats, type DebrisViewport } from "@webwiz/render";
 import { createPhysics, groundOf, type ClassifierRule, type FractureGate, type Hit, type Hitter, type Level, type Physics, type Platform, type Solid, type PropSurface, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
 import { createHoles, type HolesStatus } from "./holes";
+import { createGrabHistory, type GrabRecord } from "./grab-history";
 import { publishBody, publishCohorts } from "./fracture";
 import { commitDebrisPaint, rasterDebris } from "./debris-routing";
 import { claimGrab, createLedger, type Interval } from "./ledger";
@@ -172,7 +173,7 @@ export type PropObserver = {
   anchorNear(x: number, y: number): Anchor | null;
 };
 
-export type GrabRecord = { obj: ObjectId; kind: string; requestedAt: number; answeredAt: number | null; granted: boolean | null };
+export type { GrabRecord };
 
 export type PropsStatus = {
   /**
@@ -199,12 +200,15 @@ export type PropsStatus = {
     /** How it draws: its picture, or text (an image saved without one draws its file name). */
     look: "image" | "text" | null;
   }[];
+  /** Most recent grab requests; counts include evicted diagnostics. */
   grabs: GrabRecord[];
   releaseFailures: number;
   capacityRefusals: number;
   containmentEnabled: boolean;
   /** The physics preview modules that ran ("ww-preview-<kind>"): always empty in a p1 build. */
   preview: string[];
+  grabTotal: number;
+  grabsDropped: number;
   /** The prop in hand last drawn: over how many frames, and how far it drifted from its place over the drawn wizard, px. */
   carry: { frames: number; maxDriftPx: number } | null;
   statics: { alive: number; wanted: number };
@@ -338,7 +342,7 @@ export const createProps = (o: PropsOptions) => {
     return n;
   };
   const props = new Map<ObjectId, Prop>();
-  const grabs: GrabRecord[] = [];
+  const grabHistory = createGrabHistory();
   let reading: Reading | null = null;
   let physics: Physics | null = null;
   let level: Level | null = null;
@@ -674,8 +678,7 @@ export const createProps = (o: PropsOptions) => {
 
   /** grab.request → grab.granted: only then is anything lifted. */
   const request = (prop: Prop, first: boolean) => {
-    const record: GrabRecord = { obj: prop.obj, kind: prop.snapshot.kind, requestedAt: o.now(), answeredAt: null, granted: null };
-    grabs.push(record);
+    const record = grabHistory.begin(prop.obj, prop.snapshot.kind, o.now());
     const originalReading=first && prop.target ? readingOf(prop) : null;
     const sourceCurrent=originalReading && prop.target
       ? captureGrabSource(prop.target,originalReading,prop.outside?o.doc.body:o.root) : null;
@@ -1661,7 +1664,7 @@ export const createProps = (o: PropsOptions) => {
       containmentEnabled: __PHYSICS_PREVIEW__ && o.containmentFrames === true,
       /** The physics preview modules that ran: always empty in a p1 build. */
       preview: previewModules(),
-      grabs: grabs.map((g) => ({ ...g })),
+      ...grabHistory.snapshot(),
       carry: carryDrift ? { frames: carryDrift.frames, maxDriftPx: carryDrift.max } : null,
       statics: physics?.statics() ?? { alive: 0, wanted: 0 },
       holes: holes.status(),
