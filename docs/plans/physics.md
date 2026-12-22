@@ -264,3 +264,17 @@ ADR-031's planes for matter: `physics/planes.ts`. Jay's limbs (PL1, PL4, PL5), B
 - **A carried hollow shell** takes the loose matter whose centre is in its box into Near at each carry step, so cargo rides in it and can spill. Spilled cargo returns to Play once its spot is clear.
 - **Behaviour change:** an item let go above his head, with its spot clear, now enters Play and lands on him. Before, it fell through him to the floor. ADR-029's let-go test lost that case.
 - **E2e: `prop-text`'s copy check.** Its `dropCarried` (e2e builds only) lets go in place, and that place is the carry pose above his head. With its spot clear, the word now rests on his head (the behaviour change above, kept by the architect's ruling) and falls when he steps away. The test now copies the word where it rests after he moves, not where it was dropped. Real put-downs go to a chosen spot, and throws leave with speed.
+
+## P2 A6, step 2: the kick's boot (2026-12-22)
+
+The architect's ruling 3, as built:
+
+- **The boot is a body.** For the kick's active steps only (`GROUND_KICK.startupTicks` to `startupTicks + activeTicks − 1`), a kinematic box in Play meets loose matter through the solver. It reaches from the front of his body to the sweep's reach (`reachBeyondBodyPx + kickReachPx`), from his foot's tolerance above the floor down to 1 px above it (`BOOT_CLEAR_PX`), and moves at the sweep's velocity (`kickSpeed` plus his own, lifted by `kickLift`). Its category is his (GROUP_JAY), so only loose Play matter meets it: held items in Near, Fore matter and attached pieces never do.
+- **Posed in sim, never by the extension.** The pure function `bootOf(wizard, melee, pieces)` poses the boot. The extension passes only the kick's state, through `physics.setKick(wizard, melee)`, before each step. Outside the active steps, `setKick` destroys the body.
+- **The sweep loads attached material only.** `kickRecord` carries `attachedOnly`, and the strike skips loose props as targets. The support exclusion (`ignoreProp`) is gone: the 1 px clearance keeps the boot off what he stands on. With no lift, a boot that dips 2 px into his support drags it, and the new zero-lift case of the "does not propel the rule" test catches that.
+- **Timing data.** The ruling puts the kick's timing data in content, but sim may import content for types only. So the window comes from `GROUND_KICK` (sim's melee data, also the controller's timing), and the reach, speed, lift, friction and restitution come from content's `PiecePhysics`. This is a builder decision: moving `GROUND_KICK` into content means passing it into sim, the way the support angle arrives.
+- **Tests.**
+  - PL4: the boot exists in the active steps only, from his front, facing both ways. No boot body survives the strike (the body count is unchanged). It shoves a loose word, the sweep passes loose matter, and the sweep breaks an attached word.
+  - PL1 and PL5: carrying low, at his shins, he walks into a word and a crate, turns, and walks back. The held item stays in Near, with no contact across planes (`crossPlaneContacts`), no contact with him, and I12 clean.
+  - Plants, all caught: the boot is never destroyed; the sweep hits loose props; the window is one step long; Near and Play meet both ways; the boot has no velocity; the boot dips 2 px into his support.
+- **For the owner in α.** A kinematic boot shoves loose matter of any mass at boot speed; before, the kick struck as 2 kg. The boot's body also keeps his support awake for a moment after a kick (no motion).

@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { seededRng, type Command } from "@webwiz/protocol";
 import type { JayMatter, PiecePhysics, PropKind, PropPhysics } from "@webwiz/content";
-import { FIXED_DT, createPhysics, type FractureGate, type StrikeRecord, createWorld, groundOf, jayBodyOf, loadOf, onGround, step, type StepEvent } from "../src/index.js";
+import { FIXED_DT, GROUND_KICK, createMelee, createPhysics, type FractureGate, kickRecord, type Melee, type StrikeRecord, createWorld, groundOf, jayBodyOf, loadOf, onGround, step, type StepEvent } from "../src/index.js";
 import { TUNING, level } from "./support/movement.js";
 
 const PROPS: PropPhysics = { density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 }, friction: 0.6, restitution: 0, throwSpeedMax: 1400, throwSpin: 0, staticMarginPx: 160, maxStaticBodies: 300, maxDynamicProps: 150, hitSpeedMin: 150 };
@@ -269,6 +269,92 @@ describe("ADR-029: Jay meets matter through the solver", () => {
     s.tick([{ t: "move", x: -1 }]);
     for (let i = 0; i < steps(1.5); i++) s.tick();
     expect(s.prop(id).x, "he pushes it").toBeLessThan(x0 - 20);
+  });
+
+  it("PL4: the kick's boot is a body in Play for the strike's steps only: it shoves loose matter through the solver, the sweep breaks attached words only, and no boot survives", () => {
+    const PIECES: PiecePhysics = { maxPieces: 200, zoneHalfW: 260, zoneHalfH: 120, zoneMovePx: 80, attachSpeed: 900, cohesionSpeed: 450, minAreaPx2: 720, neighbourGapEm: 1, kickMass: 2, kickSpeed: 700, kickLift: 0.35, kickReachPx: 7, strikeRestitution: 0.2, strikeFriction: 0.6, hardLandingDropPx: 270 };
+    const gate: FractureGate = { admissible: { has: () => true }, budget: { bodies: Infinity, atoms: Infinity } };
+    const LINE = 1000;
+    for (const facing of [1, -1] as const) {
+      const lv = level({ width: 2000, height: FLOOR, platforms: [{ x0: 100, x1: 1100, y: LINE, blockId: 0, charStart: 0, charEnd: 50, kind: "line" }] });
+      const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(7), jay: MATTER, pieces: PIECES });
+      const world = createWorld(lv, WIZ, { x: 500, y: LINE - WIZ.wizardHeight });
+      world.matter = MATTER;
+      const front = facing === 1 ? 500 + WIZ.wizardWidth : 500;
+      // A loose word on the line at his boot, and an attached word just past it on the other side's mirror.
+      const loose = physics.addProp({ kind: "word", x: front + facing * 10, y: LINE - 8, w: 16, h: 15 })!;
+      physics.placeProp(loose, front + facing * 10, LINE - 8);
+      const melee: Melee = createMelee();
+      const tick = () => {
+        physics.setJay(jayBodyOf(world.wizard));
+        physics.setKick(world.wizard, melee);
+        physics.bear(loadOf(world, MATTER.jayMassKg));
+        physics.step(gate);
+        world.surfaces = physics.surfaces();
+        world.contacts = physics.jayContacts();
+        step(world, [], FIXED_DT);
+      };
+      for (let i = 0; i < 30; i++) tick();
+      expect(physics.boot(), "no boot before a kick").toBeNull();
+      const bodies = physics.bodyCount();
+      const x0 = physics.props().find((p) => p.id === loose)!.x;
+      // A kick, tick by tick: the boot exists in its active steps only, posed from the kick's timing.
+      melee.active = { tick: 0, facing, struck: false };
+      const seen: number[] = [];
+      for (let t = 0; t < GROUND_KICK.startupTicks + GROUND_KICK.activeTicks + GROUND_KICK.recoveryTicks; t++) {
+        melee.active.tick = t;
+        tick();
+        const b = physics.boot();
+        if (b) seen.push(t);
+        if (b) expect(facing === 1 ? b.x - b.w / 2 : b.x + b.w / 2, `tick ${t}: from his front`).toBeCloseTo(front, 5);
+        expect(physics.planeViolations()).toEqual([]);
+      }
+      melee.active = null;
+      tick();
+      expect(seen, "the strike's active steps").toEqual(Array.from({ length: GROUND_KICK.activeTicks }, (_, i) => GROUND_KICK.startupTicks + i));
+      expect(physics.boot(), "no boot survives the strike").toBeNull();
+      expect(physics.bodyCount(), "no boot body left in the world").toBe(bodies);
+      expect((physics.props().find((p) => p.id === loose)!.x - x0) * facing, "the boot shoves the loose word through the solver").toBeGreaterThan(4);
+      // The sweep's record loads attached material only: a loose prop is not its target.
+      const record = kickRecord(world.wizard, { active: { tick: GROUND_KICK.startupTicks, facing, struck: false }, buffered: 0 }, PIECES)!;
+      expect(record.attachedOnly).toBe(true);
+      physics.placeProp(loose, front + facing * 6, LINE - 8);
+      for (let i = 0; i < 30; i++) tick();
+      expect(physics.strike(record, gate).hit, "the sweep passes loose matter").not.toBe("prop");
+      // An attached word at his boot: the sweep breaks it.
+      physics.removeProp(loose);
+      physics.addCompound([{ key: "0:0", x: front + facing * 8, y: LINE - 8, w: 16, h: 15 }]);
+      for (let i = 0; i < 5; i++) tick();
+      expect(physics.strike(record, gate).hit, "the sweep breaks an attached word").toBe("piece");
+    }
+  });
+
+  it("PL1 and PL5: carrying in Near, he walks through loose matter and turns, and the held item meets nothing in Play", () => {
+    const s = scene({ jayX: 500, boxes: [
+      { kind: "word", x: 700, y: FLOOR - 8, w: 47, h: 15 },
+      { kind: "crate", x: 820, y: FLOOR - 30, w: 40, h: 60 },
+      { kind: "word", x: 380, y: FLOOR - 8, w: 47, h: 15 },
+    ] });
+    s.tick();
+    const w = s.world.wizard;
+    // Held low, at his shins, so it sweeps through the words on the floor as he walks.
+    const hand = () => ({ x: w.x + w.w / 2 + w.facing * 34, y: w.y + w.h - 25 });
+    const held = s.physics.addProp({ kind: "image", x: hand().x, y: hand().y, w: 60, h: 40 })!;
+    s.physics.carry(held, hand().x, hand().y);
+    const walk = (x: -1 | 1, n: number) => {
+      s.tick([{ t: "move", x }]);
+      for (let i = 0; i < n; i++) {
+        s.physics.carry(held, hand().x, hand().y); // the hand follows him (PL5: through the turn)
+        s.tick();
+        expect(s.prop(held).plane, `step ${i}: held in Near`).toBe("near");
+        expect(s.physics.crossPlaneContacts(), `step ${i}: no contact across planes`).toEqual([]);
+        expect(s.world.contacts.some((c) => c.id === held), `step ${i}: the held item never meets him`).toBe(false);
+        expect(s.physics.planeViolations()).toEqual([]);
+      }
+    };
+    walk(1, steps(1.2)); // into the word and the crate ahead
+    walk(-1, steps(2)); // he turns: the hand swings through his body, and on to the word behind
+    walk(1, steps(0.4)); // and back
   });
 
   it("PL3: a throw from his hand enters Play at release and hits matter in Play", () => {

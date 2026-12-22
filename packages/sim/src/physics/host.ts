@@ -8,7 +8,9 @@ import type { Accel } from "../fields.js";
 import { SPEED_CAP_EM_S } from "@webwiz/protocol";
 import { type ContactNormal } from "../contact.js";
 import type { Level } from "../level.js";
-import { FIXED_DT, type JayBody, type JayContact, type JayLoad, type PropSurface } from "../world.js";
+import { FIXED_DT, type JayBody, type JayContact, type JayLoad, type PropSurface, type Wizard } from "../world.js";
+import type { BootPose } from "../impacts.js";
+import type { Melee } from "../melee.js";
 
 import { type Cavity, type MatterContainment } from "../containment.js";
 import type { Plane } from "./planes.js";
@@ -95,7 +97,7 @@ export type PieceEvent =
  * takes the reaction.
  */
 export type StrikeRecord = {
-  supportSolid?: number; from: { x: number; y: number }; to: { x: number; y: number }; v: { x: number; y: number }; mass: number; half?: { x: number; y: number }; prop?: number; /** A support excluded from a forward kick, not the striker. */ ignoreProp?: number };
+  supportSolid?: number; from: { x: number; y: number }; to: { x: number; y: number }; v: { x: number; y: number }; mass: number; half?: { x: number; y: number }; prop?: number; /** The kick's sweep: it loads attached material only, and passes loose matter (its boot's body meets that). */ attachedOnly?: true };
 export type StrikeResult =
   | { hit: "none" }
   | { hit: "solid"; id: number; at: { x: number; y: number } }
@@ -313,6 +315,12 @@ export type Host = {
   jayImpulses: Map<Contact, number>;
   setJay: (b: JayBody | null) => void;
   isJayContact: (c: Contact) => boolean;
+  /** The kick's boot (ADR-031, ruling 3): a kinematic body in Play for the strike's steps only. */
+  boot: Body | null;
+  bootPose: BootPose | null;
+  setKick: (w: Wizard, melee: Melee) => void;
+  isBootContact: (c: Contact) => boolean;
+  crossPlaneContacts: () => string[];
   jayPreSolve: (c: Contact) => void;
   jayContacts: () => JayContact[];
   // Planes (ADR-031, `planes.ts`).
@@ -383,6 +391,8 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
   host.jayLoad = null;
   host.jay = null;
   host.jaySize = null;
+  host.boot = null;
+  host.bootPose = null;
   host.jayVelocity = { x: 0, y: 0 };
   host.jayImpulses = new Map<Contact, number>();
   host.world = new World({ gravity: { x: 0, y: m(opts.gravityPx) }, allowSleep: true });
@@ -417,7 +427,7 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
   /** Each prop's last hit: what it hit and at which step. */
   host.lastHit = new Map<number, { key: string; step: number }>();
   host.world.on("begin-contact", (contact: Contact) => {
-    if (host.isJayContact(contact)) return; // his contacts are his report's (ADR-029)
+    if (host.isJayContact(contact) || host.isBootContact(contact)) return; // his contacts are his report's (ADR-029)
     if (host.pieceContact(contact)) return;
     const top = host.propOnTop(contact);
     if (top !== null) host.onTop.set(contact, top);
@@ -428,6 +438,7 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
   });
   host.world.on("pre-solve", (contact: Contact) => {
     if (host.isJayContact(contact)) return host.jayPreSolve(contact);
+    if (host.isBootContact(contact)) return; // the boot meets loose matter as a body (ADR-031, ruling 3)
     let top = host.onTop.get(contact);
     if (top === undefined) {
       const now = host.propOnTop(contact);

@@ -347,7 +347,7 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     const y1 = Math.max(r.from.y, r.to.y) + grow.y;
     for (const s of host.level.solidsIn(x0, y0, x1, y1)) consider({ kind: "solid", id: s.id, box: { x: s.x + s.w / 2, y: s.y + s.h / 2, w: s.w, h: s.h, angle: 0 } });
     for (const prop of [...host.props.values()].sort((a, b) => a.id - b.id)) {
-      if (prop.id === r.prop || prop.id === r.ignoreProp || prop.plane !== "play") continue;
+      if (r.attachedOnly || prop.id === r.prop || prop.plane !== "play") continue;
       const c = host.compounds.get(prop.id);
       if (c) for (const a of c.atoms) consider({ kind: "prop", id: prop.id, box: host.atomBox(c, a) });
       else {

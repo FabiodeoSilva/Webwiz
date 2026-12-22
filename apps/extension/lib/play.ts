@@ -386,6 +386,7 @@ export const startPlay = (o: PlayOptions) => {
       // the controller then reads this step's prop surfaces (ADR-023, decision 3).
       o.props.bear(loadOf(world, matter.jayMassKg));
       o.props.setJay(jayBodyOf(world.wizard));
+      o.props.setKick(world.wizard, melee);
       o.props.step(world.wizard, o.aim);
       world.surfaces = o.props.surfaces();
       world.contacts = o.props.jayContacts();

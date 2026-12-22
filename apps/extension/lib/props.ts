@@ -22,7 +22,7 @@ import { graphemeStarts, previewAt, type Reading } from "@webwiz/adapters";
 import { ABILITIES, type GrabGranularity, type JayMatter, type PiecePhysics } from "@webwiz/content";
 import type { Item, ObjectId } from "@webwiz/protocol";
 import type { PageBox, PageLook, PropLook, DebrisViewport } from "@webwiz/render";
-import type { Hit, Hitter, JayBody, JayContact, JayLoad, Level, PropSurface, StrikeRecord, StrikeResult, Wizard } from "@webwiz/sim";
+import type { Hit, Hitter, JayBody, JayContact, JayLoad, Level, Melee, PropSurface, StrikeRecord, StrikeResult, Wizard } from "@webwiz/sim";
 import { healOnEpoch } from "./piece-heal";
 import { previewModules } from "./preview";
 import { REACH_PX, type Press, itemLook, type PropsStatus, type LinkProp, type PropsOptions, TOO_HEAVY, createHost } from "./props/host";
@@ -183,6 +183,8 @@ export const createProps = (o: PropsOptions) => {
     surfaces: (): PropSurface[] => host.surfaces(),
     /** His body for the next step: a kinematic box the solver meets dynamic matter with (ADR-029, decision 2). */
     setJay: (body: JayBody | null): void => host.physics?.setJay(body),
+    /** The kick's boot for the next step, posed in sim from the kick's state (ADR-031, ruling 3). */
+    setKick: (w: Wizard, melee: Melee): void => host.physics?.setKick(w, melee),
     /** ADR-029's six values, live (the playtest panel); a physics made later starts from them. */
     setJayMatter: (next: JayMatter): void => {
       host.jayMatter = next;
