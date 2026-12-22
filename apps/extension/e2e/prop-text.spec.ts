@@ -64,10 +64,21 @@ const grabAndDrop = async (page: Page, sw: Worker, w: Found, kind: string) => {
  * reach ring a double click grabs a word (ADR-024, decision 1), so text is selected
  * outside it.
  */
-const copyAt = async (page: Page, sw: Worker, at: { x: number; y: number }) => {
-  const away = at.x > 640 ? at.x - 400 : at.x + 400;
-  await gameCall(sw, TOASTER, "placeWizard", { x: away, y: at.y - 80 });
+const copyAt = async (page: Page, sw: Worker, prop: { obj: string; at: { x: number; y: number } | null }) => {
+  const was = prop.at!;
+  const away = was.x > 640 ? was.x - 400 : was.x + 400;
+  await gameCall(sw, TOASTER, "placeWizard", { x: away, y: was.y - 80 });
   await expect.poll(async () => (await status(sw)).wizard.onGround).toBe(true);
+  // Let go above his head, it rested on him (ADR-031: its spot was clear) and falls when he
+  // steps away: copy it where it rests now.
+  const now = async () => (await status(sw)).props.props.find((p) => p.obj === prop.obj);
+  let at = (await now())!.at!;
+  await expect.poll(async () => {
+    const before = at;
+    await page.waitForTimeout(150);
+    at = (await now())!.at!;
+    return Math.hypot(at.x - before.x, at.y - before.y);
+  }, { timeout: 10_000 }).toBeLessThan(0.5); // still: where it rests now
   await page.evaluate((y) => window.scrollTo(0, y - 400), at.y);
   const view = await page.evaluate(() => ({ x: scrollX, y: scrollY }));
   await page.mouse.dblclick(at.x - view.x, at.y - view.y);
@@ -95,13 +106,13 @@ test.describe("debris canvas (preview)", () => {
     expect(word.style).toEqual({ ...plain.style, family: word.style!.family });
     expect(plain.style.family.replace(/["']/g, "")).toContain(word.style!.family.replace(/["']/g, "").split(",")[0]!.trim());
     expect(word.linked).toBe(false);
-    expect(await copyAt(page, serviceWorker, word.at!)).toBe(plain.text);
+    expect(await copyAt(page, serviceWorker, word)).toBe(plain.text);
 
     const linked = await findWord(page, ".mw-parser-output > p a[href^='/wiki/']:not([href*=':'])", "^[A-Za-z]{5,}$");
     const link = await grabAndDrop(page, serviceWorker, linked, "link");
     expect(link.linked).toBe(true);
     expect(link.style!.color).toBe(linked.style.color); // the link's own color
-    expect(await copyAt(page, serviceWorker, link.at!)).toBe(linked.text);
+    expect(await copyAt(page, serviceWorker, link)).toBe(linked.text);
 
     await toggleGame(serviceWorker, TOASTER);
     await expect.poll(() => serialize(page)).toBe(before);
@@ -121,7 +132,7 @@ test("a grab on a heading takes the word under the point, not the whole heading"
   const first = await findWord(page, ".mw-parser-output h2", "^[A-Za-z]{3,}(?= [A-Za-z])");
   const heading = await grabAndDrop(page, serviceWorker, first, "heading");
   expect(heading.style!.sizePx).toBeCloseTo(first.style.sizePx, 1);
-  expect(await copyAt(page, serviceWorker, heading.at!)).toBe(first.text);
+  expect(await copyAt(page, serviceWorker, heading)).toBe(first.text);
   await toggleGame(serviceWorker, TOASTER);
   await expect.poll(() => serialize(page)).toBe(before);
 });
