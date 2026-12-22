@@ -183,6 +183,7 @@ describe("P1 under the laws: live words as compound bodies", () => {
     expect(s.events).toEqual([]);
     expect(s.lines.flatMap((id) => s.physics.atoms(id!))).toEqual(before);
     expect(s.physics.pieceCount()).toEqual({ atoms: s.words.length, attached: LINE_TOPS.length, loose: 0 });
+    expect(s.physics.previewPaths()).toEqual([]); // p1 matter: progressive, no preview path
     checkLaws(s);
   });
 
@@ -765,6 +766,7 @@ describe("P1 under the laws: live words as compound bodies", () => {
     expect(p.vy).toBeLessThan(0); // and up
     s.ticks(12);
     expect(s.kicks).toHaveLength(1); // one kick, one strike
+    expect(s.physics.previewPaths()).toEqual([]); // a p1 break: progressive matter, no preview path
     checkLaws(s);
   });
 
