@@ -182,11 +182,17 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
    * centre of mass that is a torque: a rule across a support tips toward his end (T9).
    * Nothing on a held prop, or on matter that isn't dynamic.
    */
+  /** The most his weight presses a body with, as a multiple of its own mass (the solver's stable range). */
+  const LOAD_RATIO = 10;
   host.applyJayLoad = (): void => {
     const load = host.jayLoad;
     const prop = load ? host.props.get(load.id) : undefined;
     if (!load || !prop || prop.mode === "carried" || !prop.body.isDynamic() || load.points.length === 0) return;
-    const share = (load.massKg * host.world.getGravity().y) / load.points.length;
+    // The solver stays stable only within a mass ratio: on a body much lighter than him his
+    // weight is that body's LOAD_RATIO times its own, and a 70 kg wizard on a 0.5 kg word
+    // doesn't shove the stack under it apart.
+    const massKg = Math.min(load.massKg, LOAD_RATIO * prop.body.getMass());
+    const share = (massKg * host.world.getGravity().y) / load.points.length;
     for (const p of load.points) prop.body.applyForce({ x: 0, y: share }, { x: m(p.x), y: m(p.y) }, true);
   };
   host.state = (prop: Prop): PropState => {

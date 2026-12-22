@@ -85,4 +85,29 @@ describe("Jay's weight (ADR-029, decision 5)", () => {
     expect(load.points[0]!.x).toBeCloseTo(RULE.x0, 0);
     expect(load.points[1]!.x).toBeCloseTo(s.world.wizard.x + s.world.wizard.w, 6);
   });
+  it("on a word stacked on a word, his weight presses within the solver's range: the stack holds and he stays on top", () => {
+    // pieces.spec's case (CI on #214): a 70 kg wizard on a 0.5 kg word on another word.
+    const lv = level({ width: 1000, height: FLOOR });
+    const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(7) });
+    const put = (x: number, y: number, w: number) => {
+      const id = physics.addProp({ kind: "word", x, y, w, h: 17 })!;
+      physics.placeProp(id, x, y);
+      return id;
+    };
+    const under = put(500, FLOOR - 8.5, 27);
+    const top = put(500, FLOOR - 17 - 8.5, 35);
+    for (let i = 0; i < 30; i++) physics.step();
+    const world = createWorld(lv, WIZ, { x: 500 - WIZ.wizardWidth / 2, y: FLOOR - 34 - WIZ.wizardHeight - 2 });
+    world.surfaces = physics.surfaces();
+    for (let i = 0; i < steps(1.5); i++) {
+      physics.bear(loadOf(world, JAY_KG));
+      physics.step();
+      world.surfaces = physics.surfaces();
+      for (const e of step(world, [], FIXED_DT)) if (e.t === "landedOnProp") physics.push(e.prop, e.speed);
+    }
+    expect(groundOf(world.wizard)).toMatchObject({ kind: "prop", id: top });
+    const [u, t] = [under, top].map((id) => physics.props().find((p) => p.id === id)!);
+    expect(Math.abs(t!.x - u!.x)).toBeLessThan(5); // still stacked
+    expect(t!.y).toBeLessThan(u!.y - 10);
+  });
 });
