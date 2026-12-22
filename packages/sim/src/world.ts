@@ -182,6 +182,8 @@ export type World = {
    * left, with no landing. Each support is judged once a step. Absent: every landing holds.
    */
   judge?: (landing: Landing) => boolean;
+  /** Opt-in until the moving support impulse has passed preview playtests. */
+  unifiedPropContacts?: boolean;
 };
 
 /**
@@ -189,7 +191,17 @@ export type World = {
  * and the closing velocity, px/s. `by` is what meets it: his feet, or his hands catching
  * a ledge (the line's end, `LEDGE_GRIP_PX` of it).
  */
-export type Landing = ({ platformId: number; solidId?: never } | { solidId: number; platformId?: never }) &
+export type MovingSupportContact = {
+  id: number;
+  fixture?: string;
+  at: { x: number; y: number };
+  normal: { nx: number; ny: number };
+};
+export type Landing = (
+  { platformId: number; solidId?: never; propContact?: never } |
+  { solidId: number; platformId?: never; propContact?: never } |
+  { propContact: MovingSupportContact; platformId?: never; solidId?: never }
+) &
   { x0: number; x1: number; y: number; vx: number; vy: number; by: "feet" | "hands" };
 /** How much of a line's end his hands take when he catches it as a ledge, px. */
 export const LEDGE_GRIP_PX = 8;
@@ -268,7 +280,7 @@ const dropProp = (w: Wizard, q: { id: number; fixture?: string }) => {
  * (kept to the edge's ends while the feet still overlap it). Null when the feet aren't
  * over it; `steep` when that segment is too steep to stand on (its downhill side: −1 or 1).
  */
-const footing = (w: Wizard, q: PropSurface): { y: number; steep: -1 | 0 | 1 } | null => {
+const footing = (w: Wizard, q: PropSurface): { x: number; y: number; steep: -1 | 0 | 1; normal: { nx: number; ny: number } } | null => {
   const first = q.edge[0];
   const last = q.edge[q.edge.length - 1];
   if (!first || !last || !feetOver(w, first[0], last[0])) return null;
@@ -279,7 +291,8 @@ const footing = (w: Wizard, q: PropSurface): { y: number; steep: -1 | 0 | 1 } | 
     if (x > bx && i < q.edge.length - 1) continue;
     const slope = bx > ax ? (by - ay) / (bx - ax) : 0;
     const y = ay + slope * (x - ax);
-    return { y, steep: Math.abs(slope) > MAX_SLOPE ? (slope > 0 ? -1 : 1) : 0 };
+    const length = Math.hypot(slope, 1);
+    return { x, y, normal: { nx: slope / length, ny: -1 / length }, steep: Math.abs(slope) > MAX_SLOPE ? (slope > 0 ? -1 : 1) : 0 };
   }
   return null;
 };
@@ -797,9 +810,20 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
       const newFeet = ny + w.h;
       // The highest ground crossed. A platform landing is judged first (L6): one whose
       // support the strike broke is gone, and the search runs again.
-      // Hands and feet share the static-support policy. Dynamic surfaces
-      // already get one relative-speed impulse via landedOnProp below.
+      // Static support can break synchronously. A selected dynamic support
+      // receives exactly one load when the landing or catch is committed.
       const judged = new Set<string>();
+      const loadMovingSupport = (surface: Ground, x: number, y: number, by: Landing["by"]): boolean => {
+        if (!world.judge || !world.unifiedPropContacts || surface.kind !== "prop") return false;
+        const q = surfaceOf(world, surface.id, surface.fixture);
+        if (!q) return false;
+        const foot = footing({ ...w, x: x - w.w / 2 }, q);
+        if (!foot) return false;
+        world.judge({ propContact: { id: q.id, ...(q.fixture !== undefined ? { fixture: q.fixture } : {}),
+          at: { x: foot.x, y: foot.y }, normal: foot.normal }, x0: foot.x, x1: foot.x,
+          y, vx: w.vx, vy: w.vy, by });
+        return true;
+      };
       const breaksSupport = (surface: Ground, x0: number, x1: number, y: number, by: Landing["by"]) => {
         if (!world.judge || surface.kind === "floor" || surface.kind === "prop") return false;
         const key = surface.kind + ":" + surface.id;
@@ -853,6 +877,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
         hit = null;
       }
       if (hit) {
+        loadMovingSupport(hit.surface, hit.x, hit.y, "hands");
         w.x = hit.side === 1 ? hit.x - w.w : hit.x;
         ny = hit.y;
         w.vx = 0;
@@ -865,7 +890,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
         w.wallLock = 0;
       }
       if (land) {
-        if (onProp) events.push({ t: "landedOnProp", prop: onProp.id, speed: Math.max(0, w.vy - onProp.vy) });
+        if (onProp && !loadMovingSupport(land.ground, w.x + w.w / 2, land.y, "feet")) events.push({ t: "landedOnProp", prop: onProp.id, speed: Math.max(0, w.vy - onProp.vy) });
         ny = land.y - w.h;
         w.vy = 0;
         w.contact = { kind: "ground", surface: land.ground };

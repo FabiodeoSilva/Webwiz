@@ -1461,6 +1461,7 @@ export const createProps = (o: PropsOptions) => {
       if (result.hit==="piece" && result.loose!==null && ![...props.values()].some(p=>p.body===result.loose)) return {...result,loose:null};
       return result;
     },
+    unifiedContacts: () => o.containmentFrames === true,
     /** The live pieces' tuning (play computes the strikes with it); null when no word is live. */
     pieceTuning: (): PiecePhysics | null => o.pieces ?? null,
     /** A word's density (the live words' mass per area, for a landing's strike mass). */

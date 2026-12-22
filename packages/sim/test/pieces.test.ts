@@ -593,6 +593,43 @@ describe("P1 under the laws: live words as compound bodies", () => {
       }
     });
 
+    it("a preview landing loads its exact moving support once, without a legacy push", () => {
+      const lv = level({ width: 1000, height: 1200 });
+      const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(1), pieces: weak });
+      const id = physics.addProp({ kind: "word", x: 300, y: 410, w: 160, h: 20 })!;
+      physics.throwProp(id, 0, 0);
+      const world = createWorld(lv, WIZ, { x: 300 - WIZ.wizardWidth / 2, y: 0 });
+      world.unifiedPropContacts = true;
+      world.surfaces = physics.surfaces();
+      const watch = createDropWatch(), contacts: StrikeRecord[] = [];
+      world.judge = createLandingJudge({ world, watch, pieces: weak, wordDensity: DENSITY,
+        physics: { strike: r => { contacts.push(r); return physics.strike(r); } },
+        onLoose: () => { throw new Error("a dynamic support cannot detach"); } });
+      let legacyPushes = 0;
+      for (let i = 0; i < 120 && world.wizard.contact.kind !== "ground"; i++) {
+        legacyPushes += step(world, [], FIXED_DT).filter(e => e.t === "landedOnProp").length;
+        watchDrop(watch, world.wizard);
+      }
+      expect(contacts).toHaveLength(1);
+      expect(contacts[0]?.supportProp).toMatchObject({ id, normal: { nx: 0, ny: -1 }, at: { y: 400 } });
+      expect(legacyPushes).toBe(0);
+      expect(world.wizard.contact).toMatchObject({ kind: "ground", surface: { kind: "prop", id } });
+      expect(physics.prop(id).vy).toBeGreaterThan(0);
+    });
+
+    it("does not load a receding support or a missing fixture", () => {
+      const lv = level({});
+      const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(1), pieces: weak });
+      const id = physics.addProp({ kind: "word", x: 300, y: 410, w: 160, h: 20 })!;
+      physics.throwProp(id, 0, 600);
+      const support = { id, at: { x: 300, y: 400 }, normal: { nx: 0, ny: -1 } };
+      const record: StrikeRecord = { supportProp: support, from: { x: 300, y: 398 }, to: { x: 300, y: 406 },
+        v: { x: 0, y: 200 }, mass: 2 };
+      expect(physics.strike(record)).toMatchObject({ hit: "prop", impulse: { x: 0, y: 0 } });
+      expect(physics.strike({ ...record, supportProp: { ...support, fixture: "missing" } })).toEqual({ hit: "none" });
+      expect(physics.prop(id).vy).toBeCloseTo(600);
+    });
+
     it("lets a hard landing strike attached material on its own solid face", () => {
       const lv = level({ solids: [{ x: 100, y: 400, w: 500, h: 40, blockId: 0 }] });
       const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(1), pieces: weak });

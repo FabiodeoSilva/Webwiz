@@ -19,6 +19,7 @@
 import { AABB, Box, Edge, World, type Body, type Contact, type Fixture } from "planck";
 import type { PiecePhysics, PropKind, PropPhysics } from "@webwiz/content";
 import { SPEED_CAP_EM_S } from "@webwiz/protocol";
+import { closingSpeed, contactImpulse, impactPolicy, type ContactNormal } from "./contact.js";
 import type { Level } from "./level.js";
 import { FIXED_DT, type PropSurface } from "./world.js";
 
@@ -98,7 +99,10 @@ export type PieceEvent =
  * (its bounds, px), which the path is grown by; `prop` is the striking prop, which
  * takes the reaction.
  */
-export type StrikeRecord = { supportSolid?: number; from: { x: number; y: number }; to: { x: number; y: number }; v: { x: number; y: number }; mass: number; half?: { x: number; y: number }; prop?: number; /** A support excluded from a forward kick, not the striker. */ ignoreProp?: number };
+export type StrikeRecord = {
+  /** Exact moving support, selected by the controller before resolving a landing. */
+  supportProp?: { id: number; fixture?: string; at: { x: number; y: number }; normal: ContactNormal };
+  supportSolid?: number; from: { x: number; y: number }; to: { x: number; y: number }; v: { x: number; y: number }; mass: number; half?: { x: number; y: number }; prop?: number; /** A support excluded from a forward kick, not the striker. */ ignoreProp?: number };
 export type StrikeResult =
   | { hit: "none" }
   | { hit: "solid"; id: number; at: { x: number; y: number } }
@@ -246,7 +250,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
   /** Each prop's pose when the current step began, and when the one before began. */
   const posesAtStepStart = new Map<number, { now: Pose; prev: Pose | undefined }>();
   /** Each prop's velocity when the current step began, px/s (a strike's velocity at contact, L4). */
-  const velocityAtStepStart = new Map<number, { x: number; y: number }>();
+  const velocityAtStepStart = new Map<number, { x: number; y: number; omega: number; cx: number; cy: number }>();
 
   const hits: Hit[] = [];
   const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -272,10 +276,21 @@ export const createPhysics = (opts: PhysicsOptions) => {
     const v = prop.body.getLinearVelocity();
     const cx = px(c.x);
     const cy = px(c.y);
+    const incoming = velocityAtStepStart.get(prop.id);
+    const speedAt = (x: number, y: number, n: ContactNormal) => {
+      const now = prop.body.getLinearVelocityFromWorldPoint({ x: m(x), y: m(y) });
+      const before = incoming ? { x: incoming.x - incoming.omega * (y - incoming.cy),
+        y: incoming.y + incoming.omega * (x - incoming.cx) } : { x: px(v.x), y: px(v.y) };
+      const zero = { x: 0, y: 0 };
+      return Math.max(closingSpeed(before, zero, n), closingSpeed({ x: px(now.x), y: px(now.y) }, zero, n));
+    };
     if (geo.kind === "platform") {
       const p = level.platforms[geo.id];
-      if (!p || top !== true || px(v.y) < physics.hitSpeedMin) return;
-      pushHit({ prop: prop.id, on: "platform", id: p.id, blockId: p.blockId, x: clamp(cx, p.x0, p.x1), y: p.y, speed: px(v.y) });
+      if (!p || top !== true) return;
+      const x = clamp(cx, geo.x0 ?? p.x0, geo.x1 ?? p.x1);
+      const speed = speedAt(x, p.y, { nx: 0, ny: -1 });
+      if (speed < physics.hitSpeedMin) return;
+      pushHit({ prop: prop.id, on: "platform", id: p.id, blockId: p.blockId, x, y: p.y, speed });
     } else if (geo.kind === "solid") {
       const s = level.solids[geo.id];
       if (!s) return;
@@ -283,7 +298,12 @@ export const createPhysics = (opts: PhysicsOptions) => {
       const x = clamp(cx, s.x, s.x + s.w);
       const y = clamp(cy, s.y, s.y + s.h);
       const d = Math.hypot(x - cx, y - cy);
-      const speed = d > 0 ? (px(v.x) * (x - cx) + px(v.y) * (y - cy)) / d : Math.hypot(px(v.x), px(v.y));
+      const wm = contact.getWorldManifold(null);
+      // The manifold normal points from A to B; orient it toward the striker.
+      const sign = isProp(a) ? -1 : 1;
+      const n = d > 0 ? { nx: (cx - x) / d, ny: (cy - y) / d }
+        : wm ? { nx: sign * wm.normal.x, ny: sign * wm.normal.y } : { nx: 0, ny: -1 };
+      const speed = speedAt(x, y, n);
       if (speed < physics.hitSpeedMin) return;
       pushHit({ prop: prop.id, on: "solid", id: s.id, blockId: s.blockId, x, y, speed });
     }
@@ -1055,25 +1075,10 @@ export const createPhysics = (opts: PhysicsOptions) => {
   };
 
   /** The impulse a striker gives at a contact (L4): along the normal from its closing speed, friction-capped sideways. */
-  const impulseOf = (r: StrikeRecord, n: { nx: number; ny: number }, invTarget: number, vt: { x: number; y: number }): { x: number; y: number } | null => {
+  const impulseOf = (r: StrikeRecord, at: { x: number; y: number }, n: { nx: number; ny: number }, invTarget: number, vt: { x: number; y: number }): { x: number; y: number } | null => {
     const t = pieceTuning();
-    const vrx = r.v.x - vt.x;
-    const vry = r.v.y - vt.y;
-    const vn = -(vrx * n.nx + vry * n.ny); // closing speed: the normal points out of the target, toward the striker
-    if (!(vn > 0) || !(r.mass > 0)) return null;
-    const mEff = 1 / (1 / r.mass + invTarget);
-    const jn = mEff * (1 + t.strikeRestitution) * vn;
-    let jx = -n.nx * jn;
-    let jy = -n.ny * jn;
-    const tx = vrx + vn * n.nx;
-    const ty = vry + vn * n.ny;
-    const vtan = Math.hypot(tx, ty);
-    if (vtan > 1e-9) {
-      const jt = Math.min(mEff * vtan, t.strikeFriction * jn);
-      jx += (tx / vtan) * jt;
-      jy += (ty / vtan) * jt;
-    }
-    return { x: jx, y: jy };
+    return contactImpulse({ at, normal: n, strikerVelocity: r.v, targetVelocity: vt,
+      strikerMass: r.mass, targetInverseMass: invTarget }, t.strikeRestitution, t.strikeFriction);
   };
 
   /** A dynamic body's inverse mass at a point along a normal (1/kg), and its velocity there (px/s). */
@@ -1133,7 +1138,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
       };
       release(c, k);
       for (const q of cascade.slice(1)) release(q, 0);
-      const free = impulseOf(r, n, bodyAt(c.body, at, n).inv, { x: 0, y: 0 });
+      const free = impulseOf(r, at, n, bodyAt(c.body, at, n).inv, { x: 0, y: 0 });
       const share = Math.min(total - threshold, free ? Math.hypot(free.x, free.y) : 0) / total;
       if (share > 0) c.body.applyLinearImpulse({ x: m(blow.x * share), y: m(blow.y * share) }, { x: m(at.x), y: m(at.y) }, true);
       capSpeed(c.body);
@@ -1152,7 +1157,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
       const mine=plan.components.findIndex((run)=>run.includes(k));
       settleRuns(c,plan.components,mine,c.id);
       if(!c.loose) return {loose:null,taken:total};
-      const free=impulseOf(r,n,bodyAt(c.body,at,n).inv,{x:0,y:0});
+      const free=impulseOf(r,at,n,bodyAt(c.body,at,n).inv,{x:0,y:0});
       const share=total>0?Math.min(Math.max(0,total-plan.absorbed),free?Math.hypot(free.x,free.y):0)/total:0;
       if(share>0)c.body.applyLinearImpulse({x:m(blow.x*share),y:m(blow.y*share)},{x:m(at.x),y:m(at.y)},true);
       capSpeed(c.body);
@@ -1212,7 +1217,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     settleRuns(c, runs, mine);
     if (!c.loose) return { loose: null, taken: total };
     // The part of the blow its attachments didn't take, and no more than this free body would take from the striker.
-    const free = impulseOf(r, n, bodyAt(c.body, at, n).inv, { x: 0, y: 0 });
+    const free = impulseOf(r, at, n, bodyAt(c.body, at, n).inv, { x: 0, y: 0 });
     const share = total > 0 ? Math.min(Math.max(0, total - absorbed), free ? Math.hypot(free.x, free.y) : 0) / total : 0;
     if (share > 0) c.body.applyLinearImpulse({ x: m(blow.x * share), y: m(blow.y * share) }, { x: m(at.x), y: m(at.y) }, true);
     capSpeed(c.body);
@@ -1227,7 +1232,29 @@ export const createPhysics = (opts: PhysicsOptions) => {
    * gets the reaction.
    */
   /** Internal strikes during a step share that step's remaining budget. */
-  const strikeNow = (r: StrikeRecord, sensorOnly = false): StrikeResult => {
+  const hitProp = (id: number, at: { x: number; y: number }, n: ContactNormal, r: StrikeRecord,
+    react: (j: { x: number; y: number }) => void): StrikeResult => {
+    const body = props.get(id)!.body;
+    if (!body.isDynamic()) return { hit: "prop", id, at, impulse: { x: 0, y: 0 } };
+    const b = bodyAt(body, at, n);
+    const j = impulseOf(r, at, n, b.inv, b.v);
+    if (!j) return { hit: "prop", id, at, impulse: { x: 0, y: 0 } };
+    body.applyLinearImpulse({ x: m(j.x), y: m(j.y) }, { x: m(at.x), y: m(at.y) }, true);
+    capSpeed(body);
+    const struck = compounds.get(id);
+    if (struck?.loose && struck.atoms.length > 1) contactLoads.set(struck.id, [...(contactLoads.get(struck.id) ?? []), { x: at.x, y: at.y, jx: j.x, jy: j.y }]);
+    react(j);
+    return { hit: "prop", id, at, impulse: j };
+  };
+
+  const strikeNow = (r: StrikeRecord, mode: "manual" | "sensor" = "manual"): StrikeResult => {
+    if (r.supportProp) {
+      const { id, fixture, at, normal } = r.supportProp;
+      const p = props.get(id);
+      if (mode !== "manual" || !p || p.mode === "carried" ||
+          (fixture !== undefined && !compounds.get(id)?.atoms.some(a => a.key === fixture))) return { hit: "none" };
+      return hitProp(id, at, normal, r, () => {});
+    }
     const grow = r.half ?? { x: 0, y: 0 };
     type Target = { kind: "solid"; id: number; box: Box2 } | { kind: "prop"; id: number; box: Box2 } | { kind: "piece"; c: Compound; k: number; box: Box2 };
     let best: { t: number; nx: number; ny: number; target: Target } | null = null;
@@ -1260,7 +1287,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
       c.atoms.forEach((a, k) => consider({ kind: "piece", c, k, box: atomBox(c, a) }));
     }
     const hit = best as { t: number; nx: number; ny: number; target: Target } | null;
-    if (!hit || (sensorOnly && hit.target.kind !== "piece")) return { hit: "none" };
+    if (!hit || (mode === "sensor" && impactPolicy(hit.target.kind, mode) === "blocked")) return { hit: "none" };
     // A solid landing can only break its own attached material. Keep the
     // ordinary occlusion test above, and never impulse an unrelated body.
     if (r.supportSolid !== undefined &&
@@ -1279,20 +1306,10 @@ export const createPhysics = (opts: PhysicsOptions) => {
     const target = hit.target;
     if (target.kind === "solid") return { hit: "solid", id: target.id, at };
     if (target.kind === "prop") {
-      const body = props.get(target.id)!.body;
-      if (!body.isDynamic()) return { hit: "prop", id: target.id, at, impulse: { x: 0, y: 0 } };
-      const b = bodyAt(body, at, n);
-      const j = impulseOf(r, n, b.inv, b.v);
-      if (!j) return { hit: "prop", id: target.id, at, impulse: { x: 0, y: 0 } };
-      body.applyLinearImpulse({ x: m(j.x), y: m(j.y) }, { x: m(at.x), y: m(at.y) }, true);
-      capSpeed(body);
-      const struck = compounds.get(target.id);
-      if (struck?.loose && struck.atoms.length > 1) contactLoads.set(struck.id, [...(contactLoads.get(struck.id) ?? []), { x: at.x, y: at.y, jx: j.x, jy: j.y }]);
-      react(j);
-      return { hit: "prop", id: target.id, at, impulse: j };
+      return hitProp(target.id, at, n, r, react);
     }
     const atom = target.c.atoms[target.k]!.key;
-    const j = impulseOf(r, n, 0, { x: 0, y: 0 });
+    const j = impulseOf(r, at, n, 0, { x: 0, y: 0 });
     if (!j) return { hit: "piece", id: target.c.id, atom, at, impulse: { x: 0, y: 0 }, taken: 0, loose: null };
     react(j);
     const id = target.c.id;
@@ -1343,14 +1360,14 @@ export const createPhysics = (opts: PhysicsOptions) => {
             y: start.y + a.lx * Math.sin(start.angle) + a.ly * Math.cos(start.angle) };
           const to = atomBox(compound, a);
           const half = halfBounds(a.w, a.h, to.angle);
-          const v = prop.body.getLinearVelocityFromWorldPoint({ x: m(to.x), y: m(to.y) });
-          const hit = strikeNow({ from, to, v: { x: px(v.x), y: px(v.y) }, mass: prop.body.getMass(), prop: id,
-            half: { x: half.hw, y: half.hh } }, true);
+          const v = { x: v0.x - v0.omega * (from.y - v0.cy), y: v0.y + v0.omega * (from.x - v0.cx) };
+          const hit = strikeNow({ from, to, v, mass: prop.body.getMass(), prop: id,
+            half: { x: half.hw, y: half.hh } }, "sensor");
           if (hit.hit !== "none") break;
         }
       } else {
         const half = halfBounds(prop.w, prop.h, prop.body.getAngle());
-        strikeNow({ from: { x: start.x, y: start.y }, to: { x: px(p.x), y: px(p.y) }, v: v0, mass: prop.body.getMass(), prop: id, half: { x: half.hw, y: half.hh } }, !sensorMeets.has(id));
+        strikeNow({ from: { x: start.x, y: start.y }, to: { x: px(p.x), y: px(p.y) }, v: v0, mass: prop.body.getMass(), prop: id, half: { x: half.hw, y: half.hh } }, "sensor");
       }
     }
     sensorMeets.clear();
@@ -1660,7 +1677,9 @@ export const createPhysics = (opts: PhysicsOptions) => {
       const c = prop.body.getPosition();
       posesAtStepStart.set(prop.id, { now: { x: px(c.x), y: px(c.y), angle: prop.body.getAngle() }, prev: posesAtStepStart.get(prop.id)?.now });
       const v = prop.body.getLinearVelocity();
-      velocityAtStepStart.set(prop.id, { x: px(v.x), y: px(v.y) });
+      const center = prop.body.getWorldCenter();
+      velocityAtStepStart.set(prop.id, { x: px(v.x), y: px(v.y), omega: prop.body.getAngularVelocity(),
+        cx: px(center.x), cy: px(center.y) });
     }
     world.step(FIXED_DT, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
     strikeWithProps();

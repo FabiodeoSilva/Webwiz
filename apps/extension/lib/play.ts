@@ -256,6 +256,7 @@ export const startPlay = (o: PlayOptions) => {
     o.targeting.invalidate();
     if (!world) {
       world = createWorld(level, tuning, o.spawn);
+      world.unifiedPropContacts = o.props.unifiedContacts();
       // Landings judged before they resolve (P1, L6): a strike on the line under his feet, whose holes open in the same call.
       const pt = o.props.pieceTuning();
       if (pt) world.judge = createLandingJudge({ world, physics: { strike: (r) => o.props.strike(r) }, watch: dropWatch, pieces: pt, wordDensity: o.props.wordDensity(), onLoose: () => {} });

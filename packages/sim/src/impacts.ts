@@ -86,10 +86,13 @@ export const watchDrop = (watch: DropWatch, w: Wizard): void => {
 export const landingRecord = (landing: Landing, watch: DropWatch, w: Wizard, tuning: Tuning, t: PiecePhysics, wordDensity: number): StrikeRecord => {
   // How far he fell: to his feet on a landing, to his top when his hands catch a ledge.
   const drop = watch.top === null ? 0 : Math.max(0, landing.y - (watch.top + (landing.by === "hands" ? 0 : w.h)));
-  const closing = Math.max(landing.vy, Math.sqrt(2 * tuning.gravity * tuning.fallGravityMultiplier * drop));
+  // Moving supports use actual velocity, so rising or receding platforms
+  // cannot get an artificial impact from an old fall-height estimate.
+  const closing = landing.propContact ? landing.vy : Math.max(landing.vy, Math.sqrt(2 * tuning.gravity * tuning.fallGravityMultiplier * drop));
   const x = (landing.x0 + landing.x1) / 2;
   return {
     ...(landing.solidId !== undefined ? { supportSolid: landing.solidId } : {}),
+    ...(landing.propContact ? { supportProp: landing.propContact } : {}),
     from: { x, y: landing.y - LANDING_FROM_PX },
     to: { x, y: landing.y + LANDING_DEPTH_PX },
     v: { x: landing.vx, y: closing },
