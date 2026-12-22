@@ -121,6 +121,19 @@ describe("S2b pending text identity",()=>{
       word:{start:4,end:11},text:"toaster"};
     return captureGrabSource(target,reading,document.body);
   };
+  it("rejects a changed link destination even for a partial text selection", () => {
+    const a = document.createElement("a");
+    a.href = "/wiki/Toaster";
+    a.textContent = "toaster";
+    p.replaceChildren("The ", a, " browns the bread.");
+    const reading = readPage(document.body);
+    const current = captureGrabSource({ kind: "link", el: a, box: { x: 0, y: 0, w: 10, h: 10 },
+      anchor: { kind: "text", block: blockRef(reading.blocks[0]!), offset: 4 },
+      word: { start: 4, end: 5 }, text: "t" }, reading, document.body);
+    expect(current()).toBe(true);
+    a.href = "/wiki/Clock";
+    expect(current()).toBe(false);
+  });
   it("rejects a same-text replacement node",()=>{
     const current=capture();
     expect(current()).toBe(true);

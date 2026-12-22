@@ -14,6 +14,10 @@ export type FrameContainmentPlan = {
   wordKeys: string[];
 };
 
+// Compare with an empty scene. Temporary shortages are handled by the solver.
+export const fitsFrameRelease = (shell: number, cargo: number, limit: number) =>
+  cargo > 0 && cargo <= 32 && shell + cargo <= limit;
+
 const footprint = (w: LiveWord) => ({ x: w.box.x + w.box.w / 2, y: w.box.y + w.box.h / 2, w: w.box.w, h: w.box.h });
 const transparent = (color: string) => color === "transparent" || /^rgba\(\s*\d+,\s*\d+,\s*\d+,\s*0\s*\)$/.test(color);
 
@@ -24,6 +28,7 @@ export const planFrameContainment = (
   shell: readonly LiveWord[], words: readonly LiveWord[], generation: number,
   available: (w: LiveWord) => boolean,
   split: (w: LiveWord, generation: number, sx: number, sy: number) => LiveWord[] | null,
+  drawLimit = Infinity,
 ): FrameContainmentPlan | null => {
   const first = shell[0]?.source;
   if (!first || !isPaintSource(first) || !first.frame) return null;
@@ -74,7 +79,7 @@ export const planFrameContainment = (
     wordKeys.push(word.key);
   }
   const text = node.textContent ?? "";
-  if (!cargo.length || cargo.length > 32 || [...text].some((c,i) => /[A-Za-z0-9]/.test(c) && !covered.has(i))) return null;
+  if (!fitsFrameRelease(shell.length, cargo.length, drawLimit) || [...text].some((c,i) => /[A-Za-z0-9]/.test(c) && !covered.has(i))) return null;
   // No guessed shell joints; all bonds are measured edge contacts.
   if (paintBonds(shell).length < shell.length - 1 || !validContainment(cavity, shell.map(footprint), cargo.map(footprint))) return null;
   return { cavity, shell: [...shell], cargo, wordKeys };

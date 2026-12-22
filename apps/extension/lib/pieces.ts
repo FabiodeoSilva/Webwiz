@@ -24,6 +24,7 @@ import { measureRule } from "./rule-pieces";
 
 export type PiecesOptions = {
   tuning: PiecePhysics;
+  drawLimit?: () => number;
   /** P2 candidate: split verified plain words into immutable grapheme atoms. */
   letters?: boolean;
   rules?: boolean;
@@ -338,7 +339,7 @@ export const createPieces = (o: PiecesOptions) => {
               const shell = cohorts.flatMap((c) => c.keys.map((key) => plannedLive.get(key)!));
               const plan = planFrameContainment(shell, words, generation, (a) =>
                 o.ledger.ownerOf(a.interval) === null &&
-                (isPaintSource(a.source) ? o.paintAvailable?.(a.source) !== false : !plannedLive.has(a.key) && !o.taken(a.box)), letterAtoms);
+                (isPaintSource(a.source) ? o.paintAvailable?.(a.source) !== false : !plannedLive.has(a.key) && !o.taken(a.box)), letterAtoms, o.drawLimit?.());
               if (!plan || plannedLive.size + plan.cargo.length > o.tuning.maxPieces ||
                   plan.cargo.some((w) => cracked.has(w.key))) return false;
               const release = (count: number): MatterAssembly => ({ propKind: "word",

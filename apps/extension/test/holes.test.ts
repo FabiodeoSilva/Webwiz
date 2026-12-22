@@ -3,9 +3,9 @@
 // is open; the 65th element hole is refused (`limit`, which props shows with the usual
 // toast); after the site drops our sheet every grab is refused (`dropped`).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MAX_HIDDEN_ELEMENTS } from "@webwiz/protocol";
+import { blockRef, MAX_HIDDEN_ELEMENTS } from "@webwiz/protocol";
 import { createDocumentLayer, MAX_POOLED_HOLE_RECTS } from "@webwiz/render";
-import { sourceOf, type GrabTarget, type Reading } from "@webwiz/adapters";
+import { readPage, sourceOf, type GrabTarget, type Reading } from "@webwiz/adapters";
 import { buildLevel } from "@webwiz/sim";
 import { createHoles } from "../lib/holes";
 
@@ -40,6 +40,48 @@ const setup = (images: number) => {
 };
 
 describe("holes (H2 follow-ups)", () => {
+  it("undoes a failed sheet allocation before returning to the publisher", () => {
+    const { holes, p, layer } = setup(0);
+    const level = buildLevel({ platforms: [
+      { x0: 0, x1: 30, y: 5, kind: "line", blockId: 0, charStart: 0, charEnd: 10 },
+    ], solids: [], width: 100, height: 100, contentEmPx: 16 });
+    holes.setLevel(level);
+    const range = document.createRange();
+    range.selectNodeContents(p);
+    const open = () => holes.openText([range], [box]);
+    const before = holes.pooledRemaining();
+    vi.spyOn(CSSStyleSheet.prototype, "replaceSync").mockImplementationOnce(() => { throw new Error("sheet"); });
+    expect(open).toThrow("sheet");
+    expect(holes.status()).toMatchObject({ open: 0, sheet: false });
+    expect(holes.pooledRemaining()).toBe(before);
+    expect(level.piecesOf(level.platforms[0]!)).toEqual([[0,30]]);
+    expect(CSS.highlights.size).toBe(0);
+    expect(open()).not.toBeNull();
+    holes.dispose();
+    layer.destroy();
+  });
+
+  it("scopes an inline link to its parent paragraph", () => {
+    const { holes, p, layer, text } = setup(0);
+    const link = document.createElement("a");
+    link.href = "/wiki/Toaster";
+    link.textContent = "Words";
+    p.replaceChildren(link);
+    const level = buildLevel({ platforms: [p, document.body].map((el, blockId) => ({
+      x0: 0, x1: 30, y: 5, kind: "line" as const, blockId, charStart: 0, charEnd: 5, source: sourceOf(el),
+    })), solids: [{ ...box, blockId: -1, source: sourceOf(document.body) }], width: 100, height: 100, contentEmPx: 16 });
+    holes.setLevel(level);
+    const page = readPage(document.body);
+    const target: GrabTarget = { ...text, kind: "link", el: link,
+      anchor: { kind: "text", block: blockRef(page.blocks[0]!), offset: 0 } };
+    expect(holes.open(target, page)).not.toBeNull();
+    expect(level.piecesOf(level.platforms[0]!)).toEqual([]);
+    expect(level.piecesOf(level.platforms[1]!)).toEqual([[0,30]]);
+    expect(level.solidsIn(0,0,30,10)).toHaveLength(1);
+    holes.dispose();
+    layer.destroy();
+  });
+
   it("observes the document only while an element hole is open", () => {
     const { holes, imgs, image, text } = setup(1);
     const t = holes.open(text, reading);

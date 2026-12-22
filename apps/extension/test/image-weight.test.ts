@@ -35,7 +35,9 @@ const setup = (w: number, h: number, enabled = true) => {
   Object.defineProperty(document, "elementsFromPoint", { configurable: true, value: hit });
   const layer = createDocumentLayer(document, "image-weight-test");
   const waits: (() => void)[] = [];
-  const room = withLatency(new LocalRoomAuthority().as("local"), { latencyMs: 250, delay: () => new Promise<void>((r) => waits.push(r)) });
+  const authority = new LocalRoomAuthority();
+  const raw = authority.as("local");
+  const room = withLatency(raw, { latencyMs: 250, delay: () => new Promise<void>((r) => waits.push(r)) });
   const held: (Item | null)[] = [];
   const heavy = vi.fn();
   const observed = { grabbed: vi.fn(), thrown: vi.fn(), settled: vi.fn(), healed: vi.fn(), anchorNear: () => null };
@@ -57,7 +59,7 @@ const setup = (w: number, h: number, enabled = true) => {
     }
   };
   cleanup.push(() => { props.dispose(); layer.destroy(); });
-  return { props, img, heavy, held, observed, wizard, answer, hit, waits, resize: (width: number, height: number) => { w = width; h = height; } };
+  return { authority, raw, props, img, heavy, held, observed, wizard, answer, hit, waits, resize: (width: number, height: number) => { w = width; h = height; } };
 };
 
 describe("P4 image weight", () => {
@@ -118,7 +120,14 @@ describe("P4 image weight", () => {
     legacy.props.dispose();
     const preview = setup(100, 100);
     const saved: Item = { id: "it-0123456789abcdef", snapshot: { kind: "image", imageFile: "Test.jpg", role: "body", w: 25, h: 20 }, held: true, acquiredAt: 1, origin: "local", season: "s0" };
+    preview.props.setDrawnCap(0);
+    expect(preview.props.canArrive()).toBe(false);
     preview.props.arrive(saved);
+    preview.props.processActions();
+    expect(preview.waits).toHaveLength(0);
+    expect(preview.props.hasPendingAction()).toBe(false);
+    preview.props.setDrawnCap(1);
+    expect(preview.props.hasPendingAction()).toBe(true);
     preview.props.processActions();
     await preview.answer();
     expect(preview.props.holdsProp()).toBe(true);
@@ -128,7 +137,7 @@ describe("P4 image weight", () => {
 
 describe("S2b delayed grants and restoration",()=>{
   for(const change of ["replace","remove","src"] as const) it(`refuses a delayed grant after image ${change}`,async()=>{
-    const {props,img,held,observed,answer}=setup(100,100);
+    const {props,img,held,observed,answer,authority}=setup(100,100);
     expect(props.grabAt(150,150)).not.toBeNull();
     if(change==="replace") img.replaceWith(img.cloneNode(true));
     else if(change==="remove") img.remove();
@@ -138,6 +147,7 @@ describe("S2b delayed grants and restoration",()=>{
     expect(held).toHaveLength(0);
     expect(observed.grabbed).not.toHaveBeenCalled();
     expect(document.adoptedStyleSheets).toHaveLength(0);
+    expect(authority.snapshot()).toEqual([]);
     if(change==="src"){
       expect(props.grabAt(150,150)).not.toBeNull();
       await answer();
@@ -146,15 +156,42 @@ describe("S2b delayed grants and restoration",()=>{
   });
 
   it("does not resurrect a reconciled-away pending grab",async()=>{
-    const {props,answer,observed}=setup(100,100);
+    const {props,answer,observed,authority}=setup(100,100);
     expect(props.grabAt(150,150)).not.toBeNull();
     props.reconcile(null);
     await answer();
+    expect(authority.snapshot()).toEqual([]);
     expect(props.status()).toMatchObject({props:[],holes:{open:0}});
     expect(observed.grabbed).not.toHaveBeenCalled();
     expect(props.grabAt(150,150)).not.toBeNull();
     await answer();
     expect(props.holdsProp()).toBe(true);
+  });
+
+  it("retries a lost release acknowledgment without releasing another grant", async () => {
+    const { raw, props, held, authority, answer } = setup(100, 100);
+    props.grabAt(150, 150);
+    await answer();
+    const release = raw.release;
+    const spy = vi.spyOn(raw, "release").mockImplementationOnce(async msg => {
+      await release(msg);
+      throw new Error("acknowledgment lost");
+    });
+    expect(props.stowCarried(held[0]!.id)).toBe(true);
+    await answer();
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(authority.snapshot()).toEqual([]);
+    expect(props.status().releaseFailures).toBe(0);
+  });
+
+  it("stowing releases the room grant without waiting for a landing", async () => {
+    const { props, held, authority, answer } = setup(100,100);
+    props.grabAt(150,150);
+    await answer();
+    expect(props.stowCarried(held[0]!.id)).toBe(true);
+    await answer();
+    expect(authority.snapshot()).toEqual([]);
+    expect(props.status().holes.open).toBe(0);
   });
 
   it("keeps a prop physical when Jay steps onto it during a delayed heal",async()=>{

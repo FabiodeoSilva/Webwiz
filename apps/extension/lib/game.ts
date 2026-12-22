@@ -354,7 +354,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         if (gone || payload.kind !== "hand") return; // the bag and putting down say so themselves
         // What's in hand wasn't saved: show what is (I10), and say so.
         const view = session.view();
-        if (view) props.reconcile(view.items.find((i) => i.held) ?? null);
+        if (view) props.reconcile(view.items.find((i) => i.held) ?? null, false);
         targeting.notice(message("toastStoreRejected"), TOAST_MS);
       },
       reconnecting: (on) => {
@@ -744,6 +744,12 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     const takeFromBag = (id: string) => {
       const item = bagItems.get(id);
       if (bagState !== "open" || !item) return;
+      // The game is paused while the bag is open. Keep the item saved in
+      // the bag if we cannot allocate its body and view on this page.
+      if (!props.canArrive()) {
+        targeting.notice(message("toastGrabRefused"), TOAST_MS);
+        return;
+      }
       const asked = bagAsked;
       bagState = "taking";
       void store.takeItem(id, bagRev).then(async (res) => {

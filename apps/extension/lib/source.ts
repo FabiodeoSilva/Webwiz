@@ -6,15 +6,8 @@
 import { structuralPath, textPieces, type FrameWidths, type GrabTarget, type Reading } from "@webwiz/adapters";
 import type { Interval, Ledger } from "./ledger";
 
-export type TextSourceRecord = {
-  ranges: readonly Range[];
-  /** Each range's start and end node when it was read. */
-  starts: readonly Node[];
-  ends: readonly Node[];
-  text: string;
-  /** The geometry generation it was measured in. */
-  generation: number;
-};
+import { textSourceIntact, type TextSourceRecord } from "./text-source";
+export { recordSource, type TextSourceRecord } from "./text-source";
 
 /** A uniformly painted horizontal stroke. Fractional span survives reflow. */
 export type RuleSourceRecord = {
@@ -65,13 +58,6 @@ export const emptyPaintBox = (el: HTMLElement) => el.childNodes.length === 0;
 export const isRuleSource = (s: SourceRecord): s is RuleSourceRecord => "kind" in s && s.kind === "rule";
 export const isImageSource = (s: SourceRecord): s is ImageSourceRecord => "kind" in s && s.kind === "image";
 
-export const recordSource = (ranges: readonly Range[], generation: number): TextSourceRecord => ({
-  ranges: [...ranges],
-  starts: ranges.map((r) => r.startContainer),
-  ends: ranges.map((r) => r.endContainer),
-  text: ranges.map((r) => r.toString()).join(""),
-  generation,
-});
 
 /** Whether the word is still exactly what was read (DOM only: no layout read, no normalization). */
 export const sourceIntact = (s: SourceRecord, generation: number): boolean => {
@@ -79,13 +65,7 @@ export const sourceIntact = (s: SourceRecord, generation: number): boolean => {
   if (isPaintSource(s)) return s.el.isConnected && structuralPath(s.el.ownerDocument, s.el) === s.selector && (s.layer !== "background" || emptyPaintBox(s.el));
   if (isImageSource(s)) return s.el.isConnected && s.el.complete && (s.el.currentSrc || s.el.src) === s.src && structuralPath(s.el.ownerDocument, s.el) === s.selector;
   if (isRuleSource(s)) return s.el.isConnected && (s.side !== undefined || s.el.localName === "hr") && structuralPath(s.el.ownerDocument, s.el) === s.selector;
-  for (let i = 0; i < s.ranges.length; i++) {
-    const r = s.ranges[i]!;
-    const start = s.starts[i]!;
-    const end = s.ends[i]!;
-    if (r.collapsed || !start.isConnected || !end.isConnected || r.startContainer !== start || r.endContainer !== end) return false;
-  }
-  return s.ranges.map((r) => r.toString()).join("") === s.text;
+  return textSourceIntact(s, generation);
 };
 
 /**
@@ -111,7 +91,10 @@ export const admissibleOf = (
 // position. Capture source identity before the request; revalidate before masks.
 export const captureGrabSource = (target: GrabTarget, reading: Reading, root: Element): (() => boolean) => {
   const el=target.el;
-  const connected=()=>el.isConnected && root.contains(el) && el.ownerDocument===reading.doc;
+  const link = target.kind === "link" ? el.closest("a[href]") : null;
+  const href = link?.getAttribute("href");
+  const connected = () => el.isConnected && root.contains(el) && el.ownerDocument === reading.doc &&
+    (target.kind !== "link" || (!!link && el.closest("a[href]") === link && link.getAttribute("href") === href));
   if (target.kind==="image") {
     const img=el as HTMLImageElement;
     const src=img.currentSrc || img.src;
@@ -126,6 +109,6 @@ export const captureGrabSource = (target: GrabTarget, reading: Reading, root: El
     return ()=>connected() && nodes.length>0 && nodes.every(n=>
       n.node.isConnected && n.node.parentNode===n.parent && el.contains(n.node) && n.node.data===n.text);
   }
-  const text=el.textContent, href=el.getAttribute("href");
-  return ()=>connected() && el.textContent===text && el.getAttribute("href")===href;
+  const text=el.textContent;
+  return ()=>connected() && el.textContent===text;
 };

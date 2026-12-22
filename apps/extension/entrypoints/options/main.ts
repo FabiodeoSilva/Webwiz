@@ -52,7 +52,7 @@ const update = () => {
   const s = current.status();
   stats.textContent = t("labStats", [
     String(s.props.pieces.live), String(s.props.pieces.loose), String(s.props.pieces.freed),
-    String(s.props.pieces.aborted), String(s.props.holes.open),
+    String(s.props.pieces.aborted + s.props.capacityRefusals), String(s.props.holes.open),
   ]);
 };
 start(); // opening the private lab is the explicit summon

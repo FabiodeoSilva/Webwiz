@@ -199,6 +199,9 @@ export type PropsStatus = {
     look: "image" | "text" | null;
   }[];
   grabs: GrabRecord[];
+  releaseFailures: number;
+  capacityRefusals: number;
+  containmentEnabled: boolean;
   /** The prop in hand last drawn: over how many frames, and how far it drifted from its place over the drawn wizard, px. */
   carry: { frames: number; maxDriftPx: number } | null;
   statics: { alive: number; wanted: number };
@@ -293,6 +296,7 @@ export const createProps = (o: PropsOptions) => {
   const pieces = o.pieces
     ? createPieces({
         tuning: o.pieces,
+        drawLimit: () => drawnCap,
         letters: o.physicalLetters === true,
         rules: o.physicalRules === true,
         ruleMasked: holes.ruleMasked,
@@ -375,6 +379,10 @@ export const createProps = (o: PropsOptions) => {
       atoms: drawnCap - drawn,
       rects: holes.pooledRemaining(),
     };
+  };
+  const canArrive = () => {
+    const room = capacity(1);
+    return room.atoms >= 0 && room.bodies >= 0 && !carried();
   };
   const gate = (reserveOrdinary = 0): FractureGate => {
     const admissible = pieces && !holes.dropped() ? pieces.admissible(true) : new Set<string>();
@@ -552,7 +560,7 @@ export const createProps = (o: PropsOptions) => {
     // Existing local debris can still be picked up at the cap; creating a
     // new ordinary prop may not bypass the same accounting as fractures.
     const room = capacity(1);
-    if (room.atoms < 0 || room.bodies < 0) { o.refused(); return null; }
+    if (room.atoms < 0 || room.bodies < 0) { capacityRefusals++; o.refused(); return null; }
     const obj: ObjectId = `${LOCAL_OBJECT_PREFIX}p${nextObj++}`;
     // Its source, claimed now (L1): refused if a broken word already holds it; a live word under it leaves its compound.
     if (!claimTarget(obj,target,outside)) return null;
@@ -643,6 +651,23 @@ export const createProps = (o: PropsOptions) => {
     return { id: p.item.id, snapshot: p.snapshot, ...source, held: true, acquiredAt: p.item.acquiredAt, origin: "local", season: "s0" };
   };
 
+  // A grant can outlive its local view. Never retire a newer grant for the same ID.
+  let releaseFailures = 0;
+  let capacityRefusals = 0;
+  const releaseGrant = async ({ obj, ownership }: Pick<GrabGranted, "obj" | "ownership">) => {
+    if (!ownership) return; // Pending request. Its reply owns compensation.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await o.room.release({ obj, ownership });
+        if (res.ok || res.error === "stale") return;
+        break;
+      } catch {
+        // One safe retry if the acknowledgment was lost.
+      }
+    }
+    releaseFailures++;
+  };
+
   /** grab.request → grab.granted: only then is anything lifted. */
   const request = (prop: Prop, first: boolean) => {
     const record: GrabRecord = { obj: prop.obj, kind: prop.snapshot.kind, requestedAt: o.now(), answeredAt: null, granted: null };
@@ -656,7 +681,7 @@ export const createProps = (o: PropsOptions) => {
       if (!live(prop)) {
         // A reconciliation may have removed the request before its grant.
         // Retire a late successful room object, never republish it locally.
-        if (res.ok && !disposed) void o.room.heal({obj:prop.obj});
+        if (res.ok) void releaseGrant(res.data);
         return;
       }
       if (!res.ok) {
@@ -670,6 +695,7 @@ export const createProps = (o: PropsOptions) => {
         const published = p && publishMatter(tx=>{
           let target = prop.target;
           if (target && (!sourceCurrent?.() ||
+              (target.kind === "link" && wikiPath(target.el, new URL(o.win.location.href), EDITION_NAMESPACES) !== (prop.snapshot.href ?? null)) ||
               (target.kind!=="image" && readingOf(prop)!==originalReading))) {
             if (prop.from!=="link") return null;
             // The transported item is real; its proposed home is not.
@@ -723,7 +749,7 @@ export const createProps = (o: PropsOptions) => {
           // Never publish a carried object with no body or leave its claim.
           forget(prop);
           holesChanged();
-          void o.room.heal({obj:prop.obj});
+          void releaseGrant(res.data);
           return;
         }
         prop.hole=published.hole;
@@ -896,7 +922,7 @@ export const createProps = (o: PropsOptions) => {
   /** A prop leaves the page and the hands: retire local matter, then the room. */
   const removeProp = (p: Prop) => {
     restoreMatter([p]);
-    if (!p.piece) void o.room.heal({ obj: p.obj });
+    if (!p.piece) void releaseGrant(p);
   };
 
   /** A prop is gone from the page: its claim on the source goes with it (L1). */
@@ -1298,7 +1324,7 @@ export const createProps = (o: PropsOptions) => {
     press(wizard: Wizard, press: Press) {
       pendingPress = { wizard: { ...wizard }, press };
     },
-    hasPendingAction: () => pendingPress !== null || (arriving !== null && level !== null),
+    hasPendingAction: () => pendingPress !== null || (arriving !== null && level !== null && canArrive()),
     liveZoneDue: () => pieces !== null && pieces.due(wizardAt, level),
     /** DOM read and simulation update only; no page/layer paint mutation. */
     readLiveZone() {
@@ -1309,7 +1335,7 @@ export const createProps = (o: PropsOptions) => {
     },
     /** Exclusive interaction lane: may write or queue an authority action. */
     processActions() {
-      if (arriving && level && !disposed) {
+      if (arriving && level && !disposed && canArrive()) {
         const item = arriving;
         arriving = null;
         arrive(item);
@@ -1427,7 +1453,10 @@ export const createProps = (o: PropsOptions) => {
       const result = physics.strike(r, gate());
       const demand = physics.takeCapacityDemand();
       absorb();
-      if (demand && r.prop === undefined && wizardAt && result.hit === "piece" && result.loose === null) reclaimFor(wizardAt, demand);
+      if (demand && r.prop === undefined && result.hit === "piece" && result.loose === null) {
+        capacityRefusals++;
+        if (wizardAt) reclaimFor(wizardAt, demand);
+      }
       // A solver release is provisional until the source and views publish.
       if (result.hit==="piece" && result.loose!==null && ![...props.values()].some(p=>p.body===result.loose)) return {...result,loose:null};
       return result;
@@ -1505,6 +1534,7 @@ export const createProps = (o: PropsOptions) => {
       return result === TOO_HEAVY ? null : result;
     },
     /** The item carried in through a link (game.ready's reply): taken in hand once the first level is in. */
+    canArrive: () => !arriving && canArrive(),
     arrive(item: Item) {
       if (!disposed) arriving = item;
     },
@@ -1515,7 +1545,7 @@ export const createProps = (o: PropsOptions) => {
      */
     heldItem: (): Item | null => heldItem(),
     /** Whether the hands are busy: a grab waiting for its answer, a prop in hand, or one being thrown. */
-    handsBusy: (): boolean => carried() !== undefined,
+    handsBusy: (): boolean => arriving !== null || carried() !== undefined,
     /** Whether a prop is in hand, granted and not being thrown. */
     holdsProp: (): boolean => carried()?.phase === "carried",
     /** Locks the hands while the held item goes into the bag (M2 S2): no grab, throw or put down meanwhile. */
@@ -1550,13 +1580,14 @@ export const createProps = (o: PropsOptions) => {
      * hands, its hole closing. The Store's hand, if this page doesn't hold it, comes in
      * as an arrival does. Homed props lying on the page stay: they were never saved.
      */
-    reconcile(held: Item | null) {
+    reconcile(held: Item | null, resume = true) {
       if (disposed) return;
       arriving = null;
       for (const p of [...props.values()]) {
         const inHand = p.phase === "carried" || p.phase === "throwing" || p.phase === "reaching";
         if (inHand && held !== null && p.item.id === held.id) continue;
-        if (inHand || p.target === null) removeProp(p);
+        // Debris belongs to the simulation. It has no inventory target either.
+        if (!p.piece && (inHand || (resume && p.from === "link" && p.target === null))) removeProp(p);
       }
       if (held && !carried()) arriving = held;
     },
@@ -1617,6 +1648,9 @@ export const createProps = (o: PropsOptions) => {
           look: p.piece ? (p.snapshot.kind === "image" ? "image" : "text") : p.view === null ? null : "imageSrc" in lookOf(p) ? "image" : "text",
         };
       }),
+      releaseFailures,
+      capacityRefusals,
+      containmentEnabled: o.containmentFrames === true,
       grabs: grabs.map((g) => ({ ...g })),
       carry: carryDrift ? { frames: carryDrift.frames, maxDriftPx: carryDrift.max } : null,
       statics: physics?.statics() ?? { alive: 0, wanted: 0 },

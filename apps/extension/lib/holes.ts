@@ -342,11 +342,47 @@ export const createHoles = (o: HolesOptions) => {
     const hole = holes.get(id);
     if (!hole) return;
     holes.delete(id);
-    if (hole.source.kind === "text" && highlight) for (const r of hole.source.ranges) highlight.delete(r);
+    if (hole.source.kind === "text" && highlight) {
+      for (const r of hole.source.ranges) highlight.delete(r);
+      if (!highlight.size && CSS.highlights.get(HOLE_HIGHLIGHT) === highlight) CSS.highlights.delete(HOLE_HIGHLIGHT);
+    }
     level?.removeHole(id);
     if (hole.catcher) hole.catcher.destroy();
     else pool.remove(id);
     syncSheet();
+  };
+
+  // The caller cannot register undo until it has an ID. Own every partial
+  // allocation here, including a failed CSSOM edit after collision changed.
+  const install = (hole: Hole): number | null => {
+    const previousSheet = sheet;
+    const previousCss = written;
+    holes.set(hole.id, hole);
+    try {
+      if (!hole.catcher && hole.source.kind !== "paint" && !pool.set(hole.id, hole.rects)) {
+        holes.delete(hole.id);
+        refused++;
+        return null;
+      }
+      if (hole.source.kind === "text") {
+        for (const range of hole.source.ranges) ensureHighlight().add(range);
+      }
+      place(hole);
+      syncSheet();
+      return hole.id;
+    } catch (error) {
+      try {
+        close(hole.id);
+      } finally {
+        // deleteRule may have succeeded before insertRule failed. The
+        // cached string alone cannot tell whether the sheet is intact.
+        if (previousSheet && sheet === previousSheet) {
+          previousSheet.replaceSync(previousCss);
+          written = previousCss;
+        }
+      }
+      throw error;
+    }
   };
 
   /** Whether a grab target could leave a hole: an exact selector, or text to highlight. */
@@ -405,9 +441,15 @@ export const createHoles = (o: HolesOptions) => {
         }
         const resolved = target.anchor && reading.table ? reading.table.resolve(target.anchor.block).index : null;
         const block = resolved === null ? undefined : reading.blocks[resolved];
-        // A whole inline target can span several blocks; only scope an exact block or word.
-        const textSource = block && (target.word || block.el === target.el) ? sourceOf(block.el as Element) : undefined;
-        source = { kind: "text", ranges, ...(textSource !== undefined ? { textSource } : {}) };
+        // A link's owner is its enclosing text block. Never downgrade an
+        // ambiguous inline extraction to a rectangle across every layer.
+        const owner = block?.el as Element | undefined;
+        if (target.kind === "link" && (!owner || !owner.contains(target.el))) {
+          refused++;
+          return null;
+        }
+        const textSource = owner && (target.word || owner.contains(target.el)) ? owner : target.el;
+        source = { kind: "text", ranges, textSource: sourceOf(textSource)! };
       }
       const rects = measure(source);
       const box = union(rects);
@@ -416,11 +458,7 @@ export const createHoles = (o: HolesOptions) => {
         return null;
       }
       const hole: Hole = { id: nextId++, source, rects, catcher: createHoleCatcher(o.layer, box) };
-      holes.set(hole.id, hole);
-      if (source.kind === "text") for (const r of source.ranges) ensureHighlight().add(r);
-      place(hole);
-      syncSheet();
-      return hole.id;
+      return install(hole);
     },
     /**
      * Opens a text hole from ranges and rects measured earlier, in the task after the
@@ -434,15 +472,7 @@ export const createHoles = (o: HolesOptions) => {
         return null;
       }
       const hole: Hole = { id: nextId++, source: { kind: "text", ranges: [...ranges], ...(textSource !== undefined ? { textSource } : {}) }, rects: rects.map((r) => ({ ...r })), catcher: null };
-      if (!pool.set(hole.id, hole.rects)) {
-        refused++;
-        return null;
-      }
-      holes.set(hole.id, hole);
-      for (const r of ranges) ensureHighlight().add(r);
-      place(hole);
-      syncSheet();
-      return hole.id;
+      return install(hole);
     },
     /** A measured HR fragment leaves only its own stripe, using the same
      * pooled geometry and adopted sheet as text pieces. No layout read. */
@@ -456,11 +486,7 @@ export const createHoles = (o: HolesOptions) => {
         return null;
       }
       const hole: Hole = { id: nextId++, source: { ...source }, rects: rects.map((r) => ({ ...r })), catcher: null };
-      if (!pool.set(hole.id, hole.rects)) { refused++; return null; }
-      holes.set(hole.id, hole);
-      place(hole);
-      syncSheet();
-      return hole.id;
+      return install(hole);
     },
     /** One whole-image mask and collision hole shared by every tile. Cached geometry only. */
     openImage(source: ImageSourceRecord): number | null {
@@ -469,11 +495,7 @@ export const createHoles = (o: HolesOptions) => {
           (source.el.currentSrc || source.el.src) !== source.src || selectorOf(source.el) !== source.selector ||
           [...holes.values()].some((h) => h.source.kind !== "text" && h.source.el === source.el)) { refused++; return null; }
       const hole: Hole = { id: nextId++, source: { ...source }, rects: [{ ...source.whole }], catcher: null };
-      if (!pool.set(hole.id, hole.rects)) { refused++; return null; }
-      holes.set(hole.id, hole);
-      place(hole);
-      syncSheet();
-      return hole.id;
+      return install(hole);
     },
     /** A paint mask never consumes clicks on a descendant or an overlapping layer. */
     openPaint(source: PaintSourceRecord): number | null {
@@ -487,10 +509,7 @@ export const createHoles = (o: HolesOptions) => {
         return null;
       }
       const hole: Hole = { id: nextId++, source: { ...source }, rects: [{ ...source.whole }], catcher: null };
-      holes.set(hole.id, hole);
-      place(hole);
-      syncSheet();
-      return hole.id;
+      return install(hole);
     },
     paintAvailable,
     detachedFrameSides: (el: Element): PaintSourceRecord[] => [...holes.values()].flatMap((h) => h.source.kind === "paint" && h.source.frame && h.source.el === el ? [h.source] : []),
