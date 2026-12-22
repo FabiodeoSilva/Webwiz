@@ -56,13 +56,13 @@ const WIZ = { ...TUNING, wizardWidth: 54, airJumps: 1 };
 const LINE_TOPS = [400, 422, 444, 466, 488, 510, 532];
 const WIDTHS = [28, 44, 36, 60, 22, 50, 40];
 type Word = NewAtom & { line: number };
-const paragraph = (widths = WIDTHS): Word[] => {
+const paragraph = (widths = WIDTHS, wordTop = 2): Word[] => {
   const out: Word[] = [];
   LINE_TOPS.forEach((top, line) => {
     let x = 100;
     for (let i = 0; x < 900; i++) {
       const w = widths[(i + line) % widths.length]!;
-      out.push({ key: `${line}:${i}`, line, x: x + w / 2, y: top + 2 + 9, w, h: 18 });
+      out.push({ key: `${line}:${i}`, line, x: x + w / 2, y: top + wordTop + 9, w, h: 18 });
       x += w + 6;
     }
   });
@@ -76,9 +76,9 @@ const gateOf = (o: { deny?: readonly string[]; bodies?: number; atoms?: number }
   return { admissible: { has: (k: string) => !deny.has(k) }, budget: { bodies: o.bodies ?? Infinity, atoms: o.atoms ?? Infinity } };
 };
 
-const scene = (o: { pieces?: PiecePhysics; spawnX?: number; spawnY?: number; widths?: number[]; gate?: () => FractureGate } = {}) => {
+const scene = (o: { pieces?: PiecePhysics; spawnX?: number; spawnY?: number; widths?: number[]; wordTop?: number; gate?: () => FractureGate } = {}) => {
   const tuning = o.pieces ?? PIECES;
-  const words = paragraph(o.widths);
+  const words = paragraph(o.widths, o.wordTop);
   const platforms: PlatformInput[] = LINE_TOPS.map((y, i) => ({ x0: 100, x1: 900, y, blockId: i, charStart: 0, charEnd: 10, kind: "line" }));
   const lv = level({ width: 1000, height: 1200, platforms });
   const world = createWorld(lv, WIZ, { x: o.spawnX ?? 300, y: (o.spawnY ?? FLOOR) - WIZ.wizardHeight });
@@ -821,6 +821,30 @@ describe("P1 under the laws: live words as compound bodies", () => {
       s.tick();
     }
     expect(s.events).toEqual([]);
+  });
+
+  it("a prop dropped through attached words onto their line makes exactly one hit and breaks nothing (e2e/reactions.spec.ts)", () => {
+    // The words sit on the line, above its top, as the page's text does: a falling prop
+    // meets their sensors before the line. The swept strike that breaks nothing is the
+    // prop's contact with the page, so it is the hit, even after its reaction slows the
+    // prop under hitSpeedMin before the solver meets the line.
+    for (const drop of [60, 100, 150, 300]) {
+      const s = scene({ wordTop: -20 });
+      const w = s.words.find((x) => x.line === 1 && x.x > 400)!;
+      s.physics.takeHits();
+      const dropped = s.physics.addProp({ kind: "link", x: w.x, y: LINE_TOPS[0]! - drop, w: 18, h: 17 })!;
+      s.physics.throwProp(dropped, 0, 0);
+      const hits: ReturnType<typeof s.physics.takeHits> = [];
+      for (let i = 0; i < 240; i++) {
+        s.tick();
+        hits.push(...s.physics.takeHits().filter((h) => h.prop === dropped));
+      }
+      expect(s.events, `a drop of ${drop} px breaks nothing`).toEqual([]);
+      expect(hits, `a drop of ${drop} px`).toHaveLength(1);
+      expect(hits[0]).toMatchObject({ prop: dropped, on: "platform", blockId: 0 });
+      expect(hits[0]!.speed).toBeGreaterThanOrEqual(PROPS.hitSpeedMin);
+      expect(s.physics.prop(dropped).mode).toBe("resting");
+    }
   });
 
   it("a grab takes its word out of its compound (L1): the words beside it stay attached, a second claim finds nothing", () => {
