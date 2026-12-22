@@ -1311,9 +1311,14 @@ export const createPhysics = (opts: PhysicsOptions) => {
     const atom = target.c.atoms[target.k]!.key;
     const j = impulseOf(r, at, n, 0, { x: 0, y: 0 });
     if (!j) return { hit: "piece", id: target.c.id, atom, at, impulse: { x: 0, y: 0 }, taken: 0, loose: null };
-    react(j);
     const id = target.c.id;
-    return { hit: "piece", id, atom, at, impulse: j, ...loadPath(target.c, target.k, r, at, n, j) };
+    const loaded = loadPath(target.c, target.k, r, at, n, j);
+    // A swept sensor strike loads attached material only (physics plan, L4/L5): the prop
+    // pays for what it breaks, but a strike that breaks nothing gives it no second,
+    // scripted impulse. Its landing stays the solver's contact, which makes the hit
+    // (reaction regression from f4b700d: the reaction slowed falling props under hitSpeedMin).
+    if (mode !== "sensor" || loaded.loose !== null) react(j);
+    return { hit: "piece", id, atom, at, impulse: j, ...loaded };
   };
 
   const strike = (r: StrikeRecord, g?: FractureGate): StrikeResult => { open(g); return strikeNow(r); };
