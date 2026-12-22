@@ -102,6 +102,8 @@ Named tests, each planted:
 
 Also a seeded random run of strikes checking L1 and L3 every step. The frame-budget gate holds.
 
+**P2 is planned in `docs/plans/P2.md` (2026-12-22), which supersedes the P2 row above.**
+
 ### Budget ruling
 
 The dynamic-body cap rises to **150**, by P1's measurement: p99 ≤ 5.4 ms with 150 awake, within the 8 ms gate. The live zone's default stays at 60.
