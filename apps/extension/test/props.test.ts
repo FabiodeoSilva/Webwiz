@@ -27,7 +27,8 @@ const setup = () => {
   root.append(p);
   document.body.append(root);
   const answers: (() => void)[] = [];
-  const room = withLatency(new LocalRoomAuthority().as("local"), {
+  const authority = new LocalRoomAuthority();
+  const room = withLatency(authority.as("local"), {
     latencyMs: 100,
     delay: () => new Promise<void>((resolve) => answers.push(resolve)),
   });
@@ -65,7 +66,7 @@ const setup = () => {
   };
   const wizard = { x: 100, y: 400, w: 20, h: 40, facing: 1 } as Parameters<typeof props.step>[0];
   const done = () => process.off("unhandledRejection", onError);
-  return { props, held, errors, grabbed, answer, wizard, done };
+  return { props, held, errors, grabbed, answer, wizard, done, authority };
 };
 
 describe("room answers after the prop left", () => {
@@ -90,7 +91,7 @@ describe("room answers after the prop left", () => {
   });
 
   it("a grab granted after the prop was reconciled away leaves nothing behind", async () => {
-    const { props, held, errors, grabbed, answer, wizard, done } = setup();
+    const { props, held, errors, grabbed, answer, wizard, done, authority } = setup();
     props.arrive(item);
     props.step(wizard);
     props.processActions(); // grab.request sent for the arrival
@@ -103,5 +104,7 @@ describe("room answers after the prop left", () => {
     expect(props.status().props).toHaveLength(0);
     expect(grabbed).toEqual([]); // no grab recorded for a ghost run: nothing was lifted
     expect(props.handsBusy()).toBe(false);
+    for (let i = 0; i < 4 && authority.snapshot().length > 0; i++) await answer(); // the release's round trip
+    expect(authority.snapshot()).toEqual([]); // neither a ghost nor an authority-held zombie
   });
 });
