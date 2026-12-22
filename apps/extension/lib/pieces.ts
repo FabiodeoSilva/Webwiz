@@ -13,7 +13,7 @@ import { DEFAULT_PROP_PHYSICS, type PiecePhysics, type PropPhysics } from "@webw
 import type { Anchor, BlockRef, PropSnapshot } from "@webwiz/protocol";
 import { validHoleRect, type PageBox } from "@webwiz/render";
 import type { HoleRect, Level, PieceEvent, Physics, Platform, Solid, Wizard } from "@webwiz/sim";
-import { claimLoose, type Interval, type Ledger, type LiveAtom } from "./ledger";
+import { claimLoose, pieceObj, type Interval, type Ledger, type LiveAtom } from "./ledger";
 import { admissibleOf, isImageSource, isPaintSource, isRuleSource, recordSource, sourceIntact, type SourceRecord, type PaintSourceRecord } from "./source";
 import { matterOf } from "./matter";
 import { notePreview } from "./preview";
@@ -133,8 +133,6 @@ export type PiecesStatus = {
   lastReadMs: number;
 };
 
-/** The ledger's owner for a loose body. */
-export const pieceOwner = (body: number) => `piece:${body}`;
 
 export const createPieces = (o: PiecesOptions) => {
   /** Live (attached) words by key (block fingerprint, copy and start offset). */
@@ -341,7 +339,7 @@ export const createPieces = (o: PiecesOptions) => {
           counts.cut++;
         } else if (e.kind === "loose") {
           const words = e.atoms.map((k) => live.get(k));
-          if (words.some((x) => x === undefined) || !claimLoose(o.ledger, live, pieceOwner(e.id), e.atoms)) {
+          if (words.some((x) => x === undefined) || !claimLoose(o.ledger, live, pieceObj(e.id), e.atoms)) {
             refused.push(e.id);
             dirty = true; // read the zone again: the page there isn't what it was
             continue;
@@ -360,7 +358,7 @@ export const createPieces = (o: PiecesOptions) => {
           const moving = from.filter((x) => keys.has(x.key));
           loose.set(e.from, from.filter((x) => !keys.has(x.key)));
           loose.set(e.id, moving);
-          o.ledger.move(pieceOwner(e.from), pieceOwner(e.id), (x) => moving.some((w) => w.interval.block === x.block && w.interval.start === x.start));
+          o.ledger.move(pieceObj(e.from), pieceObj(e.id), (x) => moving.some((w) => w.interval.block === x.block && w.interval.start === x.start));
           counts.split++;
           splits.push({ from: e.from, body: e.id });
         }
@@ -373,7 +371,7 @@ export const createPieces = (o: PiecesOptions) => {
     healed(body: number) {
       for (const x of loose.get(body) ?? []) cracked.delete(x.key);
       loose.delete(body);
-      o.ledger.release(pieceOwner(body));
+      o.ledger.release(pieceObj(body));
       counts.healed++;
       dirty = true;
     },
@@ -416,7 +414,7 @@ export const createPieces = (o: PiecesOptions) => {
     unloose(body: number) {
       const words = loose.get(body) ?? [];
       loose.delete(body);
-      o.ledger.release(pieceOwner(body));
+      o.ledger.release(pieceObj(body));
       counts.freed -= words.length;
       counts.aborted++;
       dirty = true;

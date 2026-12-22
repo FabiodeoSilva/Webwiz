@@ -8,6 +8,8 @@ import { createDocumentLayer, createHoleCatcherPool } from "@webwiz/render";
 import { articleUrl, expect, gameCall, gameStatus, htmlChildren, pageLooks, serialize, test, toggleGame, workerState, WIZARD } from "./fixtures";
 
 import { TOAST_MS } from "../lib/timings";
+import type { TxRecord } from "../lib/props/transactions";
+import { allInvariants } from "../test/support/tx-invariants";
 
 const TOASTER = articleUrl("Toaster");
 const WIZARD_H = 44;
@@ -92,6 +94,12 @@ test("a kick breaks the word at the boot: it leaves exactly its hole, and dismis
   expect(s.props.holes.textChars.reduce((n, c) => n + c, 0)).toBe(words.reduce((n, p) => n + p.chars, 0));
   // Never an item: the hand stays empty.
   expect(s.props.props.every((p) => p.phase !== "carried")).toBe(true);
+  // One ownership path (P2 A4): each broken word's claim is its piece's object, as a grab's is
+  // its prop's, so the real transaction record holds every invariant (#206).
+  const records = await gameCall<TxRecord[]>(serviceWorker, TOASTER, "transactions");
+  const commits = records.filter((r) => r.tx === "publish" && r.via === "fracture" && r.outcome === "commit");
+  expect(commits.length).toBeGreaterThanOrEqual(1);
+  expect(allInvariants(records, records.flatMap((r) => (r.tx === "publish" && r.outcome === "commit" ? r.objs : [])))).toEqual([]);
   // Dismiss: the page is as it was, byte for byte, and looks the same.
   await toggleGame(serviceWorker, TOASTER);
   await expect.poll(async () => (await gameStatus(serviceWorker, TOASTER))?.playing ?? false, { timeout: 5000 }).toBe(false);

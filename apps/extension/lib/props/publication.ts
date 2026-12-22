@@ -4,8 +4,9 @@ import { planDebrisSurface, createPropView, type PageBox, type DebrisAtom, type 
 import { publishBody, publishCohorts } from "../fracture";
 import { commitDebrisPaint, rasterDebris } from "../debris-routing";
 import type { LiveWord } from "../pieces";
+import { pieceObj } from "../ledger";
 import { isImageSource, isPaintSource, isRuleSource, isSurfaceSource } from "../source";
-import { LOCAL_OBJECT_PREFIX, itemLook, type Prop, type PropsOptions, type Host } from "./host";
+import { itemLook, type Prop, type PropsOptions, type Host } from "./host";
 import { sourcesOf, wordSources as wordSourcesOf } from "./transactions";
 
 export const installPublication = (host: Host, o: PropsOptions): void => {
@@ -15,7 +16,7 @@ export const installPublication = (host: Host, o: PropsOptions): void => {
     const first = atoms[0]!.word;
     const s = host.physics!.prop(body);
     return {
-      obj: `${LOCAL_OBJECT_PREFIX}w${body}`,
+      obj: pieceObj(body),
       phase: "flying",
       ownership: 0,
       snapshot: first.snapshot,

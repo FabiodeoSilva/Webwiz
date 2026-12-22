@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_PIECE_PHYSICS, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING } from "@webwiz/content";
 import { seededRng } from "@webwiz/protocol";
 import { FIXED_DT, buildLevel, createPhysics, createWorld, groundOf, step, type PlatformInput, type StrikeRecord } from "@webwiz/sim";
-import { claimGrab, claimLoose, createLedger, type LiveAtom } from "../lib/ledger";
+import { claimGrab, claimLoose, createLedger, pieceObj, type LiveAtom } from "../lib/ledger";
 import { publishBody, publishCohorts } from "../lib/fracture";
 import { healAtCap, healOnEpoch, useOf, type Box } from "../lib/piece-heal";
 import { createPieces } from "../lib/pieces";
@@ -49,7 +49,7 @@ const kickB: StrikeRecord = { from: { x: 441, y: 311 }, to: { x: 470, y: 311 }, 
 
 /** The game's handling of a step's events: words that came off are claimed for their body. */
 const absorb = (s: ReturnType<typeof line>) => {
-  for (const e of s.physics.takeEvents()) if (e.kind === "loose") claimLoose(s.ledger, s.live, `piece:${e.id}`, e.atoms);
+  for (const e of s.physics.takeEvents()) if (e.kind === "loose") claimLoose(s.ledger, s.live, pieceObj(e.id), e.atoms);
 };
 /** Where word b is: the compounds holding it (attached or loose), and who owns its source. */
 const whereIsB = (s: ReturnType<typeof line>) => {
@@ -72,7 +72,7 @@ describe("L1: one owner per piece of the page", () => {
     absorb(k);
     const broke = whereIsB(k);
     expect(broke.holding).toHaveLength(1);
-    expect(broke.owner).toBe(`piece:${broke.holding[0]}`);
+    expect(broke.owner).toBe(pieceObj(broke.holding[0]!));
     expect(claimGrab(k.ledger, k.live, k.physics, "l:p1", { block: "f:0", start: 5, end: 10 })).toBe(false);
     expect(whereIsB(k)).toEqual(broke);
   });
@@ -94,12 +94,12 @@ describe("a break commits only over the text it was read with", () => {
     const ledger = createLedger();
     const live = new Map([["a", atom]]);
     text = "WORD"; // a script rewrote it
-    expect(claimLoose(ledger, live, "piece:1", ["a"])).toBeNull();
+    expect(claimLoose(ledger, live, pieceObj(1), ["a"])).toBeNull();
     expect(ledger.ownerOf(atom.interval)).toBeNull();
     expect(live.has("a")).toBe(true);
     text = "word";
-    expect(claimLoose(ledger, live, "piece:1", ["a"])).toEqual([atom]);
-    expect(ledger.ownerOf(atom.interval)).toBe("piece:1");
+    expect(claimLoose(ledger, live, pieceObj(1), ["a"])).toEqual([atom]);
+    expect(ledger.ownerOf(atom.interval)).toBe(pieceObj(1));
   });
 });
 

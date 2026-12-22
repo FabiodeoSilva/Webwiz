@@ -17,7 +17,7 @@ import { wholeImageSpan } from "../image-pieces";
 
 /** Objects the game mints for its local room carry this prefix, so they never collide
  * with IDs a room server mints (week 6, answer 7; ADR doc, ObjectId). */
-export const LOCAL_OBJECT_PREFIX = "l:";
+export { LOCAL_OBJECT_PREFIX } from "../ledger";
 /** How long floating home takes. */
 export const HEAL_FLOAT_S = 0.5;
 /** How far in front of the wizard a grab reaches, px. */
