@@ -108,3 +108,25 @@ describe("room answers after the prop left", () => {
     expect(authority.snapshot()).toEqual([]); // neither a ghost nor an authority-held zombie
   });
 });
+
+describe("input interruption before the after-frame dispatch", () => {
+  it("cancels a queued put-down without canceling the already-held item", async () => {
+    const { props, held, errors, answer, wizard, done } = setup();
+    try {
+      props.arrive(item);
+      props.step(wizard);
+      props.processActions();
+      await answer();
+      expect(props.holdsProp()).toBe(true);
+      held.length = 0;
+      props.press(wizard, { kind: "putDown" });
+      expect(props.hasPendingAction()).toBe(true);
+      props.cancelPress();
+      props.processActions();
+      await answer();
+      expect(props.status().props[0]?.phase).toBe("carried");
+      expect(held).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally { done(); }
+  });
+});

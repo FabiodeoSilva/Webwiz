@@ -266,3 +266,23 @@ test("E grabs exactly what the outline shows", async ({ context, serviceWorker }
   expect(prop.size.w).toBeCloseTo(outlined.w, 0);
   expect(prop.size.h).toBeCloseTo(outlined.h, 0);
 });
+
+test("Escape and I are single physical presses, not repeat-driven modal toggles", async ({ context, serviceWorker: sw }) => {
+  const page = await context.newPage();
+  await start(page, sw);
+  await page.keyboard.down("Escape");
+  expect(await status(sw)).toMatchObject({ paused: true, menu: "main" });
+  for (let i = 0; i < 3; i++) await page.keyboard.down("Escape");
+  expect(await status(sw)).toMatchObject({ paused: true, menu: "main" });
+  await page.keyboard.up("Escape");
+  await page.keyboard.press("Escape");
+  expect(await status(sw)).toMatchObject({ paused: false, menu: null });
+
+  await page.keyboard.down("KeyI");
+  await expect.poll(async () => (await status(sw)).bag.state).toBe("open");
+  for (let i = 0; i < 3; i++) await page.keyboard.down("KeyI");
+  expect(await status(sw)).toMatchObject({ paused: true, bag: { state: "open" } });
+  await page.keyboard.up("KeyI");
+  await page.keyboard.press("KeyI");
+  expect(await status(sw)).toMatchObject({ paused: false, bag: { state: "closed" } });
+});

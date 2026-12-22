@@ -103,15 +103,28 @@ test("Tab is the page's while playing: focus moves on the page and the game does
   await expect.poll(async () => (await status(serviceWorker)).keysTaken).toBe(before.keysTaken + 1);
 });
 
-test("browser shortcuts with Ctrl, Alt or Meta aren't taken", async ({ context, serviceWorker }) => {
+test("trusted browser shortcuts with Ctrl, Alt or Meta leave both key events to the page", async ({ context, serviceWorker }) => {
   const page = await context.newPage();
   await playing(page, serviceWorker);
-  const prevented = await page.evaluate(() => {
-    const e = new KeyboardEvent("keydown", { code: "KeyD", key: "d", ctrlKey: true, bubbles: true, cancelable: true });
-    window.dispatchEvent(e);
-    return e.defaultPrevented;
+  const before = (await status(serviceWorker)).keysTaken;
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { shortcutSeen: string[] }).shortcutSeen = seen;
+    for (const kind of ["keydown", "keyup"]) document.addEventListener(kind, event => {
+      const key = event as KeyboardEvent;
+      if (["KeyX", "KeyQ", "KeyC"].includes(key.code)) seen.push(`${kind}:${key.code}:${key.defaultPrevented}`);
+    });
   });
-  expect(prevented).toBe(false);
+  // Real CDP keyboard events, not untrusted JS events that prove only the trust guard.
+  await page.keyboard.press("Control+KeyX");
+  await page.keyboard.press("Alt+KeyQ");
+  await page.keyboard.press("Meta+KeyC");
+  expect(await page.evaluate(() => (window as unknown as { shortcutSeen: string[] }).shortcutSeen)).toEqual([
+    "keydown:KeyX:false", "keyup:KeyX:false",
+    "keydown:KeyQ:false", "keyup:KeyQ:false",
+    "keydown:KeyC:false", "keyup:KeyC:false",
+  ]);
+  expect((await status(serviceWorker)).keysTaken).toBe(before);
 });
 
 test("the camera follows the wizard 40% from the top, lets the player scroll away, and recentres on H or from the pause menu", async ({ context, serviceWorker }) => {
