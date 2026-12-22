@@ -50,10 +50,11 @@ const scene = (o: { boxes?: Box[]; solids?: { x: number; y: number; w: number; h
 const overlapX = (w: { x: number; w: number }, p: { x: number; w: number }) => Math.min(w.x + w.w, p.x + p.w / 2) - Math.max(w.x, p.x - p.w / 2);
 
 describe("ADR-029: Jay meets matter through the solver", () => {
-  it("a word he knocks loose inside his box meets him only once it's beside him, and falls asleep", () => {
+  it("PL7: a word he knocks loose inside his box is knocked toward the camera: it never meets him, rests, and settles back into Play once its spot is clear", () => {
     // He stands on a line with words lying on it inside his box. Met at once, his body pushes
     // the loose word out the shortest way, down through the line: it falls through, or (the
-    // e2e census flake) the line catches it back, every step, and it never sleeps.
+    // e2e census flake) the line catches it back, every step, and it never sleeps. In Fore
+    // (ADR-031) it rests on its line in front of him and meets him not at all.
     const PIECES: PiecePhysics = { maxPieces: 200, zoneHalfW: 260, zoneHalfH: 120, zoneMovePx: 80, attachSpeed: 900, cohesionSpeed: 450, minAreaPx2: 720, neighbourGapEm: 1, kickMass: 2, kickSpeed: 700, kickLift: 0.35, kickReachPx: 7, strikeRestitution: 0.2, strikeFriction: 0.6, hardLandingDropPx: 270 };
     const gate: FractureGate = { admissible: { has: () => true }, budget: { bodies: Infinity, atoms: Infinity } };
     const LINE = 1000;
@@ -75,11 +76,21 @@ describe("ADR-029: Jay meets matter through the solver", () => {
       const blow: StrikeRecord = { from: { x: wordX - 30, y: LINE - 8 }, to: { x: wordX, y: LINE - 8 }, v: { x: 300, y: 0 }, mass: 2 };
       physics.strike(blow, gate);
       expect(physics.compounds().loose.length, `x ${wordX}: knocked loose`).toBe(1);
-      for (let i = 0; i < steps(4); i++) tick();
+      expect(physics.props()[0]!.plane, `x ${wordX}: knocked toward the camera`).toBe("fore");
+      for (let i = 0; i < steps(4); i++) {
+        tick();
+        expect(world.contacts, `x ${wordX}, step ${i}: it never meets him`).toEqual([]);
+        expect(physics.planeViolations()).toEqual([]);
+      }
       const [piece] = physics.props();
-      // Still on the line it lay on (not pushed down through it), and asleep.
-      expect({ wordX, onLine: piece!.y < LINE, sleeping: piece!.sleeping }).toEqual({ wordX, onLine: true, sleeping: true });
+      // Still on the line it lay on (not pushed down through it), asleep, and in Fore while he stands on it.
+      expect({ wordX, onLine: piece!.y < LINE, sleeping: piece!.sleeping, plane: piece!.plane }).toEqual({ wordX, onLine: true, sleeping: true, plane: "fore" });
       expect(world.wizard.x).toBe(500);
+      // He walks away: the word settles back into Play once he is clear of it.
+      step(world, [{ t: "move", x: -1 }], FIXED_DT);
+      for (let i = 0; i < steps(1.5); i++) tick();
+      expect(physics.props()[0]!.plane, `x ${wordX}: back in Play`).toBe("play");
+      expect(physics.props()[0]!.y, `x ${wordX}: on its line`).toBeLessThan(LINE);
     }
   });
 
@@ -220,36 +231,60 @@ describe("ADR-029: Jay meets matter through the solver", () => {
     expect(s.events.some((e) => e.t === "knocked")).toBe(false);
   });
 
-  it("a prop let go inside his body falls or flies clear of him, and meets him again once it is clear", () => {
-    for (const release of ["drop", "overhead", "throw"] as const) {
-      const s = scene({ jayX: 600 });
-      s.tick();
-      const w = s.world.wizard;
-      const y = release === "overhead" ? w.y - 15 : w.y + w.h / 2; // held in his hands, or above his head
-      const id = s.physics.addProp({ kind: "word", x: w.x + w.w / 2, y, w: 40, h: 20 })!;
-      s.physics.carry(id, w.x + w.w / 2, y);
-      s.tick();
-      if (release !== "throw") s.physics.placeProp(id, w.x + w.w / 2, y);
-      else s.physics.throwProp(id, 500, -300); // ahead of him, as a throw goes
-      for (let i = 0; i < steps(3); i++) s.tick();
-      const p = s.prop(id);
-      expect(p.mode, release).toBe("resting"); // not caught on him, kept awake by his body
-      expect(s.world.contacts.some((c) => c.id === id && c.normal.y > 0.5), release).toBe(false); // and not on his head (pressing down into him)
-      if (release !== "throw") expect(s.prop(id).y, release).toBeGreaterThan(FLOOR - 20); // on the floor at his feet
-    }
-    // Once clear, it is matter to him again: the word he dropped is pushed when he walks into it.
+  // ADR-031: planes of existence. What he holds is in Near; letting go is Near → Play once the spot is clear.
+  it("PL2: let go inside his body, an item waits in Near (on the floor, never in him or through it) and enters Play once its spot is clear", () => {
     const s = scene({ jayX: 600 });
     s.tick();
     const w = s.world.wizard;
-    const id = s.physics.addProp({ kind: "word", x: w.x + w.w / 2, y: w.y + w.h / 2, w: 40, h: 20 })!;
-    s.physics.carry(id, w.x + w.w / 2, w.y + w.h / 2);
+    const [cx, cy] = [w.x + w.w / 2, w.y + w.h / 2];
+    const id = s.physics.addProp({ kind: "word", x: cx, y: cy, w: 40, h: 20 })!;
+    s.physics.carry(id, cx, cy);
     s.tick();
-    s.physics.placeProp(id, w.x + w.w + 40, FLOOR - 10);
+    expect(s.prop(id).plane, "in his hand").toBe("near");
+    s.physics.placeProp(id, cx, cy);
+    expect(s.prop(id).plane, "its spot in Play is inside him").toBe("near");
+    for (let i = 0; i < steps(2); i++) {
+      s.tick();
+      expect(s.prop(id).plane).toBe("near");
+      expect(s.world.contacts.some((c) => c.id === id), `step ${i}: it never meets him`).toBe(false);
+      expect(s.physics.planeViolations()).toEqual([]);
+    }
+    const waiting = s.prop(id);
+    expect(waiting.mode, "at rest").toBe("resting");
+    expect(waiting.y + waiting.h / 2, "on the floor, not through it").toBeLessThanOrEqual(FLOOR + 1);
+    expect(waiting.y, "on the floor at his feet").toBeGreaterThan(FLOOR - 20);
+    // He walks away: once its spot is clear, it enters Play, beside him and never inside him.
+    s.tick([{ t: "move", x: 1 }]);
+    let entered = -1;
+    for (let i = 0; i < steps(1.5) && entered < 0; i++) {
+      s.tick();
+      if (s.prop(id).plane === "play") entered = i;
+    }
+    expect(entered, "it enters Play").toBeGreaterThanOrEqual(0);
+    expect(overlapX(s.world.wizard, s.prop(id)), "clear of him when it enters").toBeLessThanOrEqual(1);
+    s.tick([{ t: "move", x: 0 }]);
+    // In Play it is matter to him again: walking back into it pushes it.
     for (let i = 0; i < steps(0.5); i++) s.tick();
     const x0 = s.prop(id).x;
-    s.tick([{ t: "move", x: 1 }]);
+    s.tick([{ t: "move", x: -1 }]);
+    for (let i = 0; i < steps(1.5); i++) s.tick();
+    expect(s.prop(id).x, "he pushes it").toBeLessThan(x0 - 20);
+  });
+
+  it("PL3: a throw from his hand enters Play at release and hits matter in Play", () => {
+    const s = scene({ jayX: 600, boxes: [{ kind: "crate", x: 1000, y: FLOOR - 20, w: 40, h: 40 }] });
+    const crate = s.ids[0]!;
+    s.tick();
+    const w = s.world.wizard;
+    const [hx, hy] = [w.x + w.w + 30, w.y + w.h / 2]; // in his hand, ahead of him
+    const id = s.physics.addProp({ kind: "word", x: hx, y: hy, w: 40, h: 20 })!;
+    s.physics.carry(id, hx, hy);
+    s.tick();
+    const x0 = s.prop(crate).x;
+    s.physics.throwProp(id, 900, -100);
+    expect(s.prop(id).plane, "Near → Play at release").toBe("play");
     for (let i = 0; i < steps(1); i++) s.tick();
-    expect(s.prop(id).x).toBeGreaterThan(x0 + 20);
+    expect(s.prop(crate).x, "the throw hits the crate").toBeGreaterThan(x0 + 2);
   });
 
   it("a prop resting against him while he stands still falls asleep (his body doesn't keep it awake)", () => {
@@ -330,8 +365,10 @@ describe("ADR-029: Jay meets matter through the solver", () => {
         const w = s.world.wizard;
         for (const v of [w.x, w.y, w.vx, w.vy]) expect(Number.isFinite(v)).toBe(true);
         for (const c of s.world.contacts) for (const v of [c.impulse, c.normal.x, c.normal.y, c.massKg]) expect(Number.isFinite(v)).toBe(true);
+        expect(s.physics.planeViolations(), `seed ${seed}, tick ${i}: I12`).toEqual([]); // ADR-031 (PL9)
         for (const p of s.physics.props()) {
           for (const v of [p.x, p.y, p.vx, p.vy, p.angle]) expect(Number.isFinite(v)).toBe(true);
+          if (p.plane !== "play") continue; // he meets only Play (ADR-031): what waits in Near or Fore may be inside him
           if (Math.abs(p.angle) > 0.05) continue; // the box test below is for upright props
           const ox = overlapX(w, p);
           const oy = Math.min(w.y + w.h, p.y + p.h / 2) - Math.max(w.y, p.y - p.h / 2);

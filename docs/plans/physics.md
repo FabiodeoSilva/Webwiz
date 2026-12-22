@@ -246,3 +246,20 @@ One ownership path: a grabbed or thrown prop and a loose piece go through the sa
 - **Keys.** Matter is keyed by its source's start (`sourceKey`: block and start), for a live word, a loose piece and a grabbed word alike. Only a prop with no source on this page uses `prop:<obj>`: an arrival from another page, or a grab outside the article. The solver refuses a duplicate matter key, which becomes a second guard of L1: a source held by a prop can't also be live.
 - **Publication.** Both kinds publish in one `publishMatter` transaction (hole, body, view, each undone in reverse on a refusal), and both record a `publish` transaction with their sources. The room's grant (ADR-011) stays the one extra step for an ordinary prop, because it is a saved item; a piece is ephemeral and never asks.
 - **Test.** E2e builds keep the transaction records (`transactions` hook, at most 5,000). The kick test in `pieces.spec.ts` checks a real fracture's records against every invariant (#206). A plant that puts back the `piece:N` owner fails the test with "owned by piece:15, not l:w15".
+
+## P2 A6, step 1: planes in the solver (2026-12-22)
+
+ADR-031's planes for matter: `physics/planes.ts`. Jay's limbs (PL1, PL4, PL5), Back (PL6), and the depth cues and dismissal with Fore or Back matter (PL8) come in later steps.
+
+- **The plane is the filter.** Every prop records its `plane` (`PropState.plane`), and its fixtures carry that plane's category. Play keeps the page's own groups: attached pieces are sensors that meet props, loose matter meets all of Play, his torso meets props. `leftHands`, `bornInJay`, `MASK_CARRIED` and `maskOf` are gone, and no collision module reads `mode === "carried"` (`apps/extension/test/adr-031-removed.test.ts`).
+- **Transitions.** Pick up: Play → Near (`carry`). Let go and throw: Near → Play at once if the spot is clear, or else after the solver once it is (`letGo`, `settlePlanes`, in id order). Knocked toward the camera: matter that comes loose inside his torso goes to Fore; once at rest (slower than 5 px/s) with its spot clear, it settles back into Play.
+- **A clear spot** is inside no Play body that moves (his torso or loose matter): more than 1 px of box overlap both ways, and the true shapes overlap. Attached text and the Level don't block it.
+- **I12.** `physics.planeViolations()` checks every prop, every attached compound and his torso after a step. T8's 32 seeded sequences check it at every step (PL9).
+- **Tests.** PL2 (let go inside him: in Near on the floor, never meeting him, enters Play once he walks clear, then he pushes it), PL3 (a throw enters Play at release and hits a crate), PL7 (a word knocked loose inside him: Fore, never meets him, rests on its line, settles back once he walks off). Plants: let go always entering Play, never entering at release, settling without the spot check, no Fore, Fore settling without the spot check, a carried check in his pre-solve. Each fails its test.
+
+**Builder decisions, for the architect:**
+
+- **Fore, Near and Far meet the Level's lines and walls; Back doesn't.** Decision 2 says each plane meets "itself only". Read that way, an item let go inside him falls through the floor while it waits for a clear spot, and PL2 can't hold. So the page's frame is a stage for every plane in front of it. The ADR's decision 2 needs that sentence if it's accepted.
+- **What launches into Fore today:** matter that comes loose inside his torso. That's the old `bornInJay` case (the fracture-census flake), with no exception left.
+- **A carried hollow shell** takes the loose matter whose centre is in its box into Near at each carry step, so cargo rides in it and can spill. Spilled cargo returns to Play once its spot is clear.
+- **Behaviour change:** an item let go above his head, with its spot clear, now enters Play and lands on him. Before, it fell through him to the floor. ADR-029's let-go test lost that case.

@@ -30,6 +30,8 @@ import { installContact } from "./physics/contact.js";
 import { installBodies } from "./physics/bodies.js";
 import { installStructure } from "./physics/structure.js";
 import { installJay } from "./physics/jay.js";
+import { installPlanes } from "./physics/planes.js";
+export type { Plane } from "./physics/planes.js";
 import { installFields } from "./physics/fields.js";
 export { PX_PER_M } from "./matter.js";
 export { MAX_HITS, HIT_REPEAT_STEPS } from "./physics/host.js";
@@ -47,6 +49,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
   installStructure(host, opts);
   installJay(host, opts);
   installFields(host);
+  installPlanes(host);
   initHost(host, opts);
   return {
     setLevel: host.setLevel,
@@ -118,6 +121,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
     /** How many dynamic or carried bodies there are (props and loose pieces). */
     propCount: (): number => host.props.size,
     /** Every prop, in id order. */
+    /** I12 (ADR-031): every body in exactly one plane, its fixtures agreeing with its record; the violations, if any. */
+    planeViolations: (): string[] => host.planeViolations(),
     props: (): PropState[] => [...host.props.values()].sort((a, b) => a.id - b.id).map(host.state),
     prop: (id: number): PropState => host.state(host.get(id)),
     mass: (id: number): number => {

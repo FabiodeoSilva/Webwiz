@@ -3,7 +3,7 @@
 import { Box, Edge } from "planck";
 import type { Level } from "../level.js";
 import { FIXED_DT } from "../world.js";
-import { type Host, PREVIEW, ONE_WAY_TOLERANCE_PX, m, lerp, px, GROUP_PROP, type Geometry, type PhysicsOptions, type Prop, type Pose } from "./host.js";
+import { type Host, PREVIEW, ONE_WAY_TOLERANCE_PX, m, lerp, px, type Geometry, type PhysicsOptions, type Prop, type Pose } from "./host.js";
 
 export const installStatics = (host: Host, _opts: PhysicsOptions): void => {
   // The page's sides and bottom: always there, not counted against the cap.
@@ -154,7 +154,7 @@ export const installStatics = (host: Host, _opts: PhysicsOptions): void => {
     const margin = host.physics.staticMarginPx;
     const order: string[] = [];
     for (const prop of [...host.props.values()].sort((a, b) => a.id - b.id)) {
-      if (prop.mode === "carried") continue; // kinematic: Planck doesn't collide it with statics
+      if (!prop.body.isDynamic()) continue; // kinematic: Planck doesn't collide it with statics
       const c = prop.body.getPosition();
       const v = prop.body.getLinearVelocity();
       const reach = Math.max(prop.w, prop.h) / 2 + margin + Math.hypot(px(v.x), px(v.y)) * FIXED_DT;
@@ -189,7 +189,7 @@ export const installStatics = (host: Host, _opts: PhysicsOptions): void => {
         const right = "x1" in p ? p.x1 : p.x + p.w;
         const bottom = "h" in p ? p.y + p.h : p.y;
         for (const prop of host.props.values()) {
-          if (prop.mode === "carried" || prop.body.isAwake()) continue;
+          if (!prop.body.isDynamic() || prop.body.isAwake()) continue;
           const b = host.bounds(prop.id);
           if (b.x <= right && b.x + b.w >= left && b.y <= bottom + 2 && b.y + b.h >= p.y - 2) prop.body.setAwake(true);
         }
@@ -213,12 +213,6 @@ export const installStatics = (host: Host, _opts: PhysicsOptions): void => {
         });
       }
       host.statics.set(key, body);
-    }
-  };
-  /** Which groups a prop's fixtures meet. */
-  host.maskOf = (prop: Prop, mask: number): void => {
-    for (let f = prop.body.getFixtureList(); f; f = f.getNext()) {
-      if (f.getFilterMaskBits() !== mask) f.setFilterData({ groupIndex: 0, categoryBits: GROUP_PROP, maskBits: mask });
     }
   };
   /** A rescan's new level (Section 5.5): walls now, static bodies at the next step. */

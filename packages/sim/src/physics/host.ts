@@ -11,6 +11,7 @@ import type { Level } from "../level.js";
 import { FIXED_DT, type JayBody, type JayContact, type JayLoad, type PropSurface } from "../world.js";
 
 import { type Cavity, type MatterContainment } from "../containment.js";
+import type { Plane } from "./planes.js";
 import { type SupportNetwork } from "../support.js";
 import { PX_PER_M, type MatterAssembly, type MatterMaterial } from "../matter.js";
 import { type GraphAtom, type ResolvedBond } from "../matter-graph.js";
@@ -49,6 +50,8 @@ export type PropState = {
   vx: number;
   vy: number;
   mode: PropMode;
+  /** Where it exists (ADR-031): drawn by plane, and it touches only its own plane. */
+  plane: Plane;
   sleeping: boolean;
 };
 
@@ -119,10 +122,6 @@ export const GROUP_PROP = 0x0002;
 export const GROUP_PIECE = 0x0004;
 /** Jay's body (ADR-029, decision 2): it meets props and loose matter only, never the Level, attached words or what he carries. */
 export const GROUP_JAY = 0x0008;
-export const MASK_ALL = 0xffff;
-// Hand motion is kinematic, not a force-limited physical shove. Ordinary
-// carried objects must not transmit that motion to the loose debris pile.
-export const MASK_CARRIED = 0;
 
 export type Geometry = { kind: "platform" | "solid" | "wall"; id: number; /** A platform piece's span (holes cut platforms, ADR-023). */ x0?: number; x1?: number };
 export type PropData = { prop: number; fixtureAtom?: string };
@@ -163,7 +162,8 @@ export type FractureGate = {
   rectGroupByAtom?: ReadonlyMap<string, string>;
 };
 export const OPEN_GATE: FractureGate = { admissible: { has: () => true }, budget: { bodies: Infinity, atoms: Infinity } };
-export type Prop = { id: number; kind: PropKind; w: number; h: number; body: Body; mode: PropMode; matter?: PropMatter };
+/** `plane`: where it exists (ADR-031). Carried means in Near (or Far); it collides by its plane alone. */
+export type Prop = { id: number; kind: PropKind; w: number; h: number; body: Body; mode: PropMode; plane: Plane; matter?: PropMatter };
 export type Pose = { x: number; y: number; angle: number };
 // Live pieces (docs/plans/physics.md, P1, under the laws L1–L8). A run of neighbouring
 // words is one compound body with one fixture per word, an atom (L3: cohesion is the
@@ -227,7 +227,6 @@ export type Host = {
   poseAt: (a: Pose, b: Pose, t: number) => Pose;
   catchOnLine: (prop: Prop) => void;
   syncStatics: () => void;
-  maskOf: (prop: Prop, mask: number) => void;
   graphAtoms: (atoms: readonly Atom[]) => GraphAtom[];
   runsOf: (atoms: readonly Atom[], bonds: readonly ResolvedBond[]) => number[][];
   compounds: Map<number, Compound>;
@@ -316,15 +315,16 @@ export type Host = {
   isJayContact: (c: Contact) => boolean;
   jayPreSolve: (c: Contact) => void;
   jayContacts: () => JayContact[];
-  /**
-   * Props let go over, in or under him (held overhead, they fall onto him): their masks leave
-   * him out until they are beside him, as a held prop never met him.
-   */
-  leftHands: Set<number>;
-  clearLeftHands: () => void;
-  /** Whether the prop's box and his overlap across (it is over, in or under him). */
-  inJayColumn: (prop: Prop) => boolean;
-  bornInJay: (prop: Prop) => void;
+  // Planes (ADR-031, `planes.ts`).
+  setPlane: (prop: Prop, plane: Plane) => void;
+  clearInPlay: (prop: Prop) => boolean;
+  insideJay: (prop: Prop) => boolean;
+  letGo: (prop: Prop) => void;
+  looseInJay: (prop: Prop) => void;
+  settlePlanes: () => void;
+  planeViolations: () => string[];
+  planeOfCompound: (c: Compound) => Plane;
+  cargoOf: (shell: Prop) => Prop[];
   state: (prop: Prop) => PropState;
   supports: () => [number, number][];
   bounds: (id: number) => { x: number; y: number; w: number; h: number; };
@@ -353,7 +353,7 @@ export const installHost = (host: Host, opts: PhysicsOptions): void => {
     host.applyJayLoad();
     host.jayLoad = null;
     host.world.step(FIXED_DT, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
-    host.clearLeftHands();
+    host.settlePlanes();
     host.strikeWithProps();
     host.fractureLoose();
     // Limit physical angular velocity, not just the drawn angle. The same
@@ -385,7 +385,6 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
   host.jaySize = null;
   host.jayVelocity = { x: 0, y: 0 };
   host.jayImpulses = new Map<Contact, number>();
-  host.leftHands = new Set<number>();
   host.world = new World({ gravity: { x: 0, y: m(opts.gravityPx) }, allowSleep: true });
   host.extraFields = [];
   if (opts.fields && !host.setFields(opts.fields)) throw new Error("physics: invalid force fields");
