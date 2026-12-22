@@ -84,9 +84,16 @@ test("a prop dropped on a paragraph, a heading and a table makes one reaction on
     const total = (await status(serviceWorker)).reactions.total;
 
     // Drop: the prop falls straight down from the wizard's hand.
-    await gameCall(serviceWorker, TOASTER, "dropCarried");
+    expect(await gameCall<boolean>(serviceWorker, TOASTER, "dropCarried")).toBe(true);
+    await expect.poll(async () => (await status(serviceWorker)).props.props.find(p => p.obj === obj)?.phase ?? "removed",
+      { message: "the confirmed drop must leave the hand" }).toMatch(/^(flying|settling|resting|healing)$/);
     await page.waitForTimeout(1500);
-    await expect.poll(async () => (await status(serviceWorker)).reactions.total, { timeout: 5000, message: `a reaction on the ${target.name}` }).toBeGreaterThan(total);
+    await expect.poll(async () => {
+      const { reactions, props } = await status(serviceWorker);
+      const prop = props.props.find(p => p.obj === obj);
+      return { reacted: reactions.total > total, missed: reactions.missed, pending: reactions.pending,
+        phase: prop?.phase, position: prop?.at, target: r };
+    }, { timeout: 5000, message: `a reaction on the ${target.name}` }).toMatchObject({ reacted: true });
     await page.waitForTimeout(1500); // any further hit from the same drop comes in this time
     const s = await status(serviceWorker);
     const made = s.reactions.played.slice(s.reactions.played.length - (s.reactions.total - total));

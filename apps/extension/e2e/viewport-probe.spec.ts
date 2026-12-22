@@ -81,7 +81,8 @@ test("page layout churn during play never makes the extension force a layout", a
       // A fixed-size thumbnail can be clipped by its wrapper: changing its CSS
       // height alone is not proof of layout churn. Change an in-flow paragraph
       // and sample its next rendered box as an independent premise.
-      const paragraph = document.querySelector<HTMLElement>(".mw-parser-output > p:not(:empty)");
+      const paragraph = [...document.querySelectorAll<HTMLElement>(".mw-parser-output > p")]
+        .find((p) => p.textContent?.trim() && p.getBoundingClientRect().height > 0);
       if (!paragraph) throw new Error("The layout-churn fixture must have an in-flow paragraph");
       const original = paragraph.getAttribute("style");
       const pad = Number.parseFloat(getComputedStyle(paragraph).paddingBottom) || 0;

@@ -111,6 +111,29 @@ const kickUntilFreed = async (page: Page, sw: Worker, freed: number) => {
   }
 };
 
+// Exercise the opt-in stack in its own build. Keep the ordinary fixture
+// and all of its release-mode expectations unchanged.
+test.describe("experimental matter", () => {
+  test.use({ extensionPath: ".output/containment/chrome-mv3-e2e" });
+  test("a kick publishes physical debris and matching source holes", async ({ context, serviceWorker }, info) => {
+    test.skip(info.project.name !== "e2e");
+    test.setTimeout(90_000);
+    const page = await context.newPage();
+    const before = await summon(page, serviceWorker);
+    expect((await status(serviceWorker)).props.containmentEnabled).toBe(true);
+    await gameCall(serviceWorker, TOASTER, "setCombat", { bugMax: 1, spiderMax: 1 });
+    await kickUntilFreed(page, serviceWorker, 0);
+    await expect.poll(async () => {
+      const { pieces, props, holes } = (await status(serviceWorker)).props;
+      const atoms = props.reduce((n, p) => n + p.atoms, 0);
+      return atoms > 0 && atoms <= 30 && holes.open > 0 && pieces.freed > 0 && pieces.aborted === 0;
+    }).toBe(true);
+    await toggleGame(serviceWorker, TOASTER);
+    await expect.poll(async () => (await gameStatus(serviceWorker, TOASTER))?.playing ?? false).toBe(false);
+    expect(await serialize(page)).toEqual(before.dom);
+  });
+});
+
 test("the site drops our sheet during play: the pieces go home, no word is drawn twice, he still moves, nothing new breaks off; dismiss restores the page", async ({ context, serviceWorker }, info) => {
   // Decision record after #161, finding 1, step 4: sheet loss fails closed.
   test.skip(info.project.name === "timing");
