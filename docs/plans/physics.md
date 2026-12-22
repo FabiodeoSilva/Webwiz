@@ -218,3 +218,21 @@ The consumers go through it:
 - **Smaller fixes:** the ghost's nearest line is a ring search on the level's grid. The caret-to-span lookup, an image's holding block and "is this text in the reading" use per-reading maps or an ancestor walk.
 
 Still a full search, by ruling 4 on #203: `anchorAt`, for a grab and for saved anchors (S11 holds the preview and the grab equal). Loops over props are bounded by `maxDynamicProps` (150), so they aren't block scans.
+
+## P2 A5: force fields (2026-12-22)
+
+- **Data:** `packages/content/src/fields.ts` declares the three kinds, with no code (rule 7). Each is an acceleration in document px/s², so a field moves light and heavy matter alike:
+  - **uniform:** `ax`, `ay`.
+  - **radial:** toward `(x, y)` at a constant `strength` (negative pushes away), with nothing within `core` px.
+  - **swirl:** around `(x, y)`, clockwise on screen when positive, with nothing within `core` px.
+
+  Each can be confined to a `box` (x ≤ px < x + w). At most `MAX_FIELDS` (8). The hand-written guard is `isForceField` in `sim` (Zod stays out of game.js).
+- **Gravity is the first field.** The uniform fields with no box sum into the solver's own gravity, so the default field (`gravityField(gravity)`, the wizard's) steps bit for bit as before. The game passes it explicitly. Every other field is a force of mass × acceleration, given before each step to each awake dynamic body at its centre: props, then loose compounds, each in id order, one force per body. A loose compound is also a prop, which is why the pass checks each body only once. A sleeping body isn't woken. Cost: one pass over the fields per awake body, whatever the page's size.
+- **Jay** feels the fields beyond gravity through ADR-029's external velocity. The caller sets `world.field` from `physics.fieldAt` at his centre; it is absent with no such field. The controller adds `field × dt` after the speed cap, beside the solver's report. What he stands on holds him against a pull down, so nothing builds up while he stands. His gravity stays the controller's own (Tuning.gravity, fall multiplier).
+- **No spell or key yet.** `setFields` exists for M3 spells. Invalid fields are refused and change nothing.
+- **Tests** (`packages/sim/test/fields.test.ts`):
+  - The default field reproduces the five-throw trace exactly, also when set mid-run. Any other field changes the trace.
+  - A loose word thrown at circular speed in a radial field orbits for three turns within 5% of its radius, and two runs are identical.
+  - Sleeping props stay put under a push past friction.
+  - Jay is pushed in the air, and stands still with vy 0 under a pull down.
+  - Plants that fail these tests: a double force on loose words, waking sleepers, swapped gravity axes, no grounded guard, the box's far edge inclusive, no core, the swirl's sign.

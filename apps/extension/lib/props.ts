@@ -190,6 +190,8 @@ export const createProps = (o: PropsOptions) => {
     },
     /** What his body touched in the last step, for the controller (decision 4). */
     jayContacts: (): readonly JayContact[] => host.physics?.jayContacts() ?? [],
+    /** The force fields beyond gravity at a document point, px/s² (P2 A5); null with none. */
+    fieldAt: (x: number, y: number): { ax: number; ay: number } | null => host.physics?.fieldAt(x, y) ?? null,
     /** His weight on the body he stands on, for the next step (ADR-029, decision 5). */
     bear: (load: JayLoad | null): void => host.physics?.bear(load),
     /**
