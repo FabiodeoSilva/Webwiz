@@ -114,7 +114,7 @@ The owner tunes them by playing. Starting values: `jayMassKg` 70, `pushMassKg` 3
 
 ## Action items
 
-1. [ ] The builder implements this after the props/physics split, behind no flag, with T1–T8 first.
+1. [x] The builder implements this after the props/physics split, behind no flag, with T1–T8 first. Built in P2 A2 (`physics/jay.ts`, `meetMatter` in `world.ts`; tests in `packages/sim/test/jay-contract.test.ts`, T2 aside). PUSH_SHARE, PUSH_MAX_PX_S and the moving-support path are gone, and `apps/extension/test/adr-029-removed.test.ts` keeps them gone. What the build had to decide is in `docs/plans/physics.md`, "P2 A2, step 2", for the architect to confirm.
 2. [x] Build Jay's weight at the contact points (decision 5) first within A2, with T9, so the lever works before the rest of the contract. Built in P2 A2 (`loadOf` in `world.ts`, `bear` in the physics). Until the solver reports Jay's contacts (decision 4), the support is the one the controller found, and the weight is split equally between the two ends of his feet over it; the split by normal impulse comes with the report.
 3. [ ] The owner plays and tunes the six values.
 4. [ ] Consolidate into the extension doc at M3's end.

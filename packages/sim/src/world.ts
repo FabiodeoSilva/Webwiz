@@ -20,10 +20,11 @@
 // up climbs, down lets go. The state is ADR-025 decision 4's: contact, posture,
 // locomotion and hands, with timers beside them as numbers.
 
-import type { Tuning } from "@webwiz/content";
+import type { JayMatter, Tuning } from "@webwiz/content";
 import { SPEED_CAP_EM_S, type Command } from "@webwiz/protocol";
 import { anchorOn, type GroundAnchor } from "./anchor.js";
 import type { Level, Platform } from "./level.js";
+import { PX_PER_M } from "./matter.js";
 
 /** The fixed simulation step: 60 Hz (Section 5.6). */
 export const FIXED_DT = 1 / 60;
@@ -59,8 +60,36 @@ export const MAX_SLOPE = Math.tan((50 * Math.PI) / 180);
 /** How fast a too-steep slope pushes the wizard off it, sideways, px/s. */
 const SLIDE_PX_S = 160;
 
-/** landedOnProp: the caller pushes that prop down a little (physics.push), so it wobbles. */
-export type StepEvent = { t: "jumped" } | { t: "landed" } | { t: "landedOnProp"; prop: number; speed: number };
+/**
+ * strain: he walks into a body too heavy to move, once as it starts (ADR-029, decision 6).
+ * knocked: a body struck him harder than hitImpulse, N·s (decision 7, the M3 hit reaction).
+ */
+export type StepEvent = { t: "jumped" } | { t: "landed" } | { t: "strain"; key: string } | { t: "knocked"; key: string; impulse: number };
+
+/** His body for the solver (ADR-029, decision 2): his box's centre and size, px, and the controller's velocity, px/s. */
+export type JayBody = { x: number; y: number; w: number; h: number; vx: number; vy: number };
+export const jayBodyOf = (w: Wizard): JayBody => ({ x: w.x + w.w / 2, y: w.y + w.h / 2, w: w.w, h: w.h, vx: w.vx, vy: w.vy });
+
+/**
+ * One body touching him after a solver step (ADR-029, decision 4), sorted by `key`. The normal points
+ * from it into him; `impulse` is the step's normal impulse, N·s; velocities are px/s at the step's start.
+ * A contact under him that supports him carries no impulse: support is the controller's (decision 5).
+ */
+export type JayContact = {
+  key: string;
+  id: number;
+  fixture?: string;
+  normal: { x: number; y: number };
+  impulse: number;
+  /** Its velocity at the step's start. */
+  velocity: { x: number; y: number };
+  /** Its velocity after the step: whether it gave way to him. */
+  after: { x: number; y: number };
+  /** Its velocity less his. */
+  relative: { x: number; y: number };
+  massKg: number;
+  state: "resting" | "moving" | "held";
+};
 
 export type Ground = { kind: "platform"; id: number } | { kind: "solid"; id: number } | { kind: "prop"; id: number; fixture?: string } | { kind: "floor" };
 
@@ -182,8 +211,12 @@ export type World = {
    * left, with no landing. Each support is judged once a step. Absent: every landing holds.
    */
   judge?: (landing: Landing) => boolean;
-  /** Opt-in until the moving support impulse has passed preview playtests. */
-  unifiedPropContacts?: boolean;
+  /** Jay meets matter (ADR-029): the contract's tuning. Absent, the controller ignores the report. */
+  matter?: JayMatter;
+  /** The solver's report of his contacts in the last step (decision 4), set by the caller before each step. */
+  contacts: readonly JayContact[];
+  /** The bodies he strains against, each with the steps left before a gap ends it: strain fires once as each starts. */
+  straining: readonly { key: string; left: number }[];
 };
 
 /**
@@ -191,16 +224,9 @@ export type World = {
  * and the closing velocity, px/s. `by` is what meets it: his feet, or his hands catching
  * a ledge (the line's end, `LEDGE_GRIP_PX` of it).
  */
-export type MovingSupportContact = {
-  id: number;
-  fixture?: string;
-  at: { x: number; y: number };
-  normal: { nx: number; ny: number };
-};
 export type Landing = (
-  { platformId: number; solidId?: never; propContact?: never } |
-  { solidId: number; platformId?: never; propContact?: never } |
-  { propContact: MovingSupportContact; platformId?: never; solidId?: never }
+  { platformId: number; solidId?: never } |
+  { solidId: number; platformId?: never }
 ) &
   { x0: number; x1: number; y: number; vx: number; vy: number; by: "feet" | "hands" };
 /** How much of a line's end his hands take when he catches it as a ledge, px. */
@@ -237,6 +263,8 @@ export const createWorld = (level: Level, tuning: Tuning, spawn: { x: number; y:
   },
   held: { x: 0, jump: false, crouch: false, sprint: false, low: false },
   surfaces: [],
+  contacts: [],
+  straining: [],
 });
 
 const approach = (value: number, target: number, delta: number) =>
@@ -288,6 +316,55 @@ const edgeTopAt = (q: PropSurface, x: number): number => {
  */
 export type JayLoad = { id: number; fixture?: string; massKg: number; points: readonly { x: number; y: number }[] };
 
+/**
+ * The solver's report of the last step, read before he moves (ADR-029, decisions 6 and 7).
+ * Struck: a body's impulse J moves him by J / jayMassKg along its normal, for the share of the
+ * closing its own approach made (his walk into a resting body gives him nothing back); over
+ * hitImpulse it is a hit. Pushing: walking into a body of mass M, his speed into it is at most
+ * v_walk × min(1, pushMassKg / M); over strainFactor × pushMassKg he stops and strains.
+ */
+/**
+ * A strain outlasts a short gap: with the one-step lag his contact with a body he has stopped
+ * against touches only in the steps he moves, so it would otherwise start again every other step.
+ */
+const STRAIN_GRACE_STEPS = 15;
+/** A body he walks into that moves on at less than this share of his speed is held fast by something else. */
+const BLOCKED_SHARE = 0.5;
+
+const meetMatter = (world: World, events: StepEvent[]): void => {
+  const m = world.matter;
+  if (!m) return;
+  const w = world.wizard;
+  const support = Math.cos((m.supportAngleDeg * Math.PI) / 180);
+  const straining = new Map(world.straining.filter((s) => s.left > 1).map((s) => [s.key, s.left - 1]));
+  for (const c of world.contacts) {
+    const n = c.normal;
+    const approach = c.velocity.x * n.x + c.velocity.y * n.y;
+    const closing = c.relative.x * n.x + c.relative.y * n.y;
+    if (c.impulse > 0 && approach > 0 && closing > 0) {
+      const j = c.impulse * Math.min(1, approach / closing);
+      const dv = (j / m.jayMassKg) * PX_PER_M;
+      w.vx += n.x * dv;
+      if (!(w.contact.kind === "ground" && n.y > 0)) w.vy += n.y * dv; // what he stands on takes a push down
+      if (j > m.hitImpulse) events.push({ t: "knocked", key: c.key, impulse: j });
+    }
+    const beside = -n.y < support && Math.abs(n.x) >= Math.abs(n.y);
+    if (!beside || c.state === "held" || w.vx * -n.x <= 0) continue; // not a body he walks into
+    if (c.massKg > m.strainFactor * m.pushMassKg) {
+      w.vx = 0;
+      if (!straining.has(c.key)) events.push({ t: "strain", key: c.key });
+      straining.set(c.key, STRAIN_GRACE_STEPS);
+      continue;
+    }
+    // He goes no faster than the body gives way: one pinned against a wall or wedged under others
+    // stops him, as a heavy one does (decision 6), instead of being driven into what holds it.
+    const gave = Math.max(0, c.after.x * -n.x + c.after.y * -n.y);
+    const limit = Math.min(world.tuning.walkSpeed * Math.min(1, m.pushMassKg / c.massKg), gave < BLOCKED_SHARE * Math.abs(w.vx) ? gave : Infinity);
+    if (Math.abs(w.vx) > limit) w.vx = Math.sign(w.vx) * limit;
+  }
+  world.straining = [...straining].map(([key, left]) => ({ key, left }));
+};
+
 /** His load this step, from the support the controller found last step; null when he isn't on a prop. */
 export const loadOf = (world: World, massKg: number): JayLoad | null => {
   const ground = groundOf(world.wizard);
@@ -319,17 +396,32 @@ const footing = (w: Wizard, q: PropSurface): { x: number; y: number; steep: -1 |
   const first = q.edge[0];
   const last = q.edge[q.edge.length - 1];
   if (!first || !last || !feetOver(w, first[0], last[0])) return null;
-  const x = clamp(w.x + w.w / 2, first[0], last[0]);
-  for (let i = 1; i < q.edge.length; i++) {
+  let x = clamp(w.x + w.w / 2, first[0], last[0]);
+  // A slightly tilted box's edge ends on a steep side, its bottom corner a little beyond the top
+  // one: feet that reach over the top corner stand on that corner, not on the side.
+  const steepAt = (i: number) => {
     const [ax, ay] = q.edge[i - 1]!;
     const [bx, by] = q.edge[i]!;
-    if (x > bx && i < q.edge.length - 1) continue;
+    return bx <= ax || Math.abs((by - ay) / (bx - ax)) > MAX_SLOPE;
+  };
+  const n = q.edge.length;
+  let seg = 1;
+  while (seg < n - 1 && x > q.edge[seg]![0]) seg++;
+  if (n > 2) {
+    const [sx] = q.edge[1]!;
+    const [ex] = q.edge[n - 2]!;
+    if (seg === 1 && steepAt(1) && !steepAt(2) && feetOver(w, sx, sx)) [x, seg] = [sx, 2];
+    if (seg === n - 1 && steepAt(n - 1) && !steepAt(n - 2) && feetOver(w, ex, ex)) [x, seg] = [ex, n - 2];
+  }
+  {
+    const i = seg;
+    const [ax, ay] = q.edge[i - 1]!;
+    const [bx, by] = q.edge[i]!;
     const slope = bx > ax ? (by - ay) / (bx - ax) : 0;
     const y = ay + slope * (x - ax);
     const length = Math.hypot(slope, 1);
     return { x, y, normal: { nx: slope / length, ny: -1 / length }, steep: Math.abs(slope) > MAX_SLOPE ? (slope > 0 ? -1 : 1) : 0 };
   }
-  return null;
 };
 
 /**
@@ -752,6 +844,9 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
   w.vx = clamp(w.vx, -cap, cap);
   w.vy = clamp(w.vy, -cap, cap);
 
+  // 3b. Matter (ADR-029): the solver's report of the last step, before he moves.
+  meetMatter(world, events);
+
   // 4. Move horizontally; solids and the page edges stop the wizard. A prop he stands on carries him first.
   const riding = groundOf(w);
   const rideSurface = riding?.kind === "prop" ? surfaceOf(world, riding.id, riding.fixture) : undefined;
@@ -845,20 +940,9 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
       const newFeet = ny + w.h;
       // The highest ground crossed. A platform landing is judged first (L6): one whose
       // support the strike broke is gone, and the search runs again.
-      // Static support can break synchronously. A selected dynamic support
-      // receives exactly one load when the landing or catch is committed.
+      // Static support can break synchronously. A prop he lands on gets no impulse:
+      // his weight presses it from the next step on (ADR-029, decisions 5 and 7).
       const judged = new Set<string>();
-      const loadMovingSupport = (surface: Ground, x: number, y: number, by: Landing["by"]): boolean => {
-        if (!world.judge || !world.unifiedPropContacts || surface.kind !== "prop") return false;
-        const q = surfaceOf(world, surface.id, surface.fixture);
-        if (!q) return false;
-        const foot = footing({ ...w, x: x - w.w / 2 }, q);
-        if (!foot) return false;
-        world.judge({ propContact: { id: q.id, ...(q.fixture !== undefined ? { fixture: q.fixture } : {}),
-          at: { x: foot.x, y: foot.y }, normal: foot.normal }, x0: foot.x, x1: foot.x,
-          y, vx: w.vx, vy: w.vy, by });
-        return true;
-      };
       const breaksSupport = (surface: Ground, x0: number, x1: number, y: number, by: Landing["by"]) => {
         if (!world.judge || surface.kind === "floor" || surface.kind === "prop") return false;
         const key = surface.kind + ":" + surface.id;
@@ -868,7 +952,6 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
         return world.judge({ ...support, x0, x1, y, vx: w.vx, vy: w.vy, by });
       };
       let land: { y: number; ground: Ground } | null = null;
-      let onProp: PropSurface | null = null;
       for (let tries = 0; ; tries++) {
         land = newFeet >= level.height ? { y: level.height, ground: { kind: "floor" } } : null;
         for (const p of level.platformsIn(w.x, feet - TOUCH_PX, w.x + w.w, newFeet)) {
@@ -881,7 +964,6 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
             land = { y: s.y, ground: { kind: "solid", id: s.id } };
           }
         }
-        onProp = null;
         for (const q of world.surfaces) {
           const foot = footing(w, q);
           if (!foot || foot.steep !== 0) continue; // too steep to land on
@@ -890,10 +972,8 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
               q.id === w.droppingProp && (w.droppingFixture === undefined || before <= feet + TOUCH_PX))) continue;
           if (feet <= before + TOUCH_PX && newFeet >= foot.y && (!land || foot.y < land.y)) {
             land = { y: foot.y, ground: propGround(q) };
-            onProp = q;
           }
         }
-        if (land && land.ground.kind !== "prop") onProp = null;
         if (!land || tries >= LAND_RETRIES || !breaksSupport(land.ground, w.x, w.x + w.w, land.y, "feet")) break;
       }
       // Falling past a ledge catches it, unless down is held, he's crouched (B4-02), he just let go of one, or he
@@ -912,7 +992,6 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
         hit = null;
       }
       if (hit) {
-        loadMovingSupport(hit.surface, hit.x, hit.y, "hands");
         w.x = hit.side === 1 ? hit.x - w.w : hit.x;
         ny = hit.y;
         w.vx = 0;
@@ -925,7 +1004,6 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
         w.wallLock = 0;
       }
       if (land) {
-        if (onProp && !loadMovingSupport(land.ground, w.x + w.w / 2, land.y, "feet")) events.push({ t: "landedOnProp", prop: onProp.id, speed: Math.max(0, w.vy - onProp.vy) });
         ny = land.y - w.h;
         w.vy = 0;
         w.contact = { kind: "ground", surface: land.ground };

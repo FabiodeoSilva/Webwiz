@@ -42,17 +42,24 @@ export const DEFAULT_PROP_PHYSICS: PropPhysics = {
   hitSpeedMin: 150,
 };
 
-/**
- * Jay meets matter (ADR-029, decision 9): data the owner tunes by playing. The rest of the
- * contract's values (pushMassKg, strainFactor, supportSpeed, hitImpulse, the support
- * angle) join as their parts are built.
- */
+/** Jay meets matter (ADR-029, decision 9): data the owner tunes by playing. */
 export type JayMatter = {
-  /** His mass: his weight, jayMassKg × g, presses what he stands on at his feet (decision 5). */
+  /** His mass: his weight, jayMassKg × g, presses what he stands on at his feet (decision 5); a strike's impulse J moves him by J / jayMassKg (decision 7). */
   jayMassKg: number;
+  /** What he can push at full walking speed: a body of mass M slows him to v_walk × min(1, pushMassKg / M) (decision 6). */
+  pushMassKg: number;
+  /** A body over strainFactor × pushMassKg doesn't move: he stops, and strains (decision 6). */
+  strainFactor: number;
+  /** A body under him supports him only while it moves slower than this, px/s (decision 5). */
+  supportSpeed: number;
+  /** A strike over this impulse, N·s, is a hit (the M3 hit reaction); under it, only knockback (decision 7). */
+  hitImpulse: number;
+  /** A contact supports him when its normal is within this many degrees of up (decision 5). */
+  supportAngleDeg: number;
 };
 
-export const DEFAULT_JAY_MATTER: JayMatter = { jayMassKg: 70 };
+/** ADR-029's starting values; hitImpulse is the builder's (a thrown full-weight prop is a hit, a thrown word isn't). */
+export const DEFAULT_JAY_MATTER: JayMatter = { jayMassKg: 70, pushMassKg: 32, strainFactor: 3, supportSpeed: 30, hitImpulse: 200, supportAngleDeg: 40 };
 
 /** P4 image preview: one Wizard carrying capacity and throw energy budget.
  * With image density 2, 96 kg = 49,152 visible CSS px² (256 × 192 px).

@@ -174,5 +174,24 @@ ADR-029's decision 5 comes first, with T9 (the lever), ahead of the rest of the 
 - **Force.** `physics.bear(load)` holds the load for the next step only. The step applies `massKg × g` downward, half at each point, before Planck steps. Planck clears it afterwards. A held prop or matter that isn't dynamic gets nothing.
 - **Mass.** It comes from `DEFAULT_JAY_MATTER.jayMassKg` (70) in `packages/content`.
 - **Why it tips.** The force sits off the prop's centre of mass, so it turns the prop. A rule across a support tips toward the end he stands on and back when he walks to the other end. That is T9 in `packages/sim/test/jay-weight.test.ts`. A plant that moves the force to the centre of mass, which is all the landing push ever did, leaves the rule still and fails T9.
-- **Still interim.** The landing push (`PUSH_SHARE`) stays until decision 7 replaces it. The equal split becomes a split by normal impulse once the solver reports Jay's contacts (decision 4).
+- **Still interim.** The landing push (`PUSH_SHARE`) stays until decision 7 replaces it (it is gone in step 2). The equal split becomes a split by normal impulse once the solver reports Jay's contacts (decision 4).
 - **Open: the support angle.** Decision 5's angle (normal·up ≥ cos 40°) is stricter than the controller's `MAX_SLOPE` of 50°. Until the report exists, the controller's 50° decides where he stands. Which angle wins is for the architect to settle when T1 is built.
+
+## P2 A2, step 2: the controller–solver contract (2026-12-22)
+
+The rest of ADR-029, with T1 and T3–T8 in `packages/sim/test/jay-contract.test.ts`. T2 waits for a ruling (below).
+
+- **His body.** `physics.setJay(jayBodyOf(wizard))` places a kinematic box with his size and velocity before each step (`physics/jay.ts`). Its friction is 0. It meets only dynamic props (`GROUP_JAY`, mask `GROUP_PROP`): statics, attached pieces and what he holds never touch it.
+- **Order.** play: bear → setJay → props step → surfaces, `world.contacts = jayContacts()` → `step` (decision 3). The controller reads the contacts as step 3b, before horizontal motion.
+- **Report.** One entry per touching contact, sorted by key (`fixtureAtom`, or `prop:<id>`). It gives the normal from the other body into him, the normal impulse (0 on a disabled contact), the body's velocity at the step's start and after it, the relative velocity, the mass and the state (decision 4).
+- **Support.** Contacts he stands on (−n·up ≥ cos 40°, slower than supportSpeed or resting) are disabled in pre-solve. The controller and his weight own support, so a landing gives the prop no impulse and asks the judge nothing new.
+- **Resistance (decision 6).** A body he walks into caps his speed at walkSpeed·min(1, pushMassKg/M). Above strainFactor·pushMassKg he stops and `strain` fires once per body. The strain lasts through short gaps (15 steps), because the one-step lag makes the contact touch only on the steps he moves. Pre-solve disables that contact while the heavy body isn't coming at him, so he never shoves it (T3).
+- **Blocked matter (a build decision).** A light body pinned against a wall moves on at less than half his speed. He then goes no faster than it gives way. Without this, his kinematic body drives it into the static (T8, seed 6: 6 px inside him and the wall).
+- **Being pushed (decision 7).** Δv = J/jayMassKg, scaled by the share of the closing speed that the other body's own approach makes. So walking into a resting crate gives him no knockback (T5). Standing, he takes no downward Δv. Above hitImpulse, `knocked` fires. play doesn't react to `strain` or `knocked` yet.
+- **Surface fix found by T8.** A box tilted a hair has an upper edge that ends on its steep side. A foot whose middle was past the top corner read that side and fell through. Feet that reach over the corner now stand on it (`footing`; two cases in `surfaces.test.ts`).
+- **Open: T2.** His weight, 70 × 68.75 = 4,812 N as a force, would break every attached word under any force-to-impulse conversion the materials use. T2 needs a materials ruling on how a static weight meets an attachment strength measured in impulses.
+- **Open: the support angle.** The contract uses decision 5's 40°. The controller still lands him on surfaces up to `MAX_SLOPE` (50°). Between 40° and 50° he stands by the controller, and the contact is a side contact for the solver.
+- **Open: hitImpulse.** 200 N·s is the builder's starting value. The owner tunes it in playtest α.
+- **Open: the heavy-body disable.** Decision 6 says the heavy body "doesn't move". The build reads that as disabling his contact with it while it isn't approaching him. A falling or thrown heavy body still pushes him.
+- **Open: solver softness.** At 70 kg on a 12 kg crate on a 6 kg rule (T6), the crate's loaded corner sinks into the rule by up to ~17 px and rocks. It still tips the rule and nothing pops. More solver iterations only halve it (4.7 px at 30/10). The fix is in tuning (jayMassKg, a density floor for props) or a mass-ratio limit. T6 checks only that the crate stays on the rule.
+

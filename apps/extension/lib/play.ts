@@ -20,7 +20,7 @@ import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
 import { CLIMB_MS, type CombatFrame, climbOffset, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type WizardPose } from "@webwiz/render";
 import { sameLayout } from "./same-layout";
-import { FIXED_DT, createDropWatch, createLandingJudge, resetDrop, createMelee, cancelMelee, kickRecord, watchDrop, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, loadOf, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
+import { FIXED_DT, createDropWatch, createLandingJudge, resetDrop, createMelee, cancelMelee, kickRecord, watchDrop, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, jayBodyOf, loadOf, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
 import { browserOrImeKey, createKeyInput, keyOrigin, nativeControl, nativeControlKey, typingEvent } from "./input";
 import type { ContextHint } from "./controls";
 import { floorProbe } from "./floor-probe";
@@ -258,7 +258,7 @@ export const startPlay = (o: PlayOptions) => {
     o.targeting.invalidate();
     if (!world) {
       world = createWorld(level, tuning, o.spawn);
-      world.unifiedPropContacts = o.props.unifiedContacts();
+      world.matter = DEFAULT_JAY_MATTER;
       // Landings judged before they resolve (P1, L6): a strike on the line under his feet, whose holes open in the same call.
       const pt = o.props.pieceTuning();
       if (pt) world.judge = createLandingJudge({ world, physics: { strike: (r) => o.props.strike(r) }, watch: dropWatch, pieces: pt, wordDensity: o.props.wordDensity(), onLoose: () => {} });
@@ -382,14 +382,15 @@ export const startPlay = (o: PlayOptions) => {
       // Planck steps the props first, with his weight on what he stood on (ADR-029, decision 5);
       // the controller then reads this step's prop surfaces (ADR-023, decision 3).
       o.props.bear(loadOf(world, DEFAULT_JAY_MATTER.jayMassKg));
+      o.props.setJay(jayBodyOf(world.wizard));
       o.props.step(world.wizard, o.aim);
       world.surfaces = o.props.surfaces();
+      world.contacts = o.props.jayContacts();
       world.wizard.hands = o.props.handsBusy() ? "carrying" : "empty"; // read from props (ADR-025, decision 4)
       const before = world.wizard.contact;
       const hung = before.kind === "ledge";
       if (before.kind === "ledge") hangCorner = { x: before.corner.x, y: before.corner.y, side: before.side };
-      const stepped = step(world, commands, FIXED_DT);
-      for (const e of stepped) if (e.t === "landedOnProp") o.props.landedOn(e.prop, e.speed);
+      step(world, commands, FIXED_DT); // strain and knock events: the reactions hook up in a later step
       watchDrop(dropWatch, world.wizard);
       const pieceTuning = o.props.pieceTuning();
       if (hung && world.wizard.contact.kind === "ground") climb = startClimb(prev, world.wizard, win.performance.now());

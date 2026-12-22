@@ -3,11 +3,11 @@
 // them goes through it. initHost runs the original initializers in their original order
 // (body creation order is part of determinism), after every module has installed.
 import { World, type Body, type Contact, type Fixture } from "planck";
-import type { PiecePhysics, PropKind, PropPhysics } from "@webwiz/content";
+import type { JayMatter, PiecePhysics, PropKind, PropPhysics } from "@webwiz/content";
 import { SPEED_CAP_EM_S } from "@webwiz/protocol";
 import { type ContactNormal } from "../contact.js";
 import type { Level } from "../level.js";
-import { FIXED_DT, type JayLoad, type PropSurface } from "../world.js";
+import { FIXED_DT, type JayBody, type JayContact, type JayLoad, type PropSurface } from "../world.js";
 
 import { type Cavity, type MatterContainment } from "../containment.js";
 import { type SupportNetwork } from "../support.js";
@@ -57,9 +57,6 @@ export type Hit = { prop: number; on: "platform" | "solid"; id: number; blockId:
 export const MAX_HITS = 16;
 /** A prop's contact with the same platform or solid again within this many steps (a tumbling landing) is the same hit. */
 export const HIT_REPEAT_STEPS = 15;
-/** A landing wizard gives a prop this share of his speed downward, at most PUSH_MAX_PX_S of it (a wobble, not a shove). */
-export const PUSH_SHARE = 0.1;
-export const PUSH_MAX_PX_S = 1000;
 
 /** Optional source identity for an ordinary carried object. A transported
  * item may have a local key without owning any span on this document. */
@@ -94,8 +91,6 @@ export type PieceEvent =
  * takes the reaction.
  */
 export type StrikeRecord = {
-  /** Exact moving support, selected by the controller before resolving a landing. */
-  supportProp?: { id: number; fixture?: string; at: { x: number; y: number }; normal: ContactNormal };
   supportSolid?: number; from: { x: number; y: number }; to: { x: number; y: number }; v: { x: number; y: number }; mass: number; half?: { x: number; y: number }; prop?: number; /** A support excluded from a forward kick, not the striker. */ ignoreProp?: number };
 export type StrikeResult =
   | { hit: "none" }
@@ -121,6 +116,8 @@ export type StrikeResult =
 // impulse each way), and otherwise passes; props rest on the Level's lines as before.
 export const GROUP_PROP = 0x0002;
 export const GROUP_PIECE = 0x0004;
+/** Jay's body (ADR-029, decision 2): it meets props and loose matter only, never the Level, attached words or what he carries. */
+export const GROUP_JAY = 0x0008;
 export const MASK_ALL = 0xffff;
 // Hand motion is kinematic, not a force-limited physical shove. Ordinary
 // carried objects must not transmit that motion to the loose debris pile.
@@ -139,6 +136,8 @@ export type PhysicsOptions = {
   rng: () => number;
   /** Live pieces' tuning (P1); without it, addCompound refuses. */
   pieces?: PiecePhysics;
+  /** Jay meets matter (ADR-029); without it, he has no body and no report. */
+  jay?: JayMatter;
 };
 
 /**
@@ -292,11 +291,18 @@ export type Host = {
   halfBounds: (w: number, h: number, angle: number) => { hw: number; hh: number; };
   upperEdge: (x: number, y: number, w: number, h: number, angle: number) => (readonly [number, number])[];
   surfaces: () => PropSurface[];
-  push: (id: number, speed: number) => void;
   /** Jay's load for the next step only (ADR-029, decision 5). */
   jayLoad: JayLoad | null;
   bear: (load: JayLoad | null) => void;
   applyJayLoad: () => void;
+  jay: Body | null;
+  jaySize: { w: number; h: number } | null;
+  jayVelocity: { x: number; y: number };
+  jayImpulses: Map<Contact, number>;
+  setJay: (b: JayBody | null) => void;
+  isJayContact: (c: Contact) => boolean;
+  jayPreSolve: (c: Contact) => void;
+  jayContacts: () => JayContact[];
   state: (prop: Prop) => PropState;
   supports: () => [number, number][];
   bounds: (id: number) => { x: number; y: number; w: number; h: number; };
@@ -319,6 +325,7 @@ export const installHost = (host: Host, opts: PhysicsOptions): void => {
       host.velocityAtStepStart.set(prop.id, { x: px(v.x), y: px(v.y), omega: prop.body.getAngularVelocity(),
         cx: px(center.x), cy: px(center.y) });
     }
+    host.jayImpulses.clear();
     host.applyJayLoad(); // a force for this step: Planck clears it after
     host.jayLoad = null;
     host.world.step(FIXED_DT, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
@@ -349,6 +356,10 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
   host.rng = opts.rng;
   host.level = opts.level;
   host.jayLoad = null;
+  host.jay = null;
+  host.jaySize = null;
+  host.jayVelocity = { x: 0, y: 0 };
+  host.jayImpulses = new Map<Contact, number>();
   host.world = new World({ gravity: { x: 0, y: m(opts.gravityPx) }, allowSleep: true });
   host.speedCapPx = Math.min(host.physics.throwSpeedMax, SPEED_CAP_EM_S * host.level.contentEmPx);
   host.props = new Map<number, Prop>();
@@ -379,6 +390,7 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
   /** Each prop's last hit: what it hit and at which step. */
   host.lastHit = new Map<number, { key: string; step: number }>();
   host.world.on("begin-contact", (contact: Contact) => {
+    if (host.isJayContact(contact)) return; // his contacts are his report's (ADR-029)
     if (host.pieceContact(contact)) return;
     const top = host.propOnTop(contact);
     if (top !== null) host.onTop.set(contact, top);
@@ -388,6 +400,7 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
     host.onTop.delete(contact);
   });
   host.world.on("pre-solve", (contact: Contact) => {
+    if (host.isJayContact(contact)) return host.jayPreSolve(contact);
     let top = host.onTop.get(contact);
     if (top === undefined) {
       const now = host.propOnTop(contact);
@@ -437,5 +450,12 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
       }
       host.contactLoads.set(c.id, list);
     });
+  });
+  // His contacts' normal impulses this step, for his report (ADR-029, decision 4).
+  host.world.on("post-solve", (contact: Contact, impulse) => {
+    if (!host.isJayContact(contact)) return;
+    let j = host.jayImpulses.get(contact) ?? 0;
+    for (let i = 0; i < contact.getManifold().pointCount; i++) j += impulse.normalImpulses[i] ?? 0;
+    host.jayImpulses.set(contact, j);
   });
 };

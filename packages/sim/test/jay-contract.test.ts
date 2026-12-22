@@ -1,0 +1,246 @@
+// ADR-029 (Jay meets matter): the controller–solver contract, tests T1 and T3–T8, written
+// before the contract. Jay is one kinematic body in Planck; the controller keeps his motion
+// and reads the solver's report of his contacts one step later (decision 3).
+import { describe, expect, it } from "vitest";
+import { seededRng, type Command } from "@webwiz/protocol";
+import type { JayMatter, PropKind, PropPhysics } from "@webwiz/content";
+import { FIXED_DT, createPhysics, createWorld, groundOf, jayBodyOf, loadOf, onGround, step, type StepEvent } from "../src/index.js";
+import { TUNING, level } from "./support/movement.js";
+
+const PROPS: PropPhysics = { density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 }, friction: 0.6, restitution: 0, throwSpeedMax: 1400, throwSpin: 0, staticMarginPx: 160, maxStaticBodies: 300, maxDynamicProps: 150, hitSpeedMin: 150 };
+/** ADR-029's starting values; hitImpulse is this builder's starting value, for the owner to tune. */
+const MATTER: JayMatter = { jayMassKg: 70, pushMassKg: 32, strainFactor: 3, supportSpeed: 30, hitImpulse: 200, supportAngleDeg: 40 };
+const WIZ = { ...TUNING, wizardWidth: 54, airJumps: 1 };
+const FLOOR = 1200;
+const PX_PER_M = 32;
+const steps = (s: number) => Math.round(s / FIXED_DT);
+/** Mass of a w × h prop of this kind, kg (area in m² × density). */
+const massOf = (kind: PropKind, w: number, h: number) => ((w / PX_PER_M) * (h / PX_PER_M)) * PROPS.density[kind];
+
+type Box = { kind: PropKind; x: number; y: number; w: number; h: number };
+const scene = (o: { boxes?: Box[]; solids?: { x: number; y: number; w: number; h: number; blockId: number }[]; jayX: number; jayY?: number; seed?: number }) => {
+  const lv = level({ width: 2000, height: FLOOR, solids: o.solids ?? [] });
+  const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(o.seed ?? 7), jay: MATTER });
+  const ids = (o.boxes ?? []).map((b) => {
+    const id = physics.addProp({ kind: b.kind, x: b.x, y: b.y, w: b.w, h: b.h });
+    if (id === null) throw new Error("no prop");
+    physics.placeProp(id, b.x, b.y);
+    return id;
+  });
+  for (let i = 0; i < 30; i++) physics.step(); // they settle
+  const world = createWorld(lv, WIZ, { x: o.jayX, y: (o.jayY ?? FLOOR) - WIZ.wizardHeight });
+  world.matter = MATTER;
+  world.surfaces = physics.surfaces();
+  const events: StepEvent[] = [];
+  /** One fixed step in ADR-029's order: his body and weight, the solver, then the controller with the report. */
+  const tick = (commands: Command[] = []) => {
+    physics.setJay(jayBodyOf(world.wizard));
+    physics.bear(loadOf(world, MATTER.jayMassKg));
+    physics.step();
+    world.surfaces = physics.surfaces();
+    world.contacts = physics.jayContacts();
+    const out = step(world, commands, FIXED_DT);
+    events.push(...out);
+    return out;
+  };
+  const prop = (id: number) => physics.props().find((p) => p.id === id)!;
+  return { world, physics, ids, tick, prop, events };
+};
+/** Jay's box and a prop's (upright) box overlap by this much along x, px; ≤ 0 when apart. */
+const overlapX = (w: { x: number; w: number }, p: { x: number; w: number }) => Math.min(w.x + w.w, p.x + p.w / 2) - Math.max(w.x, p.x - p.w / 2);
+
+describe("ADR-029: Jay meets matter through the solver", () => {
+  it("T1: standing on a resting prop he is supported, and can jump and use coyote time from it", () => {
+    const s = scene({ boxes: [{ kind: "crate", x: 600, y: FLOOR - 20, w: 160, h: 40 }], jayX: 560, jayY: FLOOR - 40 - 30 });
+    for (let i = 0; i < steps(0.5); i++) s.tick();
+    expect(groundOf(s.world.wizard)).toMatchObject({ kind: "prop", id: s.ids[0] });
+    // He jumps from it.
+    expect(s.tick([{ t: "jump", down: true }]).some((e) => e.t === "jumped")).toBe(true);
+    s.tick([{ t: "jump", down: false }]);
+    for (let i = 0; i < steps(1) && !onGround(s.world.wizard); i++) s.tick();
+    expect(groundOf(s.world.wizard)).toMatchObject({ kind: "prop", id: s.ids[0] });
+    // He walks off its right edge and jumps within coyote time: still a ground jump.
+    s.tick([{ t: "move", x: 1 }]);
+    for (let i = 0; i < steps(2) && onGround(s.world.wizard); i++) s.tick();
+    expect(onGround(s.world.wizard)).toBe(false);
+    expect(s.tick([{ t: "jump", down: true }]).some((e) => e.t === "jumped")).toBe(true);
+  });
+
+  it("T3: walking into a prop heavier than strainFactor × pushMassKg, he stops within one step, it moves at most v·dt, and strain fires once", () => {
+    // "Within one step": from his first contact on, he goes on by at most one step's motion (decision 3's bound).
+    const heavy = { kind: "image" as const, x: 900, y: FLOOR - 100, w: 260, h: 200 };
+    expect(massOf(heavy.kind, heavy.w, heavy.h)).toBeGreaterThan(MATTER.strainFactor * MATTER.pushMassKg);
+    const s = scene({ boxes: [heavy], jayX: 640 });
+    const startX = s.prop(s.ids[0]!).x;
+    s.tick([{ t: "move", x: 1 }]);
+    let firstX: number | null = null;
+    for (let i = 0; i < steps(1.5); i++) {
+      s.tick();
+      if (firstX === null && s.world.contacts.some((c) => c.id === s.ids[0])) firstX = s.world.wizard.x;
+      if (firstX !== null) expect(s.world.wizard.x - firstX).toBeLessThanOrEqual(WIZ.walkSpeed * FIXED_DT);
+    }
+    expect(firstX).not.toBeNull();
+    expect(s.world.wizard.vx).toBe(0);
+    expect(Math.abs(s.prop(s.ids[0]!).x - startX)).toBeLessThanOrEqual(WIZ.walkSpeed * FIXED_DT + 0.5);
+    expect(s.events.filter((e) => e.t === "strain")).toHaveLength(1);
+  });
+
+  it("T4: pushing a light prop, it moves at v_push and he doesn't sink into it", () => {
+    const light = { kind: "word" as const, x: 800, y: FLOOR - 15, w: 60, h: 30 };
+    expect(massOf(light.kind, light.w, light.h)).toBeLessThan(MATTER.pushMassKg); // v_push = v_walk
+    const s = scene({ boxes: [light], jayX: 640 });
+    s.tick([{ t: "move", x: 1 }]);
+    const speeds: number[] = [];
+    for (let i = 0; i < steps(1.5); i++) {
+      s.tick();
+      const p = s.prop(s.ids[0]!);
+      expect(overlapX(s.world.wizard, p)).toBeLessThanOrEqual(WIZ.walkSpeed * FIXED_DT + 1);
+      if (s.world.contacts.some((c) => c.id === s.ids[0])) speeds.push(p.vx);
+    }
+    expect(speeds.length).toBeGreaterThan(30);
+    const late = speeds.slice(-20);
+    for (const v of late) expect(v).toBeGreaterThan(WIZ.walkSpeed * 0.8);
+    for (const v of late) expect(v).toBeLessThan(WIZ.walkSpeed * 1.1);
+  });
+
+  it("T4: a prop of 2 × pushMassKg moves at half his walking speed", () => {
+    const mid = { kind: "image" as const, x: 900, y: FLOOR - 64, w: 256, h: 128 };
+    const M = massOf(mid.kind, mid.w, mid.h);
+    expect(M).toBeCloseTo(2 * MATTER.pushMassKg, 6);
+    const s = scene({ boxes: [mid], jayX: 640 });
+    s.tick([{ t: "move", x: 1 }]);
+    const speeds: number[] = [];
+    for (let i = 0; i < steps(2); i++) {
+      s.tick();
+      if (s.world.contacts.some((c) => c.id === s.ids[0])) speeds.push(s.world.wizard.vx);
+    }
+    const late = speeds.slice(-20);
+    expect(late.length).toBe(20);
+    for (const v of late) expect(v).toBeCloseTo(WIZ.walkSpeed * (MATTER.pushMassKg / M), 0);
+    expect(s.events.some((e) => e.t === "strain")).toBe(false);
+  });
+
+  it("T5: a prop thrown at him knocks him back by J / jayMassKg, and the hit reaction fires above hitImpulse only", () => {
+    const hit = (kind: PropKind, w: number, h: number, speed: number) => {
+      const s = scene({ jayX: 600 });
+      const y = FLOOR - WIZ.wizardHeight / 2;
+      const id = s.physics.addProp({ kind, x: 600 + WIZ.wizardWidth + w / 2 + 4, y, w, h })!;
+      s.physics.throwProp(id, -speed, 0);
+      let impulse = 0;
+      let dv = 0;
+      for (let i = 0; i < steps(0.3) && impulse === 0; i++) {
+        const before = s.world.wizard.vx;
+        s.tick(); // the solver reports the strike, and the controller then reads it before he moves (decision 3)
+        const c = s.world.contacts.find((q) => q.id === id);
+        if (c && c.impulse > 0) {
+          impulse = c.impulse;
+          dv = s.world.wizard.vx - before;
+        }
+      }
+      return { impulse, dv, knocked: s.events.filter((e) => e.t === "knocked") };
+    };
+    const soft = hit("word", 40, 20, 900);
+    const hard = hit("image", 256, 40, 900);
+    expect(soft.impulse).toBeGreaterThan(0);
+    expect(soft.impulse).toBeLessThan(MATTER.hitImpulse);
+    expect(hard.impulse).toBeGreaterThan(MATTER.hitImpulse);
+    // Knockback toward −x, in proportion to J: Δv = J / jayMassKg (m/s), in px/s.
+    for (const h of [soft, hard]) expect(h.dv).toBeCloseTo(-(h.impulse / MATTER.jayMassKg) * PX_PER_M, -1);
+    expect(soft.knocked).toHaveLength(0);
+    expect(hard.knocked).toHaveLength(1);
+  });
+
+  it("T5: his own walk into a resting prop gives him no knockback", () => {
+    const light = { kind: "word" as const, x: 800, y: FLOOR - 15, w: 60, h: 30 };
+    const s = scene({ boxes: [light], jayX: 640 });
+    s.tick([{ t: "move", x: 1 }]);
+    for (let i = 0; i < steps(1); i++) {
+      s.tick();
+      expect(s.world.wizard.vx).toBeGreaterThanOrEqual(0);
+    }
+    expect(s.events.some((e) => e.t === "knocked")).toBe(false);
+  });
+
+  it("T6: on a prop on a prop, his weight reaches the bottom prop, and nothing pops", () => {
+    // The bottom prop is a rule balanced on a support; the top one sits centred on it. Only his
+    // weight, standing on the top prop's left half, can tip the rule: it reaches it through the top prop.
+    // (Not on its very edge: there his weight falls outside its base once it tilts, and it topples.)
+    const support = { x: 980, y: FLOOR - 40, w: 40, h: 40, blockId: -1 };
+    const rule = { kind: "crate" as const, x: 1000, y: support.y - 5, w: 400, h: 10 };
+    const top = { kind: "crate" as const, x: 1000, y: support.y - 10 - 20, w: 200, h: 40 };
+    const s = scene({ boxes: [rule, top], solids: [support], jayX: 925, jayY: support.y - 10 - 40 - 4 });
+    const tilt = (p: { w: number; angle: number }) => -p.w * Math.sin(p.angle);
+    expect(Math.abs(tilt(s.prop(s.ids[0]!)))).toBeLessThan(0.5); // balanced before he arrives
+    for (let i = 0; i < steps(4); i++) {
+      s.tick();
+      for (const p of s.physics.props()) expect(Math.hypot(p.vx, p.vy)).toBeLessThan(400); // nothing pops
+    }
+    expect(groundOf(s.world.wizard)).toMatchObject({ kind: "prop", id: s.ids[1] });
+    const r = s.prop(s.ids[0]!);
+    const t = s.prop(s.ids[1]!);
+    expect(tilt(r)).toBeGreaterThan(30); // the rule's left end is down
+    // The top prop still lies on the rule, not through it: its centre above the rule's top line.
+    // (Not tighter: at 70 kg on a 12 kg crate on a 6 kg rule the solver is soft, and the crate's
+    // loaded corner sinks into the rule by up to ~17 px. An open question in physics.md.)
+    const ruleTopAt = (x: number) => r.y + (x - r.x) * Math.tan(r.angle) - r.h / 2 / Math.cos(r.angle);
+    expect(t.y).toBeLessThan(ruleTopAt(t.x));
+    expect(Math.abs(t.x - r.x)).toBeLessThan(r.w / 2);
+  });
+
+  it("T7: the same commands give identical traces over two runs", () => {
+    const run = () => {
+      const s = scene({ jayX: 300, boxes: [
+        { kind: "word", x: 500, y: FLOOR - 15, w: 60, h: 30 },
+        { kind: "image", x: 900, y: FLOOR - 100, w: 260, h: 200 },
+        { kind: "crate", x: 1300, y: FLOOR - 20, w: 160, h: 40 },
+      ] });
+      const trace: string[] = [];
+      const tape: Record<number, Command[]> = { 0: [{ t: "move", x: 1 }], 150: [{ t: "jump", down: true }], 160: [{ t: "jump", down: false }], 220: [{ t: "move", x: -1 }], 300: [{ t: "move", x: 0 }] };
+      for (let i = 0; i < 360; i++) {
+        if (i === 100) s.physics.throwProp(s.physics.addProp({ kind: "word", x: s.world.wizard.x + 200, y: FLOOR - 30, w: 40, h: 20 })!, -800, 0);
+        const ev = s.tick(tape[i] ?? []);
+        trace.push(JSON.stringify({ w: s.world.wizard, c: s.world.contacts, p: s.physics.props(), ev }));
+      }
+      return trace;
+    };
+    const a = run();
+    const b = run();
+    expect(b.length).toBe(a.length);
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) throw new Error(`diverged at tick ${i}`);
+  });
+
+  it("T8: over seeded sequences with his contacts, no prop is ever inside him past one step's motion, and every state stays finite", () => {
+    for (let seed = 1; seed <= 32; seed++) {
+      const rng = seededRng(seed);
+      const boxes: Box[] = Array.from({ length: 4 }, (_, i) => {
+        const kinds: PropKind[] = ["word", "crate", "image", "heading"];
+        const w = 30 + Math.floor(rng() * 200), h = 20 + Math.floor(rng() * 120);
+        return { kind: kinds[i]!, x: 400 + i * 300 + Math.floor(rng() * 100), y: FLOOR - h / 2, w, h };
+      });
+      const s = scene({ jayX: 200, boxes, seed });
+      for (let i = 0; i < 240; i++) {
+        const r = rng();
+        const commands: Command[] = r < 0.05 ? [{ t: "move", x: 1 }] : r < 0.1 ? [{ t: "move", x: -1 }] : r < 0.13 ? [{ t: "move", x: 0 }] :
+          r < 0.16 ? [{ t: "jump", down: true }] : r < 0.2 ? [{ t: "jump", down: false }] : [];
+        if (r > 0.99) s.physics.throwProp(s.physics.addProp({ kind: "word", x: s.world.wizard.x + 150, y: FLOOR - 40, w: 40, h: 20 })!, -700, -50);
+        // Velocities at the step's start: the closing motion that one step can drive into an overlap.
+        const was = { vx: s.world.wizard.vx, vy: s.world.wizard.vy };
+        const before = new Map(s.physics.props().map((p) => [p.id, { vx: p.vx, vy: p.vy }]));
+        s.tick(commands);
+        const w = s.world.wizard;
+        for (const v of [w.x, w.y, w.vx, w.vy]) expect(Number.isFinite(v)).toBe(true);
+        for (const c of s.world.contacts) for (const v of [c.impulse, c.normal.x, c.normal.y, c.massKg]) expect(Number.isFinite(v)).toBe(true);
+        for (const p of s.physics.props()) {
+          for (const v of [p.x, p.y, p.vx, p.vy, p.angle]) expect(Number.isFinite(v)).toBe(true);
+          if (Math.abs(p.angle) > 0.05) continue; // the box test below is for upright props
+          const ox = overlapX(w, p);
+          const oy = Math.min(w.y + w.h, p.y + p.h / 2) - Math.max(w.y, p.y - p.h / 2);
+
+          const b = before.get(p.id) ?? { vx: p.vx, vy: p.vy }; // a prop thrown in this step: its own speed
+          const closing = Math.max(Math.hypot(was.vx - b.vx, was.vy - b.vy), Math.hypot(w.vx - p.vx, w.vy - p.vy));
+          if (ox > 0 && oy > 0) expect(Math.min(ox, oy), `seed ${seed}, tick ${i}`).toBeLessThanOrEqual(closing * FIXED_DT + 2);
+        }
+      }
+    }
+  });
+});
