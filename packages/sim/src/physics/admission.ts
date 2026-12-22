@@ -7,7 +7,7 @@ import { validSupportNetwork, type SupportNetwork } from "../support.js";
 import { defaultMatterMaterial, matterMass, progressiveMatter, validMatterAssembly, validMatterMaterial, type MatterAssembly } from "../matter.js";
 import { resolveBonds, componentsOf, type GraphAtom, type ResolvedBond } from "../matter-graph.js";
 import { sourceOverlap, validSourceSpan, type MatterSourceSpan } from "../matter-source.js";
-import { type Host, PREVIEW, m, type PropMatter, type NewAtom, GROUP_PROP, GROUP_PIECE, MASK_ALL, type PropData, type AtomData, type PhysicsOptions, type FractureGate, OPEN_GATE, type Atom, type Compound, type Prepared, type ActivationSpec } from "./host.js";
+import { type Host, PREVIEW, m, type PropMatter, type NewAtom, GROUP_PROP, GROUP_PIECE, GROUP_JAY, MASK_ALL, type PropData, type AtomData, type PhysicsOptions, type FractureGate, OPEN_GATE, type Atom, type Compound, type Prepared, type ActivationSpec } from "./host.js";
 
 export const installAdmission = (host: Host, opts: PhysicsOptions): void => {
   host.graphAtoms = (atoms: readonly Atom[]): GraphAtom[] => atoms.map((a) => ({ ...a, x: a.lx, y: a.ly }));
@@ -73,7 +73,7 @@ export const installAdmission = (host: Host, opts: PhysicsOptions): void => {
         friction: a.material.friction,
         restitution: a.material.restitution,
         filterCategoryBits: c.loose ? GROUP_PROP : GROUP_PIECE,
-        filterMaskBits: c.loose ? MASK_ALL : GROUP_PROP,
+        filterMaskBits: !c.loose ? GROUP_PROP : host.leftHands.has(c.id) ? MASK_ALL & ~GROUP_JAY : MASK_ALL,
         isSensor: !c.loose,
         userData: c.loose ? ({ prop: c.id, ...(c.assembly.geometry === "fixtures" ? { fixtureAtom: a.key } : {}) } satisfies PropData) : ({ piece: c.id, atom: a.key } satisfies AtomData),
       });
