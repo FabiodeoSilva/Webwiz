@@ -57,17 +57,25 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 const isTextLine = (p: PlatformInput) => p.kind === "line" && p.blockId >= 0 && p.charEnd > p.charStart;
 const isArticleLine = (p: PlatformInput) => isTextLine(p) && p.blockId < REST_BLOCK_BASE;
 
-/** The line nearest a document point (the article's, unless `lines` says otherwise). */
+/**
+ * The line nearest a document point (the article's, unless `lines` says otherwise); at a
+ * tie, the first in the level. From the level's grid (P2 A3), in squares that double: a
+ * line within r of the point meets the square of half-side r, and one outside it is
+ * farther than r, so the nearest in a square is the nearest anywhere once it's within r.
+ */
 const nearestLine = (level: Level, x: number, y: number, lines: (p: PlatformInput) => boolean = isArticleLine) => {
-  let best: { p: PlatformInput; d: number } | null = null;
-  for (const p of level.platforms) {
-    if (!lines(p)) continue;
-    const dx = clamp(x, p.x0, p.x1) - x;
-    const dy = p.y - y;
-    const d = dx * dx + dy * dy;
-    if (!best || d < best.d) best = { p, d };
+  const reach = Math.max(level.width, level.height) + Math.abs(x) + Math.abs(y);
+  for (let r = 256; ; r *= 2) {
+    let best: { p: PlatformInput; d: number } | null = null;
+    for (const p of level.platformsIn(x - r, y - r, x + r, y + r)) { // in level order
+      if (!lines(p)) continue;
+      const dx = clamp(x, p.x0, p.x1) - x;
+      const dy = p.y - y;
+      const d = dx * dx + dy * dy;
+      if (!best || d < best.d) best = { p, d };
+    }
+    if ((best && best.d <= r * r) || r >= reach) return best?.p ?? null;
   }
-  return best?.p ?? null;
 };
 
 const textAt = (p: PlatformInput, x: number, blocks: BlockLookup) => {

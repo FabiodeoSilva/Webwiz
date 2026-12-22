@@ -51,6 +51,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
     addProp: host.addProp,
     supports: host.supports,
     bounds: host.bounds,
+    bodiesIn: host.bodiesIn,
     carry: host.carry,
     fixtureAt: host.fixtureAt,
     fixtureBody: host.fixtureBody,

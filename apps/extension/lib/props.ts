@@ -320,8 +320,10 @@ export const createProps = (o: PropsOptions) => {
       if (!host.physics) return [];
       const out: LinkProp[] = [];
       const inHand = host.carried();
+      // Candidates from the broadphase (P2 A3); then the exact test on the prop's own box.
+      const near = new Set(host.geometry.bodiesIn({ x: box.x - slack - 1, y: box.y - slack - 1, w: box.w + 2 * slack + 2, h: box.h + 2 * slack + 2 }));
       for (const p of host.props.values()) {
-        if (p.snapshot.kind !== "link" || p.body === null) continue;
+        if (p.snapshot.kind !== "link" || p.body === null || !near.has(p.body)) continue;
         if (p === inHand && !withHeld) continue; // F never takes the held prop (ADR-024, decision 1)
         const s = host.physics.prop(p.body);
         const b = { x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h };

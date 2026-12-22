@@ -8,6 +8,7 @@ import { type BlockRef, blockRef, codePointStart, seededRng, type Anchor, type G
 import { createDebrisRenderer, type DocumentLayer, type PageBox, type PageLook, type PropLook, type PropView, type DebrisStats, type DebrisViewport } from "@webwiz/render";
 import { createPhysics, type ClassifierRule, type FractureGate, type Hit, type Hitter, type Level, type Physics, type Platform, type PropSurface, type Solid, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
 import { createHoles, type HolesStatus } from "../holes";
+import { createGeometry, type GeometryQuery } from "../geometry";
 import { createGrabHistory, type GrabRecord } from "../grab-history";
 import { createLedger, type Interval } from "../ledger";
 import { countTransactions, type RestoreCause, type TxCounts, type TxObserver } from "./transactions";
@@ -264,6 +265,8 @@ export type Host = {
   txCounts: TxCounts;
   classifier: ReturnType<typeof createClassifier>;
   holes: ReturnType<typeof createHoles>;
+  /** The one geometry query (P2 A3): the level's grid, the hole overlay, the broadphase. */
+  geometry: GeometryQuery;
   debrisCanvas: boolean;
   debris: ReturnType<typeof createDebrisRenderer> | null;
   debrisStats: DebrisStats;
@@ -373,6 +376,11 @@ export const createHost = (o: PropsOptions): Host => {
   host.tx = (r) => { counted.observe(r); o.transactions?.(r); };
   host.classifier = createClassifier(o.rules);
   host.holes = createHoles({ doc: o.doc, win: o.win, layer: o.layer });
+  host.geometry = createGeometry({
+    level: () => host.level,
+    holes: { at: (x, y) => host.holes.holesAt(x, y), meeting: (b) => host.holes.holesMeeting(b), box: (id) => host.holes.box(id), blocked: (id, boxes) => host.holes.blocked(id, boxes) },
+    physics: () => host.physics,
+  });
   host.debrisCanvas = __PHYSICS_PREVIEW__ && o.debrisCanvas === true;
   // The debris canvas is compiled only into preview builds (ADR-028: opt-in).
   host.debris = __PHYSICS_PREVIEW__ ? createDebrisRenderer(o.layer, o.debrisFault) : null;
@@ -527,7 +535,7 @@ export const createHost = (o: PropsOptions): Host => {
   host.pageLookNow = null;
 
   /** Is this spot already taken (in a hole)? */
-  host.taken = (box: PageBox): boolean => host.holes.contains(box.x + box.w / 2, box.y + box.h / 2);
+  host.taken = (box: PageBox): boolean => host.geometry.holeAt(box.x + box.w / 2, box.y + box.h / 2);
   /** A prop's bounds in the simulation now, document px. */
   host.boxOf = (p: Prop): PageBox => {
     const s = host.physics!.prop(p.body!);

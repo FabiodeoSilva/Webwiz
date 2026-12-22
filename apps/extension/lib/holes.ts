@@ -24,6 +24,7 @@ import type { HoleRect, HoleScope, Level } from "@webwiz/sim";
 import { emptyPaintBox, type PaintSourceRecord, type ImageSourceRecord, type RuleSourceRecord } from "./source";
 import { opaquePaint, paintRect } from "./paint-pieces";
 import { frameMaskUrl } from "./frame-mask";
+import { boxGrid, type BoxGrid } from "./geometry";
 
 type Source = { kind: "text"; ranges: Range[]; textSource?: number } | { kind: "element"; el: Element; selector: string } | RuleSourceRecord | ImageSourceRecord | PaintSourceRecord;
 
@@ -130,7 +131,14 @@ const union = (rects: readonly HoleRect[]): PageBox | null => {
 const overlaps = (a: HoleRect, b: PageBox) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
 export const createHoles = (o: HolesOptions) => {
-  const holes = new Map<number, Hole>();
+  /** The hole overlay (P2 A3): a grid of the open holes' rectangles, paint aside, rebuilt after a hole opens, heals or moves. */
+  let overlay: BoxGrid | null = null;
+  const holes = new (class extends Map<number, Hole> {
+    override set(k: number, v: Hole) { overlay = null; return super.set(k, v); }
+    override delete(k: number) { overlay = null; return super.delete(k); }
+    override clear() { overlay = null; super.clear(); }
+  })();
+  const overlayOf = (): BoxGrid => (overlay ??= boxGrid([...holes.values()].filter((h) => h.source.kind !== "paint").map((h) => [h.id, h.rects] as const)));
   const pool = createHoleCatcherPool(o.layer);
   let nextId = 1;
   let level: Level | null = null;
@@ -527,9 +535,11 @@ export const createHoles = (o: HolesOptions) => {
     box: (id: number): PageBox | null => union(holes.get(id)?.rects ?? []),
     /** Whether a point is inside any hole (that spot can't be grabbed again). */
     contains(x: number, y: number): boolean {
-      for (const hole of holes.values()) if (hole.source.kind !== "paint") for (const r of hole.rects) if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return true;
-      return false;
+      return overlayOf().at(x, y).length > 0;
     },
+    /** The hole overlay (P2 A3): the holes, paint aside, holding a point or meeting a box. */
+    holesAt: (x: number, y: number): number[] => overlayOf().at(x, y),
+    holesMeeting: (box: PageBox): number[] => overlayOf().meeting(box),
     /** Whether anything in `boxes` is in the hole (healing waits until it's clear). */
     blocked(id: number, boxes: readonly PageBox[]): boolean {
       const hole = holes.get(id);
@@ -568,6 +578,7 @@ export const createHoles = (o: HolesOptions) => {
           if (holes.get(hole.id) !== hole) continue;
           if (hole.source.kind !== "text" && selector) hole.source.selector = selector;
           hole.rects = rects;
+          overlay = null;
           place(hole);
         }
         for (const id of lost) close(id);
