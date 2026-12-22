@@ -296,6 +296,8 @@ export type Host = {
   bear: (load: JayLoad | null) => void;
   applyJayLoad: () => void;
   jay: Body | null;
+  jayMatter: JayMatter | null;
+  setJayMatter: (next: JayMatter) => void;
   jaySize: { w: number; h: number } | null;
   jayVelocity: { x: number; y: number };
   jayImpulses: Map<Contact, number>;

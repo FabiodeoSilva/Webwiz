@@ -19,7 +19,7 @@
 // settle), publication (broken words become drawn pieces), retirement (heal, reclaim,
 // the dropped sheet). This file wires them and is the API the game uses.
 import { graphemeStarts, previewAt, type Reading } from "@webwiz/adapters";
-import { ABILITIES, type GrabGranularity, type PiecePhysics } from "@webwiz/content";
+import { ABILITIES, type GrabGranularity, type JayMatter, type PiecePhysics } from "@webwiz/content";
 import type { Item, ObjectId } from "@webwiz/protocol";
 import type { PageBox, PageLook, PropLook, DebrisViewport } from "@webwiz/render";
 import type { Hit, Hitter, JayBody, JayContact, JayLoad, Level, PropSurface, StrikeRecord, StrikeResult, Wizard } from "@webwiz/sim";
@@ -183,6 +183,11 @@ export const createProps = (o: PropsOptions) => {
     surfaces: (): PropSurface[] => host.surfaces(),
     /** His body for the next step: a kinematic box the solver meets dynamic matter with (ADR-029, decision 2). */
     setJay: (body: JayBody | null): void => host.physics?.setJay(body),
+    /** ADR-029's six values, live (the playtest panel); a physics made later starts from them. */
+    setJayMatter: (next: JayMatter): void => {
+      host.jayMatter = next;
+      host.physics?.setJayMatter(next);
+    },
     /** What his body touched in the last step, for the controller (decision 4). */
     jayContacts: (): readonly JayContact[] => host.physics?.jayContacts() ?? [],
     /** His weight on the body he stands on, for the next step (ADR-029, decision 5). */
