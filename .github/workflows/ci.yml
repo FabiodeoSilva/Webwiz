@@ -23,7 +23,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  # A dispatched lane has its own group: dispatching nightly, weekly and debris on one
+  # branch must not cancel one another.
+  group: ci-${{ github.event_name }}-${{ inputs.lane || 'auto' }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
