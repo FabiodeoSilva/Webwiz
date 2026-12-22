@@ -561,6 +561,11 @@ export type Scanner = {
   /** Re-measures everything, nearest the viewport first (layout changed); the text is kept. */
   rescan(): void;
   /**
+   * Like rescan, but trusts no block's old box: every line is read again (an appearance
+   * change can move lines inside a block whose outer box stayed put). The text is kept.
+   */
+  remeasure(): void;
+  /**
    * Where to scan next: blocks nearest this height (document px) go first
    * (ruling 3 on the week 2 report: the frontier stays ahead of the wizard).
    * Before any call, the viewport's middle.
@@ -1008,6 +1013,10 @@ export const createScanner = (o: ScannerOptions): Scanner => {
         const p = platforms.get(b.index);
         return p ? [[b.index, { rect, platforms: p }] as const] : [];
       }));
+      startMeasuring();
+    },
+    remeasure: () => {
+      previous = new Map();
       startMeasuring();
     },
     setFocus: (y) => {

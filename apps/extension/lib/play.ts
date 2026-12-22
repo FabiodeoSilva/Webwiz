@@ -572,7 +572,7 @@ export const startPlay = (o: PlayOptions) => {
         // anything, even if a scan completes or several holes are remeasured.
         if (pollCssom && o.props.pieceTuning() && t0 >= nextCssomPoll) {
           nextCssomPoll = t0 + 250;
-          if (pollCssom()) requestRescan("content", "appearance");
+          if (pollCssom()) appearanceChanged();
         }
         const publishScan = scanning ? scanWork() : undefined;
         if (!pending && !swapPending && o.props.liveZoneDue()) o.props.readLiveZone();
@@ -731,6 +731,8 @@ export const startPlay = (o: PlayOptions) => {
   // Rescans (Section 5.5). Every request is counted by its trigger, and every
   // restart: a scan that keeps restarting never finishes (the ruling 3 stall).
   let pending: "layout" | "content" | null = null;
+  /** The next layout restart trusts no cached line geometry (an appearance change). */
+  let remeasure = false;
   let timer = 0;
   let lastRestartAt = Number.NEGATIVE_INFINITY;
   const rescans = { requested: {} as Partial<Record<RescanTrigger, number>>, restarts: 0 };
@@ -752,9 +754,12 @@ export const startPlay = (o: PlayOptions) => {
       if (pending === "content") {
         scanner = makeScanner(tuning.density);
         renormalized = true;
+      } else if (remeasure) {
+        scanner.remeasure();
       } else {
         scanner.rescan();
       }
+      remeasure = false;
       // Like the first scan (ruling 3): nearest the wizard first; the new level
       // replaces the old once it covers the viewport and a screen around it, then grows.
       growing = true;
@@ -788,7 +793,13 @@ export const startPlay = (o: PlayOptions) => {
   });
   resizes.observe(o.root);
   disposables.add(() => resizes.disconnect());
-  const appearance = new MutationObserver(() => requestRescan("content", "appearance"));
+  // An appearance change keeps the text (and so anchors: ADR-025 detaches only on a
+  // content change) but trusts no cached line geometry (remeasure).
+  const appearanceChanged = () => {
+    remeasure = true;
+    requestRescan("layout", "appearance");
+  };
+  const appearance = new MutationObserver(appearanceChanged);
   // Paint-only changes need not resize the root. Do not reuse cached line
   // geometry for appearance changes, even if a block's outer box is unchanged.
   const appearanceAttributes = ["class", "style", "hidden", "open", "dir", "width", "height", "src", "srcset", "sizes"];
@@ -797,7 +808,7 @@ export const startPlay = (o: PlayOptions) => {
   if (doc.documentElement !== o.root) appearance.observe(doc.documentElement, { attributes: true, attributeFilter: appearanceAttributes });
   if (doc.head) appearance.observe(doc.head, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["href", "media", "disabled", "rel"] });
   disposables.listen(doc, "load", (e) => {
-    if ((e.target as Element | null)?.localName === "link") requestRescan("content", "appearance");
+    if ((e.target as Element | null)?.localName === "link") appearanceChanged();
   }, { capture: true });
   disposables.add(() => appearance.disconnect());
   const content = new MutationObserver(() => requestRescan("content", "content"));
