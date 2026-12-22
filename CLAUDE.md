@@ -8,6 +8,7 @@ Web Wizard is a browser game layered on top of Wikipedia ("the Great Library" in
 
 ## Source of truth
 
+- `docs/plans/P2.md`: the current physics plan (letters), group by group, written by the architect. Build it; don't re-plan it.
 - `docs/plans/physics.md`: the current physics work (weld-and-break, the Physical Web), written by the architect. Background: `docs/proposals/physical-web.md`.
 - `docs/plans/M1.md`: the current plan, PR by PR, written by the architect. Build it; don't re-plan it.
 - `docs/architecture/WebWizard_Extension_Architecture.md` (v0.13): how the extension is built, ADR-005 to ADR-010 and ADR-016 to ADR-022, spikes, CI gates, build order.
