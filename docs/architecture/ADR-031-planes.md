@@ -25,7 +25,7 @@ The owner's idea is to give the world planes of existence, the way a 2D characte
 
 Near and Far are depth slots, not specific arms. When Jay turns around, the limb on the camera side is the one in Near. A held item is in the near hand unless an animation says otherwise.
 
-**2. Contact happens only within a plane.** In Planck, Fore, Near, Play, Far and Back are collision categories, and each one's mask is itself only. Screen has no bodies, and neither do ghosts or decor. Every simulated body is in exactly one plane at every step. That's invariant **I12**, and the fuzzer checks it.
+**2. Bodies meet only bodies in their own plane; each plane has its own ground (decision 7).** (Amended 2026-12-22 after A6 step 1: a let-go item waiting in Near must not fall through the floor.) In Planck, Fore, Near, Play, Far and Back are collision categories, and each one's mask is itself only. Screen has no bodies, and neither do ghosts or decor. Every simulated body is in exactly one plane at every step. That's invariant **I12**, and the fuzzer checks it.
 
 **3. Changing planes is a transition, with the same atomicity as any other (I4):**
 
@@ -56,6 +56,16 @@ A transition moves ownership nowhere: the matter key and the ledger stay put, an
 - Back matter is drawn clipped to the open holes, so you see it through the page. It is truly behind the page.
 
 The scales, shadows and dimming are tuning in `packages/content`.
+
+**7. Each plane has its own ground,** derived from the same page scan with no new reads. The sim's level grid is keyed by plane.
+
+| Plane | Ground |
+| --- | --- |
+| Screen | None |
+| Fore, Near, Play, Far | The page's lines (one-way) and solids, minus open holes |
+| Back | Pockets: each block's box behind the page. A piece that falls through a hole rests on the bottom of that block's box |
+
+Only dynamic bodies feel ground. Jay's limbs and held items are kinematic and posed, so they never snag on a line. A let-go item waiting in Near or Far stands on the page's ground until its spot in Play is clear. An item let go above Jay's head, where Play is already clear, enters Play at once and lands on him: physical, and noted for the owner's α playtest.
 
 **6. Determinism and cost.** A plane is one number per body. Transitions are checked in matter-key order. Clearing a destination uses the shared geometry query (A3). No plane adds work per frame beyond one category check.
 
