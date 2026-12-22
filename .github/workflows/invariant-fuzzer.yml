@@ -1,0 +1,46 @@
+# Independent test-only lane. No existing jobs or thresholds are modified.
+name: Invariant fuzzer
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'packages/sim/test/fuzz/**'
+      - 'packages/protocol/test/fuzz/**'
+      - 'tools/fuzz/**'
+      - '.github/workflows/invariant-fuzzer.yml'
+  schedule:
+    - cron: '37 7 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  invariant-fuzzer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Typecheck fuzzer and production APIs
+        run: |
+          pnpm --filter @webwiz/sim typecheck
+          pnpm --filter @webwiz/protocol typecheck
+      - name: Fixed replay campaigns
+        run: |
+          set -o pipefail
+          mkdir -p fuzz-results
+          sim=0; protocol=0
+          pnpm --filter @webwiz/sim exec vitest run test/fuzz 2>&1 | tee fuzz-results/sim.log || sim=$?
+          pnpm --filter @webwiz/protocol exec vitest run test/fuzz 2>&1 | tee fuzz-results/protocol.log || protocol=$?
+          test "$sim" -eq 0 && test "$protocol" -eq 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: invariant-fuzzer-results
+          path: fuzz-results/
+          if-no-files-found: ignore
+          retention-days: 14
