@@ -83,22 +83,23 @@ export const installJay = (host: Host, opts: PhysicsOptions): void => {
     f.getShape().computeAABB(out, f.getBody().getTransform(), 0);
     return out;
   };
-  host.overlapsJay = (prop): boolean => {
+  /** Whether the prop is over, in or under him: its box and his overlap across. */
+  host.inJayColumn = (prop): boolean => {
     const j = host.jay?.getFixtureList();
     if (!j) return false;
     const a = boxOf(j);
     for (let f = prop.body.getFixtureList(); f; f = f.getNext()) {
       const b = boxOf(f);
-      if (a.lowerBound.x < b.upperBound.x && b.lowerBound.x < a.upperBound.x && a.lowerBound.y < b.upperBound.y && b.lowerBound.y < a.upperBound.y) return true;
+      if (a.lowerBound.x < b.upperBound.x && b.lowerBound.x < a.upperBound.x) return true;
     }
     return false;
   };
 
-  /** After the solver: a prop out of his hands that is clear of him meets him again from now on. */
+  /** After the solver: a prop out of his hands that is beside him meets him again from now on. */
   host.clearLeftHands = (): void => {
     for (const id of host.leftHands) {
       const prop = host.props.get(id);
-      if (prop && prop.mode !== "carried" && host.overlapsJay(prop)) continue;
+      if (prop && prop.mode !== "carried" && host.inJayColumn(prop)) continue;
       host.leftHands.delete(id);
       if (prop && prop.mode !== "carried") host.maskOf(prop, MASK_ALL);
     }

@@ -162,19 +162,21 @@ describe("ADR-029: Jay meets matter through the solver", () => {
   });
 
   it("a prop let go inside his body falls or flies clear of him, and meets him again once it is clear", () => {
-    for (const release of ["drop", "throw"] as const) {
+    for (const release of ["drop", "overhead", "throw"] as const) {
       const s = scene({ jayX: 600 });
       s.tick();
       const w = s.world.wizard;
-      const id = s.physics.addProp({ kind: "word", x: w.x + w.w / 2, y: w.y + w.h / 2, w: 40, h: 20 })!; // held: in his hands
-      s.physics.carry(id, w.x + w.w / 2, w.y + w.h / 2);
+      const y = release === "overhead" ? w.y - 15 : w.y + w.h / 2; // held in his hands, or above his head
+      const id = s.physics.addProp({ kind: "word", x: w.x + w.w / 2, y, w: 40, h: 20 })!;
+      s.physics.carry(id, w.x + w.w / 2, y);
       s.tick();
-      if (release === "drop") s.physics.placeProp(id, w.x + w.w / 2, w.y + w.h / 2);
+      if (release !== "throw") s.physics.placeProp(id, w.x + w.w / 2, y);
       else s.physics.throwProp(id, 500, -300); // ahead of him, as a throw goes
       for (let i = 0; i < steps(3); i++) s.tick();
       const p = s.prop(id);
       expect(p.mode, release).toBe("resting"); // not caught on him, kept awake by his body
       expect(s.world.contacts.some((c) => c.id === id && c.normal.y > 0.5), release).toBe(false); // and not on his head (pressing down into him)
+      if (release !== "throw") expect(s.prop(id).y, release).toBeGreaterThan(FLOOR - 20); // on the floor at his feet
     }
     // Once clear, it is matter to him again: the word he dropped is pushed when he walks into it.
     const s = scene({ jayX: 600 });

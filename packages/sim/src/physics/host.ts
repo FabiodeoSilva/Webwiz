@@ -303,11 +303,14 @@ export type Host = {
   isJayContact: (c: Contact) => boolean;
   jayPreSolve: (c: Contact) => void;
   jayContacts: () => JayContact[];
-  /** Props let go inside his body: their masks leave him out until they are clear of him. */
+  /**
+   * Props let go over, in or under him (held overhead, they fall onto him): their masks leave
+   * him out until they are beside him, as a held prop never met him.
+   */
   leftHands: Set<number>;
   clearLeftHands: () => void;
-  /** Whether the prop's box overlaps his body now. */
-  overlapsJay: (prop: Prop) => boolean;
+  /** Whether the prop's box and his overlap across (it is over, in or under him). */
+  inJayColumn: (prop: Prop) => boolean;
   state: (prop: Prop) => PropState;
   supports: () => [number, number][];
   bounds: (id: number) => { x: number; y: number; w: number; h: number; };

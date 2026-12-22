@@ -82,9 +82,9 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
     const prop = host.get(id);
     const speed = Math.hypot(vx, vy);
     const k = speed > host.speedCapPx ? host.speedCapPx / speed : 1;
-    const inside = prop.mode === "carried" && host.overlapsJay(prop);
+    const inside = prop.mode === "carried" && host.inJayColumn(prop);
     prop.mode = "flying";
-    host.maskOf(prop, inside ? MASK_ALL & ~GROUP_JAY : MASK_ALL); // let go inside him: no contact with him until it is clear
+    host.maskOf(prop, inside ? MASK_ALL & ~GROUP_JAY : MASK_ALL); // let go over, in or under him: no contact with him until it is beside him
     if (inside) host.leftHands.add(id);
     prop.body.setType("dynamic");
     prop.body.setBullet(true);
@@ -95,9 +95,9 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
   /** Put down (ADR-024, decision 1): a dynamic prop at (x, y) px, still and upright (or at `angle`), to rest where it's placed. */
   host.placeProp = (id: number, x: number, y: number, angle = 0): void => {
     const prop = host.get(id);
-    const inside = prop.mode === "carried" && host.overlapsJay(prop);
+    const inside = prop.mode === "carried" && host.inJayColumn(prop);
     prop.mode = "flying";
-    host.maskOf(prop, inside ? MASK_ALL & ~GROUP_JAY : MASK_ALL); // let go inside him: no contact with him until it is clear
+    host.maskOf(prop, inside ? MASK_ALL & ~GROUP_JAY : MASK_ALL); // let go over, in or under him: no contact with him until it is beside him
     if (inside) host.leftHands.add(id);
     prop.body.setType("dynamic");
     prop.body.setBullet(false);
