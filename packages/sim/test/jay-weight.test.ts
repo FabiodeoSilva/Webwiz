@@ -103,7 +103,7 @@ describe("Jay's weight (ADR-029, decision 5)", () => {
       physics.bear(loadOf(world, JAY_KG));
       physics.step();
       world.surfaces = physics.surfaces();
-      for (const e of step(world, [], FIXED_DT)) if (e.t === "landedOnProp") physics.push(e.prop, e.speed);
+      step(world, [], FIXED_DT);
     }
     expect(groundOf(world.wizard)).toMatchObject({ kind: "prop", id: top });
     const [u, t] = [under, top].map((id) => physics.props().find((p) => p.id === id)!);

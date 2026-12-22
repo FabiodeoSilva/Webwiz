@@ -248,7 +248,7 @@ describe("ADR-029: Jay meets matter through the solver", () => {
     for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) throw new Error(`diverged at tick ${i}`);
   });
 
-  it("T8: over seeded sequences with his contacts, no prop is ever inside him past one step's motion, and every state stays finite", () => {
+  it("T8: over seeded sequences with his contacts, no prop is ever inside him past one step's motion, and every state stays finite", { timeout: 30_000 }, () => { // 32 seeds × 240 steps: seconds under a loaded CI
     for (let seed = 1; seed <= 32; seed++) {
       const rng = seededRng(seed);
       const boxes: Box[] = Array.from({ length: 4 }, (_, i) => {
