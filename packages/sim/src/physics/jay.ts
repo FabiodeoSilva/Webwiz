@@ -1,12 +1,14 @@
 // Jay (ADR-029, decisions 2–4): one kinematic body that follows the controller, meets only
 // dynamic matter, and reports what it touched after each step. The solver never moves him:
 // the controller reads the report one step later (decision 3).
-import { Box, type Body, type Contact, type Fixture } from "planck";
+import { AABB, Box, type Body, type Contact, type Fixture } from "planck";
 import type { JayBody, JayContact } from "../world.js";
-import { type Host, GROUP_JAY, GROUP_PROP, m, px, type PhysicsOptions, type PropData } from "./host.js";
+import { type Host, GROUP_JAY, GROUP_PROP, MASK_ALL, m, px, type PhysicsOptions, type PropData } from "./host.js";
 
 /** A body comes at him only faster than this, px/s: a resting one reads ±1e-9 from the solver. */
 const COMING_PX_S = 1;
+/** Positions closer than this are the same place for his body, m (1e-6 px). */
+const SAME_M = m(1e-6);
 
 export const installJay = (host: Host, opts: PhysicsOptions): void => {
   const jay = opts.jay;
@@ -44,8 +46,12 @@ export const installJay = (host: Host, opts: PhysicsOptions): void => {
       body.createFixture(new Box(m(b.w / 2), m(b.h / 2)), { friction: 0, filterCategoryBits: GROUP_JAY, filterMaskBits: GROUP_PROP, userData: { jay: true } });
       host.jaySize = { w: b.w, h: b.h };
     }
-    body.setTransform({ x: m(b.x), y: m(b.y) }, 0);
-    body.setLinearVelocity({ x: m(b.vx), y: m(b.vy) });
+    // Planck wakes a body it teleports, and every prop touching an awake body stays awake: move
+    // him only when he is somewhere else, so a prop resting against him still in place can sleep.
+    const at = body.getPosition();
+    if (Math.abs(at.x - m(b.x)) > SAME_M || Math.abs(at.y - m(b.y)) > SAME_M) body.setTransform({ x: m(b.x), y: m(b.y) }, 0);
+    const v = body.getLinearVelocity();
+    if (v.x !== m(b.vx) || v.y !== m(b.vy)) body.setLinearVelocity({ x: m(b.vx), y: m(b.vy) });
     host.jayVelocity = { x: b.vx, y: b.vy };
   };
 
@@ -69,6 +75,33 @@ export const installJay = (host: Host, opts: PhysicsOptions): void => {
     const his = host.jayVelocity.x * -n.x + host.jayVelocity.y * -n.y;
     const its = px(v.x) * n.x + px(v.y) * n.y;
     if (heavy && his > 0 && its <= COMING_PX_S) c.setEnabled(false);
+  };
+
+  /** The fixture's true box (the broad phase's is fattened by a few px). */
+  const boxOf = (f: Fixture): AABB => {
+    const out = new AABB();
+    f.getShape().computeAABB(out, f.getBody().getTransform(), 0);
+    return out;
+  };
+  host.overlapsJay = (prop): boolean => {
+    const j = host.jay?.getFixtureList();
+    if (!j) return false;
+    const a = boxOf(j);
+    for (let f = prop.body.getFixtureList(); f; f = f.getNext()) {
+      const b = boxOf(f);
+      if (a.lowerBound.x < b.upperBound.x && b.lowerBound.x < a.upperBound.x && a.lowerBound.y < b.upperBound.y && b.lowerBound.y < a.upperBound.y) return true;
+    }
+    return false;
+  };
+
+  /** After the solver: a prop out of his hands that is clear of him meets him again from now on. */
+  host.clearLeftHands = (): void => {
+    for (const id of host.leftHands) {
+      const prop = host.props.get(id);
+      if (prop && prop.mode !== "carried" && host.overlapsJay(prop)) continue;
+      host.leftHands.delete(id);
+      if (prop && prop.mode !== "carried") host.maskOf(prop, MASK_ALL);
+    }
   };
 
   /** After the solver: each body touching him, its normal into him and the step's normal impulse, by matter key. */

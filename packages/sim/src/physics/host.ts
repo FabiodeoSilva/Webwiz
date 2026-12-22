@@ -303,6 +303,11 @@ export type Host = {
   isJayContact: (c: Contact) => boolean;
   jayPreSolve: (c: Contact) => void;
   jayContacts: () => JayContact[];
+  /** Props let go inside his body: their masks leave him out until they are clear of him. */
+  leftHands: Set<number>;
+  clearLeftHands: () => void;
+  /** Whether the prop's box overlaps his body now. */
+  overlapsJay: (prop: Prop) => boolean;
   state: (prop: Prop) => PropState;
   supports: () => [number, number][];
   bounds: (id: number) => { x: number; y: number; w: number; h: number; };
@@ -329,6 +334,7 @@ export const installHost = (host: Host, opts: PhysicsOptions): void => {
     host.applyJayLoad(); // a force for this step: Planck clears it after
     host.jayLoad = null;
     host.world.step(FIXED_DT, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
+    host.clearLeftHands();
     host.strikeWithProps();
     host.fractureLoose();
     // Limit physical angular velocity, not just the drawn angle. The same
@@ -360,6 +366,7 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
   host.jaySize = null;
   host.jayVelocity = { x: 0, y: 0 };
   host.jayImpulses = new Map<Contact, number>();
+  host.leftHands = new Set<number>();
   host.world = new World({ gravity: { x: 0, y: m(opts.gravityPx) }, allowSleep: true });
   host.speedCapPx = Math.min(host.physics.throwSpeedMax, SPEED_CAP_EM_S * host.level.contentEmPx);
   host.props = new Map<number, Prop>();

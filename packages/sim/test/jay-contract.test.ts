@@ -161,6 +161,45 @@ describe("ADR-029: Jay meets matter through the solver", () => {
     expect(s.events.some((e) => e.t === "knocked")).toBe(false);
   });
 
+  it("a prop let go inside his body falls or flies clear of him, and meets him again once it is clear", () => {
+    for (const release of ["drop", "throw"] as const) {
+      const s = scene({ jayX: 600 });
+      s.tick();
+      const w = s.world.wizard;
+      const id = s.physics.addProp({ kind: "word", x: w.x + w.w / 2, y: w.y + w.h / 2, w: 40, h: 20 })!; // held: in his hands
+      s.physics.carry(id, w.x + w.w / 2, w.y + w.h / 2);
+      s.tick();
+      if (release === "drop") s.physics.placeProp(id, w.x + w.w / 2, w.y + w.h / 2);
+      else s.physics.throwProp(id, 500, -300); // ahead of him, as a throw goes
+      for (let i = 0; i < steps(3); i++) s.tick();
+      const p = s.prop(id);
+      expect(p.mode, release).toBe("resting"); // not caught on him, kept awake by his body
+      expect(s.world.contacts.some((c) => c.id === id && c.normal.y > 0.5), release).toBe(false); // and not on his head (pressing down into him)
+    }
+    // Once clear, it is matter to him again: the word he dropped is pushed when he walks into it.
+    const s = scene({ jayX: 600 });
+    s.tick();
+    const w = s.world.wizard;
+    const id = s.physics.addProp({ kind: "word", x: w.x + w.w / 2, y: w.y + w.h / 2, w: 40, h: 20 })!;
+    s.physics.carry(id, w.x + w.w / 2, w.y + w.h / 2);
+    s.tick();
+    s.physics.placeProp(id, w.x + w.w + 40, FLOOR - 10);
+    for (let i = 0; i < steps(0.5); i++) s.tick();
+    const x0 = s.prop(id).x;
+    s.tick([{ t: "move", x: 1 }]);
+    for (let i = 0; i < steps(1); i++) s.tick();
+    expect(s.prop(id).x).toBeGreaterThan(x0 + 20);
+  });
+
+  it("a prop resting against him while he stands still falls asleep (his body doesn't keep it awake)", () => {
+    // A crate on the floor against his right side, 0.1 px inside it (within the solver's slop).
+    const s = scene({ jayX: 600, boxes: [{ kind: "crate", x: 600 + WIZ.wizardWidth + 20 - 0.1, y: FLOOR - 20, w: 40, h: 40 }] });
+    const id = s.ids[0]!;
+    for (let i = 0; i < steps(3); i++) s.tick();
+    expect(s.world.contacts.some((c) => c.id === id)).toBe(true);
+    expect(s.prop(id).mode).toBe("resting");
+  });
+
   it("T6: on a prop on a prop, his weight reaches the bottom prop, and nothing pops", () => {
     // The bottom prop is a rule balanced on a support; the top one sits centred on it. Only his
     // weight, standing on the top prop's left half, can tip the rule: it reaches it through the top prop.

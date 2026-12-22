@@ -2,7 +2,7 @@
 // place, surfaces, poses, supports.
 import { AABB, Box, type Body } from "planck";
 import { FIXED_DT, type PropSurface } from "../world.js";
-import { type Host, SUPPORT_NORMAL, PREVIEW, m, px, type PropState, type NewProp, type AtomState, GROUP_PROP, MASK_ALL, MASK_CARRIED, type PropData, type PhysicsOptions, type Prop } from "./host.js";
+import { type Host, SUPPORT_NORMAL, PREVIEW, m, px, type PropState, type NewProp, type AtomState, GROUP_PROP, GROUP_JAY, MASK_ALL, MASK_CARRIED, type PropData, type PhysicsOptions, type Prop } from "./host.js";
 import type { JayLoad } from "../world.js";
 
 export const installBodies = (host: Host, opts: PhysicsOptions): void => {
@@ -82,8 +82,10 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
     const prop = host.get(id);
     const speed = Math.hypot(vx, vy);
     const k = speed > host.speedCapPx ? host.speedCapPx / speed : 1;
+    const inside = prop.mode === "carried" && host.overlapsJay(prop);
     prop.mode = "flying";
-    host.maskOf(prop, MASK_ALL);
+    host.maskOf(prop, inside ? MASK_ALL & ~GROUP_JAY : MASK_ALL); // let go inside him: no contact with him until it is clear
+    if (inside) host.leftHands.add(id);
     prop.body.setType("dynamic");
     prop.body.setBullet(true);
     prop.body.setLinearVelocity({ x: m(vx * k), y: m(vy * k) });
@@ -93,8 +95,10 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
   /** Put down (ADR-024, decision 1): a dynamic prop at (x, y) px, still and upright (or at `angle`), to rest where it's placed. */
   host.placeProp = (id: number, x: number, y: number, angle = 0): void => {
     const prop = host.get(id);
+    const inside = prop.mode === "carried" && host.overlapsJay(prop);
     prop.mode = "flying";
-    host.maskOf(prop, MASK_ALL);
+    host.maskOf(prop, inside ? MASK_ALL & ~GROUP_JAY : MASK_ALL); // let go inside him: no contact with him until it is clear
+    if (inside) host.leftHands.add(id);
     prop.body.setType("dynamic");
     prop.body.setBullet(false);
     prop.body.setTransform({ x: m(x), y: m(y) }, angle);
