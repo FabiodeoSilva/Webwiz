@@ -22,7 +22,7 @@ import { graphemeStarts, previewAt, type Reading } from "@webwiz/adapters";
 import { ABILITIES, type GrabGranularity, type PiecePhysics } from "@webwiz/content";
 import type { Item, ObjectId } from "@webwiz/protocol";
 import type { PageBox, PageLook, PropLook, DebrisViewport } from "@webwiz/render";
-import type { Hit, Hitter, Level, PropSurface, StrikeRecord, StrikeResult, Wizard } from "@webwiz/sim";
+import type { Hit, Hitter, JayLoad, Level, PropSurface, StrikeRecord, StrikeResult, Wizard } from "@webwiz/sim";
 import { healOnEpoch } from "./piece-heal";
 import { previewModules } from "./preview";
 import { REACH_PX, type Press, itemLook, type PropsStatus, type LinkProp, type PropsOptions, TOO_HEAVY, createHost } from "./props/host";
@@ -184,6 +184,8 @@ export const createProps = (o: PropsOptions) => {
     surfaces: (): PropSurface[] => host.surfaces(),
     /** The wizard landed on a prop: it wobbles. */
     landedOn: (body: number, speed: number): void => host.landedOn(body, speed),
+    /** His weight on the body he stands on, for the next step (ADR-029, decision 5). */
+    bear: (load: JayLoad | null): void => host.physics?.bear(load),
     /**
      * Draws every prop where it is now. A prop in hand is drawn from the wizard as drawn
      * (the frame's interpolated position), so it never lags him by a step; its kinematic

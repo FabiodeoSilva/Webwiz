@@ -14,13 +14,13 @@
 //   stops and input is freed); keys are released when the window loses focus.
 import { createPageScanner, elementAtPath, structuralPath, type PageScanner } from "@webwiz/adapters";
 import type { PlatformDensity, Tuning } from "@webwiz/content";
-import { DEFAULT_BINDINGS } from "@webwiz/content";
+import { DEFAULT_BINDINGS, DEFAULT_JAY_MATTER } from "@webwiz/content";
 import { createCommandLog } from "@webwiz/effects";
 import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
 import { CLIMB_MS, type CombatFrame, climbOffset, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type WizardPose } from "@webwiz/render";
 import { sameLayout } from "./same-layout";
-import { FIXED_DT, createDropWatch, createLandingJudge, resetDrop, createMelee, cancelMelee, kickRecord, watchDrop, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
+import { FIXED_DT, createDropWatch, createLandingJudge, resetDrop, createMelee, cancelMelee, kickRecord, watchDrop, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, loadOf, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
 import { browserOrImeKey, createKeyInput, keyOrigin, nativeControl, nativeControlKey, typingEvent } from "./input";
 import type { ContextHint } from "./controls";
 import { floorProbe } from "./floor-probe";
@@ -379,7 +379,9 @@ export const startPlay = (o: PlayOptions) => {
       prev = { x: world.wizard.x, y: world.wizard.y };
       const beforeWizard = { ...prev, w: world.wizard.w, h: world.wizard.h };
       const grabbed = commands.some((c) => c.t === "grab");
-      // Planck steps the props first; the controller then reads this step's prop surfaces (ADR-023, decision 3).
+      // Planck steps the props first, with his weight on what he stood on (ADR-029, decision 5);
+      // the controller then reads this step's prop surfaces (ADR-023, decision 3).
+      o.props.bear(loadOf(world, DEFAULT_JAY_MATTER.jayMassKg));
       o.props.step(world.wizard, o.aim);
       world.surfaces = o.props.surfaces();
       world.wizard.hands = o.props.handsBusy() ? "carrying" : "empty"; // read from props (ADR-025, decision 4)

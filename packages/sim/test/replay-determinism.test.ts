@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { seededRng, type Command } from "@webwiz/protocol";
 import type { PiecePhysics, PropPhysics } from "@webwiz/content";
 import { FIXED_DT, createWorld, createPhysics, createSwarm, createMelee, createDropWatch,
-  createLandingJudge, fixedSteps, kickRecord, watchDrop, meleePoint, MELEE_TOTAL_TICKS, step, stepCombat, type NewAtom, type PieceEvent, type StrikeResult } from "../src/index.js";
+  createLandingJudge, fixedSteps, kickRecord, loadOf, watchDrop, meleePoint, MELEE_TOTAL_TICKS, step, stepCombat, type NewAtom, type PieceEvent, type StrikeResult } from "../src/index.js";
 import { TUNING, level } from "./support/movement.js";
 import { assertReplay, firstDivergence, snapshot, type Frame } from "./support/replay-trace.js";
 
@@ -110,6 +110,7 @@ const run = (seed: number, cadence: readonly number[], input = tape()) => {
   const tick = (commands: Command[]) => {
     events.length = strikes.length = 0;
     const before = { ...world.wizard };
+    physics.bear(loadOf(world, 70)); // his weight on what he stands on (ADR-029, decision 5)
     physics.step();
     settle();
     world.surfaces = physics.surfaces();

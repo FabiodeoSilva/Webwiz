@@ -3,6 +3,7 @@
 import { AABB, Box, type Body } from "planck";
 import { FIXED_DT, type PropSurface } from "../world.js";
 import { type Host, SUPPORT_NORMAL, PREVIEW, m, px, type PropState, PUSH_SHARE, PUSH_MAX_PX_S, type NewProp, type AtomState, GROUP_PROP, MASK_ALL, MASK_CARRIED, type PropData, type PhysicsOptions, type Prop } from "./host.js";
+import type { JayLoad } from "../world.js";
 
 export const installBodies = (host: Host, opts: PhysicsOptions): void => {
   /** Every atom of a compound (attached or loose) where it is now: key, centre, size, angle, and whether it's attached. */
@@ -171,6 +172,28 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
     const dv = Math.min(speed, PUSH_MAX_PX_S) * PUSH_SHARE;
     const mass = prop.body.getMass();
     prop.body.applyLinearImpulse({ x: 0, y: m(dv) * mass }, prop.body.getWorldCenter(), true);
+  };
+  /** Jay stands on a prop (ADR-029, decision 5): his weight presses it at his feet during the next step. */
+  host.bear = (load: JayLoad | null): void => {
+    host.jayLoad = load;
+  };
+  /**
+   * His weight, massKg × g, shared between the points where his feet meet the prop. Off its
+   * centre of mass that is a torque: a rule across a support tips toward his end (T9).
+   * Nothing on a held prop, or on matter that isn't dynamic.
+   */
+  /** The most his weight presses a body with, as a multiple of its own mass (the solver's stable range). */
+  const LOAD_RATIO = 10;
+  host.applyJayLoad = (): void => {
+    const load = host.jayLoad;
+    const prop = load ? host.props.get(load.id) : undefined;
+    if (!load || !prop || prop.mode === "carried" || !prop.body.isDynamic() || load.points.length === 0) return;
+    // The solver stays stable only within a mass ratio: on a body much lighter than him his
+    // weight is that body's LOAD_RATIO times its own, and a 70 kg wizard on a 0.5 kg word
+    // doesn't shove the stack under it apart.
+    const massKg = Math.min(load.massKg, LOAD_RATIO * prop.body.getMass());
+    const share = (massKg * host.world.getGravity().y) / load.points.length;
+    for (const p of load.points) prop.body.applyForce({ x: 0, y: share }, { x: m(p.x), y: m(p.y) }, true);
   };
   host.state = (prop: Prop): PropState => {
     const c = prop.body.getPosition();

@@ -7,7 +7,7 @@ import type { PiecePhysics, PropKind, PropPhysics } from "@webwiz/content";
 import { SPEED_CAP_EM_S } from "@webwiz/protocol";
 import { type ContactNormal } from "../contact.js";
 import type { Level } from "../level.js";
-import { FIXED_DT, type PropSurface } from "../world.js";
+import { FIXED_DT, type JayLoad, type PropSurface } from "../world.js";
 
 import { type Cavity, type MatterContainment } from "../containment.js";
 import { type SupportNetwork } from "../support.js";
@@ -293,6 +293,10 @@ export type Host = {
   upperEdge: (x: number, y: number, w: number, h: number, angle: number) => (readonly [number, number])[];
   surfaces: () => PropSurface[];
   push: (id: number, speed: number) => void;
+  /** Jay's load for the next step only (ADR-029, decision 5). */
+  jayLoad: JayLoad | null;
+  bear: (load: JayLoad | null) => void;
+  applyJayLoad: () => void;
   state: (prop: Prop) => PropState;
   supports: () => [number, number][];
   bounds: (id: number) => { x: number; y: number; w: number; h: number; };
@@ -315,6 +319,8 @@ export const installHost = (host: Host, opts: PhysicsOptions): void => {
       host.velocityAtStepStart.set(prop.id, { x: px(v.x), y: px(v.y), omega: prop.body.getAngularVelocity(),
         cx: px(center.x), cy: px(center.y) });
     }
+    host.applyJayLoad(); // a force for this step: Planck clears it after
+    host.jayLoad = null;
     host.world.step(FIXED_DT, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
     host.strikeWithProps();
     host.fractureLoose();
@@ -342,6 +348,7 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
   host.physics = opts.physics;
   host.rng = opts.rng;
   host.level = opts.level;
+  host.jayLoad = null;
   host.world = new World({ gravity: { x: 0, y: m(opts.gravityPx) }, allowSleep: true });
   host.speedCapPx = Math.min(host.physics.throwSpeedMax, SPEED_CAP_EM_S * host.level.contentEmPx);
   host.props = new Map<number, Prop>();
