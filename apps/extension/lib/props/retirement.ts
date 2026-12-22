@@ -5,11 +5,14 @@ import { groundOf, type Wizard } from "@webwiz/sim";
 import { near, pickAtCap, TOUCH_SLACK_PX } from "../piece-heal";
 import { isSurfaceSource } from "../source";
 import { HEAL_FLOAT_S, STEP_S, type Prop, type PropsOptions, type Host } from "./host";
+import { occupancyOf, sourcesOf, type RestoreCause } from "./transactions";
 
 export const installRetirement = (host: Host, o: PropsOptions): void => {
+  /** Props home but blocked, already reported as waiting (#206). */
+  const waiting = new WeakSet<Prop>();
   /** A prop leaves the page and the hands: retire local matter, then the room. */
-  host.removeProp = (p: Prop) => {
-    host.restoreMatter([p]);
+  host.removeProp = (p: Prop, via: RestoreCause = "heal") => {
+    host.restoreMatter([p], via);
     if (!p.piece) void host.releaseGrant(p);
   };
 
@@ -46,15 +49,17 @@ export const installRetirement = (host: Host, o: PropsOptions): void => {
    * Plan the masks before changing anything. A shared source is revealed only
    * after its last displaced owner leaves. No frame or room await in this call.
    * Retirement is irreversible; unexpected cleanup exceptions go to the guard. */
-  host.restoreMatter = (requested: readonly Prop[]) => {
+  host.restoreMatter = (requested: readonly Prop[], via: RestoreCause = "heal") => {
     const group=[...new Set(requested)].filter(p=>host.props.get(p.obj)===p);
     if (!group.length) return;
+    const spans=new Map(group.map(p=>[p,host.targetSpan(p.target,p.outside)] as const));
     const retiring=new Set(group);
     if (group.some(p=>p.atoms?.some(a=>a.view===null))) host.freezeDebris();
     const maskIds=(p:Prop)=>[...(p.hole===null?[]:[p.hole]),
       ...(p.atoms??[]).flatMap(a=>a.hole===null?[]:[a.hole])];
     const retained=new Set([...host.props.values()].filter(p=>!retiring.has(p)).flatMap(maskIds));
     const closing=new Set(group.flatMap(maskIds).filter(id=>!retained.has(id)));
+    const occupancy=occupancyOf(host,[...closing].flatMap(id=>{const b=host.holes.box(id);return b?[b]:[];}));
     const retiredPieces: number[]=[];
     for (const p of group) {
       p.view?.destroy();
@@ -72,8 +77,9 @@ export const installRetirement = (host: Host, o: PropsOptions): void => {
     for(const body of retiredPieces) host.pieces?.healed(body);
     for(const p of group) host.forget(p);
     host.holesChanged();
+    host.tx({tx:"restore",via,outcome:"commit",objs:group.map(p=>p.obj),occupancy,sources:sourcesOf(host,group,spans)});
   };
-  host.healPiece = (p: Prop) => host.restoreMatter([p]);
+  host.healPiece = (p: Prop, via: RestoreCause = "heal") => host.restoreMatter([p], via);
 
   /** Reclaim only on real denied fracture demand, never merely because the cap is full.
    * Plan complete cohorts against all three scarce resources before restoring anything.
@@ -115,7 +121,7 @@ export const installRetirement = (host: Host, o: PropsOptions): void => {
       remaining.atoms -= freed.atoms;
       remaining.rects -= freed.rects;
     }
-    host.restoreMatter([...selected]);
+    host.restoreMatter([...selected], "cap");
   };
 
   /**
@@ -135,7 +141,7 @@ export const installRetirement = (host: Host, o: PropsOptions): void => {
         p.phase = "flying";
       }
       p.homeBound = true;
-      if (!(ground?.kind === "prop" && ground.id === p.body)) host.healPiece(p);
+      if (!(ground?.kind === "prop" && ground.id === p.body)) host.healPiece(p, "dropped");
     }
   };
   /** Pieces sent home by a dropped sheet that were stood on: home as soon as he's off them. */
@@ -143,7 +149,7 @@ export const installRetirement = (host: Host, o: PropsOptions): void => {
     const ground = groundOf(wizard);
     for (const p of [...host.props.values()]) {
       if (!p.piece || !p.homeBound || p.body === null || p.phase === "carried") continue;
-      if (!(ground?.kind === "prop" && ground.id === p.body)) host.healPiece(p);
+      if (!(ground?.kind === "prop" && ground.id === p.body)) host.healPiece(p, "dropped");
     }
   };
 
@@ -178,7 +184,7 @@ export const installRetirement = (host: Host, o: PropsOptions): void => {
     for (const p of surfaceFracture ? [...host.props.values()] : []) {
       if (!host.surfaceHoles(p).length || p.body === null || p.phase === "carried" ||
           (imageGround?.kind === "prop" && imageGround.id === p.body)) continue;
-      if (p.atoms?.some((a) => a.hole !== null && host.holes.box(a.hole) === null)) host.healPiece(p);
+      if (p.atoms?.some((a) => a.hole !== null && host.holes.box(a.hole) === null)) host.healPiece(p, "invalidated");
     }
   };
 
@@ -220,8 +226,14 @@ export const installRetirement = (host: Host, o: PropsOptions): void => {
       } else if (p.float) {
         p.float.t = Math.min(1, p.float.t + STEP_S / HEAL_FLOAT_S);
         // Home, and the hole closes, but never around the wizard or a prop.
-        if (p.float.t >= 1 && clear(p)) {
-          host.restoreMatter([p]);
+        if (p.float.t >= 1) {
+          if (clear(p)) host.restoreMatter([p]);
+          else if (!waiting.has(p)) {
+            // Home, but something is in the spot: reported once per prop until it goes.
+            waiting.add(p);
+            const spot=p.hole===null?null:host.holes.box(p.hole);
+            host.tx({tx:"restore",via:"heal",outcome:"wait",objs:[p.obj],occupancy:occupancyOf(host,spot?[spot]:[]),sources:sourcesOf(host,[p])});
+          }
         }
       }
     }

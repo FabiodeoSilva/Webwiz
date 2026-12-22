@@ -9,6 +9,7 @@ import { publishMatter } from "../matter-publication";
 import { captureGrabSource } from "../source";
 import { imageLiftable, imageMassKg } from "../image-weight";
 import { LOCAL_OBJECT_PREFIX, grainOf, itemLook, type Prop, type PropsOptions, fileNameOf, clip, itemId, sameThing, TOO_HEAVY, type Host } from "./host";
+import { pendingOf, sourcesOf } from "./transactions";
 
 export const installAdmission = (host: Host, o: PropsOptions): void => {
   host.sourceOf = (target: GrabTarget): SavedSource | null => {
@@ -240,13 +241,17 @@ export const installAdmission = (host: Host, o: PropsOptions): void => {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const res = await o.room.release({ obj, ownership });
-        if (res.ok || res.error === "stale") return;
+        if (res.ok || res.error === "stale") {
+          host.tx({ tx: "release", obj, ownership, outcome: res.ok ? "ok" : "stale" });
+          return;
+        }
         break;
       } catch {
         // One safe retry if the acknowledgment was lost.
       }
     }
     host.releaseFailures++;
+    host.tx({ tx: "release", obj, ownership, outcome: "failed" });
   };
 
   /** grab.request → grab.granted: only then is anything lifted. */
@@ -255,28 +260,38 @@ export const installAdmission = (host: Host, o: PropsOptions): void => {
     const originalReading=first && prop.target ? host.readingOf(prop) : null;
     const sourceCurrent=originalReading && prop.target
       ? captureGrabSource(prop.target,originalReading,prop.outside?o.doc.body:o.root) : null;
+    // The witness (#206): the layout epoch and the source span when the source was captured.
+    const witnessEpoch=host.levels;
+    const witnessSpan=host.targetSpan(prop.target,prop.outside);
     void o.room.grab({ obj: prop.obj, t: Math.max(0, o.now()) }).then((res) => {
       record.answeredAt = o.now();
       record.granted = res.ok;
       if (!host.live(prop)) {
         // A reconciliation may have removed the request before its grant.
         // Retire a late successful room object, never republish it locally.
-        if (res.ok) void host.releaseGrant(res.data);
+        if (res.ok) {
+          host.tx({ tx: "grant", obj: prop.obj, outcome: "late", ownership: res.data.ownership, pending: pendingOf(host) });
+          void host.releaseGrant(res.data);
+        }
         return;
       }
       if (!res.ok) {
         if (first) host.forget(prop);
         else prop.phase = "resting";
+        host.tx({ tx: "grant", obj: prop.obj, outcome: "refused", ownership: null, pending: pendingOf(host) });
         return;
       }
       prop.ownership = res.data.ownership;
+      host.tx({ tx: "grant", obj: prop.obj, outcome: "granted", ownership: res.data.ownership, pending: pendingOf(host) });
       if (first) {
         const p = host.ensurePhysics();
+        let reason: "stale-witness" | "mask" | "ledger" | "capacity" = "capacity";
         const published = p && publishMatter(tx=>{
           let target = prop.target;
           if (target && (!sourceCurrent?.() ||
               (target.kind === "link" && wikiPath(target.el, new URL(o.win.location.href), EDITION_NAMESPACES) !== (prop.snapshot.href ?? null)) ||
               (target.kind!=="image" && host.readingOf(prop)!==originalReading))) {
+            reason="stale-witness";
             if (prop.from!=="link") return null;
             // The transported item is real; its proposed home is not.
             prop.target=target=null;
@@ -300,6 +315,7 @@ export const installAdmission = (host: Host, o: PropsOptions): void => {
             };
             hole = host.holes.open(target, host.readingOf(prop), recheck);
             if (hole === null) {
+              reason="mask";
               if (prop.from !== "link") return null;
               prop.target = null;
               host.ledger.release(prop.obj);
@@ -310,7 +326,8 @@ export const installAdmission = (host: Host, o: PropsOptions): void => {
             }
           }
           const span=host.targetSpan(prop.target,prop.outside);
-          if (span && host.ledger.ownerOf(span)!==prop.obj) return null;
+          if (span && host.ledger.ownerOf(span)!==prop.obj) { reason="ledger"; return null; }
+          reason="capacity";
           const w=host.wizardAt;
           const at=prop.from==="page" && prop.target
             ? {x:prop.target.box.x+prop.target.box.w/2,y:prop.target.box.y+prop.target.box.h/2}
@@ -329,6 +346,8 @@ export const installAdmission = (host: Host, o: PropsOptions): void => {
           // Never publish a carried object with no body or leave its claim.
           host.forget(prop);
           host.holesChanged();
+          host.tx({ tx: "publish", via: "grant", outcome: "refuse", reason, objs: [prop.obj],
+            epoch: { witness: witnessEpoch, commit: host.levels }, sources: sourcesOf(host, [prop], new Map([[prop, witnessSpan]])) });
           void host.releaseGrant(res.data);
           return;
         }
@@ -337,6 +356,8 @@ export const installAdmission = (host: Host, o: PropsOptions): void => {
         prop.view=published.view;
         prop.item.source=published.source;
         if (prop.hole!==null) host.holesChanged();
+        host.tx({ tx: "publish", via: "grant", outcome: "commit", objs: [prop.obj],
+          epoch: { witness: witnessEpoch, commit: host.levels }, sources: sourcesOf(host, [prop]) });
       }
       prop.phase = "carried";
       if (!prop.piece) o.observe?.grabbed(o.now(), res.data, prop.snapshot);

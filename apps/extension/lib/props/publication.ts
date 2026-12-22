@@ -6,8 +6,10 @@ import { commitDebrisPaint, rasterDebris } from "../debris-routing";
 import type { LiveWord } from "../pieces";
 import { isImageSource, isPaintSource, isRuleSource, isSurfaceSource } from "../source";
 import { LOCAL_OBJECT_PREFIX, itemLook, type Prop, type PropsOptions, type Host } from "./host";
+import { sourcesOf, wordSources as wordSourcesOf } from "./transactions";
 
 export const installPublication = (host: Host, o: PropsOptions): void => {
+  const wordSources = (words: readonly LiveWord[]) => wordSourcesOf(host, words);
   /** A piece's record for a loose body: its words, each drawn on its own, with the holes they left. */
   host.pieceProp = (body: number, atoms: NonNullable<Prop["atoms"]>): Prop => {
     const first = atoms[0]!.word;
@@ -60,10 +62,13 @@ export const installPublication = (host: Host, o: PropsOptions): void => {
     const refusedSet = new Set(refused);
     const badBatches = new Set(events.flatMap((e) => e.kind === "loose" && e.batch !== undefined && refusedSet.has(e.id) ? [e.batch] : []));
     for (const body of refused) host.abortBody(body, false);
+    const epoch = { witness: host.levels, commit: host.levels };
+    if (refused.length) host.tx({ tx: "publish", via: "fracture", outcome: "refuse", reason: "ledger", objs: [], epoch, sources: [] });
     const groups = new Map<string, typeof loosened>();
     for (const l of loosened) {
       if (l.batch !== undefined && badBatches.has(l.batch)) {
         host.abortBody(l.body, true);
+        host.tx({ tx: "publish", via: "fracture", outcome: "refuse", reason: "ledger", objs: [], epoch, sources: wordSources(l.words) });
         continue;
       }
       const key = l.batch === undefined ? `body:${l.body}` : `batch:${l.batch}`;
@@ -104,14 +109,18 @@ export const installPublication = (host: Host, o: PropsOptions): void => {
       });
       if (!atoms) {
         for (const l of group) host.abortBody(l.body, true);
+        host.tx({ tx: "publish", via: "fracture", outcome: "refuse", reason: "mask", objs: [], epoch, sources: wordSources(words) });
         continue;
       }
       let i = 0;
+      const published: Prop[] = [];
       for (const l of group) {
         const prop = host.pieceProp(l.body, atoms.slice(i, i + l.words.length));
         i += l.words.length;
         host.props.set(prop.obj, prop);
+        published.push(prop);
       }
+      host.tx({ tx: "publish", via: "fracture", outcome: "commit", objs: published.map((p) => p.obj), epoch, sources: sourcesOf(host, published) });
     }
     for (const s of splits) {
       const parent = [...host.props.values()].find((p) => p.piece && p.body === s.from);
