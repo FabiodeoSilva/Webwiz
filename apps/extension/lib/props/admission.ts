@@ -67,8 +67,11 @@ export const installAdmission = (host: Host, o: PropsOptions): void => {
   /** A resting prop of ours under a point, to grab again. */
   host.restingAt = (x: number, y: number): Prop | undefined => {
     if (!host.physics) return undefined;
+    // Candidates from the broadphase (P2 A3), 2 px around the point, in body order; then the exact test.
+    const near = new Set(host.geometry.bodiesIn({ x: x - 2, y: y - 2, w: 4, h: 4 }));
     for (const p of host.props.values()) {
-      if (p.body === null || (p.phase !== "resting" && !(p.phase === "flying" && host.physics.fixtureBody(p.body)))) continue;
+      if (p.body === null || !near.has(p.body)) continue;
+      if (p.phase !== "resting" && !(p.phase === "flying" && host.physics.fixtureBody(p.body))) continue;
       const s = host.physics.prop(p.body);
       if (p.phase === "flying" && Math.hypot(s.vx,s.vy) > 180) continue;
       const fixture = host.physics.fixtureAt(p.body,x,y,2);

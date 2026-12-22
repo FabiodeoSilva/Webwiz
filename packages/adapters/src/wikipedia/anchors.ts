@@ -93,11 +93,34 @@ export const anchorAt = (reading: Reading, point: PagePoint): Anchor | null => s
  * the caller forgets them whenever the layout may have changed (every rescan trigger,
  * a scroll inside the page) and on a new reading.
  */
-export type BlockExtents = { readonly reading: Reading; forget(): void; near(y: number, margin: number): NormBlock<Node>[] };
+export type BlockExtents = {
+  readonly reading: Reading;
+  forget(): void;
+  near(y: number, margin: number): NormBlock<Node>[];
+  /** Blocks the last `near` looked at: those in the bands it asked, never every block (P2 A3). */
+  readonly examined: number;
+};
+
+/** The extents' index: bands of this many document px (a query reads one to three). */
+const BAND_PX = 256;
 
 export const blockExtents = (reading: Reading): BlockExtents => {
   let top: Float64Array | null = null;
   let bottom: Float64Array | null = null;
+  /** Block indices by band, in reading order: built with the measure (P2 A3: no query scans every block). */
+  let bands: Map<number, number[]> | null = null;
+  let examined = 0;
+  const index = () => {
+    bands = new Map();
+    for (let i = 0; i < top!.length; i++) {
+      if (Number.isNaN(top![i]!)) continue;
+      for (let b = Math.floor(top![i]! / BAND_PX); b <= Math.floor(bottom![i]! / BAND_PX); b++) {
+        const list = bands.get(b);
+        if (list) list.push(i);
+        else bands.set(b, [i]);
+      }
+    }
+  };
   const measure = () => {
     const sy = scroll(reading.doc).y;
     const n = reading.blocks.length;
@@ -111,18 +134,28 @@ export const blockExtents = (reading: Reading): BlockExtents => {
       top![i] = r.top + sy;
       bottom![i] = r.bottom + sy;
     });
+    index();
   };
   return {
     reading,
+    get examined() {
+      return examined;
+    },
     forget() {
-      top = bottom = null;
+      top = bottom = bands = null;
     },
     /** The blocks, in reading order, whose box spans document height `y` give or take `margin` px. */
     near(y, margin) {
-      if (!top || !bottom) measure();
-      const out: NormBlock<Node>[] = [];
-      for (let i = 0; i < top!.length; i++) if (y >= top![i]! - margin && y <= bottom![i]! + margin) out.push(reading.blocks[i]!);
-      return out;
+      if (!top || !bottom || !bands) measure();
+      const found = new Set<number>();
+      examined = 0;
+      for (let b = Math.floor((y - margin) / BAND_PX); b <= Math.floor((y + margin) / BAND_PX); b++) {
+        for (const i of bands!.get(b) ?? []) {
+          examined++;
+          if (y >= top![i]! - margin && y <= bottom![i]! + margin) found.add(i);
+        }
+      }
+      return [...found].sort((a, b) => a - b).map((i) => reading.blocks[i]!);
     },
   };
 };
@@ -158,7 +191,42 @@ export const anchorFrom = (reading: Reading, point: PagePoint, hit: Element | nu
       }
     }
   }
-  return searchAt(reading, point, extents.reading === reading ? extents.near(point.y, 2) : reading.blocks);
+  // Extents of another reading are no use: this reading's, measured now (its epoch's index), not a scan of every block.
+  return searchAt(reading, point, (extents.reading === reading ? extents : blockExtents(reading)).near(point.y, 2));
+};
+
+const blockLists = new WeakMap<Reading, { byEl: Map<Element, NormBlock<Node>[]>; spanNodes: Set<Node> }>();
+/** The reading's blocks by element, every block of each in reading order, and its span nodes (built once per reading). */
+const blockListsOf = (reading: Reading) => {
+  let lists = blockLists.get(reading);
+  if (!lists) {
+    lists = { byEl: new Map(), spanNodes: new Set() };
+    for (const b of reading.blocks) {
+      if (b.el) {
+        const list = lists.byEl.get(b.el as Element);
+        if (list) list.push(b);
+        else lists.byEl.set(b.el as Element, [b]);
+      }
+      for (const s of b.spans ?? []) lists.spanNodes.add(s.node);
+    }
+    blockLists.set(reading, lists);
+  }
+  return lists;
+};
+/** The blocks whose element is `el` or holds it, innermost first (P2 A3: an ancestor walk, not a scan of every block). */
+export const blocksHolding = (reading: Reading, el: Element): NormBlock<Node>[] => {
+  const { byEl } = blockListsOf(reading);
+  const out: NormBlock<Node>[] = [];
+  for (let up: Element | null = el; up; up = up.parentElement) out.push(...(byEl.get(up) ?? []));
+  return out;
+};
+/** Whether any of the reading's span nodes is `el` or inside it. */
+export const holdsReadingText = (reading: Reading, el: Element): boolean => {
+  const { spanNodes } = blockListsOf(reading);
+  if (spanNodes.has(el)) return true;
+  const walker = el.ownerDocument.createTreeWalker(el, 0x5 /* SHOW_ELEMENT | SHOW_TEXT */);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (spanNodes.has(n)) return true;
+  return false;
 };
 
 const blockOfEl = new WeakMap<Reading, Map<Element, NormBlock<Node>>>();
@@ -453,15 +521,39 @@ export const anchorOfCaret = (reading: Reading, node: Node, offset: number): Anc
   return null;
 };
 
-const mappedCaret = (reading: Reading, node: Node, offset: number): Anchor | null => {
-  for (const block of reading.blocks) {
-    for (const span of block.spans ?? []) {
-      // Inside a formula: offsets there aren't addressable, so its one character.
-      if (span.formula && (span.node as Element).contains(node)) return { kind: "text", block: blockRef(block), offset: span.norm[0] ?? 0 };
-      if (span.node !== node) continue;
-      const norm = span.norm[Math.min(offset, nodeLength(span))] ?? 0;
-      return { kind: "text", block: blockRef(block), offset: Math.min(norm, block.text.length) };
+type SpanOf = { block: NormBlock<Node>; span: NonNullable<NormBlock<Node>["spans"]>[number]; seq: number };
+const spanIndex = new WeakMap<Reading, { byNode: Map<Node, SpanOf>; formulas: Map<Node, SpanOf> }>();
+/** The reading's spans by text node, and its formulas by element: the first in reading order of each (built once per reading). */
+const spansOf = (reading: Reading) => {
+  let index = spanIndex.get(reading);
+  if (!index) {
+    index = { byNode: new Map(), formulas: new Map() };
+    let seq = 0;
+    for (const block of reading.blocks) {
+      for (const span of block.spans ?? []) {
+        if (span.formula) { if (!index.formulas.has(span.node)) index.formulas.set(span.node, { block, span, seq }); }
+        else if (!index.byNode.has(span.node)) index.byNode.set(span.node, { block, span, seq });
+        seq++;
+      }
     }
+    spanIndex.set(reading, index);
   }
-  return null;
+  return index;
+};
+
+const mappedCaret = (reading: Reading, node: Node, offset: number): Anchor | null => {
+  const { byNode, formulas } = spansOf(reading);
+  // Reading order decides between the formulas holding the node and the node's own span: the first wins.
+  let formula: SpanOf | undefined;
+  for (let up: Node | null = node; up; up = up.parentNode) {
+    const f = formulas.get(up);
+    if (f && (!formula || f.seq < formula.seq)) formula = f;
+  }
+  const own = byNode.get(node);
+  const first = formula && own ? (formula.seq < own.seq ? formula : own) : (formula ?? own);
+  if (!first) return null;
+  // Inside a formula: offsets there aren't addressable, so its one character.
+  if (first === formula) return { kind: "text", block: blockRef(first.block), offset: first.span.norm[0] ?? 0 };
+  const norm = first.span.norm[Math.min(offset, nodeLength(first.span))] ?? 0;
+  return { kind: "text", block: blockRef(first.block), offset: Math.min(norm, first.block.text.length) };
 };

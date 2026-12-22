@@ -1,6 +1,5 @@
 // Retirement (P2 A1): matter leaving the page (heal, reclaim at the cap, the dropped
 // sheet), in one synchronous boundary (restoreMatter).
-import type { PageBox } from "@webwiz/render";
 import { groundOf, type Wizard } from "@webwiz/sim";
 import { near, pickAtCap, TOUCH_SLACK_PX } from "../piece-heal";
 import { isSurfaceSource } from "../source";
@@ -93,7 +92,7 @@ export const installRetirement = (host: Host, o: PropsOptions): void => {
     const supporting = new Set(host.physics.supports().map(([lower]) => lower));
     let candidates = loose.map((p) => {
       const cohort = host.cohortOf(p);
-      const others: PageBox[] = [him, ...all.filter((q) => !cohort.includes(q)).map((q) => host.physics!.bounds(q.body!))];
+      const cohortBodies = new Set(cohort.flatMap((q) => (q.body === null ? [] : [q.body])));
       return {
         key: p,
         looseSince: Math.min(...cohort.map((q) => q.looseSince ?? 0)),
@@ -102,7 +101,7 @@ export const installRetirement = (host: Host, o: PropsOptions): void => {
         stoodOn: ground?.kind === "prop" && cohort.some((q) => ground.id === q.body),
         supporting: cohort.some((q) => supporting.has(q.body!)),
         touchingWizard: cohort.some((q) => near(host.boxOf(q), him, TOUCH_SLACK_PX)),
-        destinationBlocked: cohort.some((q) => (q.atoms ?? []).some((a) => a.hole !== null && host.holes.blocked(a.hole, others))),
+        destinationBlocked: cohort.some((q) => (q.atoms ?? []).some((a) => a.hole !== null && host.geometry.holeBlocked(a.hole, { except: cohortBodies, also: [him] }))),
         sourceCurrent: cohort.every((q) => (q.atoms ?? []).every((a) => a.word.unchanged?.() !== false)),
       };
     });
@@ -194,12 +193,7 @@ export const installRetirement = (host: Host, o: PropsOptions): void => {
     /** Healing waits until nothing else is in the hole: the wizard, or another prop (ADR-023). */
     const clear = (p: Prop): boolean => {
       if (p.hole === null) return true;
-      const boxes: PageBox[] = [{ x: wizard.x, y: wizard.y, w: wizard.w, h: wizard.h }];
-      for (const q of host.props.values()) {
-        if (q === p || q.body === null) continue;
-        boxes.push(host.boxOf(q));
-      }
-      return !host.holes.blocked(p.hole, boxes);
+      return !host.geometry.holeBlocked(p.hole, { except: new Set(p.body === null ? [] : [p.body]), also: [{ x: wizard.x, y: wizard.y, w: wizard.w, h: wizard.h }] });
     };
     const safeToFloat = (p:Prop):boolean => {
       if (p.body===null || host.physics!.prop(p.body).mode!=="resting") return false;

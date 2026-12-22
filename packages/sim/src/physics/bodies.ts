@@ -2,7 +2,7 @@
 // place, surfaces, poses, supports.
 import { AABB, Box, type Body } from "planck";
 import { FIXED_DT, type PropSurface } from "../world.js";
-import { type Host, SUPPORT_NORMAL, PREVIEW, m, px, type PropState, type NewProp, type AtomState, GROUP_PROP, GROUP_JAY, MASK_ALL, MASK_CARRIED, type PropData, type PhysicsOptions, type Prop } from "./host.js";
+import { type Host, SUPPORT_NORMAL, PREVIEW, m, px, type PropState, type NewProp, type AtomState, GROUP_PROP, GROUP_JAY, MASK_ALL, MASK_CARRIED, type PropData, type AtomData, type PhysicsOptions, type Prop } from "./host.js";
 import type { JayLoad } from "../world.js";
 
 export const installBodies = (host: Host, opts: PhysicsOptions): void => {
@@ -248,5 +248,22 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
       }
     }
     return { x: px(x0), y: px(y0), w: px(x1 - x0), h: px(y1 - y0) };
+  };
+  /**
+   * The props whose bounds meet a box (page px, edges included), in id order: Planck's
+   * broadphase finds the candidates, so no query looks at every body (P2 A3).
+   */
+  host.bodiesIn = (b: { x: number; y: number; w: number; h: number }): number[] => {
+    const found = new Set<number>();
+    host.world.queryAABB(new AABB({ x: m(b.x), y: m(b.y) }, { x: m(b.x + b.w), y: m(b.y + b.h) }), (f) => {
+      const data = f.getUserData() as Partial<PropData & AtomData> | null;
+      const id = data?.prop ?? data?.piece;
+      if (id !== undefined && host.props.has(id)) found.add(id);
+      return true;
+    });
+    return [...found].filter((id) => {
+      const r = host.bounds(id);
+      return r.x <= b.x + b.w && b.x <= r.x + r.w && r.y <= b.y + b.h && b.y <= r.y + r.h;
+    }).sort((x, y) => x - y);
   };
 };

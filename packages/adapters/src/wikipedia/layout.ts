@@ -184,12 +184,22 @@ export const groupLines = (fragments: readonly Fragment[]): Line[] => {
 // and the rest's): a solid's or rule's `source`, so a ledge follows its element through
 // a reflow and not a stranger in its place (B2-05).
 const sourceIds = new WeakMap<Element, number>();
+const sourceEls = new Map<number, WeakRef<Element>>();
 let nextSource = 1;
 export const sourceOf = (el: Element | undefined): number | undefined => {
   if (!el) return undefined;
   let id = sourceIds.get(el);
-  if (id === undefined) sourceIds.set(el, (id = nextSource++));
+  if (id === undefined) {
+    sourceIds.set(el, (id = nextSource++));
+    sourceEls.set(id, new WeakRef(el));
+  }
   return id;
+};
+/** The element a `source` number was given to, while it lives (P2 A3: a solid's element, from the level). */
+export const elementOfSource = (id: number): Element | undefined => {
+  const el = sourceEls.get(id)?.deref();
+  if (!el) sourceEls.delete(id);
+  return el;
 };
 
 export type BlockPlatformOptions = {

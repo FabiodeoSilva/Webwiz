@@ -4,7 +4,7 @@
 import type { ClassifierRule } from "@webwiz/sim";
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
-import { createClassifier, gap, readPage, targetsInReach } from "../src/index.js";
+import { createClassifier, gap, readPage, sourceOf, targetsInReach } from "../src/index.js";
 
 const RULES: readonly ClassifierRule[] = [
   { tags: ["a"], kind: "link", material: "rope", geometry: "inline", abilities: [], inspectKey: "link" },
@@ -38,6 +38,8 @@ const page = () => {
   const root = doc.querySelector(".mw-parser-output")!;
   return { doc, root, reading: readPage(root) };
 };
+/** The image's `source`, as the level gives it for a solid near the wizard. */
+const imgSource = (root: Element) => [sourceOf(root.querySelector("#img")!)!];
 const blockOf = (reading: ReturnType<typeof readPage>, id: string) => reading.blocks.findIndex((b) => (b.el as Element | undefined)?.id === id);
 
 describe("targets in reach (Section 5.11)", () => {
@@ -51,7 +53,7 @@ describe("targets in reach (Section 5.11)", () => {
     const found = targetsInReach({
       reading, classifier: createClassifier(RULES), root,
       blockIds: ["h", "p1", "p2"].map((id) => blockOf(reading, id)),
-      solidsNear: false,
+      solidSources: [],
       wizard: { x: 10, y: 30, w: 18, h: 44 },
       reachPx: 96, kinds: ["heading", "paragraph", "link", "table", "image"], max: 10,
     });
@@ -60,7 +62,7 @@ describe("targets in reach (Section 5.11)", () => {
     expect(found[0]!.distance).toBe(0);
   });
 
-  it("checks the article's solids only when the level has some near, keeps to the reach and the cap", () => {
+  it("checks the solids the level has near (their elements, by source), keeps to the reach and the cap", () => {
     const { root, reading } = page();
     const q = {
       reading, classifier: createClassifier(RULES), root,
@@ -69,9 +71,9 @@ describe("targets in reach (Section 5.11)", () => {
       reachPx: 96, kinds: ["paragraph", "link", "image"], max: 10,
     };
     // The link is 360 px away: out of reach.
-    expect(targetsInReach({ ...q, solidsNear: false }).map((t) => t.el.id)).toEqual(["p1"]);
-    expect(targetsInReach({ ...q, solidsNear: true }).map((t) => t.el.id)).toEqual(["p1", "img"]);
-    expect(targetsInReach({ ...q, solidsNear: true, max: 1 })).toHaveLength(1);
+    expect(targetsInReach({ ...q, solidSources: [] }).map((t) => t.el.id)).toEqual(["p1"]);
+    expect(targetsInReach({ ...q, solidSources: imgSource(root) }).map((t) => t.el.id)).toEqual(["p1", "img"]);
+    expect(targetsInReach({ ...q, solidSources: imgSource(root), max: 1 })).toHaveLength(1);
   });
 
   it("ranks images first within their preference distance, and ahead of anything else at a tie (ADR-024, decision 6)", () => {
@@ -79,7 +81,7 @@ describe("targets in reach (Section 5.11)", () => {
     const q = {
       reading, classifier: createClassifier(RULES), root,
       blockIds: [blockOf(reading, "p1"), blockOf(reading, "h")],
-      solidsNear: true,
+      solidSources: imgSource(root),
       wizard: { x: 420, y: 40, w: 18, h: 44 }, // the paragraph is 20 px away, the image 62 px
       reachPx: 96, kinds: ["heading", "paragraph", "link", "image"], max: 10,
     };

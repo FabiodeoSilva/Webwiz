@@ -316,6 +316,7 @@ export type Host = {
   state: (prop: Prop) => PropState;
   supports: () => [number, number][];
   bounds: (id: number) => { x: number; y: number; w: number; h: number; };
+  bodiesIn: (box: { x: number; y: number; w: number; h: number }) => number[];
 };
 
 /** The host's own operations (used by every module). */

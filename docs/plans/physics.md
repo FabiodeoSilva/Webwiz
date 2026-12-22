@@ -199,3 +199,22 @@ The rest of ADR-029, with T1 and T3–T8 in `packages/sim/test/jay-contract.test
 - **Open: the heavy-body disable.** Decision 6 says the heavy body "doesn't move". The build reads that as disabling his contact with it while it isn't approaching him. A falling or thrown heavy body still pushes him.
 - **Open: solver softness.** At 70 kg on a 12 kg crate on a 6 kg rule (T6), the crate's loaded corner sinks into the rule by up to ~17 px and rocks. It still tips the rule and nothing pops. More solver iterations only halve it (4.7 px at 30/10). The fix is in tuning (jayMassKg, a density floor for props) or a mass-ratio limit. T6 checks only that the crate stays on the rule.
 
+
+## P2 A3: one geometry query (2026-12-22)
+
+`apps/extension/lib/geometry.ts` is the one query the host asks "what is here?" through. It has three parts:
+
+- **Static, per layout epoch.** The level's grid (`platformsIn`, `solidsIn`), plus the reading's block extents. The extents are measured once and now indexed in 256 px bands, so `near` looks only at the blocks of its bands. It reports how many it looked at (`examined`).
+- **The hole overlay.** A grid of the open holes' rectangles, paint aside. It is rebuilt after a hole opens, heals or moves. `holes.contains` and `taken` read it.
+- **Moving bodies.** Planck's broadphase (`physics.bodiesIn`, via `queryAABB`, then the exact bounds).
+
+The consumers go through it:
+
+- **The grab outline:** `anchorFrom` on the extents; a resting prop under the point by the broadphase.
+- **`holes.blocked`:** `geometry.holeBlocked` asks the broadphase for the bodies in the hole, measured by their fixtures' bounds. This is what reclaim already used; the healing check used to use the upright box.
+- **Targeting:** solids come from the level's grid by their `source` element. The page's solids are no longer all measured.
+- **The live zone:** the level's grid and the overlay.
+- **Link touches:** by the broadphase.
+- **Smaller fixes:** the ghost's nearest line is a ring search on the level's grid. The caret-to-span lookup, an image's holding block and "is this text in the reading" use per-reading maps or an ancestor walk.
+
+Still a full search, by ruling 4 on #203: `anchorAt`, for a grab and for saved anchors (S11 holds the preview and the grab equal). Loops over props are bounded by `maxDynamicProps` (150), so they aren't block scans.

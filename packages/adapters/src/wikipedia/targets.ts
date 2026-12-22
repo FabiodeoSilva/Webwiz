@@ -8,6 +8,7 @@
 // It reads boxes, so it runs in the task after the frame, never inside the frame (ADR-019).
 import type { PageBox as Box, Reading } from "./anchors.js";
 import type { Classifier, ElementProfile } from "./classifier.js";
+import { elementOfSource } from "./layout.js";
 
 export type Target = { el: Element; profile: ElementProfile; box: Box; distance: number };
 
@@ -18,10 +19,11 @@ export type TargetQuery = {
   /** The blocks to search: those of the level's platforms near the wizard. */
   blockIds: Iterable<number>;
   /**
-   * The level has solids near the wizard (images, tables, code blocks): they have no
-   * block of their own, so the article's solid elements are checked too.
+   * The `source` of the level's solids near the wizard (images, tables, code blocks):
+   * they have no block of their own, so their elements are checked too (P2 A3: from
+   * the level's grid, never by measuring every solid on the page).
    */
-  solidsNear: boolean;
+  solidSources: Iterable<number>;
   /** The wizard's box, document px. */
   wizard: Box;
   reachPx: number;
@@ -36,16 +38,6 @@ const INNER = "a, img, svg, code, pre, sup, math, button, input, select, audio, 
 
 /** Elements the scan measures as solids. */
 const SOLIDS = "img, table, pre";
-const solidLists = new WeakMap<Reading, Element[]>();
-/** The article's solid elements, listed once per reading (a content change makes a new one). */
-const solidsOf = (reading: Reading, root: Element): Element[] => {
-  let list = solidLists.get(reading);
-  if (!list) {
-    list = [...root.querySelectorAll(SOLIDS)];
-    solidLists.set(reading, list);
-  }
-  return list;
-};
 
 /** The gap between two boxes, 0 when they overlap. */
 export const gap = (a: Box, b: Box): number => {
@@ -69,7 +61,10 @@ export const targetsInReach = (q: TargetQuery): Target[] => {
     for (let up: Element | null = el; up && up !== q.root; up = up.parentElement) consider(up);
     for (const inner of el.querySelectorAll(INNER)) consider(inner);
   }
-  if (q.solidsNear) for (const el of solidsOf(q.reading, q.root)) consider(el);
+  for (const id of new Set(q.solidSources)) {
+    const el = elementOfSource(id);
+    if (el && el.matches(SOLIDS) && q.root.contains(el)) consider(el);
+  }
 
   const found: Target[] = [];
   for (const el of candidates) {

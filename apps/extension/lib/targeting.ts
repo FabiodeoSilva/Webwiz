@@ -173,7 +173,7 @@ export const createTargeting = (o: TargetingOptions) => {
           classifier: o.classifier,
           root: o.root,
           blockIds: near.map((p) => p.blockId),
-          solidsNear: level.solidsIn(b.x - r, b.y - r, b.x + b.w + r, b.y + b.h + r).length > 0,
+          solidSources: level.solidsIn(b.x - r, b.y - r, b.x + b.w + r, b.y + b.h + r).flatMap((s) => (s.source === undefined ? [] : [s.source])),
           wizard: b,
           reachPx: r,
           kinds: TARGET_KINDS,
