@@ -4,6 +4,7 @@ import type { Tuning } from "@webwiz/content";
 import { FIXED_DT, buildLevel, step, type Command, type LevelInput, type StepEvent, type World } from "../../src/index.js";
 
 export const TUNING: Tuning = {
+  maxSlopeDeg: 50,
   density: "A",
   wizardWidth: 18,
   wizardHeight: 44,

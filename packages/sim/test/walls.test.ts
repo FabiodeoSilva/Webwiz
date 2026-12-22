@@ -7,6 +7,7 @@ import { onGround, wallOf, FIXED_DT, buildLevel, createWorld, step, type Command
 
 // The tests' own copy of the tuning, so they don't move when the owner retunes content.
 const TUNING: Tuning = {
+  maxSlopeDeg: 50,
   density: "A",
   wizardWidth: 18,
   wizardHeight: 44,

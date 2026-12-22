@@ -47,7 +47,7 @@ const PIECES: PiecePhysics = {
   kickReachPx: 7,
   strikeRestitution: 0.2,
   strikeFriction: 0.6,
-  hardLandingDropPx: 270,
+  hardLandingDropPx: 270, loadCapacity: 200, loadBreakSteps: 6,
 };
 const DENSITY = PROPS.density.word;
 // The wizard as the game has him: 54 px wide, one air jump.

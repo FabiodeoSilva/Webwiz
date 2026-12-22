@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { seededRng, type Command } from "@webwiz/protocol";
 import type { PropPhysics } from "@webwiz/content";
-import { FIXED_DT, createPhysics, createWorld, groundOf, loadOf, step } from "../src/index.js";
+import { FIXED_DT, createPhysics, createWorld, groundOf, loadOf, step, type JayLoad } from "../src/index.js";
 import { TUNING, level } from "./support/movement.js";
 
 const PROPS: PropPhysics = { density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 }, friction: 0.6, restitution: 0, throwSpeedMax: 1400, throwSpin: 6, staticMarginPx: 160, maxStaticBodies: 300, maxDynamicProps: 150, hitSpeedMin: 150 };
@@ -38,6 +38,12 @@ const scene = (weight: boolean) => {
 };
 const steps = (s: number) => Math.round(s / FIXED_DT);
 
+/** The load on a prop (not on the page). */
+const propLoad = (l: JayLoad | null): Extract<JayLoad, { id: number }> => {
+  if (!l || !("id" in l)) throw new Error("not a prop load");
+  return l;
+};
+
 describe("Jay's weight (ADR-029, decision 5)", () => {
   it("T9: a rule across a support tips toward the end he stands on within 0.5 s, and back when he walks to the other end", () => {
     const s = scene(true);
@@ -65,7 +71,7 @@ describe("Jay's weight (ADR-029, decision 5)", () => {
     const s = scene(true);
     expect(loadOf(s.world, JAY_KG)).toBeNull(); // in the air
     for (let i = 0; i < 5; i++) s.tick();
-    const load = loadOf(s.world, JAY_KG)!;
+    const load = propLoad(loadOf(s.world, JAY_KG));
     expect(load).toMatchObject({ id: s.id, massKg: JAY_KG });
     expect(load.points).toHaveLength(2);
     const [a, b] = load.points;
@@ -81,7 +87,7 @@ describe("Jay's weight (ADR-029, decision 5)", () => {
     const s = scene(true);
     s.world.wizard.x = RULE.x0 - 20; // his left 20 px hang off the end
     for (let i = 0; i < 3; i++) s.tick();
-    const load = loadOf(s.world, JAY_KG)!;
+    const load = propLoad(loadOf(s.world, JAY_KG));
     expect(load.points[0]!.x).toBeCloseTo(RULE.x0, 0);
     expect(load.points[1]!.x).toBeCloseTo(s.world.wizard.x + s.world.wizard.w, 6);
   });

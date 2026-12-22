@@ -1,5 +1,9 @@
 // Read-only presentation query. Level's clipped spans are the source of truth.
-import { MAX_SLOPE, type Level, type PropSurface } from "@webwiz/sim";
+import { MAX_SLOPE_DEG } from "@webwiz/content";
+import type { Level, PropSurface } from "@webwiz/sim";
+
+/** The steepest surface he stands on, as a gradient (content's one support angle). */
+const MAX_SLOPE = Math.tan((MAX_SLOPE_DEG * Math.PI) / 180);
 
 export type FloorContext = {
   grounded?: boolean;

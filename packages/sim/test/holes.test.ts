@@ -8,6 +8,7 @@ import { FIXED_DT, buildLevel, createPhysics, createWorld, step, type Command, t
 
 // The tests' own numbers (sim imports content for types only).
 const TUNING: Tuning = {
+  maxSlopeDeg: 50,
   density: "A",
   wizardWidth: 18,
   wizardHeight: 44,
