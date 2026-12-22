@@ -10,6 +10,8 @@ import { type Host, GROUP_JAY, GROUP_PROP, MASK_ALL, m, px, type PhysicsOptions,
 const COMING_PX_S = 1;
 /** Positions closer than this are the same place for his body, m (1e-6 px). */
 const SAME_M = m(1e-6);
+/** A body overlaps his box by more than this both ways to be inside him, m (touching is not inside). */
+const INSIDE_M = m(1);
 
 export const installJay = (host: Host, opts: PhysicsOptions): void => {
   host.jayMatter = opts.jay ?? null;
@@ -99,6 +101,28 @@ export const installJay = (host: Host, opts: PhysicsOptions): void => {
       if (a.lowerBound.x < b.upperBound.x && b.lowerBound.x < a.upperBound.x) return true;
     }
     return false;
+  };
+
+  /**
+   * A body that comes loose inside his box (a word he kicks at his boot) meets him only once
+   * it is beside him, like one let go in his hands. Met at once, his kinematic body would push
+   * it out along the shortest way, often down through the one-way line it lies on, which then
+   * catches it back: every step, so it never sleeps.
+   */
+  host.bornInJay = (prop): void => {
+    const j = host.jay?.getFixtureList();
+    if (!j || host.leftHands.has(prop.id)) return;
+    const a = boxOf(j);
+    for (let f = prop.body.getFixtureList(); f; f = f.getNext()) {
+      const b = boxOf(f);
+      const dx = Math.min(a.upperBound.x, b.upperBound.x) - Math.max(a.lowerBound.x, b.lowerBound.x);
+      const dy = Math.min(a.upperBound.y, b.upperBound.y) - Math.max(a.lowerBound.y, b.lowerBound.y);
+      if (dx > INSIDE_M && dy > INSIDE_M) {
+        host.leftHands.add(prop.id);
+        host.maskOf(prop, MASK_ALL & ~GROUP_JAY);
+        return;
+      }
+    }
   };
 
   /** After the solver: a prop out of his hands that is beside him meets him again from now on. */
