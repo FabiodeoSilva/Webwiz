@@ -40,11 +40,20 @@ export const installLoad = (host: Host): void => {
       const total = under.reduce((sum, u) => sum + u.width, 0);
       const perStep = load.massKg * host.world.getGravity().y * FIXED_DT; // N·s this step
       const steps = host.pieceTuning().loadBreakSteps;
+      // One attachment per word (L3, B1): a word's letters under his feet share its capacity, and crack together.
+      const held = new Map<string, { c: Compound; width: number; capacity: number; keys: string[] }>();
       for (const u of under) {
-        if ((perStep * u.width) / total <= u.a.material.loadCapacity) continue;
-        const count = (host.overload.get(u.a.key) ?? 0) + 1;
-        next.set(u.a.key, count);
-        if (count >= steps) breaking.set(u.c.id, (breaking.get(u.c.id) ?? new Set()).add(u.a.key));
+        const id = u.a.group === undefined ? u.a.key : `${u.c.id}/${u.a.group}`;
+        const h = held.get(id);
+        if (h) { h.width += u.width; h.capacity = Math.min(h.capacity, u.a.material.loadCapacity); continue; }
+        const keys = u.a.group === undefined ? [u.a.key] : u.c.atoms.filter((q) => q.group === u.a.group && q.attached).map((q) => q.key);
+        held.set(id, { c: u.c, width: u.width, capacity: u.a.material.loadCapacity, keys });
+      }
+      for (const [id, h] of held) {
+        if ((perStep * h.width) / total <= h.capacity) continue;
+        const count = (host.overload.get(id) ?? 0) + 1;
+        next.set(id, count);
+        if (count >= steps) { const set = breaking.get(h.c.id) ?? new Set<string>(); for (const k of h.keys) set.add(k); breaking.set(h.c.id, set); }
       }
     }
     host.overload = next;
@@ -61,6 +70,7 @@ export const installLoad = (host: Host): void => {
         a.attached = attached[j]!;
       });
       for (const k of keys) host.overload.delete(k);
+      for (const a of c.atoms) if (a.group !== undefined) host.overload.delete(`${c.id}/${a.group}`);
       host.settleRuns(c, runs, 0);
     }
   };

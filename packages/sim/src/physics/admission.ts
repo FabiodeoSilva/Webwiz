@@ -118,6 +118,7 @@ export const installAdmission = (host: Host, opts: PhysicsOptions): void => {
       if (!(Number.isFinite(mass) && mass > 0)) return null;
       records.push({ key: a.key, lx: a.x, ly: a.y, hx: a.x, hy: a.y, w: a.w, h: a.h, mass, attached: attached?.[i] ?? true, material,
         ...(a.sourceSolid !== undefined ? { sourceSolid: a.sourceSolid } : {}),
+        ...(a.group !== undefined ? { group: a.group } : {}),
         ...(a.sourceSpan ? { sourceSpan: { ...a.sourceSpan } } : {}) });
     }
     // Caller-owned objects may be changed after addCompound. Copy fracture

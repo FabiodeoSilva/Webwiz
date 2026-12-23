@@ -82,6 +82,29 @@ export type MatterBondEnd = { mass: number; h: number; material: MatterMaterial 
 export const attachmentStrength = (a: MatterBondEnd): number =>
   Math.max(a.mass, a.material.attachmentFloorKg) * a.material.attachmentSpeed;
 
+/** An atom as its attachment sees it: a letter (P2 B1) carries its word's group. */
+export type AttachedEnd = MatterBondEnd & { key: string; attached: boolean; group?: string };
+
+/**
+ * What holds atom i to the page (L3): its own attachment, or for a letter its word's: the
+ * group's attached atoms, their masses summed (at least the material's floor, once). The members
+ * are what crack together when the load is over it; a letter leaves its word only by its bond.
+ */
+export const groupAttachment = (atoms: readonly AttachedEnd[], i: number): { strength: number; members: number[] } => {
+  const a = atoms[i]!;
+  if (a.group === undefined) return { strength: attachmentStrength(a), members: [i] };
+  const members: number[] = [];
+  let mass = 0, floor = 0, speed = Infinity;
+  for (const [j, b] of atoms.entries()) {
+    if (b.group !== a.group || !b.attached) continue;
+    members.push(j);
+    mass += b.mass;
+    floor = Math.max(floor, b.material.attachmentFloorKg);
+    speed = Math.min(speed, b.material.attachmentSpeed);
+  }
+  return { strength: Math.max(mass, floor) * speed, members };
+};
+
 /** The weaker end limits a heterogeneous bond. Homogeneous P1/P2 is unchanged. */
 export const bondMass = (a: MatterBondEnd, b: MatterBondEnd): number =>
   Math.max(Math.min(a.mass, b.mass), Math.min(a.material.bondFloorKg, b.material.bondFloorKg));

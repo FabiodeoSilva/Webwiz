@@ -403,7 +403,7 @@ export const createHost = (o: PropsOptions): Host => {
     ? createPieces({
         tuning: o.pieces,
         drawLimit: () => host.drawnCap,
-        letters: __PHYSICS_PREVIEW__ && o.physicalLetters === true,
+        letters: o.physicalLetters === true, // B1: letters are in release
         rules: __PHYSICS_PREVIEW__ && o.physicalRules === true,
         ruleMasked: host.holes.ruleMasked,
         ruleOwner: (p) => o.ruleOwner?.(p) ?? null,

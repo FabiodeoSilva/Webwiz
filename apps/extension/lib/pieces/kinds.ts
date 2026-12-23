@@ -13,6 +13,7 @@ import { measurePaint, paintBonds } from "../paint-pieces";
 import { measureRule } from "../rule-pieces";
 import { isPaintSource, sourceIntact } from "../source";
 import type { LiveWord, PiecesOptions } from "../pieces";
+import { LETTERS } from "./letters";
 
 type Activation = Parameters<Parameters<Physics["activateMatter"]>[0]>[0];
 
@@ -164,27 +165,5 @@ const rules: ZoneKind = {
   },
 };
 
-/** Letters: nearest whole cohorts of glyphs, never a partial one. */
-const letters: ZoneKind = {
-  id: "letters",
-  phase: "line",
-  replacesWords: true,
-  on: (o) => !!o.letters,
-  admit: (z) => {
-    const { o, words, wanted, containedWords, generation, letterAtoms, remaining } = z;
-    // Nearest whole cohorts first. Count glyphs, not words, and do not
-    // admit a partial cohort just to fill the final few fixture slots.
-    const view = o.read().doc.defaultView;
-    for (const word of words) {
-      if (containedWords.has(word.key)) continue;
-      const group = letterAtoms(word, generation(), view?.scrollX ?? 0, view?.scrollY ?? 0) ?? [{ ...word, group: word.key }];
-      const available = group.filter((a) => o.ledger.ownerOf(a.interval) === null && !o.taken(a.box));
-      if (wanted.length + available.length > remaining) continue;
-      for (const a of available) wanted.push({ ...a, unchanged: () => sourceIntact(a.source, generation()) });
-      if (wanted.length === remaining) break;
-    }
-  },
-};
-
 /** The registry, in the order the kinds run. */
-export const ZONE_KINDS: readonly ZoneKind[] = [surfaces, rules, letters];
+export const ZONE_KINDS: readonly ZoneKind[] = [surfaces, rules, LETTERS];

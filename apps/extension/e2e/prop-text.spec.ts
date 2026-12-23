@@ -49,14 +49,17 @@ const summon = async (sw: Worker) => {
 const grabAndDrop = async (page: Page, sw: Worker, w: Found, kind: string) => {
   await gameCall(sw, TOASTER, "placeWizard", { x: w.x, y: w.y - 80 }); // above the word, inside the text column
   await expect.poll(async () => (await status(sw)).wizard.onGround).toBe(true);
-  expect(await gameCall(sw, TOASTER, "grabAt", { x: w.x + w.w / 2, y: w.y + w.h / 2 }), `a ${kind} word`).not.toBeNull();
-  await expect.poll(async () => (await status(sw)).props.props.at(-1)?.phase).toBe("carried");
-  const prop = (await status(sw)).props.props.at(-1)!;
+  const obj = await gameCall<string | null>(sw, TOASTER, "grabAt", { x: w.x + w.w / 2, y: w.y + w.h / 2 });
+  expect(obj, `a ${kind} word`).not.toBeNull();
+  // By its id: a drop can knock a letter off the line below (B1), and that letter is a prop too.
+  const mine = async () => (await status(sw)).props.props.find((p) => p.obj === obj);
+  await expect.poll(async () => (await mine())?.phase).toBe("carried");
+  const prop = (await mine())!;
   expect(prop.kind).toBe(kind);
   expect((await status(sw)).props.holes).toMatchObject({ text: (await status(sw)).props.holes.open, hidden: 0 }); // a word: a text hole
   await gameCall(sw, TOASTER, "dropCarried");
-  await expect.poll(async () => (await status(sw)).props.props.at(-1)?.phase, { timeout: 10_000 }).toBe("resting");
-  return (await status(sw)).props.props.at(-1)!;
+  await expect.poll(async () => (await mine())?.phase, { timeout: 10_000 }).toBe("resting");
+  return (await mine())!;
 };
 
 /**

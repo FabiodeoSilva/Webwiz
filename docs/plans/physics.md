@@ -332,3 +332,34 @@ The architect's ruling: find why T6 regressed from 17 px to 51 px, cap what his 
 - **The rule still tips:** the cap leaves him enough weight. Below 2.5× the rule's own weight he can't tip it, and T6 fails.
 - **Tests:** T6 asserts ≤ 6 px every step. A new decision 5 test flings the crate he stands on up into his feet: it meets him as a body.
 - **Plants, all caught:** no 4× cap; support by centre speed (T6 catches both); every contact under him treated as support (the new test).
+
+## P2 B1: letter atoms (2026-12-23)
+
+- **Letters in release.** Inside the live zone a word becomes a compound of its letters (`apps/extension/lib/pieces/letters.ts`), in release builds as well as preview. Which scripts split, and where, is content's data (`packages/content/src/letters.ts`), read by adapters' `letterPlan`:
+  - split into letters: Latin, Greek, Cyrillic, Hebrew, Armenian, Georgian, the CJK scripts and Hangul;
+  - split by grapheme cluster: Devanagari, except across a virama or a joiner;
+  - kept whole: cursive and shaped scripts, unlisted scripts, words mixing directions, and words with a ligature (ffi, ffl, ff, fi, fl).
+- **Measuring.**
+  - Each letter's box is measured in the read after the frame. A box that leaves the word's line or box, or overlaps the letter before it in reading order (right to left for Hebrew), keeps the word whole; so does a transformed word.
+  - One read measures at most `measuresPerRead` (160) letters. A word past that waits for a later read, and the zone is read again.
+  - A word's letters are cached by layout generation and scroll.
+- **The page holds the word, not the letter (architect's ruling on the drop chip, L3).**
+  - **What happened before the ruling:** each letter was attached by itself, with an area floor a sixth of a word's. A word let go from his hand chipped a letter of the "Types" heading on every drop.
+  - **The ruling, as built:**
+    - letters carry their word as `group`;
+    - a group's attachment is its attached letters' masses summed, at least the material floor (`groupAttachment` in `sim/src/matter.ts`);
+    - a strike on a letter meets its word's attachment. Over it, the whole word's attachment goes at once and the rest of the blow runs along the bonds; under it, nothing breaks;
+    - a letter leaves its word only when its own bond breaks, at the material's strength;
+    - his weight on letters (T2) is shared per word, against one load capacity, and a word's letters crack together.
+  - **What changed in content:** `LETTER_PIECE_PHYSICS` no longer lowers the area floor. Preview rules and paint keep their U3 calibration through `SURFACE_AREA_FLOOR_PX2`, its own constant.
+- **Tests.**
+  - Grapheme and script plans: `apps/extension/test/letter-plan.test.ts`.
+  - Letter measuring: `apps/extension/test/letters.test.ts` covers right-to-left order, words kept whole without measuring, transforms, and the budget.
+  - Group attachment: `packages/sim/test/letter-groups.test.ts`. It checks the sum, that a blow that would crack a lone letter cracks nothing in its word, and that over the word's attachment the whole word cracks and only the bonds beside the struck letter are cut.
+  - T2 with letters: a word of letters gives way under his weight on the same step as the whole word, all its letters at once.
+  - The named B2 e2e test (`e2e/letters.spec.ts`): a word let go from his hand onto the "Types" heading breaks nothing, three drops of three. `reactions.spec` is unchanged: one drop, one reaction.
+- **Plants, each caught:**
+  - attachment per letter, not per group;
+  - only the struck letter cracking;
+  - per-letter load;
+  - no group, with the sixth back: both e2e tests fail.
