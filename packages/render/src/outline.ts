@@ -9,42 +9,41 @@ export type OutlineBox = { x: number; y: number; w: number; h: number };
 
 /** How far the glow reaches past the target's box, px. */
 const PAD = 9;
-// Subtle on purpose: a faint warm glow that breathes slowly, one soft glint across it when it
-// lands on a new target, and two pinpoint motes twinkling out of step. Pseudo-elements only, so
-// it's still one element. With reduced motion it's the still glow.
+// A soap bubble over the target, subtle on purpose: clear in the middle, a thin film of
+// pastel colours at its rim whose hues drift slowly round, a small bright highlight up and to the
+// left, and on a new target it swells gently into place. Pseudo-elements only, so it's still
+// one element. With reduced motion it is the still bubble.
+const FILM = "rgba(255, 170, 205, .42), rgba(190, 170, 255, .42), rgba(140, 215, 255, .42), rgba(150, 240, 200, .38), rgba(255, 225, 140, .42), rgba(255, 170, 205, .42)";
+const RIM = "radial-gradient(ellipse closest-side, transparent 52%, #000 74%, #000 84%, transparent 100%)";
 const CSS = `
 .outline {
   position: absolute; top: 0; left: 0; box-sizing: border-box; overflow: hidden;
   border-radius: 50%;
-  background: radial-gradient(ellipse closest-side, rgba(255, 208, 96, .40), rgba(255, 208, 96, .22) 55%, rgba(255, 208, 96, .07) 80%, rgba(255, 208, 96, 0));
+  background: radial-gradient(ellipse closest-side, rgba(255, 255, 255, .10), rgba(220, 235, 255, .10) 70%, rgba(255, 255, 255, 0));
   pointer-events: none;
-  opacity: 0; transition: opacity .12s ease-out;
+  opacity: 0; transform-origin: center; transition: opacity .14s ease-out;
 }
-.outline.on { opacity: 1; animation: ww-breathe 2.8s ease-in-out infinite; }
+.outline.on { opacity: 1; }
 .outline::after {
   content: ""; position: absolute; inset: 0;
-  background: linear-gradient(105deg, transparent 38%, rgba(255, 250, 228, .7) 50%, transparent 62%);
-  -webkit-mask: radial-gradient(ellipse closest-side, #000 55%, transparent); mask: radial-gradient(ellipse closest-side, #000 55%, transparent);
-  transform: translateX(-110%);
+  background: conic-gradient(from 210deg, ${FILM});
+  -webkit-mask: ${RIM}; mask: ${RIM};
 }
-.outline.on.a::after { animation: ww-glint-a .7s ease-out .05s 1 both; }
-.outline.on.b::after { animation: ww-glint-b .7s ease-out .05s 1 both; }
+.outline.on::after { animation: ww-film 9s linear infinite; }
 .outline::before {
   content: ""; position: absolute; inset: 0;
   background:
-    radial-gradient(circle at 16% 30%, rgba(255, 250, 225, .95) 0 1.2px, rgba(255, 230, 150, .35) 2px, transparent 3px),
-    radial-gradient(circle at 84% 68%, rgba(235, 225, 255, .95) 0 1.2px, rgba(200, 185, 255, .35) 2px, transparent 3px);
-  opacity: 0;
+    radial-gradient(ellipse 22% 16% at 26% 28%, rgba(255, 255, 255, .85), rgba(255, 255, 255, 0) 100%),
+    radial-gradient(ellipse 7% 6% at 76% 74%, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 100%);
 }
-.outline.on::before { animation: ww-motes 3.6s ease-in-out .4s infinite; }
-@keyframes ww-breathe { 0%, 100% { opacity: .82; } 50% { opacity: 1; } }
-@keyframes ww-glint-a { from { transform: translateX(-110%); } to { transform: translateX(110%); } }
-@keyframes ww-glint-b { from { transform: translateX(-110%); } to { transform: translateX(110%); } }
-@keyframes ww-motes { 0%, 100% { opacity: 0; } 30% { opacity: .9; } 55% { opacity: .15; } 75% { opacity: .7; } }
+.outline.on.a { animation: ww-swell-a .45s cubic-bezier(.3, 1.4, .5, 1) both; }
+.outline.on.b { animation: ww-swell-b .45s cubic-bezier(.3, 1.4, .5, 1) both; }
+@keyframes ww-film { to { filter: hue-rotate(1turn); } }
+@keyframes ww-swell-a { from { scale: .9; } to { scale: 1; } }
+@keyframes ww-swell-b { from { scale: .9; } to { scale: 1; } }
 @media (prefers-reduced-motion: reduce) {
   .outline { transition: none; }
-  .outline.on, .outline.on::before, .outline.on.a::after, .outline.on.b::after { animation: none; }
-  .outline.on { opacity: 1; }
+  .outline.on.a, .outline.on.b, .outline.on::after { animation: none; }
 }
 `;
 
@@ -72,7 +71,7 @@ export const createOutline = (layer: DocumentLayer): Outline => {
         el.classList.remove("on"); // fades out where it was
         return;
       }
-      // A new box: the glint sweeps once more (two names, so its animation restarts).
+      // A new box: it swells into place again (two names, so its animation restarts).
       const glint = el.classList.contains("a") ? "b" : "a";
       el.classList.remove("a", "b");
       el.classList.add("on", glint);
