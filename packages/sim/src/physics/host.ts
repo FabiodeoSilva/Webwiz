@@ -300,6 +300,14 @@ export type Host = {
   hinges: Map<number, Hinge>;
   /** A compound coming off the page with a pending hinge hangs from it (hinges.ts). */
   hang: (c: Compound) => void;
+  /** A hanging compound's hinge, taken off before it splits (hinges.ts). */
+  unpin: (id: number) => Hinge | undefined;
+  /** Off its hinge, with the cut: in his hand or put somewhere (hinges.ts). */
+  unhook: (id: number) => void;
+  /** Put somewhere: off its hinge unless its pivot stays where it is (hinges.ts). */
+  unhookIfMoved: (id: number, x: number, y: number, angle: number) => void;
+  /** ...and put back on the part that holds its atom, at the same pivot. */
+  repin: (h: Hinge, parts: readonly Compound[]) => void;
   /** After the solve: each hinge over its strength, or its word taken, lets go (hinges.ts). */
   checkHinges: () => void;
   splitLoose: (c: Compound, parts: readonly number[][]) => void;

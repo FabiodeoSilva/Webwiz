@@ -380,7 +380,7 @@ test("at the cap, a piece holding up a prop he stands on stays loose (support fr
   await expect.poll(async () => (await pieceNow()).phase, { timeout: 10_000 }).toBe("resting");
   const p1 = await pieceNow();
   expect(await gameCall(serviceWorker, TOASTER, "placePropAt", { obj: second.obj, x: p1.at!.x, y: p1.at!.y - p1.size.h / 2 - second.size.h / 2 - 1 })).toBe(true);
-  const other = async () => (await status(serviceWorker)).props.props.find((p) => p.obj !== obj)!;
+  const other = async () => (await status(serviceWorker)).props.props.find((p) => p.obj === second.obj)!;
   await expect.poll(async () => (await other()).phase, { timeout: 10_000 }).toBe("resting");
   const held = await other();
   const under = await pieceNow();

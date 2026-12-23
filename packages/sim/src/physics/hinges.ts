@@ -8,12 +8,24 @@
 import { RevoluteJoint } from "planck";
 import { PX_PER_M } from "../matter.js";
 import { FIXED_DT } from "../world.js";
-import { type Compound, type Host, m, px } from "./host.js";
+import { type Compound, type Hinge, type Host, m, px } from "./host.js";
 
 /** The page's side of a hinge's cut event. */
 export const PAGE = "page";
 
 export const installHinges = (host: Host): void => {
+  /** Join a loose compound to the page at (x, y), document px, by its atom `atom`. */
+  const pin = (c: Compound, atom: string, strength: number, x: number, y: number): void => {
+    // Friction at the pivot: a motor held at rest, its torque a share of the body's own weight about it.
+    const friction = host.pieceTuning().hingeFriction ?? 0;
+    const centre = c.body.getWorldCenter(), g = host.world.getGravity();
+    const torque = friction * c.body.getMass() * Math.hypot(g.x, g.y) * Math.hypot(centre.x - m(x), centre.y - m(y));
+    const anchor = host.world.createBody({ type: "static", position: { x: m(x), y: m(y) } });
+    const joint = host.world.createJoint(new RevoluteJoint({ collideConnected: false,
+      ...(torque > 0 ? { enableMotor: true, motorSpeed: 0, maxMotorTorque: torque } : {}) }, anchor, c.body, { x: m(x), y: m(y) }));
+    if (!joint) { host.world.destroyBody(anchor); return; }
+    host.hinges.set(c.id, { joint, anchor, atom, strength, x, y });
+  };
   host.hang = (c: Compound): void => {
     const h = c.hinge;
     delete c.hinge;
@@ -22,11 +34,35 @@ export const installHinges = (host: Host): void => {
     // The atom's outer edge on the hinge's side, at its middle height, in world px.
     const lx = a.lx + h.side * a.w / 2, ly = a.ly;
     const p = c.body.getPosition(), t = c.body.getAngle();
-    const x = px(p.x) + lx * Math.cos(t) - ly * Math.sin(t), y = px(p.y) + lx * Math.sin(t) + ly * Math.cos(t);
-    const anchor = host.world.createBody({ type: "static", position: { x: m(x), y: m(y) } });
-    const joint = host.world.createJoint(new RevoluteJoint({ collideConnected: false }, anchor, c.body, { x: m(x), y: m(y) }));
-    if (!joint) { host.world.destroyBody(anchor); return; }
-    host.hinges.set(c.id, { joint, anchor, atom: h.atom, strength: h.strength, x, y });
+    pin(c, h.atom, h.strength, px(p.x) + lx * Math.cos(t) - ly * Math.sin(t), px(p.y) + lx * Math.sin(t) + ly * Math.cos(t));
+  };
+  /**
+   * A hanging compound splits (a letter's bond broke, L3): the hinge goes with the part that
+   * holds its atom, at the same pivot. Call before the split with its id, and after with every part.
+   */
+  host.unpin = (id: number): Hinge | undefined => {
+    const h = host.hinges.get(id);
+    if (h) { host.world.destroyBody(h.anchor); host.hinges.delete(id); }
+    return h;
+  };
+  /** Taken off its hinge (his hand, or put somewhere): the word comes off whole, with the cut. */
+  host.unhook = (id: number): void => {
+    const h = host.unpin(id);
+    if (!h) return;
+    host.compounds.get(id)?.body.setAwake(true);
+    host.pieceEvents.push({ kind: "cut", a: h.atom, b: PAGE });
+  };
+  /** Put at (x, y, angle): off its hinge, with the cut, unless its pivot stays where it is (turned about it). */
+  host.unhookIfMoved = (id: number, x: number, y: number, angle: number): void => {
+    const h = host.hinges.get(id);
+    if (!h) return;
+    const b = (h.joint as RevoluteJoint).getLocalAnchorB(), cos = Math.cos(angle), sin = Math.sin(angle);
+    const at = { x: x + px(b.x * cos - b.y * sin), y: y + px(b.x * sin + b.y * cos) };
+    if (Math.hypot(at.x - h.x, at.y - h.y) > 1) host.unhook(id);
+  };
+  host.repin = (h: Hinge, parts: readonly Compound[]): void => {
+    const c = parts.find((q) => q.atoms.some((a) => a.key === h.atom));
+    if (c) pin(c, h.atom, h.strength, h.x, h.y);
   };
   host.checkHinges = (): void => {
     for (const [id, h] of [...host.hinges]) {
@@ -38,10 +74,7 @@ export const installHinges = (host: Host): void => {
       const f = h.joint.getReactionForce(1 / FIXED_DT);
       const impulse = Math.hypot(f.x, f.y) * FIXED_DT * PX_PER_M;
       if (prop.mode !== "carried" && impulse <= h.strength) continue;
-      host.world.destroyBody(h.anchor);
-      host.hinges.delete(id);
-      c.body.setAwake(true);
-      host.pieceEvents.push({ kind: "cut", a: h.atom, b: PAGE });
+      host.unhook(id);
     }
   };
 };

@@ -115,6 +115,8 @@ export const installPublication = (host: Host, _opts: PhysicsOptions): void => {
     const p=c.body.getPosition(), angle=c.body.getAngle(), cos=Math.cos(angle), sin=Math.sin(angle);
     const at=(lx:number,ly:number)=>({x:px(p.x)+lx*cos-ly*sin,y:px(p.y)+lx*sin+ly*cos});
     const spin=c.body.getAngularVelocity();
+    const hinge=host.unpin(c.id); // a hanging word sheds a letter: its hinge goes with the part that holds its atom
+    const made:Compound[]=[c];
     const poses=parts.map((run)=>{
       const group=host.recentre(run.map((i)=>c.atoms[i]!));
       const pos=at(group.cx,group.cy);
@@ -124,7 +126,7 @@ export const installPublication = (host: Host, _opts: PhysicsOptions): void => {
       const nid=host.nextId++;
       const body=host.world.createBody({type:"dynamic",position:{x:m(q.pos.x),y:m(q.pos.y)},angle,allowSleep:true,bullet:true});
       const child:Compound={id:nid,body,atoms:q.group.atoms,loose:true,assembly:c.assembly,bonds:q.bonds,explicit:c.explicit};
-      host.compounds.set(nid,child);
+      host.compounds.set(nid,child);made.push(child);
       host.buildFixtures(child);body.setLinearVelocity(q.velocity);body.setAngularVelocity(spin);
       const size=host.boundsOf(child.atoms);
       host.props.set(nid,{id:nid,kind:child.assembly.propKind,w:size.w,h:size.h,body,mode:"flying",plane:"play"});
@@ -139,6 +141,7 @@ export const installPublication = (host: Host, _opts: PhysicsOptions): void => {
     const size=host.boundsOf(c.atoms);prop.w=size.w;prop.h=size.h;
     host.looseInJay(prop);
     host.posesAtStepStart.delete(c.id);
+    if(hinge)host.repin(hinge,made);
   };
   host.fractureLoose = (): void => {
     for (const id of [...host.contactLoads.keys()].sort((a, b) => a - b)) {

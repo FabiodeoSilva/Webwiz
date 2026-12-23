@@ -107,6 +107,18 @@ describe("B2: peeling, and the hinge it leaves", () => {
     expect(p.prop(h!.id).y).toBeGreaterThan(y0 + 5);
   });
 
+  it("put somewhere, a hanging word comes off its hinge, with the cut, and stays where it was put", () => {
+    const p = word();
+    p.strike(fromRight(700, 1), open);
+    const [h] = hung(p);
+    p.takeEvents();
+    p.placeProp(h!.id, 600, 300);
+    expect(p.hinge(h!.id)).toBeNull();
+    expect(p.takeEvents()).toContainEqual({ kind: "cut", a: "a", b: PAGE });
+    p.step(open);
+    expect(Math.hypot(p.prop(h!.id).x - 600, p.prop(h!.id).y - 300)).toBeLessThan(2);
+  });
+
   it("taken in his hand, a hanging word comes off its hinge, with the cut", () => {
     const p = word();
     p.strike(fromRight(700, 1), open);
@@ -127,5 +139,65 @@ describe("B2: peeling, and the hinge it leaves", () => {
     p.step(open);
     expect(hung(p)).toEqual([]);
     expect(p.takeEvents().filter((e) => e.kind === "cut")).toEqual([]);
+  });
+});
+
+describe("B2: friction at the hinge", () => {
+  it("with the hinge's friction, a swinging word comes to rest hanging, near straight down, still on its hinge", () => {
+    const p = word({ ...HINGED, hingeFriction: 0.03 });
+    p.strike(fromRight(700, 1), open);
+    const [h] = hung(p);
+    // Let go 60° off straight down.
+    const d = 30, phi = 60 * Math.PI / 180;
+    p.placeProp(h!.id, h!.x - d * Math.sin(phi), h!.y + d * Math.cos(phi), Math.PI / 2 + phi);
+    let steps = 0;
+    for (; steps < 600 && p.prop(h!.id).mode !== "resting"; steps++) p.step(open);
+    expect(steps).toBeLessThan(600); // asleep within ten seconds
+    expect(p.hinge(h!.id)).not.toBeNull();
+    const at = p.prop(h!.id);
+    // At rest within the friction's dead band, asin(0.03) ≈ 1.7°, of straight down.
+    expect(Math.abs(Math.atan2(at.x - h!.x, at.y - h!.y)) * 180 / Math.PI).toBeLessThan(3);
+  });
+
+  it("without it the swing keeps going: the pendulum's own period is measured frictionless", () => {
+    const p = word();
+    p.strike(fromRight(700, 1), open);
+    const [h] = hung(p);
+    const d = 30, phi = 60 * Math.PI / 180;
+    p.placeProp(h!.id, h!.x - d * Math.sin(phi), h!.y + d * Math.cos(phi), Math.PI / 2 + phi);
+    for (let i = 0; i < 600; i++) p.step(open);
+    expect(p.prop(h!.id).mode).toBe("flying");
+  });
+});
+
+describe("B2: a hanging word sheds a letter (L3)", () => {
+  it("the hinge goes with the part that holds its letter, at the same pivot; the shed part falls free", () => {
+    // Weak letter bonds, so a thrown crate can break one while the word hangs.
+    const p = word({ ...HINGED, cohesionSpeed: 15 });
+    p.strike(fromRight(700, 1), open);
+    const [h] = hung(p);
+    // Hang it straight down, still: turned about its pivot, its centre as far below it as it is now.
+    const now = p.prop(h!.id), d = Math.hypot(now.x - h!.x, now.y - h!.y);
+    p.placeProp(h!.id, h!.x, h!.y + d, Math.PI / 2);
+    expect(p.hinge(h!.id)).not.toBeNull();
+    for (let i = 0; i < 30; i++) p.step(open);
+    p.takeEvents();
+    // A crate thrown sideways into its bottom letter bends it about the hinge.
+    const crate = p.addProp({ kind: "crate", x: h!.x - 40, y: h!.y + 55, w: 20, h: 20 })!;
+    p.placeProp(crate, h!.x - 40, h!.y + 55);
+    p.throwProp(crate, 1400, 0);
+    let split = false;
+    for (let i = 0; i < 120 && !split; i++) {
+      p.step(open);
+      split = p.takeEvents().some((e) => e.kind === "split");
+    }
+    expect(split).toBe(true);
+    const holder = p.compounds().loose.find((id) => p.atoms(id).some((a) => a.key === "a"))!;
+    expect(p.hinge(holder)).toEqual({ x: h!.x, y: h!.y, atom: "a", strength: h!.strength });
+    expect(hung(p).map((x) => x.id)).toEqual([holder]);
+    // The pivot holds where it was: the part's letter a stays at it.
+    for (let i = 0; i < 60; i++) p.step(open);
+    const a = p.matterAt("a")!;
+    expect(Math.hypot(a.x - h!.x, a.y - (h!.y + 5))).toBeLessThan(3);
   });
 });
