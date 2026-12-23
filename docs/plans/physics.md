@@ -496,6 +496,7 @@ The architect's ruling: find why T6 regressed from 17 px to 51 px, cap what his 
   - **Drawing through the pooled renderer (decision 4).** It waits on B4's renderer choice (ADR-028); dormant words stay drawn by their own views.
   - **D6 memory** needs 2,000 dormant atoms, so it waits with it.
   - **D7 in the extension.** A layout epoch sends every loose piece nobody holds home through the same `restoreMatter` path the cap test covers. There's no dedicated layout-change test with dormant matter yet.
+
 ## Two load flakes, fixed (2026-12-23)
 
 `grab.spec.ts:88` and PL8 (`planes.spec.ts`) failed about one run in four at 4 Playwright workers, before any dormancy work.
