@@ -2,7 +2,7 @@
 // (L4–L6) by the wizard and by props, and the impulses they carry.
 import { type Body, type Contact, type Fixture } from "planck";
 import { closingSpeed, contactImpulse, impactPolicy, type ContactNormal } from "../contact.js";
-import { attachmentStrength, cohesionStrength, shatterThreshold } from "../matter.js";
+import { cohesionStrength, groupAttachment, shatterThreshold } from "../matter.js";
 import { planGraphImpact } from "../matter-graph.js";
 import { type Host, PREVIEW, ONE_WAY_TOLERANCE_PX, m, lerp, px, type Hit, MAX_HITS, HIT_REPEAT_STEPS, type PieceEvent, type StrikeRecord, type StrikeResult, type Geometry, type PropData, type AtomData, type PhysicsOptions, type FractureGate, type Pose, type Atom, type Compound, type Box2 } from "./host.js";
 
@@ -252,13 +252,18 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     let load = total;
     let absorbed = 0;
     const struck = atoms[k]!;
+    // A letter's attachment is its word's (L3): the whole group cracks together, or none of it.
+    const crack = (j: number, left: number): number | null => {
+      const { strength, members } = groupAttachment(atoms.map((x, i) => ({ ...x, attached: attached[i]! })), j);
+      if (left <= strength) return null;
+      absorbed += strength;
+      for (const i of members) { attached[i] = false; events.push({ kind: "cracked", atom: atoms[i]!.key }); }
+      return left - strength;
+    };
     if (attached[k]) {
-      const a = attachmentStrength(struck);
-      if (load <= a) return { loose: null, taken: load };
-      load -= a;
-      absorbed += a;
-      attached[k] = false;
-      events.push({ kind: "cracked", atom: struck.key });
+      const rest = crack(k, load);
+      if (rest === null) return { loose: null, taken: load };
+      load = rest;
     }
     const lx = at.x - px(c.body.getPosition().x);
     const cuts: number[] = [];
@@ -276,14 +281,10 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
           events.push({ kind: "cut", a: left.key, b: right.key });
           break;
         }
-        const a = atoms[j]!;
         if (!attached[j]) continue;
-        const s = attachmentStrength(a);
-        if (side <= s) break;
-        side -= s;
-        absorbed += s;
-        attached[j] = false;
-        events.push({ kind: "cracked", atom: a.key });
+        const rest = crack(j, side);
+        if (rest === null) break;
+        side = rest;
       }
     }
     const removed = new Set(cuts.map((b)=>c.bonds[b]));

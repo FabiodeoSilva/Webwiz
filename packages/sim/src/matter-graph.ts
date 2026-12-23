@@ -1,8 +1,8 @@
 // U2: bounded stable-key connectivity and an approximate deterministic
 // two-dimensional load model. No joints, DOM, timers or unbounded iteration.
-import { attachmentStrength, bondMass, bondAxialSpeed, type MatterBond, type MatterBondEnd } from "./matter.js";
+import { bondMass, bondAxialSpeed, groupAttachment, type MatterBond, type MatterBondEnd } from "./matter.js";
 
-export type GraphAtom = MatterBondEnd & { key: string; x: number; y: number; w: number; attached: boolean };
+export type GraphAtom = MatterBondEnd & { key: string; x: number; y: number; w: number; attached: boolean; group?: string };
 export type ResolvedBond = Readonly<{
   a: string; b: string;
   /** Hinge offset relative to endpoint a, in the body's local coordinates. */
@@ -98,9 +98,11 @@ export const planGraphImpact = (atoms: readonly GraphAtom[], bonds: readonly Res
     if (left <= 0) continue;
     const a=atoms[i]!;
     if (attached[i]) {
-      const threshold=attachmentStrength(a);
-      if (left <= threshold) continue;
-      left-=threshold; absorbed+=threshold; attached[i]=false; cracked.push(a.key);
+      // A letter's attachment is its word's (L3): the group cracks together or not at all.
+      const { strength, members } = groupAttachment(atoms.map((x, j) => ({ ...x, attached: attached[j]! })), i);
+      if (left <= strength) continue;
+      left-=strength; absorbed+=strength;
+      for (const j of members) { attached[j]=false; cracked.push(atoms[j]!.key); }
     }
     const outgoing=adj[i]!.filter(({j}) => depth[j]! > depth[i]!);
     if (!outgoing.length) continue;

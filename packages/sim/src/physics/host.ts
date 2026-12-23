@@ -70,7 +70,11 @@ export type PropMatter = Readonly<{ key: string; sourceSpan?: MatterSourceSpan }
 export type NewProp = { kind: PropKind; x: number; y: number; w: number; h: number; matter?: PropMatter };
 
 /** A word of a live run (docs/plans/physics.md, P1): its key, centre and size, document px. */
-export type NewAtom = { key: string; x: number; y: number; w: number; h: number; material?: MatterMaterial; sourceSolid?: number; sourceSpan?: MatterSourceSpan };
+/**
+ * `group`: the atoms of one word broken into letters (P2 B1). The page holds the group, not the
+ * letter: its attachment is the group's, summed over its atoms (L3); letters hold to each other by bonds.
+ */
+export type NewAtom = { key: string; x: number; y: number; w: number; h: number; material?: MatterMaterial; sourceSolid?: number; sourceSpan?: MatterSourceSpan; group?: string };
 /** A live word where it is now: centre, size, angle, and whether its attachment to the page holds. */
 export type AtomState = { key: string; x: number; y: number; w: number; h: number; angle: number; attached: boolean };
 /** Read projection of existing matter, not another state store. Absent keys
@@ -184,7 +188,7 @@ export type Pose = { x: number; y: number; angle: number };
 // part left with no attachment is loose: the same body and id, now dynamic, a prop
 // (L2). A loose compound splits the same way under its contact impulses.
 /** An atom: its place in its body (lx, ly) and on the page when it was welded there (hx, hy: its home, for reattach). */
-export type Atom = { key: string; lx: number; ly: number; hx: number; hy: number; w: number; h: number; mass: number; attached: boolean; material: MatterMaterial; sourceSolid?: number; sourceSpan?: MatterSourceSpan };
+export type Atom = { key: string; lx: number; ly: number; hx: number; hy: number; w: number; h: number; mass: number; attached: boolean; material: MatterMaterial; sourceSolid?: number; sourceSpan?: MatterSourceSpan; group?: string };
 export type Compound = { id: number; body: Body; atoms: Atom[]; loose: boolean; assembly: MatterAssembly; bonds: ResolvedBond[]; explicit: boolean };
 /**
  * A run of neighbouring words on a line, attached to the page: one static compound

@@ -130,7 +130,8 @@ describe("ADR-029: Jay meets matter through the solver", () => {
    */
   /** Content's piece tuning, as the game has it (sim's tests take content's values as their own numbers). */
   const LEDGE_PIECES: PiecePhysics = { maxPieces: 200, zoneHalfW: 260, zoneHalfH: 120, zoneMovePx: 80, attachSpeed: 900, cohesionSpeed: 450, minAreaPx2: 720, neighbourGapEm: 1, kickMass: 2, kickSpeed: 700, kickLift: 0.35, kickReachPx: 7, strikeRestitution: 0.2, strikeFriction: 0.6, hardLandingDropPx: 270, loadCapacity: 200, loadBreakSteps: 6 };
-  const ledge = (material: (base: MatterMaterial) => MatterMaterial, count = 5) => {
+  /** `letters`: each word as five 10 px letters held by their word (B1, L3). */
+  const ledge = (material: (base: MatterMaterial) => MatterMaterial, count = 5, letters = false) => {
     const PIECES = LEDGE_PIECES;
     const gate: FractureGate = { admissible: { has: () => true }, budget: { bodies: Infinity, atoms: Infinity } };
     const LINE = 1000;
@@ -138,7 +139,9 @@ describe("ADR-029: Jay meets matter through the solver", () => {
     const lv = level({ width: 2000, height: FLOOR, platforms: [{ x0: words0[0]! - 25, x1: words0.at(-1)! + 25, y: LINE, blockId: 0, charStart: 0, charEnd: 50, kind: "line" }] });
     const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(7), jay: MATTER, maxSlopeDeg: WIZ.maxSlopeDeg, pieces: PIECES });
     const m = material(defaultMatterMaterial(PROPS, PIECES));
-    const words = words0.map((x, i) => ({ key: `0:${i}`, x, y: LINE + 2 + 9, w: 50, h: 18, material: m })); // touching: no line left between their holes
+    const words = words0.flatMap((x, i) => letters
+      ? Array.from({ length: 5 }, (_, j) => ({ key: `0:${i}.${j}`, x: x - 20 + j * 10, y: LINE + 2 + 9, w: 10, h: 18, material: m, group: `0:${i}` }))
+      : [{ key: `0:${i}`, x, y: LINE + 2 + 9, w: 50, h: 18, material: m }]); // touching: no line left between their holes
     physics.addCompound(words);
     const world = createWorld(lv, WIZ, { x: 520, y: LINE - WIZ.wizardHeight });
     world.matter = MATTER;
@@ -177,6 +180,23 @@ describe("ADR-029: Jay meets matter through the solver", () => {
     expect(s.events.some((e) => e.kind === "loose")).toBe(true);
     s.tick();
     expect(onGround(s.world.wizard), "the step after the break he falls").toBe(false);
+  });
+
+  it("T2 with letters (B1): a word of letters gives way under his weight on the same step as the whole word, all its letters at once", () => {
+    const run = (letters: boolean) => {
+      const s = ledge((base) => ({ ...base, loadCapacity: WEIGHT_PER_STEP / 3 }), 2, letters);
+      let broke = -1;
+      for (let i = 0; i < 30 && broke < 0; i++) { s.tick(); if (s.events.some((e) => e.kind === "cracked")) broke = i; }
+      const cracked = s.events.filter((e) => e.kind === "cracked").map((e) => (e as { atom: string }).atom);
+      return { broke, cracked };
+    };
+    const words = run(false), letters = run(true);
+    expect(words.broke).toBeGreaterThan(0);
+    expect(letters.broke).toBe(words.broke);
+    // Every letter of each word that gave way, not one letter of it.
+    const groups = new Set(letters.cracked.map((k) => k.split(".")[0]));
+    expect(letters.cracked.sort()).toEqual([...groups].flatMap((g) => [0, 1, 2, 3, 4].map((j) => `${g}.${j}`)).sort());
+    expect([...groups].sort()).toEqual([...words.cracked].sort());
   });
 
   it("T2: ordinary text holds at least twice his weight per step, so standing and walking on it breaks nothing", () => {

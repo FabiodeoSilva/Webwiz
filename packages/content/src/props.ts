@@ -160,11 +160,15 @@ export const DEFAULT_PIECE_PHYSICS: PiecePhysics = {
   loadBreakSteps: 6,
 };
 
-/** P2 playtest: the area floor represents a glyph rather than a six-letter word.
+/** The preview's surfaces (rules and paint, U3): their attachment per px of length is this area's
+ * floor, as they were calibrated. Letters no longer use it (B1). */
+export const SURFACE_AREA_FLOOR_PX2 = DEFAULT_PIECE_PHYSICS.minAreaPx2 / 6;
+
+/** P2 B1: letters. No floor of their own: a letter's attachment is its word's, summed over its
+ * letters, and its bonds hold at the material's strength (architect's ruling on the drop chip).
  * Keep every existing live/dynamic/drawn budget; the owner tunes fracture feel. */
 export const LETTER_PIECE_PHYSICS: PiecePhysics = {
   ...DEFAULT_PIECE_PHYSICS,
-  minAreaPx2: DEFAULT_PIECE_PHYSICS.minAreaPx2 / 6,
   maxSpinRadS: 8,
   looseAxialSpeed: 32,
 };

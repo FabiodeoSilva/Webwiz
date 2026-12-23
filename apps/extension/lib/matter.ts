@@ -2,7 +2,7 @@
 // DOM identity, masks and texture snapshots never enter the solver. These
 // mappings preserve the current P1–P4 preview feel; later primitives can use
 // an existing material or author another numeric profile, without sim branches.
-import { IMAGE_MATERIAL, type PiecePhysics, type PropPhysics } from "@webwiz/content";
+import { IMAGE_MATERIAL, SURFACE_AREA_FLOOR_PX2, type PiecePhysics, type PropPhysics } from "@webwiz/content";
 import { defaultMatterMaterial, progressiveMatter, type MatterAssembly, type NewAtom } from "@webwiz/sim";
 import { paintBonds } from "./paint-pieces";
 import type { LiveWord } from "./pieces";
@@ -10,6 +10,8 @@ import { isImageSource, isPaintSource, isRuleSource } from "./source";
 
 export const matterOf = (words: readonly LiveWord[], physics: PropPhysics, tuning: PiecePhysics): { atoms: NewAtom[]; assembly: MatterAssembly } => {
   const base = defaultMatterMaterial(physics, tuning);
+  // Rules and paint keep their U3 calibration: a floor per px of length from the surface area floor.
+  const perPx = base.attachmentFloorKg * SURFACE_AREA_FLOOR_PX2 / tuning.minAreaPx2;
   const first = words[0]?.source;
   // Rules, images and paint are preview kinds: a p1 build has only words.
   const assembly: MatterAssembly = !__PHYSICS_PREVIEW__ ? progressiveMatter() : first && isRuleSource(first)
@@ -22,13 +24,15 @@ export const matterOf = (words: readonly LiveWord[], physics: PropPhysics, tunin
   const atoms = words.map((w): NewAtom => ({
     key: w.key, sourceSpan: w.interval, x: w.box.x + w.box.w / 2, y: w.box.y + w.box.h / 2, w: w.box.w, h: w.box.h,
     material: !__PHYSICS_PREVIEW__ ? base : isRuleSource(w.source)
-      ? { ...base, attachmentFloorKg: base.attachmentFloorKg * w.box.h, bondFloorKg: 0 }
+      ? { ...base, attachmentFloorKg: perPx * w.box.h, bondFloorKg: 0 }
       : isPaintSource(w.source) && (w.source.layer !== "background" || w.source.stroke)
-        ? { ...base, attachmentFloorKg: base.attachmentFloorKg * (w.source.layer === "left" || w.source.layer === "right" ? w.source.whole.w : w.source.whole.h), bondFloorKg: 0 }
+        ? { ...base, attachmentFloorKg: perPx * (w.source.layer === "left" || w.source.layer === "right" ? w.source.whole.w : w.source.whole.h), bondFloorKg: 0 }
       : isImageSource(w.source)
         ? { ...base, density: physics.density.image }
         : base,
     ...(w.sourceSolid !== undefined ? { sourceSolid: w.sourceSolid } : {}),
+    // A letter's word (B1): the page holds the word, and its letters hold to each other (L3).
+    ...(w.group !== undefined && !isRuleSource(w.source) && !isImageSource(w.source) && !isPaintSource(w.source) ? { group: w.group } : {}),
   }));
   return { atoms, assembly };
 };
