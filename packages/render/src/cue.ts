@@ -16,8 +16,12 @@ type Rgb = readonly [number, number, number];
 const FILM: readonly Rgb[] = [[255, 110, 180], [150, 120, 255], [80, 180, 255], [80, 220, 160], [255, 190, 60]];
 /** One colour, written in place: the field reads it at once, for each of thousands of pixels a frame. */
 const filmOut: [number, number, number] = [0, 0, 0];
-const film = (h: number): Rgb => {
-  const s = (((h % 1) + 1) % 1) * FILM.length, i = Math.floor(s) % FILM.length, j = (i + 1) % FILM.length, u = s - Math.floor(s);
+/** Exported for its test only (not from the package). */
+export const film = (h: number): Rgb => {
+  // ((h % 1) + 1) % 1, without the two float remainders (each a call out of compiled code,
+  // per pixel): h % 1 is exactly h − trunc(h), and for y ≥ 0, y % 1 is exactly y − floor(y).
+  const y = h - Math.trunc(h) + 1, s = (y - Math.floor(y)) * FILM.length, fl = Math.floor(s);
+  const i = fl % FILM.length, j = (i + 1) % FILM.length, u = s - fl;
   const a = FILM[i]!, b = FILM[j]!;
   filmOut[0] = a[0] + (b[0] - a[0]) * u; filmOut[1] = a[1] + (b[1] - a[1]) * u; filmOut[2] = a[2] + (b[2] - a[2]) * u;
   return filmOut;
@@ -75,16 +79,20 @@ const createField = (doc: Document) => {
     if (!img || img.width !== gw || img.height !== gh) img = cx.createImageData(gw, gh);
     else img.data.fill(0);
     const d = img.data;
-    for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
-      const k = gy * gw + gx, f = F[k]!;
-      if (f < 0.6) continue;
-      const px = x0 + gx * scale, py = y0 + gy * scale, fade = FD[k]! / f, age = FA[k]! / f;
-      let a = shade(px, py, f, fade, age);
-      // Never over the word itself: it has to stay readable.
-      if (px > box.x - 1 && px < box.x + box.w + 1 && py > box.y && py < box.y + box.h) a = Math.min(a, 0.03);
-      if (a < 0.01) continue;
-      const [r, g, b] = tint(px, py, f, age), o = k * 4;
-      d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = a * 255;
+    const wx0 = box.x - 1, wx1 = box.x + box.w + 1, wy0 = box.y, wy1 = box.y + box.h;
+    for (let gy = 0; gy < gh; gy++) {
+      const py = y0 + gy * scale, row = gy * gw, wordRow = py > wy0 && py < wy1;
+      for (let gx = 0; gx < gw; gx++) {
+        const k = row + gx, f = F[k]!;
+        if (f < 0.6) continue;
+        const px = x0 + gx * scale, fade = FD[k]! / f, age = FA[k]! / f;
+        let a = shade(px, py, f, fade, age);
+        // Never over the word itself: it has to stay readable.
+        if (wordRow && px > wx0 && px < wx1) a = Math.min(a, 0.03);
+        if (a < 0.01) continue;
+        const c = tint(px, py, f, age), o = k * 4;
+        d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = a * 255;
+      }
     }
     cx.putImageData(img, 0, 0);
     ctx.imageSmoothingEnabled = true;
