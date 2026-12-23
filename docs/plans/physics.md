@@ -412,3 +412,11 @@ The architect's ruling: find why T6 regressed from 17 px to 51 px, cap what his 
 - **For the architect:**
   - A carry limit for text is new. It uses the same 96 kg as images and the push limit.
   - The "flex" is drawn rather than bending page text.
+
+## Two load flakes, fixed (2026-12-23)
+
+`grab.spec.ts:88` and PL8 (`planes.spec.ts`) failed about one run in four at 4 Playwright workers, before any dormancy work.
+
+- **A real bug: one-way verdicts survived a put-down.** `propOnTop` judges once, when a contact begins, whether a prop is above a one-way line, and `host.onTop` keeps that verdict. `placeProp` moves a body with `setTransform`, and its contacts outlive the move. A heading as tall as the line spacing (26 px) rested on the upper line and was then put down on the lower one, with its top grazing the upper line. The upper contact kept "on top", pressed it from above, and Planck's time-of-impact pass woke it about 20 times a step, so it never slept, never settled and never healed. Under load it had reached the upper line before the put-down; without load it hadn't. `placeProp` now forgets the moved body's verdicts, which are judged again at the next pre-solve. A sim test reproduces it (`physics.test.ts`).
+- **PL8's fallback assumed things the game doesn't promise.** The prop was put down inside Jay, so it stayed in Fore (I6) and passed the hole's line. The grab ran on the last step's ground state after a teleport. Sixteen kicks could fill the 30-drawn cap, so the fallback's grab was refused. The test now moves Jay aside before the drop, waits for steps after a teleport, and stops kicking with room left. Its check is unchanged.
+- Both pass 80/80 at 4 workers (10/40 failed before).
