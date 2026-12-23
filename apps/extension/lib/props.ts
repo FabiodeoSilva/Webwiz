@@ -43,6 +43,9 @@ export const createProps = (o: PropsOptions) => {
   installContact(host, o);
   installPublication(host, o);
   installRetirement(host, o);
+  /** Counts layout changes (a new level, a page change that can move words, a text change): see `preview`. */
+  let layoutEpoch = 0;
+  let previewMemo: { key: string; reading: Reading; box: PageBox | null } | null = null;
   return {
     /** End-to-end builds only: puts a loose prop at a document point, at rest's start (falling from there). */
     placePropAt(obj: ObjectId, x: number, y: number): boolean {
@@ -63,6 +66,7 @@ export const createProps = (o: PropsOptions) => {
     },
     /** The level in play (first, and after each rescan). */
     setLevel(next: Level) {
+      layoutEpoch++;
       host.level = next;
       host.emPx = next.contentEmPx || host.emPx;
       host.holes.setLevel(next);
@@ -87,11 +91,13 @@ export const createProps = (o: PropsOptions) => {
     /** The page changed in a way that can move words (a mutation, resize, style or font change, finding 6): no word read before may break until read again. */
     ownsSheet: (sheet: CSSStyleSheet) => host.holes.ownsSheet(sheet),
     geometryChanged() {
+      layoutEpoch++;
       host.forgetExtents();
       host.pieces?.geometryChanged();
     },
     /** A content change: the page's text may have moved between blocks. */
     textChanged() {
+      layoutEpoch++;
       host.reading = null;
       host.restReading = null;
     },
@@ -354,9 +360,16 @@ export const createProps = (o: PropsOptions) => {
         return { x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h };
       }
       // The hit element's block first, then remembered block boxes (ruling 4 on #203): the same box as a grab's full search.
+      // The page's answer is kept while nothing it reads can have changed: the same point, the same
+      // reading, no hole opened, healed or moved, no layout change. Standing still, the outline asks
+      // again 4 times a second, and each search is page hit tests (about 4 ms; 16 ms on a slow CPU).
       const r = host.read();
+      const key = `${x}|${y}|${grain}|${host.holes.revision()}|${layoutEpoch}`;
+      if (previewMemo && previewMemo.key === key && previewMemo.reading === r) return previewMemo.box;
       const target = previewAt(r, host.classifier, o.root, { x, y }, grain, host.extentsOf(r)) ?? (o.doc.body ? previewAt(host.readRest(), host.classifier, o.doc.body, { x, y }, grain, host.extentsOf(host.readRest())) : null);
-      return target && !host.taken(target.box) ? target.box : null;
+      const box = target && !host.taken(target.box) ? target.box : null;
+      previewMemo = { key, reading: r, box };
+      return box;
     },
     /** Link props in the simulation whose box meets `box` (grown by `slack` px): touched by the wizard, or clicked (`withHeld`). */
     linksTouching(box: PageBox, slack: number, withHeld: boolean): LinkProp[] {

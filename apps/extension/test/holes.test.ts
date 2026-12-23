@@ -171,6 +171,25 @@ describe("holes (H2 follow-ups)", () => {
     layer.destroy();
   });
 
+  it("counts a revision whenever a hole opens, moves on reflow, or heals (a cached answer about holes can tell it's old)", () => {
+    const { holes, p, layer } = setup(0);
+    const range = document.createRange();
+    range.selectNodeContents(p);
+    const r0 = holes.revision();
+    const id = holes.openText([range], [{ x: 10, y: 10, w: 20, h: 5 }])!;
+    const r1 = holes.revision();
+    expect(r1).toBeGreaterThan(r0);
+    vi.mocked(Range.prototype.getClientRects).mockReturnValue([{ left: 40, top: 20, width: 30, height: 10 }] as unknown as DOMRectList);
+    holes.prepareRelayout()();
+    const r2 = holes.revision();
+    expect(r2).toBeGreaterThan(r1);
+    expect(holes.revision()).toBe(r2); // reading it changes nothing
+    holes.close(id);
+    expect(holes.revision()).toBeGreaterThan(r2);
+    holes.dispose();
+    layer.destroy();
+  });
+
   it("reserves pooled rectangles before hiding text and restores them without changing ordinary catchers", () => {
     const { holes, p, text, layer } = setup(0);
     const regular = holes.open(text, reading)!;
