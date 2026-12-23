@@ -35,7 +35,7 @@ describe("private physics laboratory", () => {
     expect(await bridge.send(call("store.op", { ns: NS, seq: 1, payload: { kind: "add", item: {} } }))).toMatchObject({ ok: false });
   });
   it("authors one hall of eleven real DOM rooms, not simulated or scripted pieces", () => {
-    expect(new Set(CHAMBERS.map(c => c.id)).size).toBe(11);
+    expect(new Set(CHAMBERS.map(c => c.id)).size).toBe(12);
     for (const c of CHAMBERS) {
       const arena = document.createElement("div"), decor = document.createElement("div");
       renderHall(arena, decor, c.id, k => k);
@@ -52,7 +52,7 @@ describe("private physics laboratory", () => {
       }
       for (const image of arena.querySelectorAll("img")) expect(image.src).toBe(LAB_IMAGE_SRC);
       // The rooms' names are drawn outside the hall the game reads.
-      expect(decor.querySelectorAll(".bay")).toHaveLength(11);
+      expect(decor.querySelectorAll(".bay")).toHaveLength(12);
       expect(arena.querySelector(".bay")).toBeNull();
     }
     const arena = document.createElement("div");

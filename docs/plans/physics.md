@@ -384,3 +384,31 @@ The architect's ruling: find why T6 regressed from 17 px to 51 px, cap what his 
   - Already covered elsewhere: a kick breaks the word at the boot (`pieces.test.ts`), a gently tilted word sheds at its loaded end and mirrors (`pieces.test.ts`), and walking breaks nothing (T2, `jay-contract.test.ts`).
 - **Plants, each caught:** the material's friction ignored by the bodies; a rope twice its length; the rope never tied; a rope cut when put down within its length.
 - **Not verified in play:** in the lab's Hinges room, a scripted kick didn't free "Swing". The unit tests hold; the room's layout or the kick's reach may be what differs.
+
+## P2 B3: strain (2026-12-23)
+
+- **What strains.** Two cases:
+  - **A push:** a body he walks into over ADR-029's push limit (`strainFactor × pushMassKg`, 96 kg). The sim already raised `strain`, and `world.straining` holds it during a short grace period.
+  - **A lift:** a heading, link or word whose box, at its own density, is over his carry limit. This is new: until now only images had a carry limit.
+  - The carry limit is `IMAGE_MATERIAL.carryLimitKg`, 96 kg, the same number as the push limit, so what he can't push he can't lift. `liftable` in `lib/image-weight.ts` is that one limit. At heading density it takes about 82,000 px², e.g. a 150 px title. Words are lifted one at a time and never reach it.
+- **How it shows** (`render/src/strain.ts`, one canvas in the document layer):
+  - a hairline crack from the top edge at its weakest point, with a light lip and one short branch;
+  - a slight bow, a faint sag along the body's top and bottom edges towards the crack.
+  - Page text is never moved or redrawn (rule 1), so the flex is drawn, not applied to the page's letters.
+  - There are no keys, bars or labels. A heavy heading gives no toast; a heavy image keeps its existing toast.
+  - It comes in over 80 ms and fades out over 250 ms from wherever it reached. It's drawn only while something strains.
+- **Where it cracks:**
+  - **A pushed body:** the gap between letters nearest its middle, where bending is largest; a body in one piece, at its middle.
+  - **A refused lift:** where his hand is, the grab point.
+- **How long:**
+  - **A lift** strains while E is held, at least 200 ms so a click shows it too. Nothing moves.
+  - **A push** strains while the sim holds it.
+- **Builds:** preview builds only (`__PHYSICS_PREVIEW__`). A p1 build creates no strain drawing and keeps lifting headings as before.
+- **Tests:**
+  - `render/test/strain.test.ts`: the timing, with fully gone within 300 ms of letting go; the crack stays inside the body and keeps its shape; one canvas, removed on destroy.
+  - The lab's "Too heavy" room and `e2e/playtest.spec.ts`: STONE (521 × 165 px, about 101 kg) strains while E is held, doesn't move, and is clear within 300 ms of release (measured 259 ms).
+- **Plants, each caught:** the heavy-text rule switched off; a 450 ms fade; a lift that never stops straining.
+- **Not yet tested end to end:** the push path, Jay walking into a loose body over 96 kg. It's wired from the sim's existing `strain` (T3 covers the sim side).
+- **For the architect:**
+  - A carry limit for text is new. It uses the same 96 kg as images and the push limit.
+  - The "flex" is drawn rather than bending page text.

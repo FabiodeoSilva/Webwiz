@@ -20,3 +20,4 @@ export * from "./jay/index.js";
 export * from "./hole-catcher-pool.js";
 export * from "./debris.js";
 export * from "./planes.js";
+export * from "./strain.js";

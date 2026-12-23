@@ -105,3 +105,28 @@ test("the private physics lab summons the real animated Jay and resets rooms", a
   await expect(page.locator("#mw-content-text script")).toHaveCount(0);
   await expect.poll(async () => (await status())?.scan.complete ?? false, { timeout: 20_000 }).toBe(true);
 });
+
+test("B3: a heading too heavy to lift strains while E is held, doesn't move, and the strain is gone within 300 ms of letting go", async ({ context, serviceWorker }) => {
+  type Status = { strain: { id: string; level: number }[]; targeting: { selected: { name: string } | null } };
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const status = () => page.evaluate(() => (globalThis as unknown as { __webwizGame?: { status(): unknown } }).__webwizGame?.status() as Status | undefined);
+  await page.goto(`chrome-extension://${new URL(serviceWorker.url()).host}/options.html?chamber=strain`);
+  await expect.poll(async () => !!(await status())).toBe(true);
+  const heading = page.locator("h2[data-specimen=monument]");
+  const before = await heading.boundingBox();
+  // Over 96 kg at heading density (1.2 kg per 1,024 px²): about 82,000 px².
+  expect(before!.width * before!.height).toBeGreaterThan(82_000);
+  await page.keyboard.down("d");
+  await expect.poll(async () => (await status())?.targeting.selected?.name ?? "", { timeout: 5000 }).toMatch(/STONE/);
+  await page.keyboard.up("d");
+  await page.keyboard.down("e");
+  await expect.poll(async () => (await status())?.strain.find((s) => s.id === "lift")?.level ?? 0).toBe(1);
+  await page.waitForTimeout(400);
+  expect((await status())?.strain.map((s) => s.id)).toEqual(["lift"]); // still straining while held
+  await page.keyboard.up("e");
+  const released = Date.now();
+  await expect.poll(async () => (await status())?.strain.length, { intervals: [20], timeout: 1000 }).toBe(0);
+  expect(Date.now() - released).toBeLessThan(300 + 100); // + the poll's own round trip
+  expect(await heading.boundingBox()).toEqual(before);
+});

@@ -328,7 +328,12 @@ export type Host = {
   homeBox: (p: Prop, target: GrabTarget) => PageBox;
   restingAt: (x: number, y: number) => Prop | undefined;
   heavy: (box: { w: number; h: number; }) => boolean;
-  refuseHeavy: () => typeof TOO_HEAVY;
+  /** P2 B3: a heading, link or word over his carry limit, by its own density (preview builds). */
+  heavyText: (target: { kind: string; box: { w: number; h: number } }) => boolean;
+  /** Refuses a lift too heavy for him: it strains where his hand is (B3); images also say so. */
+  refuseHeavy: (strain?: { box: PageBox; at: { x: number; y: number } }, say?: boolean) => typeof TOO_HEAVY;
+  /** The last refused heavy lift, for the strain drawing (B3); play clears it when he lets go. */
+  lastHeavy: { box: PageBox; at: { x: number; y: number } } | null;
   targetSpan: (target: GrabTarget | null, outside: boolean) => Interval | undefined;
   claimTarget: (obj: ObjectId, target: GrabTarget | null, outside: boolean) => boolean;
   grabAt: (x: number, y: number, grain?: GrabGranularity) => ObjectId | null | typeof TOO_HEAVY;

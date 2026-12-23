@@ -21,7 +21,7 @@
 import { graphemeStarts, previewAt, type Reading } from "@webwiz/adapters";
 import { ABILITIES, type GrabGranularity, type JayMatter, type PiecePhysics } from "@webwiz/content";
 import type { Item, ObjectId } from "@webwiz/protocol";
-import type { PageBox, PageLook, PropLook, DebrisViewport } from "@webwiz/render";
+import type { PageBox, PageLook, PropLook, DebrisViewport, StrainMark } from "@webwiz/render";
 import type { Hit, Hitter, JayBody, JayContact, JayLoad, Level, Melee, PropSurface, StrikeRecord, StrikeResult, Wizard } from "@webwiz/sim";
 import { healOnEpoch } from "./piece-heal";
 import { previewModules } from "./preview";
@@ -190,6 +190,31 @@ export const createProps = (o: PropsOptions) => {
       host.jayMatter = next;
       host.physics?.setJayMatter(next);
     },
+    /**
+     * P2 B3: a straining body's box and its weakest point, where it cracks: the gap between
+     * letters nearest its middle, where bending is largest; a body of one piece at its middle.
+     */
+    strainOf: (id: number): StrainMark | null => {
+      const p = host.physics;
+      if (!p) return null;
+      let s;
+      try { s = p.prop(id); } catch { return null; } // gone since the step: nothing strains
+      const box = { x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h }, mid = s.x;
+      const atoms = [...p.atoms(id)].sort((a, b) => a.x - b.x);
+      let at = mid;
+      for (let i = 1; i < atoms.length; i++) {
+        const gap = (atoms[i - 1]!.x + atoms[i - 1]!.w / 2 + atoms[i]!.x - atoms[i]!.w / 2) / 2;
+        if (Math.abs(gap - mid) < Math.abs(at - mid) || at === mid) at = gap;
+      }
+      return { id: `prop:${id}`, box, at: { x: at, y: box.y } };
+    },
+    /** The last refused heavy lift (B3), as a strain where his hand is; null once he let go. */
+    heavyStrain: (): StrainMark | null => {
+      const h = host.lastHeavy;
+      return h ? { id: "lift", box: h.box, at: h.at } : null;
+    },
+    /** He let go of the grab key: the refused lift stops straining (B3). */
+    letGoHeavy: (): void => { host.lastHeavy = null; },
     /** What his body touched in the last step, for the controller (decision 4). */
     jayContacts: (): readonly JayContact[] => host.physics?.jayContacts() ?? [],
     /** The force fields beyond gravity at a document point, px/s² (P2 A5); null with none. */
