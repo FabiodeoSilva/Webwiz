@@ -276,16 +276,19 @@ describe("ADR-030: dormancy under seeded play (D9, the sim's side of Layer 1)", 
     }
     return { errors, trace: JSON.stringify([log, s.p.takeEvents(), ledger(s.p)]) };
   };
-  it("200 seeds: the ledger never changes, a dormant compound never has a body, and every run replays exactly", () => {
-    let dormantSeen = 0;
-    for (let seed = 1; seed <= 200; seed++) {
-      const a = play(seed);
-      expect(a.errors, `seed ${seed}`).toEqual([]);
-      if (a.trace.includes('"dormant"')) dormantSeen++;
-      if (seed % 20 === 0) expect(play(seed).trace, `seed ${seed} replays`).toBe(a.trace);
-    }
-    expect(dormantSeen, "dormancy happened in most runs").toBeGreaterThan(150);
-  }, 120_000);
+  // 200 seeds in two halves, each within the test timeout on a slow runner.
+  for (const [from, to] of [[1, 100], [101, 200]] as const) {
+    it(`seeds ${from}–${to}: the ledger never changes, a dormant compound never has a body, and every run replays exactly`, () => {
+      let dormantSeen = 0;
+      for (let seed = from; seed <= to; seed++) {
+        const a = play(seed);
+        expect(a.errors, `seed ${seed}`).toEqual([]);
+        if (a.trace.includes('"dormant"')) dormantSeen++;
+        if (seed % 20 === 0) expect(play(seed).trace, `seed ${seed} replays`).toBe(a.trace);
+      }
+      expect(dormantSeen, "dormancy happened in most runs").toBeGreaterThan(75);
+    }, 120_000);
+  }
 });
 
 
