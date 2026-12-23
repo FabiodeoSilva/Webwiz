@@ -281,3 +281,32 @@ The architect's ruling 3, as built:
   - PL1 and PL5: carrying low, at his shins, he walks into a word and a crate, turns, and walks back. The held item stays in Near, with no contact across planes (`crossPlaneContacts`), no contact with him, and I12 clean.
   - Plants, all caught: the boot is never destroyed; the sweep hits loose props; the window is one step long; Near and Play meet both ways; the boot has no velocity; the boot dips 2 px into his support.
 - **For the owner in α.** A kinematic boot shoves loose matter of any mass at boot speed; before, the kick struck as 2 kg. The boot's body also keeps his support awake for a moment after a kick (no motion).
+
+## P2 A6, step 3: Back, and seeing the planes (2026-12-23)
+
+- **Fall through (Play → Back).** After each step, a loose Play body moves to Back if both:
+  - its centre crossed a holed line going down;
+  - its whole box (its fixtures' AABB) lies inside one of that line's holes, meaning the line's span minus its pieces.
+
+  It goes into its block's pocket. One that doesn't fit never crosses: the line's pieces hold it, at the hole's edge, in Play. Before the planes, a word that fell through a hole landed on the next line in Play. The two hole tests now expect Back.
+- **Pockets (decision 7).**
+  - A pocket is the block's box behind the page, from the scan's own lines and solids, with no new reads. It has three static edges in Back: two walls and a floor.
+  - The floor is the last line plus the block's median line spacing, or the lowest solid's bottom. A one-line block uses 1.5 em.
+  - A pocket is made when matter first falls into it and released when no Back matter is left in it. A new level clears them.
+  - The resource census counts pockets, and a plant that never releases one is caught.
+  - Back meets only Back; the Level's statics skip Back bodies.
+- **I12** also checks that pocket fixtures are in Back.
+- **Seeing the planes (decision 5),** values in content's `PLANE_LOOK`:
+  - Render's `createPlaneStage` marks each view with its plane.
+  - Near draws over his body, Far a little darker.
+  - Fore draws over everything in the layer at 1.08× with a soft wide shadow.
+  - Back views move into a container drawn first. It is clipped to the open holes' rectangles (paint holes aside), so Back is seen only through the page. Its views are 0.94× and dimmed to 70%.
+  - The preview-only debris canvas paints Play atoms only.
+- **Tests.**
+  - PL6 (sim): a word that fits goes to Back and rests on its pocket's floor, and the next one rests on it. One too big rests on the hole's edge in Play, one that misses lands on the line, and one that falls off the line's end stays in Play.
+  - PL6 (render): a Back view sits behind every other view, clipped exactly to the holes. With no hole open, nothing of Back shows.
+  - PL8 (e2e, `planes.spec.ts`): with a word in Back, dismissing restores the page byte-identical. Kicks often put a word in Back, and sometimes in Fore. When they don't reach Back, the test opens a long word's hole and drops the narrowest prop through it.
+  - Plants, all caught: no fit check; the pocket floor at the last line; Back meeting the Level; the pocket in Play; a pocket never released; the Back container left on the page.
+- **For the owner in α.**
+  - A word knocked through a hole now vanishes behind the page and stays visible only through holes, until it heals home.
+  - Whether Jay can follow it into Back stays the owner's decision (ADR-031).

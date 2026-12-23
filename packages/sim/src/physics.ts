@@ -78,6 +78,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
     bodyCount: () => host.world.getBodyCount(),
     /** PL1: touching contacts across planes (always none). */
     crossPlaneContacts: host.crossPlaneContacts,
+    /** The blocks whose pockets behind the page hold Back matter (ADR-031, decision 7), in order. */
+    pockets: (): number[] => [...host.pockets.keys()].sort((a, b) => a - b),
     setJayMatter: host.setJayMatter,
     setFields: host.setFields,
     fieldAt: host.fieldAt,

@@ -155,6 +155,7 @@ export const installStatics = (host: Host, _opts: PhysicsOptions): void => {
     const order: string[] = [];
     for (const prop of [...host.props.values()].sort((a, b) => a.id - b.id)) {
       if (!prop.body.isDynamic()) continue; // kinematic: Planck doesn't collide it with statics
+      if (prop.plane === "back") continue; // Back's ground is its pockets (ADR-031, decision 7)
       const c = prop.body.getPosition();
       const v = prop.body.getLinearVelocity();
       const reach = Math.max(prop.w, prop.h) / 2 + margin + Math.hypot(px(v.x), px(v.y)) * FIXED_DT;
@@ -224,6 +225,9 @@ export const installStatics = (host: Host, _opts: PhysicsOptions): void => {
     host.platformSpans.clear();
     host.world.destroyBody(host.walls);
     host.walls = host.makeWalls();
+    // Pockets come from the level's blocks: made again from the new level as matter needs them.
+    for (const pocket of host.pockets.values()) host.world.destroyBody(pocket);
+    host.pockets.clear();
     for (const prop of host.props.values()) prop.body.setAwake(true); // the ground under it may have moved
   };
 };

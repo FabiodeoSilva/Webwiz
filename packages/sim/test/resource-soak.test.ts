@@ -56,6 +56,7 @@ const audit = (physics: Physics, world: World, level: Level, label: string) => {
     ]),
     props: physics.props().map((p) => ({ id: p.id, fixtures: looseIds.has(p.id) ? physics.atoms(p.id).length : 1 })),
     attached: attached.map((id) => ({ id, atoms: physics.atoms(id).map((a) => a.key) })),
+    pockets: physics.pockets(),
   };
   expect(resourceErrors(bodies, expected), label).toEqual([]);
   expect(world.getBodyCount(), label).toBe(bodies.length);

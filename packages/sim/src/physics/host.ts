@@ -168,7 +168,7 @@ export type FractureGate = {
 };
 export const OPEN_GATE: FractureGate = { admissible: { has: () => true }, budget: { bodies: Infinity, atoms: Infinity } };
 /** `plane`: where it exists (ADR-031). Carried means in Near (or Far); it collides by its plane alone. */
-export type Prop = { id: number; kind: PropKind; w: number; h: number; body: Body; mode: PropMode; plane: Plane; matter?: PropMatter };
+export type Prop = { id: number; kind: PropKind; w: number; h: number; body: Body; mode: PropMode; plane: Plane; /** In Back: the block whose pocket holds it. */ pocket?: number; matter?: PropMatter };
 export type Pose = { x: number; y: number; angle: number };
 // Live pieces (docs/plans/physics.md, P1, under the laws L1–L8). A run of neighbouring
 // words is one compound body with one fixture per word, an atom (L3: cohesion is the
@@ -337,6 +337,9 @@ export type Host = {
   looseInJay: (prop: Prop) => void;
   settlePlanes: () => void;
   planeViolations: () => string[];
+  /** Back's ground (ADR-031, decision 7): each block's pocket behind the page, made when matter first falls into it. */
+  pockets: Map<number, Body>;
+  fallThrough: (prop: Prop) => void;
   planeOfCompound: (c: Compound) => Plane;
   cargoOf: (shell: Prop) => Prop[];
   state: (prop: Prop) => PropState;
@@ -414,6 +417,7 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
   host.walls = host.makeWalls();
   /** Static bodies by "platform:id" / "solid:id". */
   host.statics = new Map<string, Body>();
+  host.pockets = new Map<number, Body>();
   host.platformSpans = new Map<string, [number, number][]>();
   host.staticsWanted = 0;
   host.holesSeen = host.level.holesVersion();

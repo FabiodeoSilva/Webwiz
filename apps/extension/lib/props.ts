@@ -203,10 +203,17 @@ export const createProps = (o: PropsOptions) => {
      */
     draw(drawn: PageBox, view?: DebrisViewport) {
       host.lastDrawn = drawn;
+      const holes = host.holes.rects();
+      if (holes !== host.seenHoles) {
+        host.planes.setHoles(holes);
+        host.seenHoles = holes;
+      }
       host.drawPieces(drawn, view);
       for (const p of host.props.values()) {
         if (p.piece) continue;
         if (!p.view) continue;
+        // Its plane's cue (ADR-031): in hand is Near; a heal's float stays where it was.
+        if (p.body !== null && host.physics && !p.float) host.planes.place(p.view.el, host.physics.prop(p.body).plane);
         if ((p.phase === "carried" || p.phase === "throwing") && p.body !== null) {
           const at = host.carryAt(drawn, p);
           p.view.moveTo(at.x, at.y, 0);
@@ -346,6 +353,7 @@ export const createProps = (o: PropsOptions) => {
           kind: p.snapshot.kind,
           at: s ? { x: s.x, y: s.y } : null,
           angle: s ? s.angle : null,
+          plane: s ? s.plane : null,
           size: { ...p.size },
           chars: p.piece ? (p.atoms ?? []).reduce((n, a) => n + graphemeStarts(a.word.snapshot.text ?? "").length, 0) : p.snapshot.text ? graphemeStarts(p.snapshot.text).length : 0,
           atoms: p.piece ? (p.atoms ?? []).length : 0,
@@ -381,7 +389,7 @@ export const createProps = (o: PropsOptions) => {
     dispose() {
       o.doc.removeEventListener("scroll", host.innerScroll, { capture: true });
       host.disposed = true;
-      try { host.debris?.destroy(); } finally { host.holes.dispose(); }
+      try { host.debris?.destroy(); } finally { host.planes.destroy(); host.holes.dispose(); }
     },
   };
 };
