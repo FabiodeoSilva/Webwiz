@@ -62,7 +62,7 @@ test("the tuning panel switches the preset live, and the game leaves its keys al
   expect(await gameStatus(serviceWorker, TOASTER)).not.toBeNull();
 });
 
-test("the private physics lab summons the real animated Jay and resets chambers", async ({ context, serviceWorker }) => {
+test("the private physics lab summons the real animated Jay and resets rooms", async ({ context, serviceWorker }) => {
   const page = await context.newPage();
   await page.setViewportSize({ width: 1280, height: 900 });
   const id = new URL(serviceWorker.url()).host;
@@ -89,8 +89,10 @@ test("the private physics lab summons the real animated Jay and resets chambers"
   await page.keyboard.up("d");
   await page.keyboard.press("x");
   await expect(page.locator("#lab-stats")).toContainText("Live");
-  await page.locator("#chamber").selectOption("rules");
+  await page.locator("#rooms li").nth(5).locator("button").click();
+  await expect(page).toHaveURL(/chamber=rules/);
   await expect(page.locator("hr[data-specimen^=rule-]")).toHaveCount(4);
+  await expect(page.locator("#rooms li.here")).toContainText(/Line strength/);
   await expect.poll(async () => !!await status()).toBe(true);
   await page.locator("#summon").click();
   await expect.poll(status).toBeNull();

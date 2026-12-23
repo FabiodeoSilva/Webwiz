@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import { createLabBridge } from "../lib/lab-bridge";
-import { CHAMBERS, LAB_IMAGE_SRC, renderChamber } from "../lib/lab-chambers";
+import { CHAMBERS, HALL, LAB_IMAGE_SRC, renderHall, roomAt, roomX } from "../lib/lab-chambers";
 import type { Item } from "@webwiz/protocol";
 
 const NS = "11111111-1111-4111-8111-111111111111";
@@ -34,22 +34,45 @@ describe("private physics laboratory", () => {
     expect(await bridge.send(call("game.navigate"))).toMatchObject({ ok: false });
     expect(await bridge.send(call("store.op", { ns: NS, seq: 1, payload: { kind: "add", item: {} } }))).toMatchObject({ ok: false });
   });
-  it("authors nine real DOM chambers, not simulated or scripted pieces", () => {
-    expect(new Set(CHAMBERS.map(c => c.id)).size).toBe(9);
+  it("authors one hall of eleven real DOM rooms, not simulated or scripted pieces", () => {
+    expect(new Set(CHAMBERS.map(c => c.id)).size).toBe(11);
     for (const c of CHAMBERS) {
-      const arena = document.createElement("div");
-      renderChamber(arena, c.id, k => k);
-      expect(arena.querySelector("p[data-specimen=spawn]")).not.toBeNull();
+      const arena = document.createElement("div"), decor = document.createElement("div");
+      renderHall(arena, decor, c.id, k => k);
+      // Jay starts in the room asked for: its sign is the first paragraph.
+      const spawn = arena.querySelector<HTMLElement>("p")!;
+      expect(spawn.dataset["specimen"]).toBe("spawn");
+      expect(spawn.dataset["room"]).toBe(c.id);
+      expect(arena.querySelectorAll("p[data-specimen=spawn]")).toHaveLength(1);
       expect(arena.querySelectorAll("script, button, form, iframe, a")).toHaveLength(0);
-      const named = [...arena.querySelectorAll<HTMLElement>("[data-specimen]:not([data-specimen=label])")].map(e => e.dataset["specimen"]);
-      expect(new Set(named).size).toBe(named.length);
+      for (const room of [...CHAMBERS.map(r => r.id), "hall"]) {
+        const named = [...arena.querySelectorAll<HTMLElement>(`[data-room=${room}][data-specimen]:not([data-specimen=label])`)].map(e => e.dataset["specimen"]);
+        expect(named.length).toBeGreaterThan(0);
+        expect(new Set(named).size).toBe(named.length);
+      }
       for (const image of arena.querySelectorAll("img")) expect(image.src).toBe(LAB_IMAGE_SRC);
+      // The rooms' names are drawn outside the hall the game reads.
+      expect(decor.querySelectorAll(".bay")).toHaveLength(11);
+      expect(arena.querySelector(".bay")).toBeNull();
     }
-    const open = document.createElement("div");
-    renderChamber(open, "open", k => k);
-    const shell = open.querySelector<HTMLElement>("p[data-specimen=shell]")!;
+    const arena = document.createElement("div");
+    renderHall(arena, null, "open", k => k);
+    const shell = arena.querySelector<HTMLElement>("p[data-room=open][data-specimen=shell]")!;
     expect(shell.style.borderTop).toBe("0px");
     expect(shell.textContent).toBe("PIXEL");
     expect(shell.childNodes).toHaveLength(1);
+    // Every room keeps its specimens inside its walls.
+    for (const el of arena.querySelectorAll<HTMLElement>("[data-room]:not([data-room=hall])")) {
+      const i = CHAMBERS.findIndex(c => c.id === el.dataset["room"]);
+      const x = parseFloat(el.style.left), w = parseFloat(el.style.width || "0");
+      expect(x).toBeGreaterThan(roomX(i) + HALL.wall / 2);
+      expect(x + w).toBeLessThan(roomX(i + 1) - HALL.wall / 2);
+    }
+    expect(roomAt(roomX(5) + 10)).toBe("rules");
+    // The hall itself is paint the game keeps whole (rounded, as on real pages).
+    const hall = [...arena.querySelectorAll<HTMLElement>("[data-room=hall]")];
+    expect(hall.length).toBeGreaterThan(10);
+    for (const el of hall) expect(el.style.borderRadius).toBe("3px");
+
   });
 });

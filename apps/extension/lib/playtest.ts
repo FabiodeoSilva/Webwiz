@@ -21,6 +21,8 @@ export const mountPlaytestTools = (o: {
   play: Play;
   disposables: Disposables;
   setCueStyle: (style: CueStyle) => void;
+  /** In the lab, its rail shows the frame rate and the cue menu instead. */
+  lab: boolean;
 }): void => {
   const chromeApi = (globalThis as unknown as { chrome?: I18n }).chrome;
   const t = (key: string) => chromeApi?.i18n?.getMessage(key) || key;
@@ -33,6 +35,34 @@ export const mountPlaytestTools = (o: {
     copy: (text) => o.win.navigator.clipboard.writeText(text),
   });
   const inspector = createLevelInspector(o.documentRoot, () => o.play.level());
+  if (!o.lab) mountCorner(o, t);
+  o.disposables.add(() => {
+    panel.destroy();
+    inspector.destroy();
+  });
+  // The inspector follows the level in play: the scan grows it, rescans replace it.
+  const timer = o.win.setInterval(() => {
+    if (inspector.visible) inspector.refresh();
+  }, 500);
+  o.disposables.add(() => o.win.clearInterval(timer));
+  o.disposables.listen(
+    o.win,
+    "keydown",
+    (event) => {
+      const e = event as KeyboardEvent;
+      const tool = PLAYTEST_BINDINGS[e.code];
+      if (!tool || e.ctrlKey || e.altKey || e.metaKey || isTyping(o.doc.activeElement)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (tool === "tuningPanel") panel.toggle();
+      else inspector.toggle();
+    },
+    { capture: true },
+  );
+};
+
+/** The frame meter and the cue menu, top left of the screen layer (articles; the lab has its rail). */
+const mountCorner = (o: { doc: Document; win: Window; screenRoot: ShadowRoot; disposables: Disposables; setCueStyle: (style: CueStyle) => void }, t: (key: string) => string): void => {
   // Frames per second, top left of the screen layer: the mean over the last half second and
   // its slowest frame (playtest builds only; the owner's ask after playtest α).
   const meter = o.doc.createElement("div");
@@ -70,27 +100,4 @@ export const mountPlaytestTools = (o: {
   cue.append(o.doc.createTextNode(t("playtestCue")), pick);
   o.screenRoot.append(cue);
   o.disposables.add(() => cue.remove());
-  o.disposables.add(() => {
-    panel.destroy();
-    inspector.destroy();
-  });
-  // The inspector follows the level in play: the scan grows it, rescans replace it.
-  const timer = o.win.setInterval(() => {
-    if (inspector.visible) inspector.refresh();
-  }, 500);
-  o.disposables.add(() => o.win.clearInterval(timer));
-  o.disposables.listen(
-    o.win,
-    "keydown",
-    (event) => {
-      const e = event as KeyboardEvent;
-      const tool = PLAYTEST_BINDINGS[e.code];
-      if (!tool || e.ctrlKey || e.altKey || e.metaKey || isTyping(o.doc.activeElement)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (tool === "tuningPanel") panel.toggle();
-      else inspector.toggle();
-    },
-    { capture: true },
-  );
 };
