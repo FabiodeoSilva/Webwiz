@@ -317,6 +317,28 @@ describe("Jay's look", () => {
     expect(look.el.style.transform).toBe("");
   });
 
+  it("paints exactly what it painted before: every call, pinned over a run of motions", () => {
+    // A speed-up must keep this hash; a change to how he looks updates it on purpose.
+    const look = createJayLook(box, art(), jayRest(movement));
+    const d = createJayDriver(movement, speeds);
+    const script: [Partial<JayInput>, number][] = [
+      [{}, 20], [{ vx: 200 }, 30], [{ vx: 420 }, 30], [{ vx: -220, facing: -1 }, 20], [{ contact: "air", vy: -600 }, 15],
+      [{ contact: "ledge", side: 1, ledge: { dx: 8, dy: 46 } }, 15], [{ posture: "crouch" }, 10], [{ locomotion: "slide", vx: 300 }, 10], [{}, 20],
+    ];
+    let n = 0;
+    for (const [i, frames] of script) for (let k = 0; k < frames; k++, n++) {
+      const f = d.step({ ...still, ...i }, 1 / 60);
+      const grip = n >= 40 && n < 70 ? { x: 30, y: 120, progress: (n - 40) / 30 } : undefined;
+      const kick = n >= 150 && n < 170 ? { x: 40, y: 20, progress: (n - 150) / 20 } : undefined;
+      look.draw(f.pose, f.facing, f.motion, 1 / 60, grip, kick);
+    }
+    let h = 0x811c9dc5;
+    const text = (t: string) => { for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } };
+    for (const c of calls) text(`${c.name}(${c.args.map((a) => (typeof a === "object" && a !== null ? "obj" : String(a))).join(",")})`);
+    expect(calls.length).toBeGreaterThan(100_000);
+    expect(h.toString(16)).toBe("54bafeae");
+  });
+
   it("sizes its pixels to the screen's density", () => {
     const look = createJayLook(box, art(), jayRest(movement));
     (win as unknown as { devicePixelRatio: number }).devicePixelRatio = 2;
