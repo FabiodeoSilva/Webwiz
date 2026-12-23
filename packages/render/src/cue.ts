@@ -14,10 +14,13 @@ export type CueStyle = typeof CUE_STYLES[number];
 type Rgb = readonly [number, number, number];
 /** Thin-film colours: rose, violet, sky, mint, gold. */
 const FILM: readonly Rgb[] = [[255, 110, 180], [150, 120, 255], [80, 180, 255], [80, 220, 160], [255, 190, 60]];
+/** One colour, written in place: the field reads it at once, for each of thousands of pixels a frame. */
+const filmOut: [number, number, number] = [0, 0, 0];
 const film = (h: number): Rgb => {
   const s = (((h % 1) + 1) % 1) * FILM.length, i = Math.floor(s) % FILM.length, j = (i + 1) % FILM.length, u = s - Math.floor(s);
   const a = FILM[i]!, b = FILM[j]!;
-  return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
+  filmOut[0] = a[0] + (b[0] - a[0]) * u; filmOut[1] = a[1] + (b[1] - a[1]) * u; filmOut[2] = a[2] + (b[2] - a[2]) * u;
+  return filmOut;
 };
 
 /** One drop of the field: where, how big (r²), how faded, its age (0–1), its stretch. */
@@ -33,6 +36,7 @@ const createField = (doc: Document) => {
   const cv = doc.createElement("canvas");
   const cx = cv.getContext("2d");
   let F = new Float32Array(0), FD = F, FA = F;
+  let img: ImageData | null = null; // kept between frames of the same size, cleared each frame
   return (ctx: CanvasRenderingContext2D, parts: readonly Part[], scale: number, box: CueBox, shade: Shade, tint: (px: number, py: number, f: number, age: number) => Rgb) => {
     if (!cx || parts.length === 0) return;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, rmax = 0;
@@ -48,16 +52,29 @@ const createField = (doc: Document) => {
       const qx = (q.x - x0) / scale, qy = (q.y - y0) / scale;
       const gx0 = Math.max(0, Math.floor(qx - ax)), gx1 = Math.min(gw - 1, Math.ceil(qx + ax));
       const gy0 = Math.max(0, Math.floor(qy - ay)), gy1 = Math.min(gh - 1, Math.ceil(qy + ay));
+      const r2 = q.r2, sx = scale * q.sx, fade = q.fade, age = q.age;
+      // Most parts are unfaded and new: v × 1 is v and v × 0 adds nothing, so their inner
+      // loop skips the multiplies and the age sum (the cue's cost is mostly this loop).
+      const plain = fade === 1 && age === 0;
       for (let gy = gy0; gy <= gy1; gy++) {
         const dy = (gy - qy) * scale * q.sy, dy2 = dy * dy + 0.5, row = gy * gw;
-        for (let gx = gx0; gx <= gx1; gx++) {
-          const dx = (gx - qx) * scale * q.sx, v = q.r2 / (dx * dx + dy2), k = row + gx;
-          F[k]! += v; FD[k]! += v * q.fade; FA[k]! += v * q.age;
+        if (plain) {
+          for (let gx = gx0; gx <= gx1; gx++) {
+            const dx = (gx - qx) * sx, v = r2 / (dx * dx + dy2), k = row + gx;
+            F[k]! += v; FD[k]! += v;
+          }
+        } else {
+          for (let gx = gx0; gx <= gx1; gx++) {
+            const dx = (gx - qx) * sx, v = r2 / (dx * dx + dy2), k = row + gx;
+            F[k]! += v; FD[k]! += v * fade; FA[k]! += v * age;
+          }
         }
       }
     }
     if (cv.width !== gw || cv.height !== gh) { cv.width = gw; cv.height = gh; }
-    const img = cx.createImageData(gw, gh), d = img.data;
+    if (!img || img.width !== gw || img.height !== gh) img = cx.createImageData(gw, gh);
+    else img.data.fill(0);
+    const d = img.data;
     for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
       const k = gy * gw + gx, f = F[k]!;
       if (f < 0.6) continue;
@@ -98,6 +115,15 @@ const rimAt = (L: number, R: number, T: number, B: number, rad: number, u: numbe
 type Spark = { x: number; y: number; vx: number; vy: number; age: number; s: number; ph: number };
 type Drop = { x: number; y: number; age: number; free: boolean; vy: number; fall: number; s: number; sway: number; trail: { x: number; y: number }[] };
 const SPARK_LIFE = 1500, DROP_FALL = 46;
+/**
+ * Under load the cue holds still, as with reduced motion, and redraws only when its target
+ * or look changes, and every few frames between (the still looks still settle a little:
+ * a fade, a last drop). It is decoration, and moving it costs a few ms a frame; on a slow
+ * machine those ms are the game's and the scan's (Section 9's per-frame scan budget).
+ * Loaded: frames over 25 ms apart, smoothed (under 40 fps); no longer loaded under 20 ms,
+ * so a page near the line doesn't flicker between the two.
+ */
+const LOADED_GAP_MS = 25, UNLOADED_GAP_MS = 20, LOADED_REDRAW_FRAMES = 6;
 
 export type Cue = {
   /** Shows the cue on this box (document px), or lets it go. */
@@ -121,6 +147,8 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
   let style: CueStyle = opts.style ?? "all";
   let box: CueBox | null = null, last: CueBox | null = null, changedAt = 0;
   let raf = 0, prev = 0, alpha = 0;
+  /** The page's frame gap, smoothed; whether it is loaded; frames since the last draw; a change to draw. */
+  let seen = 0, gap = 1000 / 60, loaded = false, sinceDraw = 0, changed = true;
 
   // ---- state shared by the looks ----
   type Blob = Spring & { ph: number; s: number; a0: number; k0: number };
@@ -275,7 +303,7 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
 
   const frame = (t: number, dt: number, b: CueBox) => {
     if (!ctx) return;
-    const quiet = still();
+    const quiet = still() || loaded;
     const parts: Part[] = [];
     const moving = t - changedAt < 120;
     const sz = sizeOf(b), grid = Math.max(1, Math.min(2.6, sz * 0.85));
@@ -349,11 +377,17 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
   const tick = (t: number) => {
     raf = 0;
     if (!ctx) return;
+    if (seen) gap += (t - seen - gap) * 0.2;
+    seen = t;
+    loaded = gap > (loaded ? UNLOADED_GAP_MS : LOADED_GAP_MS);
+    if (loaded && box && !changed && ++sinceDraw < LOADED_REDRAW_FRAMES) { raf = win.requestAnimationFrame(tick); return; }
+    sinceDraw = 0;
+    changed = false;
     const dt = Math.min(50, prev ? t - prev : 16);
     prev = t;
     alpha += ((box ? 1 : 0) - alpha) * Math.min(1, dt / (box ? 120 : 150));
     const b = box ?? last;
-    if (!b || alpha < 0.02) { el.style.display = "none"; prev = 0; if (!box) reset(); return; }
+    if (!b || alpha < 0.02) { el.style.display = "none"; prev = 0; seen = 0; if (!box) reset(); return; }
     if (!placed) place(b);
     const r = region(b), dpr = Math.min(2, win.devicePixelRatio || 1);
     const W = Math.ceil(r.w * dpr), H = Math.ceil(r.h * dpr);
@@ -379,11 +413,13 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
         last = next;
       }
       box = next;
+      changed = true;
       run();
     },
     setStyle(s) {
       if (s === style) return;
       style = s;
+      changed = true;
       reset();
       if (box) run();
     },
