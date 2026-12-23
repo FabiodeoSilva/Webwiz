@@ -898,7 +898,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
 
     // S1 playtest build only: the tuning panel and the level inspector.
     if (import.meta.env.MODE === "playtest") {
-      mountPlaytestTools({ doc, win, screenRoot: screen.root, screenHost: screen.host, documentRoot: layer.root, play, disposables });
+      mountPlaytestTools({ doc, win, screenRoot: screen.root, screenHost: screen.host, documentRoot: layer.root, play, disposables, setCueStyle: (s) => targeting.setCueStyle(s) });
     }
 
     registry[GAME_INSTANCE_KEY] = {

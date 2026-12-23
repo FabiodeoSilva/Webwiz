@@ -39,6 +39,13 @@
     "message": "ms",
     "description": "Playtest builds only: milliseconds, after the slowest frame's time in the corner meter."
   },
+  "playtestCue": { "message": "Grab cue" },
+  "playtestCue_all": { "message": "All in one" },
+  "playtestCue_liquid": { "message": "Iridescent liquid" },
+  "playtestCue_fireflies": { "message": "Fireflies" },
+  "playtestCue_pool": { "message": "Fireflies that pool" },
+  "playtestCue_fire": { "message": "Iridescent fire" },
+  "playtestCue_drip": { "message": "Dripping" },
   "tuningTitle": {
     "message": "Tuning (S1 playtest)",
     "description": "S1 playtest build only: the tuning panel."

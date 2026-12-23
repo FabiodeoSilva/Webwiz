@@ -5,6 +5,7 @@
 import { DEFAULT_JAY_MATTER, DEFAULT_TUNING, PLAYTEST_BINDINGS } from "@webwiz/content";
 import { createLevelInspector } from "@webwiz/level-inspector";
 import type { Disposables } from "@webwiz/platform";
+import { CUE_STYLES, type CueStyle } from "@webwiz/render";
 import { createTuningPanel } from "@webwiz/tuning-panel";
 import { isTyping } from "./input";
 import type { Play } from "./play";
@@ -19,6 +20,7 @@ export const mountPlaytestTools = (o: {
   documentRoot: ShadowRoot;
   play: Play;
   disposables: Disposables;
+  setCueStyle: (style: CueStyle) => void;
 }): void => {
   const chromeApi = (globalThis as unknown as { chrome?: I18n }).chrome;
   const t = (key: string) => chromeApi?.i18n?.getMessage(key) || key;
@@ -50,6 +52,24 @@ export const mountPlaytestTools = (o: {
   };
   raf = o.win.requestAnimationFrame(tick);
   o.disposables.add(() => { o.win.cancelAnimationFrame(raf); meter.remove(); });
+  // The grab cue's look, under the meter: the owner's six, to compare in play.
+  const cue = o.doc.createElement("label");
+  cue.setAttribute("style", "position:fixed;left:8px;top:32px;z-index:2147483647;display:flex;gap:6px;align-items:center;" +
+    "font:12px/1.3 system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.65);padding:3px 6px;border-radius:4px");
+  const pick = o.doc.createElement("select");
+  pick.setAttribute("style", "font:inherit;color:#fff;background:#222;border:1px solid #555;border-radius:3px");
+  for (const s of CUE_STYLES) {
+    const opt = o.doc.createElement("option");
+    opt.value = s;
+    opt.textContent = t(`playtestCue_${s}`);
+    pick.append(opt);
+  }
+  // Keys typed here are for the picker, not for Jay.
+  pick.addEventListener("keydown", (e) => e.stopPropagation());
+  pick.addEventListener("change", () => { o.setCueStyle(pick.value as CueStyle); pick.blur(); });
+  cue.append(o.doc.createTextNode(t("playtestCue")), pick);
+  o.screenRoot.append(cue);
+  o.disposables.add(() => cue.remove());
   o.disposables.add(() => {
     panel.destroy();
     inspector.destroy();
