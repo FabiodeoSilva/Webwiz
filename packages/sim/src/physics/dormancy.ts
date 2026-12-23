@@ -1,0 +1,346 @@
+// Dormancy (ADR-030, P2 B5, step 1: the sim). A whole island of sleeping loose matter gives up
+// its bodies; the matter graph and the source ledger don't change (I1, I3). The island's record
+// keeps each compound as it was (its atoms, bonds and assembly), each body's pose, and who rests
+// on whom, keyed by matter, never by body. It wakes when Jay's box, or an awake body's box plus
+// the margin, meets its box, or when the host asks (a strike, a grab, a layout change): bottom
+// up, each body rebuilt at its recorded pose, at rest, only after the bodies it rests on exist,
+// so stacks don't pop. Decisions depend only on sim state, in step counts, never clocks (rule 3);
+// islands are ordered by their lowest matter key (decision 8). Off until the host turns it on.
+import type { Body, Contact, Fixture } from "planck";
+import { FIXED_DT } from "../world.js";
+import { type Compound, type Host, type Pose, type Prop, m, px } from "./host.js";
+
+/** ADR-030's settings: how long an island sleeps first, the wake margin, and the dormant-atom cap. */
+export type DormancyOptions = {
+  dormantAfterMs: number;
+  wakeMarginPx: number;
+  /** Owner decision (proposed 2,000): at it, the host reclaims dormant islands first, oldest then farthest. */
+  maxDormantAtoms: number;
+};
+export const DEFAULT_DORMANCY: DormancyOptions = { dormantAfterMs: 1000, wakeMarginPx: 24, maxDormantAtoms: 2000 };
+
+type Box = { x: number; y: number; w: number; h: number };
+/** listIndex: the body's place in Planck's body list at rest, the order its solver visited it in. */
+type Sleeper = { compound: Compound; prop: Omit<Prop, "body">; pose: Pose; listIndex: number };
+/**
+ * A touching pair's contact impulses at rest, keyed by matter (or by the static geometry's kind
+ * and id), so that waking hands the solver back the weight each contact was carrying: without
+ * them every fresh contact starts at zero and the stack sags and bounces while it finds its
+ * weight again (the pop D3 forbids).
+ */
+type Warm = { a: string; points: { key: number; n: number; t: number }[] };
+/** One dormant island: its compounds without bodies, who rests on whom (matter keys), its contacts' impulses, its box, and when it went dormant (step). */
+export type DormantIsland = { id: number; key: string; sleepers: Sleeper[]; supports: [string, string][]; warm: Map<string, Warm>; box: Box; since: number };
+/** What the host sees of an island. */
+export type DormantInfo = { id: number; key: string; compounds: number[]; atoms: number; box: Box; since: number };
+
+/** A compound's matter key: its lowest atom key (decision 8). */
+const keyOf = (c: Compound): string => c.atoms.map((a) => a.key).sort()[0] ?? "";
+const meets = (a: Box, b: Box, margin = 0): boolean =>
+  a.x - margin < b.x + b.w && b.x - margin < a.x + a.w && a.y - margin < b.y + b.h && b.y - margin < a.y + a.h;
+
+export const installDormancy = (host: Host): void => {
+  let nextIsland = 1;
+  /** Impulses to hand back in the first solve after a wake, by fixture pair (cleared after it). */
+  const warming = new Map<string, Warm>();
+  /**
+   * Woken bodies, not yet bullets again. Loose matter is a bullet (publication.ts), but Planck's
+   * time-of-impact pass meets a re-created bullet's contacts as impacts and moves it: a resting
+   * stack re-created as bullets twists by about a milliradian a step and wobbles for seconds
+   * (D3's 5-high stack reached 39 px/s). A woken body is an ordinary body until it moves faster
+   * than hitSpeedMin (2.5 px a step at 150 px/s, far under a word's thickness); then a bullet
+   * again, checked before each solve, so a strike or a throw gets its continuous collision that
+   * same step.
+   */
+  const unbulleted = new Set<Body>();
+  /** From initHost, once the world exists. */
+  host.initDormancy = () => {
+    host.dormancy = null;
+    host.dormant = new Map();
+    host.sleepSince = new Map();
+    host.activeRegion = null;
+    host.bodyPressure = false;
+    nextIsland = 1;
+    warming.clear();
+    unbulleted.clear();
+    host.world.on("pre-solve", warmStart);
+  };
+
+  /** One side of a contact, by matter: a loose compound's matter key and fixture index, or the static geometry's kind and id. */
+  const sideOf = (f: Fixture): string | null => {
+    const d = f.getUserData() as { prop?: number; kind?: string; id?: number } | null;
+    if (d && typeof d.prop === "number") {
+      const c = host.compounds.get(d.prop);
+      if (!c) return null;
+      let i = 0;
+      for (let g = c.body.getFixtureList(); g && g !== f; g = g.getNext()) i++;
+      return `${keyOf(c)}#${i}`;
+    }
+    if (d && typeof d.kind === "string" && typeof d.id === "number" && f.getBody().isStatic()) return `${d.kind}:${d.id}`;
+    return null;
+  };
+  const pairOf = (c: Contact): { key: string; a: string } | null => {
+    const a = sideOf(c.getFixtureA()), b = sideOf(c.getFixtureB());
+    return a && b ? { key: a < b ? `${a}|${b}` : `${b}|${a}`, a } : null;
+  };
+  const warmStart = (contact: Contact): void => {
+    if (warming.size === 0) return;
+    const pair = pairOf(contact);
+    const warm = pair && warming.get(pair.key);
+    if (!pair || !warm) return;
+    warming.delete(pair.key);
+    const mf = contact.getManifold();
+    const same = pair.a === warm.a;
+    for (let i = 0; i < mf.pointCount; i++) {
+      const pt = mf.points[i]!;
+      const from = same ? warm.points.find((q) => q.key === pt.id.key) ?? warm.points[i] : warm.points[i];
+      if (!from) continue;
+      pt.normalImpulse = from.n;
+      pt.tangentImpulse = same ? from.t : 0; // the other way round, the tangent's sign isn't the record's
+    }
+  };
+
+  /** The union of a body's fixture bounds, page px. */
+  const boxOfBody = (body: Body): Box | null => {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let f = body.getFixtureList(); f; f = f.getNext()) {
+      for (let i = 0; i < f.getShape().getChildCount(); i++) {
+        const b = f.getAABB(i);
+        x0 = Math.min(x0, px(b.lowerBound.x)); y0 = Math.min(y0, px(b.lowerBound.y));
+        x1 = Math.max(x1, px(b.upperBound.x)); y1 = Math.max(y1, px(b.upperBound.y));
+      }
+    }
+    return Number.isFinite(x0) ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+  };
+  const union = (boxes: readonly Box[]): Box => {
+    const x0 = Math.min(...boxes.map((b) => b.x)), y0 = Math.min(...boxes.map((b) => b.y));
+    return { x: x0, y: y0, w: Math.max(...boxes.map((b) => b.x + b.w)) - x0, h: Math.max(...boxes.map((b) => b.y + b.h)) - y0 };
+  };
+  const looseCompound = (id: number): Compound | undefined => {
+    const c = host.compounds.get(id);
+    return c?.loose ? c : undefined;
+  };
+
+  /** Sleeping loose compounds joined by touching contacts, each island in matter-key order. */
+  const islands = (): number[][] => {
+    const asleep = new Set<number>();
+    for (const prop of host.props.values()) if (looseCompound(prop.id) && prop.body.isDynamic() && !prop.body.isAwake() && prop.mode === "resting") asleep.add(prop.id);
+    const idOf = new Map<Body, number>();
+    for (const prop of host.props.values()) idOf.set(prop.body, prop.id);
+    const links = new Map<number, Set<number>>();
+    for (let c = host.world.getContactList(); c; c = c.getNext()) {
+      if (!c.isTouching()) continue;
+      const a = idOf.get(c.getFixtureA().getBody()), b = idOf.get(c.getFixtureB().getBody());
+      if (a === undefined || b === undefined || a === b) continue;
+      if (!links.has(a)) links.set(a, new Set());
+      if (!links.has(b)) links.set(b, new Set());
+      links.get(a)!.add(b); links.get(b)!.add(a);
+    }
+    const seen = new Set<number>(), out: number[][] = [];
+    const order = [...asleep].sort((a, b) => (keyOf(host.compounds.get(a)!) < keyOf(host.compounds.get(b)!) ? -1 : 1));
+    for (const start of order) {
+      if (seen.has(start)) continue;
+      // An island holds every prop it touches: one that is awake, or not loose matter, keeps it awake.
+      const island: number[] = [], stack = [start];
+      let whole = true;
+      seen.add(start);
+      while (stack.length) {
+        const id = stack.pop()!;
+        island.push(id);
+        for (const n of links.get(id) ?? []) {
+          if (!asleep.has(n)) { whole = false; continue; }
+          if (!seen.has(n)) { seen.add(n); stack.push(n); }
+        }
+      }
+      if (whole) out.push(island.sort((a, b) => (keyOf(host.compounds.get(a)!) < keyOf(host.compounds.get(b)!) ? -1 : 1)));
+    }
+    return out;
+  };
+
+  const steps = (ms: number) => Math.ceil(ms / 1000 / FIXED_DT);
+
+  /** Decision 2: may this island go dormant now? */
+  const mayRest = (ids: readonly number[], o: DormancyOptions): Box | null => {
+    const inside = new Set(ids);
+    for (const id of ids) {
+      const since = host.sleepSince.get(id);
+      if (since === undefined || host.stepCount - since < steps(o.dormantAfterMs)) return null;
+      if (host.hinges.has(id)) return null; // hanging from the page: not resting on anything of its own
+    }
+    // None supports a body outside the island.
+    for (const [lower, upper] of host.supports()) if (inside.has(lower) && !inside.has(upper)) return null;
+    const boxes = ids.map((id) => boxOfBody(host.get(id).body));
+    if (boxes.some((b) => !b)) return null;
+    const box = union(boxes as Box[]);
+    // Not touching Jay (his box plus a pixel).
+    const jay = host.jay ? boxOfBody(host.jay) : null;
+    if (jay && meets(box, jay, 1)) return null;
+    // Outside the active region, or the bodies are under pressure.
+    if (host.activeRegion && meets(box, host.activeRegion, o.wakeMarginPx) && !host.bodyPressure) return null;
+    return box;
+  };
+
+  const rest = (ids: readonly number[], box: Box): void => {
+    const inside = new Set(ids);
+    const keyById = new Map(ids.map((id) => [id, keyOf(host.compounds.get(id)!)] as const));
+    const supports = host.supports().filter(([a, b]) => inside.has(a) && inside.has(b)).map(([a, b]) => [keyById.get(a)!, keyById.get(b)!] as [string, string]);
+    const warm = new Map<string, Warm>();
+    const bodies = new Set(ids.map((id) => host.get(id).body));
+    for (let c = host.world.getContactList(); c; c = c.getNext()) {
+      if (!c.isTouching() || !c.isEnabled()) continue;
+      if (!bodies.has(c.getFixtureA().getBody()) && !bodies.has(c.getFixtureB().getBody())) continue;
+      const pair = pairOf(c);
+      if (!pair) continue;
+      const mf = c.getManifold();
+      warm.set(pair.key, { a: pair.a, points: mf.points.slice(0, mf.pointCount).map((pt) => ({ key: pt.id.key, n: pt.normalImpulse, t: pt.tangentImpulse })) });
+    }
+    const listIndex = new Map<Body, number>();
+    let i = 0;
+    for (let b = host.world.getBodyList(); b; b = b.getNext()) listIndex.set(b, i++);
+    const sleepers: Sleeper[] = ids.map((id) => {
+      const prop = host.get(id), c = host.compounds.get(id)!, p = prop.body.getPosition();
+      const { body: _body, ...rest } = prop;
+      return { compound: c, prop: rest, pose: { x: px(p.x), y: px(p.y), angle: prop.body.getAngle() }, listIndex: listIndex.get(prop.body)! };
+    });
+    for (const id of ids) {
+      const prop = host.get(id);
+      host.world.destroyBody(prop.body);
+      host.props.delete(id);
+      host.compounds.delete(id);
+      host.sleepSince.delete(id);
+      host.contactLoads.delete(id);
+      host.sensorMeets.delete(id);
+      host.posesAtStepStart.delete(id);
+      host.velocityAtStepStart.delete(id);
+      host.lastHit.delete(id);
+    }
+    const key = [...keyById.values()].sort()[0]!;
+    const id = nextIsland++;
+    host.dormant.set(id, { id, key, sleepers, supports, warm, box, since: host.stepCount });
+    host.pieceEvents.push({ kind: "dormant", island: id, ids: [...ids] });
+  };
+
+  /** Decision 6: the whole island, bottom up in support order, each body at its pose, at rest. */
+  host.wakeIsland = (id: number): number[] => {
+    const island = host.dormant.get(id);
+    if (!island) return [];
+    host.dormant.delete(id);
+    const byKey = new Map(island.sleepers.map((s) => [keyOf(s.compound), s] as const));
+    const made = new Set<string>(), order: Sleeper[] = [];
+    const below = (k: string) => island.supports.filter(([, upper]) => upper === k).map(([lower]) => lower);
+    const visit = (k: string, path: Set<string>) => {
+      if (made.has(k) || path.has(k)) return;
+      path.add(k);
+      for (const lower of below(k).sort()) visit(lower, path);
+      made.add(k);
+      order.push(byKey.get(k)!);
+    };
+    for (const k of [...byKey.keys()].sort()) visit(k, new Set());
+    // Planck prepends each new body to its list, and its solver visits bodies (and so contacts)
+    // in list order: re-created last-first, they come back in the order they were solved in,
+    // where the impulses handed back balance. In any other order they don't quite, and the
+    // stack creeps (about 1 px/s within 10 steps in D3).
+    for (const s of [...island.sleepers].sort((a, b) => b.listIndex - a.listIndex)) {
+      const c = s.compound;
+      c.body = host.world.createBody({ type: "dynamic", position: { x: m(s.pose.x), y: m(s.pose.y) }, angle: s.pose.angle, bullet: false });
+      unbulleted.add(c.body);
+      host.buildFixtures(c);
+      c.body.setLinearVelocity({ x: 0, y: 0 });
+      c.body.setAngularVelocity(0);
+      c.body.setAwake(true);
+      host.compounds.set(c.id, c);
+      host.props.set(c.id, { ...s.prop, body: c.body, mode: "resting" });
+    }
+    for (const [k, w] of island.warm) warming.set(k, w);
+    host.pieceEvents.push({ kind: "woken", island: id, ids: order.map((s) => s.compound.id) });
+    return order.map((s) => s.compound.id);
+  };
+
+  /** Woken bodies moving fast, or in his hand, are bullets again; gone ones are forgotten. */
+  const rebullet = (): void => {
+    for (const b of [...unbulleted]) {
+      const prop = [...host.props.values()].find((q) => q.body === b);
+      if (!prop) { unbulleted.delete(b); continue; }
+      const v = b.getLinearVelocity();
+      if (prop.mode === "carried" || Math.hypot(px(v.x), px(v.y)) > host.physics.hitSpeedMin) { b.setBullet(true); unbulleted.delete(b); }
+    }
+  };
+
+  /** Wakes every island Jay's box, or an awake body's box plus the margin, meets (before the solve). */
+  host.wakeNear = (): void => {
+    rebullet();
+    const o = host.dormancy;
+    if (!o || host.dormant.size === 0) return;
+    const near: Box[] = [];
+    const jay = host.jay ? boxOfBody(host.jay) : null;
+    if (jay) near.push(jay);
+    for (const prop of host.props.values()) if (prop.body.isAwake() && prop.body.isDynamic()) { const b = boxOfBody(prop.body); if (b) near.push(b); }
+    for (const island of [...host.dormant.values()].sort((a, b) => (a.key < b.key ? -1 : 1))) {
+      if (near.some((b) => meets(island.box, b, o.wakeMarginPx))) host.wakeIsland(island.id);
+    }
+  };
+
+  /** Wakes every island a box meets: a strike, a grab or a changed source (decision 6). */
+  host.wakeIn = (box: Box): number[] => {
+    const woken: number[] = [];
+    for (const island of [...host.dormant.values()].sort((a, b) => (a.key < b.key ? -1 : 1))) if (meets(island.box, box)) woken.push(...host.wakeIsland(island.id));
+    return woken;
+  };
+
+  /** After the solve: who has slept how long, and which islands go dormant. */
+  host.restIslands = (): void => {
+    warming.clear(); // only the first solve after a wake
+    rebullet();
+    const o = host.dormancy;
+    for (const prop of host.props.values()) {
+      if (prop.body.isAwake() || prop.mode === "carried") host.sleepSince.delete(prop.id);
+      else if (!host.sleepSince.has(prop.id)) host.sleepSince.set(prop.id, host.stepCount);
+    }
+    if (!o) return;
+    for (const ids of islands()) {
+      const box = mayRest(ids, o);
+      if (box) rest(ids, box);
+    }
+  };
+
+  /** Atoms held dormant now (the dormant-atom cap). */
+  host.dormantAtoms = (): number => {
+    let n = 0;
+    for (const island of host.dormant.values()) for (const s of island.sleepers) n += s.compound.atoms.length;
+    return n;
+  };
+
+  /**
+   * Decision 5: dormant islands in the order the host reclaims them: oldest first, then
+   * farthest from Jay, then by matter key. (An island never supports active matter: one that
+   * did wouldn't have gone dormant, and active matter near it wakes it.)
+   */
+  host.dormantReclaimOrder = (): number[] => {
+    const jay = host.jay ? boxOfBody(host.jay) : null;
+    const centre = (b: Box) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+    const far = (b: Box) => (jay ? Math.hypot(centre(b).x - centre(jay).x, centre(b).y - centre(jay).y) : 0);
+    return [...host.dormant.values()].sort((a, b) => a.since - b.since || far(b.box) - far(a.box) || (a.key < b.key ? -1 : 1)).map((i) => i.id);
+  };
+
+  /** The host restored an island's matter (L8 at a cap): its record goes; its compound ids for the host. */
+  host.dropDormant = (id: number): number[] => {
+    const island = host.dormant.get(id);
+    if (!island) return [];
+    host.dormant.delete(id);
+    return island.sleepers.map((s) => s.compound.id);
+  };
+
+  /** A dormant compound and its recorded pose, by compound id. */
+  host.dormantCompound = (id: number): { compound: Compound; pose: Pose } | undefined => {
+    for (const island of host.dormant.values()) for (const s of island.sleepers) if (s.compound.id === id) return { compound: s.compound, pose: s.pose };
+    return undefined;
+  };
+  host.dormantCompounds = (): { compound: Compound; pose: Pose }[] =>
+    [...host.dormant.values()].flatMap((i) => i.sleepers.map((s) => ({ compound: s.compound, pose: s.pose })));
+
+  host.dormantInfo = (): DormantInfo[] =>
+    [...host.dormant.values()].sort((a, b) => (a.key < b.key ? -1 : 1)).map((i) => ({
+      id: i.id, key: i.key, compounds: i.sleepers.map((s) => s.compound.id),
+      atoms: i.sleepers.reduce((n, s) => n + s.compound.atoms.length, 0), box: { ...i.box }, since: i.since,
+    }));
+};

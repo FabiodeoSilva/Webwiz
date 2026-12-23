@@ -102,8 +102,10 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     }
   };
   host.atomBox = (c: Compound, a: Atom): Box2 => {
-    const p = c.body.getPosition();
-    const angle = c.body.getAngle();
+    // A dormant compound (ADR-030) has no body: its atoms are where its record put them.
+    const rest = host.dormantCompound(c.id);
+    const p = rest ? { x: m(rest.pose.x), y: m(rest.pose.y) } : c.body.getPosition();
+    const angle = rest ? rest.pose.angle : c.body.getAngle();
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
     return { x: px(p.x) + a.lx * cos - a.ly * sin, y: px(p.y) + a.lx * sin + a.ly * cos, w: a.w, h: a.h, angle };

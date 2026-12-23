@@ -327,7 +327,7 @@ export const createPieces = (o: PiecesOptions) => {
           loose.set(e.id, words as LiveWord[]);
           counts.freed += words.length;
           loosened.push({ body: e.id, words: words as LiveWord[], ...(e.batch !== undefined ? { batch: e.batch } : {}) });
-        } else {
+        } else if (e.kind === "split") {
           const from = loose.get(e.from);
           // Split off a body that was refused (this step or before): refused too, never an orphan.
           if (!from) {

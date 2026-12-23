@@ -412,3 +412,56 @@ The architect's ruling: find why T6 regressed from 17 px to 51 px, cap what his 
 - **For the architect:**
   - A carry limit for text is new. It uses the same 96 kg as images and the push limit.
   - The "flex" is drawn rather than bending page text.
+
+## P2 B5a: dormancy in the sim (ADR-030) (2026-12-23)
+
+- **What it does.** `packages/sim/src/physics/dormancy.ts`; off until the host calls `setDormancy`.
+  - A whole island of sleeping loose matter gives up its bodies when four things hold:
+    - every body has slept `dormantAfterMs` (1,000 ms, counted in steps);
+    - nothing in it touches something awake, or holds up a body outside it;
+    - Jay isn't touching it;
+    - it's outside the live zone (`setActiveRegion`), unless bodies are under pressure.
+  - Its compounds keep their ids, atoms, bonds and ledger entries. `atoms`, `matterAt` (phase "settled") and `compounds` report them from the recorded pose, so the ledger is identical (D1).
+  - Events: `dormant` and `woken`, each with the compound ids.
+- **Waking.** An island wakes when:
+  - Jay's box, or an awake body's box, comes within `wakeMarginPx` (24) of it, checked before the statics so its floor exists that step;
+  - or the host calls `wakeIn(box)`, for a strike, a grab or a changed source.
+  - The whole island wakes, and `woken` lists it bottom up.
+- **No pop: three findings, each measured.**
+  - **Contact impulses.** Fresh contacts start with no impulse, so a woken stack sags while the solver finds its weight again: D3 measured 13.8 px/s. The record keeps each touching pair's impulses, keyed by matter (or the static's kind and id), and hands them back in the first `pre-solve` after the wake.
+  - **Bullets.** Loose matter is a bullet, and Planck's time-of-impact pass treats a re-created bullet's resting contacts as impacts. A 5-high stack twisted a milliradian per step and wobbled at up to 39 px/s for 2 s. Woken bodies stay ordinary until they move faster than `hitSpeedMin`, checked before each solve. `placeProp` already leaves bodies non-bullet the same way.
+    - I couldn't make this guard fail in a test: a 4 px piece falling at 1,700 px/s didn't tunnel without it.
+  - **Statics.** Waking ran after `syncStatics`, so a woken pile had no floor for one step and fell 0.67 px. Waking now runs first.
+- **Reclamation order** (`dormantReclaimOrder`): oldest, then farthest from Jay, then matter key. `dropDormant(island)` is for the host's L8 restore. An island never supports active matter: one that did couldn't go dormant, and anything active near it wakes it.
+- **Tests (`sim/test/dormancy.test.ts`).**
+  - **D1:** 40 words; bodies go to 0; the ledger is identical to 1e-6 px.
+  - **D2:** Jay walking in wakes the pile before contact; no atom moves 0.5 px.
+  - **D3:** a 5-high stack stays under 0.32 px/s for 10 steps.
+  - **D4:** both cases: something awake rests on it, and inside the live zone.
+  - **D5:** reclamation order.
+  - **D7:** the sim side: a box wakes only the islands it meets.
+  - **Determinism.**
+  - **D9, the sim's side:** 200 seeds of piles, strikes, throws, wakes and Jay passes. The ledger never changes, a dormant compound never has a body, and runs replay exactly.
+- **Plants.**
+  - **Caught:**
+    - no warm start;
+    - bullets on wake;
+    - wake after the statics;
+    - no wake margin;
+    - nearest-first reclamation.
+  - **Not caught, by design or by limit:**
+    - **The awake-neighbour check:** the support check holds D4 on its own.
+    - **The pose fallback in `atomBox`:** Planck keeps a destroyed body's transform.
+    - **Rebullet:** see above.
+- **For the architect:**
+  - **The record is not in typed arrays.** It keeps the compound objects the matter graph already had; dormancy adds per island a pose and list index per body, plus the contact impulses. D6's measurement belongs with the extension (B5b).
+  - **"Each body created only after the bodies it rests on".** It's met in effect, since all exist before the next solve. The creation order doesn't change the result.
+- **B5b, next (the extension):**
+  - turn dormancy on in preview builds, with the live zone as the active region;
+  - draw dormant matter through the pooled renderer;
+  - L8 reclaims dormant islands first;
+  - D6 measured by the resource census;
+  - D7's L7 reconciliation;
+  - D8 restore in the browser;
+  - D9 in the Layer 1 fuzzer;
+  - the owner's dormant-atom cap (proposed 2,000).

@@ -2,6 +2,7 @@
 // module-level helpers. Each module installs its operations on the host; every call between
 // them goes through it. initHost runs the original initializers in their original order
 // (body creation order is part of determinism), after every module has installed.
+import type { DormancyOptions, DormantInfo, DormantIsland } from "./dormancy.js";
 import { World, type Body, type Contact, type Fixture, type Joint } from "planck";
 import type { ForceField, JayMatter, PiecePhysics, PropKind, PropPhysics } from "@webwiz/content";
 import type { Accel } from "../fields.js";
@@ -93,7 +94,10 @@ export type PieceEvent =
   | { kind: "cracked"; atom: string }
   | { kind: "cut"; a: string; b: string }
   | { kind: "loose"; id: number; atoms: string[]; batch?: number }
-  | { kind: "split"; from: number; id: number; atoms: string[] };
+  | { kind: "split"; from: number; id: number; atoms: string[] }
+  /** ADR-030: a sleeping island gave up its bodies (the same ids, kept in the record), or woke. */
+  | { kind: "dormant"; island: number; ids: number[] }
+  | { kind: "woken"; island: number; ids: number[] };
 /**
  * A strike (L4, L5): a striker moving from `from` to `to` (document px), its velocity
  * at contact (px/s, before any cap) and its mass (kg). `half` is the striker's half-size
@@ -335,6 +339,25 @@ export type Host = {
   overload: Map<string, number>;
   bearOnPage: () => void;
   jay: Body | null;
+  /** ADR-030 (dormancy.ts): off (null) until the host sets the options. */
+  dormancy: DormancyOptions | null;
+  initDormancy: () => void;
+  dormant: Map<number, DormantIsland>;
+  /** The step each prop last fell asleep at (gone while it's awake). */
+  sleepSince: Map<number, number>;
+  /** The live zone, page px: an island inside it (plus the wake margin) stays awake unless bodies are under pressure. */
+  activeRegion: { x: number; y: number; w: number; h: number } | null;
+  bodyPressure: boolean;
+  wakeIsland: (id: number) => number[];
+  wakeNear: () => void;
+  wakeIn: (box: { x: number; y: number; w: number; h: number }) => number[];
+  restIslands: () => void;
+  dormantAtoms: () => number;
+  dormantReclaimOrder: () => number[];
+  dropDormant: (id: number) => number[];
+  dormantInfo: () => DormantInfo[];
+  dormantCompound: (id: number) => { compound: Compound; pose: Pose } | undefined;
+  dormantCompounds: () => { compound: Compound; pose: Pose }[];
   jayMatter: JayMatter | null;
   setJayMatter: (next: JayMatter) => void;
   /** The fields the solver's gravity doesn't cover (P2 A5). */
@@ -381,6 +404,7 @@ export const installHost = (host: Host, opts: PhysicsOptions): void => {
   host.step = (g?: FractureGate): void => {
     host.open(g);
     host.stepCount++;
+    host.wakeNear(); // ADR-030: before the statics, so a woken island has its floor this step
     host.syncStatics();
     // A carried prop has to stop where it was taken to: its velocity holds for one step only.
     for (const prop of host.props.values()) {
@@ -417,6 +441,7 @@ export const installHost = (host: Host, opts: PhysicsOptions): void => {
       if (prop.mode === "carried") { prop.body.setLinearVelocity({ x: 0, y: 0 }); prop.body.setAngularVelocity(0); }
       else prop.mode = prop.body.isAwake() ? "flying" : "resting"; // a resting prop another one knocks flies again
     }
+    host.restIslands();
   };
 };
 
@@ -465,6 +490,7 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
   host.stepCount = 0;
   /** Each prop's last hit: what it hit and at which step. */
   host.lastHit = new Map<number, { key: string; step: number }>();
+  host.initDormancy();
   host.world.on("begin-contact", (contact: Contact) => {
     if (host.isJayContact(contact) || host.isBootContact(contact)) return; // his contacts are his report's (ADR-029)
     if (host.pieceContact(contact)) return;

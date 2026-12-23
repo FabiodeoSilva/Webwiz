@@ -9,7 +9,7 @@ import { filterFor } from "./planes.js";
 export const installBodies = (host: Host, opts: PhysicsOptions): void => {
   /** Every atom of a compound (attached or loose) where it is now: key, centre, size, angle, and whether it's attached. */
   host.atomsOf = (id: number): AtomState[] => {
-    const c = host.compounds.get(id);
+    const c = host.compounds.get(id) ?? host.dormantCompound(id)?.compound;
     if (!c) return [];
     return c.atoms.map((a) => {
       const b = host.atomBox(c, a);
