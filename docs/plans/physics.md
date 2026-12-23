@@ -185,7 +185,7 @@ The rest of ADR-029, with T1–T8 in `packages/sim/test/jay-contract.test.ts`. T
 - **His body.** `physics.setJay(jayBodyOf(wizard))` places a kinematic box with his size and velocity before each step (`physics/jay.ts`). Its friction is 0. It meets only dynamic props (`GROUP_JAY`, mask `GROUP_PROP`): statics, attached pieces and what he holds never touch it.
 - **Order.** play: bear → setJay → props step → surfaces, `world.contacts = jayContacts()` → `step` (decision 3). The controller reads the contacts as step 3b, before horizontal motion.
 - **Report.** One entry per touching contact, sorted by key (`fixtureAtom`, or `prop:<id>`). It gives the normal from the other body into him, the normal impulse (0 on a disabled contact), the body's velocity at the step's start and after it, the relative velocity, the mass and the state (decision 4).
-- **Support.** Contacts he stands on (−n·up ≥ cos `maxSlopeDeg`, 50°; slower than supportSpeed or resting) are disabled in pre-solve. The controller and his weight own support, so a landing gives the prop no impulse and asks the judge nothing new.
+- **Support.** Contacts he stands on (−n·up ≥ cos `maxSlopeDeg`, 50°; resting, or the surface at the contact coming at him slower than supportSpeed, since Checkpoint A) are disabled in pre-solve. The controller and his weight own support, so a landing gives the prop no impulse and asks the judge nothing new.
 - **Resistance (decision 6).** A body he walks into caps his speed at walkSpeed·min(1, pushMassKg/M). Above strainFactor·pushMassKg he stops and `strain` fires once per body. The strain lasts through short gaps (15 steps), because the one-step lag makes the contact touch only on the steps he moves. Pre-solve disables that contact while the heavy body isn't coming at him, so he never shoves it (T3).
 - **Blocked matter (a build decision).** A light body pinned against a wall moves on at less than half his speed. He then goes no faster than it gives way. Without this, his kinematic body drives it into the static (T8, seed 6: 6 px inside him and the wall).
 - **Being pushed (decision 7).** Δv = J/jayMassKg, scaled by the share of the closing speed that the other body's own approach makes. So walking into a resting crate gives him no knockback (T5). Standing, he takes no downward Δv. Above hitImpulse, `knocked` fires. play doesn't react to `strain` or `knocked` yet.
@@ -201,7 +201,7 @@ The rest of ADR-029, with T1–T8 in `packages/sim/test/jay-contract.test.ts`. T
 - **Support angle: one constant.** 50°, `MAX_SLOPE_DEG` in content. It reaches the controller as `tuning.maxSlopeDeg` (not a slider) and the solver's support as `createPhysics({ maxSlopeDeg })`, which the type requires whenever Jay has a body. `supportAngleDeg` is gone from `JayMatter`, so the panel has five values. Test: on a 45° face the controller stands him and the solver treats his landing as support (with the old 40° in the solver, the landing gave the crate 346 N·s).
 - **hitImpulse.** 200 N·s, provisional: the owner tunes it in α.
 - **The heavy-body disable.** Accepted as built: a falling or thrown heavy body still pushes him.
-- **Solver softness.** Keep the 10× load cap, and bound T6: the loaded corner sinks ≤ 6 px. **Not met (back to the architect).** Measured at the crate's lower corners against the rule's top line, the corner sinks up to 51 px (the 17 px above was a looser measure). The crate turns up to 0.3 rad more than the rule under it. Tried: load ratio 5 → 52 px, 2 → 14 px; iterations 20/10 → 36 px, 40/20 → 37 px; solver sub-steps 2 → 11.6 px, 4 → 11.4 px, 8 → 9.3 px. None reaches 6 px, so T6 has no bound yet.
+- **Solver softness.** Keep the 10× load cap, and bound T6: the loaded corner sinks ≤ 6 px. **Not met (back to the architect).** Measured at the crate's lower corners against the rule's top line, the corner sinks up to 51 px (the 17 px above was a looser measure). The crate turns up to 0.3 rad more than the rule under it. Tried: load ratio 5 → 52 px, 2 → 14 px; iterations 20/10 → 36 px, 40/20 → 37 px; solver sub-steps 2 → 11.6 px, 4 → 11.4 px, 8 → 9.3 px. None reaches 6 px, so T6 has no bound yet. **Met at Checkpoint A (below).**
 
 
 ## P2 A3: one geometry query (2026-12-22)
@@ -310,3 +310,25 @@ The architect's ruling 3, as built:
 - **For the owner in α.**
   - A word knocked through a hole now vanishes behind the page and stays visible only through holes, until it heals home.
   - Whether Jay can follow it into Back stays the owner's decision (ADR-031).
+
+## Checkpoint A: T6's bound (2026-12-23)
+
+The architect's ruling: find why T6 regressed from 17 px to 51 px, cap what his weight delivers to a light support at 4× its own weight, report on a density floor, and hold the bound at 6 px. **T6 now holds at 3.3 px**, asserted every step at both lower corners.
+
+- **Not a regression.** The same scene was measured both ways at every merge on `group/p2-a` from #215 (where T6 began) to #225. The results were identical at every merge: the loaded corner 50.9 px, the crate's centre 16.6 px. The "17 px" was the centre measure, and the 51 px was the corner measure, of one unchanged behaviour.
+- **Root cause.** Support turned off when the body under him moved faster than `supportSpeed`, measured at its centre. As the rule tips, the crate's centre rises at about 35 px/s (it sits right of the pivot), while the surface under his feet drops away. So the contact between his kinematic body and the crate switched on. His body, with infinite mass, then drove the crate into the rule; more iterations can't fix an infinite-mass push (20/20 gave 14.9 px).
+- **The fixes:**
+  - Support is now judged by how fast the surface comes at him: its velocity at the contact points, along the normal into him (ADR-029 decision 5, amended). His own motion is left out, so landing on a still body is still support.
+  - The 4× cap: the lightest dynamic body in the stack under the prop he stands on takes at most 4× its own mass of his weight (`SUPPORT_RATIO` in `physics/bodies.ts`). It works alongside the 10× load cap on the prop itself.
+
+| Support judged by | Load cap | Corner sink |
+| --- | --- | --- |
+| Centre speed (before) | 10× | 52.0 px |
+| Centre speed | 10× and 4× under | 13.9 px |
+| Surface speed at contact | 10× | 15.6 px |
+| Surface speed at contact | 10× and 4× under | **3.3 px** |
+
+- **Density floor: not needed.** With the old support rule, counting the thin rule as 20, 30 or 40 px thick took the corner from 13.9 px to only 11.9, 10.8 and 10.0 px. With the new rule the bound holds with no floor.
+- **The rule still tips:** the cap leaves him enough weight. Below 2.5× the rule's own weight he can't tip it, and T6 fails.
+- **Tests:** T6 asserts ≤ 6 px every step. A new decision 5 test flings the crate he stands on up into his feet: it meets him as a body.
+- **Plants, all caught:** no 4× cap; support by centre speed (T6 catches both); every contact under him treated as support (the new test).

@@ -180,6 +180,31 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
    */
   /** The most his weight presses a body with, as a multiple of its own mass (the solver's stable range). */
   const LOAD_RATIO = 10;
+  /**
+   * The most his weight reaches a lighter body under that one with, as a multiple of its own mass
+   * (the solver's stable mass ratio across a stack: past it the upper body's corner sinks into
+   * the lower one, T6).
+   */
+  const SUPPORT_RATIO = 4;
+  /** The lightest dynamic body holding `id` up, through any depth of the stack under it (kg); Infinity if none. */
+  const lightestUnder = (id: number): number => {
+    const pairs = host.supports();
+    let lightest = Infinity;
+    const seen = new Set([id]);
+    const queue = [id];
+    while (queue.length > 0) {
+      const upper = queue.shift()!;
+      for (const [lower, up] of pairs) {
+        if (up !== upper || seen.has(lower)) continue;
+        seen.add(lower);
+        const body = host.props.get(lower)?.body;
+        if (!body?.isDynamic()) continue;
+        lightest = Math.min(lightest, body.getMass());
+        queue.push(lower);
+      }
+    }
+    return lightest;
+  };
   host.applyJayLoad = (): void => {
     const load = host.jayLoad;
     const prop = load && "id" in load ? host.props.get(load.id) : undefined;
@@ -188,7 +213,8 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
     // The solver stays stable only within a mass ratio: on a body much lighter than him his
     // weight is that body's LOAD_RATIO times its own, and a 70 kg wizard on a 0.5 kg word
     // doesn't shove the stack under it apart.
-    const massKg = Math.min(load.massKg, LOAD_RATIO * prop.body.getMass());
+    // And through it, a lighter body under it takes at most SUPPORT_RATIO times its own (T6).
+    const massKg = Math.min(load.massKg, LOAD_RATIO * prop.body.getMass(), SUPPORT_RATIO * lightestUnder(load.id));
     const share = (massKg * host.world.getGravity().y) / load.points.length;
     for (const p of load.points) prop.body.applyForce({ x: 0, y: share }, { x: m(p.x), y: m(p.y) }, true);
   };

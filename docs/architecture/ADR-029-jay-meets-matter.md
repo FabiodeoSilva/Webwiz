@@ -47,7 +47,7 @@ The report is pure data, sorted by matter key, so replays stay deterministic.
 **5. Support.** A contact supports Jay when all of these hold:
 
 - the normal points up (normal · up ≥ cos 50°: `MAX_SLOPE_DEG`, the controller's own, by the architect's ruling on the build);
-- the other body is resting, moving slower than `supportSpeed`, or attached;
+- the other body is resting or attached, or its surface comes at Jay slower than `supportSpeed`. That speed is the surface's own velocity at the contact points, along the normal into him, not the body's centre speed and not his own motion. A body he rides as it tips or drops away stays support; one flung up into his feet meets him as a body. (Amended at Checkpoint A, T6: with centre speed, a crate tipping under him lost support, and his kinematic body drove it into the rule under it.)
 - the other body isn't held.
 
 The controller then treats the body's top as ground, with the same coyote time and jump rules as a line. Jay's weight (`jayMassKg × g`) goes to his supports as a force at the contact points, split by share of normal impulse. That force is the only load the controller applies. On attached matter it enters the break check through the solver's contact impulse (L4), so a fragile ledge can fail under Jay. No scripted impulse is involved.

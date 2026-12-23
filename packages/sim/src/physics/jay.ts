@@ -29,6 +29,21 @@ export const installJay = (host: Host, opts: PhysicsOptions): void => {
     const sign = isJay(c.getFixtureA()) ? -1 : 1; // the manifold's normal points from A to B
     return { x: sign * wm.normal.x, y: sign * wm.normal.y };
   };
+  /**
+   * How fast the body comes at him where they touch: its surface's velocity there, px/s along the
+   * normal into him (negative: moving away). His own motion is left out: landing on a still body is support.
+   */
+  const closing = (c: Contact, body: Body, n: { x: number; y: number }): number => {
+    const wm = c.getWorldManifold(null);
+    const count = c.getManifold().pointCount;
+    if (!wm || count === 0) return Infinity;
+    let worst = -Infinity;
+    for (let i = 0; i < count; i++) {
+      const v = body.getLinearVelocityFromWorldPoint(wm.points[i]!);
+      worst = Math.max(worst, px(v.x) * n.x + px(v.y) * n.y);
+    }
+    return worst;
+  };
   const otherOf = (c: Contact) => (isJay(c.getFixtureA()) ? c.getFixtureB() : c.getFixtureA());
   const propOf = (f: Fixture) => {
     const d = f.getUserData() as PropData | null;
@@ -63,8 +78,12 @@ export const installJay = (host: Host, opts: PhysicsOptions): void => {
 
   /**
    * Before the solver: a body under him that supports him (decision 5: the normal within the
-   * support angle of up, not held, resting or slower than supportSpeed) takes his weight, not a
-   * kinematic shove, so the contact is off. Everything else meets him as a body.
+   * support angle of up, not held, and resting or closing on him slower than supportSpeed) takes
+   * his weight, not a kinematic shove, so the contact is off. Everything else meets him as a body.
+   * Closing speed is the surface's own velocity where it meets him, along the normal into him,
+   * not its centre's speed: a body flung up at his feet comes at him and hits him, while one he
+   * rides as it tips or drops away doesn't, and still holds him up. Were its contact on, his
+   * kinematic body (infinite mass) would drive it into whatever is under it (T6).
    */
   host.jayPreSolve = (c: Contact): void => {
     const jay = host.jayMatter;
@@ -73,7 +92,7 @@ export const installJay = (host: Host, opts: PhysicsOptions): void => {
     const n = normalIntoJay(c);
     if (!other?.prop || !n) return;
     const v = other.prop.body.getLinearVelocity();
-    const slow = other.prop.mode === "resting" || Math.hypot(px(v.x), px(v.y)) < jay.supportSpeed;
+    const slow = other.prop.mode === "resting" || closing(c, other.prop.body, n) < jay.supportSpeed;
     if (-n.y >= cosSupport() && slow) return c.setEnabled(false);
     // A body too heavy to move (decision 6) doesn't move when he walks into it: he meets it
     // in the report and the controller stops him, so he is inside it by at most one step's
