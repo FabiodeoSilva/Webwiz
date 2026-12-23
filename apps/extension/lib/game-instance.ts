@@ -1,6 +1,6 @@
 import type { PageRef } from "@webwiz/protocol";
 import type { LevelInput, PlatformDensity } from "@webwiz/sim";
-import type { PauseView } from "@webwiz/render";
+import type { CueStyle, PauseView } from "@webwiz/render";
 import type { PlayStatus } from "./play";
 
 // The running game registers itself under this key in the extension's isolated
@@ -38,4 +38,6 @@ export type GameInstance = {
   level(): LevelInput;
   /** Switches the platform-density preset and rescans (the S1 tuning panel). */
   setDensity(density: PlatformDensity): void;
+  /** The grab cue's look (playtest builds: the cue menu, and the lab's rail). */
+  setCueStyle?(style: CueStyle): void;
 };

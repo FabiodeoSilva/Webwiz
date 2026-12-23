@@ -17,7 +17,7 @@ import {
   TARGET_REACH_PX,
   type GrabGranularity,
 } from "@webwiz/content";
-import { createHud, createOutline, jayBody, type DocumentLayer, type InspectCard, type PageBox, type ScreenLayer } from "@webwiz/render";
+import { createHud, createOutline, jayBody, type CueStyle, type DocumentLayer, type InspectCard, type PageBox, type ScreenLayer } from "@webwiz/render";
 import type { Level, Wizard } from "@webwiz/sim";
 
 /** Targets are looked for again when the wizard has moved this far, px, or this long has passed, ms. */
@@ -242,6 +242,10 @@ export const createTargeting = (o: TargetingOptions) => {
     /** Said in the HUD's live region only (the bag's open, take and stow, M2 S2). */
     announce(text: string) {
       hud.announce(text);
+    },
+    /** The grab cue's look (the playtest picker). */
+    setCueStyle(style: CueStyle) {
+      outline.setStyle(style);
     },
     dispose() {
       outline.destroy();

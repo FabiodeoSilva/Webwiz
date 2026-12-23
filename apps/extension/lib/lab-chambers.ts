@@ -1,23 +1,49 @@
-// Playtest-only, data-authored HTML specimens. Nothing here runs physics,
-// creates bespoke colliders or scripts a fracture; the normal adapter reads
-// these elements just as it reads the paint and glyphs on an article.
+// The physics lab's hall (playtest builds only): eleven rooms side by side on one floor,
+// split by low rounded walls that keep each room's debris in and that Jay hops over, so
+// the hall is one continuous walk. Everything here is authored DOM that the normal
+// adapter reads like an article's paint and glyphs; nothing runs physics, creates
+// bespoke colliders or scripts a fracture. What a room tests is drawn in saturated
+// colour and can break; its furniture is pale stone, rounded paint the game keeps whole.
 export const CHAMBERS = [
-  { id:"open", title:"labOpenTitle", instruction:"labOpenInstruction" },
-  { id:"closed", title:"labClosedTitle", instruction:"labClosedInstruction" },
-  { id:"text", title:"labTextTitle", instruction:"labTextInstruction" },
-  { id:"rules", title:"labRulesTitle", instruction:"labRulesInstruction" },
-  { id:"panels", title:"labPanelsTitle", instruction:"labPanelsInstruction" },
-  { id:"frames", title:"labFramesTitle", instruction:"labFramesInstruction" },
-  { id:"images", title:"labImagesTitle", instruction:"labImagesInstruction" },
-  { id:"impact", title:"labImpactTitle", instruction:"labImpactInstruction" },
-  { id:"stress", title:"labStressTitle", instruction:"labStressInstruction" },
+  { id:"open", title:"labOpenTitle", tryKey:"labOpenTry", expectKey:"labOpenExpect" },
+  { id:"closed", title:"labClosedTitle", tryKey:"labClosedTry", expectKey:"labClosedExpect" },
+  { id:"text", title:"labTextTitle", tryKey:"labTextTry", expectKey:"labTextExpect" },
+  { id:"hinges", title:"labHingesTitle", tryKey:"labHingesTry", expectKey:"labHingesExpect" },
+  { id:"letgo", title:"labLetGoTitle", tryKey:"labLetGoTry", expectKey:"labLetGoExpect" },
+  { id:"rules", title:"labRulesTitle", tryKey:"labRulesTry", expectKey:"labRulesExpect" },
+  { id:"panels", title:"labPanelsTitle", tryKey:"labPanelsTry", expectKey:"labPanelsExpect" },
+  { id:"frames", title:"labFramesTitle", tryKey:"labFramesTry", expectKey:"labFramesExpect" },
+  { id:"images", title:"labImagesTitle", tryKey:"labImagesTry", expectKey:"labImagesExpect" },
+  { id:"impact", title:"labImpactTitle", tryKey:"labImpactTry", expectKey:"labImpactExpect" },
+  { id:"stress", title:"labStressTitle", tryKey:"labStressTry", expectKey:"labStressExpect" },
 ] as const;
 export type ChamberId = typeof CHAMBERS[number]["id"];
 type Translate = (key: string) => string;
 type Spec = { tag:"p"|"div"|"hr"|"img"|"span"; at:[number,number]; style?:Partial<CSSStyleDeclaration>; text?:string; name?:string; image?:string };
-const INK = "rgb(49, 82, 63)";
-const PAINT = "rgb(104, 148, 113)";
-const RUST = "rgb(186, 100, 61)";
+
+/** The hall's geometry, document px within the arena. */
+export const HALL = {
+  /** Where the first room starts (clear of the lab's rail). */
+  x: 296,
+  roomWidth: 960,
+  floor: 640, floorThickness: 24,
+  /** The low wall between rooms: keeps rolling debris in, and Jay hops it. */
+  wall: 18, wallHeight: 52,
+  /** The hall's two ends are full height, so nothing leaves it. */
+  endHeight: 640,
+} as const;
+export const hallWidth = () => HALL.x + CHAMBERS.length * HALL.roomWidth + 64;
+export const hallHeight = () => HALL.floor + HALL.floorThickness + 16;
+export const roomX = (i: number) => HALL.x + i * HALL.roomWidth;
+/** The room that holds this document x, or the nearest one. */
+export const roomAt = (x: number): ChamberId => CHAMBERS[Math.max(0, Math.min(CHAMBERS.length - 1, Math.floor((x - HALL.x) / HALL.roomWidth)))]!.id;
+
+// Under test: ink, sage and terracotta. Furniture: stone.
+const STONE = "rgb(214, 207, 192)";
+const STRUCTURE = "rgb(201, 192, 175)";
+const INK = "rgb(42, 47, 69)";
+const PAINT = "rgb(122, 160, 132)";
+const RUST = "rgb(210, 122, 90)";
 // A Commons photograph already present in the repository's captured Toaster
 // fixture. This is the lab page's own image; keep the existing image allowlist.
 export const LAB_IMAGE_SRC = "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a2/Toast-1.jpg/250px-Toast-1.jpg";
@@ -26,87 +52,148 @@ const p = (text:string,x:number,y:number,style:Partial<CSSStyleDeclaration>={}, 
 const solid = (x:number,y:number,w:number,h:number,backgroundColor=PAINT,name?:string):Spec =>
   ({tag:"div",at:[x,y],style:{width:`${w}px`,height:`${h}px`,backgroundColor,border:"0",padding:"0"},...(name?{name}:{})});
 const rule = (x:number,y:number,w:number,h:number,name?:string):Spec =>
-  ({tag:"hr",at:[x,y],style:{width:`${w}px`,height:`${h}px`,backgroundColor:INK,border:"0",padding:"0"},...(name?{name}:{})});
+  ({tag:"hr",at:[x,y],style:{width:`${w}px`,height:`${h}px`,backgroundColor:INK,border:"0",padding:"0",margin:"0"},...(name?{name}:{})});
 const frame = (text:string,x:number,y:number,w:number,h:number,thickness:number,open:boolean,name?:string):Spec =>
   p(text,x,y,{width:`${w}px`,height:`${h}px`,padding:"16px",border:`${thickness}px solid ${INK}`,...(open?{borderTop:"0"}:{}),backgroundColor:"transparent",fontSize:"18px",textAlign:"center"},name);
 const label = (text:string,x:number,y:number):Spec => ({tag:"span",text,at:[x,y],name:"label"});
 const img = (x:number,y:number,w:number,h:number,name:string):Spec =>
   ({tag:"img",at:[x,y],style:{width:`${w}px`,height:`${h}px`,objectFit:"fill",border:"0",padding:"0"},image:LAB_IMAGE_SRC,name});
-const approach = () => solid(60,325,215,12,PAINT,"approach");
-const floor = () => solid(45,570,850,14,PAINT,"floor");
+const shelf = () => solid(45,590,850,14,PAINT,"shelf");
+/** A shelf that isn't under test: rounded paint, which the game keeps whole. */
+const shelfAt = (x:number,y:number,w:number,name:string):Spec =>
+  ({tag:"div",at:[x,y],style:{width:`${w}px`,height:"14px",backgroundColor:STONE,border:"0",padding:"0",borderRadius:"7px"},name});
+/** Where Jay starts each room: not under test, so it stays whole. */
+const approach = () => shelfAt(60,345,215,"approach");
 
+/** A room's specimens, relative to its left edge. */
 const specimens = (id:ChamberId,t:Translate):Spec[] => {
   switch(id) {
     case "open": return [
-      approach(),frame("PIXEL",290,245,168,126,4,true,"shell"),floor(),
-      label(t("labOpenMouth"),292,390),
-      p(t("labTextThrow"),520,360,{fontSize:"19px"},"throw-target"),
+      approach(),frame("PIXEL",290,265,168,126,4,true,"shell"),shelf(),
+      label(t("labOpenMouth"),292,410),
+      p(t("labTextThrow"),540,380,{fontSize:"19px"},"throw-target"),
     ];
     case "closed": return [
-      approach(),frame("PIXEL",290,245,168,126,4,false,"shell"),floor(),
-      label(t("labClosedMouth"),292,390),p(t("labTextThrow"),520,360,{fontSize:"19px"},"throw-target"),
+      approach(),frame("PIXEL",290,265,168,126,4,false,"shell"),shelf(),
+      label(t("labClosedMouth"),292,410),p(t("labTextThrow"),540,380,{fontSize:"19px"},"throw-target"),
     ];
     case "text": return [
-      p("MIXED WIDTHS",195,255,{fontSize:"16px",fontFamily:"Arial"},"small-text"),
-      p("Web wizard letters",340,320,{fontSize:"28px",fontFamily:"Georgia"},"medium-text"),
-      p("TYPOGRAPHY",180,445,{fontSize:"54px",fontWeight:"700"},"large-text"),
-      p("العربية 日本語 café",505,540,{fontSize:"24px"},"shaped-text"),
-      floor(),
+      approach(),
+      p("MIXED WIDTHS",330,285,{fontSize:"16px",fontFamily:"Arial"},"small-text"),
+      p("Web wizard letters",470,350,{fontSize:"28px",fontFamily:"Georgia"},"medium-text"),
+      p("TYPOGRAPHY",200,475,{fontSize:"54px",fontWeight:"700"},"large-text"),
+      p("العربية 日本語 café",560,570,{fontSize:"24px"},"shaped-text"),
+    ];
+    case "hinges": return [
+      approach(),
+      shelfAt(290,390,600,"hinge-shelf"),
+      p("Swing",560,354,{fontSize:"28px",fontFamily:"Georgia"},"swing-a"),
+      p("pendulum",720,354,{fontSize:"28px",fontFamily:"Georgia"},"swing-b"),
+    ];
+    case "letgo": return [
+      approach(),
+      p("TYPES",80,315,{fontSize:"22px",fontWeight:"700",letterSpacing:"0.04em"},"types"),
+      p("White bread, brown bread, rye, sourdough, brioche and bagels all toast differently.",360,480,{width:"420px",fontSize:"19px",lineHeight:"1.5"},"paragraph"),
+      shelfAt(340,600,460,"paragraph-shelf"),
     ];
     case "rules": return [
+      approach(),
       ...[1,2,4,8].flatMap((h,i)=>[
-        label(`${h} px`,155+i*165,270),
-        rule(150+i*165,300,140,h,`rule-${h}`),
+        label(`${h} px`,335+i*150,390),
+        rule(330+i*150,420,120,h,`rule-${h}`),
       ]),
-      rule(260,425,420,2,"long-rule"),floor(),
+      rule(300,560,460,2,"long-rule"),
     ];
     case "panels": return [
-      approach(),solid(290,255,130,95,RUST,"small-panel"),
-      solid(475,280,210,150,PAINT,"large-panel"),
-      solid(730,355,22,135,INK,"vertical-stroke"),floor(),
+      approach(),solid(330,275,130,95,RUST,"small-panel"),
+      solid(515,300,210,150,PAINT,"large-panel"),
+      solid(780,375,22,135,INK,"vertical-stroke"),
     ];
     case "frames": return [
-      approach(),frame("A, B!",290,240,175,135,4,false,"four-sided-frame"),
-      frame("C, D!",600,275,180,155,3,true,"three-sided-frame"),
-      p(t("labTextThrow"),515,480),floor(),
+      approach(),frame("A, B!",320,260,175,135,4,false,"four-sided-frame"),
+      frame("C, D!",620,295,180,155,3,true,"three-sided-frame"),
+      p(t("labTextThrow"),540,520),
     ];
     case "images": return [
-      img(205,270,96,72,"light-image"),img(360,255,220,165,"medium-image"),
-      img(635,275,350,260,"heavy-image"),
-      label("96 × 72",205,345),label("220 × 165",360,425),label("350 × 260",635,540),floor(),
+      approach(),img(320,290,96,72,"light-image"),img(450,275,200,150,"medium-image"),
+      img(660,295,270,200,"heavy-image"),
+      label("96 × 72",320,370),label("200 × 150",450,433),label("270 × 200",660,503),
     ];
     case "impact": return [
-      rule(60,325,195,4,"jump-off"),
+      rule(60,345,195,4,"jump-off"),
       p("Break this landing",325,520,{fontSize:"24px"},"landing-text"),
-      rule(300,650,250,2,"landing-rule"),
-      solid(595,410,115,100,RUST,"wall"),solid(45,730,850,10,PAINT,"floor"),
+      rule(300,600,250,2,"landing-rule"),
+      solid(615,440,115,100,RUST,"wall"),
     ];
     case "stress": return [
-      ...Array.from({length:8},(_,i)=>p("Pixels words letters fragments",205+(i%2)*85,255+i*55,{fontSize:`${18+(i%3)*3}px`},`stress-${i}`)),
-      ...Array.from({length:5},(_,i)=>solid(650+i*45,255+i*65,36,36,RUST,`block-${i}`)),
-      solid(45,760,850,12,PAINT,"floor"),
+      approach(),
+      ...Array.from({length:7},(_,i)=>p("Pixels words letters fragments",300+(i%2)*85,260+i*55,{fontSize:`${18+(i%3)*3}px`},`stress-${i}`)),
+      ...Array.from({length:5},(_,i)=>solid(700+i*45,270+i*65,36,36,RUST,`block-${i}`)),
     ];
   }
 };
 
-export const renderChamber = (arena:HTMLElement,id:ChamberId,t:Translate) => {
-  const doc=arena.ownerDocument;
-  // No game is running yet. The fixture is authored DOM, not modified page
-  // material: after this the same closed-shadow layers do all game draws.
-  const all = [p(t("labSpawn"),65,228,{},"spawn"),...specimens(id,t)];
-  for(const s of all) {
-    const el=doc.createElement(s.tag);
-    el.className=s.name==="label"?"spec-label":`specimen${s.name==="spawn"?" spawn":""}`;
-    el.style.left=`${s.at[0]}px`;
-    el.style.top=`${s.at[1]}px`;
-    if(s.style) Object.assign(el.style,s.style);
-    if(s.name) el.dataset.specimen=s.name;
-    if(s.text) el.textContent=s.text;
-    if(s.image && el instanceof HTMLImageElement) {
-      el.referrerPolicy="no-referrer";
-      el.alt=t("labImageAlt");
-      el.src=s.image;
-    }
-    arena.append(el);
+/** The hall's own structure: ceiling, floor, the walls between rooms with their doorways and sills. */
+/** The hall's structure is stone the game never breaks, as on real pages: rounded paint. */
+const stone = (x: number, y: number, w: number, h: number, name: string, radius: string): Spec =>
+  ({ tag: "div", at: [x, y], style: { width: `${w}px`, height: `${h}px`, backgroundColor: STRUCTURE, border: "0", padding: "0", borderRadius: radius }, name });
+const structure = (): Spec[] => {
+  const { x, roomWidth, floor, floorThickness, wall, wallHeight, endHeight } = HALL;
+  const n = CHAMBERS.length, end = x + n * roomWidth;
+  const out: Spec[] = [
+    stone(x - wall, floor, end - x + 2 * wall, floorThickness, "floor", "6px"),
+    stone(x - wall, floor - endHeight, wall, endHeight, "wall-0", "9px 9px 0 0"),
+    stone(end, floor - endHeight, wall, endHeight, `wall-${n}`, "9px 9px 0 0"),
+  ];
+  for (let i = 1; i < n; i++) out.push(stone(x + i * roomWidth - wall / 2, floor - wallHeight, wall, wallHeight, `wall-${i}`, "9px 9px 0 0"));
+  return out;
+};
+
+const build = (doc: Document, s: Spec, t: Translate, room: string, dx: number): HTMLElement => {
+  const el = doc.createElement(s.tag);
+  el.className = s.name === "label" ? "spec-label" : `specimen${s.name === "spawn" ? " spawn" : ""}`;
+  el.style.left = `${s.at[0] + dx}px`;
+  el.style.top = `${s.at[1]}px`;
+  if (s.style) Object.assign(el.style, s.style);
+  if (s.name) el.dataset.specimen = s.name;
+  el.dataset.room = room;
+  if (s.text) el.textContent = s.text;
+  if (s.image && el instanceof HTMLImageElement) {
+    el.referrerPolicy = "no-referrer";
+    el.alt = t("labImageAlt");
+    el.src = s.image;
+  }
+  return el;
+};
+
+/**
+ * Authors the hall into `arena` (read by the game) and the rooms' backdrops and names
+ * into `decor` (outside the game's content root: drawn, never played). Jay starts in
+ * `start`: its sign is the first paragraph, where the game places him.
+ */
+export const renderHall = (arena: HTMLElement, decor: HTMLElement | null, start: ChamberId, t: Translate) => {
+  const doc = arena.ownerDocument;
+  const first = CHAMBERS.findIndex((c) => c.id === start);
+  arena.append(build(doc, p(t("labSpawn"), 70, 326, {}, "spawn"), t, start, roomX(first)));
+  for (const [i, c] of CHAMBERS.entries())
+    for (const s of specimens(c.id, t)) arena.append(build(doc, s, t, c.id, roomX(i)));
+  for (const s of structure()) arena.append(build(doc, s, t, "hall", 0));
+  if (!decor) return;
+  for (const [i, c] of CHAMBERS.entries()) {
+    const bay = doc.createElement("section");
+    bay.className = `bay${c.id === start ? " start" : ""}`;
+    bay.dataset.room = c.id;
+    bay.style.left = `${roomX(i) + 10}px`;
+    bay.style.top = "16px";
+    bay.style.width = `${HALL.roomWidth - 20}px`;
+    bay.style.height = `${HALL.floor - 16}px`;
+    const num = doc.createElement("span");
+    num.className = "bay-num";
+    num.textContent = String(i + 1).padStart(2, "0");
+    const name = doc.createElement("span");
+    name.className = "bay-name";
+    name.textContent = t(c.title);
+    bay.append(num, name);
+    decor.append(bay);
   }
 };

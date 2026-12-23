@@ -35,6 +35,7 @@ import { installBoot } from "./physics/boot.js";
 export type { Plane } from "./physics/planes.js";
 import { installFields } from "./physics/fields.js";
 import { installLoad } from "./physics/load.js";
+import { installHinges } from "./physics/hinges.js";
 export { PX_PER_M } from "./matter.js";
 export { MAX_HITS, HIT_REPEAT_STEPS } from "./physics/host.js";
 export type { PropMode, PropState, Hit, PropMatter, NewProp, NewAtom, AtomState, MatterState, PieceEvent, StrikeRecord, StrikeResult, PhysicsOptions, FractureGate } from "./physics/host.js";
@@ -52,6 +53,7 @@ export const createPhysics = (opts: PhysicsOptions) => {
   installJay(host, opts);
   installFields(host);
   installLoad(host);
+  installHinges(host);
   installPlanes(host);
   installBoot(host, opts);
   initHost(host, opts);
@@ -120,6 +122,11 @@ export const createPhysics = (opts: PhysicsOptions) => {
           ...(p.matter.sourceSpan?{sourceSpan:{...p.matter.sourceSpan}}:{}) };
       }
       return null;
+    },
+    /** A loose compound's hinge to the page (B2): its pivot (document px), the atom it holds by, and its strength (kg·px/s). */
+    hinge: (id: number): { x: number; y: number; atom: string; strength: number; rope?: number } | null => {
+      const h = host.hinges.get(id);
+      return h ? { x: h.x, y: h.y, atom: h.atom, strength: h.strength, ...(h.rope !== undefined ? { rope: h.rope } : {}) } : null;
     },
     /** Stable-key connections still present in a compound (debug/tests). */
     bonds: (id: number): {a:string;b:string}[] => (host.compounds.get(id)?.bonds ?? []).map(({a,b})=>({a,b})),

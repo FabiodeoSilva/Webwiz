@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { defineConfig } from "wxt";
 
 /**
@@ -18,6 +20,22 @@ const preset = process.env["WEBWIZ_PHYSICS"] ?? "p1";
 if (!(PHYSICS_PRESETS as readonly string[]).includes(preset)) throw new Error(`WEBWIZ_PHYSICS must be p1 or preview, not "${preset}"`);
 const preview = preset === "preview";
 
+/**
+ * The lab's real article (playtest preview builds only): a saved test page from
+ * packages/test-fixtures, scripts already removed, bundled as text into the lab's
+ * Options page. Nothing is fetched; no other build imports it.
+ */
+const LAB_ARTICLE = "virtual:lab-article";
+const labArticle = () => ({
+  name: "webwiz-lab-article",
+  resolveId: (id: string) => (id === LAB_ARTICLE ? `\0${LAB_ARTICLE}` : null),
+  load: (id: string) => {
+    if (id !== `\0${LAB_ARTICLE}`) return null;
+    const html = preview ? gunzipSync(readFileSync(new URL("../../packages/test-fixtures/pages/en/Toaster.html.gz", import.meta.url))).toString("utf8") : "";
+    return `export default ${JSON.stringify(html)};`;
+  },
+});
+
 // The manifest must come out equivalent to the extension doc, Section 3.
 // The permissions gate (tools/gates/permissions.ts) checks the built manifest.
 export default defineConfig({
@@ -31,7 +49,7 @@ export default defineConfig({
       for (let i = infos.length - 1; i >= 0; i--) if (infos[i]!.name === "options") infos.splice(i, 1);
     },
   },
-  vite: () => ({ define: { __PHYSICS_PREVIEW__: JSON.stringify(preview) } }),
+  vite: () => ({ define: { __PHYSICS_PREVIEW__: JSON.stringify(preview) }, plugins: [labArticle()] }),
   // The e2e suite builds a second copy with injected latency into its own folder.
   outDir: process.env["WEBWIZ_OUT_DIR"] ?? ".output",
   manifest: {

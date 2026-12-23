@@ -62,7 +62,7 @@ test("the tuning panel switches the preset live, and the game leaves its keys al
   expect(await gameStatus(serviceWorker, TOASTER)).not.toBeNull();
 });
 
-test("the private physics lab summons the real animated Jay and resets chambers", async ({ context, serviceWorker }) => {
+test("the private physics lab summons the real animated Jay and resets rooms", async ({ context, serviceWorker }) => {
   const page = await context.newPage();
   await page.setViewportSize({ width: 1280, height: 900 });
   const id = new URL(serviceWorker.url()).host;
@@ -89,11 +89,19 @@ test("the private physics lab summons the real animated Jay and resets chambers"
   await page.keyboard.up("d");
   await page.keyboard.press("x");
   await expect(page.locator("#lab-stats")).toContainText("Live");
-  await page.locator("#chamber").selectOption("rules");
+  await page.locator("#rooms li").nth(5).locator("button").click();
+  await expect(page).toHaveURL(/chamber=rules/);
   await expect(page.locator("hr[data-specimen^=rule-]")).toHaveCount(4);
+  await expect(page.locator("#rooms li.here")).toContainText(/Line strength/);
   await expect.poll(async () => !!await status()).toBe(true);
   await page.locator("#summon").click();
   await expect.poll(status).toBeNull();
   await page.locator("#summon").click();
   await expect.poll(async () => !!await status()).toBe(true);
+  // The real article: a saved page's content is the game's content root, and the game scans all of it.
+  await page.locator("#article-link").click();
+  await expect(page).toHaveURL(/article=1/);
+  await expect(page.locator("#mw-content-text .mw-parser-output")).toContainText(/toaster is a small electric appliance/i);
+  await expect(page.locator("#mw-content-text script")).toHaveCount(0);
+  await expect.poll(async () => (await status())?.scan.complete ?? false, { timeout: 20_000 }).toBe(true);
 });

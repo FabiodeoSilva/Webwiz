@@ -108,6 +108,13 @@ export type PiecePhysics = {
   cohesionSpeed: number;
   /** A word smaller than this ink area, px², is as strong as one this size (a floor: tiny words aren't paper). */
   minAreaPx2: number;
+  /** B2: the last attachment edge a blow peels becomes a hinge to the page (P2.md, the ruling on peeling). */
+  weldBreaksTo?: "hinge";
+  /**
+   * B2: the hinge's friction, as a share of the hanging body's own weight about its pivot
+   * (m·g·d): its swing dies out and it comes to rest. 0 or absent: a frictionless pivot.
+   */
+  hingeFriction?: number;
   /** Optional readable spin ceiling for a letter-fracture playtest (rad/s). */
   maxSpinRadS?: number;
   /** Loose glyph bonds also yield to along-word load (impulse per kg, px/s). */
@@ -171,4 +178,7 @@ export const LETTER_PIECE_PHYSICS: PiecePhysics = {
   ...DEFAULT_PIECE_PHYSICS,
   maxSpinRadS: 8,
   looseAxialSpeed: 32,
+  // B2 (the ruling on peeling): a word struck off the page hangs by its far end's edge.
+  weldBreaksTo: "hinge",
+  hingeFriction: 0.03,
 };

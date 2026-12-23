@@ -55,6 +55,7 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
   /** Carry: the prop follows the target (centre, px), arriving at the next step. */
   host.carry = (id: number, x: number, y: number, angle?: number): void => {
     const prop = host.get(id);
+    host.unhook(id); // in his hand: off its hinge at once (B2)
     if (prop.mode !== "carried") {
       // Pick up (Play → Near, ADR-031): in his hand it meets nothing in Play, so it follows
       // the hand without pushing, dragging or waking debris.
@@ -97,6 +98,7 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
   /** Put down (ADR-024, decision 1): a dynamic prop at (x, y) px, still and upright (or at `angle`), to rest where it's placed. */
   host.placeProp = (id: number, x: number, y: number, angle = 0): void => {
     const prop = host.get(id);
+    host.unhookIfMoved(id, x, y, angle); // put somewhere: off its hinge unless turned about its pivot (B2)
     prop.mode = "flying";
     prop.body.setType("dynamic");
     prop.body.setBullet(false);
