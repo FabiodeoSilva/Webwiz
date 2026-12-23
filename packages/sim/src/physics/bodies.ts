@@ -103,6 +103,9 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
     prop.body.setType("dynamic");
     prop.body.setBullet(false);
     prop.body.setTransform({ x: m(x), y: m(y) }, angle);
+    // Its contacts outlive the move, but not their one-way verdicts: a line it was on top
+    // of may be over it now. Judged again where it is put, at the next pre-solve.
+    for (let e = prop.body.getContactList(); e; e = e.next) host.onTop.delete(e.contact);
     host.letGo(prop); // where it is put: Near → Play once its spot is clear (ADR-031)
     prop.body.setLinearVelocity({ x: 0, y: 0 });
     prop.body.setAngularVelocity(0);

@@ -29,7 +29,10 @@ test("PL8: dismissing with matter in Back (and Fore, when a kick puts it there) 
   await gameCall(sw, TOASTER, "placeWizard", { x: r.left + 30, y: r.top + 90 - WIZARD_H });
   await expect.poll(async () => (await status(sw)).props.pieces.live, { timeout: 5000 }).toBeGreaterThan(10);
   const planes = new Set<string>();
-  for (let tries = 0; tries < 16 && !planes.has("back"); tries++) {
+  // Kicks until one puts matter in Back, while there is room left for the fallback's grab
+  // (a new prop is refused once the 30 drawn are taken, as the cap should).
+  const drawn = (s: Awaited<ReturnType<typeof status>>) => s.props.props.reduce((n, p) => n + Math.max(1, p.atoms), 0);
+  for (let tries = 0; tries < 16 && !planes.has("back") && drawn(await status(sw)) < 20; tries++) {
     await page.keyboard.down("ArrowRight");
     await page.waitForTimeout(60);
     await page.keyboard.up("ArrowRight");
@@ -58,7 +61,9 @@ test("PL8: dismissing with matter in Back (and Fore, when a kick puts it there) 
       throw new Error("no long word");
     });
     await gameCall(sw, TOASTER, "placeWizard", { x: word.x, y: word.y - 80 });
-    await expect.poll(async () => (await status(sw)).wizard.onGround).toBe(true);
+    // On the ground after the move: a placement leaves the last step's ground until a step runs.
+    const placedAt = (await status(sw)).steps;
+    await expect.poll(async () => { const s = await status(sw); return s.steps > placedAt + 20 && s.wizard.onGround; }).toBe(true);
     const holesBefore = (await status(sw)).props.holes.boxes.length;
     expect(await gameCall(sw, TOASTER, "grabAt", { x: word.x + word.w / 2, y: word.y + word.h / 2, grain: "word" })).not.toBeNull();
     await expect.poll(async () => (await status(sw)).props.holes.boxes.length).toBe(holesBefore + 1);
@@ -68,7 +73,12 @@ test("PL8: dismissing with matter in Back (and Fore, when a kick puts it there) 
     await expect.poll(async () => (await status(sw)).props.props.every((p) => p.phase !== "carried" && p.phase !== "throwing")).toBe(true);
     const narrow = (await status(sw)).props.props.filter((p) => p.size.w < hole.w - 6 && p.phase === "resting").sort((a, b) => a.size.w - b.size.w)[0];
     expect(narrow, "a prop narrower than the hole").toBeDefined();
-    expect(await gameCall(sw, TOASTER, "placePropAt", { obj: narrow!.obj, x: hole.x + hole.w / 2, y: hole.y - 20 })).toBe(true);
+    // He stood at the word: off to the side, so the prop isn't put down inside him (it would
+    // stay in Fore, in front of him, and pass the hole's line without meeting it: I6).
+    const drop = { x: hole.x + hole.w / 2, y: hole.y - 20 };
+    await gameCall(sw, TOASTER, "placeWizard", { x: hole.x + hole.w + 250, y: hole.y - 80 });
+    await expect.poll(async () => { const w = (await status(sw)).wizard; return w.onGround && Math.abs(w.x - drop.x) > 120; }).toBe(true);
+    expect(await gameCall(sw, TOASTER, "placePropAt", { obj: narrow!.obj, ...drop })).toBe(true);
     await expect.poll(async () => (await status(sw)).props.props.find((p) => p.obj === narrow!.obj)?.plane, { timeout: 5000 }).toBe("back");
     planes.add("back");
   }

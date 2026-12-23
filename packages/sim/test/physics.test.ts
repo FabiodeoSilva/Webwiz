@@ -102,6 +102,24 @@ describe("prop physics (Section 5.8)", () => {
     expect(Math.abs(s.y + s.h / 2 - 500)).toBeLessThan(1.5); // and came to rest on it
   });
 
+  it("a prop put down under a line it was resting on isn't held by that line from below: it rests on the lower line and sleeps", () => {
+    // Found in grab.spec under load: a heading as tall as the line spacing rested on the
+    // upper line, then was put down on the lower one, its top grazing the upper. The
+    // upper contact kept its "on top" verdict across the move, so the line pressed it down
+    // from above and Planck's time of impact woke it every step: it never slept.
+    const p = setup(level([line(474), line(500)]));
+    const id = p.addProp({ kind: "heading", x: 500, y: 400, w: 57, h: 26 })!;
+    p.placeProp(id, 500, 474 - 13);
+    run(p, 120);
+    expect(p.prop(id).sleeping, "rests on the upper line first").toBe(true);
+    p.placeProp(id, 500, 500 - 13);
+    run(p, 120);
+    const s = p.prop(id);
+    expect(Math.abs(s.y + s.h / 2 - 500), "on the lower line").toBeLessThan(1.5);
+    expect(s.sleeping, "asleep").toBe(true);
+    expect(s.mode).toBe("resting");
+  });
+
   it("doesn't drop a prop through the end of a line while it's still over the line (slice 3f)", () => {
     // Found by the tunneling measurement: a prop tipping at a line's end tilts, its
     // lowest corner hangs past the end, below the line, and the one-way rule used to
