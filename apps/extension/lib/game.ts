@@ -44,6 +44,7 @@ import {
   createBag,
   createCombatView,
   createDocumentLayer,
+  createStrain,
   createKeysCard,
   createPauseMenu,
   createPlaceholderWizard,
@@ -497,6 +498,9 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       solidOwner: (box) => play.solidOwner(box),
     });
     disposables.add(() => reactions.dispose());
+    // P2 B3 (preview builds): strain, drawn in the document layer only.
+    const strain = __PHYSICS_PREVIEW__ ? createStrain(layer.root, { win }) : undefined;
+    if (strain) disposables.add(() => strain.destroy());
     const links = createLinkTravel({
       win,
       root: contentRoot(doc) as Element,
@@ -592,6 +596,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       props,
       targeting,
       reactions,
+      ...(strain ? { strain } : {}),
       combat: {
         draw: (frame) => combatView.draw(frame),
         buggedOut: () => targeting.notice(message("combat_buggedOut"), BUGGED_OUT_MS),

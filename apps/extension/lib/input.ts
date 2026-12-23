@@ -94,6 +94,8 @@ export const createKeyInput = (bindings: Readonly<Record<string, Action>>) => {
   return {
     /** The action whose physical press play owns, if any. */
     owns(code: string): boolean { return held.has(code); },
+    /** Whether a key for `action` is down now (B3: a refused lift strains while E is held). */
+    holding(action: Action): boolean { return [...held.values()].includes(action); },
     key(code: string, down: boolean, repeat = false): Action | null {
       const owned = held.get(code);
       if (!down) {

@@ -16,10 +16,11 @@ export const CHAMBERS = [
   { id:"images", title:"labImagesTitle", tryKey:"labImagesTry", expectKey:"labImagesExpect" },
   { id:"impact", title:"labImpactTitle", tryKey:"labImpactTry", expectKey:"labImpactExpect" },
   { id:"stress", title:"labStressTitle", tryKey:"labStressTry", expectKey:"labStressExpect" },
+  { id:"strain", title:"labStrainTitle", tryKey:"labStrainTry", expectKey:"labStrainExpect" },
 ] as const;
 export type ChamberId = typeof CHAMBERS[number]["id"];
 type Translate = (key: string) => string;
-type Spec = { tag:"p"|"div"|"hr"|"img"|"span"; at:[number,number]; style?:Partial<CSSStyleDeclaration>; text?:string; name?:string; image?:string };
+type Spec = { tag:"p"|"div"|"hr"|"img"|"span"|"h2"; at:[number,number]; style?:Partial<CSSStyleDeclaration>; text?:string; name?:string; image?:string };
 
 /** The hall's geometry, document px within the arena. */
 export const HALL = {
@@ -124,6 +125,11 @@ const specimens = (id:ChamberId,t:Translate):Spec[] => {
       p("Break this landing",325,520,{fontSize:"24px"},"landing-text"),
       rule(300,600,250,2,"landing-rule"),
       solid(615,440,115,100,RUST,"wall"),
+    ];
+    case "strain": return [
+      approach(),
+      // Over his 96 kg limit at heading density: about 100,000 px².
+      {tag:"h2",text:"STONE",at:[320,440],style:{fontSize:"150px",fontWeight:"800",lineHeight:"1.1",fontFamily:"Georgia, serif",letterSpacing:"0.02em",margin:"0",padding:"0",border:"0"},name:"monument"},
     ];
     case "stress": return [
       approach(),
