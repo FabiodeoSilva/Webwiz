@@ -522,20 +522,49 @@ describe("ADR-029: Jay meets matter through the solver", () => {
     const s = scene({ boxes: [rule, top], solids: [support], jayX: 925, jayY: support.y - 10 - 40 - 4 });
     const tilt = (p: { w: number; angle: number }) => -p.w * Math.sin(p.angle);
     expect(Math.abs(tilt(s.prop(s.ids[0]!)))).toBeLessThan(0.5); // balanced before he arrives
+    /** How far the top prop's lower corners are into the rule, below its top line (px; the deeper corner). */
+    const sink = () => {
+      const r = s.prop(s.ids[0]!), t = s.prop(s.ids[1]!);
+      const ruleTop = (x: number) => r.y + (x - r.x) * Math.tan(r.angle) - r.h / 2 / Math.cos(r.angle);
+      return Math.max(...[-1, 1].map((side) => {
+        const lx = side * t.w / 2, ly = t.h / 2;
+        const x = t.x + lx * Math.cos(t.angle) - ly * Math.sin(t.angle), y = t.y + lx * Math.sin(t.angle) + ly * Math.cos(t.angle);
+        return y - ruleTop(x);
+      }));
+    };
     for (let i = 0; i < steps(4); i++) {
       s.tick();
       for (const p of s.physics.props()) expect(Math.hypot(p.vx, p.vy)).toBeLessThan(400); // nothing pops
+      // The ruling's bound, every step: his weight reaching the light rule through the crate is at
+      // most 4× the rule's own, and the crate under him isn't shoved by his kinematic body.
+      expect(sink(), `step ${i}: the loaded corner sinks into the rule`).toBeLessThanOrEqual(6);
     }
     expect(groundOf(s.world.wizard)).toMatchObject({ kind: "prop", id: s.ids[1] });
     const r = s.prop(s.ids[0]!);
     const t = s.prop(s.ids[1]!);
     expect(tilt(r)).toBeGreaterThan(30); // the rule's left end is down
-    // The top prop still lies on the rule, not through it: its centre above the rule's top line.
-    // (Not tighter yet: measured at its lower corners, the crate's loaded corner sinks up to 51 px
-    // into the rule. The ruling's 6 px bound waits on the architect: physics.md, "P2 A2, step 2".)
+    // The top prop still lies on the rule: its centre above the rule's top line.
     const ruleTopAt = (x: number) => r.y + (x - r.x) * Math.tan(r.angle) - r.h / 2 / Math.cos(r.angle);
     expect(t.y).toBeLessThan(ruleTopAt(t.x));
     expect(Math.abs(t.x - r.x)).toBeLessThan(r.w / 2);
+  });
+
+  it("decision 5: a body under him that comes up at him meets him as a body; one dropping away is still support", () => {
+    // Support is judged by how fast the surface under his feet comes at him, not by its centre's
+    // speed: T6's crate dropped away under him as its rule tipped, and is support; here the crate
+    // under him is flung straight up into his feet.
+    const crate = { kind: "crate" as const, x: 1000, y: FLOOR - 20, w: 200, h: 40 };
+    const s = scene({ boxes: [crate], jayX: 1000 - WIZ.wizardWidth / 2, jayY: FLOOR - 40 - 4 });
+    for (let i = 0; i < 20; i++) s.tick();
+    expect(groundOf(s.world.wizard)).toMatchObject({ kind: "prop", id: s.ids[0] });
+    for (const c of s.world.contacts) expect(c.impulse, "standing on it: support").toBe(0);
+    s.physics.throwProp(s.ids[0]!, 0, -600);
+    let hit = 0;
+    for (let i = 0; i < 6; i++) {
+      s.tick();
+      for (const c of s.world.contacts) if (c.id === s.ids[0]) hit = Math.max(hit, c.impulse);
+    }
+    expect(hit, "flung up into his feet, it meets him as a body").toBeGreaterThan(0);
   });
 
   it("T7: the same commands give identical traces over two runs", () => {
