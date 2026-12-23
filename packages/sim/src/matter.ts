@@ -17,6 +17,8 @@ export type MatterMaterial = Readonly<{
   loadCapacity: number;
   /** Optional along-bond impulse limit per kg for loose-body fracture. */
   axialSpeed?: number;
+  /** B2: the last attachment edge a blow peels becomes a hinge to the page instead of letting go. */
+  weldBreaksTo?: "hinge";
 }>;
 
 export type MatterFracture =
@@ -56,6 +58,7 @@ export const defaultMatterMaterial = (physics: PropPhysics, tuning: PiecePhysics
     attachmentFloorKg: floor, attachmentSpeed: tuning.attachSpeed,
     bondFloorKg: floor, cohesionSpeed: tuning.cohesionSpeed, loadCapacity: tuning.loadCapacity,
     ...(tuning.looseAxialSpeed !== undefined ? { axialSpeed: tuning.looseAxialSpeed } : {}),
+    ...(tuning.weldBreaksTo !== undefined ? { weldBreaksTo: tuning.weldBreaksTo } : {}),
   };
 };
 
@@ -64,7 +67,8 @@ export const validMatterMaterial = (m: MatterMaterial): boolean =>
   [m.friction, m.restitution, m.attachmentFloorKg, m.bondFloorKg, m.loadCapacity].every((n) => Number.isFinite(n) && n >= 0) &&
   m.restitution <= 1 &&
   [m.attachmentSpeed, m.cohesionSpeed].every((n) => Number.isFinite(n) && n > 0) &&
-  (m.axialSpeed === undefined || (Number.isFinite(m.axialSpeed) && m.axialSpeed > 0));
+  (m.axialSpeed === undefined || (Number.isFinite(m.axialSpeed) && m.axialSpeed > 0)) &&
+  (m.weldBreaksTo === undefined || m.weldBreaksTo === "hinge");
 
 export const validMatterAssembly = (assembly: MatterAssembly): boolean => {
   const f = assembly.fracture;
@@ -89,10 +93,12 @@ export type AttachedEnd = MatterBondEnd & { key: string; attached: boolean; grou
  * What holds atom i to the page (L3): its own attachment, or for a letter its word's: the
  * group's attached atoms, their masses summed (at least the material's floor, once). The members
  * are what crack together when the load is over it; a letter leaves its word only by its bond.
+ * The group's attachment is the sum of its members' edges (B2, peeling): `edges[k]` is member k's
+ * share, by mass.
  */
-export const groupAttachment = (atoms: readonly AttachedEnd[], i: number): { strength: number; members: number[] } => {
+export const groupAttachment = (atoms: readonly AttachedEnd[], i: number): { strength: number; members: number[]; edges: number[] } => {
   const a = atoms[i]!;
-  if (a.group === undefined) return { strength: attachmentStrength(a), members: [i] };
+  if (a.group === undefined) { const s = attachmentStrength(a); return { strength: s, members: [i], edges: [s] }; }
   const members: number[] = [];
   let mass = 0, floor = 0, speed = Infinity;
   for (const [j, b] of atoms.entries()) {
@@ -102,7 +108,8 @@ export const groupAttachment = (atoms: readonly AttachedEnd[], i: number): { str
     floor = Math.max(floor, b.material.attachmentFloorKg);
     speed = Math.min(speed, b.material.attachmentSpeed);
   }
-  return { strength: Math.max(mass, floor) * speed, members };
+  const strength = Math.max(mass, floor) * speed;
+  return { strength, members, edges: members.map((j) => strength * atoms[j]!.mass / mass) };
 };
 
 /** The weaker end limits a heterogeneous bond. Homogeneous P1/P2 is unchanged. */

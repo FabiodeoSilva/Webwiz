@@ -17,7 +17,10 @@ export const installPublication = (host: Host, _opts: PhysicsOptions): void => {
     const ids = runs.map((run, i) => {
       if (i === keep) return c.id;
       const group = run.map((j) => c.atoms[j]!);
-      return host.attachedCompound(group, ox, oy, c.assembly, bondsWithin(c.bonds, group), c.explicit);
+      const id = host.attachedCompound(group, ox, oy, c.assembly, bondsWithin(c.bonds, group), c.explicit);
+      // A pending hinge (B2) goes with the run that holds its atom.
+      if (c.hinge && group.some((a) => a.key === c.hinge!.atom)) { host.compounds.get(id)!.hinge = c.hinge; delete c.hinge; }
+      return id;
     });
     const kept = host.recentre(runs[keep]!.map((j) => c.atoms[j]!));
     c.atoms = kept.atoms;
@@ -50,6 +53,7 @@ export const installPublication = (host: Host, _opts: PhysicsOptions): void => {
     host.looseInJay(host.props.get(c.id)!);
     host.posesAtStepStart.delete(c.id);
     host.pieceEvents.push({ kind: "loose", id: c.id, atoms: c.atoms.map((a) => a.key), ...(batch !== undefined ? { batch } : {}) });
+    host.hang(c);
     return true;
   };
   /** Each run with no attachment left falls loose (L3): a compound whose last attachment broke is loose whole. */

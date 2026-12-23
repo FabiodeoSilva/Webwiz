@@ -34,11 +34,17 @@ describe("B1: a letter is held to the page by its word (L3)", () => {
     const material = defaultMatterMaterial(PROPS, PIECES);
     const letter = (key: string, attached = true) => ({ key, mass: 0.1, h: 18, material, attached, group: "w" });
     const four = [letter("a"), letter("b"), letter("c", false), letter("d")];
-    expect(groupAttachment(four, 1)).toEqual({ strength: Math.max(0.3, material.attachmentFloorKg) * 900, members: [0, 1, 3] });
+    const s3 = Math.max(0.3, material.attachmentFloorKg) * 900;
+    // B2: the group's attachment is the sum of its members' edges, shared by mass.
+    const g = groupAttachment(four, 1);
+    expect({ strength: g.strength, members: g.members }).toEqual({ strength: s3, members: [0, 1, 3] });
+    g.edges.forEach((e) => expect(e).toBeCloseTo(s3 / 3, 9));
+    expect(g.edges.reduce((a, b) => a + b, 0)).toBeCloseTo(s3, 9);
     const heavy = four.map((a) => ({ ...a, mass: 1 }));
     expect(groupAttachment(heavy, 0).strength).toBeCloseTo(3 * 900);
     const { group: _, ...alone } = letter("x");
-    expect(groupAttachment([alone, letter("y")], 0)).toEqual({ strength: Math.max(0.1, material.attachmentFloorKg) * 900, members: [0] });
+    const s1 = Math.max(0.1, material.attachmentFloorKg) * 900;
+    expect(groupAttachment([alone, letter("y")], 0)).toEqual({ strength: s1, members: [0], edges: [s1] });
   });
 
   it("a blow that would crack a letter alone cracks nothing in its word", () => {

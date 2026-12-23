@@ -2,7 +2,7 @@
 // module-level helpers. Each module installs its operations on the host; every call between
 // them goes through it. initHost runs the original initializers in their original order
 // (body creation order is part of determinism), after every module has installed.
-import { World, type Body, type Contact, type Fixture } from "planck";
+import { World, type Body, type Contact, type Fixture, type Joint } from "planck";
 import type { ForceField, JayMatter, PiecePhysics, PropKind, PropPhysics } from "@webwiz/content";
 import type { Accel } from "../fields.js";
 import { SPEED_CAP_EM_S } from "@webwiz/protocol";
@@ -189,7 +189,15 @@ export type Pose = { x: number; y: number; angle: number };
 // (L2). A loose compound splits the same way under its contact impulses.
 /** An atom: its place in its body (lx, ly) and on the page when it was welded there (hx, hy: its home, for reattach). */
 export type Atom = { key: string; lx: number; ly: number; hx: number; hy: number; w: number; h: number; mass: number; attached: boolean; material: MatterMaterial; sourceSolid?: number; sourceSpan?: MatterSourceSpan; group?: string };
-export type Compound = { id: number; body: Body; atoms: Atom[]; loose: boolean; assembly: MatterAssembly; bonds: ResolvedBond[]; explicit: boolean };
+/**
+ * `hinge` (B2, peeling): the attachment edge a blow peeled last, the farthest from it, waiting to
+ * become a revolute joint when this compound comes off the page. `side` is which end of that atom
+ * it holds (-1 its left edge, 1 its right); `strength` is that edge's share of the group's attachment.
+ */
+export type PendingHinge = { atom: string; side: -1 | 1; strength: number };
+export type Compound = { id: number; body: Body; atoms: Atom[]; loose: boolean; assembly: MatterAssembly; bonds: ResolvedBond[]; explicit: boolean; hinge?: PendingHinge };
+/** A loose compound hanging from the page by its last edge (B2): the joint, its static anchor, and what it holds. */
+export type Hinge = { joint: Joint; anchor: Body; atom: string; strength: number; x: number; y: number };
 /**
  * A run of neighbouring words on a line, attached to the page: one static compound
  * (centres and sizes, px; `attached[i]` false for a word whose attachment broke
@@ -288,6 +296,12 @@ export type Host = {
   pieceContact: (contact: Contact) => boolean;
   strikeWithProps: () => void;
   contactLoads: Map<number, { x: number; y: number; jx: number; jy: number; }[]>;
+  /** Loose compounds hanging from the page (B2), by compound id. */
+  hinges: Map<number, Hinge>;
+  /** A compound coming off the page with a pending hinge hangs from it (hinges.ts). */
+  hang: (c: Compound) => void;
+  /** After the solve: each hinge over its strength, or its word taken, lets go (hinges.ts). */
+  checkHinges: () => void;
   splitLoose: (c: Compound, parts: readonly number[][]) => void;
   fractureLoose: () => void;
   atomsOf: (id: number) => AtomState[];
@@ -375,6 +389,7 @@ export const installHost = (host: Host, opts: PhysicsOptions): void => {
     host.bearOnPage();
     host.jayLoad = null;
     host.world.step(FIXED_DT, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
+    host.checkHinges();
     host.settlePlanes();
     host.strikeWithProps();
     host.fractureLoose();
@@ -401,6 +416,7 @@ export const installHost = (host: Host, opts: PhysicsOptions): void => {
 export const initHost = (host: Host, opts: PhysicsOptions): void => {
   host.physics = opts.physics;
   host.rng = opts.rng;
+  host.hinges = new Map();
   host.level = opts.level;
   host.jayLoad = null;
   host.jay = null;

@@ -1,0 +1,131 @@
+// P2 B2, the architect's ruling on peeling: a word's attachment is the sum of its letters'
+// edges. A blow that beats it peels them from the blow's end; with a hinge material the last,
+// the farthest from the blow, becomes a revolute joint to the page at that letter's outer edge,
+// holding that edge's share. The hinge breaking drops the word whole and reports the cut.
+import { describe, expect, it } from "vitest";
+import type { PiecePhysics, PropPhysics } from "@webwiz/content";
+import { seededRng } from "@webwiz/protocol";
+import { PAGE, createPhysics, type FractureGate, type NewAtom, type StrikeRecord } from "../src/index.js";
+import { level } from "./support/movement.js";
+
+const PROPS: PropPhysics = { density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 }, friction: 0.6, restitution: 0, throwSpeedMax: 1400, throwSpin: 6, staticMarginPx: 160, maxStaticBodies: 300, maxDynamicProps: 150, hitSpeedMin: 150 };
+const BASE: PiecePhysics = { maxPieces: 200, zoneHalfW: 260, zoneHalfH: 120, zoneMovePx: 80, attachSpeed: 900, cohesionSpeed: 450, minAreaPx2: 720,
+  neighbourGapEm: 1, kickMass: 2, kickSpeed: 700, kickLift: 0.35, kickReachPx: 7, strikeRestitution: 0.2, strikeFriction: 0.6, hardLandingDropPx: 270, loadCapacity: 200, loadBreakSteps: 6, maxSpinRadS: 8 };
+const HINGED: PiecePhysics = { ...BASE, weldBreaksTo: "hinge" };
+const open: FractureGate = { admissible: { has: () => true }, budget: { bodies: Infinity, atoms: Infinity } };
+const G = 2400, LINE = 400, KEYS = ["a", "b", "c", "d", "e", "f"];
+const LETTER = { w: 10, h: 18, mass: 10 * 18 * 0.8 / (32 * 32) };
+
+/** A six-letter word from x 300 to 360, its letters held by their word (B1). */
+const word = (pieces = HINGED) => {
+  const lv = level({ width: 1000, height: 1000, platforms: [{ x0: 100, x1: 900, y: LINE, blockId: 0, charStart: 0, charEnd: 6, kind: "line" }] });
+  const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: G, rng: seededRng(1), pieces });
+  const atoms: NewAtom[] = KEYS.map((key, i) => ({ key, x: 305 + i * 10, y: LINE + 9, w: 10, h: 18, group: "w" }));
+  physics.addCompound(atoms);
+  return physics;
+};
+type P = ReturnType<typeof word>;
+/** Sideways along the line into its end letter: from the right into f, or from the left into a. */
+const fromRight = (speed: number, mass: number): StrikeRecord => ({ from: { x: 375, y: LINE + 9 }, to: { x: 354, y: LINE + 9 }, v: { x: -speed, y: 0 }, mass });
+const fromLeft = (speed: number, mass: number): StrikeRecord => ({ from: { x: 285, y: LINE + 9 }, to: { x: 306, y: LINE + 9 }, v: { x: speed, y: 0 }, mass });
+const hung = (p: P) => p.compounds().loose.flatMap((id) => { const h = p.hinge(id); return h ? [{ id, ...h }] : []; });
+
+describe("B2: peeling, and the hinge it leaves", () => {
+  it("a blow that beats the word hangs it by the letter farthest from the blow, at that letter's outer edge; mirrored, the other end", () => {
+    const right = word();
+    right.strike(fromRight(700, 1), open);
+    expect(hung(right).map(({ x, y, atom }) => ({ x, y, atom }))).toEqual([{ x: 300, y: LINE + 9, atom: "a" }]);
+    const left = word();
+    left.strike(fromLeft(700, 1), open);
+    expect(hung(left).map(({ x, y, atom }) => ({ x, y, atom }))).toEqual([{ x: 360, y: LINE + 9, atom: "f" }]);
+  });
+
+  it("its strength is that edge's share of the word's attachment, not a letter bond", () => {
+    const p = word();
+    p.strike(fromRight(700, 1), open);
+    // The word's attachment is its floor (720 px² of word density) × attachSpeed; a by-mass share of six equal letters is a sixth.
+    const word0 = Math.max(6 * LETTER.mass, 720 * 0.8 / 1024) * 900;
+    expect(hung(p)[0]!.strength).toBeCloseTo(word0 / 6, 6);
+  });
+
+  it("without the material rule nothing hangs: the word comes off whole", () => {
+    const p = word(BASE);
+    p.strike(fromRight(700, 1), open);
+    expect(p.compounds().loose).toHaveLength(1);
+    expect(hung(p)).toEqual([]);
+  });
+
+  it("hanging, it holds the word's weight and swings below its pivot", () => {
+    const p = word();
+    p.strike(fromRight(700, 1), open);
+    const [h] = hung(p);
+    for (let i = 0; i < 240; i++) p.step(open);
+    expect(p.hinge(h!.id)).not.toBeNull();
+    const at = p.prop(h!.id);
+    expect(Math.hypot(at.x - h!.x, at.y - h!.y)).toBeCloseTo(30, 0); // the centre, half the word from the pivot
+    expect(p.takeEvents().filter((e) => e.kind === "cut")).toEqual([]);
+  });
+
+  it("swings with the period of its own body about the pivot, 2π√(I / m·g·d), within 10%, below 15°", () => {
+    const p = word();
+    p.strike(fromRight(700, 1), open);
+    const [h] = hung(p);
+    // Hang it 10° off straight down, still: pivot to centre is half the word.
+    const d = 30, phi = 10 * Math.PI / 180;
+    p.placeProp(h!.id, h!.x - d * Math.sin(phi), h!.y + d * Math.cos(phi), Math.PI / 2 + phi);
+    // I about the pivot, from the body's own letters: each a 10 × 18 box at 5, 15, … 55 px from it.
+    const I = KEYS.reduce((s, _, i) => s + LETTER.mass * ((LETTER.w ** 2 + LETTER.h ** 2) / 12 + (5 + 10 * i) ** 2), 0);
+    const expected = 2 * Math.PI * Math.sqrt(I / (6 * LETTER.mass * G * d));
+    const swing = (): number => { const at = p.prop(h!.id); return Math.atan2(h!.y - at.y, at.x - h!.x) + Math.PI / 2; };
+    const crossings: number[] = [];
+    let prev = swing(), largest = 0;
+    for (let i = 1; i <= 600; i++) {
+      p.step(open);
+      const now = swing();
+      largest = Math.max(largest, Math.abs(now));
+      if (Math.sign(now) !== Math.sign(prev) && prev !== 0) crossings.push(i - Math.abs(now) / Math.abs(now - prev));
+      prev = now;
+    }
+    expect(p.hinge(h!.id)).not.toBeNull();
+    expect(largest * 180 / Math.PI).toBeLessThan(15);
+    expect(crossings.length).toBeGreaterThan(4);
+    const period = 2 * (crossings.at(-1)! - crossings[0]!) / (crossings.length - 1) / 60;
+    expect(Math.abs(period - expected) / expected).toBeLessThan(0.1);
+  });
+
+  it("over its share the hinge lets go: the cut between its letter and the page, and the word falls", () => {
+    const p = word();
+    p.strike(fromRight(1400, 1), open);
+    const [h] = hung(p);
+    expect(h).toBeDefined();
+    p.takeEvents();
+    p.step(open);
+    expect(p.hinge(h!.id)).toBeNull();
+    expect(p.takeEvents()).toContainEqual({ kind: "cut", a: h!.atom, b: PAGE });
+    const y0 = p.prop(h!.id).y;
+    for (let i = 0; i < 20; i++) p.step(open);
+    expect(p.prop(h!.id).y).toBeGreaterThan(y0 + 5);
+  });
+
+  it("taken in his hand, a hanging word comes off its hinge, with the cut", () => {
+    const p = word();
+    p.strike(fromRight(700, 1), open);
+    const [h] = hung(p);
+    p.takeEvents();
+    p.carry(h!.id, 330, 300);
+    p.step(open);
+    expect(p.hinge(h!.id)).toBeNull();
+    expect(p.takeEvents()).toContainEqual({ kind: "cut", a: "a", b: PAGE });
+  });
+
+  it("healed or removed, the hinge goes with its word: no anchor left, no cut", () => {
+    const p = word();
+    p.strike(fromRight(700, 1), open);
+    const [h] = hung(p);
+    p.takeEvents();
+    p.removeProp(h!.id);
+    p.step(open);
+    expect(hung(p)).toEqual([]);
+    expect(p.takeEvents().filter((e) => e.kind === "cut")).toEqual([]);
+  });
+});

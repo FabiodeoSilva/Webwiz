@@ -251,12 +251,22 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     const events: PieceEvent[] = [];
     let load = total;
     let absorbed = 0;
+    const lx = at.x - px(c.body.getPosition().x);
+    delete c.hinge;
     // A letter's attachment is its word's (L3): the whole group cracks together, or none of it.
+    // Peeling (B2): its edges go from the blow's end; with a hinge material the last, the
+    // farthest from the blow, waits to hold the compound to the page when it comes off.
     const crack = (j: number, left: number): number | null => {
-      const { strength, members } = groupAttachment(atoms.map((x, i) => ({ ...x, attached: attached[i]! })), j);
+      const { strength, members, edges } = groupAttachment(atoms.map((x, i) => ({ ...x, attached: attached[i]! })), j);
       if (left <= strength) return null;
       absorbed += strength;
       for (const i of members) { attached[i] = false; events.push({ kind: "cracked", atom: atoms[i]!.key }); }
+      if (atoms[j]!.material.weldBreaksTo === "hinge") {
+        const far = members.reduce((best, i) => Math.abs(atoms[i]!.lx - lx) > Math.abs(atoms[best]!.lx - lx) ? i : best, members[0]!);
+        const d = atoms[far]!.lx - lx;
+        if (!c.hinge || Math.abs(d) > Math.abs((atoms.find((q) => q.key === c.hinge!.atom)?.lx ?? lx) - lx))
+          c.hinge = { atom: atoms[far]!.key, side: d < 0 ? -1 : 1, strength: edges[members.indexOf(far)]! };
+      }
       return left - strength;
     };
     if (attached[k]) {
@@ -264,7 +274,6 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
       if (rest === null) return { loose: null, taken: load };
       load = rest;
     }
-    const lx = at.x - px(c.body.getPosition().x);
     const cuts: number[] = [];
     const sides = ([-1, 1] as const).filter((dir) => (dir < 0 ? k > 0 : k < atoms.length - 1));
     for (const dir of sides) {
@@ -296,7 +305,8 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     c.bonds=surviving;
     host.pieceEvents.push(...events);
     const mine = runs.findIndex((run) => run.includes(k));
-    host.settleRuns(c, runs, mine);
+    // Hung by settleRuns if its run came off; a run still attached keeps no pending hinge.
+    for (const id of host.settleRuns(c, runs, mine)) delete host.compounds.get(id)?.hinge;
     if (!c.loose) return { loose: null, taken: total };
     // The part of the blow its attachments didn't take, and no more than this free body would take from the striker.
     const free = host.impulseOf(r, at, n, host.bodyAt(c.body, at, n).inv, { x: 0, y: 0 });
