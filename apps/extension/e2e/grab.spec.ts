@@ -42,7 +42,7 @@ const playing = async (page: Page, sw: Worker) => {
 
 const propNow = async (sw: Worker, obj: string) => (await status(sw)).props.props.find((p) => p.obj === obj);
 const restingAt = async (sw: Worker, obj: string) => {
-  await expect.poll(async () => (await propNow(sw, obj))?.phase, { timeout: 15_000 }).toBe("resting");
+  await expect.poll(async () => { const p = await propNow(sw, obj); return p?.phase === "resting" ? "resting" : JSON.stringify([p?.phase, p?.plane, p?.at, p?.size]); }, { timeout: 15_000 }).toBe("resting");
   return (await propNow(sw, obj))!;
 };
 
