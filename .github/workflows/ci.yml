@@ -73,7 +73,7 @@ jobs:
       - name: Build the test extensions (0 ms, 250 ms, playtest hooks)
         run: pnpm --filter @webwiz/extension build:e2e
       - name: End-to-end at 0 ms, the latency core at 250 ms, start-up at 0 ms
-        run: pnpm --filter @webwiz/extension exec playwright test --project e2e --project latency-250-core --project startup
+        run: pnpm --filter @webwiz/extension exec playwright test --project e2e --project latency-250-core --project startup --project preview
       - name: S11 pairwise (affected dependencies)
         if: steps.changed.outputs.anchors == 'true'
         run: pnpm --filter @webwiz/extension exec playwright test --project s11-matrix
@@ -135,7 +135,7 @@ jobs:
         run: pnpm --filter @webwiz/extension build:e2e
       - name: The whole suite at 0 and 250 ms, start-up at both, tunneling, playtest
         if: steps.fresh.outputs.skip != 'true'
-        run: pnpm --filter @webwiz/extension exec playwright test --project e2e --project latency-250 --project startup --project startup-250 --project tunneling --project playtest
+        run: pnpm --filter @webwiz/extension exec playwright test --project e2e --project latency-250 --project startup --project startup-250 --project tunneling --project playtest --project preview
       - name: Wall-clock percentiles, alone on one worker (frame and scan budgets)
         if: steps.fresh.outputs.skip != 'true'
         run: pnpm --filter @webwiz/extension exec playwright test --project timing --workers=1

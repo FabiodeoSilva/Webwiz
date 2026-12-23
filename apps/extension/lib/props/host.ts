@@ -6,7 +6,7 @@ import { blockExtents, createClassifier, graphemeStarts, readPage, type BlockExt
 import { DEFAULT_JAY_MATTER, MAX_SLOPE_DEG, PLANE_LOOK, type GrabGranularity, type JayMatter, type PiecePhysics, type PropPhysics } from "@webwiz/content";
 import { type BlockRef, blockRef, codePointStart, seededRng, type Anchor, type GrabGranted, type Heal, type Item, type ObjectId, type PageRef, type PropSnapshot, type Res, type Rest, type RoomAuthority, type SavedSource, type Settle, type Throw as ThrowMsg } from "@webwiz/protocol";
 import { createDebrisRenderer, createPlaneStage, type DocumentLayer, type PlaneStage, type PageBox, type PageLook, type PropLook, type PropView, type DebrisStats, type DebrisViewport } from "@webwiz/render";
-import { createPhysics, gravityField, type ClassifierRule, type Plane, type FractureGate, type Hit, type Hitter, type Level, type Physics, type Platform, type PropSurface, type Solid, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
+import { DEFAULT_DORMANCY, createPhysics, gravityField, type ClassifierRule, type Plane, type FractureGate, type Hit, type Hitter, type Level, type Physics, type Platform, type PropSurface, type Solid, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
 import { createHoles, type HolesStatus } from "../holes";
 import { createGeometry, type GeometryQuery } from "../geometry";
 import { createGrabHistory, type GrabRecord } from "../grab-history";
@@ -52,6 +52,12 @@ export const STEP_S = 1 / 60;
  * retain their existing policy; they also count when admitting a fracture.
  */
 export const MAX_DRAWN_PROPS = 30;
+/**
+ * ADR-030: dormant atoms the game keeps at most (the owner's decision, 2026-12-23: 2,000).
+ * Past it the oldest dormant island goes home first. Dormant atoms still count as drawn,
+ * so while MAX_DRAWN_PROPS is 30 (until B4) this cap can't be reached in play.
+ */
+export const DORMANT_ATOM_CAP = 2000;
 
 /** "breaking": a live word whose page weld broke, on its way off the page through the room (P1); never in the hands. */
 export type PropPhase = "reaching" | "carried" | "throwing" | "breaking" | "flying" | "settling" | "resting" | "healing";
@@ -140,6 +146,8 @@ export type PropObserver = {
 export type { GrabRecord };
 
 export type PropsStatus = {
+  /** ADR-030: bodies alive, and the loose compounds and atoms held dormant (no bodies). */
+  dormancy: { bodies: number; dormant: number; dormantAtoms: number; islands: number };
   /**
    * Each prop: its centre and angle (document px, radians) while in the simulation, its
    * size, how many characters (graphemes) of text it carries, its sampled style, and
@@ -154,6 +162,8 @@ export type PropsStatus = {
     angle: number | null;
     /** Its plane (ADR-031), null without a body. */
     plane: Plane | null;
+    /** ADR-030: dormant, drawn from its record without a body. */
+    dormant: boolean;
     size: { w: number; h: number };
     chars: number;
     /** Words in it: a live piece's count, 0 for anything else. */
@@ -360,6 +370,10 @@ export type Host = {
   restoreMatter: (requested: readonly Prop[], via?: RestoreCause) => void;
   healPiece: (p: Prop, via?: RestoreCause) => void;
   reclaimFor: (wizard: Wizard, demand: { bodies: number; atoms: number; rects: number; }) => void;
+  /** ADR-030: before the step, the live zone for dormancy; after it, the dormant cap. */
+  dormancyBefore: (wizard: Wizard) => void;
+  dormancyAfter: (wizard: Wizard) => void;
+  dormantCap: number;
   pieceProp: (body: number, atoms: NonNullable<Prop["atoms"]>) => Prop;
   atomView: (word: LiveWord) => PropView;
   absorb: () => void;
@@ -453,6 +467,7 @@ export const createHost = (o: PropsOptions): Host => {
   host.disposed = false;
   /** The drawn-props cap: MAX_DRAWN_PROPS, lowered only by end-to-end tests to reach it quickly. */
   host.drawnCap = MAX_DRAWN_PROPS;
+  host.dormantCap = DORMANT_ATOM_CAP;
   host.pendingPress = null;
   /** While the Store stows the held item (M2 S2), presses are dropped: nothing thrown that's already in the bag. */
   host.handsLocked = false;
@@ -491,6 +506,8 @@ export const createHost = (o: PropsOptions): Host => {
     if (!host.physics && host.level) {
       // The game's one field until spells use the others (P2 A5): gravity, the wizard's.
       host.physics = createPhysics({ level: host.level, physics: o.physics, gravityPx: o.gravityPx, fields: [gravityField(o.gravityPx)], rng: seededRng(1), jay: host.jayMatter, maxSlopeDeg: MAX_SLOPE_DEG, ...(o.pieces ? { pieces: o.pieces } : {}) });
+      // ADR-030: sleeping loose matter gives up its bodies; preview builds only.
+      if (__PHYSICS_PREVIEW__ && o.pieces) host.physics.setDormancy({ ...DEFAULT_DORMANCY, maxDormantAtoms: host.dormantCap });
     }
     return host.physics;
   };

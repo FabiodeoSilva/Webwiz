@@ -979,6 +979,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
             placeWizard: (p: { x: number; y: number }) => play.place(p.x, p.y),
             dropCarried: () => play.drop(),
             setDrawnCap: (n: number) => props.setDrawnCap(n),
+            setDormantCap: (n: number) => props.setDormantCap(n),
             placePropAt: (p: { obj: string; x: number; y: number }) => props.placePropAt(p.obj as never, p.x, p.y),
             setHealAfter: (s: number) => play.setTuning({ ...play.tuning(), healAfter: s }),
             setCombat: (

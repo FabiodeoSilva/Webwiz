@@ -92,6 +92,12 @@ export const installPublication = (host: Host, _opts: PhysicsOptions): void => {
     // No graph, contact, or event is changed until every requested atom and
     // every branch freed by the whole extraction have been admitted together.
     if (requested.size || (bodies > 0 && !host.roomFor(bodies, departing))) return false;
+    // A grab disturbs what lies by it (ADR-030, decision 6): dormant matter there wakes first. A
+    // strike needs no such call: the pieces it frees are awake bodies, and those wake their neighbours.
+    if (host.dormancy) for (const { c } of plans) for (const a of c.atoms) if (keys.includes(a.key)) {
+      const b = host.atomBox(c, a), margin = host.dormancy.wakeMarginPx;
+      host.wakeIn({ x: b.x - a.w / 2 - margin, y: b.y - a.h / 2 - margin, w: a.w + 2 * margin, h: a.h + 2 * margin });
+    }
     for (const { c, runs, bonds } of plans) {
       c.bonds = bonds;
       if (runs.length === 0) host.removeCompound(c.id);

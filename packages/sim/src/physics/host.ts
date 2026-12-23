@@ -56,6 +56,8 @@ export type PropState = {
   /** Where it exists (ADR-031): drawn by plane, and it touches only its own plane. */
   plane: Plane;
   sleeping: boolean;
+  /** ADR-030: dormant, without a body; drawn from its record. */
+  dormant?: true;
 };
 
 /** A prop meeting the page: a platform it landed on, or a solid; x, y on the platform or the solid's face. */
@@ -358,6 +360,11 @@ export type Host = {
   dormantInfo: () => DormantInfo[];
   dormantCompound: (id: number) => { compound: Compound; pose: Pose } | undefined;
   dormantCompounds: () => { compound: Compound; pose: Pose }[];
+  dormantProp: (id: number) => { prop: Omit<Prop, "body">; pose: Pose } | undefined;
+  dormantBounds: (c: Compound) => { x: number; y: number; w: number; h: number };
+  dormantState: (id: number) => PropState | null;
+  awaken: (id: number) => boolean;
+  forgetDormant: (id: number) => boolean;
   jayMatter: JayMatter | null;
   setJayMatter: (next: JayMatter) => void;
   /** The fields the solver's gravity doesn't cover (P2 A5). */

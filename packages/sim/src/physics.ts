@@ -158,8 +158,11 @@ export const createPhysics = (opts: PhysicsOptions) => {
     /** I12 (ADR-031): every body in exactly one plane, its fixtures agreeing with its record; the violations, if any. */
     planeViolations: (): string[] => host.planeViolations(),
     props: (): PropState[] => [...host.props.values()].sort((a, b) => a.id - b.id).map(host.state),
-    prop: (id: number): PropState => host.state(host.get(id)),
+    /** A prop's state; a dormant compound's from its record (ADR-030), `dormant: true`. */
+    prop: (id: number): PropState => host.dormantState(id) ?? host.state(host.get(id)),
     mass: (id: number): number => {
+      const rest = host.dormantCompound(id);
+      if (rest) return rest.compound.atoms.reduce((s, a) => s + a.mass, 0);
       const prop = host.get(id);
       const c = host.compounds.get(id);
       if (c && prop.body.isKinematic()) return c.atoms.reduce((s, a) => s + a.mass, 0);

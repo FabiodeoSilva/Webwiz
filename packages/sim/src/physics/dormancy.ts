@@ -335,6 +335,41 @@ export const installDormancy = (host: Host): void => {
     for (const island of host.dormant.values()) for (const s of island.sleepers) if (s.compound.id === id) return { compound: s.compound, pose: s.pose };
     return undefined;
   };
+  host.dormantProp = (id: number): { prop: Omit<Prop, "body">; pose: Pose } | undefined => {
+    for (const island of host.dormant.values()) for (const s of island.sleepers) if (s.compound.id === id) return { prop: s.prop, pose: s.pose };
+    return undefined;
+  };
+  /** Its atoms' bounds, page px (the same edges a body's fixtures would have). */
+  host.dormantBounds = (c: Compound): Box => {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const a of c.atoms) {
+      const b = host.atomBox(c, a);
+      const cos = Math.abs(Math.cos(b.angle)), sin = Math.abs(Math.sin(b.angle));
+      const hw = (a.w * cos + a.h * sin) / 2, hh = (a.w * sin + a.h * cos) / 2;
+      x0 = Math.min(x0, b.x - hw); x1 = Math.max(x1, b.x + hw); y0 = Math.min(y0, b.y - hh); y1 = Math.max(y1, b.y + hh);
+    }
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  };
+  /** Before anything moves or takes a dormant compound: its whole island wakes. False if it wasn't dormant. */
+  host.awaken = (id: number): boolean => {
+    for (const island of host.dormant.values()) if (island.sleepers.some((s) => s.compound.id === id)) { host.wakeIsland(island.id); return true; }
+    return false;
+  };
+  /** The host restored one dormant compound (heal, L8, dismiss): out of its island's record, nothing woken. */
+  host.forgetDormant = (id: number): boolean => {
+    for (const island of host.dormant.values()) {
+      const i = island.sleepers.findIndex((s) => s.compound.id === id);
+      if (i < 0) continue;
+      const key = keyOf(island.sleepers[i]!.compound);
+      island.sleepers.splice(i, 1);
+      island.supports = island.supports.filter(([a, b]) => a !== key && b !== key);
+      for (const k of [...island.warm.keys()]) if (k.split("|").some((side) => side.startsWith(`${key}#`))) island.warm.delete(k);
+      if (island.sleepers.length === 0) host.dormant.delete(island.id);
+      host.compounds.delete(id);
+      return true;
+    }
+    return false;
+  };
   host.dormantCompounds = (): { compound: Compound; pose: Pose }[] =>
     [...host.dormant.values()].flatMap((i) => i.sleepers.map((s) => ({ compound: s.compound, pose: s.pose })));
 
