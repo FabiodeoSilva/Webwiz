@@ -251,7 +251,6 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     const events: PieceEvent[] = [];
     let load = total;
     let absorbed = 0;
-    const struck = atoms[k]!;
     // A letter's attachment is its word's (L3): the whole group cracks together, or none of it.
     const crack = (j: number, left: number): number | null => {
       const { strength, members } = groupAttachment(atoms.map((x, i) => ({ ...x, attached: attached[i]! })), j);

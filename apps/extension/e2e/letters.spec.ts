@@ -42,7 +42,7 @@ test("B2: a word let go from his hand onto the Types heading breaks nothing, thr
     await gameCall(serviceWorker, TOASTER, "placeWizard", { x: r.left, y: r.bottom + 12 - WIZARD_H });
     await expect.poll(async () => (await status(serviceWorker)).wizard.ground, { timeout: 5000 }).not.toBeNull();
     // A link word the first time; then the same word again, from where it came to rest.
-    const at = obj === null ? await linkPoint(page, []) : (await status(serviceWorker)).props.props.find((q) => q.obj === obj)!.at!;
+    const at: { x: number; y: number } = obj === null ? await linkPoint(page, []) : (await status(serviceWorker)).props.props.find((q) => q.obj === obj)!.at!;
     obj = await gameCall<string | null>(serviceWorker, TOASTER, "grabAt", { x: at.x, y: at.y });
     expect(obj, `run ${run}: a word to hold`).not.toBeNull();
     await expect.poll(async () => (await status(serviceWorker)).props.props.some((q) => q.obj === obj && q.phase === "carried"), { timeout: 5000 }).toBe(true);
