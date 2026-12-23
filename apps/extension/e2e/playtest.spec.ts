@@ -98,4 +98,10 @@ test("the private physics lab summons the real animated Jay and resets rooms", a
   await expect.poll(status).toBeNull();
   await page.locator("#summon").click();
   await expect.poll(async () => !!await status()).toBe(true);
+  // The real article: a saved page's content is the game's content root, and the game scans all of it.
+  await page.locator("#article-link").click();
+  await expect(page).toHaveURL(/article=1/);
+  await expect(page.locator("#mw-content-text .mw-parser-output")).toContainText(/toaster is a small electric appliance/i);
+  await expect(page.locator("#mw-content-text script")).toHaveCount(0);
+  await expect.poll(async () => (await status())?.scan.complete ?? false, { timeout: 20_000 }).toBe(true);
 });

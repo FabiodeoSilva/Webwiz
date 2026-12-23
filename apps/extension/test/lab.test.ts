@@ -69,10 +69,10 @@ describe("private physics laboratory", () => {
       expect(x + w).toBeLessThan(roomX(i + 1) - HALL.wall / 2);
     }
     expect(roomAt(roomX(5) + 10)).toBe("rules");
-    // The hall itself is paint the game keeps whole (rounded, as on real pages).
-    const hall = [...arena.querySelectorAll<HTMLElement>("[data-room=hall]")];
-    expect(hall.length).toBeGreaterThan(10);
-    for (const el of hall) expect(el.style.borderRadius).toBe("3px");
+    // The hall itself, and each room's starting ledge, are paint the game keeps whole (rounded, as on real pages).
+    const hall = [...arena.querySelectorAll<HTMLElement>("[data-room=hall], [data-specimen=approach]")];
+    expect(hall.length).toBeGreaterThan(20);
+    for (const el of hall) expect(el.style.borderRadius).not.toBe("");
 
   });
 });

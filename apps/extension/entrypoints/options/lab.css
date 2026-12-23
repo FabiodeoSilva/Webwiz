@@ -1,48 +1,90 @@
-:root{color-scheme:light;--rail:288px;--ink:#1f2a24;--muted:#6b766e;--line:#e3dfd5;--paper:#fbfaf6;--hall:#ebe6db;--bay:#f6f3ec;--accent:#2f5d47;--lime:#cfe97a;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink)}
+/* The lab: a quiet paper page, one accent (iris, the cue's own violet), stone furniture. */
+:root{
+  color-scheme:light;
+  --rail:280px;
+  --bg:#f3f1ec; --paper:#fffefb; --ink:#23262f; --muted:#7a7c87; --line:#e8e4db;
+  --accent:#5b54d6; --accent-ink:#3f39b0; --accent-soft:#efeefc;
+  font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);
+}
 *{box-sizing:border-box}
-body{margin:0;background:var(--hall)}
-h1,h2,p,ol,dl,dd{margin:0}
+body{margin:0;background:var(--bg)}
+h1,h2,p,ol,ul,dl,dd{margin:0}
+button,select{font:inherit}
 
-/* The rail: everything the lab says, in one column; its foot stays clear for the game's name tag. */
-.rail{position:fixed;z-index:2147483647;inset:0 auto 0 0;width:var(--rail);display:flex;flex-direction:column;gap:18px;padding:22px 20px;background:var(--paper);border-right:1px solid var(--line);overflow-y:auto}
-.rail-head{display:flex;gap:12px;align-items:center}
-.mark{display:grid;place-items:center;width:34px;height:34px;border-radius:9px;background:var(--accent);color:var(--lime);font-size:18px}
-.rail-head h1{font-size:15px;font-weight:650;letter-spacing:-.01em}
-.rail-head p{font-size:12px;color:var(--muted)}
-.rail-label{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:-10px}
-.rooms{list-style:none;padding:0;display:flex;flex-direction:column;gap:1px}
-.rooms button{all:unset;box-sizing:border-box;display:flex;gap:10px;align-items:center;width:100%;padding:6px 10px;border-radius:7px;cursor:pointer;font-size:13px;color:var(--ink)}
-.rooms button:hover{background:#f0ede5}
-.rooms button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.rooms .n{font:11px/1 ui-monospace,monospace;color:var(--muted);width:18px}
-.rooms .dot{margin-left:auto;width:7px;height:7px;border-radius:50%;background:transparent}
-.rooms li.here button{background:#e9f0e0;font-weight:600}
-.rooms li.here .dot{background:var(--accent)}
-.room-card{padding:14px;border-radius:10px;background:#fff;border:1px solid var(--line)}
-.room-card h2{font-size:13px;font-weight:650;margin-bottom:4px}
-.room-card p{font-size:12.5px;color:#46524b}
-.actions{display:flex;gap:8px}
-.actions button{flex:1;font:inherit;font-size:13px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer}
-.actions button:hover{background:#f3f1ea}
-.actions .primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
-.actions .primary:hover{background:#264d3b}
-.field{display:flex;flex-direction:column;gap:6px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
-.field select{font:inherit;font-size:13px;letter-spacing:normal;text-transform:none;font-weight:400;color:var(--ink);padding:7px 9px;border-radius:8px;border:1px solid var(--line);background:#fff}
-.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.stats div{padding:8px 10px;border-radius:8px;background:#f3f1ea}
-.stats dt{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
-.stats dd{font:600 15px/1.2 ui-monospace,monospace;font-variant-numeric:tabular-nums}
-.target{font-size:12px;color:var(--muted);min-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.target strong{color:var(--ink);font-weight:600}
-.keys{font-size:11.5px;line-height:1.6;color:var(--muted);margin-top:auto}
+/* The rail: what to do here first, then where else to go, then the readouts. */
+.rail{position:fixed;z-index:2147483647;inset:0 auto 0 0;width:var(--rail);display:flex;flex-direction:column;gap:12px;
+  padding:20px 16px;background:var(--paper);border-right:1px solid var(--line);overflow-y:auto}
+.brand{display:flex;gap:10px;align-items:center;padding:0 4px}
+.mark{width:28px;height:28px;border-radius:50%;flex:none;
+  background:conic-gradient(from 200deg,#ff6eb4,#9678ff,#50b4ff,#50dca0,#ffbe3c,#ff6eb4);box-shadow:inset 0 0 0 7px var(--paper)}
+.brand h1{font-size:14px;font-weight:650;letter-spacing:-.005em}
+.brand p{font-size:12px;color:var(--muted)}
 
-/* The hall: rooms side by side, scrolled sideways by the game's camera. */
+.card{padding:16px;border-radius:14px;background:var(--accent-soft)}
+.eyebrow{font:600 11px/1 ui-monospace,monospace;color:var(--accent);letter-spacing:.04em;margin-bottom:6px}
+.card h2{font-size:16px;font-weight:650;letter-spacing:-.01em;margin-bottom:10px}
+.steps{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;font-size:13px;line-height:1.45}
+.steps dt{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--accent-ink);padding-top:2px}
+.steps dd{color:#3a3d48}
+.actions{display:flex;gap:8px;margin-top:14px}
+.actions button{flex:1;padding:8px 10px;border-radius:9px;border:0;cursor:pointer;font-size:13px;font-weight:550}
+.actions .quiet{background:var(--paper);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
+.actions .quiet:hover{box-shadow:inset 0 0 0 1px #d3cec3}
+.actions .primary{background:var(--accent);color:#fff}
+.actions .primary:hover{background:var(--accent-ink)}
+.actions button:focus-visible,.rooms button:focus-visible,.article-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+.rooms{list-style:none;padding:0;display:flex;flex-direction:column}
+.rooms button{all:unset;box-sizing:border-box;display:flex;gap:10px;align-items:center;width:100%;padding:4px 8px;border-radius:8px;cursor:pointer;font-size:13px;color:#4a4d58}
+.rooms button:hover{background:#f6f4ef;color:var(--ink)}
+.rooms .n{font:11px/1 ui-monospace,monospace;color:#a5a7b1;width:16px}
+.rooms li.here button{color:var(--accent-ink);font-weight:600}
+.rooms li.here .n{color:var(--accent)}
+.rooms li.here button::after{content:"";margin-left:auto;width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.article-link{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;text-decoration:none;color:var(--ink);font-size:13px;font-weight:550;box-shadow:inset 0 0 0 1px var(--line)}
+.article-link::before{content:"¶";font-family:Georgia,serif;color:var(--accent);font-size:15px}
+.article-link:hover{background:#f6f4ef}
+.article-link.here{background:var(--accent-soft);box-shadow:none;color:var(--accent-ink)}
+
+.foot{margin-top:auto;display:flex;flex-direction:column;gap:10px;padding-top:12px;border-top:1px solid var(--line)}
+.field{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted)}
+.field select{font-size:13px;color:var(--ink);padding:5px 8px;border-radius:8px;border:1px solid var(--line);background:var(--paper)}
+.readout{font-size:12px;color:var(--muted)}
+.readout #fps,.readout #pieces{font:600 13px ui-monospace,monospace;color:var(--ink);font-variant-numeric:tabular-nums}
+.sep{margin:0 4px;color:#c8c5bd}
+.aim{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aim strong{color:var(--ink);font-weight:550}
+.more summary{font-size:12px;color:var(--muted);cursor:pointer}
+.stats{display:grid;grid-template-columns:1fr auto;gap:2px 12px;margin-top:6px;font-size:12px}
+.stats dt{color:var(--muted)}.stats dd{font:12px ui-monospace,monospace;text-align:right}
+.keys{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11.5px;color:var(--muted)}
+.keys kbd{font:600 10.5px/1 ui-monospace,monospace;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:2px 5px;margin-right:4px}
+
+/* The hall: rooms side by side on one floor; the game's camera scrolls it sideways. */
 .hall{position:relative;display:block}
-.decor,.hall article{position:absolute;left:0;top:0;width:100%;height:100%;margin:0}
-.bay{position:absolute;background:var(--bay);box-shadow:inset 0 -60px 80px -60px #d9d2c3}
-.bay.start{background:#f8f6f0}
-.bay-num{position:absolute;right:30px;top:20px;font:600 44px/1 ui-monospace,monospace;color:#e2dccf;letter-spacing:-.03em}
-.bay-name{position:absolute;right:30px;top:70px;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#a49c8b}
+.decor,.hall>article{position:absolute;left:0;top:0;width:100%;height:100%;margin:0}
+.bay{position:absolute;border-radius:18px;background:linear-gradient(#faf8f4,#f6f3ed)}
+.bay-num{position:absolute;left:24px;top:18px;font:600 12px/1 ui-monospace,monospace;color:var(--accent)}
+.bay-name{position:absolute;left:24px;top:34px;font-size:15px;font-weight:600;color:#5b5e69;letter-spacing:-.005em}
 #arena{position:relative;width:100%;height:100%}
-.specimen{position:absolute;margin:0;color:#202422;font:400 18px/1.25 Arial,sans-serif;overflow:visible}
-.spawn{color:var(--accent);font-size:15px;font-weight:600;letter-spacing:.04em}
-.spec-label{color:#8a8576;font:400 12px/1.2 system-ui,sans-serif;position:absolute;margin:0;pointer-events:none}
+.specimen{position:absolute;margin:0;color:var(--ink);font:400 18px/1.25 Arial,sans-serif;overflow:visible}
+.spawn{color:var(--accent);font-size:13px;font-weight:700;letter-spacing:.08em}
+.spec-label{color:#9a9ca6;font:400 12px/1.2 ui-sans-serif,system-ui,sans-serif;position:absolute;margin:0;pointer-events:none}
+
+/* The real article: a plain reading layout for the saved page (no site styles are loaded). */
+.hall.reading{margin-left:calc(var(--rail) + 48px);max-width:900px;padding:32px 0 120px;font:15px/1.65 ui-sans-serif,system-ui,sans-serif;color:#202122}
+.reading h1.title{font:400 30px/1.3 Georgia,"Times New Roman",serif;border-bottom:1px solid #d8d4ca;padding-bottom:6px;margin:0 0 4px}
+.reading .credit{font-size:12px;color:var(--muted);margin-bottom:20px}
+.reading h2{font:400 24px/1.3 Georgia,"Times New Roman",serif;border-bottom:1px solid #d8d4ca;margin:28px 0 10px;padding-bottom:4px}
+.reading h3{font-size:17px;font-weight:700;margin:20px 0 6px}
+.reading p{margin:0 0 12px}
+.reading a{color:#3366cc;text-decoration:none}
+.reading .infobox{float:right;clear:right;width:290px;margin:0 0 16px 24px;border:1px solid #d8d4ca;background:#f8f7f3;font-size:13px;border-collapse:collapse}
+.reading .infobox th,.reading .infobox td{padding:4px 8px;vertical-align:top;text-align:left}
+.reading figure,.reading .thumb{float:right;clear:right;margin:4px 0 14px 20px;max-width:260px;font-size:12.5px;color:#54595d}
+.reading img{max-width:100%;height:auto}
+.reading table{border-collapse:collapse}
+.reading ul,.reading ol{margin:0 0 12px;padding-left:24px}
+.reading .reflist,.reading .references{font-size:12.5px}
+.reading .navbox,.reading .mw-editsection,.reading .hatnote+style{display:none}
+.reading sup{font-size:.7em}

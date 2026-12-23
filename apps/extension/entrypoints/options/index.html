@@ -9,24 +9,34 @@
 </head>
 <body>
   <nav id="rail" class="rail" aria-labelledby="lab-title">
-    <header class="rail-head">
-      <span class="mark" aria-hidden="true">✦</span>
+    <header class="brand">
+      <span class="mark" aria-hidden="true"></span>
       <div><h1 id="lab-title"></h1><p id="lab-subtitle"></p></div>
     </header>
-    <h2 id="rooms-label" class="rail-label"></h2>
-    <ol id="rooms" class="rooms"></ol>
-    <section class="room-card" aria-live="polite">
+
+    <section class="card" aria-live="polite">
+      <p class="eyebrow" id="here-eyebrow"></p>
       <h2 id="here-title"></h2>
-      <p id="here-text"></p>
+      <dl class="steps">
+        <dt id="try-label"></dt><dd id="here-try"></dd>
+        <dt id="expect-label"></dt><dd id="here-expect"></dd>
+      </dl>
+      <div class="actions">
+        <button id="reset" type="button" class="quiet"></button>
+        <button id="summon" type="button" class="primary"></button>
+      </div>
     </section>
-    <div class="actions">
-      <button id="reset" type="button"></button>
-      <button id="summon" type="button" class="primary"></button>
-    </div>
-    <label class="field"><span id="cue-label"></span><select id="cue"></select></label>
-    <dl id="lab-stats" class="stats"></dl>
-    <p class="target"><span id="target-label"></span> <strong id="target"></strong></p>
-    <p id="key-help" class="keys"></p>
+
+    <ol id="rooms" class="rooms"></ol>
+    <a id="article-link" class="article-link" href="?article=1"></a>
+
+    <footer class="foot">
+      <label class="field"><span id="cue-label"></span><select id="cue"></select></label>
+      <p class="readout"><span id="fps">–</span> <span id="fps-label"></span> <span class="sep">·</span> <span id="pieces">–</span> <span id="pieces-label"></span></p>
+      <p class="aim"><span id="target-label"></span> <strong id="target">–</strong></p>
+      <details class="more"><summary id="more-label"></summary><dl id="lab-stats" class="stats"></dl></details>
+      <ul id="keys" class="keys"></ul>
+    </footer>
   </nav>
   <main id="mw-content-text" class="hall">
     <div id="decor" class="decor" aria-hidden="true"></div>
