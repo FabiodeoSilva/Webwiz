@@ -3,7 +3,7 @@ export type CensusBody = Readonly<{ id: number; loose: boolean; atoms: readonly 
 export type CensusEvent =
   | Readonly<{ kind: "loose"; id: number; atoms: readonly string[] }>
   | Readonly<{ kind: "split"; from: number; id: number; atoms: readonly string[] }>
-  | Readonly<{ kind: "cracked" | "cut" }>;
+  | Readonly<{ kind: "cracked" | "cut" | "dormant" | "woken" }>;
 
 export const fractureCensus = (
   originals: readonly string[],
