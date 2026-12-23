@@ -86,6 +86,37 @@ const f1 = (v: number): string => (Math.round(v * 10) / 10).toString();
 export const pathD = (segs: readonly Seg[], warp: (p: Pt) => Pt = (p) => p): string =>
   segs.map((s) => (s.c === "Z" ? "Z" : `${s.c}${s.p.map((q) => { const w = warp(q); return `${f1(w[0])} ${f1(w[1])}`; }).join(" ")}`)).join(" ");
 
+/**
+ * Builds the segments `parsePath` would read from a path written with `pathD`'s 0.1 rounding,
+ * without the string: the legs are drawn fresh each frame (`Number(f1(v))` is `round1(v)`).
+ */
+const round1 = (v: number): number => Math.round(v * 10) / 10 + 0; // + 0: no -0
+const pathOf = () => {
+  const out: Seg[] = [];
+  let cur: Pt = [0, 0];
+  let start: Pt = [0, 0];
+  const at = (p: Pt): Pt => [round1(p[0]), round1(p[1])];
+  const mixp = (a: Pt, b: Pt, u: number): Pt => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+  const b = {
+    M(p: Pt) { cur = start = at(p); out.push({ c: "M", p: [cur] }); return b; },
+    L(p: Pt) { const e = at(p); out.push({ c: "C", p: [mixp(cur, e, 1 / 3), mixp(cur, e, 2 / 3), e] }); cur = e; return b; },
+    Q(q: Pt, p: Pt) { const c = at(q), e = at(p); out.push({ c: "C", p: [mixp(cur, c, 2 / 3), mixp(e, c, 2 / 3), e] }); cur = e; return b; },
+    C(p1: Pt, p2: Pt, p3: Pt) { const e = at(p3); out.push({ c: "C", p: [at(p1), at(p2), e] }); cur = e; return b; },
+    Z() { out.push({ c: "Z", p: [] }); cur = start; return b; },
+    /** As `pathD(segs, warp)` written into the path. */
+    path(segs: readonly Seg[], warp: (p: Pt) => Pt) {
+      for (const s of segs) {
+        if (s.c === "Z") b.Z();
+        else if (s.c === "M") b.M(warp(s.p[0] ?? [0, 0]));
+        else b.C(warp(s.p[0] ?? [0, 0]), warp(s.p[1] ?? [0, 0]), warp(s.p[2] ?? [0, 0]));
+      }
+      return b;
+    },
+    segs: out,
+  };
+  return b;
+};
+
 // --- small 2D helpers (art units, y down) --------------------------------------------------------
 const add2 = (a: Pt, b: Pt): Pt => [a[0] + b[0], a[1] + b[1]];
 const sub2 = (a: Pt, b: Pt): Pt => [a[0] - b[0], a[1] - b[1]];
@@ -108,7 +139,6 @@ const smooth = (x: number): number => {
   const v = clamp(x);
   return v * v * (3 - 2 * v);
 };
-const XY = (p: Pt): string => `${f1(p[0])} ${f1(p[1])}`;
 const DEG = 180 / Math.PI;
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 /** A darker shade of a #rrggbb colour (the far side's limbs). */
@@ -334,26 +364,38 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
         const p = at(s.p[0] ?? [0, 0]);
         ctx.moveTo(p[0], p[1]);
       } else {
-        const [a, b, c] = s.p.map(at) as [Pt, Pt, Pt];
+        const a = at(s.p[0]!), b = at(s.p[1]!), c = at(s.p[2]!);
         ctx.bezierCurveTo(a[0], a[1], b[0], b[1], c[0], c[1]);
       }
     }
     return [x0, y0, x1 - x0, y1 - y0];
   };
+  /** A paint at a shade: its colour string, or its gradient's id. Worked out once each (hundreds of fills a frame). */
+  const paints = new Map<string, { color: string } | { url: string }>();
+  const paintOf = (p: string, shade: number) => {
+    const key = `${p}|${shade}`;
+    let v = paints.get(key);
+    if (!v) {
+      const url = /^url\(#(.+)\)$/.exec(p)?.[1];
+      v = url ? { url } : { color: dark(p, shade) };
+      paints.set(key, v);
+    }
+    return v;
+  };
   const paint = (p: Paint, box4: [number, number, number, number], shade: number, op: "fill" | "stroke", rule: CanvasFillRule) => {
     if (!p) return;
-    const url = /^url\(#(.+)\)$/.exec(p)?.[1];
-    if (!url) {
+    const v = paintOf(p, shade);
+    if ("color" in v) {
       if (op === "fill") {
-        ctx.fillStyle = dark(p, shade);
+        ctx.fillStyle = v.color;
         ctx.fill(rule);
       } else {
-        ctx.strokeStyle = dark(p, shade);
+        ctx.strokeStyle = v.color;
         ctx.stroke();
       }
       return;
     }
-    const g = gradient(url, shade);
+    const g = gradient(v.url, shade);
     const [x, y, w, h] = box4;
     if (!g || !(w > 1e-6 && h > 1e-6)) return;
     // The path is fixed where it was traced; the gradient is laid out over its bounding box.
@@ -429,8 +471,17 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
         return pass;
     }
   };
+  /** A part's style over its parent's: fixed by the art, so merged once per part, not each frame. */
+  const merged = new WeakMap<Style, WeakMap<Art, Style>>();
+  const styleIn = (parent: Style, a: Art): Style => {
+    let byArt = merged.get(parent);
+    if (!byArt) merged.set(parent, (byArt = new WeakMap()));
+    let style = byArt.get(a);
+    if (!style) byArt.set(a, (style = { ...parent, ...a.style }));
+    return style;
+  };
   const drawArt = (a: Art, pass: Pass): void => {
-    const style = { ...pass.style, ...a.style };
+    const style = styleIn(pass.style, a);
     if (a.tag === "path") {
       shape(a.segs, style, pass);
       return;
@@ -452,7 +503,8 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
   };
 
   // Legs: drawn fresh each frame from the IK joints, in his own paints.
-  const legStyle = (over: Partial<Style>): Style => ({ ...BASE, ...top.style, ...over });
+  const topStyle: Style = { ...BASE, ...top.style };
+  const legStyle = (over: Partial<Style>): Style => ({ ...topStyle, ...over });
   const drawLeg = (near: boolean, hip: Pt, f: Measure["foot"]["l"], rf: Measure["foot"]["l"]) => {
     const fac = near ? 1 : 0.88;
     const shade = near ? 0 : 0.12;
@@ -480,9 +532,9 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
     const sl = add2(topAt, mul2(n2, wS));
     const sr = add2(topAt, mul2(n2, -wS));
     const pass = { warp: ident, shade };
-    const d = (s: string, st: Partial<Style>) => shape(parsePath(s), legStyle(st), pass);
-    d(`M${XY(hl)} L${XY(mix2(hl, kl, 0.74))} Q${XY(kl)} ${XY(mix2(kl, sl, 0.4))} L${XY(sl)} L${XY(sr)} L${XY(mix2(sr, kr, 0.6))} Q${XY(kr)} ${XY(mix2(kr, hr, 0.27))} L${XY(hr)}Z`, { fill: "url(#skin)", width: 7.4 });
-    const hairs: string[] = [];
+    const d = (segs: Seg[], st: Partial<Style>) => shape(segs, legStyle(st), pass);
+    d(pathOf().M(hl).L(mix2(hl, kl, 0.74)).Q(kl, mix2(kl, sl, 0.4)).L(sl).L(sr).L(mix2(sr, kr, 0.6)).Q(kr, mix2(kr, hr, 0.27)).L(hr).Z().segs, { fill: "url(#skin)", width: 7.4 });
+    const hairs = pathOf();
     for (const [a, b, nn, spots] of [
       [hip, knee, n1, [[0.63, -0.47], [0.78, 0.44], [0.91, -0.17]]],
       [knee, topAt, n2, [[0.16, 0.37], [0.48, -0.48], [0.78, 0.2]]],
@@ -490,10 +542,10 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
       for (const [t, across] of spots) {
         const at = add2(mix2(a, b, t), mul2(nn, wK * across));
         const end = add2(at, mul2(norm2(sub2(b, a)), near ? 7 : 5));
-        hairs.push(`M${XY(at)} Q${XY(add2(mix2(at, end, 0.5), mul2(nn, 1.1)))} ${XY(end)}`);
+        hairs.M(at).Q(add2(mix2(at, end, 0.5), mul2(nn, 1.1)), end);
       }
     }
-    shape(parsePath(hairs.join(" ")), legStyle({ fill: null, stroke: near ? "#a06943" : "#845231", width: near ? 3.8 : 3.2, cap: "round" }), { warp: ident, shade: 0 });
+    shape(hairs.segs, legStyle({ fill: null, stroke: near ? "#a06943" : "#845231", width: near ? 3.8 : 3.2, cap: "round" }), { warp: ident, shade: 0 });
     const w = (q: Pt): Pt => add2(ankle, local(q));
     const first = FOOT[0]?.p[0] ?? [0, 0];
     const last = FOOT[FOOT.length - 1];
@@ -501,13 +553,14 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
     const right = w(last?.p[last.p.length - 1] ?? [0, 0]);
     const slc = add2(mix2(sl, left, 0.57), mul2(n2, (3 * Math.abs(flex)) / 39));
     const src = mix2(sr, right, 0.57);
-    const sock = parsePath(`M${XY(sl)} Q${XY(slc)} ${XY(left)} ${pathD(FOOT.slice(1), w)} Q${XY(src)} ${XY(sr)}Z`);
+    const sock = pathOf().M(sl).Q(slc, left).path(FOOT.slice(1), w).Q(src, sr).Z().segs;
     shape(sock, legStyle({ fill: "url(#sock)", width: near ? 8.2 : 7.4 }), pass);
     ctx.save();
     trace(sock, ident);
     ctx.clip();
-    const band = (a: number, b: number) => `M${XY(mix2(sl, left, a))} L${XY(mix2(sr, right, a))} L${XY(mix2(sr, right, b))} L${XY(mix2(sl, left, b))}Z`;
-    d(`${band(0.1, 0.31)} ${band(0.47, 0.68)}`, { fill: near ? "#f3268d" : "#db1f79", stroke: null });
+    const bands = pathOf();
+    for (const [a, b] of [[0.1, 0.31], [0.47, 0.68]] as const) bands.M(mix2(sl, left, a)).L(mix2(sr, right, a)).L(mix2(sr, right, b)).L(mix2(sl, left, b)).Z();
+    d(bands.segs, { fill: near ? "#f3268d" : "#db1f79", stroke: null });
     ctx.restore();
     shape(FOOT_SHINE, legStyle({ fill: "url(#sock-shine)", stroke: null }), { warp: w, shade: 0 });
     shape(FOOT_LINE, legStyle({ fill: null, width: 4.3 }), { warp: w, shade: 0 });
@@ -601,7 +654,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
       drawLeg(true, [205 + hipX, 843 + bob], m.foot.l, r.foot.l);
       ctx.translate(hipX, bob);
       rotAbout(lean, 223, 843);
-      const base: Pass = { warp: ident, shade: 0, style: { ...BASE, ...top.style } };
+      const base: Pass = { warp: ident, shade: 0, style: topStyle };
       const armAngles = (side: Side): [number, number] => {
         const [up, el] = m.arm[side];
         const [rup, rel] = r.arm[side];
