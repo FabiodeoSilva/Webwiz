@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { claimLoose, createLedger } from "../lib/ledger";
+import { claimLoose, createLedger, pieceObj } from "../lib/ledger";
 import { letterAtoms, type LiveWord } from "../lib/pieces";
 import { recordSource, sourceIntact } from "../lib/source";
 
@@ -46,7 +46,7 @@ describe("P2 measured glyph sources", () => {
     ]);
     expect(atoms.every((a) => sourceIntact(a.source, 0))).toBe(true);
     const ledger = createLedger();
-    expect(claimLoose(ledger, new Map(atoms.map((a) => [a.key, a])), "piece:1", [atoms[1]!.key])).toHaveLength(1);
+    expect(claimLoose(ledger, new Map(atoms.map((a) => [a.key, a])), pieceObj(1), [atoms[1]!.key])).toHaveLength(1);
     expect(ledger.claim("bag", [live.interval])).toBe(false);
     expect(ledger.claim("other-letter", [atoms[0]!.interval])).toBe(true);
   });

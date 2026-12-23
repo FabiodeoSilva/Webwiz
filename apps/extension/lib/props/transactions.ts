@@ -5,7 +5,7 @@
 // through the same option. Records carry data only: no DOM objects, no page text.
 import type { ObjectId } from "@webwiz/protocol";
 import type { PageBox } from "@webwiz/render";
-import type { Interval } from "../ledger";
+import { matterKey, type Interval } from "../ledger";
 import type { LiveWord } from "../pieces";
 import type { Host, Prop } from "./host";
 
@@ -92,7 +92,7 @@ export const sourcesOf = (host: Host, props: readonly Prop[], spans?: ReadonlyMa
       }));
     }
     const span = spans?.get(p) ?? host.targetSpan(p.target, p.outside) ?? null;
-    return [{ key: `prop:${p.obj}`, span, owner: owner(span), masked: masked(p.hole), drawn: p.view !== null ? "view" : "none" }];
+    return [{ key: matterKey(p.obj, span), span, owner: owner(span), masked: masked(p.hole), drawn: p.view !== null ? "view" : "none" }];
   });
 };
 

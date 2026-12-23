@@ -3,6 +3,18 @@
 import { createSourceOwnership, sourceOverlap, type MatterSourceSpan, type MatterSourceOwnership } from "@webwiz/sim";
 
 export type Interval = MatterSourceSpan;
+
+/**
+ * One ownership path (P2 A4): the ledger's owner is the prop's object id, for a grabbed or
+ * thrown prop and a loose piece alike, and matter is keyed by its source's start.
+ */
+export const LOCAL_OBJECT_PREFIX = "l:";
+/** A loose body's prop, and so its claim's owner. */
+export const pieceObj = (body: number) => `${LOCAL_OBJECT_PREFIX}w${body}`;
+/** A source's key: its block and start, as a live word's (pieces) and a grabbed word's. */
+export const sourceKey = (span: Interval) => `${span.block}:${span.start}`;
+/** A prop's matter key: its source's, or, with no source on this page (an arrival, the rest of the page), its own. */
+export const matterKey = (obj: string, span: Interval | null | undefined) => (span ? sourceKey(span) : `prop:${obj}`);
 export type Ledger = MatterSourceOwnership;
 export const createLedger = createSourceOwnership;
 

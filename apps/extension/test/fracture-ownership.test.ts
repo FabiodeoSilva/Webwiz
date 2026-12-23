@@ -5,7 +5,8 @@ import { DEFAULT_PIECE_PHYSICS, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING } from "@we
 import { seededRng } from "@webwiz/protocol";
 import { buildLevel, createPhysics } from "@webwiz/sim";
 import { createLedger, claimGrab, type LiveAtom } from "../lib/ledger";
-import { createPieces, pieceOwner } from "../lib/pieces";
+import { createPieces } from "../lib/pieces";
+import { pieceObj } from "../lib/ledger";
 import { publishBody } from "../lib/fracture";
 
 // Two occurrences of the same fingerprint. Offsets are UTF-16 code units;
@@ -64,7 +65,7 @@ const check = (s: Harness, absent: ReadonlySet<string> = new Set(), grabbed: Rea
     else expect(s.pieces.wordsOf(id)).toEqual([]);
     for (const key of keys) {
       expect(actual.has(key), `duplicate body atom ${key}`).toBe(false);
-      actual.set(key, isLoose ? pieceOwner(id) : null);
+      actual.set(key, isLoose ? pieceObj(id) : null);
     }
   }
   expect([...actual.keys()].sort()).toEqual(atoms.filter((atom) => !absent.has(atom.key)).map((a) => a.key).sort());
@@ -134,8 +135,8 @@ describe("fracture transaction conserves source identities", () => {
       { kind: "split", from: parent, id: 99, atoms: [keys[1]!] },
     ]);
     expect(change.refused).toEqual([]);
-    expect(unitOwners(s, atoms[0]!)).toEqual(Array(5).fill(pieceOwner(parent)));
-    expect(unitOwners(s, atoms[1]!)).toEqual(Array(4).fill(pieceOwner(99)));
+    expect(unitOwners(s, atoms[0]!)).toEqual(Array(5).fill(pieceObj(parent)));
+    expect(unitOwners(s, atoms[1]!)).toEqual(Array(4).fill(pieceObj(99)));
     const masks = new Map<number, string>();
     const closed: string[] = [];
     const published = publishBody(change.loosened[0]!.words, {

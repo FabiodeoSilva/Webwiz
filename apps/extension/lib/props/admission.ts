@@ -4,7 +4,7 @@ import { anchorAt, elementOf, liftableAt, liftableAtAnchor, wikiPath, textStyleO
 import { ABILITIES, EDITION_NAMESPACES, type GrabGranularity } from "@webwiz/content";
 import { isImageSrc, savedSource, type GrabGranted, type Item, type ObjectId, type PropSnapshot, type SavedSource } from "@webwiz/protocol";
 import { createPropView, isImageUrl, setPageLook, type PageBox } from "@webwiz/render";
-import { claimGrab } from "../ledger";
+import { claimGrab, matterKey } from "../ledger";
 import { publishMatter } from "../matter-publication";
 import { captureGrabSource } from "../source";
 import { imageLiftable, imageMassKg } from "../image-weight";
@@ -336,7 +336,7 @@ export const installAdmission = (host: Host, o: PropsOptions): void => {
             ? {x:prop.target.box.x+prop.target.box.w/2,y:prop.target.box.y+prop.target.box.h/2}
             : w?host.carryAt(w,prop):{x:0,y:0};
           const body=p.addProp({kind:prop.snapshot.kind,x:at.x,y:at.y,w:prop.size.w,h:prop.size.h,
-            matter:{key:`prop:${prop.obj}`,...(span?{sourceSpan:span}:{})}});
+            matter:{key:matterKey(prop.obj,span),...(span?{sourceSpan:span}:{})}});
           if (body===null) return null;
           tx.undo(()=>p.removeProp(body));
           const view=createPropView(o.layer,host.lookOf(prop));

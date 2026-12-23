@@ -240,3 +240,12 @@ Still a full search, by ruling 4 on #203: `anchorAt`, for a grab and for saved a
   - Sleeping props stay put under a push past friction.
   - Jay is pushed in the air, and stands still with vy 0 under a pull down.
   - Plants that fail these tests: a double force on loose words, waking sleepers, swapped gravity axes, no grounded guard, the box's far edge inclusive, no core, the swirl's sign.
+
+## P2 A4: ordinary props on the matter path (2026-12-22)
+
+One ownership path: a grabbed or thrown prop and a loose piece go through the same ledger, keys and publication.
+
+- **Owner.** The ledger's owner is the prop's object id for both kinds (`ledger.ts`). A grab claims for its `l:pN` before the room answers. A loose body claims for its piece's `l:wN` (`pieceObj`). Before, a piece claimed for `piece:N` and its prop was `l:wN`, so a fracture commit named an owner that was not one of its objects. That broke invariant 2a, and no test saw it: nothing fed a real fracture's records to the invariants.
+- **Keys.** Matter is keyed by its source's start (`sourceKey`: block and start), for a live word, a loose piece and a grabbed word alike. Only a prop with no source on this page uses `prop:<obj>`: an arrival from another page, or a grab outside the article. The solver refuses a duplicate matter key, which becomes a second guard of L1: a source held by a prop can't also be live.
+- **Publication.** Both kinds publish in one `publishMatter` transaction (hole, body, view, each undone in reverse on a refusal), and both record a `publish` transaction with their sources. The room's grant (ADR-011) stays the one extra step for an ordinary prop, because it is a saved item; a piece is ephemeral and never asks.
+- **Test.** E2e builds keep the transaction records (`transactions` hook, at most 5,000). The kick test in `pieces.spec.ts` checks a real fracture's records against every invariant (#206). A plant that puts back the `piece:N` owner fails the test with "owned by piece:15, not l:w15".
