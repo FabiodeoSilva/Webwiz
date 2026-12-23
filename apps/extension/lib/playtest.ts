@@ -31,6 +31,25 @@ export const mountPlaytestTools = (o: {
     copy: (text) => o.win.navigator.clipboard.writeText(text),
   });
   const inspector = createLevelInspector(o.documentRoot, () => o.play.level());
+  // Frames per second, top left of the screen layer: the mean over the last half second and
+  // its slowest frame (playtest builds only; the owner's ask after playtest α).
+  const meter = o.doc.createElement("div");
+  meter.setAttribute("style", "position:fixed;left:8px;top:8px;z-index:2147483647;pointer-events:none;" +
+    "font:12px/1.3 ui-monospace,monospace;color:#fff;background:rgba(0,0,0,.65);padding:3px 6px;border-radius:4px");
+  o.screenRoot.append(meter);
+  let last = 0, since = 0, frames = 0, worst = 0, raf = 0;
+  const tick = (now: number): void => {
+    if (last > 0) { frames++; worst = Math.max(worst, now - last); }
+    last = now;
+    if (since === 0) since = now;
+    if (now - since >= 500) {
+      meter.textContent = `${Math.round(frames * 1000 / (now - since))} ${t("playtestFps")} · ${t("playtestWorstFrame")} ${Math.round(worst)} ${t("playtestMs")}`;
+      since = now; frames = 0; worst = 0;
+    }
+    raf = o.win.requestAnimationFrame(tick);
+  };
+  raf = o.win.requestAnimationFrame(tick);
+  o.disposables.add(() => { o.win.cancelAnimationFrame(raf); meter.remove(); });
   o.disposables.add(() => {
     panel.destroy();
     inspector.destroy();

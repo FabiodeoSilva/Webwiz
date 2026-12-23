@@ -27,6 +27,18 @@
     "message": "This door stays shut: the wizard walks into pages, not special pages, media files or editing.",
     "description": "Toast when the player uses a link the game won't follow: a special page, a media file, or an editing or account link (Section 5.13; ADR-024, decision 7)."
   },
+  "playtestFps": {
+    "message": "fps",
+    "description": "Playtest builds only: unit after the frames-per-second count in the corner meter."
+  },
+  "playtestWorstFrame": {
+    "message": "slowest frame",
+    "description": "Playtest builds only: label before the slowest frame's time, in milliseconds, in the corner meter."
+  },
+  "playtestMs": {
+    "message": "ms",
+    "description": "Playtest builds only: milliseconds, after the slowest frame's time in the corner meter."
+  },
   "tuningTitle": {
     "message": "Tuning (S1 playtest)",
     "description": "S1 playtest build only: the tuning panel."
