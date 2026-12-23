@@ -5,7 +5,7 @@
 // pendulum from breaking, not a scripted prop); its letter bonds stay its own (L3). The hinge
 // lets go when its reaction passes its share, or when he takes the word: the word drops whole and
 // the cut between that atom and the page is reported.
-import { RevoluteJoint } from "planck";
+import { RevoluteJoint, RopeJoint } from "planck";
 import { PX_PER_M } from "../matter.js";
 import { FIXED_DT } from "../world.js";
 import { type Compound, type Hinge, type Host, m, px } from "./host.js";
@@ -26,7 +26,19 @@ export const installHinges = (host: Host): void => {
     if (!joint) { host.world.destroyBody(anchor); return; }
     host.hinges.set(c.id, { joint, anchor, atom, strength, x, y });
   };
+  /** B2 rope (authored only): join a loose compound by its atom `atom`'s centre to the page at (x, y), at most `length` px apart. */
+  const tie = (c: Compound, atom: string, strength: number, x: number, y: number, length: number): void => {
+    const a = c.atoms.find((q) => q.key === atom);
+    if (!a) return;
+    const anchor = host.world.createBody({ type: "static", position: { x: m(x), y: m(y) } });
+    const joint = host.world.createJoint(new RopeJoint({ bodyA: anchor, bodyB: c.body, collideConnected: false, maxLength: m(Math.max(0.01, length)),
+      localAnchorA: { x: 0, y: 0 }, localAnchorB: { x: m(a.lx), y: m(a.ly) } }));
+    if (!joint) { host.world.destroyBody(anchor); return; }
+    host.hinges.set(c.id, { joint, anchor, atom, strength, x, y, rope: length });
+  };
   host.hang = (c: Compound): void => {
+    const r = c.assembly.rope, held = r && c.atoms.find((q) => q.key === r.atom);
+    if (r && held && c.loose && !c.hinge) { tie(c, r.atom, r.strength, held.hx, held.hy, r.lengthPx); return; }
     const h = c.hinge;
     delete c.hinge;
     const a = h && c.atoms.find((q) => q.key === h.atom);
@@ -56,13 +68,15 @@ export const installHinges = (host: Host): void => {
   host.unhookIfMoved = (id: number, x: number, y: number, angle: number): void => {
     const h = host.hinges.get(id);
     if (!h) return;
-    const b = (h.joint as RevoluteJoint).getLocalAnchorB(), cos = Math.cos(angle), sin = Math.sin(angle);
+    const b = (h.joint as RevoluteJoint | RopeJoint).getLocalAnchorB(), cos = Math.cos(angle), sin = Math.sin(angle);
     const at = { x: x + px(b.x * cos - b.y * sin), y: y + px(b.x * sin + b.y * cos) };
-    if (Math.hypot(at.x - h.x, at.y - h.y) > 1) host.unhook(id);
+    // A rope holds anywhere within its length; a hinge only at its pivot.
+    if (Math.hypot(at.x - h.x, at.y - h.y) > (h.rope ?? 0) + 1) host.unhook(id);
   };
   host.repin = (h: Hinge, parts: readonly Compound[]): void => {
     const c = parts.find((q) => q.atoms.some((a) => a.key === h.atom));
-    if (c) pin(c, h.atom, h.strength, h.x, h.y);
+    if (c && h.rope !== undefined) tie(c, h.atom, h.strength, h.x, h.y, h.rope);
+    else if (c) pin(c, h.atom, h.strength, h.x, h.y);
   };
   host.checkHinges = (): void => {
     for (const [id, h] of [...host.hinges]) {

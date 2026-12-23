@@ -47,7 +47,15 @@ export type MatterAssembly = Readonly<{
   bonds?: readonly MatterBond[];
   /** Opt into actual fixture contact geometry instead of a filled bounds proxy. */
   geometry?: "fixtures";
+  /**
+   * B2 rope (the architect's ruling: authored data only in Season 0; nothing on the page
+   * creates one). Once loose, the assembly hangs from the page by its atom `atom`, at that
+   * atom's home centre, on a rope at most `lengthPx` long: a maximum distance, no stiffness.
+   * Over `strength` (kg·px/s a step, as a hinge's) it lets go with the cut.
+   */
+  rope?: MatterRope;
 }>;
+export type MatterRope = Readonly<{ atom: string; lengthPx: number; strength: number }>;
 export const progressiveMatter = (): MatterAssembly => ({ fracture: { mode: "progressive" }, propKind: "word" });
 
 /** Compatibility defaults for P1/P2. Hosts can supply any material instead. */
@@ -72,7 +80,9 @@ export const validMatterMaterial = (m: MatterMaterial): boolean =>
 
 export const validMatterAssembly = (assembly: MatterAssembly): boolean => {
   const f = assembly.fracture;
-  return (assembly.geometry === undefined || assembly.geometry === "fixtures") && (f.mode === "progressive" || ((f.mode === "shatter" || f.mode === "release") &&
+  const r = assembly.rope;
+  return (r === undefined || (typeof r.atom === "string" && Number.isFinite(r.lengthPx) && r.lengthPx >= 0 && Number.isFinite(r.strength) && r.strength > 0)) &&
+    (assembly.geometry === undefined || assembly.geometry === "fixtures") && (f.mode === "progressive" || ((f.mode === "shatter" || f.mode === "release") &&
     Number.isSafeInteger(f.count) && f.count > 0 &&
     (f.threshold.basis === "contact-attachment" || (f.threshold.basis === "total-mass" &&
       Number.isFinite(f.threshold.speed) && f.threshold.speed > 0))));

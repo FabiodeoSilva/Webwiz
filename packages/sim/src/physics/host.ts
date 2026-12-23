@@ -197,7 +197,7 @@ export type Atom = { key: string; lx: number; ly: number; hx: number; hy: number
 export type PendingHinge = { atom: string; side: -1 | 1; strength: number };
 export type Compound = { id: number; body: Body; atoms: Atom[]; loose: boolean; assembly: MatterAssembly; bonds: ResolvedBond[]; explicit: boolean; hinge?: PendingHinge };
 /** A loose compound hanging from the page by its last edge (B2): the joint, its static anchor, and what it holds. */
-export type Hinge = { joint: Joint; anchor: Body; atom: string; strength: number; x: number; y: number };
+export type Hinge = { joint: Joint; anchor: Body; atom: string; strength: number; x: number; y: number; rope?: number };
 /**
  * A run of neighbouring words on a line, attached to the page: one static compound
  * (centres and sizes, px; `attached[i]` false for a word whose attachment broke

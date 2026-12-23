@@ -363,3 +363,24 @@ The architect's ruling: find why T6 regressed from 17 px to 51 px, cap what his 
   - only the struck letter cracking;
   - per-letter load;
   - no group, with the sixth back: both e2e tests fail.
+
+## P2 B2: letter bonds, hinges and rope (2026-12-23)
+
+- **Peeling leaves a hinge (the architect's ruling, as built).**
+  - A word's attachment is the sum of its letters' attachment edges. A blow that beats it peels them from the blow's end.
+  - With `weldBreaksTo: "hinge"` in the material, the last edge, the farthest from the blow, becomes a revolute joint to the page at that letter's outer edge (`sim/src/physics/hinges.ts`).
+  - Its strength is that edge's share of the word's attachment, not the letter bond. Over it, the hinge lets go: the word drops whole and the cut between that letter and the page is reported.
+  - Letter bonds stay their own (L3): a hanging word can shed a letter. The hinge goes with the part that holds its letter, at the same pivot.
+  - Taken in his hand, or put somewhere other than its pivot, the word comes off its hinge with the cut. Healed or removed, the hinge goes with no cut.
+  - `LETTER_PIECE_PHYSICS` turns it on, with `hingeFriction: 0.03`: a motor held at rest whose torque is that share of the body's own weight about the pivot, so a swing dies out and the word comes to rest hanging.
+- **Rope: authored data only (the architect's ruling).**
+  - `MatterAssembly.rope = { atom, lengthPx, strength }`. Once loose, the assembly hangs by that atom's centre from its home on the page, on a Planck rope joint: a maximum distance, no stiffness.
+  - It shares the hinge's record and its rules: over its strength, taken in his hand or a split, it behaves as a hinge does. Put down within its length it stays on the rope; further away, it comes off with the cut.
+  - Nothing on the page creates one: no adapter sets `rope`. `validMatterAssembly` refuses a negative or non-finite length and a strength that isn't positive.
+- **Tests.**
+  - `packages/sim/test/hinges.test.ts`: the far-end pivot (and mirrored); the strength is the edge's share; no hinge without the material rule; it holds the word's weight; the pendulum period, 2π√(I/(m·g·d)) about the pivot, within 10% below 15°, measured frictionless; over its share, the cut; put down or taken, the cut; healed, no cut; friction brings the swing to rest; a hanging word sheds a letter and the hinge follows its part.
+  - `packages/sim/test/friction-slide.test.ts`: a loose word slid along a line stops after v²/(2·μ·g) within 10%, where μ = √(μ_word · μ_line), for friction 0.6 and 0.15 (measured 28.8 px for 31.3 px, and 60.0 px for 62.5 px), and the same distance mirrored.
+  - `packages/sim/test/rope.test.ts`: never past its length and taut at rest; slack until taut; over its strength, the cut; put down within its length or beyond; no rope without the data; invalid ropes refused.
+  - Already covered elsewhere: a kick breaks the word at the boot (`pieces.test.ts`), a gently tilted word sheds at its loaded end and mirrors (`pieces.test.ts`), and walking breaks nothing (T2, `jay-contract.test.ts`).
+- **Plants, each caught:** the material's friction ignored by the bodies; a rope twice its length; the rope never tied; a rope cut when put down within its length.
+- **Not verified in play:** in the lab's Hinges room, a scripted kick didn't free "Swing". The unit tests hold; the room's layout or the kick's reach may be what differs.
