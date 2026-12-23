@@ -83,6 +83,31 @@ export const installRetirement = (host: Host, o: PropsOptions): void => {
   /** Reclaim only on real denied fracture demand, never merely because the cap is full.
    * Plan complete cohorts against all three scarce resources before restoring anything.
    * The blocked strike is not replayed: the next strike uses the new geometry. */
+  /**
+   * ADR-030. Before the step: the live zone (the pieces' zone around him) is where islands stay
+   * awake, unless bodies are under pressure (four fifths of the body room in use).
+   */
+  host.dormancyBefore = (wizard: Wizard) => {
+    const p = host.physics, t = o.pieces;
+    if (!__PHYSICS_PREVIEW__ || !p || !t) return;
+    const room = Math.min(host.drawnCap, o.physics.maxDynamicProps);
+    p.setActiveRegion({ x: wizard.x + wizard.w / 2 - t.zoneHalfW, y: wizard.y + wizard.h / 2 - t.zoneHalfH, w: 2 * t.zoneHalfW, h: 2 * t.zoneHalfH }, p.propCount() >= room * 0.8);
+  };
+  /** After it: past the dormant-atom cap, dormant islands go home, oldest then farthest (decision 5). */
+  host.dormancyAfter = (wizard: Wizard) => {
+    const p = host.physics;
+    if (!__PHYSICS_PREVIEW__ || !p) return;
+    void wizard;
+    for (let guard = 0; p.dormantAtoms() > host.dormantCap && guard < 64; guard++) {
+      const island = p.dormantReclaimOrder()[0];
+      if (island === undefined) return;
+      const ids = new Set(p.dormant().find((i) => i.id === island)?.compounds ?? []);
+      const members = [...host.props.values()].filter((q) => q.body !== null && ids.has(q.body));
+      if (members.length === 0) { p.dropDormant(island); continue; } // nothing of ours: only the record goes
+      host.restoreMatter([...new Set(members.flatMap((q) => host.cohortOf(q)))], "cap"); // whole cohorts, as reclaimFor restores
+      if (p.dormantReclaimOrder()[0] === island) return; // it couldn't go (a cohort member is held): try again next step
+    }
+  };
   host.reclaimFor = (wizard: Wizard, demand: { bodies: number; atoms: number; rects: number }) => {
     if (!host.physics) return;
     const all = [...host.props.values()].filter((q) => q.body !== null);
@@ -103,6 +128,7 @@ export const installRetirement = (host: Host, o: PropsOptions): void => {
         touchingWizard: cohort.some((q) => near(host.boxOf(q), him, TOUCH_SLACK_PX)),
         destinationBlocked: cohort.some((q) => (q.atoms ?? []).some((a) => a.hole !== null && host.geometry.holeBlocked(a.hole, { except: cohortBodies, also: [him] }))),
         sourceCurrent: cohort.every((q) => (q.atoms ?? []).every((a) => a.word.unchanged?.() !== false)),
+        dormant: cohort.every((q) => q.body !== null && host.physics!.prop(q.body).dormant === true),
       };
     });
     const selected = new Set<Prop>();
@@ -112,7 +138,8 @@ export const installRetirement = (host: Host, o: PropsOptions): void => {
       if (!pick) return; // no partial reclamation for a request that still cannot fit
       const cohort = host.cohortOf(pick);
       const ids = new Set(cohort.flatMap((q) => (q.atoms ?? []).flatMap((a) => a.hole === null ? [] : [a.hole])));
-      const freed = { bodies: cohort.length, atoms: cohort.reduce((n, q) => n + (q.atoms?.length ?? 0), 0), rects: [...ids].reduce((n, id) => n + host.holes.pooledCost(id), 0) };
+      // A dormant piece (ADR-030) has no body: restoring it frees drawn atoms and rects, not bodies.
+      const freed = { bodies: cohort.filter((q) => q.body !== null && host.physics!.prop(q.body).dormant !== true).length, atoms: cohort.reduce((n, q) => n + (q.atoms?.length ?? 0), 0), rects: [...ids].reduce((n, id) => n + host.holes.pooledCost(id), 0) };
       candidates = candidates.filter((c) => !cohort.includes(c.key));
       if (!(remaining.bodies > 0 && freed.bodies || remaining.atoms > 0 && freed.atoms || remaining.rects > 0 && freed.rects)) continue;
       for (const p of cohort) selected.add(p);

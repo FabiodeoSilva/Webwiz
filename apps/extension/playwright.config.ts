@@ -16,15 +16,15 @@ export default defineConfig<ExtensionOptions>({
   quiet: !process.env["CI"] && !process.env["PW_VERBOSE"],
   use: { trace: "off" },
   projects: [
-    { name: "e2e", testIgnore: [/playtest\.spec\.ts/, /anchors-matrix\.spec\.ts/, /startup\.spec\.ts/, /tunneling\.spec\.ts/], use: { extensionPath: ".output/chrome-mv3-e2e", expectedLatencyMs: 0 } },
+    { name: "e2e", testIgnore: [/playtest\.spec\.ts/, /anchors-matrix\.spec\.ts/, /startup\.spec\.ts/, /tunneling\.spec\.ts/, /dormancy\.spec\.ts/], use: { extensionPath: ".output/chrome-mv3-e2e", expectedLatencyMs: 0 } },
     // The latency core (ADR-022): the specs that cross the authority, at 250 ms, in the
     // pull-request lane. The whole suite at 250 ms ("latency-250") runs nightly.
     { name: "latency-250-core", testMatch: /(latency|grab|relay|links|held|editions|special|controls|zero-idle-cost|bag|items-live|back-forward|update|where|where-same-url|toggles|audio|m2-exit)\.spec\.ts/, use: { extensionPath: ".output/latency-250/chrome-mv3-e2e", expectedLatencyMs: 250 } },
     // Wall-clock percentiles (ADR-022, decision 3): the @timing tests again with their time
     // budgets asserted. Nightly only, in its own run with one worker; every other project
     // runs the same tests with only their counted checks.
-    { name: "timing", grep: /@timing/, testIgnore: [/playtest\.spec\.ts/, /anchors-matrix\.spec\.ts/, /startup\.spec\.ts/, /tunneling\.spec\.ts/], use: { extensionPath: ".output/chrome-mv3-e2e", expectedLatencyMs: 0, timing: true } },
-    { name: "latency-250", testIgnore: [/playtest\.spec\.ts/, /anchors-matrix\.spec\.ts/, /startup\.spec\.ts/, /tunneling\.spec\.ts/], use: { extensionPath: ".output/latency-250/chrome-mv3-e2e", expectedLatencyMs: 250 } },
+    { name: "timing", grep: /@timing/, testIgnore: [/playtest\.spec\.ts/, /anchors-matrix\.spec\.ts/, /startup\.spec\.ts/, /tunneling\.spec\.ts/, /dormancy\.spec\.ts/], use: { extensionPath: ".output/chrome-mv3-e2e", expectedLatencyMs: 0, timing: true } },
+    { name: "latency-250", testIgnore: [/playtest\.spec\.ts/, /anchors-matrix\.spec\.ts/, /startup\.spec\.ts/, /tunneling\.spec\.ts/, /dormancy\.spec\.ts/], use: { extensionPath: ".output/latency-250/chrome-mv3-e2e", expectedLatencyMs: 250 } },
     // S11's layout matrix (ADR-020): its own CI job, beside this suite (`pnpm test:matrix`).
     // fullyParallel so --shard splits its tests, not files (it's one file); still one worker.
     { name: "s11-matrix", testMatch: /anchors-matrix\.spec\.ts/, fullyParallel: true, use: { extensionPath: ".output/chrome-mv3-e2e", expectedLatencyMs: 0 } },
@@ -36,6 +36,8 @@ export default defineConfig<ExtensionOptions>({
     // start-up job beside the gates (`pnpm test:tunneling`).
     { name: "tunneling", testMatch: /tunneling\.spec\.ts/, use: { extensionPath: ".output/chrome-mv3-e2e", expectedLatencyMs: 0 } },
     // The S1 playtest build, with the test hooks switched on (the zip players get has none).
+    // Preview physics in an e2e-mode build (test hooks on): ADR-030 dormancy, off in p1 builds.
+    { name: "preview", testMatch: /dormancy\.spec\.ts/, use: { extensionPath: ".output/preview/chrome-mv3-e2e", expectedLatencyMs: 0 } },
     { name: "playtest", testMatch: /playtest\.spec\.ts/, use: { extensionPath: ".output/playtest-hooks/chrome-mv3-playtest", expectedLatencyMs: 0 } },
   ],
 });

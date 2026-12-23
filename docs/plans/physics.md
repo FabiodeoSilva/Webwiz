@@ -456,15 +456,47 @@ The architect's ruling: find why T6 regressed from 17 px to 51 px, cap what his 
 - **For the architect:**
   - **The record is not in typed arrays.** It keeps the compound objects the matter graph already had; dormancy adds per island a pose and list index per body, plus the contact impulses. D6's measurement belongs with the extension (B5b).
   - **"Each body created only after the bodies it rests on".** It's met in effect, since all exist before the next solve. The creation order doesn't change the result.
-- **B5b, next (the extension):**
-  - turn dormancy on in preview builds, with the live zone as the active region;
-  - draw dormant matter through the pooled renderer;
-  - L8 reclaims dormant islands first;
-  - D6 measured by the resource census;
-  - D7's L7 reconciliation;
-  - D8 restore in the browser;
-  - D9 in the Layer 1 fuzzer;
-  - the owner's dormant-atom cap (proposed 2,000).
+- **B5b, the extension:** the next section.
+
+## P2 B5b: dormancy in the extension (ADR-030) (2026-12-23)
+
+- **On in preview builds only.** `ensurePhysics` calls `setDormancy` with the owner's cap, **2,000** dormant atoms (`DORMANT_ATOM_CAP`). p1 builds never turn it on.
+- **Each step.**
+  - Before it: the live zone around Jay is the active region. Bodies count as under pressure from four fifths of the body room.
+  - After it: past the cap, the oldest dormant island (then the farthest) goes home whole by cohort, through `restoreMatter(…, "cap")`.
+  - While the drawn cap is 30, dormant atoms can't reach 2,000 in play. The e2e hook `setDormantCap` lowers it to test the path.
+- **What the host sees of dormant matter (sim).**
+  - `prop` answers from the record (`resting`, `sleeping`, `dormant: true`); so do `bounds`, `mass` and `bodiesIn`. So clearance and restore blocking (I6) still see it.
+  - `carry`, `throwProp`, `placeProp` and `reattach` wake its island first.
+  - `removeProp` forgets the compound from its island without waking the rest.
+  - A grab of attached text wakes dormant islands within `wakeMarginPx` of the taken words (`takeAtoms`, decision 6).
+- **At a cap (L8).** `pickAtCap` takes eligible dormant compounds first: oldest, then farthest, as before. Restoring a dormant one frees drawn atoms and rects, not bodies.
+- **Status.** `props.dormancy` reports bodies, dormant compounds, dormant atoms and islands; each prop reports `dormant`.
+- **Two findings from the browser.**
+  - **Attached text is a sensor.** Loose words rest on the level's platforms, never on attached compounds. The pile on attached text in the sim tests lies on the floor through it. A grab is the only change that wakes nothing on its own, hence the wake in `takeAtoms`.
+  - **Hinges.** A piece still hanging from the page by a hinge (B2) keeps its body, as decided.
+- **Tests.**
+  - **`e2e/dormancy.spec.ts`,** in a new `preview` Playwright project. It loads the e2e-mode preview build (test hooks on) and runs in the PR and nightly jobs. On the Toaster fixture:
+    - words broken and left go dormant, still drawn (one view per hidden range);
+    - Jay dropped on one wakes its island;
+    - a dismiss with dormant matter restores the page byte for byte (**D8**);
+    - with the cap at 1, the oldest dormant words go home and what stays is still drawn.
+  - **`cap-heal.test.ts`:** dormant first at a cap.
+  - **`sim/test/dormancy.test.ts`:**
+    - reads, wake on move, forget on remove;
+    - the page's text changing by dormant matter (strike, take);
+    - the **D9** fuzz now has a shelf of attached text with takes and strikes on it. Its invariant: no island that was dormant is still dormant within the margin of a word just taken.
+  - The extension's unit tests run as a preview build, so the transaction tests (Layer 1) run with dormancy on.
+- **Plants, each caught:**
+  - no cap loop (3 atoms left against a cap of 1);
+  - `removeProp` not forgetting dormant matter (crash at the cap);
+  - `pickAtCap` ignoring dormancy;
+  - no wake on a take (both the unit test and the fuzz).
+- **Not done.**
+  - **Drawing through the pooled renderer (decision 4).** It waits on B4's renderer choice (ADR-028); dormant words stay drawn by their own views.
+  - **D6 memory** needs 2,000 dormant atoms, so it waits with it.
+  - **D7 in the extension.** A layout epoch sends every loose piece nobody holds home through the same `restoreMatter` path the cap test covers. There's no dedicated layout-change test with dormant matter yet.
+
 ## Two load flakes, fixed (2026-12-23)
 
 `grab.spec.ts:88` and PL8 (`planes.spec.ts`) failed about one run in four at 4 Playwright workers, before any dormancy work.

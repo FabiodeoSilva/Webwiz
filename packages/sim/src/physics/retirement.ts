@@ -11,6 +11,7 @@ export const installRetirement = (host: Host, _opts: PhysicsOptions): void => {
   };
   /** Heal or drop: the prop leaves the simulation. */
   host.removeProp = (id: number): void => {
+    if (host.forgetDormant(id)) return; // ADR-030: no body to destroy
     const prop = host.get(id);
     host.world.destroyBody(prop.body);
     host.props.delete(id);
@@ -29,6 +30,7 @@ export const installRetirement = (host: Host, _opts: PhysicsOptions): void => {
    * makes it no normal outcome.
    */
   host.reattach = (id: number): boolean => {
+    host.awaken(id);
     const c = host.compounds.get(id);
     if (!c || !c.loose) return false;
     host.props.delete(id);

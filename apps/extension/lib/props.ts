@@ -22,7 +22,7 @@ import { graphemeStarts, previewAt, type Reading } from "@webwiz/adapters";
 import { ABILITIES, type GrabGranularity, type JayMatter, type PiecePhysics } from "@webwiz/content";
 import type { Item, ObjectId } from "@webwiz/protocol";
 import type { PageBox, PageLook, PropLook, DebrisViewport, StrainMark } from "@webwiz/render";
-import type { Hit, Hitter, JayBody, JayContact, JayLoad, Level, Melee, PropSurface, StrikeRecord, StrikeResult, Wizard } from "@webwiz/sim";
+import { DEFAULT_DORMANCY, type Hit, type Hitter, type JayBody, type JayContact, type JayLoad, type Level, type Melee, type PropSurface, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
 import { healOnEpoch } from "./piece-heal";
 import { previewModules } from "./preview";
 import { REACH_PX, type Press, itemLook, type PropsStatus, type LinkProp, type PropsOptions, TOO_HEAVY, createHost } from "./props/host";
@@ -53,6 +53,11 @@ export const createProps = (o: PropsOptions) => {
       return true;
     },
     /** End-to-end builds only: a lower drawn-props cap, to reach it with a few pieces. */
+    /** Test hook (e2e builds): the dormant-atom cap (ADR-030), the owner's 2,000 otherwise. */
+    setDormantCap(n: number) {
+      host.dormantCap = n;
+      if (__PHYSICS_PREVIEW__ && o.pieces) host.physics?.setDormancy({ ...DEFAULT_DORMANCY, maxDormantAtoms: n });
+    },
     setDrawnCap(n: number) {
       host.drawnCap = n;
     },
@@ -162,9 +167,11 @@ export const createProps = (o: PropsOptions) => {
         }
       }
       host.retireBefore(wizard);
+      host.dormancyBefore(wizard);
       if (host.props.size > 0 || (host.pieces !== null && host.pieces.count() > 0)) host.physics.step(host.gate());
       host.absorb();
       host.retireAfter(wizard);
+      host.dormancyAfter(wizard);
     },
     /**
      * A strike by the wizard (P1, L4–L6): a kick, or a landing being judged. What breaks
@@ -369,6 +376,7 @@ export const createProps = (o: PropsOptions) => {
       return out;
     },
     status: (): PropsStatus => ({
+      dormancy: host.physics ? (() => { const d = host.physics.dormant(); return { bodies: host.physics.propCount(), dormant: d.reduce((n, i) => n + i.compounds.length, 0), dormantAtoms: host.physics.dormantAtoms(), islands: d.length }; })() : { bodies: 0, dormant: 0, dormantAtoms: 0, islands: 0 },
       props: [...host.props.values()].map((p) => {
         const s = host.physics && p.body !== null ? host.physics.prop(p.body) : null;
         return {
@@ -379,6 +387,7 @@ export const createProps = (o: PropsOptions) => {
           at: s ? { x: s.x, y: s.y } : null,
           angle: s ? s.angle : null,
           plane: s ? s.plane : null,
+          dormant: s?.dormant === true,
           size: { ...p.size },
           chars: p.piece ? (p.atoms ?? []).reduce((n, a) => n + graphemeStarts(a.word.snapshot.text ?? "").length, 0) : p.snapshot.text ? graphemeStarts(p.snapshot.text).length : 0,
           atoms: p.piece ? (p.atoms ?? []).length : 0,

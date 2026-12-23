@@ -41,9 +41,9 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
     return prop;
   };
   /** Actual shape hit for hollow fixture bodies; never select the empty cavity. */
-  host.fixtureBody = (id: number): boolean => PREVIEW && host.compounds.get(id)?.assembly.geometry === "fixtures";
+  host.fixtureBody = (id: number): boolean => PREVIEW && (host.compounds.get(id) ?? host.dormantCompound(id)?.compound)?.assembly.geometry === "fixtures";
   host.fixtureAt = (id: number, x: number, y: number, slack = 0): boolean | null => {
-    const c = host.compounds.get(id);
+    const c = host.compounds.get(id) ?? host.dormantCompound(id)?.compound;
     if (!c || c.assembly.geometry !== "fixtures") return null; // legacy selection rules
     return c.atoms.some((a) => {
       const box = host.atomBox(c,a);
@@ -54,6 +54,7 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
   };
   /** Carry: the prop follows the target (centre, px), arriving at the next step. */
   host.carry = (id: number, x: number, y: number, angle?: number): void => {
+    host.awaken(id); // ADR-030: moving it wakes its island
     const prop = host.get(id);
     host.unhook(id); // in his hand: off its hinge at once (B2)
     if (prop.mode !== "carried") {
@@ -84,6 +85,7 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
   };
   /** Throw: a dynamic bullet with the velocity (px/s), capped, plus a seeded spin. */
   host.throwProp = (id: number, vx: number, vy: number): void => {
+    host.awaken(id); // ADR-030: moving it wakes its island
     const prop = host.get(id);
     const speed = Math.hypot(vx, vy);
     const k = speed > host.speedCapPx ? host.speedCapPx / speed : 1;
@@ -97,6 +99,7 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
   };
   /** Put down (ADR-024, decision 1): a dynamic prop at (x, y) px, still and upright (or at `angle`), to rest where it's placed. */
   host.placeProp = (id: number, x: number, y: number, angle = 0): void => {
+    host.awaken(id); // ADR-030: moving it wakes its island
     const prop = host.get(id);
     host.unhookIfMoved(id, x, y, angle); // put somewhere: off its hinge unless turned about its pivot (B2)
     prop.mode = "flying";
@@ -223,6 +226,12 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
     const share = (massKg * host.world.getGravity().y) / load.points.length;
     for (const p of load.points) prop.body.applyForce({ x: 0, y: share }, { x: m(p.x), y: m(p.y) }, true);
   };
+  /** A dormant compound's state from its record: where it went dormant, at rest (ADR-030). */
+  host.dormantState = (id: number): PropState | null => {
+    const d = host.dormantProp(id);
+    if (!d) return null;
+    return { id, kind: d.prop.kind, x: d.pose.x, y: d.pose.y, w: d.prop.w, h: d.prop.h, angle: d.pose.angle, vx: 0, vy: 0, mode: "resting", plane: d.prop.plane, sleeping: true, dormant: true };
+  };
   host.state = (prop: Prop): PropState => {
     const c = prop.body.getPosition();
     const v = prop.body.getLinearVelocity();
@@ -265,6 +274,8 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
   };
   /** A prop's fixtures' bounds now (the union of their AABBs), page px. */
   host.bounds = (id: number): { x: number; y: number; w: number; h: number } => {
+    const rest = host.dormantCompound(id);
+    if (rest) return host.dormantBounds(rest.compound);
     const body = host.get(id).body;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (let f = body.getFixtureList(); f; f = f.getNext()) {
@@ -294,6 +305,8 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
       if (id !== undefined && host.props.has(id)) found.add(id);
       return true;
     });
+    // Dormant matter (ADR-030) has no body but is still there: a restore must not land under it (I6).
+    for (const d of host.dormantCompounds()) found.add(d.compound.id);
     return [...found].filter((id) => {
       const r = host.bounds(id);
       return r.x <= b.x + b.w && b.x <= r.x + r.w && r.y <= b.y + b.h && b.y <= r.y + r.h;

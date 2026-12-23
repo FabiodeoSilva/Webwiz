@@ -209,11 +209,19 @@ describe("ADR-030: dormancy under seeded play (D9, the sim's side of Layer 1)", 
     s.p.setDormancy({ ...DEFAULT_DORMANCY, dormantAfterMs: 300 });
     const piles = 1 + Math.floor(rng() * 3);
     for (let i = 0; i < piles; i++) pile(s, 400 + i * 900 + Math.floor(rng() * 200), 1 + Math.floor(rng() * 4), 1 + Math.floor(rng() * 3));
-    const keys = ledger(s.p).map((a) => a.key);
+    // A shelf of attached text with words on it: the page itself, which a strike or a take can change by them.
+    const material = defaultMatterMaterial(PROPS, PIECES);
+    const SHELF = 3000;
+    const shelfKeys = Array.from({ length: 5 }, (_, i) => `s${i}`);
+    s.p.addCompound(shelfKeys.map((key, i) => ({ key, x: SHELF + i * (W + 4) + W / 2, y: FLOOR - H / 2, w: W, h: H, material, group: key })));
+    // A column by each of three shelf words (attached text is a sensor: they lie on the page's own platform).
+    for (const j of [0, 2, 4]) for (let i = 0, n = Math.floor(rng() * 3); i < n; i++) s.word(SHELF + j * (W + 4) + W / 2, FLOOR - H - H / 2 - i * H);
+    let keys = ledger(s.p).map((a) => a.key);
     let jx = 100;
     const errors: string[] = [];
     const log: string[] = [];
     for (let t = 0; t < 900; t++) {
+      let taken: { x: number; y: number; w: number; h: number; before: Set<number> } | null = null;
       const r = rng();
       const all = [...s.p.compounds().loose];
       const pick = all[Math.floor(rng() * all.length)];
@@ -224,7 +232,23 @@ describe("ADR-030: dormancy under seeded play (D9, the sim's side of Layer 1)", 
       } else if (r < 0.015 && pick !== undefined && !dormantIds(s.p).includes(pick)) {
         s.p.throwProp(pick, (rng() - 0.5) * 1400, -rng() * 900);
         log.push(`throw ${pick}`);
-      } else if (r < 0.02) {
+      } else if (r < 0.04) {
+        const left = shelfKeys.filter((k) => keys.includes(k) && s.p.compounds().attached.some((id) => s.p.atoms(id).some((a) => a.key === k)));
+        const k = left[Math.floor(rng() * left.length)];
+        if (k !== undefined && rng() < 0.8) {
+          const a = s.p.compounds().attached.flatMap((id) => s.p.atoms(id)).find((q) => q.key === k)!;
+          const before = new Set(s.p.dormant().map((i) => i.id));
+          if (s.p.takeAtoms([k], open)) {
+            keys = keys.filter((x) => x !== k); // claimed by a grab: it leaves the world
+            taken = { x: a.x - a.w / 2, y: a.y - a.h / 2, w: a.w, h: a.h, before };
+          }
+          log.push(`take ${k}`);
+        } else if (k !== undefined) {
+          const x = SHELF + Number(k.slice(1)) * (W + 4);
+          s.p.strike({ from: { x: x - 20, y: FLOOR - H / 2 }, to: { x: x + 4, y: FLOOR - H / 2 }, v: { x: 1400, y: -300 }, mass: 6 }, open);
+          log.push(`strike shelf ${k}`);
+        }
+      } else if (r < 0.045) {
         const x = Math.floor(rng() * 3600);
         log.push(`wake ${x} ${s.p.wakeIn({ x, y: 0, w: 300, h: 1000 }).length}`);
       }
@@ -242,19 +266,108 @@ describe("ADR-030: dormancy under seeded play (D9, the sim's side of Layer 1)", 
       for (const id of dormant) if (bodies.has(id)) errors.push(`step ${t}: dormant ${id} has a body`);
       for (const id of c.loose) if (!bodies.has(id) && !dormant.includes(id)) errors.push(`step ${t}: loose ${id} has neither`);
       if (s.p.dormantAtoms() !== dormant.reduce((n, id) => n + s.p.atoms(id).length, 0)) errors.push(`step ${t}: dormant atom count`);
+      // A grab wakes what lies by it (decision 6): nothing that was dormant within the margin of a word
+      // just taken still is. (Sleeping bodies there may rest in this same step: that's a new island.)
+      if (taken) for (const i of s.p.dormant().filter((d) => taken!.before.has(d.id))) {
+        const m = DEFAULT_DORMANCY.wakeMarginPx, b = i.box;
+        if (b.x < taken.x + taken.w + m && taken.x - m < b.x + b.w && b.y < taken.y + taken.h + m && taken.y - m < b.y + b.h) errors.push(`step ${t}: island ${i.id} still dormant by a taken word`);
+      }
       if (errors.length) break;
     }
     return { errors, trace: JSON.stringify([log, s.p.takeEvents(), ledger(s.p)]) };
   };
-  it("200 seeds: the ledger never changes, a dormant compound never has a body, and every run replays exactly", () => {
-    let dormantSeen = 0;
-    for (let seed = 1; seed <= 200; seed++) {
-      const a = play(seed);
-      expect(a.errors, `seed ${seed}`).toEqual([]);
-      if (a.trace.includes('"dormant"')) dormantSeen++;
-      if (seed % 20 === 0) expect(play(seed).trace, `seed ${seed} replays`).toBe(a.trace);
-    }
-    expect(dormantSeen, "dormancy happened in most runs").toBeGreaterThan(150);
-  }, 120_000);
+  // 200 seeds in two halves, each within the test timeout on a slow runner.
+  for (const [from, to] of [[1, 100], [101, 200]] as const) {
+    it(`seeds ${from}–${to}: the ledger never changes, a dormant compound never has a body, and every run replays exactly`, () => {
+      let dormantSeen = 0;
+      for (let seed = from; seed <= to; seed++) {
+        const a = play(seed);
+        expect(a.errors, `seed ${seed}`).toEqual([]);
+        if (a.trace.includes('"dormant"')) dormantSeen++;
+        if (seed % 20 === 0) expect(play(seed).trace, `seed ${seed} replays`).toBe(a.trace);
+      }
+      expect(dormantSeen, "dormancy happened in most runs").toBeGreaterThan(75);
+    }, 120_000);
+  }
 });
 
+
+describe("ADR-030: what the host sees of dormant matter", () => {
+  const rested = () => {
+    const s = scene();
+    const ids = [0, 1].map((r) => s.word(2000, FLOOR - H / 2 - r * H));
+    s.p.setDormancy(DEFAULT_DORMANCY);
+    s.run(steps(1500 + DEFAULT_DORMANCY.dormantAfterMs) + 2);
+    expect(dormantIds(s.p)).toEqual(ids);
+    return { s, ids };
+  };
+  it("reads come from the record: prop, bounds, mass, and bodiesIn still finds it", () => {
+    const { s, ids } = rested();
+    const q = s.p.prop(ids[1]!);
+    expect(q).toMatchObject({ id: ids[1], mode: "resting", sleeping: true, dormant: true, vx: 0, vy: 0 });
+    const b = s.p.bounds(ids[0]!);
+    expect(b.w).toBeCloseTo(W, 1);
+    expect(b.h).toBeCloseTo(H, 1);
+    expect(b.y + b.h).toBeCloseTo(FLOOR, 0);
+    expect(s.p.mass(ids[0]!)).toBeGreaterThan(0);
+    // A restore asking what's in the way finds the pile, bodies or not (I6).
+    expect(s.p.bodiesIn({ x: 1990, y: FLOOR - 12, w: 20, h: 10 })).toEqual([ids[0]]);
+    expect(s.p.propCount()).toBe(0);
+  });
+  it("moving one wakes its island first; carrying, throwing and putting down all work on a dormant id", () => {
+    for (const act of ["carry", "throw", "place"] as const) {
+      const { s, ids } = rested();
+      if (act === "carry") s.p.carry(ids[1]!, 2100, FLOOR - 100);
+      if (act === "throw") s.p.throwProp(ids[1]!, 300, -300);
+      if (act === "place") s.p.placeProp(ids[1]!, 2300, FLOOR - 9);
+      expect(dormantIds(s.p), act).toEqual([]);
+      expect(s.p.propCount(), act).toBe(2);
+      s.run(2);
+      expect(s.p.prop(ids[1]!).dormant, act).toBeUndefined();
+    }
+  });
+  it("removing one (a heal, L8, a dismiss) takes it out of the record without waking the rest", () => {
+    const { s, ids } = rested();
+    s.p.removeProp(ids[1]!);
+    expect(dormantIds(s.p)).toEqual([ids[0]]);
+    expect(s.p.compounds().loose).toEqual([ids[0]]);
+    expect(s.p.propCount()).toBe(0);
+    expect(s.p.dormantAtoms()).toBe(1);
+    s.p.removeProp(ids[0]!);
+    expect(s.p.dormant()).toEqual([]);
+    expect(s.p.compounds().loose).toEqual([]);
+  });
+});
+
+describe("ADR-030: the page's own text changing by dormant matter", () => {
+  /** Three attached words on the floor and a loose word lying on them (attached text is a sensor), dormant. */
+  const onText = () => {
+    const s = scene();
+    const material = defaultMatterMaterial(PROPS, PIECES);
+    const line = s.p.addCompound([0, 1, 2].map((i) => ({ key: `t${i}`, x: 2000 + i * (W + 4) + W / 2, y: FLOOR - H / 2, w: W, h: H, material, group: `t${i}` })))!;
+    expect(s.p.compounds().attached).toContain(line);
+    const top = s.word(2000 + W + 4 + W / 2, FLOOR - H - H / 2);
+    s.p.setDormancy(DEFAULT_DORMANCY);
+    s.run(steps(1500 + DEFAULT_DORMANCY.dormantAfterMs) + 2);
+    return { s, line, top };
+  };
+  it("a loose word lying on attached text goes dormant", () => {
+    const { s, top } = onText();
+    expect(dormantIds(s.p)).toEqual([top]);
+  });
+  it("it wakes when the text by it breaks: the freed pieces are awake bodies beside it", () => {
+    const { s, top } = onText();
+    const y = FLOOR - H / 2, x = 2000 + W + 4; // the middle word's left edge
+    s.p.strike({ from: { x: x - 20, y }, to: { x: x + 4, y }, v: { x: 1400, y: -300 }, mass: 6 }, open);
+    s.run(1);
+    expect(dormantIds(s.p)).toEqual([]);
+    expect(s.p.prop(top).dormant).toBeUndefined();
+  });
+  it("it wakes when a word is taken from the text by it: a grab wakes what it disturbs (decision 6)", () => {
+    const { s, top } = onText();
+    expect(s.p.takeAtoms(["t1"], open)).toBeTruthy();
+    s.run(1);
+    expect(dormantIds(s.p)).toEqual([]);
+    expect(s.p.prop(top).dormant).toBeUndefined();
+  });
+});

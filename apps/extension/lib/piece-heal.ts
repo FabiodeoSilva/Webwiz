@@ -85,6 +85,8 @@ export type CapCandidate<K> = {
   touchingWizard: boolean;
   destinationBlocked: boolean;
   sourceCurrent: boolean;
+  /** ADR-030: dormant (no body). At a cap, dormant matter goes home first (decision 5). */
+  dormant?: boolean;
 };
 
 export const capEligible = <K>(c: CapCandidate<K>): boolean =>
@@ -96,11 +98,14 @@ export const capEligible = <K>(c: CapCandidate<K>): boolean =>
  * and a break resolves as solid.
  */
 export const pickAtCap = <K>(candidates: readonly CapCandidate<K>[], wizard: Box): K | null => {
-  let best: { key: K; since: number; d2: number } | null = null;
+  let best: { key: K; dormant: boolean; since: number; d2: number } | null = null;
   for (const c of candidates) {
     if (!capEligible(c)) continue;
     const d2 = centreDistance2(c.box, wizard);
-    if (!best || c.looseSince < best.since || (c.looseSince === best.since && d2 > best.d2)) best = { key: c.key, since: c.looseSince, d2 };
+    const dormant = c.dormant === true;
+    const better = !best || (dormant !== best.dormant ? dormant
+      : c.looseSince < best.since || (c.looseSince === best.since && d2 > best.d2));
+    if (better) best = { key: c.key, dormant, since: c.looseSince, d2 };
   }
   return best?.key ?? null;
 };

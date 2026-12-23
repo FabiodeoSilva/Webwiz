@@ -55,3 +55,15 @@ describe("A2: which compound goes home at the cap", () => {
     ).toBeNull();
   });
 });
+
+describe("ADR-030, decision 5: dormant matter goes home first at a cap", () => {
+  it("a dormant compound goes before an older awake one; among dormant ones, the oldest then the farthest", () => {
+    expect(pickAtCap([idle("awake-old", { looseSince: 1 }), idle("dormant-new", { looseSince: 50, dormant: true })], JAY)).toBe("dormant-new");
+    expect(pickAtCap([idle("d-new", { looseSince: 30, dormant: true }), idle("d-old", { looseSince: 20, dormant: true })], JAY)).toBe("d-old");
+    expect(pickAtCap([idle("d-near", { dormant: true, box: { x: 100, y: 0, w: 30, h: 16 } }), idle("d-far", { dormant: true, box: { x: 900, y: 0, w: 30, h: 16 } })], JAY)).toBe("d-far");
+  });
+  it("a dormant one that may not go (it holds something up, or its home is blocked) doesn't", () => {
+    expect(pickAtCap([idle("d", { dormant: true, supporting: true }), idle("awake")], JAY)).toBe("awake");
+    expect(pickAtCap([idle("d", { dormant: true, destinationBlocked: true })], JAY)).toBeNull();
+  });
+});

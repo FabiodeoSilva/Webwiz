@@ -43,7 +43,7 @@ Target size: ≤ 64 bytes per atom plus 32 per body, in typed arrays with no per
 
 **4. Drawing.** Dormant matter stays visible, through the pooled renderer (ADR-028) as a static cached layer. It counts against drawn-atom and element budgets as drawn matter does, and doesn't count against bodies.
 
-**5. Caps.** Bodies (150) count active matter only. A new **dormant-atom cap** bounds memory: 2,000 atoms proposed, about 160 KB at the size target. The owner sets the final value. At either cap, L8 reclamation takes dormant islands first:
+**5. Caps.** Bodies (150) count active matter only. A new **dormant-atom cap** bounds memory: 2,000 atoms, about 160 KB at the size target (the owner's decision, 2026-12-23). At either cap, L8 reclamation takes dormant islands first:
 
 1. oldest
 2. farthest from Jay
@@ -52,7 +52,7 @@ Target size: ≤ 64 bytes per atom plus 32 per body, in typed arrays with no per
 **6. Waking.** An island wakes when any of these happens:
 
 - Jay's box, or an awake body's box plus `wakeMarginPx`, overlaps the island's box (checked through the shared geometry query's overlay);
-- the player strikes or grabs into it;
+- the player strikes or grabs into it (a strike's freed pieces are awake bodies, so the first rule wakes their neighbours; a grab of attached text calls `wakeIn` on the taken words plus `wakeMarginPx`);
 - a layout change touches the source region of any of its atoms (L7 reconciliation).
 
 The whole island wakes, bottom-up in support order. Bodies are rebuilt at the recorded poses with zero velocity, and every touching pair starts with zero penetration. Each body is created only after the bodies it rests on exist, so stacks don't pop.
@@ -92,5 +92,5 @@ The whole island wakes, bottom-up in support order. Bodies are rebuilt at the re
 ## Action items
 
 1. [ ] After ADR-029 and the shared geometry query land.
-2. [ ] The owner sets the dormant-atom cap (proposed: 2,000).
+2. [x] The owner sets the dormant-atom cap: 2,000 (2026-12-23).
 3. [ ] Consolidate into the extension doc at M3's end.
