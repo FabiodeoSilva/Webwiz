@@ -3,7 +3,8 @@
 export type FixtureTag =
   | { kind: "wall" | "platform" | "solid"; id: number }
   | { prop: number }
-  | { piece: number; atom: string };
+  | { piece: number; atom: string }
+  | { pocket: number };
 
 export type SolverBody = Readonly<{ fixtures: readonly (FixtureTag | null)[] }>;
 export type SolverExpectation = Readonly<{
@@ -11,11 +12,14 @@ export type SolverExpectation = Readonly<{
   staticFixtures: ReadonlyMap<string, number>;
   props: readonly { id: number; fixtures: number }[];
   attached: readonly { id: number; atoms: readonly string[] }[];
+  /** Blocks with a pocket behind the page (ADR-031): three edges each. */
+  pockets: readonly number[];
 }>;
 
 const identity = (tag: FixtureTag) => {
   if ("prop" in tag) return `prop:${tag.prop}`;
   if ("piece" in tag) return `piece:${tag.piece}`;
+  if ("pocket" in tag) return `pocket:${tag.pocket}`;
   return tag.kind === "wall" ? "wall" : `${tag.kind}:${tag.id}`;
 };
 
@@ -25,8 +29,9 @@ export const resourceErrors = (bodies: readonly SolverBody[], expected: SolverEx
     ["wall", { count: 3 }],
     ...expected.props.map((p): [string, { count: number }] => [`prop:${p.id}`, { count: p.fixtures }]),
     ...expected.attached.map((p): [string, { count: number; atoms: readonly string[] }] => [`piece:${p.id}`, { count: p.atoms.length, atoms: p.atoms }]),
+    ...expected.pockets.map((b): [string, { count: number }] => [`pocket:${b}`, { count: 3 }]),
   ]);
-  const expectedTotal = 1 + expected.statics + expected.props.length + expected.attached.length;
+  const expectedTotal = 1 + expected.statics + expected.props.length + expected.attached.length + expected.pockets.length;
   if (bodies.length !== expectedTotal) errors.push(`body count ${bodies.length} instead of ${expectedTotal}`);
   const seen = new Set<string>();
   let statics = 0;

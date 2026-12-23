@@ -114,9 +114,9 @@ const KICK_PIECES: PiecePhysics = {
   strikeRestitution:0.2, strikeFriction:0.6, hardLandingDropPx:270, loadCapacity:200, loadBreakSteps:6,
 };
 
-const kickOnRule = () => {
+const kickOnRule = (pieces: PiecePhysics = KICK_PIECES) => {
   const lv=level();
-  const p=createPhysics({level:lv,physics:PHYS,gravityPx:0,rng:seededRng(1),pieces:KICK_PIECES});
+  const p=createPhysics({level:lv,physics:PHYS,gravityPx:0,rng:seededRng(1),pieces});
   const rule=p.addProp({kind:"crate",x:200,y:402,w:240,h:4})!;
   p.placeProp(rule,200,402);
   const world=createWorld(lv,TUNING,{x:100,y:356});
@@ -128,9 +128,9 @@ const kickOnRule = () => {
 };
 
 describe("forward kicks on loose supports",()=>{
-  it("walking and repeatedly kicking along a long thin rule does not propel Jay or the rule",()=>{
+  for(const kickLift of [KICK_PIECES.kickLift,0]) it(`walking and repeatedly kicking along a long thin rule does not propel Jay or the rule (lift ${kickLift})`,()=>{
     const run=(kicking:boolean)=>{
-      const {p,world,rule}=kickOnRule();
+      const {p,world,rule}=kickOnRule({...KICK_PIECES,kickLift});
       for(let i=0;i<30;i++){
         p.step();
         world.surfaces=p.surfaces();
@@ -139,11 +139,17 @@ describe("forward kicks on loose supports",()=>{
           const record=kickRecord(world.wizard,{active:{tick:GROUND_KICK.startupTicks,facing:1,struck:false},buffered:0},KICK_PIECES)!;
           expect(p.strike(record)).toEqual({hit:"none"});
         }
+        // The boot's body for the kick's active steps (ADR-031, ruling 3): it never shoves the rule he stands on.
+        const into=i%15-3;
+        p.setKick(world.wizard,{active:kicking&&into>=0&&into<GROUND_KICK.activeTicks?{tick:GROUND_KICK.startupTicks+into,facing:1,struck:false}:null,buffered:0});
       }
       expect(groundOf(world.wizard)).toEqual({kind:"prop",id:rule});
       return {x:world.wizard.x,y:world.wizard.y,rule:p.prop(rule)};
     };
-    expect(run(true)).toEqual(run(false));
+    // Where he and the rule are and how they move, not whether the rule sleeps: the boot's body
+    // near it keeps it awake for a moment after a kick (ADR-031, ruling 3).
+    const still=(r:ReturnType<typeof run>)=>({x:r.x,y:r.y,rule:{x:r.rule.x,y:r.rule.y,angle:r.rule.angle,vx:r.rule.vx,vy:r.rule.vy}});
+    expect(still(run(true))).toEqual(still(run(false)));
   });
 
   for(const facing of [-1,1] as const) it(`still kicks a separate object ahead (facing ${facing})`,()=>{
@@ -151,8 +157,14 @@ describe("forward kicks on loose supports",()=>{
     const x=facing===1?132:88;
     const target=p.addProp({kind:"word",x,y:390,w:10,h:12})!;
     p.placeProp(target,x,390);
+    // The boot's body meets it through the solver (ADR-031, ruling 3); the sweep passes it.
     const record=kickRecord(world.wizard,{active:{tick:GROUND_KICK.startupTicks,facing,struck:false},buffered:0},KICK_PIECES)!;
-    expect(p.strike(record)).toMatchObject({hit:"prop",id:target});
+    expect(p.strike(record)).toEqual({hit:"none"});
+    for(let t=0;t<GROUND_KICK.activeTicks;t++){
+      p.setKick(world.wizard,{active:{tick:GROUND_KICK.startupTicks+t,facing,struck:false},buffered:0});
+      p.step();
+    }
+    p.setKick(world.wizard,{active:null,buffered:0});
     expect(p.prop(target).vx*facing).toBeGreaterThan(0);
     expect(p.prop(rule).vx).toBe(0);
   });

@@ -3,10 +3,10 @@
 // its operations on the host; every call between them goes through it, so moving code
 // between modules never changes what runs.
 import { blockExtents, createClassifier, graphemeStarts, readPage, type BlockExtents, type GrabTarget, type Reading, type TextStyle } from "@webwiz/adapters";
-import { DEFAULT_JAY_MATTER, MAX_SLOPE_DEG, type GrabGranularity, type JayMatter, type PiecePhysics, type PropPhysics } from "@webwiz/content";
+import { DEFAULT_JAY_MATTER, MAX_SLOPE_DEG, PLANE_LOOK, type GrabGranularity, type JayMatter, type PiecePhysics, type PropPhysics } from "@webwiz/content";
 import { type BlockRef, blockRef, codePointStart, seededRng, type Anchor, type GrabGranted, type Heal, type Item, type ObjectId, type PageRef, type PropSnapshot, type Res, type Rest, type RoomAuthority, type SavedSource, type Settle, type Throw as ThrowMsg } from "@webwiz/protocol";
-import { createDebrisRenderer, type DocumentLayer, type PageBox, type PageLook, type PropLook, type PropView, type DebrisStats, type DebrisViewport } from "@webwiz/render";
-import { createPhysics, gravityField, type ClassifierRule, type FractureGate, type Hit, type Hitter, type Level, type Physics, type Platform, type PropSurface, type Solid, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
+import { createDebrisRenderer, createPlaneStage, type DocumentLayer, type PlaneStage, type PageBox, type PageLook, type PropLook, type PropView, type DebrisStats, type DebrisViewport } from "@webwiz/render";
+import { createPhysics, gravityField, type ClassifierRule, type Plane, type FractureGate, type Hit, type Hitter, type Level, type Physics, type Platform, type PropSurface, type Solid, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
 import { createHoles, type HolesStatus } from "../holes";
 import { createGeometry, type GeometryQuery } from "../geometry";
 import { createGrabHistory, type GrabRecord } from "../grab-history";
@@ -152,6 +152,8 @@ export type PropsStatus = {
     kind: string;
     at: { x: number; y: number } | null;
     angle: number | null;
+    /** Its plane (ADR-031), null without a body. */
+    plane: Plane | null;
     size: { w: number; h: number };
     chars: number;
     /** Words in it: a live piece's count, 0 for anything else. */
@@ -269,6 +271,10 @@ export type Host = {
   geometry: GeometryQuery;
   debrisCanvas: boolean;
   debris: ReturnType<typeof createDebrisRenderer> | null;
+  /** Where each view is drawn by its plane (ADR-031, decision 5); Back behind the page's holes. */
+  planes: PlaneStage;
+  /** The hole rectangles Back was last clipped to (the same array until a hole changes). */
+  seenHoles: readonly PageBox[] | null;
   debrisStats: DebrisStats;
   lastDrawn: PageBox | null;
   maxCanvasAtoms: number;
@@ -376,6 +382,8 @@ export const createHost = (o: PropsOptions): Host => {
   host.tx = (r) => { counted.observe(r); o.transactions?.(r); };
   host.classifier = createClassifier(o.rules);
   host.holes = createHoles({ doc: o.doc, win: o.win, layer: o.layer });
+  host.planes = createPlaneStage(o.layer, PLANE_LOOK);
+  host.seenHoles = null;
   host.geometry = createGeometry({
     level: () => host.level,
     holes: { at: (x, y) => host.holes.holesAt(x, y), meeting: (b) => host.holes.holesMeeting(b), box: (id) => host.holes.box(id), blocked: (id, boxes) => host.holes.blocked(id, boxes) },

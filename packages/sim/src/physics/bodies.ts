@@ -2,8 +2,9 @@
 // place, surfaces, poses, supports.
 import { AABB, Box, type Body } from "planck";
 import { FIXED_DT, type PropSurface } from "../world.js";
-import { type Host, SUPPORT_NORMAL, PREVIEW, m, px, type PropState, type NewProp, type AtomState, GROUP_PROP, GROUP_JAY, MASK_ALL, MASK_CARRIED, type PropData, type AtomData, type PhysicsOptions, type Prop } from "./host.js";
+import { type Host, SUPPORT_NORMAL, PREVIEW, m, px, type PropState, type NewProp, type AtomState, type PropData, type AtomData, type PhysicsOptions, type Prop } from "./host.js";
 import type { JayLoad } from "../world.js";
+import { filterFor } from "./planes.js";
 
 export const installBodies = (host: Host, opts: PhysicsOptions): void => {
   /** Every atom of a compound (attached or loose) where it is now: key, centre, size, angle, and whether it's attached. */
@@ -27,11 +28,11 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
       density: host.physics.density[p.kind], // mass = area × density (Section 5.8)
       friction: host.physics.friction,
       restitution: host.physics.restitution,
-      filterCategoryBits: GROUP_PROP,
-      filterMaskBits: MASK_CARRIED, // no impulses while following the hand
+      filterCategoryBits: filterFor("near", false).categoryBits, // in his hand: Near (ADR-031), so it pushes nothing in Play
+      filterMaskBits: filterFor("near", false).maskBits,
       userData: { prop: id } satisfies PropData,
     });
-    host.props.set(id, { id, kind: p.kind, w: p.w, h: p.h, body, mode: "carried", ...(matter ? {matter} : {}) });
+    host.props.set(id, { id, kind: p.kind, w: p.w, h: p.h, body, mode: "carried", plane: "near", ...(matter ? {matter} : {}) });
     return id;
   };
   host.get = (id: number) => {
@@ -55,15 +56,18 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
   host.carry = (id: number, x: number, y: number, angle?: number): void => {
     const prop = host.get(id);
     if (prop.mode !== "carried") {
-      // Hollow shells retain real cargo contacts while carried and tilted.
-      // Their translation and spin are already bounded below. Everything
-      // else follows the hand without pushing, dragging or waking debris.
-      host.maskOf(prop, host.fixtureBody(id) ? GROUP_PROP : MASK_CARRIED);
+      // Pick up (Play → Near, ADR-031): in his hand it meets nothing in Play, so it follows
+      // the hand without pushing, dragging or waking debris.
+      host.setPlane(prop, "near");
       prop.mode = "carried";
       prop.body.setBullet(false);
       prop.body.setType("kinematic");
       prop.body.setAngularVelocity(0);
     }
+    // A hollow shell in his hand takes the loose matter in its cavity with it (cargo released
+    // with it may come loose a step later), so cargo rides in it and can spill: into Near,
+    // then back into Play once its spot is clear.
+    if (host.fixtureBody(id)) for (const cargo of host.cargoOf(prop)) host.setPlane(cargo, "near");
     const c = prop.body.getPosition();
     const vx = (m(x) - c.x) / FIXED_DT, vy = (m(y) - c.y) / FIXED_DT;
     const speed = px(Math.hypot(vx,vy));
@@ -82,11 +86,9 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
     const prop = host.get(id);
     const speed = Math.hypot(vx, vy);
     const k = speed > host.speedCapPx ? host.speedCapPx / speed : 1;
-    const inside = prop.mode === "carried" && host.inJayColumn(prop);
     prop.mode = "flying";
-    host.maskOf(prop, inside ? MASK_ALL & ~GROUP_JAY : MASK_ALL); // let go over, in or under him: no contact with him until it is beside him
-    if (inside) host.leftHands.add(id);
     prop.body.setType("dynamic");
+    host.letGo(prop); // Near → Play once its spot is clear (ADR-031)
     prop.body.setBullet(true);
     prop.body.setLinearVelocity({ x: m(vx * k), y: m(vy * k) });
     prop.body.setAngularVelocity((host.rng() * 2 - 1) * host.physics.throwSpin);
@@ -95,13 +97,11 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
   /** Put down (ADR-024, decision 1): a dynamic prop at (x, y) px, still and upright (or at `angle`), to rest where it's placed. */
   host.placeProp = (id: number, x: number, y: number, angle = 0): void => {
     const prop = host.get(id);
-    const inside = prop.mode === "carried" && host.inJayColumn(prop);
     prop.mode = "flying";
-    host.maskOf(prop, inside ? MASK_ALL & ~GROUP_JAY : MASK_ALL); // let go over, in or under him: no contact with him until it is beside him
-    if (inside) host.leftHands.add(id);
     prop.body.setType("dynamic");
     prop.body.setBullet(false);
     prop.body.setTransform({ x: m(x), y: m(y) }, angle);
+    host.letGo(prop); // where it is put: Near → Play once its spot is clear (ADR-031)
     prop.body.setLinearVelocity({ x: 0, y: 0 });
     prop.body.setAngularVelocity(0);
     prop.body.setAwake(true);
@@ -206,6 +206,7 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
       vx: px(v.x),
       vy: px(v.y),
       mode: prop.mode,
+      plane: prop.plane,
       sleeping: !prop.body.isAwake(),
     };
   };

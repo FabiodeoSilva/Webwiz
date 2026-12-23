@@ -1,17 +1,16 @@
 // Jay (ADR-029, decisions 2–4): one kinematic body that follows the controller, meets only
 // dynamic matter, and reports what it touched after each step. The solver never moves him:
 // the controller reads the report one step later (decision 3).
-import { AABB, Box, type Body, type Contact, type Fixture } from "planck";
+import { Box, type Body, type Contact, type Fixture } from "planck";
 import type { JayMatter } from "@webwiz/content";
 import type { JayBody, JayContact } from "../world.js";
-import { type Host, GROUP_JAY, GROUP_PROP, MASK_ALL, m, px, type PhysicsOptions, type PropData } from "./host.js";
+import { type Host, GROUP_JAY, GROUP_PROP, m, px, type PhysicsOptions, type PropData } from "./host.js";
 
 /** A body comes at him only faster than this, px/s: a resting one reads ±1e-9 from the solver. */
 const COMING_PX_S = 1;
 /** Positions closer than this are the same place for his body, m (1e-6 px). */
 const SAME_M = m(1e-6);
 /** A body overlaps his box by more than this both ways to be inside him, m (touching is not inside). */
-const INSIDE_M = m(1);
 
 export const installJay = (host: Host, opts: PhysicsOptions): void => {
   host.jayMatter = opts.jay ?? null;
@@ -75,7 +74,7 @@ export const installJay = (host: Host, opts: PhysicsOptions): void => {
     if (!other?.prop || !n) return;
     const v = other.prop.body.getLinearVelocity();
     const slow = other.prop.mode === "resting" || Math.hypot(px(v.x), px(v.y)) < jay.supportSpeed;
-    if (-n.y >= cosSupport() && other.prop.mode !== "carried" && slow) return c.setEnabled(false);
+    if (-n.y >= cosSupport() && slow) return c.setEnabled(false);
     // A body too heavy to move (decision 6) doesn't move when he walks into it: he meets it
     // in the report and the controller stops him, so he is inside it by at most one step's
     // motion (decision 3). It still meets him as a body when it is the one coming at him.
@@ -83,56 +82,6 @@ export const installJay = (host: Host, opts: PhysicsOptions): void => {
     const his = host.jayVelocity.x * -n.x + host.jayVelocity.y * -n.y;
     const its = px(v.x) * n.x + px(v.y) * n.y;
     if (heavy && his > 0 && its <= COMING_PX_S) c.setEnabled(false);
-  };
-
-  /** The fixture's true box (the broad phase's is fattened by a few px). */
-  const boxOf = (f: Fixture): AABB => {
-    const out = new AABB();
-    f.getShape().computeAABB(out, f.getBody().getTransform(), 0);
-    return out;
-  };
-  /** Whether the prop is over, in or under him: its box and his overlap across. */
-  host.inJayColumn = (prop): boolean => {
-    const j = host.jay?.getFixtureList();
-    if (!j) return false;
-    const a = boxOf(j);
-    for (let f = prop.body.getFixtureList(); f; f = f.getNext()) {
-      const b = boxOf(f);
-      if (a.lowerBound.x < b.upperBound.x && b.lowerBound.x < a.upperBound.x) return true;
-    }
-    return false;
-  };
-
-  /**
-   * A body that comes loose inside his box (a word he kicks at his boot) meets him only once
-   * it is beside him, like one let go in his hands. Met at once, his kinematic body would push
-   * it out along the shortest way, often down through the one-way line it lies on, which then
-   * catches it back: every step, so it never sleeps.
-   */
-  host.bornInJay = (prop): void => {
-    const j = host.jay?.getFixtureList();
-    if (!j || host.leftHands.has(prop.id)) return;
-    const a = boxOf(j);
-    for (let f = prop.body.getFixtureList(); f; f = f.getNext()) {
-      const b = boxOf(f);
-      const dx = Math.min(a.upperBound.x, b.upperBound.x) - Math.max(a.lowerBound.x, b.lowerBound.x);
-      const dy = Math.min(a.upperBound.y, b.upperBound.y) - Math.max(a.lowerBound.y, b.lowerBound.y);
-      if (dx > INSIDE_M && dy > INSIDE_M) {
-        host.leftHands.add(prop.id);
-        host.maskOf(prop, MASK_ALL & ~GROUP_JAY);
-        return;
-      }
-    }
-  };
-
-  /** After the solver: a prop out of his hands that is beside him meets him again from now on. */
-  host.clearLeftHands = (): void => {
-    for (const id of host.leftHands) {
-      const prop = host.props.get(id);
-      if (prop && prop.mode !== "carried" && host.inJayColumn(prop)) continue;
-      host.leftHands.delete(id);
-      if (prop && prop.mode !== "carried") host.maskOf(prop, MASK_ALL);
-    }
   };
 
   /** After the solver: each body touching him, its normal into him and the step's normal impulse, by matter key. */

@@ -133,10 +133,12 @@ const overlaps = (a: HoleRect, b: PageBox) => a.x < b.x + b.w && a.x + a.w > b.x
 export const createHoles = (o: HolesOptions) => {
   /** The hole overlay (P2 A3): a grid of the open holes' rectangles, paint aside, rebuilt after a hole opens, heals or moves. */
   let overlay: BoxGrid | null = null;
+  /** The open holes' rectangles, paint aside, for seeing Back through the page (ADR-031); a new array only when they change. */
+  let seen: readonly HoleRect[] | null = null;
   const holes = new (class extends Map<number, Hole> {
-    override set(k: number, v: Hole) { overlay = null; return super.set(k, v); }
-    override delete(k: number) { overlay = null; return super.delete(k); }
-    override clear() { overlay = null; super.clear(); }
+    override set(k: number, v: Hole) { overlay = null; seen = null; return super.set(k, v); }
+    override delete(k: number) { overlay = null; seen = null; return super.delete(k); }
+    override clear() { overlay = null; seen = null; super.clear(); }
   })();
   const overlayOf = (): BoxGrid => (overlay ??= boxGrid([...holes.values()].filter((h) => h.source.kind !== "paint").map((h) => [h.id, h.rects] as const)));
   const pool = createHoleCatcherPool(o.layer);
@@ -538,6 +540,8 @@ export const createHoles = (o: HolesOptions) => {
       return overlayOf().at(x, y).length > 0;
     },
     /** The hole overlay (P2 A3): the holes, paint aside, holding a point or meeting a box. */
+    /** The open holes' rectangles, paint aside (ADR-031: Back is seen only through them); the same array until a hole opens, heals or moves. */
+    rects: (): readonly HoleRect[] => (seen ??= [...holes.values()].filter((h) => h.source.kind !== "paint").flatMap((h) => h.rects.map((r) => ({ ...r })))),
     holesAt: (x: number, y: number): number[] => overlayOf().at(x, y),
     holesMeeting: (box: PageBox): number[] => overlayOf().meeting(box),
     /** Whether anything in `boxes` is in the hole (healing waits until it's clear). */
@@ -579,6 +583,7 @@ export const createHoles = (o: HolesOptions) => {
           if (hole.source.kind !== "text" && selector) hole.source.selector = selector;
           hole.rects = rects;
           overlay = null;
+          seen = null;
           place(hole);
         }
         for (const id of lost) close(id);

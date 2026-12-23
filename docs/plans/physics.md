@@ -249,3 +249,64 @@ One ownership path: a grabbed or thrown prop and a loose piece go through the sa
 - **Keys.** Matter is keyed by its source's start (`sourceKey`: block and start), for a live word, a loose piece and a grabbed word alike. Only a prop with no source on this page uses `prop:<obj>`: an arrival from another page, or a grab outside the article. The solver refuses a duplicate matter key, which becomes a second guard of L1: a source held by a prop can't also be live.
 - **Publication.** Both kinds publish in one `publishMatter` transaction (hole, body, view, each undone in reverse on a refusal), and both record a `publish` transaction with their sources. The room's grant (ADR-011) stays the one extra step for an ordinary prop, because it is a saved item; a piece is ephemeral and never asks.
 - **Test.** E2e builds keep the transaction records (`transactions` hook, at most 5,000). The kick test in `pieces.spec.ts` checks a real fracture's records against every invariant (#206). A plant that puts back the `piece:N` owner fails the test with "owned by piece:15, not l:w15".
+
+## P2 A6, step 1: planes in the solver (2026-12-22)
+
+ADR-031's planes for matter: `physics/planes.ts`. Jay's limbs (PL1, PL4, PL5), Back (PL6), and the depth cues and dismissal with Fore or Back matter (PL8) come in later steps.
+
+- **The plane is the filter.** Every prop records its `plane` (`PropState.plane`), and its fixtures carry that plane's category. Play keeps the page's own groups: attached pieces are sensors that meet props, loose matter meets all of Play, his torso meets props. `leftHands`, `bornInJay`, `MASK_CARRIED` and `maskOf` are gone, and no collision module reads `mode === "carried"` (`apps/extension/test/adr-031-removed.test.ts`).
+- **Transitions.** Pick up: Play → Near (`carry`). Let go and throw: Near → Play at once if the spot is clear, or else after the solver once it is (`letGo`, `settlePlanes`, in id order). Knocked toward the camera: matter that comes loose inside his torso goes to Fore; once at rest (slower than 5 px/s) with its spot clear, it settles back into Play.
+- **A clear spot** is inside no Play body that moves (his torso or loose matter): more than 1 px of box overlap both ways, and the true shapes overlap. Attached text and the Level don't block it.
+- **I12.** `physics.planeViolations()` checks every prop, every attached compound and his torso after a step. T8's 32 seeded sequences check it at every step (PL9).
+- **Tests.** PL2 (let go inside him: in Near on the floor, never meeting him, enters Play once he walks clear, then he pushes it), PL3 (a throw enters Play at release and hits a crate), PL7 (a word knocked loose inside him: Fore, never meets him, rests on its line, settles back once he walks off). Plants: let go always entering Play, never entering at release, settling without the spot check, no Fore, Fore settling without the spot check, a carried check in his pre-solve. Each fails its test.
+
+**Builder decisions, for the architect:**
+
+- **Fore, Near and Far meet the Level's lines and walls; Back doesn't.** Decision 2 says each plane meets "itself only". Read that way, an item let go inside him falls through the floor while it waits for a clear spot, and PL2 can't hold. So the page's frame is a stage for every plane in front of it. The ADR's decision 2 needs that sentence if it's accepted.
+- **What launches into Fore today:** matter that comes loose inside his torso. That's the old `bornInJay` case (the fracture-census flake), with no exception left.
+- **A carried hollow shell** takes the loose matter whose centre is in its box into Near at each carry step, so cargo rides in it and can spill. Spilled cargo returns to Play once its spot is clear.
+- **Behaviour change:** an item let go above his head, with its spot clear, now enters Play and lands on him. Before, it fell through him to the floor. ADR-029's let-go test lost that case.
+- **E2e: `prop-text`'s copy check.** Its `dropCarried` (e2e builds only) lets go in place, and that place is the carry pose above his head. With its spot clear, the word now rests on his head (the behaviour change above, kept by the architect's ruling) and falls when he steps away. The test now copies the word where it rests after he moves, not where it was dropped. Real put-downs go to a chosen spot, and throws leave with speed.
+
+## P2 A6, step 2: the kick's boot (2026-12-22)
+
+The architect's ruling 3, as built:
+
+- **The boot is a body.** For the kick's active steps only (`GROUND_KICK.startupTicks` to `startupTicks + activeTicks − 1`), a kinematic box in Play meets loose matter through the solver. It reaches from the front of his body to the sweep's reach (`reachBeyondBodyPx + kickReachPx`), from his foot's tolerance above the floor down to 1 px above it (`BOOT_CLEAR_PX`), and moves at the sweep's velocity (`kickSpeed` plus his own, lifted by `kickLift`). Its category is his (GROUP_JAY), so only loose Play matter meets it: held items in Near, Fore matter and attached pieces never do.
+- **Posed in sim, never by the extension.** The pure function `bootOf(wizard, melee, pieces)` poses the boot. The extension passes only the kick's state, through `physics.setKick(wizard, melee)`, before each step. Outside the active steps, `setKick` destroys the body.
+- **The sweep loads attached material only.** `kickRecord` carries `attachedOnly`, and the strike skips loose props as targets. The support exclusion (`ignoreProp`) is gone: the 1 px clearance keeps the boot off what he stands on. With no lift, a boot that dips 2 px into his support drags it, and the new zero-lift case of the "does not propel the rule" test catches that.
+- **Timing data.** The ruling puts the kick's timing data in content, but sim may import content for types only. So the window comes from `GROUND_KICK` (sim's melee data, also the controller's timing), and the reach, speed, lift, friction and restitution come from content's `PiecePhysics`. This is a builder decision: moving `GROUND_KICK` into content means passing it into sim, the way the support angle arrives.
+- **Tests.**
+  - PL4: the boot exists in the active steps only, from his front, facing both ways. No boot body survives the strike (the body count is unchanged). It shoves a loose word, the sweep passes loose matter, and the sweep breaks an attached word.
+  - PL1 and PL5: carrying low, at his shins, he walks into a word and a crate, turns, and walks back. The held item stays in Near, with no contact across planes (`crossPlaneContacts`), no contact with him, and I12 clean.
+  - Plants, all caught: the boot is never destroyed; the sweep hits loose props; the window is one step long; Near and Play meet both ways; the boot has no velocity; the boot dips 2 px into his support.
+- **For the owner in α.** A kinematic boot shoves loose matter of any mass at boot speed; before, the kick struck as 2 kg. The boot's body also keeps his support awake for a moment after a kick (no motion).
+
+## P2 A6, step 3: Back, and seeing the planes (2026-12-23)
+
+- **Fall through (Play → Back).** After each step, a loose Play body moves to Back if both:
+  - its centre crossed a holed line going down;
+  - its whole box (its fixtures' AABB) lies inside one of that line's holes, meaning the line's span minus its pieces.
+
+  It goes into its block's pocket. One that doesn't fit never crosses: the line's pieces hold it, at the hole's edge, in Play. Before the planes, a word that fell through a hole landed on the next line in Play. The two hole tests now expect Back.
+- **Pockets (decision 7).**
+  - A pocket is the block's box behind the page, from the scan's own lines and solids, with no new reads. It has three static edges in Back: two walls and a floor.
+  - The floor is the last line plus the block's median line spacing, or the lowest solid's bottom. A one-line block uses 1.5 em.
+  - A pocket is made when matter first falls into it and released when no Back matter is left in it. A new level clears them.
+  - The resource census counts pockets, and a plant that never releases one is caught.
+  - Back meets only Back; the Level's statics skip Back bodies.
+- **I12** also checks that pocket fixtures are in Back.
+- **Seeing the planes (decision 5),** values in content's `PLANE_LOOK`:
+  - Render's `createPlaneStage` marks each view with its plane.
+  - Near draws over his body, Far a little darker.
+  - Fore draws over everything in the layer at 1.08× with a soft wide shadow.
+  - Back views move into a container drawn first. It is clipped to the open holes' rectangles (paint holes aside), so Back is seen only through the page. Its views are 0.94× and dimmed to 70%.
+  - The preview-only debris canvas paints Play atoms only.
+- **Tests.**
+  - PL6 (sim): a word that fits goes to Back and rests on its pocket's floor, and the next one rests on it. One too big rests on the hole's edge in Play, one that misses lands on the line, and one that falls off the line's end stays in Play.
+  - PL6 (render): a Back view sits behind every other view, clipped exactly to the holes. With no hole open, nothing of Back shows.
+  - PL8 (e2e, `planes.spec.ts`): with a word in Back, dismissing restores the page byte-identical. Kicks often put a word in Back, and sometimes in Fore. When they don't reach Back, the test opens a long word's hole and drops the narrowest prop through it.
+  - Plants, all caught: no fit check; the pocket floor at the last line; Back meeting the Level; the pocket in Play; a pocket never released; the Back container left on the page.
+- **For the owner in α.**
+  - A word knocked through a hole now vanishes behind the page and stays visible only through holes, until it heals home.
+  - Whether Jay can follow it into Back stays the owner's decision (ADR-031).

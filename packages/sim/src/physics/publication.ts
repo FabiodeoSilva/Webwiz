@@ -46,8 +46,8 @@ export const installPublication = (host: Host, _opts: PhysicsOptions): void => {
     c.body.setBullet(true);
     c.body.setAwake(true);
     const size = host.boundsOf(c.atoms);
-    host.props.set(c.id, { id: c.id, kind: c.assembly.propKind, w: size.w, h: size.h, body: c.body, mode: "flying" });
-    host.bornInJay(host.props.get(c.id)!);
+    host.props.set(c.id, { id: c.id, kind: c.assembly.propKind, w: size.w, h: size.h, body: c.body, mode: "flying", plane: "play" });
+    host.looseInJay(host.props.get(c.id)!);
     host.posesAtStepStart.delete(c.id);
     host.pieceEvents.push({ kind: "loose", id: c.id, atoms: c.atoms.map((a) => a.key), ...(batch !== undefined ? { batch } : {}) });
     return true;
@@ -123,8 +123,9 @@ export const installPublication = (host: Host, _opts: PhysicsOptions): void => {
       host.compounds.set(nid,child);
       host.buildFixtures(child);body.setLinearVelocity(q.velocity);body.setAngularVelocity(spin);
       const size=host.boundsOf(child.atoms);
-      host.props.set(nid,{id:nid,kind:child.assembly.propKind,w:size.w,h:size.h,body,mode:"flying"});
-      host.bornInJay(host.props.get(nid)!);
+      host.props.set(nid,{id:nid,kind:child.assembly.propKind,w:size.w,h:size.h,body,mode:"flying",plane:"play"});
+      host.setPlane(host.props.get(nid)!,prop.plane); // a part stays in its body's plane
+      host.looseInJay(host.props.get(nid)!);
       host.pieceEvents.push({kind:"split",from:c.id,id:nid,atoms:child.atoms.map((a)=>a.key)});
     }
     const keep=poses[0]!;
@@ -132,7 +133,7 @@ export const installPublication = (host: Host, _opts: PhysicsOptions): void => {
     c.body.setTransform({x:m(keep.pos.x),y:m(keep.pos.y)},angle);
     host.buildFixtures(c);c.body.setLinearVelocity(keep.velocity);c.body.setAngularVelocity(spin);
     const size=host.boundsOf(c.atoms);prop.w=size.w;prop.h=size.h;
-    host.bornInJay(prop);
+    host.looseInJay(prop);
     host.posesAtStepStart.delete(c.id);
   };
   host.fractureLoose = (): void => {

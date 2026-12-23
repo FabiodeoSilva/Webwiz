@@ -22,7 +22,7 @@ import { graphemeStarts, previewAt, type Reading } from "@webwiz/adapters";
 import { ABILITIES, type GrabGranularity, type JayMatter, type PiecePhysics } from "@webwiz/content";
 import type { Item, ObjectId } from "@webwiz/protocol";
 import type { PageBox, PageLook, PropLook, DebrisViewport } from "@webwiz/render";
-import type { Hit, Hitter, JayBody, JayContact, JayLoad, Level, PropSurface, StrikeRecord, StrikeResult, Wizard } from "@webwiz/sim";
+import type { Hit, Hitter, JayBody, JayContact, JayLoad, Level, Melee, PropSurface, StrikeRecord, StrikeResult, Wizard } from "@webwiz/sim";
 import { healOnEpoch } from "./piece-heal";
 import { previewModules } from "./preview";
 import { REACH_PX, type Press, itemLook, type PropsStatus, type LinkProp, type PropsOptions, TOO_HEAVY, createHost } from "./props/host";
@@ -183,6 +183,8 @@ export const createProps = (o: PropsOptions) => {
     surfaces: (): PropSurface[] => host.surfaces(),
     /** His body for the next step: a kinematic box the solver meets dynamic matter with (ADR-029, decision 2). */
     setJay: (body: JayBody | null): void => host.physics?.setJay(body),
+    /** The kick's boot for the next step, posed in sim from the kick's state (ADR-031, ruling 3). */
+    setKick: (w: Wizard, melee: Melee): void => host.physics?.setKick(w, melee),
     /** ADR-029's six values, live (the playtest panel); a physics made later starts from them. */
     setJayMatter: (next: JayMatter): void => {
       host.jayMatter = next;
@@ -201,10 +203,17 @@ export const createProps = (o: PropsOptions) => {
      */
     draw(drawn: PageBox, view?: DebrisViewport) {
       host.lastDrawn = drawn;
+      const holes = host.holes.rects();
+      if (holes !== host.seenHoles) {
+        host.planes.setHoles(holes);
+        host.seenHoles = holes;
+      }
       host.drawPieces(drawn, view);
       for (const p of host.props.values()) {
         if (p.piece) continue;
         if (!p.view) continue;
+        // Its plane's cue (ADR-031): in hand is Near; a heal's float stays where it was.
+        if (p.body !== null && host.physics && !p.float) host.planes.place(p.view.el, host.physics.prop(p.body).plane);
         if ((p.phase === "carried" || p.phase === "throwing") && p.body !== null) {
           const at = host.carryAt(drawn, p);
           p.view.moveTo(at.x, at.y, 0);
@@ -344,6 +353,7 @@ export const createProps = (o: PropsOptions) => {
           kind: p.snapshot.kind,
           at: s ? { x: s.x, y: s.y } : null,
           angle: s ? s.angle : null,
+          plane: s ? s.plane : null,
           size: { ...p.size },
           chars: p.piece ? (p.atoms ?? []).reduce((n, a) => n + graphemeStarts(a.word.snapshot.text ?? "").length, 0) : p.snapshot.text ? graphemeStarts(p.snapshot.text).length : 0,
           atoms: p.piece ? (p.atoms ?? []).length : 0,
@@ -379,7 +389,7 @@ export const createProps = (o: PropsOptions) => {
     dispose() {
       o.doc.removeEventListener("scroll", host.innerScroll, { capture: true });
       host.disposed = true;
-      try { host.debris?.destroy(); } finally { host.holes.dispose(); }
+      try { host.debris?.destroy(); } finally { host.planes.destroy(); host.holes.dispose(); }
     },
   };
 };

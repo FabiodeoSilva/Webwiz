@@ -64,7 +64,7 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     const [geo, propData] = host.isProp(a) ? [b, a] : host.isProp(b) ? [a, b] : [null, null];
     if (geo === null || propData === null || host.isProp(geo)) return;
     const prop = host.props.get(propData.prop);
-    if (!prop || prop.mode === "carried") return;
+    if (!prop || prop.plane !== "play") return; // hits on the page are Play's
     const c = prop.body.getPosition();
     const v = prop.body.getLinearVelocity();
     const cx = px(c.x);
@@ -347,7 +347,7 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     const y1 = Math.max(r.from.y, r.to.y) + grow.y;
     for (const s of host.level.solidsIn(x0, y0, x1, y1)) consider({ kind: "solid", id: s.id, box: { x: s.x + s.w / 2, y: s.y + s.h / 2, w: s.w, h: s.h, angle: 0 } });
     for (const prop of [...host.props.values()].sort((a, b) => a.id - b.id)) {
-      if (prop.id === r.prop || prop.id === r.ignoreProp || prop.mode === "carried") continue;
+      if (r.attachedOnly || prop.id === r.prop || prop.plane !== "play") continue;
       const c = host.compounds.get(prop.id);
       if (c) for (const a of c.atoms) consider({ kind: "prop", id: prop.id, box: host.atomBox(c, a) });
       else {
@@ -403,7 +403,7 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     const other = isAtom(a) ? b : a;
     if (other !== null && "prop" in other) {
       const prop = host.props.get(other.prop);
-      if (prop && prop.mode !== "carried") host.sensorMeets.add(prop.id);
+      if (prop) host.sensorMeets.add(prop.id); // only Play props meet pieces (ADR-031)
     }
     return true;
   };
@@ -423,7 +423,7 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
       const prop = host.props.get(id);
       const start = host.posesAtStepStart.get(id)?.now;
       const v0 = host.velocityAtStepStart.get(id);
-      if (!prop || !start || !v0 || prop.mode === "carried") continue;
+      if (!prop || !start || !v0 || prop.plane !== "play") continue;
       const p = prop.body.getPosition();
       const compound = host.compounds.get(id);
       if (PREVIEW && compound?.assembly.geometry === "fixtures") {

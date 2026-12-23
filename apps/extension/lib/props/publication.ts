@@ -191,11 +191,13 @@ export const installPublication = (host: Host, o: PropsOptions): void => {
           id: a.word.key, x, y, angle: pose.angle, w: a.word.box.w, h: a.word.box.h,
           text: snapshot.text, style: snapshot.style,
         } : null;
-        if (__PHYSICS_PREVIEW__ && rasterDebris(command, p.phase, surface)) {
+        // The debris canvas (preview) paints Play only: other planes keep their DOM views and cues (ADR-031).
+        if (__PHYSICS_PREVIEW__ && s.plane === "play" && rasterDebris(command, p.phase, surface)) {
           paint.push(command);
           if (a.view) retire.push(a);
         } else {
           a.view ??= host.atomView(a.word);
+          host.planes.place(a.view.el, s.plane);
           a.view.moveTo(x, y, pose.angle);
         }
       }

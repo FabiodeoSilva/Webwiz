@@ -30,6 +30,9 @@ import { installContact } from "./physics/contact.js";
 import { installBodies } from "./physics/bodies.js";
 import { installStructure } from "./physics/structure.js";
 import { installJay } from "./physics/jay.js";
+import { installPlanes } from "./physics/planes.js";
+import { installBoot } from "./physics/boot.js";
+export type { Plane } from "./physics/planes.js";
 import { installFields } from "./physics/fields.js";
 import { installLoad } from "./physics/load.js";
 export { PX_PER_M } from "./matter.js";
@@ -49,6 +52,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
   installJay(host, opts);
   installFields(host);
   installLoad(host);
+  installPlanes(host);
+  installBoot(host, opts);
   initHost(host, opts);
   return {
     setLevel: host.setLevel,
@@ -65,6 +70,16 @@ export const createPhysics = (opts: PhysicsOptions) => {
     step: host.step,
     surfaces: host.surfaces,
     setJay: host.setJay,
+    /** The kick's boot for the next step, from the kick's state (ADR-031, ruling 3). */
+    setKick: host.setKick,
+    /** The boot's pose this step, or null outside the strike's steps. */
+    boot: () => host.bootPose,
+    /** Bodies in the solver's world (PL4: no boot outlives its strike). */
+    bodyCount: () => host.world.getBodyCount(),
+    /** PL1: touching contacts across planes (always none). */
+    crossPlaneContacts: host.crossPlaneContacts,
+    /** The blocks whose pockets behind the page hold Back matter (ADR-031, decision 7), in order. */
+    pockets: (): number[] => [...host.pockets.keys()].sort((a, b) => a - b),
     setJayMatter: host.setJayMatter,
     setFields: host.setFields,
     fieldAt: host.fieldAt,
@@ -120,6 +135,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
     /** How many dynamic or carried bodies there are (props and loose pieces). */
     propCount: (): number => host.props.size,
     /** Every prop, in id order. */
+    /** I12 (ADR-031): every body in exactly one plane, its fixtures agreeing with its record; the violations, if any. */
+    planeViolations: (): string[] => host.planeViolations(),
     props: (): PropState[] => [...host.props.values()].sort((a, b) => a.id - b.id).map(host.state),
     prop: (id: number): PropState => host.state(host.get(id)),
     mass: (id: number): number => {
