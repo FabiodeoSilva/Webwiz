@@ -8,7 +8,7 @@
 //
 // Breakage (cracked attachments, cut boundaries) lasts while the layout does: a new
 // epoch (a real layout change, L7) drops it and the zone is read again, its words whole.
-import { REST_BLOCK_BASE, elementOf, graphemeStarts, langOf, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
+import { REST_BLOCK_BASE, elementOf, langOf, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
 import { DEFAULT_PROP_PHYSICS, type PiecePhysics, type PropPhysics } from "@webwiz/content";
 import type { Anchor, BlockRef, PropSnapshot } from "@webwiz/protocol";
 import { validHoleRect, type PageBox } from "@webwiz/render";
@@ -16,8 +16,9 @@ import type { HoleRect, Level, PieceEvent, Physics, Platform, Solid, Wizard } fr
 import { claimLoose, pieceObj, type Interval, type Ledger, type LiveAtom } from "./ledger";
 import { admissibleOf, isImageSource, isPaintSource, isRuleSource, recordSource, sourceIntact, type SourceRecord, type PaintSourceRecord } from "./source";
 import { matterOf } from "./matter";
-import { notePreview } from "./preview";
 import { ZONE_KINDS, type ZoneRead } from "./pieces/kinds";
+import { LETTERS, letterAtoms, type LetterBudget } from "./pieces/letters";
+import { LETTER_LIMITS } from "@webwiz/content";
 
 export type PiecesOptions = {
   tuning: PiecePhysics;
@@ -69,46 +70,7 @@ export type LiveWord = LiveAtom & {
   source: SourceRecord;
 };
 
-/** Turn a safe, single-node, left-to-right plain word into its actual glyph
- * boxes. No guessing equal widths, no splitting a shaped/overlapping cluster.
- * Null means retain P1 word behavior. Normalized/source offsets must match
- * exactly, and every letter is measured before any of them is published. */
-export const letterAtoms = (word: LiveWord, generation: number, sx: number, sy: number): LiveWord[] | null => {
-  notePreview("ww-preview-letters");
-  const text = word.snapshot.text;
-  const range = word.ranges[0];
-  if (!text || text.length < 2 || text.length > 20 || !/^[A-Za-z0-9]+$/.test(text) ||
-      word.snapshot.style?.dir === "rtl" || word.ranges.length !== 1 || word.rects.length !== 1 ||
-      !range || range.startContainer !== range.endContainer || range.startContainer.nodeType !== 3 ||
-      range.toString() !== text || range.endOffset - range.startOffset !== text.length ||
-      word.interval.end - word.interval.start !== text.length || word.anchor.kind !== "text") return null;
-  const starts = graphemeStarts(text);
-  const result: LiveWord[] = [];
-  for (let i = 0; i < starts.length; i++) {
-    const start = starts[i]!, end = starts[i + 1] ?? text.length;
-    const glyph = range.cloneRange();
-    glyph.setStart(range.startContainer, range.startOffset + start);
-    glyph.setEnd(range.startContainer, range.startOffset + end);
-    const rects = [...glyph.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
-    if (rects.length !== 1) return null;
-    const r = rects[0]!;
-    const b = { x: r.left + sx, y: r.top + sy, w: r.width, h: r.height };
-    if (!validHoleRect(b) || Math.abs(b.y - word.box.y) > 0.5 || Math.abs(b.h - word.box.h) > 0.5 ||
-        b.x < word.box.x - 0.5 || b.x + b.w > word.box.x + word.box.w + 0.5) return null;
-    const prev = result.at(-1);
-    if (prev && b.x < prev.box.x + prev.box.w - 0.5) return null;
-    const offset = word.interval.start + start;
-    const source = recordSource([glyph], generation);
-    result.push({
-      ...word, group: word.key, key: `${word.interval.block}:${offset}`,
-      interval: { block: word.interval.block, start: offset, end: word.interval.start + end },
-      anchor: { ...word.anchor, offset }, box: b, ranges: [glyph], rects: [b], source,
-      unchanged: () => sourceIntact(source, generation),
-      snapshot: { ...word.snapshot, text: text.slice(start, end), w: word.snapshot.w * b.w / word.box.w, h: word.snapshot.h * b.h / word.box.h },
-    });
-  }
-  return result.length > 1 ? result : null;
-};
+export { letterAtoms } from "./pieces/letters";
 
 /** Words that came off the page in one body (a "loose" event), claimed for it. */
 export type Loosened = { body: number; words: LiveWord[]; batch?: number };
@@ -147,6 +109,10 @@ export const createPieces = (o: PiecesOptions) => {
   let dirty = true;
   /** The geometry generation (finding 6): moves on with every mutation, resize or style change the game sees. */
   let generation = 0;
+  /** Each word's letters as measured, by word and scroll, for this layout generation (B1). */
+  const letterCache = new Map<string, LiveWord[] | null>();
+  let letterGeneration = -1;
+  let lettersPending = false;
   const counts = { freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, aborted: 0, epoch: 0, reads: 0, lastReadMs: 0 };
   const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
@@ -274,16 +240,29 @@ export const createPieces = (o: PiecesOptions) => {
      */
     read(physics: Physics, level: Level, w: Wizard, emPx: number) {
       const t0 = performance.now();
+      lettersPending = false;
       const plannedLive = new Map<string, LiveWord>();
       physics.activateMatter((activation) => {
         const words = wordsIn(level, w).slice(0, o.tuning.maxPieces);
         const wanted: LiveWord[] = [];
         const containedWords = new Set<string>();
-        // Built only in preview builds, so a release build carries no preview kind (ADR-028).
-        const z: ZoneRead | null = __PHYSICS_PREVIEW__
-          ? { o, activation, level, w, emPx, words, wanted, plannedLive, containedWords, zoneOf, centreOf, materialPhysics, generation: () => generation, cracked, letterAtoms, remaining: 0 }
+        // The preview kinds are built only into preview builds (ADR-028); letters are in release (B1).
+        const kinds = __PHYSICS_PREVIEW__ ? ZONE_KINDS.filter((k) => k.on(o)) : o.letters ? [LETTERS] : [];
+        // Letters measured this read (B1): a word past the budget stays whole until a later read.
+        if (letterGeneration !== generation) { letterCache.clear(); letterGeneration = generation; }
+        const budget: LetterBudget = { left: LETTER_LIMITS.measuresPerRead };
+        const lettersOf = (word: LiveWord, gen: number, sx: number, sy: number): LiveWord[] | null => {
+          const key = `${word.key}@${sx},${sy}`;
+          const cached = letterCache.get(key);
+          if (cached !== undefined) return cached;
+          const atoms = letterAtoms(word, gen, sx, sy, budget);
+          if (atoms === "later") { lettersPending = true; return null; }
+          letterCache.set(key, atoms);
+          return atoms;
+        };
+        const z: ZoneRead | null = kinds.length > 0
+          ? { o, activation, level, w, emPx, words, wanted, plannedLive, containedWords, zoneOf, centreOf, materialPhysics, generation: () => generation, cracked, letterAtoms: lettersOf, remaining: 0 }
           : null;
-        const kinds = z ? ZONE_KINDS.filter((k) => k.on(o)) : [];
         for (const k of kinds) if (k.phase === "surface") k.admit(z!);
         const remaining = o.tuning.maxPieces - plannedLive.size;
         if (z) z.remaining = remaining;
@@ -313,7 +292,8 @@ export const createPieces = (o: PiecesOptions) => {
       });
       live.clear();
       for (const [key, word] of plannedLive) live.set(key,word);
-      dirty = false;
+      // Words still waiting for their letters are read again next time, a budget at a time.
+      dirty = lettersPending;
       readAt = centreOf(w);
       counts.reads++;
       counts.lastReadMs = performance.now() - t0;

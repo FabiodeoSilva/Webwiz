@@ -15,7 +15,7 @@
 // sends game.linkUsed with the item in hand and navigates after the worker's
 // acknowledgment; game.ready's reply hands that item to the next page's game.
 import { boxOf, contentRoot, isEligiblePage, isSpecialPage, readPageIdentity, ruleBox, skinOf, specialPageOf } from "@webwiz/adapters";
-import { CLASSIFIER_RULES, CLOSED_SPECIAL_PAGES, DEFAULT_BINDINGS, DEFAULT_PIECE_PHYSICS, LETTER_PIECE_PHYSICS, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING, type Tuning } from "@webwiz/content";
+import { CLASSIFIER_RULES, CLOSED_SPECIAL_PAGES, DEFAULT_BINDINGS, LETTER_PIECE_PHYSICS, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING, type Tuning } from "@webwiz/content";
 import { browserOf, createGhostRecorder, osOf, scrubCrash } from "@webwiz/effects";
 import { createBridge, createDisposables, type Bridge, type RuntimeLike } from "@webwiz/platform";
 import {
@@ -422,7 +422,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       debrisCanvas: __PHYSICS_PREVIEW__ && lab,
       debrisFault: crashed,
       // Physics P1: the words around the wizard are live (weld and break); never on a special page.
-      ...(page || lab ? { pieces: preview ? LETTER_PIECE_PHYSICS : DEFAULT_PIECE_PHYSICS, physicalLetters: preview, physicalRules: preview } : {}),
+      // P2 B1: they break into letters (each a glyph-sized piece), in release too.
+      ...(page || lab ? { pieces: LETTER_PIECE_PHYSICS, physicalLetters: true, physicalRules: preview } : {}),
       blockRefOf: (id) => play?.blocks.refOf(id) ?? null,
       ruleOwner: (p) => play?.solidOwner(ruleBox(p)) ?? null,
       physicalImages: preview,
