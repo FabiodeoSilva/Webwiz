@@ -59,7 +59,7 @@ export const createProps = (o: PropsOptions) => {
     /** Test hook (e2e builds): the dormant-atom cap (ADR-030), the owner's 2,000 otherwise. */
     setDormantCap(n: number) {
       host.dormantCap = n;
-      if (__PHYSICS_PREVIEW__ && o.pieces) host.physics?.setDormancy({ ...DEFAULT_DORMANCY, maxDormantAtoms: n });
+      if (o.pieces) host.physics?.setDormancy({ ...DEFAULT_DORMANCY, maxDormantAtoms: n });
     },
     setDrawnCap(n: number) {
       host.drawnCap = n;

@@ -93,14 +93,14 @@ export const installRetirement = (host: Host, o: PropsOptions): void => {
    */
   host.dormancyBefore = (wizard: Wizard) => {
     const p = host.physics, t = o.pieces;
-    if (!__PHYSICS_PREVIEW__ || !p || !t) return;
+    if (!p || !t) return;
     const room = Math.min(host.drawnCap, o.physics.maxDynamicProps);
     p.setActiveRegion({ x: wizard.x + wizard.w / 2 - t.zoneHalfW, y: wizard.y + wizard.h / 2 - t.zoneHalfH, w: 2 * t.zoneHalfW, h: 2 * t.zoneHalfH }, p.propCount() >= room * 0.8);
   };
   /** After it: past the dormant-atom cap, dormant islands go home, oldest then farthest (decision 5). */
   host.dormancyAfter = (wizard: Wizard) => {
     const p = host.physics;
-    if (!__PHYSICS_PREVIEW__ || !p) return;
+    if (!p) return;
     void wizard;
     for (let guard = 0; p.dormantAtoms() > host.dormantCap && guard < 64; guard++) {
       const island = p.dormantReclaimOrder()[0];

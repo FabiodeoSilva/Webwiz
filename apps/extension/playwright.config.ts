@@ -16,7 +16,7 @@ export default defineConfig<ExtensionOptions>({
   quiet: !process.env["CI"] && !process.env["PW_VERBOSE"],
   use: { trace: "off" },
   projects: [
-    { name: "e2e", testIgnore: [/playtest\.spec\.ts/, /anchors-matrix\.spec\.ts/, /startup\.spec\.ts/, /tunneling\.spec\.ts/, /dormancy\.spec\.ts/], use: { extensionPath: ".output/chrome-mv3-e2e", expectedLatencyMs: 0 } },
+    { name: "e2e", testIgnore: [/playtest\.spec\.ts/, /anchors-matrix\.spec\.ts/, /startup\.spec\.ts/, /tunneling\.spec\.ts/], use: { extensionPath: ".output/chrome-mv3-e2e", expectedLatencyMs: 0 } },
     // The latency core (ADR-022): the specs that cross the authority, at 250 ms, in the
     // pull-request lane. The whole suite at 250 ms ("latency-250") runs nightly.
     { name: "latency-250-core", testMatch: /(latency|grab|relay|links|held|editions|special|controls|zero-idle-cost|bag|items-live|back-forward|update|where|where-same-url|toggles|audio|m2-exit)\.spec\.ts/, use: { extensionPath: ".output/latency-250/chrome-mv3-e2e", expectedLatencyMs: 250 } },

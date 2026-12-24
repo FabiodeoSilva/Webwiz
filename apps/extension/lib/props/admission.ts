@@ -85,7 +85,8 @@ export const installAdmission = (host: Host, o: PropsOptions): void => {
 
   host.heavy = (box: { w: number; h: number }) => __PHYSICS_PREVIEW__ && o.physicalImages === true && !imageLiftable(imageMassKg(box, o.physics.density.image));
   host.heavyText = (target) => {
-    if (!__PHYSICS_PREVIEW__ || target.kind === "image") return false;
+    // P2 B3: words and headings too heavy to lift strain, in release too (owner, 2026-12-24).
+    if (target.kind === "image") return false;
     const d = o.physics.density, density = target.kind === "heading" ? d.heading : target.kind === "link" ? d.link : d.word;
     return !liftable(imageMassKg(target.box, density));
   };

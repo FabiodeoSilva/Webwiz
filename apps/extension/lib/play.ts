@@ -79,7 +79,7 @@ export type PlayOptions = {
   /** The selected target, the one outline and inspect (Section 5.11). */
   targeting: Targeting;
   reactions: HitReactions;
-  /** P2 B3 (preview builds): draws what strains, against his push or in his hand; absent, nothing strains visibly. */
+  /** P2 B3: draws what strains, against his push or in his hand; absent (some tests), nothing strains visibly. */
   strain?: Strain;
   /** M3 combat prototype: draws the bugs, spiders and hearts each frame, and says "Bugged out!"; absent, no foes. */
   combat?: {
