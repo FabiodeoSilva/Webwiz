@@ -94,6 +94,11 @@ test("a kick breaks the word at the boot: it leaves exactly its hole, and dismis
   expect(s.props.holes.textChars.reduce((n, c) => n + c, 0)).toBe(words.reduce((n, p) => n + p.chars, 0));
   // Never an item: the hand stays empty.
   expect(s.props.props.every((p) => p.phase !== "carried")).toBe(true);
+  // B4: matter at rest gets no DOM writes, frame after frame, while he stands still.
+  const writes = s.props.debris.pieceWrites;
+  expect(writes).toBeGreaterThan(0);
+  await page.waitForTimeout(1000);
+  expect((await status(serviceWorker)).props.debris.pieceWrites).toBe(writes);
   // One ownership path (P2 A4): each broken word's claim is its piece's object, as a grab's is
   // its prop's, so the real transaction record holds every invariant (#206).
   const records = await gameCall<TxRecord[]>(serviceWorker, TOASTER, "transactions");

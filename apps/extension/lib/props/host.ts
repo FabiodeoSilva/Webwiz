@@ -105,6 +105,12 @@ export type Prop = {
   atoms?: { word: LiveWord; view: PropView | null; hole: number | null }[];
   /** The step a piece came loose: the oldest heals first at the cap (L8). */
   looseSince?: number;
+  /**
+   * How a piece was last drawn (B4, the architect's 2026-12-24 variants): still (asleep,
+   * dormant or settled, not in hand) or away (outside the view plus one view each side),
+   * and on which plane. A piece drawn still or away, and still so, gets no work that frame.
+   */
+  drawnAs?: { still: boolean; away: boolean; plane: string };
   /** Last requested tilt of a carried fixture shell, session-local. */
   carryAngle?: number;
   /** Sent home by a dropped sheet (finding 1, step 4): goes as soon as it's neither held nor stood on. */
@@ -193,7 +199,7 @@ export type PropsStatus = {
   /** Matter transactions so far (#206): grants, publications, releases, restorations, layout epochs. */
   transactions: TxCounts;
   /** Presentation-only counters, never page text. */
-  debris: { mode: "dom" | "canvas-candidate"; canvasAtoms: number; domAtoms: number; backingPixels: number; reallocations: number; maxCanvasAtoms: number; maxBackingPixels: number };
+  debris: { mode: "dom" | "canvas-candidate"; canvasAtoms: number; domAtoms: number; /** B4: piece views moved since the summon (none for matter that is still or away). */ pieceWrites: number; backingPixels: number; reallocations: number; maxCanvasAtoms: number; maxBackingPixels: number };
 };
 
 /** A link prop the wizard touches or the player clicks (ADR-023, decision 6). */
@@ -287,6 +293,8 @@ export type Host = {
   seenHoles: readonly PageBox[] | null;
   debrisStats: DebrisStats;
   lastDrawn: PageBox | null;
+  /** B4: piece views moved since the summon. */
+  pieceWrites: number;
   maxCanvasAtoms: number;
   maxBackingPixels: number;
   ledger: ReturnType<typeof createLedger>;
@@ -413,6 +421,7 @@ export const createHost = (o: PropsOptions): Host => {
   host.debris = __PHYSICS_PREVIEW__ ? createDebrisRenderer(o.layer, o.debrisFault) : null;
   host.debrisStats = { submitted: 0, drawn: 0, offscreen: 0, backingPixels: 0, reallocations: 0 };
   host.lastDrawn = null;
+  host.pieceWrites = 0;
   host.maxCanvasAtoms = 0;
   host.maxBackingPixels = 0;
   /** One owner per piece of the page (L1): grabs and broken words claim their source here, synchronously. */

@@ -164,6 +164,14 @@ export const installPublication = (host: Host, o: PropsOptions): void => {
       return;
     }
     const surface = __PHYSICS_PREVIEW__ && host.debrisCanvas && view && view.width > 0 && view.height > 0 ? planDebrisSurface(view) : null;
+    // B4: no work for matter that's away, and no DOM writes for matter that's still. "Away"
+    // is outside the view grown by one view on each side, so a view a frame out of date
+    // can't leave a visible piece where it was; a piece is drawn once as it goes away.
+    const awayOf = (s: { x: number; y: number; w: number; h: number }) => {
+      if (!view || !(view.width > 0) || !(view.height > 0)) return false;
+      const r = Math.hypot(s.w, s.h) / 2;
+      return s.x + r < view.x - view.width || s.x - r > view.x + 2 * view.width || s.y + r < view.y - view.height || s.y - r > view.y + 2 * view.height;
+    };
     const paint: DebrisAtom[] = [];
     const retire: NonNullable<Prop["atoms"]> = [];
     const seen = new Set<string>();
@@ -174,6 +182,14 @@ export const installPublication = (host: Host, o: PropsOptions): void => {
         continue;
       }
       const s = host.physics.prop(p.body);
+      const held = p.phase === "carried" || p.phase === "throwing";
+      const still = !held && (s.sleeping || s.dormant === true), away = !held && awayOf(s);
+      const last = p.drawnAs;
+      // Unchanged since it was drawn so: its views stand where they are. The debris canvas
+      // repaints every frame, so its pieces still go to the painter (it culls by itself).
+      const idle = last !== undefined && last.plane === s.plane && ((still && last.still) || (away && last.away)) && p.atoms.every((a) => a.view !== null);
+      p.drawnAs = { still, away, plane: s.plane };
+      if (idle && !surface) continue;
       const at = p.phase === "carried" && drawn && !host.physics.fixtureBody(p.body) ? host.carryAt(drawn, p) : { x: s.x, y: s.y };
       const bodyAtoms = host.physics.atoms(p.body);
       const poses = new Map(bodyAtoms.map((a) => [a.key, a]));
@@ -195,10 +211,11 @@ export const installPublication = (host: Host, o: PropsOptions): void => {
         if (__PHYSICS_PREVIEW__ && s.plane === "play" && rasterDebris(command, p.phase, surface)) {
           paint.push(command);
           if (a.view) retire.push(a);
-        } else {
+        } else if (!idle || !a.view) {
           a.view ??= host.atomView(a.word);
           host.planes.place(a.view.el, s.plane);
           a.view.moveTo(x, y, pose.angle);
+          host.pieceWrites++;
         }
       }
     }

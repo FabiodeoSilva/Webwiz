@@ -425,6 +425,7 @@ export const createProps = (o: PropsOptions) => {
         mode: host.debrisCanvas ? "canvas-candidate" : "dom",
         canvasAtoms: host.debrisStats.drawn,
         domAtoms: [...host.props.values()].reduce((n, p) => n + (p.atoms?.filter((a) => a.view !== null).length ?? 0), 0),
+        pieceWrites: host.pieceWrites,
         backingPixels: host.debrisStats.backingPixels,
         reallocations: host.debrisStats.reallocations,
         maxCanvasAtoms: host.maxCanvasAtoms,
