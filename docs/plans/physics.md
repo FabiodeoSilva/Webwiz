@@ -516,3 +516,15 @@ B4 measures at 30, 60, 120 and 200 drawn letters. The lane is built and run once
 - **Kicks stay within about 1,500 px.** In the release build, loose letters go home when the live zone moves far away; kicking across the whole page sent 30 to 57 home at once.
 - **The recommendation** (`letters-report.ts`, unit-tested and planted): a load holds only if it was reached and meets the proposed large-page targets (≥ 55 fps, game frame p95 ≤ 4 ms, no gap over 100 ms), and a renderer holds up to its first miss. The proposal is the highest load any renderer holds, ties to the release DOM renderer; nothing holding 30 keeps the cap at 30. The owner decides.
 - **The cloud run (not the reference machine, so it decides nothing):** every renderer held 30. Fps stayed at 57–60 even at 200; the game frame's p95 passed 4 ms between 60 and 120 letters for all three.
+
+## C2's large-page lane, ready for the reference machine (2026-12-24)
+C2 needs the large-page targets measured on the reference machine. The lane makes that one command, beside B4's.
+
+- **Run it:** `WEBWIZ_REFERENCE=1 pnpm --filter @webwiz/extension bench:large-page`, twice. The report lands in `apps/extension/test-results/large-page-benchmark/large-page-report.md`, with each fixture's JSON beside it.
+- **What it measures** (`e2e/bench/large-page.bench.ts`, a measurement lane, never a gate): the release (p1) game on the three longest legacy fixtures at 1280 × 800.
+  - Summon to playable, the median of five summons.
+  - After a warm-up pass, two measured windows: a **tour** (he's placed on twelve paragraphs spread from the top of the page to the bottom, and runs and jumps on each, with the view following) and **damage** (B4's real-kick driver, 60 kicks, at the release drawn cap).
+  - Each window: frames between paints, the game frame (`gameFrames`) and the pre-paint layout cost (`layoutFrames`) for the frames it covered, the longest gap, loose atoms and our layer's elements.
+  - Dismissing after the damage must restore the page byte-identical.
+- **The report** (`large-page-report.ts`, unit-tested, planted twice): every window against every proposed target (≥ 55 fps, game p95 ≤ 4 ms, pre-paint p95 ≤ 4 ms, longest gap ≤ 100 ms) and every fixture's start-up against 500 ms, each miss named. It decides nothing: the targets are the owner's to approve, and P3 A3 makes them gates.
+- **The cloud run (4 cores, not the reference machine, so it decides nothing):** start-up met on all three (302–475 ms). Fps 57.7–59.9 and pre-paint p95 at most 4.0 ms everywhere. The game frame's p95 was 4.1 ms in two damage windows, and the longest gap 133–183 ms in four of the six. Each window includes his placement on a far paragraph with the view jumping there, as a player dragging the scrollbar would; those frames are kept, not filtered.
