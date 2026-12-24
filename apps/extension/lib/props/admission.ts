@@ -7,7 +7,7 @@ import { createPropView, isImageUrl, setPageLook, type PageBox } from "@webwiz/r
 import { claimGrab, matterKey } from "../ledger";
 import { publishMatter } from "../matter-publication";
 import { captureGrabSource } from "../source";
-import { imageLiftable, imageMassKg } from "../image-weight";
+import { imageLiftable, imageMassKg, liftable } from "../image-weight";
 import { LOCAL_OBJECT_PREFIX, grainOf, itemLook, type Prop, type PropsOptions, fileNameOf, clip, itemId, sameThing, TOO_HEAVY, type Host } from "./host";
 import { pendingOf, sourcesOf } from "./transactions";
 
@@ -84,8 +84,15 @@ export const installAdmission = (host: Host, o: PropsOptions): void => {
   // than falling through to an unrelated word under E's fallback probes.
 
   host.heavy = (box: { w: number; h: number }) => __PHYSICS_PREVIEW__ && o.physicalImages === true && !imageLiftable(imageMassKg(box, o.physics.density.image));
-  host.refuseHeavy = (): typeof TOO_HEAVY => {
-    (o.tooHeavy ?? o.refused)();
+  host.heavyText = (target) => {
+    if (!__PHYSICS_PREVIEW__ || target.kind === "image") return false;
+    const d = o.physics.density, density = target.kind === "heading" ? d.heading : target.kind === "link" ? d.link : d.word;
+    return !liftable(imageMassKg(target.box, density));
+  };
+  host.lastHeavy = null;
+  host.refuseHeavy = (strain, say = true): typeof TOO_HEAVY => {
+    if (strain) host.lastHeavy = strain;
+    if (say) (o.tooHeavy ?? o.refused)();
     return TOO_HEAVY;
   };
 
@@ -107,7 +114,10 @@ export const installAdmission = (host: Host, o: PropsOptions): void => {
     if (again) {
       if (again.piece) {
         const shell = host.physics!.fixtureBody(again.body!);
-        if (__PHYSICS_PREVIEW__ && (again.snapshot.kind === "image" || shell) && !imageLiftable(host.physics!.mass(again.body!))) return host.refuseHeavy();
+        if (__PHYSICS_PREVIEW__ && (again.snapshot.kind === "image" || shell) && !imageLiftable(host.physics!.mass(again.body!))) {
+          const s = host.physics!.prop(again.body!);
+          return host.refuseHeavy({ box: { x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h }, at: { x, y } });
+        }
         if (shell) again.carryAngle = host.physics!.prop(again.body!).angle;
         again.phase = "carried"; // a piece is ours alone: no room, in hand at once
         return again.obj;
@@ -127,7 +137,9 @@ export const installAdmission = (host: Host, o: PropsOptions): void => {
       outside = target !== null;
     }
     if (!target || host.taken(target.box)) return null;
-    if (target.kind === "image" && host.heavy(target.box)) return host.refuseHeavy();
+    if (target.kind === "image" && host.heavy(target.box)) return host.refuseHeavy({ box: target.box, at: { x, y } });
+    // Too heavy for him (B3): it strains, with no label, and doesn't move.
+    if (host.heavyText(target)) return host.refuseHeavy({ box: target.box, at: { x, y } }, false);
     const r = outside ? host.readRest() : host.read();
     // Every displaced element leaves a hole; one that can't be matched exactly isn't lifted.
     const why = host.holes.refusal(target, r);

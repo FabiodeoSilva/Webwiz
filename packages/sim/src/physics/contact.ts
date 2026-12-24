@@ -2,9 +2,12 @@
 // (L4–L6) by the wizard and by props, and the impulses they carry.
 import { type Body, type Contact, type Fixture } from "planck";
 import { closingSpeed, contactImpulse, impactPolicy, type ContactNormal } from "../contact.js";
-import { attachmentStrength, cohesionStrength, shatterThreshold } from "../matter.js";
+import { cohesionStrength, groupAttachment, shatterThreshold } from "../matter.js";
 import { planGraphImpact } from "../matter-graph.js";
 import { type Host, PREVIEW, ONE_WAY_TOLERANCE_PX, m, lerp, px, type Hit, MAX_HITS, HIT_REPEAT_STEPS, type PieceEvent, type StrikeRecord, type StrikeResult, type Geometry, type PropData, type AtomData, type PhysicsOptions, type FractureGate, type Pose, type Atom, type Compound, type Box2 } from "./host.js";
+
+/** How far a solid's top may sit above his feet and still be the floor he stands on, px (rounding, not a kerb). */
+const FLOOR_SLACK_PX = 0.5;
 
 export const installContact = (host: Host, opts: PhysicsOptions): void => {
   host.geometryOf = (f: Fixture) => f.getUserData() as Geometry | PropData | null;
@@ -102,8 +105,10 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     }
   };
   host.atomBox = (c: Compound, a: Atom): Box2 => {
-    const p = c.body.getPosition();
-    const angle = c.body.getAngle();
+    // A dormant compound (ADR-030) has no body: its atoms are where its record put them.
+    const rest = host.dormantCompound(c.id);
+    const p = rest ? { x: m(rest.pose.x), y: m(rest.pose.y) } : c.body.getPosition();
+    const angle = rest ? rest.pose.angle : c.body.getAngle();
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
     return { x: px(p.x) + a.lx * cos - a.ly * sin, y: px(p.y) + a.lx * sin + a.ly * cos, w: a.w, h: a.h, angle };
@@ -251,16 +256,29 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     const events: PieceEvent[] = [];
     let load = total;
     let absorbed = 0;
-    const struck = atoms[k]!;
-    if (attached[k]) {
-      const a = attachmentStrength(struck);
-      if (load <= a) return { loose: null, taken: load };
-      load -= a;
-      absorbed += a;
-      attached[k] = false;
-      events.push({ kind: "cracked", atom: struck.key });
-    }
     const lx = at.x - px(c.body.getPosition().x);
+    delete c.hinge;
+    // A letter's attachment is its word's (L3): the whole group cracks together, or none of it.
+    // Peeling (B2): its edges go from the blow's end; with a hinge material the last, the
+    // farthest from the blow, waits to hold the compound to the page when it comes off.
+    const crack = (j: number, left: number): number | null => {
+      const { strength, members, edges } = groupAttachment(atoms.map((x, i) => ({ ...x, attached: attached[i]! })), j);
+      if (left <= strength) return null;
+      absorbed += strength;
+      for (const i of members) { attached[i] = false; events.push({ kind: "cracked", atom: atoms[i]!.key }); }
+      if (atoms[j]!.material.weldBreaksTo === "hinge") {
+        const far = members.reduce((best, i) => Math.abs(atoms[i]!.lx - lx) > Math.abs(atoms[best]!.lx - lx) ? i : best, members[0]!);
+        const d = atoms[far]!.lx - lx;
+        if (!c.hinge || Math.abs(d) > Math.abs((atoms.find((q) => q.key === c.hinge!.atom)?.lx ?? lx) - lx))
+          c.hinge = { atom: atoms[far]!.key, side: d < 0 ? -1 : 1, strength: edges[members.indexOf(far)]! };
+      }
+      return left - strength;
+    };
+    if (attached[k]) {
+      const rest = crack(k, load);
+      if (rest === null) return { loose: null, taken: load };
+      load = rest;
+    }
     const cuts: number[] = [];
     const sides = ([-1, 1] as const).filter((dir) => (dir < 0 ? k > 0 : k < atoms.length - 1));
     for (const dir of sides) {
@@ -276,14 +294,10 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
           events.push({ kind: "cut", a: left.key, b: right.key });
           break;
         }
-        const a = atoms[j]!;
         if (!attached[j]) continue;
-        const s = attachmentStrength(a);
-        if (side <= s) break;
-        side -= s;
-        absorbed += s;
-        attached[j] = false;
-        events.push({ kind: "cracked", atom: a.key });
+        const rest = crack(j, side);
+        if (rest === null) break;
+        side = rest;
       }
     }
     const removed = new Set(cuts.map((b)=>c.bonds[b]));
@@ -296,7 +310,8 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     c.bonds=surviving;
     host.pieceEvents.push(...events);
     const mine = runs.findIndex((run) => run.includes(k));
-    host.settleRuns(c, runs, mine);
+    // Hung by settleRuns if its run came off; a run still attached keeps no pending hinge.
+    for (const id of host.settleRuns(c, runs, mine)) delete host.compounds.get(id)?.hinge;
     if (!c.loose) return { loose: null, taken: total };
     // The part of the blow its attachments didn't take, and no more than this free body would take from the striker.
     const free = host.impulseOf(r, at, n, host.bodyAt(c.body, at, n).inv, { x: 0, y: 0 });
@@ -345,7 +360,10 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     const x1 = Math.max(r.from.x, r.to.x) + grow.x;
     const y0 = Math.min(r.from.y, r.to.y) - grow.y;
     const y1 = Math.max(r.from.y, r.to.y) + grow.y;
-    for (const s of host.level.solidsIn(x0, y0, x1, y1)) consider({ kind: "solid", id: s.id, box: { x: s.x + s.w / 2, y: s.y + s.h / 2, w: s.w, h: s.h, angle: 0 } });
+    // The boot reaches a little below his feet (to the line he stands on): the solid under him
+    // would take every kick at its start. A solid rising above his feet (a kerb, a wall) still does.
+    const floor = r.floor === undefined ? Infinity : r.floor - FLOOR_SLACK_PX;
+    for (const s of host.level.solidsIn(x0, y0, x1, y1)) if (s.y < floor) consider({ kind: "solid", id: s.id, box: { x: s.x + s.w / 2, y: s.y + s.h / 2, w: s.w, h: s.h, angle: 0 } });
     for (const prop of [...host.props.values()].sort((a, b) => a.id - b.id)) {
       if (r.attachedOnly || prop.id === r.prop || prop.plane !== "play") continue;
       const c = host.compounds.get(prop.id);

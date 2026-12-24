@@ -332,3 +332,199 @@ The architect's ruling: find why T6 regressed from 17 px to 51 px, cap what his 
 - **The rule still tips:** the cap leaves him enough weight. Below 2.5× the rule's own weight he can't tip it, and T6 fails.
 - **Tests:** T6 asserts ≤ 6 px every step. A new decision 5 test flings the crate he stands on up into his feet: it meets him as a body.
 - **Plants, all caught:** no 4× cap; support by centre speed (T6 catches both); every contact under him treated as support (the new test).
+
+## P2 B1: letter atoms (2026-12-23)
+
+- **Letters in release.** Inside the live zone a word becomes a compound of its letters (`apps/extension/lib/pieces/letters.ts`), in release builds as well as preview. Which scripts split, and where, is content's data (`packages/content/src/letters.ts`), read by adapters' `letterPlan`:
+  - split into letters: Latin, Greek, Cyrillic, Hebrew, Armenian, Georgian, the CJK scripts and Hangul;
+  - split by grapheme cluster: Devanagari, except across a virama or a joiner;
+  - kept whole: cursive and shaped scripts, unlisted scripts, words mixing directions, and words with a ligature (ffi, ffl, ff, fi, fl).
+- **Measuring.**
+  - Each letter's box is measured in the read after the frame. A box that leaves the word's line or box, or overlaps the letter before it in reading order (right to left for Hebrew), keeps the word whole; so does a transformed word.
+  - One read measures at most `measuresPerRead` (160) letters. A word past that waits for a later read, and the zone is read again.
+  - A word's letters are cached by layout generation and scroll.
+- **The page holds the word, not the letter (architect's ruling on the drop chip, L3).**
+  - **What happened before the ruling:** each letter was attached by itself, with an area floor a sixth of a word's. A word let go from his hand chipped a letter of the "Types" heading on every drop.
+  - **The ruling, as built:**
+    - letters carry their word as `group`;
+    - a group's attachment is its attached letters' masses summed, at least the material floor (`groupAttachment` in `sim/src/matter.ts`);
+    - a strike on a letter meets its word's attachment. Over it, the whole word's attachment goes at once and the rest of the blow runs along the bonds; under it, nothing breaks;
+    - a letter leaves its word only when its own bond breaks, at the material's strength;
+    - his weight on letters (T2) is shared per word, against one load capacity, and a word's letters crack together.
+  - **What changed in content:** `LETTER_PIECE_PHYSICS` no longer lowers the area floor. Preview rules and paint keep their U3 calibration through `SURFACE_AREA_FLOOR_PX2`, its own constant.
+- **Tests.**
+  - Grapheme and script plans: `apps/extension/test/letter-plan.test.ts`.
+  - Letter measuring: `apps/extension/test/letters.test.ts` covers right-to-left order, words kept whole without measuring, transforms, and the budget.
+  - Group attachment: `packages/sim/test/letter-groups.test.ts`. It checks the sum, that a blow that would crack a lone letter cracks nothing in its word, and that over the word's attachment the whole word cracks and only the bonds beside the struck letter are cut.
+  - T2 with letters: a word of letters gives way under his weight on the same step as the whole word, all its letters at once.
+  - The named B2 e2e test (`e2e/letters.spec.ts`): a word let go from his hand onto the "Types" heading breaks nothing, three drops of three. `reactions.spec` is unchanged: one drop, one reaction.
+- **Plants, each caught:**
+  - attachment per letter, not per group;
+  - only the struck letter cracking;
+  - per-letter load;
+  - no group, with the sixth back: both e2e tests fail.
+
+## P2 B2: letter bonds, hinges and rope (2026-12-23)
+
+- **Peeling leaves a hinge (the architect's ruling, as built).**
+  - A word's attachment is the sum of its letters' attachment edges. A blow that beats it peels them from the blow's end.
+  - With `weldBreaksTo: "hinge"` in the material, the last edge, the farthest from the blow, becomes a revolute joint to the page at that letter's outer edge (`sim/src/physics/hinges.ts`).
+  - Its strength is that edge's share of the word's attachment, not the letter bond. Over it, the hinge lets go: the word drops whole and the cut between that letter and the page is reported.
+  - Letter bonds stay their own (L3): a hanging word can shed a letter. The hinge goes with the part that holds its letter, at the same pivot.
+  - Taken in his hand, or put somewhere other than its pivot, the word comes off its hinge with the cut. Healed or removed, the hinge goes with no cut.
+  - `LETTER_PIECE_PHYSICS` turns it on, with `hingeFriction: 0.03`: a motor held at rest whose torque is that share of the body's own weight about the pivot, so a swing dies out and the word comes to rest hanging.
+- **Rope: authored data only (the architect's ruling).**
+  - `MatterAssembly.rope = { atom, lengthPx, strength }`. Once loose, the assembly hangs by that atom's centre from its home on the page, on a Planck rope joint: a maximum distance, no stiffness.
+  - It shares the hinge's record and its rules: over its strength, taken in his hand or a split, it behaves as a hinge does. Put down within its length it stays on the rope; further away, it comes off with the cut.
+  - Nothing on the page creates one: no adapter sets `rope`. `validMatterAssembly` refuses a negative or non-finite length and a strength that isn't positive.
+- **Tests.**
+  - `packages/sim/test/hinges.test.ts`: the far-end pivot (and mirrored); the strength is the edge's share; no hinge without the material rule; it holds the word's weight; the pendulum period, 2π√(I/(m·g·d)) about the pivot, within 10% below 15°, measured frictionless; over its share, the cut; put down or taken, the cut; healed, no cut; friction brings the swing to rest; a hanging word sheds a letter and the hinge follows its part.
+  - `packages/sim/test/friction-slide.test.ts`: a loose word slid along a line stops after v²/(2·μ·g) within 10%, where μ = √(μ_word · μ_line), for friction 0.6 and 0.15 (measured 28.8 px for 31.3 px, and 60.0 px for 62.5 px), and the same distance mirrored.
+  - `packages/sim/test/rope.test.ts`: never past its length and taut at rest; slack until taut; over its strength, the cut; put down within its length or beyond; no rope without the data; invalid ropes refused.
+  - Already covered elsewhere: a kick breaks the word at the boot (`pieces.test.ts`), a gently tilted word sheds at its loaded end and mirrors (`pieces.test.ts`), and walking breaks nothing (T2, `jay-contract.test.ts`).
+- **Plants, each caught:** the material's friction ignored by the bodies; a rope twice its length; the rope never tied; a rope cut when put down within its length.
+- **In play, the Hinges room (2026-12-24).** A kick there didn't free "Swing". Two causes:
+  - **Fixed: the floor took the kick.** The boot reaches 5 px below his feet, to the line he stands on. In the room he stands on a painted shelf, a solid, and the sweep met it at its very start, so no word on a solid he stood on could be kicked. The kick's record now carries his feet (`floor`), and its sweep passes a solid whose top is there or lower; a solid rising above his feet, a kerb or a wall, still takes it (`pieces.test.ts`, planted: a slack that swallows a 3 px kerb).
+  - **Open, for the architect: the kick splits the word before the hinge holds it.** The hinge tests strike with mass 1, level. The real kick (mass 2, lift 0.35) splits a six-letter word on a line at 350, 500 and 700 px/s: one part hangs, the other flies, and one hinge is cut. In the room, "Swing" breaks into two or three pieces and none hangs. "Hangs whole" holds only for the gentler blow, at 700 px/s. It's a tuning question (the kick, the letter bonds, or the room's text), not a bug.
+
+## P2 B3: strain (2026-12-23)
+
+- **What strains.** Two cases:
+  - **A push:** a body he walks into over ADR-029's push limit (`strainFactor × pushMassKg`, 96 kg). The sim already raised `strain`, and `world.straining` holds it during a short grace period.
+  - **A lift:** a heading, link or word whose box, at its own density, is over his carry limit. This is new: until now only images had a carry limit.
+  - The carry limit is `IMAGE_MATERIAL.carryLimitKg`, 96 kg, the same number as the push limit, so what he can't push he can't lift. `liftable` in `lib/image-weight.ts` is that one limit. At heading density it takes about 82,000 px², e.g. a 150 px title. Words are lifted one at a time and never reach it.
+- **How it shows** (`render/src/strain.ts`, one canvas in the document layer):
+  - a hairline crack from the top edge at its weakest point, with a light lip and one short branch;
+  - a slight bow, a faint sag along the body's top and bottom edges towards the crack.
+  - Page text is never moved or redrawn (rule 1), so the flex is drawn, not applied to the page's letters.
+  - There are no keys, bars or labels. A heavy heading gives no toast; a heavy image keeps its existing toast.
+  - It comes in over 80 ms and fades out over 250 ms from wherever it reached. It's drawn only while something strains.
+- **Where it cracks:**
+  - **A pushed body:** the gap between letters nearest its middle, where bending is largest; a body in one piece, at its middle.
+  - **A refused lift:** where his hand is, the grab point.
+- **How long:**
+  - **A lift** strains while E is held, at least 200 ms so a click shows it too. Nothing moves.
+  - **A push** strains while the sim holds it.
+- **Builds:** preview builds only (`__PHYSICS_PREVIEW__`). A p1 build creates no strain drawing and keeps lifting headings as before.
+- **Tests:**
+  - `render/test/strain.test.ts`: the timing, with fully gone within 300 ms of letting go; the crack stays inside the body and keeps its shape; one canvas, removed on destroy.
+  - The lab's "Too heavy" room and `e2e/playtest.spec.ts`: STONE (521 × 165 px, about 101 kg) strains while E is held, doesn't move, and is clear within 300 ms of release (measured 259 ms).
+- **Plants, each caught:** the heavy-text rule switched off; a 450 ms fade; a lift that never stops straining.
+- **Not yet tested end to end:** the push path, Jay walking into a loose body over 96 kg. It's wired from the sim's existing `strain` (T3 covers the sim side).
+- **For the architect:**
+  - A carry limit for text is new. It uses the same 96 kg as images and the push limit.
+  - The "flex" is drawn rather than bending page text.
+
+## P2 B5a: dormancy in the sim (ADR-030) (2026-12-23)
+
+- **What it does.** `packages/sim/src/physics/dormancy.ts`; off until the host calls `setDormancy`.
+  - A whole island of sleeping loose matter gives up its bodies when four things hold:
+    - every body has slept `dormantAfterMs` (1,000 ms, counted in steps);
+    - nothing in it touches something awake, or holds up a body outside it;
+    - Jay isn't touching it;
+    - it's outside the live zone (`setActiveRegion`), unless bodies are under pressure.
+  - Its compounds keep their ids, atoms, bonds and ledger entries. `atoms`, `matterAt` (phase "settled") and `compounds` report them from the recorded pose, so the ledger is identical (D1).
+  - Events: `dormant` and `woken`, each with the compound ids.
+- **Waking.** An island wakes when:
+  - Jay's box, or an awake body's box, comes within `wakeMarginPx` (24) of it, checked before the statics so its floor exists that step;
+  - or the host calls `wakeIn(box)`, for a strike, a grab or a changed source.
+  - The whole island wakes, and `woken` lists it bottom up.
+- **No pop: three findings, each measured.**
+  - **Contact impulses.** Fresh contacts start with no impulse, so a woken stack sags while the solver finds its weight again: D3 measured 13.8 px/s. The record keeps each touching pair's impulses, keyed by matter (or the static's kind and id), and hands them back in the first `pre-solve` after the wake.
+  - **Bullets.** Loose matter is a bullet, and Planck's time-of-impact pass treats a re-created bullet's resting contacts as impacts. A 5-high stack twisted a milliradian per step and wobbled at up to 39 px/s for 2 s. Woken bodies stay ordinary until they move faster than `hitSpeedMin`, checked before each solve. `placeProp` already leaves bodies non-bullet the same way.
+    - I couldn't make this guard fail in a test: a 4 px piece falling at 1,700 px/s didn't tunnel without it.
+  - **Statics.** Waking ran after `syncStatics`, so a woken pile had no floor for one step and fell 0.67 px. Waking now runs first.
+- **Reclamation order** (`dormantReclaimOrder`): oldest, then farthest from Jay, then matter key. `dropDormant(island)` is for the host's L8 restore. An island never supports active matter: one that did couldn't go dormant, and anything active near it wakes it.
+- **Tests (`sim/test/dormancy.test.ts`).**
+  - **D1:** 40 words; bodies go to 0; the ledger is identical to 1e-6 px.
+  - **D2:** Jay walking in wakes the pile before contact; no atom moves 0.5 px.
+  - **D3:** a 5-high stack stays under 0.32 px/s for 10 steps.
+  - **D4:** both cases: something awake rests on it, and inside the live zone.
+  - **D5:** reclamation order.
+  - **D7:** the sim side: a box wakes only the islands it meets.
+  - **Determinism.**
+  - **D9, the sim's side:** 200 seeds of piles, strikes, throws, wakes and Jay passes. The ledger never changes, a dormant compound never has a body, and runs replay exactly.
+- **Plants.**
+  - **Caught:**
+    - no warm start;
+    - bullets on wake;
+    - wake after the statics;
+    - no wake margin;
+    - nearest-first reclamation.
+  - **Not caught, by design or by limit:**
+    - **The awake-neighbour check:** the support check holds D4 on its own.
+    - **The pose fallback in `atomBox`:** Planck keeps a destroyed body's transform.
+    - **Rebullet:** see above.
+- **For the architect:**
+  - **The record is not in typed arrays.** It keeps the compound objects the matter graph already had; dormancy adds per island a pose and list index per body, plus the contact impulses. D6's measurement belongs with the extension (B5b).
+  - **"Each body created only after the bodies it rests on".** It's met in effect, since all exist before the next solve. The creation order doesn't change the result.
+- **B5b, the extension:** the next section.
+
+## P2 B5b: dormancy in the extension (ADR-030) (2026-12-23)
+
+- **On in preview builds only.** `ensurePhysics` calls `setDormancy` with the owner's cap, **2,000** dormant atoms (`DORMANT_ATOM_CAP`). p1 builds never turn it on.
+- **Each step.**
+  - Before it: the live zone around Jay is the active region. Bodies count as under pressure from four fifths of the body room.
+  - After it: past the cap, the oldest dormant island (then the farthest) goes home whole by cohort, through `restoreMatter(…, "cap")`.
+  - While the drawn cap is 30, dormant atoms can't reach 2,000 in play. The e2e hook `setDormantCap` lowers it to test the path.
+- **What the host sees of dormant matter (sim).**
+  - `prop` answers from the record (`resting`, `sleeping`, `dormant: true`); so do `bounds`, `mass` and `bodiesIn`. So clearance and restore blocking (I6) still see it.
+  - `carry`, `throwProp`, `placeProp` and `reattach` wake its island first.
+  - `removeProp` forgets the compound from its island without waking the rest.
+  - A grab of attached text wakes dormant islands within `wakeMarginPx` of the taken words (`takeAtoms`, decision 6).
+- **At a cap (L8).** `pickAtCap` takes eligible dormant compounds first: oldest, then farthest, as before. Restoring a dormant one frees drawn atoms and rects, not bodies.
+- **Status.** `props.dormancy` reports bodies, dormant compounds, dormant atoms and islands; each prop reports `dormant`.
+- **Two findings from the browser.**
+  - **Attached text is a sensor.** Loose words rest on the level's platforms, never on attached compounds. The pile on attached text in the sim tests lies on the floor through it. A grab is the only change that wakes nothing on its own, hence the wake in `takeAtoms`.
+  - **Hinges.** A piece still hanging from the page by a hinge (B2) keeps its body, as decided.
+- **Tests.**
+  - **`e2e/dormancy.spec.ts`,** in a new `preview` Playwright project. It loads the e2e-mode preview build (test hooks on) and runs in the PR and nightly jobs. On the Toaster fixture:
+    - words broken and left go dormant, still drawn (one view per hidden range);
+    - Jay dropped on one wakes its island;
+    - a dismiss with dormant matter restores the page byte for byte (**D8**);
+    - with the cap at 1, the oldest dormant words go home and what stays is still drawn.
+  - **`cap-heal.test.ts`:** dormant first at a cap.
+  - **`sim/test/dormancy.test.ts`:**
+    - reads, wake on move, forget on remove;
+    - the page's text changing by dormant matter (strike, take);
+    - the **D9** fuzz now has a shelf of attached text with takes and strikes on it. Its invariant: no island that was dormant is still dormant within the margin of a word just taken.
+  - The extension's unit tests run as a preview build, so the transaction tests (Layer 1) run with dormancy on.
+- **Plants, each caught:**
+  - no cap loop (3 atoms left against a cap of 1);
+  - `removeProp` not forgetting dormant matter (crash at the cap);
+  - `pickAtCap` ignoring dormancy;
+  - no wake on a take (both the unit test and the fuzz).
+- **Not done.**
+  - **Drawing through the pooled renderer (decision 4).** It waits on B4's renderer choice (ADR-028); dormant words stay drawn by their own views.
+  - **D6 memory** needs 2,000 dormant atoms, so it waits with it.
+  - **D7 in the extension.** A layout epoch sends every loose piece nobody holds home through the same `restoreMatter` path the cap test covers. There's no dedicated layout-change test with dormant matter yet.
+
+## Two load flakes, fixed (2026-12-23)
+
+`grab.spec.ts:88` and PL8 (`planes.spec.ts`) failed about one run in four at 4 Playwright workers, before any dormancy work.
+
+- **A real bug: one-way verdicts survived a put-down.** `propOnTop` judges once, when a contact begins, whether a prop is above a one-way line, and `host.onTop` keeps that verdict. `placeProp` moves a body with `setTransform`, and its contacts outlive the move. A heading as tall as the line spacing (26 px) rested on the upper line and was then put down on the lower one, with its top grazing the upper line. The upper contact kept "on top", pressed it from above, and Planck's time-of-impact pass woke it about 20 times a step, so it never slept, never settled and never healed. Under load it had reached the upper line before the put-down; without load it hadn't. `placeProp` now forgets the moved body's verdicts, which are judged again at the next pre-solve. A sim test reproduces it (`physics.test.ts`).
+- **PL8's fallback assumed things the game doesn't promise.** The prop was put down inside Jay, so it stayed in Fore (I6) and passed the hole's line. The grab ran on the last step's ground state after a teleport. Sixteen kicks could fill the 30-drawn cap, so the fallback's grab was refused. The test now moves Jay aside before the drop, waits for steps after a teleport, and stops kicking with room left. Its check is unchanged.
+- Both pass 80/80 at 4 workers (10/40 failed before).
+
+## B4's measurement lane, ready for the reference machine (2026-12-24)
+B4 measures at 30, 60, 120 and 200 drawn letters. The lane is built and run once on a 4-core cloud runner; the decision waits on the reference machine.
+
+- **Run it:** `WEBWIZ_REFERENCE=1 pnpm --filter @webwiz/extension bench:letters`, twice (one run's game-frame p95 varies by up to half on the runner). About 7 minutes a run. The one-page report lands in `apps/extension/test-results/letters-benchmark/letters-report.md`, with each renderer's JSON beside it.
+- **What it does** (`e2e/bench/letters.bench.ts`, a measurement lane, never a gate): the longest fixture at 1280 × 800, three renderers in turn: the release DOM renderer, and one preview build with the debris canvas off and on (ADR-028). After a warm-up visit to every paragraph, the drawn cap goes up through the four loads. At each, Jay kicks along five neighbouring paragraphs until the loose letters reach 90% of it (real kicks; no scripted breaks), then 20 more kicks are measured: frames between paints, the game frame, our layer's elements, and heap and DOM nodes after a collection. Dismissing must restore the page byte-identical.
+- **Two limits are raised for it, in its builds only.** The physics body limit (150) and the pooled-hole budget (120 rectangles, `MAX_POOLED_HOLE_RECTS`) would cap the load near 120. `WEBWIZ_BENCH_CAPACITY=200` raises both through a compile-time `__BENCH_CAPACITY__`, 0 in every other build and refused outside e2e builds.
+- **Kicks stay within about 1,500 px.** In the release build, loose letters go home when the live zone moves far away; kicking across the whole page sent 30 to 57 home at once.
+- **The recommendation** (`letters-report.ts`, unit-tested and planted): a load holds only if it was reached and meets the proposed large-page targets (≥ 55 fps, game frame p95 ≤ 4 ms, no gap over 100 ms), and a renderer holds up to its first miss. The proposal is the highest load any renderer holds, ties to the release DOM renderer; nothing holding 30 keeps the cap at 30. The owner decides.
+- **The cloud run (not the reference machine, so it decides nothing):** every renderer held 30. Fps stayed at 57–60 even at 200; the game frame's p95 passed 4 ms between 60 and 120 letters for all three.
+
+## C2's large-page lane, ready for the reference machine (2026-12-24)
+C2 needs the large-page targets measured on the reference machine. The lane makes that one command, beside B4's.
+
+- **Run it:** `WEBWIZ_REFERENCE=1 pnpm --filter @webwiz/extension bench:large-page`, twice. The report lands in `apps/extension/test-results/large-page-benchmark/large-page-report.md`, with each fixture's JSON beside it.
+- **What it measures** (`e2e/bench/large-page.bench.ts`, a measurement lane, never a gate): the release (p1) game on the three longest legacy fixtures at 1280 × 800.
+  - Summon to playable, the median of five summons.
+  - After a warm-up pass, two measured windows: a **tour** (he's placed on twelve paragraphs spread from the top of the page to the bottom, and runs and jumps on each, with the view following) and **damage** (B4's real-kick driver, 60 kicks, at the release drawn cap).
+  - Each window: frames between paints, the game frame (`gameFrames`) and the pre-paint layout cost (`layoutFrames`) for the frames it covered, the longest gap, loose atoms and our layer's elements.
+  - Dismissing after the damage must restore the page byte-identical.
+- **The report** (`large-page-report.ts`, unit-tested, planted twice): every window against every proposed target (≥ 55 fps, game p95 ≤ 4 ms, pre-paint p95 ≤ 4 ms, longest gap ≤ 100 ms) and every fixture's start-up against 500 ms, each miss named. It decides nothing: the targets are the owner's to approve, and P3 A3 makes them gates.
+- **The cloud run (4 cores, not the reference machine, so it decides nothing):** start-up met on all three (302–475 ms). Fps 57.7–59.9 and pre-paint p95 at most 4.0 ms everywhere. The game frame's p95 was 4.1 ms in two damage windows, and the longest gap 133–183 ms in four of the six. Each window includes his placement on a far paragraph with the view jumping there, as a player dragging the scrollbar would; those frames are kept, not filtered.

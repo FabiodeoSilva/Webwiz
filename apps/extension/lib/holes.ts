@@ -19,7 +19,7 @@
 // frame (ADR-019).
 import { flatFrameWidths, graphemeStarts, sourceOf, structuralPath, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
 import { HOLE_HIGHLIGHT, HOLE_SELECTOR, HOLE_SHEET_MARKER, MAX_HIDDEN_ELEMENTS, holeStylesheet } from "@webwiz/protocol";
-import { createHoleCatcher, createHoleCatcherPool, validHoleRect, type DocumentLayer, type HoleCatcher, type PageBox } from "@webwiz/render";
+import { createHoleCatcher, createHoleCatcherPool, MAX_POOLED_HOLE_RECTS, validHoleRect, type DocumentLayer, type HoleCatcher, type PageBox } from "@webwiz/render";
 import type { HoleRect, HoleScope, Level } from "@webwiz/sim";
 import { emptyPaintBox, type PaintSourceRecord, type ImageSourceRecord, type RuleSourceRecord } from "./source";
 import { opaquePaint, paintRect } from "./paint-pieces";
@@ -135,13 +135,17 @@ export const createHoles = (o: HolesOptions) => {
   let overlay: BoxGrid | null = null;
   /** The open holes' rectangles, paint aside, for seeing Back through the page (ADR-031); a new array only when they change. */
   let seen: readonly HoleRect[] | null = null;
+  /** Counts every change to the holes or their rectangles, so a cached answer about them can tell it's old. */
+  let revision = 0;
+  const changed = () => { overlay = null; seen = null; revision++; };
   const holes = new (class extends Map<number, Hole> {
-    override set(k: number, v: Hole) { overlay = null; seen = null; return super.set(k, v); }
-    override delete(k: number) { overlay = null; seen = null; return super.delete(k); }
-    override clear() { overlay = null; seen = null; super.clear(); }
+    override set(k: number, v: Hole) { changed(); return super.set(k, v); }
+    override delete(k: number) { changed(); return super.delete(k); }
+    override clear() { changed(); super.clear(); }
   })();
   const overlayOf = (): BoxGrid => (overlay ??= boxGrid([...holes.values()].filter((h) => h.source.kind !== "paint").map((h) => [h.id, h.rects] as const)));
-  const pool = createHoleCatcherPool(o.layer);
+  // B4's measurement builds give each measured letter room for its hole (0 elsewhere: the usual budget).
+  const pool = createHoleCatcherPool(o.layer, __BENCH_CAPACITY__ ? Math.max(MAX_POOLED_HOLE_RECTS, 2 * __BENCH_CAPACITY__) : MAX_POOLED_HOLE_RECTS);
   let nextId = 1;
   let level: Level | null = null;
   let highlight: Highlight | null = null;
@@ -535,6 +539,8 @@ export const createHoles = (o: HolesOptions) => {
     batchPooled: pool.batch,
     /** Where a hole is now (document px), for a prop floating home. */
     box: (id: number): PageBox | null => union(holes.get(id)?.rects ?? []),
+    /** Goes up whenever a hole opens, heals or moves. */
+    revision: (): number => revision,
     /** Whether a point is inside any hole (that spot can't be grabbed again). */
     contains(x: number, y: number): boolean {
       return overlayOf().at(x, y).length > 0;
@@ -582,8 +588,7 @@ export const createHoles = (o: HolesOptions) => {
           if (holes.get(hole.id) !== hole) continue;
           if (hole.source.kind !== "text" && selector) hole.source.selector = selector;
           hole.rects = rects;
-          overlay = null;
-          seen = null;
+          changed();
           place(hole);
         }
         for (const id of lost) close(id);

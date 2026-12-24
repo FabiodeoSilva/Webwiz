@@ -2,7 +2,8 @@
 // module-level helpers. Each module installs its operations on the host; every call between
 // them goes through it. initHost runs the original initializers in their original order
 // (body creation order is part of determinism), after every module has installed.
-import { World, type Body, type Contact, type Fixture } from "planck";
+import type { DormancyOptions, DormantInfo, DormantIsland } from "./dormancy.js";
+import { World, type Body, type Contact, type Fixture, type Joint } from "planck";
 import type { ForceField, JayMatter, PiecePhysics, PropKind, PropPhysics } from "@webwiz/content";
 import type { Accel } from "../fields.js";
 import { SPEED_CAP_EM_S } from "@webwiz/protocol";
@@ -55,6 +56,8 @@ export type PropState = {
   /** Where it exists (ADR-031): drawn by plane, and it touches only its own plane. */
   plane: Plane;
   sleeping: boolean;
+  /** ADR-030: dormant, without a body; drawn from its record. */
+  dormant?: true;
 };
 
 /** A prop meeting the page: a platform it landed on, or a solid; x, y on the platform or the solid's face. */
@@ -70,7 +73,11 @@ export type PropMatter = Readonly<{ key: string; sourceSpan?: MatterSourceSpan }
 export type NewProp = { kind: PropKind; x: number; y: number; w: number; h: number; matter?: PropMatter };
 
 /** A word of a live run (docs/plans/physics.md, P1): its key, centre and size, document px. */
-export type NewAtom = { key: string; x: number; y: number; w: number; h: number; material?: MatterMaterial; sourceSolid?: number; sourceSpan?: MatterSourceSpan };
+/**
+ * `group`: the atoms of one word broken into letters (P2 B1). The page holds the group, not the
+ * letter: its attachment is the group's, summed over its atoms (L3); letters hold to each other by bonds.
+ */
+export type NewAtom = { key: string; x: number; y: number; w: number; h: number; material?: MatterMaterial; sourceSolid?: number; sourceSpan?: MatterSourceSpan; group?: string };
 /** A live word where it is now: centre, size, angle, and whether its attachment to the page holds. */
 export type AtomState = { key: string; x: number; y: number; w: number; h: number; angle: number; attached: boolean };
 /** Read projection of existing matter, not another state store. Absent keys
@@ -89,7 +96,10 @@ export type PieceEvent =
   | { kind: "cracked"; atom: string }
   | { kind: "cut"; a: string; b: string }
   | { kind: "loose"; id: number; atoms: string[]; batch?: number }
-  | { kind: "split"; from: number; id: number; atoms: string[] };
+  | { kind: "split"; from: number; id: number; atoms: string[] }
+  /** ADR-030: a sleeping island gave up its bodies (the same ids, kept in the record), or woke. */
+  | { kind: "dormant"; island: number; ids: number[] }
+  | { kind: "woken"; island: number; ids: number[] };
 /**
  * A strike (L4, L5): a striker moving from `from` to `to` (document px), its velocity
  * at contact (px/s, before any cap) and its mass (kg). `half` is the striker's half-size
@@ -97,7 +107,7 @@ export type PieceEvent =
  * takes the reaction.
  */
 export type StrikeRecord = {
-  supportSolid?: number; from: { x: number; y: number }; to: { x: number; y: number }; v: { x: number; y: number }; mass: number; half?: { x: number; y: number }; prop?: number; /** The kick's sweep: it loads attached material only, and passes loose matter (its boot's body meets that). */ attachedOnly?: true };
+  supportSolid?: number; from: { x: number; y: number }; to: { x: number; y: number }; v: { x: number; y: number }; mass: number; half?: { x: number; y: number }; prop?: number; /** The kick's sweep: it loads attached material only, and passes loose matter (its boot's body meets that). */ attachedOnly?: true; /** The kick's sweep: his feet, px. A solid whose top is here or lower is the floor he stands on, not a wall: the boot passes it. */ floor?: number };
 export type StrikeResult =
   | { hit: "none" }
   | { hit: "solid"; id: number; at: { x: number; y: number } }
@@ -184,8 +194,16 @@ export type Pose = { x: number; y: number; angle: number };
 // part left with no attachment is loose: the same body and id, now dynamic, a prop
 // (L2). A loose compound splits the same way under its contact impulses.
 /** An atom: its place in its body (lx, ly) and on the page when it was welded there (hx, hy: its home, for reattach). */
-export type Atom = { key: string; lx: number; ly: number; hx: number; hy: number; w: number; h: number; mass: number; attached: boolean; material: MatterMaterial; sourceSolid?: number; sourceSpan?: MatterSourceSpan };
-export type Compound = { id: number; body: Body; atoms: Atom[]; loose: boolean; assembly: MatterAssembly; bonds: ResolvedBond[]; explicit: boolean };
+export type Atom = { key: string; lx: number; ly: number; hx: number; hy: number; w: number; h: number; mass: number; attached: boolean; material: MatterMaterial; sourceSolid?: number; sourceSpan?: MatterSourceSpan; group?: string };
+/**
+ * `hinge` (B2, peeling): the attachment edge a blow peeled last, the farthest from it, waiting to
+ * become a revolute joint when this compound comes off the page. `side` is which end of that atom
+ * it holds (-1 its left edge, 1 its right); `strength` is that edge's share of the group's attachment.
+ */
+export type PendingHinge = { atom: string; side: -1 | 1; strength: number };
+export type Compound = { id: number; body: Body; atoms: Atom[]; loose: boolean; assembly: MatterAssembly; bonds: ResolvedBond[]; explicit: boolean; hinge?: PendingHinge };
+/** A loose compound hanging from the page by its last edge (B2): the joint, its static anchor, and what it holds. */
+export type Hinge = { joint: Joint; anchor: Body; atom: string; strength: number; x: number; y: number; rope?: number };
 /**
  * A run of neighbouring words on a line, attached to the page: one static compound
  * (centres and sizes, px; `attached[i]` false for a word whose attachment broke
@@ -284,6 +302,20 @@ export type Host = {
   pieceContact: (contact: Contact) => boolean;
   strikeWithProps: () => void;
   contactLoads: Map<number, { x: number; y: number; jx: number; jy: number; }[]>;
+  /** Loose compounds hanging from the page (B2), by compound id. */
+  hinges: Map<number, Hinge>;
+  /** A compound coming off the page with a pending hinge hangs from it (hinges.ts). */
+  hang: (c: Compound) => void;
+  /** A hanging compound's hinge, taken off before it splits (hinges.ts). */
+  unpin: (id: number) => Hinge | undefined;
+  /** Off its hinge, with the cut: in his hand or put somewhere (hinges.ts). */
+  unhook: (id: number) => void;
+  /** Put somewhere: off its hinge unless its pivot stays where it is (hinges.ts). */
+  unhookIfMoved: (id: number, x: number, y: number, angle: number) => void;
+  /** ...and put back on the part that holds its atom, at the same pivot. */
+  repin: (h: Hinge, parts: readonly Compound[]) => void;
+  /** After the solve: each hinge over its strength, or its word taken, lets go (hinges.ts). */
+  checkHinges: () => void;
   splitLoose: (c: Compound, parts: readonly number[][]) => void;
   fractureLoose: () => void;
   atomsOf: (id: number) => AtomState[];
@@ -309,6 +341,30 @@ export type Host = {
   overload: Map<string, number>;
   bearOnPage: () => void;
   jay: Body | null;
+  /** ADR-030 (dormancy.ts): off (null) until the host sets the options. */
+  dormancy: DormancyOptions | null;
+  initDormancy: () => void;
+  dormant: Map<number, DormantIsland>;
+  /** The step each prop last fell asleep at (gone while it's awake). */
+  sleepSince: Map<number, number>;
+  /** The live zone, page px: an island inside it (plus the wake margin) stays awake unless bodies are under pressure. */
+  activeRegion: { x: number; y: number; w: number; h: number } | null;
+  bodyPressure: boolean;
+  wakeIsland: (id: number) => number[];
+  wakeNear: () => void;
+  wakeIn: (box: { x: number; y: number; w: number; h: number }) => number[];
+  restIslands: () => void;
+  dormantAtoms: () => number;
+  dormantReclaimOrder: () => number[];
+  dropDormant: (id: number) => number[];
+  dormantInfo: () => DormantInfo[];
+  dormantCompound: (id: number) => { compound: Compound; pose: Pose } | undefined;
+  dormantCompounds: () => { compound: Compound; pose: Pose }[];
+  dormantProp: (id: number) => { prop: Omit<Prop, "body">; pose: Pose } | undefined;
+  dormantBounds: (c: Compound) => { x: number; y: number; w: number; h: number };
+  dormantState: (id: number) => PropState | null;
+  awaken: (id: number) => boolean;
+  forgetDormant: (id: number) => boolean;
   jayMatter: JayMatter | null;
   setJayMatter: (next: JayMatter) => void;
   /** The fields the solver's gravity doesn't cover (P2 A5). */
@@ -355,6 +411,7 @@ export const installHost = (host: Host, opts: PhysicsOptions): void => {
   host.step = (g?: FractureGate): void => {
     host.open(g);
     host.stepCount++;
+    host.wakeNear(); // ADR-030: before the statics, so a woken island has its floor this step
     host.syncStatics();
     // A carried prop has to stop where it was taken to: its velocity holds for one step only.
     for (const prop of host.props.values()) {
@@ -371,6 +428,7 @@ export const installHost = (host: Host, opts: PhysicsOptions): void => {
     host.bearOnPage();
     host.jayLoad = null;
     host.world.step(FIXED_DT, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
+    host.checkHinges();
     host.settlePlanes();
     host.strikeWithProps();
     host.fractureLoose();
@@ -390,6 +448,7 @@ export const installHost = (host: Host, opts: PhysicsOptions): void => {
       if (prop.mode === "carried") { prop.body.setLinearVelocity({ x: 0, y: 0 }); prop.body.setAngularVelocity(0); }
       else prop.mode = prop.body.isAwake() ? "flying" : "resting"; // a resting prop another one knocks flies again
     }
+    host.restIslands();
   };
 };
 
@@ -397,6 +456,7 @@ export const installHost = (host: Host, opts: PhysicsOptions): void => {
 export const initHost = (host: Host, opts: PhysicsOptions): void => {
   host.physics = opts.physics;
   host.rng = opts.rng;
+  host.hinges = new Map();
   host.level = opts.level;
   host.jayLoad = null;
   host.jay = null;
@@ -437,6 +497,7 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
   host.stepCount = 0;
   /** Each prop's last hit: what it hit and at which step. */
   host.lastHit = new Map<number, { key: string; step: number }>();
+  host.initDormancy();
   host.world.on("begin-contact", (contact: Contact) => {
     if (host.isJayContact(contact) || host.isBootContact(contact)) return; // his contacts are his report's (ADR-029)
     if (host.pieceContact(contact)) return;

@@ -9,6 +9,11 @@ export const imageMassKg = (box: { w: number; h: number }, density: number): num
 };
 export const imageLiftable = (massKg: number): boolean =>
   Number.isFinite(massKg) && massKg > 0 && massKg <= IMAGE_MATERIAL.carryLimitKg;
+/**
+ * P2 B3: his one carry limit, for whatever he lifts. It equals ADR-029's push limit
+ * (strainFactor × pushMassKg, 3 × 32 = 96 kg), so what he can't push he can't lift either.
+ */
+export const liftable = imageLiftable;
 
 /** Equal maximum launch energy above the light-image threshold. Light images
  * keep the usual throw speed; larger images are slower but deliver more momentum. */

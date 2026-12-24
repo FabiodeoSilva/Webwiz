@@ -21,8 +21,8 @@
 import { graphemeStarts, previewAt, type Reading } from "@webwiz/adapters";
 import { ABILITIES, type GrabGranularity, type JayMatter, type PiecePhysics } from "@webwiz/content";
 import type { Item, ObjectId } from "@webwiz/protocol";
-import type { PageBox, PageLook, PropLook, DebrisViewport } from "@webwiz/render";
-import type { Hit, Hitter, JayBody, JayContact, JayLoad, Level, Melee, PropSurface, StrikeRecord, StrikeResult, Wizard } from "@webwiz/sim";
+import type { PageBox, PageLook, PropLook, DebrisViewport, StrainMark } from "@webwiz/render";
+import { DEFAULT_DORMANCY, type Hit, type Hitter, type JayBody, type JayContact, type JayLoad, type Level, type Melee, type PropSurface, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
 import { healOnEpoch } from "./piece-heal";
 import { previewModules } from "./preview";
 import { REACH_PX, type Press, itemLook, type PropsStatus, type LinkProp, type PropsOptions, TOO_HEAVY, createHost } from "./props/host";
@@ -43,6 +43,9 @@ export const createProps = (o: PropsOptions) => {
   installContact(host, o);
   installPublication(host, o);
   installRetirement(host, o);
+  /** Counts layout changes (a new level, a page change that can move words, a text change): see `preview`. */
+  let layoutEpoch = 0;
+  let previewMemo: { key: string; reading: Reading; box: PageBox | null } | null = null;
   return {
     /** End-to-end builds only: puts a loose prop at a document point, at rest's start (falling from there). */
     placePropAt(obj: ObjectId, x: number, y: number): boolean {
@@ -53,11 +56,17 @@ export const createProps = (o: PropsOptions) => {
       return true;
     },
     /** End-to-end builds only: a lower drawn-props cap, to reach it with a few pieces. */
+    /** Test hook (e2e builds): the dormant-atom cap (ADR-030), the owner's 2,000 otherwise. */
+    setDormantCap(n: number) {
+      host.dormantCap = n;
+      if (__PHYSICS_PREVIEW__ && o.pieces) host.physics?.setDormancy({ ...DEFAULT_DORMANCY, maxDormantAtoms: n });
+    },
     setDrawnCap(n: number) {
       host.drawnCap = n;
     },
     /** The level in play (first, and after each rescan). */
     setLevel(next: Level) {
+      layoutEpoch++;
       host.level = next;
       host.emPx = next.contentEmPx || host.emPx;
       host.holes.setLevel(next);
@@ -82,11 +91,13 @@ export const createProps = (o: PropsOptions) => {
     /** The page changed in a way that can move words (a mutation, resize, style or font change, finding 6): no word read before may break until read again. */
     ownsSheet: (sheet: CSSStyleSheet) => host.holes.ownsSheet(sheet),
     geometryChanged() {
+      layoutEpoch++;
       host.forgetExtents();
       host.pieces?.geometryChanged();
     },
     /** A content change: the page's text may have moved between blocks. */
     textChanged() {
+      layoutEpoch++;
       host.reading = null;
       host.restReading = null;
     },
@@ -162,9 +173,11 @@ export const createProps = (o: PropsOptions) => {
         }
       }
       host.retireBefore(wizard);
+      host.dormancyBefore(wizard);
       if (host.props.size > 0 || (host.pieces !== null && host.pieces.count() > 0)) host.physics.step(host.gate());
       host.absorb();
       host.retireAfter(wizard);
+      host.dormancyAfter(wizard);
     },
     /**
      * A strike by the wizard (P1, L4–L6): a kick, or a landing being judged. What breaks
@@ -190,6 +203,31 @@ export const createProps = (o: PropsOptions) => {
       host.jayMatter = next;
       host.physics?.setJayMatter(next);
     },
+    /**
+     * P2 B3: a straining body's box and its weakest point, where it cracks: the gap between
+     * letters nearest its middle, where bending is largest; a body of one piece at its middle.
+     */
+    strainOf: (id: number): StrainMark | null => {
+      const p = host.physics;
+      if (!p) return null;
+      let s;
+      try { s = p.prop(id); } catch { return null; } // gone since the step: nothing strains
+      const box = { x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h }, mid = s.x;
+      const atoms = [...p.atoms(id)].sort((a, b) => a.x - b.x);
+      let at = mid;
+      for (let i = 1; i < atoms.length; i++) {
+        const gap = (atoms[i - 1]!.x + atoms[i - 1]!.w / 2 + atoms[i]!.x - atoms[i]!.w / 2) / 2;
+        if (Math.abs(gap - mid) < Math.abs(at - mid) || at === mid) at = gap;
+      }
+      return { id: `prop:${id}`, box, at: { x: at, y: box.y } };
+    },
+    /** The last refused heavy lift (B3), as a strain where his hand is; null once he let go. */
+    heavyStrain: (): StrainMark | null => {
+      const h = host.lastHeavy;
+      return h ? { id: "lift", box: h.box, at: h.at } : null;
+    },
+    /** He let go of the grab key: the refused lift stops straining (B3). */
+    letGoHeavy: (): void => { host.lastHeavy = null; },
     /** What his body touched in the last step, for the controller (decision 4). */
     jayContacts: (): readonly JayContact[] => host.physics?.jayContacts() ?? [],
     /** The force fields beyond gravity at a document point, px/s² (P2 A5); null with none. */
@@ -322,9 +360,16 @@ export const createProps = (o: PropsOptions) => {
         return { x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h };
       }
       // The hit element's block first, then remembered block boxes (ruling 4 on #203): the same box as a grab's full search.
+      // The page's answer is kept while nothing it reads can have changed: the same point, the same
+      // reading, no hole opened, healed or moved, no layout change. Standing still, the outline asks
+      // again 4 times a second, and each search is page hit tests (about 4 ms; 16 ms on a slow CPU).
       const r = host.read();
+      const key = `${x}|${y}|${grain}|${host.holes.revision()}|${layoutEpoch}`;
+      if (previewMemo && previewMemo.key === key && previewMemo.reading === r) return previewMemo.box;
       const target = previewAt(r, host.classifier, o.root, { x, y }, grain, host.extentsOf(r)) ?? (o.doc.body ? previewAt(host.readRest(), host.classifier, o.doc.body, { x, y }, grain, host.extentsOf(host.readRest())) : null);
-      return target && !host.taken(target.box) ? target.box : null;
+      const box = target && !host.taken(target.box) ? target.box : null;
+      previewMemo = { key, reading: r, box };
+      return box;
     },
     /** Link props in the simulation whose box meets `box` (grown by `slack` px): touched by the wizard, or clicked (`withHeld`). */
     linksTouching(box: PageBox, slack: number, withHeld: boolean): LinkProp[] {
@@ -344,6 +389,7 @@ export const createProps = (o: PropsOptions) => {
       return out;
     },
     status: (): PropsStatus => ({
+      dormancy: host.physics ? (() => { const d = host.physics.dormant(); return { bodies: host.physics.propCount(), dormant: d.reduce((n, i) => n + i.compounds.length, 0), dormantAtoms: host.physics.dormantAtoms(), islands: d.length }; })() : { bodies: 0, dormant: 0, dormantAtoms: 0, islands: 0 },
       props: [...host.props.values()].map((p) => {
         const s = host.physics && p.body !== null ? host.physics.prop(p.body) : null;
         return {
@@ -354,6 +400,7 @@ export const createProps = (o: PropsOptions) => {
           at: s ? { x: s.x, y: s.y } : null,
           angle: s ? s.angle : null,
           plane: s ? s.plane : null,
+          dormant: s?.dormant === true,
           size: { ...p.size },
           chars: p.piece ? (p.atoms ?? []).reduce((n, a) => n + graphemeStarts(a.word.snapshot.text ?? "").length, 0) : p.snapshot.text ? graphemeStarts(p.snapshot.text).length : 0,
           atoms: p.piece ? (p.atoms ?? []).length : 0,

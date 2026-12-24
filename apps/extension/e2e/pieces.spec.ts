@@ -369,8 +369,10 @@ test("at the cap, a piece holding up a prop he stands on stays loose (support fr
   const pieceNow = async () => (await status(serviceWorker)).props.props.find((p) => p.obj === obj)!;
   // A second piece kicked loose, set down on the first.
   await kickUntilFreed(page, serviceWorker, (await status(serviceWorker)).props.pieces.freed);
-  await expect.poll(async () => (await status(serviceWorker)).props.props.filter((p) => p.kind === "word" && p.phase === "resting").length, { timeout: 15_000 }).toBe(2);
-  const second = (await status(serviceWorker)).props.props.find((p) => p.obj !== obj)!;
+  // With letters (B1) a kick can break its word into a few pieces: wait until they have all come to rest.
+  await expect.poll(async () => { const words = (await status(serviceWorker)).props.props.filter((p) => p.kind === "word");
+    return words.length >= 2 && words.every((p) => p.phase === "resting"); }, { timeout: 15_000 }).toBe(true);
+  const second = (await status(serviceWorker)).props.props.find((p) => p.obj !== obj && p.kind === "word")!;
   // He steps well away first, so he touches neither; the stack is built clear of the holes the words left.
   const p0 = await pieceNow();
   await gameCall(serviceWorker, TOASTER, "placeWizard", { x: p0.at!.x - 300, y: p0.at!.y - 200 });
@@ -378,7 +380,7 @@ test("at the cap, a piece holding up a prop he stands on stays loose (support fr
   await expect.poll(async () => (await pieceNow()).phase, { timeout: 10_000 }).toBe("resting");
   const p1 = await pieceNow();
   expect(await gameCall(serviceWorker, TOASTER, "placePropAt", { obj: second.obj, x: p1.at!.x, y: p1.at!.y - p1.size.h / 2 - second.size.h / 2 - 1 })).toBe(true);
-  const other = async () => (await status(serviceWorker)).props.props.find((p) => p.obj !== obj)!;
+  const other = async () => (await status(serviceWorker)).props.props.find((p) => p.obj === second.obj)!;
   await expect.poll(async () => (await other()).phase, { timeout: 10_000 }).toBe("resting");
   const held = await other();
   const under = await pieceNow();

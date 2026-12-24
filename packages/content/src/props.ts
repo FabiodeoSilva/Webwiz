@@ -108,6 +108,13 @@ export type PiecePhysics = {
   cohesionSpeed: number;
   /** A word smaller than this ink area, px², is as strong as one this size (a floor: tiny words aren't paper). */
   minAreaPx2: number;
+  /** B2: the last attachment edge a blow peels becomes a hinge to the page (P2.md, the ruling on peeling). */
+  weldBreaksTo?: "hinge";
+  /**
+   * B2: the hinge's friction, as a share of the hanging body's own weight about its pivot
+   * (m·g·d): its swing dies out and it comes to rest. 0 or absent: a frictionless pivot.
+   */
+  hingeFriction?: number;
   /** Optional readable spin ceiling for a letter-fracture playtest (rad/s). */
   maxSpinRadS?: number;
   /** Loose glyph bonds also yield to along-word load (impulse per kg, px/s). */
@@ -160,11 +167,18 @@ export const DEFAULT_PIECE_PHYSICS: PiecePhysics = {
   loadBreakSteps: 6,
 };
 
-/** P2 playtest: the area floor represents a glyph rather than a six-letter word.
+/** The preview's surfaces (rules and paint, U3): their attachment per px of length is this area's
+ * floor, as they were calibrated. Letters no longer use it (B1). */
+export const SURFACE_AREA_FLOOR_PX2 = DEFAULT_PIECE_PHYSICS.minAreaPx2 / 6;
+
+/** P2 B1: letters. No floor of their own: a letter's attachment is its word's, summed over its
+ * letters, and its bonds hold at the material's strength (architect's ruling on the drop chip).
  * Keep every existing live/dynamic/drawn budget; the owner tunes fracture feel. */
 export const LETTER_PIECE_PHYSICS: PiecePhysics = {
   ...DEFAULT_PIECE_PHYSICS,
-  minAreaPx2: DEFAULT_PIECE_PHYSICS.minAreaPx2 / 6,
   maxSpinRadS: 8,
   looseAxialSpeed: 32,
+  // B2 (the ruling on peeling): a word struck off the page hangs by its far end's edge.
+  weldBreaksTo: "hinge",
+  hingeFriction: 0.03,
 };

@@ -35,6 +35,9 @@ import { installBoot } from "./physics/boot.js";
 export type { Plane } from "./physics/planes.js";
 import { installFields } from "./physics/fields.js";
 import { installLoad } from "./physics/load.js";
+import { installHinges } from "./physics/hinges.js";
+import { installDormancy, type DormancyOptions, type DormantInfo } from "./physics/dormancy.js";
+export { DEFAULT_DORMANCY, type DormancyOptions, type DormantInfo } from "./physics/dormancy.js";
 export { PX_PER_M } from "./matter.js";
 export { MAX_HITS, HIT_REPEAT_STEPS } from "./physics/host.js";
 export type { PropMode, PropState, Hit, PropMatter, NewProp, NewAtom, AtomState, MatterState, PieceEvent, StrikeRecord, StrikeResult, PhysicsOptions, FractureGate } from "./physics/host.js";
@@ -52,6 +55,8 @@ export const createPhysics = (opts: PhysicsOptions) => {
   installJay(host, opts);
   installFields(host);
   installLoad(host);
+  installHinges(host);
+  installDormancy(host);
   installPlanes(host);
   installBoot(host, opts);
   initHost(host, opts);
@@ -103,11 +108,11 @@ export const createPhysics = (opts: PhysicsOptions) => {
     atoms: host.atomsOf,
     /** Locate the same atom across regrouping, release, carrying and splits. */
     matterAt: (key: string): MatterState | null => {
-      for (const c of host.compounds.values()) {
+      for (const c of [...host.compounds.values(), ...host.dormantCompounds().map((d) => d.compound)]) {
         const a = c.atoms.find((a) => a.key === key);
         if (!a) continue;
         const b = host.atomBox(c,a);
-        const phase = !c.loose ? (a.attached ? "attached" : "suspended")
+        const phase = host.dormantCompound(c.id) ? "settled" : !c.loose ? (a.attached ? "attached" : "suspended")
           : host.props.get(c.id)?.mode === "carried" ? "carried" : c.body.isAwake() ? "dynamic" : "settled";
         return { key:a.key,x:b.x,y:b.y,w:a.w,h:a.h,angle:b.angle,attached:a.attached,body:c.id,phase,
           ...(a.sourceSpan ? { sourceSpan:{ ...a.sourceSpan } } : {}) };
@@ -121,15 +126,30 @@ export const createPhysics = (opts: PhysicsOptions) => {
       }
       return null;
     },
+    /** A loose compound's hinge to the page (B2): its pivot (document px), the atom it holds by, and its strength (kg·px/s). */
+    hinge: (id: number): { x: number; y: number; atom: string; strength: number; rope?: number } | null => {
+      const h = host.hinges.get(id);
+      return h ? { x: h.x, y: h.y, atom: h.atom, strength: h.strength, ...(h.rope !== undefined ? { rope: h.rope } : {}) } : null;
+    },
     /** Stable-key connections still present in a compound (debug/tests). */
     bonds: (id: number): {a:string;b:string}[] => (host.compounds.get(id)?.bonds ?? []).map(({a,b})=>({a,b})),
-    /** Compound ids, attached ones then loose ones, each in id order. */
+    /** Compound ids, attached ones then loose ones (dormant ones included: still matter, without bodies; dormant() lists them), each in id order. */
     compounds: (): { attached: number[]; loose: number[] } => {
-      const all = [...host.compounds.values()].sort((a, b) => a.id - b.id);
+      const all = [...host.compounds.values(), ...host.dormantCompounds().map((d) => d.compound)].sort((a, b) => a.id - b.id);
       return { attached: all.filter((c) => !c.loose).map((c) => c.id), loose: all.filter((c) => c.loose).map((c) => c.id) };
     },
+    /** ADR-030: turn dormancy on (or off with null), the live zone, and whether bodies are under pressure. */
+    setDormancy: (o: DormancyOptions | null) => { host.dormancy = o; },
+    setActiveRegion: (box: { x: number; y: number; w: number; h: number } | null, pressure = false) => { host.activeRegion = box ? { ...box } : null; host.bodyPressure = pressure; },
+    dormant: (): DormantInfo[] => host.dormantInfo(),
+    dormantAtoms: (): number => host.dormantAtoms(),
+    dormantReclaimOrder: (): number[] => host.dormantReclaimOrder(),
+    /** A strike, a grab or a changed source wakes every dormant island the box meets; the compound ids woken. */
+    wakeIn: (box: { x: number; y: number; w: number; h: number }): number[] => host.wakeIn(box),
+    /** The host restored a dormant island's matter (L8 at a cap): its record goes. */
+    dropDormant: (island: number): number[] => host.dropDormant(island),
     /** Live words now: attached atoms (against maxPieces), and compounds attached and loose. */
-    pieceCount: () => ({ atoms: host.attachedAtomCount(), attached: [...host.compounds.values()].filter((c) => !c.loose).length, loose: [...host.compounds.values()].filter((c) => c.loose).length }),
+    pieceCount: () => ({ atoms: host.attachedAtomCount(), attached: [...host.compounds.values()].filter((c) => !c.loose).length, loose: [...host.compounds.values()].filter((c) => c.loose).length + host.dormantCompounds().length }),
     /** What happened to the live words since the last call, in order (and forgets it). */
     takeEvents: (): PieceEvent[] => host.pieceEvents.splice(0),
     /** How many dynamic or carried bodies there are (props and loose pieces). */
@@ -138,8 +158,11 @@ export const createPhysics = (opts: PhysicsOptions) => {
     /** I12 (ADR-031): every body in exactly one plane, its fixtures agreeing with its record; the violations, if any. */
     planeViolations: (): string[] => host.planeViolations(),
     props: (): PropState[] => [...host.props.values()].sort((a, b) => a.id - b.id).map(host.state),
-    prop: (id: number): PropState => host.state(host.get(id)),
+    /** A prop's state; a dormant compound's from its record (ADR-030), `dormant: true`. */
+    prop: (id: number): PropState => host.dormantState(id) ?? host.state(host.get(id)),
     mass: (id: number): number => {
+      const rest = host.dormantCompound(id);
+      if (rest) return rest.compound.atoms.reduce((s, a) => s + a.mass, 0);
       const prop = host.get(id);
       const c = host.compounds.get(id);
       if (c && prop.body.isKinematic()) return c.atoms.reduce((s, a) => s + a.mass, 0);

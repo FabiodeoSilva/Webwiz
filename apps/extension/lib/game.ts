@@ -15,7 +15,7 @@
 // sends game.linkUsed with the item in hand and navigates after the worker's
 // acknowledgment; game.ready's reply hands that item to the next page's game.
 import { boxOf, contentRoot, isEligiblePage, isSpecialPage, readPageIdentity, ruleBox, skinOf, specialPageOf } from "@webwiz/adapters";
-import { CLASSIFIER_RULES, CLOSED_SPECIAL_PAGES, DEFAULT_BINDINGS, DEFAULT_PIECE_PHYSICS, LETTER_PIECE_PHYSICS, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING, type Tuning } from "@webwiz/content";
+import { CLASSIFIER_RULES, CLOSED_SPECIAL_PAGES, DEFAULT_BINDINGS, LETTER_PIECE_PHYSICS, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING, type Tuning } from "@webwiz/content";
 import { browserOf, createGhostRecorder, osOf, scrubCrash } from "@webwiz/effects";
 import { createBridge, createDisposables, type Bridge, type RuntimeLike } from "@webwiz/platform";
 import {
@@ -44,6 +44,7 @@ import {
   createBag,
   createCombatView,
   createDocumentLayer,
+  createStrain,
   createKeysCard,
   createPauseMenu,
   createPlaceholderWizard,
@@ -59,6 +60,7 @@ import {
   createScreenLayer,
   showToast,
   type Toast,
+  type CueStyle,
 } from "@webwiz/render";
 import { contextHint, controlsList, keysCardText, shortcutLine } from "./controls";
 import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type BagStatus, type GameInstance } from "./game-instance";
@@ -416,13 +418,15 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       layer,
       room,
       rules: CLASSIFIER_RULES,
-      physics: DEFAULT_PROP_PHYSICS,
+      // B4's measurement builds raise the body limit to the load they measure (0 elsewhere).
+      physics: __BENCH_CAPACITY__ ? { ...DEFAULT_PROP_PHYSICS, maxDynamicProps: Math.max(DEFAULT_PROP_PHYSICS.maxDynamicProps, __BENCH_CAPACITY__ + 10) } : DEFAULT_PROP_PHYSICS,
       // Opt-in build, not production; native moving-text selection needs owner approval.
       // The debris canvas stays opt-in (ADR-028): compiled only into preview, used only in the lab.
       debrisCanvas: __PHYSICS_PREVIEW__ && lab,
       debrisFault: crashed,
       // Physics P1: the words around the wizard are live (weld and break); never on a special page.
-      ...(page || lab ? { pieces: preview ? LETTER_PIECE_PHYSICS : DEFAULT_PIECE_PHYSICS, physicalLetters: preview, physicalRules: preview } : {}),
+      // P2 B1: they break into letters (each a glyph-sized piece), in release too.
+      ...(page || lab ? { pieces: LETTER_PIECE_PHYSICS, physicalLetters: true, physicalRules: preview } : {}),
       blockRefOf: (id) => play?.blocks.refOf(id) ?? null,
       ruleOwner: (p) => play?.solidOwner(ruleBox(p)) ?? null,
       physicalImages: preview,
@@ -495,6 +499,9 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       solidOwner: (box) => play.solidOwner(box),
     });
     disposables.add(() => reactions.dispose());
+    // P2 B3 (preview builds): strain, drawn in the document layer only.
+    const strain = __PHYSICS_PREVIEW__ ? createStrain(layer.root, { win }) : undefined;
+    if (strain) disposables.add(() => strain.destroy());
     const links = createLinkTravel({
       win,
       root: contentRoot(doc) as Element,
@@ -590,6 +597,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       props,
       targeting,
       reactions,
+      ...(strain ? { strain } : {}),
       combat: {
         draw: (frame) => combatView.draw(frame),
         buggedOut: () => targeting.notice(message("combat_buggedOut"), BUGGED_OUT_MS),
@@ -897,7 +905,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
 
     // S1 playtest build only: the tuning panel and the level inspector.
     if (import.meta.env.MODE === "playtest") {
-      mountPlaytestTools({ doc, win, screenRoot: screen.root, screenHost: screen.host, documentRoot: layer.root, play, disposables });
+      mountPlaytestTools({ doc, win, screenRoot: screen.root, screenHost: screen.host, documentRoot: layer.root, play, disposables, setCueStyle: (s) => targeting.setCueStyle(s), lab });
     }
 
     registry[GAME_INSTANCE_KEY] = {
@@ -913,6 +921,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       }),
       level: () => play.level(),
       setDensity: (density) => play.setDensity(density),
+      ...(import.meta.env.MODE === "playtest" ? { setCueStyle: (s: CueStyle) => targeting.setCueStyle(s) } : {}),
       // End-to-end builds only: grab at a document point, as if it were in reach.
       ...(import.meta.env.MODE === "e2e"
         ? {
@@ -971,6 +980,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
             placeWizard: (p: { x: number; y: number }) => play.place(p.x, p.y),
             dropCarried: () => play.drop(),
             setDrawnCap: (n: number) => props.setDrawnCap(n),
+            setDormantCap: (n: number) => props.setDormantCap(n),
             placePropAt: (p: { obj: string; x: number; y: number }) => props.placePropAt(p.obj as never, p.x, p.y),
             setHealAfter: (s: number) => play.setTuning({ ...play.tuning(), healAfter: s }),
             setCombat: (

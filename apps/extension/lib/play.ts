@@ -18,7 +18,7 @@ import { DEFAULT_BINDINGS, DEFAULT_JAY_MATTER, type JayMatter } from "@webwiz/co
 import { createCommandLog } from "@webwiz/effects";
 import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
-import { CLIMB_MS, type CombatFrame, climbOffset, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type WizardPose } from "@webwiz/render";
+import { CLIMB_MS, type CombatFrame, climbOffset, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type Strain, type StrainMark, type WizardPose } from "@webwiz/render";
 import { sameLayout } from "./same-layout";
 import { FIXED_DT, createDropWatch, createLandingJudge, resetDrop, createMelee, cancelMelee, kickRecord, watchDrop, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, jayBodyOf, loadOf, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
 import { browserOrImeKey, createKeyInput, keyOrigin, nativeControl, nativeControlKey, typingEvent } from "./input";
@@ -45,6 +45,8 @@ const MAX_FRAME_RECORDS = 20_000;
 const RESCAN_DEBOUNCE_MS = 150;
 /** Restarts of the scan are at least this far apart (liveness: a trigger storm can't starve it). */
 const MIN_RESTART_GAP_MS = 500;
+/** B3: a refused lift strains at least this long, so a click shows it too. */
+const STRAIN_LIFT_MS = 200;
 /** A scroll this soon after the player's own scroll input (wheel, touch, keys, scrollbar) is theirs. */
 const USER_SCROLL_MS = 1000;
 /** Keys that scroll the page and that the game doesn't bind. */
@@ -77,6 +79,8 @@ export type PlayOptions = {
   /** The selected target, the one outline and inspect (Section 5.11). */
   targeting: Targeting;
   reactions: HitReactions;
+  /** P2 B3 (preview builds): draws what strains, against his push or in his hand; absent, nothing strains visibly. */
+  strain?: Strain;
   /** M3 combat prototype: draws the bugs, spiders and hearts each frame, and says "Bugged out!"; absent, no foes. */
   combat?: {
     draw(frame: CombatFrame): void;
@@ -150,6 +154,8 @@ export type PlayStatus = {
   combat: { bugs: number; spiders: number; hearts: number; safe: boolean; buggedOuts: number };
   targeting: TargetingStatus;
   reactions: ReactionsStatus;
+  /** P2 B3: what strains now, by id ("lift" for a refused lift, "prop:N" for a body he pushes), and how strongly. */
+  strain: { id: string; level: number }[];
   links: LinkTravelStatus;
   /** The document layer's element count now and the most seen while playing (ADR-021, decision 10). */
   layer: { elements: number; maxElements: number };
@@ -186,6 +192,26 @@ export const startPlay = (o: PlayOptions) => {
   let contentChanged = false;
   let world: World | null = null;
   const input = createKeyInput(DEFAULT_BINDINGS);
+  // P2 B3: what strains this step. A push strain lasts while the sim holds it (world.straining,
+  // keyed as his contacts are); a refused lift while the grab key is down, at least STRAIN_LIFT_MS.
+  const strainIds = new Map<string, number>();
+  let liftSince = -Infinity;
+  const showStrain = (strain: Strain) => {
+    if (!world) return;
+    for (const c of world.contacts) strainIds.set(c.key, c.id);
+    const marks: StrainMark[] = [];
+    for (const s of world.straining) {
+      const id = strainIds.get(s.key);
+      const mark = id === undefined ? null : o.props.strainOf(id);
+      if (mark) marks.push(mark);
+    }
+    if (strainIds.size > 64) for (const key of [...strainIds.keys()].slice(0, strainIds.size - 64)) strainIds.delete(key);
+    const now = win.performance.now(), lift = o.props.heavyStrain();
+    if (lift && liftSince === -Infinity) liftSince = now;
+    if (lift && !input.holding("grab") && now - liftSince >= STRAIN_LIFT_MS) { o.props.letGoHeavy(); liftSince = -Infinity; }
+    else if (lift) marks.push(lift);
+    strain.set(marks);
+  };
   const log = createCommandLog();
   let frameNo = 0;
   let accumulator = 0;
@@ -398,7 +424,8 @@ export const startPlay = (o: PlayOptions) => {
       const before = world.wizard.contact;
       const hung = before.kind === "ledge";
       if (before.kind === "ledge") hangCorner = { x: before.corner.x, y: before.corner.y, side: before.side };
-      step(world, commands, FIXED_DT); // strain and knock events: the reactions hook up in a later step
+      step(world, commands, FIXED_DT); // knock events: the reactions hook up in a later step
+      if (o.strain) showStrain(o.strain);
       watchDrop(dropWatch, world.wizard);
       const pieceTuning = o.props.pieceTuning();
       if (hung && world.wizard.contact.kind === "ground") climb = startClimb(prev, world.wizard, win.performance.now());
@@ -874,6 +901,7 @@ export const startPlay = (o: PlayOptions) => {
       combat: { bugs: swarm?.bugs.length ?? 0, spiders: swarm?.spiders.length ?? 0, hearts: swarm?.hearts ?? 0, safe: (swarm?.safe ?? 0) > 0, buggedOuts },
       targeting: o.targeting.status(),
       reactions: o.reactions.status(),
+      strain: o.strain?.showing() ?? [],
       links: o.links.status(),
       layer: { elements: o.layerElements(), maxElements: maxLayerElements },
     }),

@@ -1,5 +1,5 @@
-// L1/L2 browser proof: every individual hidden source token has exactly one
-// actual text view, read from Chromium's closed document layer. Counters are
+// L1/L2 browser proof: every individual hidden source token, or letter of one (B1), has
+// exactly one actual text view, read from Chromium's closed document layer. Counters are
 // deliberately not the source of truth, and tokens are unique but equal-length.
 import type { BrowserContext, Page } from "@playwright/test";
 import { articleUrl, expect, gameCall, gameStatus, pageLooks, serialize, test, toggleGame, WIZARD } from "./fixtures";
@@ -34,7 +34,10 @@ const hiddenSource = (page: Page) => page.evaluate((id) => {
       errors.push("a mask escaped the test source");
       continue;
     }
-    if (startOffset % 7 !== 0 || endOffset !== startOffset + 6) errors.push(`partial or wrong-token range ${startOffset}:${endOffset}`);
+    // A whole token (one that stays whole: a ligature sequence) or exactly one of its letters (B1).
+    const whole = startOffset % 7 === 0 && endOffset === startOffset + 6;
+    const letter = startOffset % 7 < 6 && endOffset === startOffset + 1;
+    if (!whole && !letter) errors.push(`partial or wrong-token range ${startOffset}:${endOffset}`);
     for (let i = startOffset; i < endOffset; i++) {
       if (seen.has(i)) errors.push(`source code unit ${i} hidden twice`);
       seen.add(i);
@@ -127,8 +130,9 @@ test("a kick conserves each uniquely identified source token and its actual rend
   await info.attach("fracture-census.json", { body: JSON.stringify({ masks, views }), contentType: "application/json" });
   expect(masks.errors).toEqual([]);
   expect(masks.hidden.length).toBeGreaterThan(0);
-  for (const r of masks.hidden) expect(r.text).toBe(words[r.start / 7]);
-  expect(new Set(views).size).toBe(views.length);
+  // Each hidden range is its own token's text, or its own letter of it.
+  for (const r of masks.hidden) expect(r.text).toBe(words[Math.floor(r.start / 7)]!.slice(r.start % 7, r.start % 7 + (r.end - r.start)));
+  // Exactly one rendered view per hidden range: letters repeat, so as a multiset, not a set.
   expect(views).toEqual(masks.hidden.map((r) => r.text).sort());
 
   await toggleGame(sw, URL);

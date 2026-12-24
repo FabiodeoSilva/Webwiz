@@ -8,25 +8,42 @@
   <link rel="stylesheet" href="./lab.css">
 </head>
 <body>
-  <header class="lab-toolbar">
-    <div class="lab-brand"><span class="brand-mark" aria-hidden="true">✦</span><div><strong id="lab-title"></strong><small id="lab-subtitle"></small></div></div>
-    <div class="lab-controls">
-      <label for="chamber" id="chamber-label"></label>
-      <select id="chamber"></select>
-      <button id="reset" type="button"></button>
-      <button id="summon" type="button"></button>
-    </div>
-    <output id="lab-stats" aria-live="off"></output>
-  </header>
-  <main id="mw-content-text" class="lab-main">
+  <nav id="rail" class="rail" aria-labelledby="lab-title">
+    <header class="brand">
+      <span class="mark" aria-hidden="true"></span>
+      <div><h1 id="lab-title"></h1><p id="lab-subtitle"></p></div>
+    </header>
+
+    <section class="card" aria-live="polite">
+      <p class="eyebrow" id="here-eyebrow"></p>
+      <h2 id="here-title"></h2>
+      <dl class="steps">
+        <dt id="try-label"></dt><dd id="here-try"></dd>
+        <dt id="expect-label"></dt><dd id="here-expect"></dd>
+      </dl>
+      <div class="actions">
+        <button id="reset" type="button" class="quiet"></button>
+        <button id="summon" type="button" class="primary"></button>
+      </div>
+    </section>
+
+    <ol id="rooms" class="rooms"></ol>
+    <a id="article-link" class="article-link" href="?article=1"></a>
+
+    <footer class="foot">
+      <label class="field"><span id="cue-label"></span><select id="cue"></select></label>
+      <p class="readout"><span id="fps">–</span> <span id="fps-label"></span> <span class="sep">·</span> <span id="pieces">–</span> <span id="pieces-label"></span></p>
+      <p class="aim"><span id="target-label"></span> <strong id="target">–</strong></p>
+      <details class="more"><summary id="more-label"></summary><dl id="lab-stats" class="stats"></dl></details>
+      <ul id="keys" class="keys"></ul>
+    </footer>
+  </nav>
+  <main id="mw-content-text" class="hall">
+    <div id="decor" class="decor" aria-hidden="true"></div>
     <article class="mw-parser-output" lang="en" dir="ltr">
       <div id="arena"></div>
     </article>
   </main>
-  <aside class="lab-instructions" aria-labelledby="instruction-title">
-    <strong id="instruction-title"></strong><span id="instruction"></span>
-    <small id="key-help"></small>
-  </aside>
   <script type="module" src="./main.ts"></script>
 </body>
 </html>

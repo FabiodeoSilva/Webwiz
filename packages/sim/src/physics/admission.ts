@@ -118,12 +118,13 @@ export const installAdmission = (host: Host, opts: PhysicsOptions): void => {
       if (!(Number.isFinite(mass) && mass > 0)) return null;
       records.push({ key: a.key, lx: a.x, ly: a.y, hx: a.x, hy: a.y, w: a.w, h: a.h, mass, attached: attached?.[i] ?? true, material,
         ...(a.sourceSolid !== undefined ? { sourceSolid: a.sourceSolid } : {}),
+        ...(a.group !== undefined ? { group: a.group } : {}),
         ...(a.sourceSpan ? { sourceSpan: { ...a.sourceSpan } } : {}) });
     }
     // Caller-owned objects may be changed after addCompound. Copy fracture
     // data just as we copy geometry/material; replay never depends on aliases.
     const f = assembly.fracture;
-    const own: MatterAssembly = { propKind: assembly.propKind, fracture: f.mode !== "progressive" ? { ...f, threshold: { ...f.threshold } } : { ...f }, ...(assembly.geometry ? { geometry: assembly.geometry } : {}) };
+    const own: MatterAssembly = { propKind: assembly.propKind, fracture: f.mode !== "progressive" ? { ...f, threshold: { ...f.threshold } } : { ...f }, ...(assembly.geometry ? { geometry: assembly.geometry } : {}), ...(assembly.rope ? { rope: { ...assembly.rope } } : {}) };
     // Same stable ordering as recentre; legacy horizontal runs get explicit
     // neighbouring bonds, authored networks may connect any two atoms.
     records.sort((a,b) => a.lx-b.lx || (a.key<b.key?-1:a.key>b.key?1:0));
