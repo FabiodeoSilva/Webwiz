@@ -73,7 +73,10 @@ const measure = async (page: Page, sw: Worker, renderer: Renderer): Promise<{ po
   const before = await serialize(page), looks = await pageLooks(page);
   await toggleGame(sw, URL);
   await expect.poll(async () => (await gameStatus(sw, URL))?.playing, { timeout: 20_000 }).toBe(true);
-  if (renderer !== "dom") expect(await gameCall(sw, URL, "setDebrisCanvas", renderer === "preview-canvas")).toBe(true);
+  if (renderer !== "dom") {
+    expect(await gameCall(sw, URL, "setDebrisCanvas", renderer === "preview-canvas")).toBe(true);
+    expect(await gameCall(sw, URL, "setPieceRenderer", renderer === "preview-body" ? "body" : renderer === "preview-bake" ? "bake" : "atom")).toBe(true);
+  }
   const spots = await paragraphs(page);
   expect(spots.length).toBeGreaterThan(1);
   const cdp = await page.context().newCDPSession(page);
@@ -97,7 +100,7 @@ const measure = async (page: Page, sw: Worker, renderer: Renderer): Promise<{ po
       const s = await status(sw);
       atoms.push(looseAtoms(s));
       elements.push(s.layer.elements);
-      canvas.push(s.props.debris?.canvasAtoms ?? 0);
+      canvas.push((s.props.debris?.canvasAtoms ?? 0) + (s.props.debris?.bakedAtoms ?? 0));
     }
     const gaps = await stopRaf(page);
     const end = await status(sw);
@@ -115,6 +118,7 @@ const measure = async (page: Page, sw: Worker, renderer: Renderer): Promise<{ po
       heapMb: heap.usedSize / 1024 / 1024,
       domNodes: dom.nodes,
       canvasAtoms: Math.max(...canvas),
+      rebuilds: (end.props.debris?.viewBuilds ?? 0) - (begin.props.debris?.viewBuilds ?? 0),
     });
     console.log(`${renderer} at ${load}: ${reached ? "" : "NOT REACHED, "}${Math.round(points.at(-1)!.atoms.mean)} loose letters, ${points.at(-1)!.fps.toFixed(1)} fps, game p95 ${points.at(-1)!.gameFrameMs.p95.toFixed(2)} ms`);
   }

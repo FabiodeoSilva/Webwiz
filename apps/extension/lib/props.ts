@@ -441,6 +441,7 @@ export const createProps = (o: PropsOptions) => {
         domAtoms: [...host.props.values()].reduce((n, p) => n + (p.atoms?.filter((a) => a.view !== null).length ?? 0), 0),
         pieceWrites: host.pieceWrites,
         stillWrites: host.stillWrites,
+        viewBuilds: host.viewBuilds,
         backingPixels: host.debrisStats.backingPixels,
         reallocations: host.debrisStats.reallocations,
         maxCanvasAtoms: host.maxCanvasAtoms,

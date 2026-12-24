@@ -203,7 +203,7 @@ export type PropsStatus = {
   /** Matter transactions so far (#206): grants, publications, releases, restorations, layout epochs. */
   transactions: TxCounts;
   /** Presentation-only counters, never page text. */
-  debris: { mode: "dom" | "canvas-candidate"; renderer: PieceRenderer; bodyViews: number; bodyElements: number; /** B4 preview-bake: atoms and tiles painted now, and the painted atoms' text. */ bakedAtoms: number; bakedTiles: number; bakedText: string[]; canvasAtoms: number; domAtoms: number; /** B4: piece views moved since the summon (none for matter that is still or away). */ pieceWrites: number; /** Of those, writes to a body asleep in that frame and the one before: none, by design. */ stillWrites: number; backingPixels: number; reallocations: number; maxCanvasAtoms: number; maxBackingPixels: number };
+  debris: { mode: "dom" | "canvas-candidate"; renderer: PieceRenderer; bodyViews: number; bodyElements: number; /** B4 preview-bake: atoms and tiles painted now, and the painted atoms' text. */ bakedAtoms: number; bakedTiles: number; bakedText: string[]; canvasAtoms: number; domAtoms: number; /** B4: piece views moved since the summon (none for matter that is still or away). */ pieceWrites: number; /** Of those, writes to a body asleep in that frame and the one before: none, by design. */ stillWrites: number; /** B4 variants: body elements built and islands painted since the summon. */ viewBuilds: number; backingPixels: number; reallocations: number; maxCanvasAtoms: number; maxBackingPixels: number };
 };
 
 /** A link prop the wizard touches or the player clicks (ADR-023, decision 6). */
@@ -314,6 +314,8 @@ export type Host = {
   pieceWrites: number;
   /** B4: of those, writes to a body asleep in that frame and the one before (none, by design). */
   stillWrites: number;
+  /** B4 variants: body elements built and islands painted since the summon. */
+  viewBuilds: number;
   maxCanvasAtoms: number;
   maxBackingPixels: number;
   ledger: ReturnType<typeof createLedger>;
@@ -443,6 +445,7 @@ export const createHost = (o: PropsOptions): Host => {
   host.pieceWrites = 0;
   host.baked = new Map();
   host.stillWrites = 0;
+  host.viewBuilds = 0;
   host.pieceRenderer = "atom";
   host.maxCanvasAtoms = 0;
   host.maxBackingPixels = 0;

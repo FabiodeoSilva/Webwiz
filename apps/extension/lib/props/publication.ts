@@ -216,6 +216,7 @@ export const installPublication = (host: Host, o: PropsOptions): void => {
       } catch {
         continue; // keeps its DOM views
       }
+      host.viewBuilds++;
       host.baked.set(isl.id, { sig, island, bodies: new Set(isl.compounds), texts: atoms.map((a) => a.text) });
       // Painted: its views go in the same frame.
       for (const p of props as Prop[]) {
@@ -283,7 +284,7 @@ export const installPublication = (host: Host, o: PropsOptions): void => {
       const at = p.phase === "carried" && drawn && !host.physics.fixtureBody(p.body) ? host.carryAt(drawn, p) : { x: s.x, y: s.y };
       if (asBody) {
         // B4 preview-body: one element for the body, drawn anew only when its atoms change (a split).
-        if (!drawnAll) bodyViewOf(p, s);
+        if (!drawnAll) { bodyViewOf(p, s); host.viewBuilds++; }
         const v = p.bodyView!.view;
         host.planes.place(v.el, s.plane);
         v.moveTo(at.x, at.y, s.angle);
