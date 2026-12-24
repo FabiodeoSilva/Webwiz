@@ -3,7 +3,7 @@
 // for each look, with a seeded Math.random. A change that makes the cue cheaper must
 // keep these hashes; a change to how it looks updates them on purpose.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createCue, CUE_STYLES, type CueStyle } from "../src/cue.js";
+import { createCue, CUE_STYLES, film, type CueStyle } from "../src/cue.js";
 
 /** FNV-1a over a stream of strings and bytes. */
 const hasher = () => {
@@ -154,5 +154,23 @@ describe("under load the cue holds still and draws only now and then", () => {
     const { drawnAt } = run("all", word, gaps, 1000);
     expect(drawnAt.filter((f) => f >= 30 && f < 60).length).toBeLessThanOrEqual(6);
     expect(drawnAt.filter((f) => f >= 75).length).toBe(45);
+  });
+});
+
+describe("the film colour", () => {
+  it("is the same as ((h % 1) + 1) % 1 into the five colours, for every finite h", () => {
+    const FILM = [[255, 110, 180], [150, 120, 255], [80, 180, 255], [80, 220, 160], [255, 190, 60]] as const;
+    const before = (h: number) => {
+      const s = (((h % 1) + 1) % 1) * 5, i = Math.floor(s) % 5, j = (i + 1) % 5, u = s - Math.floor(s);
+      return [0, 1, 2].map((c) => FILM[i]![c]! + (FILM[j]![c]! - FILM[i]![c]!) * u);
+    };
+    let seed = 1;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const hs = [0, -0, 1, -1, 0.5, -0.5, 1 - 2 ** -53, -(1 - 2 ** -53), 2 ** -60, -(2 ** -60), 1e9 + 0.3, -1e9 - 0.3];
+    for (let i = 0; i < 100_000; i++) hs.push((rnd() - 0.5) * 10 ** (rnd() * 8 - 3));
+    const wrong = hs.filter((h) => { const a = before(h), b = [...film(h)]; return !a.every((v, k) => Object.is(v, b[k])); });
+    expect(wrong).toEqual([]);
+    // Not a number fails as it did before (there's no colour to read), not with a wrong colour.
+    for (const h of [NaN, Infinity, -Infinity]) expect(() => film(h)).toThrow();
   });
 });
