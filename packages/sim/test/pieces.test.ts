@@ -772,6 +772,26 @@ describe("P1 under the laws: live words as compound bodies", () => {
     expect(strikeAt(600 - 26 - 26)).toBe("none"); // two lines up: out of the boot's reach
   });
 
+  it("a kick reaches a word standing on the solid he stands on; a solid rising above his feet still blocks it", () => {
+    // The lab's Hinges room: a word on a painted shelf, Jay on the same shelf. The boot reaches
+    // 5 px below his feet, into the shelf: the floor under him is no wall, so it takes nothing.
+    const strikeAt = (kerb: number) => {
+      const solids = [{ x: 100, y: 600, w: 800, h: 14, blockId: 0 }];
+      const front = 300 + WIZ.wizardWidth;
+      if (kerb > 0) solids.push({ x: front + 2, y: 600 - kerb, w: 4, h: kerb, blockId: 1 });
+      const lv = level({ width: 1000, height: 1200, solids });
+      const world = createWorld(lv, WIZ, { x: 300, y: 600 - WIZ.wizardHeight });
+      const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(1), pieces: PIECES });
+      physics.addCompound([{ key: "w", x: front + 8 + 15, y: 600 - 17.5, w: 30, h: 35 }]);
+      const melee = createMelee();
+      melee.active = { tick: GROUND_KICK.startupTicks, facing: 1, struck: false };
+      world.wizard.facing = 1;
+      return physics.strike(kickRecord(world.wizard, melee, PIECES)!).hit;
+    };
+    expect(strikeAt(0)).toBe("piece"); // on the shelf, beside him
+    expect(strikeAt(3)).toBe("solid"); // a kerb 3 px tall, ahead of his feet, between him and the word
+  });
+
   it("a thrown prop strikes along its path: fast, it breaks the first word; set down gently, nothing", () => {
     const s = scene();
     const w = s.words.find((x) => x.line === 2 && x.x > 500)!;

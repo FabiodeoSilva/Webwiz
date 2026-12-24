@@ -6,6 +6,9 @@ import { cohesionStrength, groupAttachment, shatterThreshold } from "../matter.j
 import { planGraphImpact } from "../matter-graph.js";
 import { type Host, PREVIEW, ONE_WAY_TOLERANCE_PX, m, lerp, px, type Hit, MAX_HITS, HIT_REPEAT_STEPS, type PieceEvent, type StrikeRecord, type StrikeResult, type Geometry, type PropData, type AtomData, type PhysicsOptions, type FractureGate, type Pose, type Atom, type Compound, type Box2 } from "./host.js";
 
+/** How far a solid's top may sit above his feet and still be the floor he stands on, px (rounding, not a kerb). */
+const FLOOR_SLACK_PX = 0.5;
+
 export const installContact = (host: Host, opts: PhysicsOptions): void => {
   host.geometryOf = (f: Fixture) => f.getUserData() as Geometry | PropData | null;
   host.isProp = (d: Geometry | PropData | null): d is PropData => d !== null && "prop" in d;
@@ -357,7 +360,10 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     const x1 = Math.max(r.from.x, r.to.x) + grow.x;
     const y0 = Math.min(r.from.y, r.to.y) - grow.y;
     const y1 = Math.max(r.from.y, r.to.y) + grow.y;
-    for (const s of host.level.solidsIn(x0, y0, x1, y1)) consider({ kind: "solid", id: s.id, box: { x: s.x + s.w / 2, y: s.y + s.h / 2, w: s.w, h: s.h, angle: 0 } });
+    // The boot reaches a little below his feet (to the line he stands on): the solid under him
+    // would take every kick at its start. A solid rising above his feet (a kerb, a wall) still does.
+    const floor = r.floor === undefined ? Infinity : r.floor - FLOOR_SLACK_PX;
+    for (const s of host.level.solidsIn(x0, y0, x1, y1)) if (s.y < floor) consider({ kind: "solid", id: s.id, box: { x: s.x + s.w / 2, y: s.y + s.h / 2, w: s.w, h: s.h, angle: 0 } });
     for (const prop of [...host.props.values()].sort((a, b) => a.id - b.id)) {
       if (r.attachedOnly || prop.id === r.prop || prop.plane !== "play") continue;
       const c = host.compounds.get(prop.id);
