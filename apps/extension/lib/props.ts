@@ -433,6 +433,9 @@ export const createProps = (o: PropsOptions) => {
         mode: host.debrisCanvas ? "canvas-candidate" : "dom",
         renderer: host.pieceRenderer,
         bodyViews: [...host.props.values()].filter((p) => p.bodyView).length,
+        bakedAtoms: [...host.baked.values()].reduce((n, b) => n + b.island.atoms, 0),
+        bakedTiles: [...host.baked.values()].reduce((n, b) => n + b.island.tiles, 0),
+        bakedText: [...host.baked.values()].flatMap((b) => b.texts).sort(),
         bodyElements: [...host.props.values()].reduce((n, p) => n + (p.bodyView ? 1 + p.bodyView.view.el.childElementCount : 0), 0),
         canvasAtoms: host.debrisStats.drawn,
         domAtoms: [...host.props.values()].reduce((n, p) => n + (p.atoms?.filter((a) => a.view !== null).length ?? 0), 0),
@@ -449,7 +452,7 @@ export const createProps = (o: PropsOptions) => {
     dispose() {
       o.doc.removeEventListener("scroll", host.innerScroll, { capture: true });
       host.disposed = true;
-      try { host.debris?.destroy(); } finally { host.planes.destroy(); host.holes.dispose(); }
+      try { host.debris?.destroy(); for (const b of host.baked.values()) b.island.destroy(); host.baked.clear(); } finally { host.planes.destroy(); host.holes.dispose(); }
     },
   };
 };

@@ -88,6 +88,30 @@ export function validateDebris(atoms: readonly DebrisAtom[]): void {
   }
 }
 
+/** One text atom, painted where it is (document px, in the context's transform), clipped to its box. */
+export function paintDebrisAtom(c: CanvasRenderingContext2D, atom: DebrisAtom): void {
+  c.save();
+  try {
+    c.translate(atom.x, atom.y);
+    c.rotate(atom.angle);
+    c.beginPath();
+    c.rect(-atom.w / 2, -atom.h / 2, atom.w, atom.h);
+    c.clip();
+    // Reset before assigning CSS-derived values: canvas ignores invalid font/color
+    // assignments, which must never inherit the previous fragment's paint.
+    c.font = "14px sans-serif";
+    c.font = `${atom.style.italic ? "italic" : "normal"} ${atom.style.weight} ${atom.style.sizePx}px ${atom.style.family}`;
+    c.fillStyle = "#222";
+    c.fillStyle = atom.style.color;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.direction = atom.style.dir === "rtl" ? "rtl" : "ltr";
+    c.fillText(atom.text, 0, 0);
+  } finally {
+    c.restore();
+  }
+}
+
 type SurfaceCanvas = HTMLCanvasElement;
 export type DebrisRenderer = {
   draw(view: DebrisViewport, atoms: readonly DebrisAtom[]): DebrisStats;
@@ -190,28 +214,7 @@ export function createDebrisRenderer(layer: DocumentLayer, onFault?: (error: Err
       c.setTransform(1, 0, 0, 1, 0, 0);
       c.clearRect(0, 0, el.width, el.height);
       c.setTransform(surface.scaleX, 0, 0, surface.scaleY, -surface.x * surface.scaleX, -surface.y * surface.scaleY);
-      for (const atom of visible) {
-        c.save();
-        try {
-          c.translate(atom.x, atom.y);
-          c.rotate(atom.angle);
-          c.beginPath();
-          c.rect(-atom.w / 2, -atom.h / 2, atom.w, atom.h);
-          c.clip();
-          // Reset before assigning CSS-derived values: canvas ignores invalid font/color
-          // assignments, which must never inherit the previous fragment's paint.
-          c.font = "14px sans-serif";
-          c.font = `${atom.style.italic ? "italic" : "normal"} ${atom.style.weight} ${atom.style.sizePx}px ${atom.style.family}`;
-          c.fillStyle = "#222";
-          c.fillStyle = atom.style.color;
-          c.textAlign = "center";
-          c.textBaseline = "middle";
-          c.direction = atom.style.dir === "rtl" ? "rtl" : "ltr";
-          c.fillText(atom.text, 0, 0);
-        } finally {
-          c.restore();
-        }
-      }
+      for (const atom of visible) paintDebrisAtom(c, atom);
       assertContext(c);
       return { submitted: atoms.length, drawn: visible.length, offscreen: atoms.length - visible.length,
         backingPixels: surface.pixelWidth * surface.pixelHeight, reallocations };

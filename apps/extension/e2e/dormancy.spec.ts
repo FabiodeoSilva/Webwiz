@@ -128,3 +128,42 @@ test("B5b: past the dormant-atom cap, the oldest dormant words go home first, an
   expect(await serialize(page)).toBe(pristine.dom);
   expect(await pageLooks(page)).toBe(pristine.looks);
 });
+
+test("B4 preview-bake: dormant islands are painted once into tiles, their words drawn nowhere else, and get their views back when they wake", async ({ context, serviceWorker: sw }) => {
+  test.setTimeout(120_000);
+  const { page, pristine: before, away } = await broken(context, sw, async () => {
+    expect(await gameCall(sw, URL, "setPieceRenderer", "bake")).toBe(true);
+  });
+  type Debris = { bakedAtoms: number; bakedTiles: number; bakedText: string[]; pieceWrites: number };
+  const debris = async () => (await gameStatus(sw, URL))!.props.debris as unknown as Debris;
+  /** Every hidden word is drawn exactly once: as a view, or in a tile. */
+  const drawnOnce = async () => expect([...(await drawnWords(context, page)), ...(await debris()).bakedText].sort()).toEqual(await hidden(page));
+
+  await gameCall(sw, URL, "placeWizard", away);
+  await expect.poll(async () => (await debris()).bakedAtoms, { timeout: 15_000 }).toBeGreaterThan(0);
+  await page.waitForTimeout(1500); // whatever can rest has
+  const d = await debris();
+  expect(d.bakedTiles).toBeGreaterThan(0);
+  expect(d.bakedAtoms).toBe((await gameStatus(sw, URL))!.props.dormancy.dormantAtoms);
+  await drawnOnce();
+  // Painted once: nothing to write while the islands sleep.
+  const writes = (await debris()).pieceWrites;
+  await page.waitForTimeout(1000);
+  expect((await debris()).pieceWrites).toBe(writes);
+
+  // Back, onto one: its island wakes, loses its tiles, and its words are views again, none lost or doubled.
+  const target = (await gameStatus(sw, URL))!.props.props.find((p) => p.atoms > 0 && p.dormant)!.at!;
+  await gameCall(sw, URL, "placeWizard", { x: target.x - WIZARD.w / 2, y: target.y - WIZARD.h - 20 });
+  await expect.poll(async () => (await debris()).bakedAtoms, { timeout: 10_000 }).toBeLessThan(d.bakedAtoms);
+  await drawnOnce();
+
+  // Away again until they're painted, then dismiss: tiles gone, the page as it was.
+  await gameCall(sw, URL, "placeWizard", away);
+  await expect.poll(async () => (await debris()).bakedAtoms, { timeout: 15_000 }).toBeGreaterThan(0);
+  await toggleGame(sw, URL);
+  await expect.poll(() => gameStatus(sw, URL)).toBeNull();
+  expect(await hidden(page)).toEqual([]);
+  expect(await drawnWords(context, page)).toEqual([]);
+  expect(await serialize(page)).toBe(before.dom);
+  expect(await pageLooks(page)).toBe(before.looks);
+});

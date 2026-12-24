@@ -5,7 +5,7 @@
 import { blockExtents, createClassifier, graphemeStarts, readPage, type BlockExtents, type GrabTarget, type Reading, type TextStyle } from "@webwiz/adapters";
 import { DEFAULT_JAY_MATTER, MAX_SLOPE_DEG, PLANE_LOOK, type GrabGranularity, type JayMatter, type PiecePhysics, type PropPhysics } from "@webwiz/content";
 import { type BlockRef, blockRef, codePointStart, seededRng, type Anchor, type GrabGranted, type Heal, type Item, type ObjectId, type PageRef, type PropSnapshot, type Res, type Rest, type RoomAuthority, type SavedSource, type Settle, type Throw as ThrowMsg } from "@webwiz/protocol";
-import { createDebrisRenderer, createPlaneStage, type DocumentLayer, type PlaneStage, type PageBox, type PageLook, type PropLook, type PropView, type DebrisStats, type DebrisViewport } from "@webwiz/render";
+import { type BakedIsland, createDebrisRenderer, createPlaneStage, type DocumentLayer, type PlaneStage, type PageBox, type PageLook, type PropLook, type PropView, type DebrisStats, type DebrisViewport } from "@webwiz/render";
 import { DEFAULT_DORMANCY, createPhysics, gravityField, type ClassifierRule, type Plane, type FractureGate, type Hit, type Hitter, type Level, type Physics, type Platform, type PropSurface, type Solid, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
 import { createHoles, type HolesStatus } from "../holes";
 import { createGeometry, type GeometryQuery } from "../geometry";
@@ -203,7 +203,7 @@ export type PropsStatus = {
   /** Matter transactions so far (#206): grants, publications, releases, restorations, layout epochs. */
   transactions: TxCounts;
   /** Presentation-only counters, never page text. */
-  debris: { mode: "dom" | "canvas-candidate"; renderer: PieceRenderer; bodyViews: number; bodyElements: number; canvasAtoms: number; domAtoms: number; /** B4: piece views moved since the summon (none for matter that is still or away). */ pieceWrites: number; /** Of those, writes to a body asleep in that frame and the one before: none, by design. */ stillWrites: number; backingPixels: number; reallocations: number; maxCanvasAtoms: number; maxBackingPixels: number };
+  debris: { mode: "dom" | "canvas-candidate"; renderer: PieceRenderer; bodyViews: number; bodyElements: number; /** B4 preview-bake: atoms and tiles painted now, and the painted atoms' text. */ bakedAtoms: number; bakedTiles: number; bakedText: string[]; canvasAtoms: number; domAtoms: number; /** B4: piece views moved since the summon (none for matter that is still or away). */ pieceWrites: number; /** Of those, writes to a body asleep in that frame and the one before: none, by design. */ stillWrites: number; backingPixels: number; reallocations: number; maxCanvasAtoms: number; maxBackingPixels: number };
 };
 
 /** A link prop the wizard touches or the player clicks (ADR-023, decision 6). */
@@ -306,6 +306,10 @@ export type Host = {
   seenHoles: readonly PageBox[] | null;
   debrisStats: DebrisStats;
   lastDrawn: PageBox | null;
+  /** B4 preview-bake: each dormant island painted into tiles, by island id: what it was painted from, and its bodies. */
+  baked: Map<number, { sig: string; island: BakedIsland; bodies: Set<number>; texts: string[] }>;
+  /** B4 preview-bake: drops the tiles holding any of these bodies (before their holes close). */
+  dropBaked: (bodies: Iterable<number>) => void;
   /** B4: piece views moved since the summon. */
   pieceWrites: number;
   /** B4: of those, writes to a body asleep in that frame and the one before (none, by design). */
@@ -437,6 +441,7 @@ export const createHost = (o: PropsOptions): Host => {
   host.debrisStats = { submitted: 0, drawn: 0, offscreen: 0, backingPixels: 0, reallocations: 0 };
   host.lastDrawn = null;
   host.pieceWrites = 0;
+  host.baked = new Map();
   host.stillWrites = 0;
   host.pieceRenderer = "atom";
   host.maxCanvasAtoms = 0;
