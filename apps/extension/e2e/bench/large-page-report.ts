@@ -20,7 +20,17 @@ export type Run = {
   /** Loose matter at the end of the window (pieces' atoms), and our layer's peak elements. */
   looseAtoms: number;
   layerElements: number;
+  /** Every gap over the longest-gap target: the step the driver was on, and the browser's account of that frame. */
+  longGaps: LongGap[];
 };
+/**
+ * A gap over the target. `step` is the driver's step when the gap began ("4: place" is
+ * the fourth stop's placement). `frame` is the long animation frame Chrome reported over
+ * that gap, if any: its script time by script file, its style and layout time, and its
+ * total. No frame, or one far shorter than the gap, means the main thread wasn't busy:
+ * the time went elsewhere (the compositor, raster, a collection between frames).
+ */
+export type LongGap = { ms: number; step: string; frame?: { ms: number; layoutMs: number; scripts: { file: string; ms: number }[] } };
 /** Summon to playable, per fixture: every summon, and their median. */
 export type Playable = { fixture: string; times: number[]; medianMs: number };
 export type Machine = { cpu: string; logicalCores: number; totalMemoryGb: number; os: string; chrome: string; commit: string; reference: boolean };
@@ -38,6 +48,15 @@ export const allHold = (playables: readonly Playable[], runs: readonly Run[]): b
   playables.length > 0 && runs.length > 0 && playables.every(playableHolds) && runs.every((r) => misses(r).length === 0);
 
 const ms = (n: number) => n.toFixed(n < 10 ? 2 : 0);
+const frameText = (g: LongGap) => {
+  if (!g.frame) return "no long frame reported (the main thread wasn't busy)";
+  const scripts = g.frame.scripts.length ? g.frame.scripts.map((x) => `${x.file} ${ms(x.ms)} ms`).join(", ") : "no script";
+  return `long frame ${ms(g.frame.ms)} ms: ${scripts}; style and layout ${ms(g.frame.layoutMs)} ms`;
+};
+const longGapLines = (runs: readonly Run[]): string[] => {
+  const rows = runs.flatMap((r) => r.longGaps.map((g) => `| ${r.fixture} | ${r.phase} | ${ms(g.ms)} ms | ${g.step} | ${frameText(g)} |`));
+  return rows.length ? ["## Long gaps", "", "| Fixture | Phase | Gap | Step | What the browser saw |", "|---|---|---|---|---|", ...rows, ""] : [];
+};
 export const report = (machine: Machine, playables: readonly Playable[], runs: readonly Run[]): string => {
   const verdict = allHold(playables, runs) ? "**Every target met.**" : "**Not every target met** (each miss is named below).";
   const lines = [
@@ -65,6 +84,7 @@ export const report = (machine: Machine, playables: readonly Playable[], runs: r
       return `| ${r.fixture} | ${r.phase} | ${r.fps.toFixed(1)} | ${ms(r.gameFrameMs.p95)} ms | ${ms(r.prePaintMs.p95)} ms | ${ms(r.rafGapMs.max)} ms | ${r.looseAtoms} | ${r.layerElements} | ${m.length ? `**missed: ${m.join(", ")}**` : "met"} |`;
     }),
     "",
+    ...longGapLines(runs),
     "Tour: he's placed on paragraphs spread from the top of the page to the bottom and runs and jumps on each, the view following. Damage: real kicks along five neighbouring paragraphs at the release drawn cap. Run twice: one run's p95 varies on a busy machine.",
     "",
   ];

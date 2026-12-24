@@ -10,7 +10,7 @@ import type { Page, Worker } from "@playwright/test";
 import { manifest, pageHtml } from "@webwiz/test-fixtures";
 import { articleUrl, expect, gameCall, gameStatus, pageLooks, serialize, test, toggleGame, WIZARD } from "../fixtures";
 import { summarize } from "./debris-tape";
-import { report, type Machine, type Phase, type Playable, type Run } from "./large-page-report";
+import { report, TARGETS, type LongGap, type Machine, type Phase, type Playable, type Run } from "./large-page-report";
 
 /** The three longest legacy fixtures. */
 export const FIXTURES = [...manifest().pages.filter((p) => p.engine === "legacy")]
@@ -25,9 +25,14 @@ const tallParagraphs = (page: Page) => page.evaluate(() =>
   [...document.querySelectorAll(".mw-parser-output p")].filter((p) => p.getBoundingClientRect().height > 120)
     .map((p) => { const r = p.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY }; }));
 
-const placeOn = async (page: Page, sw: Worker, url: string, p: Spot, dx: number) => {
+/** The driver's current step, for the long-gap table: read by the frame probe, never by the game. */
+const step = (page: Page, label: string) => page.evaluate((l) => { (window as unknown as { __wwLargeStep?: string }).__wwLargeStep = l; }, label);
+const placeOn = async (page: Page, sw: Worker, url: string, p: Spot, dx: number, n: number) => {
+  await step(page, `${n}: scroll`);
   await page.evaluate((y) => scrollTo(0, y - 300), p.y);
+  await step(page, `${n}: place`);
   await gameCall(sw, url, "placeWizard", { x: p.x + 30 + dx, y: p.y + 60 - WIZARD.h });
+  await step(page, `${n}: settle`);
   await page.waitForTimeout(300);
 };
 const tap = async (page: Page, key: string, ms: number) => {
@@ -38,13 +43,16 @@ const tap = async (page: Page, key: string, ms: number) => {
 
 /** The tour: on each stop, a run right with a jump, then a run back. */
 const tour = async (page: Page, sw: Worker, url: string, stops: readonly Spot[]) => {
-  for (const p of stops) {
-    await placeOn(page, sw, url, p, 0);
+  for (const [k, p] of stops.entries()) {
+    await placeOn(page, sw, url, p, 0, k + 1);
+    await step(page, `${k + 1}: run`);
     await page.keyboard.down("ArrowRight");
     await page.waitForTimeout(250);
+    await step(page, `${k + 1}: jump`);
     await page.keyboard.press("Space");
     await page.waitForTimeout(450);
     await page.keyboard.up("ArrowRight");
+    await step(page, `${k + 1}: run back`);
     await tap(page, "ArrowLeft", 400);
     await page.waitForTimeout(200);
   }
@@ -52,7 +60,8 @@ const tour = async (page: Page, sw: Worker, url: string, stops: readonly Spot[])
 /** Damage: B4's driver (letters.bench.ts), every tenth kick on the next paragraph. */
 const damage = async (page: Page, sw: Worker, url: string, spots: readonly Spot[], kicks: number) => {
   for (let i = 0; i < kicks; i++) {
-    if (i % 10 === 0) await placeOn(page, sw, url, spots[Math.floor(i / 10) % spots.length]!, (Math.floor(i / 10) % 4) * 60);
+    if (i % 10 === 0) await placeOn(page, sw, url, spots[Math.floor(i / 10) % spots.length]!, (Math.floor(i / 10) % 4) * 60, i / 10 + 1);
+    await step(page, `kick ${i + 1}`);
     await tap(page, i % 2 ? "ArrowRight" : "ArrowLeft", 60);
     await page.waitForTimeout(80);
     await page.keyboard.press("KeyX");
@@ -61,20 +70,49 @@ const damage = async (page: Page, sw: Worker, url: string, spots: readonly Spot[
   }
 };
 
-type RafProbe = { stop(): number[] };
+type Frame = { start: number; end: number; layoutMs: number; scripts: { file: string; ms: number }[] };
+type RafProbe = { stop(): { times: number[]; steps: string[]; frames: Frame[] } };
+/**
+ * Frames between paints, the driver's step at each, and Chrome's long animation frames
+ * (over 50 ms) with their scripts by file: ours by name, anything else as "page".
+ */
 const startRaf = (page: Page) => page.evaluate(() => {
-  const times: number[] = [];
+  const w = window as unknown as { __wwLargeRaf?: RafProbe; __wwLargeStep?: string };
+  const times: number[] = [], steps: string[] = [], frames: Frame[] = [];
   let frame = 0;
-  const tick = (t: number) => { times.push(t); frame = requestAnimationFrame(tick); };
+  const tick = (t: number) => { times.push(t); steps.push(w.__wwLargeStep ?? ""); frame = requestAnimationFrame(tick); };
   frame = requestAnimationFrame(tick);
-  (window as unknown as { __wwLargeRaf?: RafProbe }).__wwLargeRaf = { stop: () => { cancelAnimationFrame(frame); return times; } };
+  type Script = { sourceURL: string; duration: number };
+  type Loaf = PerformanceEntry & { styleAndLayoutStart: number; scripts: Script[] };
+  const file = (u: string) => (u.startsWith("chrome-extension:") ? u.slice(u.lastIndexOf("/") + 1) || "extension" : "page");
+  const observer = new PerformanceObserver((list) => {
+    for (const e of list.getEntries() as Loaf[]) {
+      const end = e.startTime + e.duration;
+      const byFile = new Map<string, number>();
+      for (const x of e.scripts) byFile.set(file(x.sourceURL), (byFile.get(file(x.sourceURL)) ?? 0) + x.duration);
+      frames.push({ start: e.startTime, end, layoutMs: e.styleAndLayoutStart > 0 ? end - e.styleAndLayoutStart : 0, scripts: [...byFile].map(([f, ms]) => ({ file: f, ms })).sort((a, b) => b.ms - a.ms) });
+    }
+  });
+  observer.observe({ type: "long-animation-frame", buffered: false });
+  w.__wwLargeRaf = { stop: () => { cancelAnimationFrame(frame); observer.disconnect(); return { times, steps, frames }; } };
 });
-const stopRaf = (page: Page) => page.evaluate(() => {
-  const w = window as unknown as { __wwLargeRaf?: RafProbe };
-  const times = w.__wwLargeRaf?.stop() ?? [];
-  delete w.__wwLargeRaf;
-  return times.slice(1).map((t, i) => t - times[i]!);
-});
+const stopRaf = async (page: Page): Promise<{ gaps: number[]; longGaps: LongGap[] }> => {
+  const { times, steps, frames } = await page.evaluate(() => {
+    const w = window as unknown as { __wwLargeRaf?: RafProbe };
+    const got = w.__wwLargeRaf?.stop() ?? { times: [], steps: [], frames: [] };
+    delete w.__wwLargeRaf;
+    return got;
+  });
+  const gaps = times.slice(1).map((t, i) => t - times[i]!);
+  const longGaps = gaps.flatMap((ms, i): LongGap[] => {
+    if (ms <= TARGETS.longestGapMs) return [];
+    const from = times[i]!, to = times[i + 1]!;
+    // The longest of Chrome's long frames inside this gap, if it reported one.
+    const inside = frames.filter((f) => f.start < to && f.end > from).sort((a, b) => (b.end - b.start) - (a.end - a.start))[0];
+    return [{ ms, step: steps[i]!, ...(inside ? { frame: { ms: inside.end - inside.start, layoutMs: inside.layoutMs, scripts: inside.scripts } } : {}) }];
+  });
+  return { gaps, longGaps };
+};
 
 const playing = async (sw: Worker, url: string): Promise<Status> => {
   const s = await gameStatus(sw, url);
@@ -87,7 +125,7 @@ const window_ = async (page: Page, sw: Worker, url: string, fixture: string, pha
   let elements = begin.layer.elements;
   await startRaf(page);
   await drive();
-  const gaps = await stopRaf(page);
+  const { gaps, longGaps } = await stopRaf(page);
   const end = await playing(sw, url);
   elements = Math.max(elements, end.layer.elements);
   const rafGapMs = summarize(gaps);
@@ -97,6 +135,7 @@ const window_ = async (page: Page, sw: Worker, url: string, fixture: string, pha
     prePaintMs: summarize(end.perf.layoutFrames.slice(begin.perf.layoutFrames.length)),
     looseAtoms: end.props.props.reduce((n, p) => n + p.atoms, 0),
     layerElements: elements,
+    longGaps,
   };
 };
 
