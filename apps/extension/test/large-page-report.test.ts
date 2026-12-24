@@ -4,7 +4,7 @@ import type { Summary } from "../e2e/bench/debris-tape";
 
 const s = (p95: number, max = p95): Summary => ({ n: 100, p50: p95 / 2, p95, p99: max, max, mean: p95 / 2 });
 const run = (o: Partial<Run> = {}): Run => ({
-  fixture: "Long", phase: "tour", fps: 60, gameFrameMs: s(3), prePaintMs: s(1), rafGapMs: { ...s(17, 40), mean: 16.7 }, looseAtoms: 0, layerElements: 40, ...o,
+  fixture: "Long", phase: "tour", fps: 60, gameFrameMs: s(3), prePaintMs: s(1), rafGapMs: { ...s(17, 40), mean: 16.7 }, looseAtoms: 0, layerElements: 40, longGaps: [], ...o,
 });
 const start = (medianMs: number): Playable => ({ fixture: "Long", times: [medianMs], medianMs });
 const machine = (reference: boolean): Machine => ({ cpu: "CPU", logicalCores: 8, totalMemoryGb: 16, os: "os", chrome: "1", commit: "abc", reference });
@@ -41,5 +41,20 @@ describe("the large-page report", () => {
     const ok = report(machine(true), [start(300)], [run()]);
     expect(ok).toContain("Run on the reference machine.");
     expect(ok).toContain("Every target met.");
+    expect(ok).not.toContain("## Long gaps");
+  });
+
+  it("lists every long gap with its step and what the browser saw", () => {
+    const text = report(machine(true), [start(300)], [
+      run({ rafGapMs: s(17, 533), longGaps: [
+        { ms: 533, step: "4: place", frame: { ms: 520, layoutMs: 12, scripts: [{ file: "game.js", ms: 480 }] } },
+        { ms: 183, step: "7: jump" },
+      ] }),
+      run({ phase: "damage" }),
+    ]);
+    expect(text).toContain("## Long gaps");
+    expect(text).toContain("| Long | tour | 533 ms | 4: place | long frame 520 ms: game.js 480 ms; style and layout 12 ms |");
+    expect(text).toContain("| Long | tour | 183 ms | 7: jump | no long frame reported (the main thread wasn't busy) |");
+    expect(text.match(/\| Long \| (tour|damage) \| \d+ ms \|/g)).toHaveLength(2);
   });
 });
