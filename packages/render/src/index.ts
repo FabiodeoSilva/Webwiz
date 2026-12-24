@@ -21,3 +21,4 @@ export * from "./hole-catcher-pool.js";
 export * from "./debris.js";
 export * from "./planes.js";
 export * from "./strain.js";
+export * from "./bake.js";

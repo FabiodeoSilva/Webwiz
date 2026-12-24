@@ -1,6 +1,6 @@
 // Publication (P2 A1): broken words become drawn pieces with their holes, in one
 // transaction per stroke, and the pieces draw where their bodies are.
-import { planDebrisSurface, createPropView, type PageBox, type DebrisAtom, type DebrisViewport } from "@webwiz/render";
+import { bakeIsland, planDebrisSurface, createPieceView, createPropView, pieceRuns, type PageBox, type DebrisAtom, type DebrisViewport, type PieceAtom } from "@webwiz/render";
 import { publishBody, publishCohorts } from "../fracture";
 import { commitDebrisPaint, rasterDebris } from "../debris-routing";
 import type { LiveWord } from "../pieces";
@@ -152,6 +152,89 @@ export const installPublication = (host: Host, o: PropsOptions): void => {
   };
 
 
+  /** Text atoms only draw as runs of a body; images, rules and paint keep their own views. */
+  const isTextAtom = (w: LiveWord) => !isImageSource(w.source) && !isRuleSource(w.source) && !isPaintSource(w.source) && typeof w.snapshot.text === "string" && w.snapshot.text.length > 0;
+  /** Builds a body's one view from where its atoms sit in it now (rigid: they stay there). */
+  const bodyViewOf = (p: Prop, s: { x: number; y: number; angle: number }) => {
+    p.bodyView?.view.destroy();
+    for (const a of p.atoms ?? []) { a.view?.destroy(); a.view = null; }
+    const poses = new Map(host.physics!.atoms(p.body!).map((a) => [a.key, a]));
+    const c = Math.cos(-s.angle), sn = Math.sin(-s.angle);
+    const looks = (p.atoms ?? []).map((a) => itemLook(a.word.snapshot, host.emPx));
+    const atoms: PieceAtom[] = (p.atoms ?? []).map((a, i) => {
+      const pose = poses.get(a.word.key) ?? { x: s.x, y: s.y };
+      const dx = pose.x - s.x, dy = pose.y - s.y;
+      const look = looks[i]!;
+      return {
+        text: look.text ?? "", ...(look.style ? { style: look.style } : {}),
+        x: dx * c - dy * sn, y: dx * sn + dy * c, w: a.word.box.w, h: a.word.box.h,
+        ...(a.word.group !== undefined ? { join: `${a.word.group}|${a.word.line}|${look.role}` } : {}),
+      };
+    });
+    p.bodyView = { keys: (p.atoms ?? []).map((a) => a.word.key).join("|"), view: createPieceView(o.layer, pieceRuns(atoms), looks[0]?.role ?? "body") };
+  };
+
+  /**
+   * B4 preview-bake: every dormant island (ADR-030) painted once into canvas tiles, and
+   * painted again only when its bodies or atoms change; an island that woke or went home
+   * loses its tiles, and its atoms get their views back in the same frame. An island that
+   * can't be painted (an image or rule in it, a piece in hand, no canvas) keeps its views.
+   * Returns the bodies painted now.
+   */
+  const syncBaked = (dpr: number): Set<number> => {
+    const physics = host.physics!;
+    const byBody = new Map<number, Prop>();
+    for (const p of host.props.values()) if (p.piece && p.body !== null) byBody.set(p.body, p);
+    const islands = physics.dormant();
+    const live = new Set(islands.map((i) => i.id));
+    for (const [id, b] of host.baked) if (!live.has(id)) { b.island.destroy(); host.baked.delete(id); }
+    for (const isl of islands) {
+      const sig = `${[...isl.compounds].sort((a, b) => a - b).join(",")}|${isl.atoms}`;
+      const had = host.baked.get(isl.id);
+      if (had?.sig === sig) continue;
+      if (had) { had.island.destroy(); host.baked.delete(isl.id); }
+      const props = isl.compounds.map((id) => byBody.get(id));
+      if (props.some((p) => !p?.atoms || p.phase === "carried" || p.phase === "throwing" || !p.atoms.every((a) => isTextAtom(a.word)))) continue;
+      const atoms: DebrisAtom[] = [];
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const p of props as Prop[]) {
+        if (physics.prop(p.body!).plane !== "play") { atoms.length = 0; break; }
+        const poses = new Map(physics.atoms(p.body!).map((a) => [a.key, a]));
+        for (const a of p.atoms!) {
+          const pose = poses.get(a.word.key);
+          const look = itemLook(a.word.snapshot, host.emPx);
+          if (!pose || !look.style || !look.text) { atoms.length = 0; break; }
+          atoms.push({ id: a.word.key, x: pose.x, y: pose.y, angle: pose.angle, w: a.word.box.w, h: a.word.box.h, text: look.text, style: look.style });
+          const r = Math.hypot(a.word.box.w, a.word.box.h) / 2;
+          x0 = Math.min(x0, pose.x - r); y0 = Math.min(y0, pose.y - r); x1 = Math.max(x1, pose.x + r); y1 = Math.max(y1, pose.y + r);
+        }
+      }
+      if (!atoms.length) continue;
+      let island;
+      try {
+        island = bakeIsland(o.layer, host.planes.back.nextSibling, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, atoms, dpr);
+      } catch {
+        continue; // keeps its DOM views
+      }
+      host.viewBuilds++;
+      host.baked.set(isl.id, { sig, island, bodies: new Set(isl.compounds), texts: atoms.map((a) => a.text) });
+      // Painted: its views go in the same frame.
+      for (const p of props as Prop[]) {
+        for (const a of p.atoms!) { a.view?.destroy(); a.view = null; }
+        p.bodyView?.view.destroy();
+        p.bodyView = null;
+        p.drawnAs = undefined;
+      }
+    }
+    const bodies = new Set<number>();
+    for (const b of host.baked.values()) for (const id of b.bodies) bodies.add(id);
+    return bodies;
+  };
+  host.dropBaked = (bodies) => {
+    const gone = new Set(bodies);
+    for (const [id, b] of host.baked) if ([...b.bodies].some((x) => gone.has(x))) { b.island.destroy(); host.baked.delete(id); }
+  };
+
   /** One paint owner per atom. All positions come from the same physics record.
    * Keep DOM views until the painter has successfully drawn. A failure goes to the
    * existing game guard; never drop an atom to make a frame fit. */
@@ -164,6 +247,15 @@ export const installPublication = (host: Host, o: PropsOptions): void => {
       return;
     }
     const surface = __PHYSICS_PREVIEW__ && host.debrisCanvas && view && view.width > 0 && view.height > 0 ? planDebrisSurface(view) : null;
+    const baked = __PHYSICS_PREVIEW__ && host.pieceRenderer === "bake" ? syncBaked(view?.dpr ?? 1) : null;
+    // B4: no work for matter that's away, and no DOM writes for matter that's still. "Away"
+    // is outside the view grown by one view on each side, so a view a frame out of date
+    // can't leave a visible piece where it was; a piece is drawn once as it goes away.
+    const awayOf = (s: { x: number; y: number; w: number; h: number }) => {
+      if (!view || !(view.width > 0) || !(view.height > 0)) return false;
+      const r = Math.hypot(s.w, s.h) / 2;
+      return s.x + r < view.x - view.width || s.x - r > view.x + 2 * view.width || s.y + r < view.y - view.height || s.y - r > view.y + 2 * view.height;
+    };
     const paint: DebrisAtom[] = [];
     const retire: NonNullable<Prop["atoms"]> = [];
     const seen = new Set<string>();
@@ -173,8 +265,34 @@ export const installPublication = (host: Host, o: PropsOptions): void => {
         if (host.debrisCanvas) throw new Error("debris body missing from paint");
         continue;
       }
+      // B4 preview-bake: painted into its island's tiles; nothing to do until the island wakes or changes.
+      if (baked?.has(p.body)) continue;
       const s = host.physics.prop(p.body);
+      const held = p.phase === "carried" || p.phase === "throwing";
+      const still = !held && (s.sleeping || s.dormant === true), away = !held && awayOf(s);
+      const last = p.drawnAs;
+      // Unchanged since it was drawn so: its views stand where they are. The debris canvas
+      // repaints every frame, so its pieces still go to the painter (it culls by itself).
+      const asBody = __PHYSICS_PREVIEW__ && host.pieceRenderer === "body" && p.atoms.every((a) => isTextAtom(a.word));
+      const keys = asBody ? p.atoms.map((a) => a.word.key).join("|") : "";
+      const drawnAll = asBody ? p.bodyView?.keys === keys : p.atoms.every((a) => a.view !== null);
+      const idle = last !== undefined && last.plane === s.plane && ((still && last.still) || (away && last.away)) && drawnAll;
+      p.drawnAs = { still, away, plane: s.plane };
+      // Counted apart from the skip above: a write to a body asleep in this frame and the last.
+      const stillAgain = still && last?.still === true && last.plane === s.plane;
+      if (idle && !surface) continue;
       const at = p.phase === "carried" && drawn && !host.physics.fixtureBody(p.body) ? host.carryAt(drawn, p) : { x: s.x, y: s.y };
+      if (asBody) {
+        // B4 preview-body: one element for the body, drawn anew only when its atoms change (a split).
+        if (!drawnAll) { bodyViewOf(p, s); host.viewBuilds++; }
+        const v = p.bodyView!.view;
+        host.planes.place(v.el, s.plane);
+        v.moveTo(at.x, at.y, s.angle);
+        host.pieceWrites++;
+        if (stillAgain) host.stillWrites++;
+        continue;
+      }
+      if (p.bodyView) { p.bodyView.view.destroy(); p.bodyView = null; }
       const bodyAtoms = host.physics.atoms(p.body);
       const poses = new Map(bodyAtoms.map((a) => [a.key, a]));
       if (host.debrisCanvas && (poses.size !== p.atoms.length || poses.size !== bodyAtoms.length)) throw new Error("debris body/paint cardinality mismatch");
@@ -195,10 +313,12 @@ export const installPublication = (host: Host, o: PropsOptions): void => {
         if (__PHYSICS_PREVIEW__ && s.plane === "play" && rasterDebris(command, p.phase, surface)) {
           paint.push(command);
           if (a.view) retire.push(a);
-        } else {
+        } else if (!idle || !a.view) {
           a.view ??= host.atomView(a.word);
           host.planes.place(a.view.el, s.plane);
           a.view.moveTo(x, y, pose.angle);
+          host.pieceWrites++;
+          if (stillAgain) host.stillWrites++;
         }
       }
     }

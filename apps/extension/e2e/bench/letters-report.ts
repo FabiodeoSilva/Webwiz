@@ -5,8 +5,12 @@ import type { Summary } from "./debris-tape";
 
 /** The drawn-letter loads B4 measures. */
 export const LOADS = [30, 60, 120, 200] as const;
-/** What each renderer is: the release DOM renderer, and the preview build's two (ADR-028). */
-export const RENDERERS = ["dom", "preview-dom", "preview-canvas"] as const;
+/**
+ * What each renderer is: the release DOM renderer, the preview build's two (ADR-028), and
+ * the architect's two variants of 2026-12-24 in the preview build: one element per rigid
+ * body, and dormant islands baked into canvas tiles. Ties go in this order.
+ */
+export const RENDERERS = ["dom", "preview-dom", "preview-canvas", "preview-body", "preview-bake"] as const;
 export type Renderer = typeof RENDERERS[number];
 
 /**
@@ -31,8 +35,10 @@ export type Point = {
   /** Heap in use after a collection, MB, and the page's DOM nodes, both after measuring. */
   heapMb: number;
   domNodes: number;
-  /** Letters the canvas drew, peak (0 for the DOM renderers). */
+  /** Letters a canvas drew, peak: the debris canvas, or the baked tiles (0 for the DOM renderers). */
   canvasAtoms: number;
+  /** Body elements built and islands painted while measuring (preview-body and preview-bake; 0 for the others). */
+  rebuilds: number;
 };
 
 export type Machine = { cpu: string; logicalCores: number; totalMemoryGb: number; os: string; chrome: string; commit: string; reference: boolean };
@@ -72,7 +78,7 @@ const ms = (n: number) => n.toFixed(2);
 export const report = (machine: Machine, points: readonly Point[]): string => {
   const rec = recommend(points);
   const rows = RENDERERS.flatMap((r) => LOADS.map((load) => points.find((p) => p.renderer === r && p.load === load)).filter((p): p is Point => !!p).map((p) =>
-    `| ${p.renderer} | ${p.load} | ${p.reached ? "" : "not reached: "}${Math.round(p.atoms.mean)} (${p.atoms.min}–${p.atoms.max}) | ${p.fps.toFixed(1)} | ${ms(p.gameFrameMs.p50)} / ${ms(p.gameFrameMs.p95)} / ${ms(p.gameFrameMs.p99)} | ${Math.round(p.rafGapMs.max)} | ${p.layerElements} | ${p.canvasAtoms} | ${p.heapMb.toFixed(1)} | ${p.domNodes} | ${holds(p) ? "yes" : "no"} |`));
+    `| ${p.renderer} | ${p.load} | ${p.reached ? "" : "not reached: "}${Math.round(p.atoms.mean)} (${p.atoms.min}–${p.atoms.max}) | ${p.fps.toFixed(1)} | ${ms(p.gameFrameMs.p50)} / ${ms(p.gameFrameMs.p95)} / ${ms(p.gameFrameMs.p99)} | ${Math.round(p.rafGapMs.max)} | ${p.layerElements} | ${p.canvasAtoms} | ${p.rebuilds} | ${p.heapMb.toFixed(1)} | ${p.domNodes} | ${holds(p) ? "yes" : "no"} |`));
   return [
     "# B4: letter budgets",
     "",
@@ -83,11 +89,12 @@ export const report = (machine: Machine, points: readonly Point[]): string => {
     "",
     `**Targets** (the architect's proposed large-page targets, not yet gates): ≥ ${TARGETS.fps} fps, game frame p95 ≤ ${TARGETS.gameP95Ms} ms, longest gap ≤ ${TARGETS.longestGapMs} ms.`,
     "",
-    "| Renderer | Cap | Loose letters, mean (range) | fps | Game frame p50 / p95 / p99, ms | Longest gap, ms | Our elements | Canvas letters | Heap, MB | Page DOM nodes | Holds |",
-    "|---|---|---|---|---|---|---|---|---|---|---|",
+    "| Renderer | Cap | Loose letters, mean (range) | fps | Game frame p50 / p95 / p99, ms | Longest gap, ms | Our elements | Canvas letters | Rebuilds | Heap, MB | Page DOM nodes | Holds |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ...rows,
     "",
-    "- **dom** is the release build: what players get. **preview-dom** and **preview-canvas** are one preview build with the debris canvas off and on (ADR-028), so they differ only in the renderer; the preview build also keeps letters dormant outside the live zone (ADR-030).",
+    "- **dom** is the release build: what players get. The four **preview-** renderers are one preview build, so they differ only in how loose letters are drawn: each its own element (**preview-dom**), the debris canvas (**preview-canvas**, ADR-028), one element per rigid body (**preview-body**), or dormant islands painted once into canvas tiles with awake letters as elements (**preview-bake**). The preview build also keeps letters dormant outside the live zone (ADR-030).",
+    "- Every renderer does no work for letters outside the view (plus one view on each side) and no DOM writes for letters asleep.",
     "- The measurement builds raise the physics body limit and the pooled-hole budget to the largest load; nothing else differs from their usual builds.",
     "- Heap and DOM nodes are read after a garbage collection, at the end of each load's window.",
     "",

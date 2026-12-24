@@ -94,6 +94,9 @@ test("a kick breaks the word at the boot: it leaves exactly its hole, and dismis
   expect(s.props.holes.textChars.reduce((n, c) => n + c, 0)).toBe(words.reduce((n, p) => n + p.chars, 0));
   // Never an item: the hand stays empty.
   expect(s.props.props.every((p) => p.phase !== "carried")).toBe(true);
+  // B4: matter asleep gets no DOM writes, frame after frame.
+  expect(s.props.debris.pieceWrites).toBeGreaterThan(0);
+  await expectNoWritesAsleep(page, serviceWorker);
   // One ownership path (P2 A4): each broken word's claim is its piece's object, as a grab's is
   // its prop's, so the real transaction record holds every invariant (#206).
   const records = await gameCall<TxRecord[]>(serviceWorker, TOASTER, "transactions");
@@ -106,6 +109,21 @@ test("a kick breaks the word at the boot: it leaves exactly its hole, and dismis
   expect(await serialize(page)).toBe(before.dom);
   expect(await pageLooks(page)).toBe(before.looks);
 });
+
+/**
+ * B4: a body asleep gets no DOM write once it's drawn so. Over two seconds with pieces
+ * asleep, none is written twice asleep; the awake ones (a pile that never settles, one he
+ * stands on) are drawn, as they should be. With the skip gone, each asleep piece is
+ * written about 60 times a second.
+ */
+const expectNoWritesAsleep = async (page: Page, sw: Worker) => {
+  const a = await status(sw);
+  expect(a.props.props.filter((p) => p.atoms > 0).some((p) => p.sleeping)).toBe(true);
+  await page.waitForTimeout(2000);
+  const b = await status(sw);
+  expect(b.props.debris.pieceWrites).toBeGreaterThan(0);
+  expect(b.props.debris.stillWrites).toBe(0);
+};
 
 /** Steps right and kicks until a word breaks off (or 12 tries). */
 const kickUntilFreed = async (page: Page, sw: Worker, freed: number) => {
@@ -123,6 +141,39 @@ const kickUntilFreed = async (page: Page, sw: Worker, freed: number) => {
 // and all of its release-mode expectations unchanged.
 test.describe("experimental matter", () => {
   test.use({ extensionPath: ".output/preview/chrome-mv3-e2e" });
+  test("B4 preview-body: each loose body is one element, its letters drawn as runs, and dismiss restores the page", async ({ context, serviceWorker }, info) => {
+    test.skip(info.project.name !== "e2e");
+    test.setTimeout(90_000);
+    const page = await context.newPage();
+    const before = await summon(page, serviceWorker);
+    expect(await gameCall(serviceWorker, TOASTER, "setPieceRenderer", "body")).toBe(true);
+    for (let k = 0; k < 3; k++) await kickUntilFreed(page, serviceWorker, (await status(serviceWorker)).props.pieces.freed);
+    const settled = async () => {
+      const st = await status(serviceWorker);
+      const pieces = st.props.props.filter((p) => p.atoms > 0);
+      return pieces.length > 0 && pieces.every((p) => p.phase === "resting") ? st : null;
+    };
+    await expect.poll(async () => (await settled()) !== null, { timeout: 20_000 }).toBe(true);
+    const st = (await settled())!;
+    const pieces = st.props.props.filter((p) => p.atoms > 0);
+    const atoms = pieces.reduce((n, p) => n + p.atoms, 0);
+    // No letter has an element of its own: one view per body, and only the body views were added.
+    expect(st.props.debris.renderer).toBe("body");
+    expect(st.props.debris.domAtoms).toBe(0);
+    expect(st.props.debris.bodyViews).toBe(pieces.length);
+    expect(st.props.debris.bodyElements).toBeLessThanOrEqual(atoms + pieces.length);
+    // Exactly their holes: the hidden text is the pieces' characters, no more, no less.
+    expect(st.props.holes.textChars.reduce((n, c) => n + c, 0)).toBe(pieces.reduce((n, p) => n + p.chars, 0));
+    const records = await gameCall<TxRecord[]>(serviceWorker, TOASTER, "transactions");
+    expect(allInvariants(records, records.flatMap((r) => (r.tx === "publish" && r.outcome === "commit" ? r.objs : [])))).toEqual([]);
+    // Asleep: no writes.
+    await expectNoWritesAsleep(page, serviceWorker);
+    await toggleGame(serviceWorker, TOASTER);
+    await expect.poll(async () => (await gameStatus(serviceWorker, TOASTER))?.playing ?? false).toBe(false);
+    expect(await serialize(page)).toEqual(before.dom);
+    expect(await pageLooks(page)).toEqual(before.looks);
+  });
+
   test("a kick publishes physical debris and matching source holes", async ({ context, serviceWorker }, info) => {
     test.skip(info.project.name !== "e2e");
     test.setTimeout(90_000);

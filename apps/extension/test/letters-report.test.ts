@@ -6,7 +6,7 @@ import { heldUpTo, holds, LOADS, recommend, report, type Point, type Renderer } 
 const summary = (p95: number, max = p95 * 2) => ({ n: 1000, p50: p95 / 2, p95, p99: p95 * 1.5, max, mean: p95 / 2 });
 const point = (renderer: Renderer, load: number, over: Partial<Point> = {}): Point => ({
   renderer, load, atoms: { min: load - 5, mean: load - 2, max: load }, reached: true, fps: 60,
-  gameFrameMs: summary(2), rafGapMs: summary(17, 40), layerElements: load + 10, heapMb: 40, domNodes: 9000, canvasAtoms: 0, ...over,
+  gameFrameMs: summary(2), rafGapMs: summary(17, 40), layerElements: load + 10, heapMb: 40, domNodes: 9000, canvasAtoms: 0, rebuilds: 0, ...over,
 });
 const all = (renderer: Renderer, over: (load: number) => Partial<Point> = () => ({})) => LOADS.map((l) => point(renderer, l, over(l)));
 
@@ -32,6 +32,10 @@ describe("B4's letter-budget report", () => {
     expect(recommend([...all("dom"), ...all("preview-canvas")])).toMatchObject({ cap: 200, renderer: "dom" });
     expect(recommend([...all("preview-dom"), ...all("preview-canvas")])).toMatchObject({ cap: 200, renderer: "preview-dom" });
     expect(recommend(all("dom", () => ({ fps: 30 })))).toMatchObject({ cap: 30, renderer: "dom" });
+    // The architect's variants: proposed when they hold more, behind the others on a tie.
+    expect(recommend([...domTo60, ...all("preview-body", (l) => (l > 120 ? { fps: 40 } : {})), ...all("preview-bake", (l) => (l > 60 ? { fps: 40 } : {}))])).toMatchObject({ cap: 120, renderer: "preview-body" });
+    expect(recommend([...all("preview-canvas"), ...all("preview-body"), ...all("preview-bake")])).toMatchObject({ cap: 200, renderer: "preview-canvas" });
+    expect(recommend([...all("preview-body"), ...all("preview-bake")])).toMatchObject({ cap: 200, renderer: "preview-body" });
   });
 
   it("says plainly when it isn't the reference machine, and marks a load that wasn't reached", () => {

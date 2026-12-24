@@ -926,6 +926,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       ...(import.meta.env.MODE === "e2e"
         ? {
             setDebrisCanvas: (enabled: boolean) => props.setDebrisCanvas(enabled),
+            setPieceRenderer: (kind: string) => props.setPieceRenderer(kind),
             // Synthetic browser event on a real candidate canvas, not a generic
             // game fault. Wait for the next mount so tests do not race a short flight.
             loseNextDebrisContext: () => new Promise<boolean>((resolve) => {

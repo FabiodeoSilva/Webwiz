@@ -60,8 +60,12 @@ export const installRetirement = (host: Host, o: PropsOptions): void => {
     const closing=new Set(group.flatMap(maskIds).filter(id=>!retained.has(id)));
     const occupancy=occupancyOf(host,[...closing].flatMap(id=>{const b=host.holes.box(id);return b?[b]:[];}));
     const retiredPieces: number[]=[];
+    // B4 preview-bake: no tile shows a piece whose hole is closing.
+    if (host.baked.size) host.dropBaked(group.flatMap(p=>p.body===null?[]:[p.body]));
     for (const p of group) {
       p.view?.destroy();
+      p.bodyView?.view.destroy();
+      p.bodyView=null;
       for (const a of p.atoms??[]) a.view?.destroy();
       if (p.body!==null) {
         host.physics?.removeProp(p.body);

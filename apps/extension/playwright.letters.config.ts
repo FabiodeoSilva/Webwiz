@@ -18,5 +18,7 @@ export default defineConfig<ExtensionOptions>({
     { name: "dom", metadata: { renderer: "dom" }, use: { extensionPath: ".output/bench-letters/chrome-mv3-e2e", expectedLatencyMs: 0 } },
     { name: "preview-dom", metadata: { renderer: "preview-dom" }, use: { extensionPath: ".output/bench-letters-preview/chrome-mv3-e2e", expectedLatencyMs: 0 } },
     { name: "preview-canvas", metadata: { renderer: "preview-canvas" }, use: { extensionPath: ".output/bench-letters-preview/chrome-mv3-e2e", expectedLatencyMs: 0 } },
+    { name: "preview-body", metadata: { renderer: "preview-body" }, use: { extensionPath: ".output/bench-letters-preview/chrome-mv3-e2e", expectedLatencyMs: 0 } },
+    { name: "preview-bake", metadata: { renderer: "preview-bake" }, use: { extensionPath: ".output/bench-letters-preview/chrome-mv3-e2e", expectedLatencyMs: 0 } },
   ],
 });
