@@ -383,7 +383,9 @@ The architect's ruling: find why T6 regressed from 17 px to 51 px, cap what his 
   - `packages/sim/test/rope.test.ts`: never past its length and taut at rest; slack until taut; over its strength, the cut; put down within its length or beyond; no rope without the data; invalid ropes refused.
   - Already covered elsewhere: a kick breaks the word at the boot (`pieces.test.ts`), a gently tilted word sheds at its loaded end and mirrors (`pieces.test.ts`), and walking breaks nothing (T2, `jay-contract.test.ts`).
 - **Plants, each caught:** the material's friction ignored by the bodies; a rope twice its length; the rope never tied; a rope cut when put down within its length.
-- **Not verified in play:** in the lab's Hinges room, a scripted kick didn't free "Swing". The unit tests hold; the room's layout or the kick's reach may be what differs.
+- **In play, the Hinges room (2026-12-24).** A kick there didn't free "Swing". Two causes:
+  - **Fixed: the floor took the kick.** The boot reaches 5 px below his feet, to the line he stands on. In the room he stands on a painted shelf, a solid, and the sweep met it at its very start, so no word on a solid he stood on could be kicked. The kick's record now carries his feet (`floor`), and its sweep passes a solid whose top is there or lower; a solid rising above his feet, a kerb or a wall, still takes it (`pieces.test.ts`, planted: a slack that swallows a 3 px kerb).
+  - **Open, for the architect: the kick splits the word before the hinge holds it.** The hinge tests strike with mass 1, level. The real kick (mass 2, lift 0.35) splits a six-letter word on a line at 350, 500 and 700 px/s: one part hangs, the other flies, and one hinge is cut. In the room, "Swing" breaks into two or three pieces and none hangs. "Hangs whole" holds only for the gentler blow, at 700 px/s. It's a tuning question (the kick, the letter bonds, or the room's text), not a bug.
 
 ## P2 B3: strain (2026-12-23)
 

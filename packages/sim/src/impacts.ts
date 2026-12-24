@@ -38,6 +38,7 @@ export const kickRecord = (w: Wizard, melee: Melee, t: PiecePhysics): StrikeReco
   // material only (ADR-031, the architect's ruling 3), so the prop under him is no target.
   return {
     attachedOnly: true,
+    floor: w.y + w.h,
     from: { x: front - kick.facing, y },
     to: { x: front + kick.facing * (GROUND_KICK.reachBeyondBodyPx + t.kickReachPx), y },
     v: { x: kick.facing * t.kickSpeed + w.vx, y: -t.kickLift * t.kickSpeed },
