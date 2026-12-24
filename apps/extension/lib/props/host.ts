@@ -111,6 +111,8 @@ export type Prop = {
    * and on which plane. A piece drawn still or away, and still so, gets no work that frame.
    */
   drawnAs?: { still: boolean; away: boolean; plane: string };
+  /** B4's preview-body renderer: the whole body as one element, for these atoms (their keys, in order). */
+  bodyView?: { keys: string; view: PropView } | null;
   /** Last requested tilt of a carried fixture shell, session-local. */
   carryAngle?: number;
   /** Sent home by a dropped sheet (finding 1, step 4): goes as soon as it's neither held nor stood on. */
@@ -170,6 +172,8 @@ export type PropsStatus = {
     plane: Plane | null;
     /** ADR-030: dormant, drawn from its record without a body. */
     dormant: boolean;
+    /** Asleep in the solver (no work this frame). */
+    sleeping: boolean;
     size: { w: number; h: number };
     chars: number;
     /** Words in it: a live piece's count, 0 for anything else. */
@@ -199,7 +203,7 @@ export type PropsStatus = {
   /** Matter transactions so far (#206): grants, publications, releases, restorations, layout epochs. */
   transactions: TxCounts;
   /** Presentation-only counters, never page text. */
-  debris: { mode: "dom" | "canvas-candidate"; canvasAtoms: number; domAtoms: number; /** B4: piece views moved since the summon (none for matter that is still or away). */ pieceWrites: number; backingPixels: number; reallocations: number; maxCanvasAtoms: number; maxBackingPixels: number };
+  debris: { mode: "dom" | "canvas-candidate"; renderer: PieceRenderer; bodyViews: number; bodyElements: number; canvasAtoms: number; domAtoms: number; /** B4: piece views moved since the summon (none for matter that is still or away). */ pieceWrites: number; /** Of those, writes to a body asleep in that frame and the one before: none, by design. */ stillWrites: number; backingPixels: number; reallocations: number; maxCanvasAtoms: number; maxBackingPixels: number };
 };
 
 /** A link prop the wizard touches or the player clicks (ADR-023, decision 6). */
@@ -277,6 +281,9 @@ export const sameThing = (a: PropSnapshot | null, b: PropSnapshot): boolean => a
 
 export const TOO_HEAVY: unique symbol = Symbol("heavy-image");
 
+export const PIECE_RENDERERS = ["atom", "body", "bake"] as const;
+export type PieceRenderer = typeof PIECE_RENDERERS[number];
+
 /** The shared state and operations of one createProps: each module installs its operations here. */
 export type Host = {
   tx: TxObserver;
@@ -286,6 +293,12 @@ export type Host = {
   /** The one geometry query (P2 A3): the level's grid, the hole overlay, the broadphase. */
   geometry: GeometryQuery;
   debrisCanvas: boolean;
+  /**
+   * B4's measurement variants (preview builds; the architect's 2026-12-24 request): each
+   * atom its own element (what players get), one element per rigid body, or dormant islands
+   * baked into canvas tiles with awake matter as atoms. Chosen before any piece exists.
+   */
+  pieceRenderer: PieceRenderer;
   debris: ReturnType<typeof createDebrisRenderer> | null;
   /** Where each view is drawn by its plane (ADR-031, decision 5); Back behind the page's holes. */
   planes: PlaneStage;
@@ -295,6 +308,8 @@ export type Host = {
   lastDrawn: PageBox | null;
   /** B4: piece views moved since the summon. */
   pieceWrites: number;
+  /** B4: of those, writes to a body asleep in that frame and the one before (none, by design). */
+  stillWrites: number;
   maxCanvasAtoms: number;
   maxBackingPixels: number;
   ledger: ReturnType<typeof createLedger>;
@@ -422,6 +437,8 @@ export const createHost = (o: PropsOptions): Host => {
   host.debrisStats = { submitted: 0, drawn: 0, offscreen: 0, backingPixels: 0, reallocations: 0 };
   host.lastDrawn = null;
   host.pieceWrites = 0;
+  host.stillWrites = 0;
+  host.pieceRenderer = "atom";
   host.maxCanvasAtoms = 0;
   host.maxBackingPixels = 0;
   /** One owner per piece of the page (L1): grabs and broken words claim their source here, synchronously. */

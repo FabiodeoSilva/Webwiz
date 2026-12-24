@@ -137,3 +137,86 @@ export const createHoleCatcher = (layer: DocumentLayer, box: PageBox): HoleCatch
   moveTo(box);
   return { el, moveTo, destroy: () => el.remove() };
 };
+
+/**
+ * B4's one-element-per-body variant (the architect's 2026-12-24 request): one text atom of
+ * a body, where it sits in the body (its centre, unrotated, relative to the body's centre,
+ * px). `join` names what it may merge with: atoms with the same join, the same style and
+ * the same line, side by side, are drawn as one run. No join: drawn on its own.
+ */
+export type PieceAtom = { text: string; style?: PropTextStyle; x: number; y: number; w: number; h: number; join?: string };
+/** One drawn run: the atoms it holds (by index), their text in order, and its box in the body. */
+export type PieceRun = { members: number[]; text: string; style?: PropTextStyle; x: number; y: number; w: number; h: number };
+
+/** Two boxes count as one line, and as side by side, within this many px. */
+export const RUN_SLACK_PX = 1;
+
+const sameStyle = (a?: PropTextStyle, b?: PropTextStyle) =>
+  a === b || (a !== undefined && b !== undefined && a.family === b.family && a.sizePx === b.sizePx && a.weight === b.weight && a.italic === b.italic && a.color === b.color && a.dir === b.dir);
+
+/**
+ * The fewest runs a body's atoms draw as: left to right, an atom joins the run before it
+ * when they share a join, a style and a line and touch. Right-to-left text never merges
+ * (its order on screen isn't its order in the string). Pure: no DOM.
+ */
+export const pieceRuns = (atoms: readonly PieceAtom[]): PieceRun[] => {
+  const order = atoms.map((_, i) => i).sort((i, j) => atoms[i]!.x - atoms[j]!.x || atoms[i]!.y - atoms[j]!.y);
+  const runs: PieceRun[] = [];
+  for (const i of order) {
+    const a = atoms[i]!;
+    const last = runs.at(-1);
+    const prev = last ? atoms[last.members.at(-1)!]! : undefined;
+    const joins = last && prev && a.join !== undefined && prev.join === a.join && a.style?.dir !== "rtl" && sameStyle(a.style, prev.style) &&
+      Math.abs(a.y - prev.y) <= RUN_SLACK_PX && Math.abs(a.h - prev.h) <= RUN_SLACK_PX &&
+      Math.abs((prev.x + prev.w / 2) - (a.x - a.w / 2)) <= RUN_SLACK_PX;
+    if (joins) {
+      const left = last.x - last.w / 2, right = a.x + a.w / 2;
+      last.members.push(i);
+      last.text += a.text;
+      last.w = right - left;
+      last.x = (left + right) / 2;
+    } else {
+      runs.push({ members: [i], text: a.text, ...(a.style ? { style: a.style } : {}), x: a.x, y: a.y, w: a.w, h: a.h });
+    }
+  }
+  return runs;
+};
+
+/**
+ * A whole body drawn as one element: one run is one text element; more runs sit inside
+ * one positioned element of the body's own. Moved by one transform per frame, wherever
+ * its atoms are; a body that splits is drawn anew as two.
+ */
+export const createPieceView = (layer: DocumentLayer, runs: readonly PieceRun[], role: PropRole): PropView => {
+  ensureStyle(layer);
+  if (runs.length === 0) throw new Error("createPieceView: a body with no runs");
+  const doc = layer.root.ownerDocument;
+  const look = (r: PieceRun): PropLook => ({ role, text: r.text, ...(r.style ? { style: r.style } : {}), w: r.w, h: r.h });
+  if (runs.length === 1) {
+    const r = runs[0]!;
+    const view = createPropView(layer, look(r));
+    return {
+      el: view.el,
+      // The run's centre turns with the body about the body's centre.
+      moveTo: (cx, cy, angle) => view.moveTo(cx + r.x * Math.cos(angle) - r.y * Math.sin(angle), cy + r.x * Math.sin(angle) + r.y * Math.cos(angle), angle),
+      destroy: view.destroy,
+    };
+  }
+  const el = doc.createElement("div");
+  el.className = "piece-body";
+  Object.assign(el.style, { position: "absolute", top: "0px", left: "0px", width: "0px", height: "0px", overflow: "visible", willChange: "transform", pointerEvents: "none" });
+  for (const r of runs) {
+    const child = doc.createElement("div");
+    drawLook(child, look(r));
+    child.style.transform = `translate(${r.x - r.w / 2}px, ${r.y - r.h / 2}px)`;
+    el.appendChild(child);
+  }
+  layer.root.appendChild(el);
+  return {
+    el,
+    moveTo(cx, cy, angle) {
+      el.style.transform = `translate3d(${cx}px, ${cy}px, 0px) rotate(${angle}rad)`;
+    },
+    destroy: () => el.remove(),
+  };
+};

@@ -25,7 +25,7 @@ import type { PageBox, PageLook, PropLook, DebrisViewport, StrainMark } from "@w
 import { DEFAULT_DORMANCY, type Hit, type Hitter, type JayBody, type JayContact, type JayLoad, type Level, type Melee, type PropSurface, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
 import { healOnEpoch } from "./piece-heal";
 import { previewModules } from "./preview";
-import { REACH_PX, type Press, itemLook, type PropsStatus, type LinkProp, type PropsOptions, TOO_HEAVY, createHost } from "./props/host";
+import { REACH_PX, type Press, itemLook, type PropsStatus, type LinkProp, type PropsOptions, TOO_HEAVY, createHost, PIECE_RENDERERS, type PieceRenderer } from "./props/host";
 
 import { installAdmission } from "./props/admission";
 import { installCarry } from "./props/carry";
@@ -276,6 +276,13 @@ export const createProps = (o: PropsOptions) => {
       host.debrisCanvas = enabled;
       return true;
     },
+    /** E2E hook (B4's lane): pick the piece renderer before any piece exists; preview builds only. */
+    setPieceRenderer(kind: string): boolean {
+      if (!__PHYSICS_PREVIEW__ || host.disposed || [...host.props.values()].some((p) => p.piece)) return false;
+      if (!(PIECE_RENDERERS as readonly string[]).includes(kind)) return false;
+      host.pieceRenderer = kind as PieceRenderer;
+      return true;
+    },
     /** Holes follow a rescan (the page reflowed): measured again, cut again (in the task after the frame). */
     prepareRelayout: () => host.holes.prepareRelayout(),
     /** End-to-end builds: grab at a document point, as if it were in reach (a word, unless asked otherwise). */
@@ -401,6 +408,7 @@ export const createProps = (o: PropsOptions) => {
           angle: s ? s.angle : null,
           plane: s ? s.plane : null,
           dormant: s?.dormant === true,
+          sleeping: s?.sleeping === true,
           size: { ...p.size },
           chars: p.piece ? (p.atoms ?? []).reduce((n, a) => n + graphemeStarts(a.word.snapshot.text ?? "").length, 0) : p.snapshot.text ? graphemeStarts(p.snapshot.text).length : 0,
           atoms: p.piece ? (p.atoms ?? []).length : 0,
@@ -423,9 +431,13 @@ export const createProps = (o: PropsOptions) => {
       holes: host.holes.status(),
       debris: {
         mode: host.debrisCanvas ? "canvas-candidate" : "dom",
+        renderer: host.pieceRenderer,
+        bodyViews: [...host.props.values()].filter((p) => p.bodyView).length,
+        bodyElements: [...host.props.values()].reduce((n, p) => n + (p.bodyView ? 1 + p.bodyView.view.el.childElementCount : 0), 0),
         canvasAtoms: host.debrisStats.drawn,
         domAtoms: [...host.props.values()].reduce((n, p) => n + (p.atoms?.filter((a) => a.view !== null).length ?? 0), 0),
         pieceWrites: host.pieceWrites,
+        stillWrites: host.stillWrites,
         backingPixels: host.debrisStats.backingPixels,
         reallocations: host.debrisStats.reallocations,
         maxCanvasAtoms: host.maxCanvasAtoms,

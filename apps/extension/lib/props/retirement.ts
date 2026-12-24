@@ -62,6 +62,8 @@ export const installRetirement = (host: Host, o: PropsOptions): void => {
     const retiredPieces: number[]=[];
     for (const p of group) {
       p.view?.destroy();
+      p.bodyView?.view.destroy();
+      p.bodyView=null;
       for (const a of p.atoms??[]) a.view?.destroy();
       if (p.body!==null) {
         host.physics?.removeProp(p.body);

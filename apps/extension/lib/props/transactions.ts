@@ -18,7 +18,7 @@ export type TxSource = {
   /** The page hides it under an open mask (ADR-023). */
   masked: boolean;
   /** How the extension draws it: its own view, the debris canvas, or not at all. */
-  drawn: "view" | "canvas" | "none";
+  drawn: "view" | "body" | "canvas" | "none";
 };
 
 export type TxRecord =
@@ -88,7 +88,7 @@ export const sourcesOf = (host: Host, props: readonly Prop[], spans?: ReadonlyMa
         span: a.word.interval,
         owner: owner(a.word.interval),
         masked: masked(a.hole),
-        drawn: a.view !== null ? "view" : p.body !== null && host.debris !== null && host.debrisCanvas ? "canvas" : "none",
+        drawn: a.view !== null ? "view" : p.bodyView ? "body" : p.body !== null && host.debris !== null && host.debrisCanvas ? "canvas" : "none",
       }));
     }
     const span = spans?.get(p) ?? host.targetSpan(p.target, p.outside) ?? null;

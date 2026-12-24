@@ -1,6 +1,6 @@
 // Publication (P2 A1): broken words become drawn pieces with their holes, in one
 // transaction per stroke, and the pieces draw where their bodies are.
-import { planDebrisSurface, createPropView, type PageBox, type DebrisAtom, type DebrisViewport } from "@webwiz/render";
+import { planDebrisSurface, createPieceView, createPropView, pieceRuns, type PageBox, type DebrisAtom, type DebrisViewport, type PieceAtom } from "@webwiz/render";
 import { publishBody, publishCohorts } from "../fracture";
 import { commitDebrisPaint, rasterDebris } from "../debris-routing";
 import type { LiveWord } from "../pieces";
@@ -152,6 +152,28 @@ export const installPublication = (host: Host, o: PropsOptions): void => {
   };
 
 
+  /** Text atoms only draw as runs of a body; images, rules and paint keep their own views. */
+  const isTextAtom = (w: LiveWord) => !isImageSource(w.source) && !isRuleSource(w.source) && !isPaintSource(w.source) && typeof w.snapshot.text === "string" && w.snapshot.text.length > 0;
+  /** Builds a body's one view from where its atoms sit in it now (rigid: they stay there). */
+  const bodyViewOf = (p: Prop, s: { x: number; y: number; angle: number }) => {
+    p.bodyView?.view.destroy();
+    for (const a of p.atoms ?? []) { a.view?.destroy(); a.view = null; }
+    const poses = new Map(host.physics!.atoms(p.body!).map((a) => [a.key, a]));
+    const c = Math.cos(-s.angle), sn = Math.sin(-s.angle);
+    const looks = (p.atoms ?? []).map((a) => itemLook(a.word.snapshot, host.emPx));
+    const atoms: PieceAtom[] = (p.atoms ?? []).map((a, i) => {
+      const pose = poses.get(a.word.key) ?? { x: s.x, y: s.y };
+      const dx = pose.x - s.x, dy = pose.y - s.y;
+      const look = looks[i]!;
+      return {
+        text: look.text ?? "", ...(look.style ? { style: look.style } : {}),
+        x: dx * c - dy * sn, y: dx * sn + dy * c, w: a.word.box.w, h: a.word.box.h,
+        ...(a.word.group !== undefined ? { join: `${a.word.group}|${a.word.line}|${look.role}` } : {}),
+      };
+    });
+    p.bodyView = { keys: (p.atoms ?? []).map((a) => a.word.key).join("|"), view: createPieceView(o.layer, pieceRuns(atoms), looks[0]?.role ?? "body") };
+  };
+
   /** One paint owner per atom. All positions come from the same physics record.
    * Keep DOM views until the painter has successfully drawn. A failure goes to the
    * existing game guard; never drop an atom to make a frame fit. */
@@ -187,10 +209,26 @@ export const installPublication = (host: Host, o: PropsOptions): void => {
       const last = p.drawnAs;
       // Unchanged since it was drawn so: its views stand where they are. The debris canvas
       // repaints every frame, so its pieces still go to the painter (it culls by itself).
-      const idle = last !== undefined && last.plane === s.plane && ((still && last.still) || (away && last.away)) && p.atoms.every((a) => a.view !== null);
+      const asBody = __PHYSICS_PREVIEW__ && host.pieceRenderer === "body" && p.atoms.every((a) => isTextAtom(a.word));
+      const keys = asBody ? p.atoms.map((a) => a.word.key).join("|") : "";
+      const drawnAll = asBody ? p.bodyView?.keys === keys : p.atoms.every((a) => a.view !== null);
+      const idle = last !== undefined && last.plane === s.plane && ((still && last.still) || (away && last.away)) && drawnAll;
       p.drawnAs = { still, away, plane: s.plane };
+      // Counted apart from the skip above: a write to a body asleep in this frame and the last.
+      const stillAgain = still && last?.still === true && last.plane === s.plane;
       if (idle && !surface) continue;
       const at = p.phase === "carried" && drawn && !host.physics.fixtureBody(p.body) ? host.carryAt(drawn, p) : { x: s.x, y: s.y };
+      if (asBody) {
+        // B4 preview-body: one element for the body, drawn anew only when its atoms change (a split).
+        if (!drawnAll) bodyViewOf(p, s);
+        const v = p.bodyView!.view;
+        host.planes.place(v.el, s.plane);
+        v.moveTo(at.x, at.y, s.angle);
+        host.pieceWrites++;
+        if (stillAgain) host.stillWrites++;
+        continue;
+      }
+      if (p.bodyView) { p.bodyView.view.destroy(); p.bodyView = null; }
       const bodyAtoms = host.physics.atoms(p.body);
       const poses = new Map(bodyAtoms.map((a) => [a.key, a]));
       if (host.debrisCanvas && (poses.size !== p.atoms.length || poses.size !== bodyAtoms.length)) throw new Error("debris body/paint cardinality mismatch");
@@ -216,6 +254,7 @@ export const installPublication = (host: Host, o: PropsOptions): void => {
           host.planes.place(a.view.el, s.plane);
           a.view.moveTo(x, y, pose.angle);
           host.pieceWrites++;
+          if (stillAgain) host.stillWrites++;
         }
       }
     }
