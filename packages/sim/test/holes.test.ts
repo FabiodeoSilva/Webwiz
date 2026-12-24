@@ -8,6 +8,7 @@ import { FIXED_DT, buildLevel, createPhysics, createWorld, step, type Command, t
 
 // The tests' own numbers (sim imports content for types only).
 const TUNING: Tuning = {
+  maxSlopeDeg: 50,
   density: "A",
   wizardWidth: 18,
   wizardHeight: 44,
@@ -199,18 +200,24 @@ describe("props and holes", () => {
     const id = physics.addProp({ kind: "word", x: 200, y: 450, w: 30, h: 16 })!;
     physics.throwProp(id, 0, 0);
     for (let i = 0; i < 180; i++) physics.step();
-    return physics.prop(id).y;
+    return physics.prop(id);
   };
+  /** Both lines are block 0, 200 px apart: its pocket's floor is 900 (ADR-031, decision 7). */
+  const POCKET_REST = 900 - 8;
 
   it("lands on the line where there's no hole", () => {
-    expect(settle(null)).toBeCloseTo(492, 0);
+    expect(settle(null)).toMatchObject({ plane: "play" });
+    expect(settle(null).y).toBeCloseTo(492, 0);
   });
 
-  it("falls through a hole wider than itself", () => {
-    expect(settle(170)).toBeCloseTo(692, 0);
+  // Through a hole it fits, it goes behind the page (ADR-031, PL6): it rests in its block's
+  // pocket, not on the line below (before the planes, it fell to the next line in Play).
+  it("falls through a hole wider than itself, behind the page", () => {
+    expect(settle(170).plane).toBe("back");
+    expect(settle(170).y).toBeCloseTo(POCKET_REST, 0);
   });
 
-  it("falls through a hole made after it came to rest", () => {
+  it("falls through a hole made after it came to rest, behind the page", () => {
     const l = level({ platforms: [line(0, 1000, 500), line(0, 1000, 700)] });
     const physics = createPhysics({ level: l, physics: PHYS, gravityPx: 2200, rng: seededRng(1) });
     const id = physics.addProp({ kind: "word", x: 200, y: 450, w: 30, h: 16 })!;
@@ -219,6 +226,7 @@ describe("props and holes", () => {
     expect(physics.prop(id).y).toBeCloseTo(492, 0);
     l.addHole(1, wordHole(170, 60));
     for (let i = 0; i < 180; i++) physics.step();
-    expect(physics.prop(id).y).toBeCloseTo(692, 0);
+    expect(physics.prop(id).plane).toBe("back");
+    expect(physics.prop(id).y).toBeCloseTo(POCKET_REST, 0);
   });
 });

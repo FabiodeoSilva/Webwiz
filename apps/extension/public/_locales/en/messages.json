@@ -31,6 +31,30 @@
     "message": "Tuning (S1 playtest)",
     "description": "S1 playtest build only: the tuning panel."
   },
+  "matterTitle": {
+    "message": "Jay meets matter (ADR-029)",
+    "description": "Playtest build only: the tuning panel."
+  },
+  "matter_jayMassKg": {
+    "message": "His mass (kg)",
+    "description": "Playtest build only: the tuning panel."
+  },
+  "matter_pushMassKg": {
+    "message": "Pushes at full speed (kg)",
+    "description": "Playtest build only: the tuning panel."
+  },
+  "matter_strainFactor": {
+    "message": "Strains above (× push mass)",
+    "description": "Playtest build only: the tuning panel."
+  },
+  "matter_supportSpeed": {
+    "message": "Supports him below (px/s)",
+    "description": "Playtest build only: the tuning panel."
+  },
+  "matter_hitImpulse": {
+    "message": "A hit above (N·s)",
+    "description": "Playtest build only: the tuning panel."
+  },
   "tuningDensity": {
     "message": "Platform density",
     "description": "S1 playtest build only: the tuning panel."

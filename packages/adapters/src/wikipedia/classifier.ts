@@ -10,7 +10,7 @@
 // links, navigation boxes) is never liftable.
 import { blockRef, type Anchor } from "@webwiz/protocol";
 import type { Ability, ClassifierRule, GrabGranularity, Material, ProfileGeometry } from "@webwiz/sim";
-import { anchorAt, anchorFrom, boxOf, elementOf, textBreaks, type BlockExtents, type PageBox, type PagePoint, type Reading } from "./anchors.js";
+import { anchorAt, anchorFrom, blocksHolding, boxOf, holdsReadingText, elementOf, textBreaks, type BlockExtents, type PageBox, type PagePoint, type Reading } from "./anchors.js";
 import { graphemeStarts } from "./grapheme.js";
 
 export type ElementProfile = {
@@ -85,18 +85,17 @@ const toPage = (doc: Document, r: DOMRect): PageBox => {
 const holds = (r: DOMRect, x: number, y: number) => x >= r.left - 0.5 && x <= r.right + 0.5 && y >= r.top - 0.5 && y <= r.bottom + 0.5;
 
 /** Is the element's text part of the reading? */
-const textInReading = (reading: Reading, el: Element): boolean => reading.blocks.some((b) => b.spans?.some((s) => el.contains(s.node)));
+const textInReading = (reading: Reading, el: Element): boolean => holdsReadingText(reading, el);
 
 /**
  * An image's source: a box anchor on the smallest block holding it (its figure), or
  * null when no block does (a multi-image template isn't a block in normalization v1).
  */
 const imageAnchor = (reading: Reading, img: Element, cx: number, cy: number): Anchor | null => {
+  // The blocks holding it, in reading order (at the same area, the first wins).
   let best: { block: Reading["blocks"][number]; rect: DOMRect; area: number } | undefined;
-  for (const block of reading.blocks) {
-    const el = block.el as Element | undefined;
-    if (!el?.contains(img)) continue;
-    const rect = el.getBoundingClientRect();
+  for (const block of blocksHolding(reading, img).sort((a, b) => a.index - b.index)) {
+    const rect = (block.el as Element).getBoundingClientRect();
     const area = rect.width * rect.height;
     if (area > 0 && (!best || area < best.area)) best = { block, rect, area };
   }

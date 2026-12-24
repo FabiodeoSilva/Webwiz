@@ -42,6 +42,35 @@ export const DEFAULT_PROP_PHYSICS: PropPhysics = {
   hitSpeedMin: 150,
 };
 
+/** Jay meets matter (ADR-029, decision 9): data the owner tunes by playing. */
+export type JayMatter = {
+  /** His mass: his weight, jayMassKg × g, presses what he stands on at his feet (decision 5); a strike's impulse J moves him by J / jayMassKg (decision 7). */
+  jayMassKg: number;
+  /** What he can push at full walking speed: a body of mass M slows him to v_walk × min(1, pushMassKg / M) (decision 6). */
+  pushMassKg: number;
+  /** A body over strainFactor × pushMassKg doesn't move: he stops, and strains (decision 6). */
+  strainFactor: number;
+  /** A body under him supports him only while it moves slower than this, px/s (decision 5). */
+  supportSpeed: number;
+  /** A strike over this impulse, N·s, is a hit (the M3 hit reaction); under it, only knockback (decision 7). */
+  hitImpulse: number;
+};
+
+/** ADR-029's starting values; hitImpulse is the builder's (a thrown full-weight prop is a hit, a thrown word isn't). */
+export const DEFAULT_JAY_MATTER: JayMatter = { jayMassKg: 70, pushMassKg: 32, strainFactor: 3, supportSpeed: 30, hitImpulse: 200 };
+
+/** The five, in the playtest panel's order (P2 playtest α: the owner tunes them). */
+export const JAY_MATTER_FIELDS = ["jayMassKg", "pushMassKg", "strainFactor", "supportSpeed", "hitImpulse"] as const satisfies readonly (keyof JayMatter)[];
+
+/** Slider ranges for the playtest panel. */
+export const JAY_MATTER_RANGES: Readonly<Record<keyof JayMatter, { min: number; max: number; step: number }>> = {
+  jayMassKg: { min: 20, max: 200, step: 5 },
+  pushMassKg: { min: 2, max: 150, step: 2 },
+  strainFactor: { min: 1, max: 10, step: 0.5 },
+  supportSpeed: { min: 0, max: 200, step: 5 },
+  hitImpulse: { min: 20, max: 1000, step: 10 },
+};
+
 /** P4 image preview: one Wizard carrying capacity and throw energy budget.
  * With image density 2, 96 kg = 49,152 visible CSS px² (256 × 192 px).
  * This is gameplay tuning, not a claim about real-world image mass. */
@@ -100,6 +129,15 @@ export type PiecePhysics = {
    * speed at contact, uncapped (√(2 g h) of the drop), along the surface normal.
    */
   hardLandingDropPx: number;
+  /**
+   * An attachment's load capacity (P2 A2 ruling on T2): the sustained impulse per step it
+   * holds, N·s (a force × the step). Weight is a load, not a blow: an attachment breaks under
+   * it only when the load passes this for loadBreakSteps steps in a row. Ordinary text holds at
+   * least twice Jay's weight per step (70 kg × 68.75 m/s² × 1/60 s ≈ 80 N·s), so walking breaks nothing.
+   */
+  loadCapacity: number;
+  /** Steps in a row over its load capacity before an attachment gives way. */
+  loadBreakSteps: number;
 };
 
 export const DEFAULT_PIECE_PHYSICS: PiecePhysics = {
@@ -118,6 +156,8 @@ export const DEFAULT_PIECE_PHYSICS: PiecePhysics = {
   strikeRestitution: 0.2,
   strikeFriction: 0.6,
   hardLandingDropPx: 270,
+  loadCapacity: 200,
+  loadBreakSteps: 6,
 };
 
 /** P2 playtest: the area floor represents a glyph rather than a six-letter word.

@@ -4,7 +4,7 @@ import { seededRng } from "@webwiz/protocol";
 import { buildLevel, createPhysics, defaultMatterMaterial, matterMass, validContainment, type MatterAssembly, type MatterContainment, type NewAtom, type PropState, type FractureGate } from "../src/index.js";
 
 const PROPS: PropPhysics = { density:{heading:1.2,image:2,link:.8,word:.8,crate:1.5},friction:.4,restitution:0,throwSpeedMax:1400,throwSpin:6,staticMarginPx:160,maxStaticBodies:300,maxDynamicProps:30,hitSpeedMin:150 };
-const PIECES: PiecePhysics = { maxPieces:60,zoneHalfW:260,zoneHalfH:120,zoneMovePx:80,attachSpeed:900,cohesionSpeed:450,minAreaPx2:120,maxSpinRadS:4,neighbourGapEm:1,kickMass:2,kickSpeed:700,kickLift:.35,kickReachPx:7,strikeRestitution:.2,strikeFriction:.6,hardLandingDropPx:270 };
+const PIECES: PiecePhysics = { maxPieces:60,zoneHalfW:260,zoneHalfH:120,zoneMovePx:80,attachSpeed:900,cohesionSpeed:450,minAreaPx2:120,maxSpinRadS:4,neighbourGapEm:1,kickMass:2,kickSpeed:700,kickLift:.35,kickReachPx:7,strikeRestitution:.2,strikeFriction:.6,hardLandingDropPx:270, loadCapacity:200, loadBreakSteps:6 };
 const material={...defaultMatterMaterial(PROPS,PIECES),density:1,attachmentSpeed:100,attachmentFloorKg:.1,bondFloorKg:100,cohesionSpeed:1e6};
 const atom=(key:string,x:number,y:number,w:number,h:number):NewAtom=>({key,x,y,w,h,material});
 const cavity={x:158,y:100,w:84,h:72};

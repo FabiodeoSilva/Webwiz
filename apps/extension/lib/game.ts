@@ -68,6 +68,7 @@ import { createLinkTravel } from "./links";
 import { startPlay } from "./play";
 import { probeFrameMask } from "./frame-mask";
 import { createProps, itemName } from "./props";
+import type { TxRecord } from "./props/transactions";
 import { createStoreSession } from "./store-session";
 import { createReach } from "./reach";
 import { createHitReactions } from "./reactions";
@@ -404,7 +405,10 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     // `p1`, what players get, compiles them out. The lab only exists in preview builds.
     const preview = __PHYSICS_PREVIEW__;
     let frameMaskReady = false;
+    // E2E only: the matter transaction records (#206), for the suites to check against the invariants.
+    const txLog: TxRecord[] = [];
     const props = createProps({
+      ...(import.meta.env.MODE === "e2e" ? { transactions: (r: TxRecord) => { if (txLog.length < 5000) txLog.push(structuredClone(r)); } } : {}),
       doc,
       page,
       win,
@@ -938,6 +942,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
               trigger();
             }),
             commandLog: () => play.commandLog(),
+            transactions: () => structuredClone(txLog),
             // Proves the trace actually attributes a synchronous forced layout to
             // the injected game.js. The test runs this before its play marker.
             forceLayoutProbe: () => {

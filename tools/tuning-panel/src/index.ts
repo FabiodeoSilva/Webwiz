@@ -3,7 +3,7 @@
 // changed live while playing. Values live in memory only (owner decision D5):
 // "Copy values" puts them on the clipboard as JSON for the playtest notes, and
 // the numbers S1 settles on go into content/tuning.ts. Never in the production build.
-import { DEFAULT_TUNING, TUNING_FIELDS, TUNING_RANGES, type PlatformDensity, type Tuning } from "@webwiz/content";
+import { DEFAULT_JAY_MATTER, DEFAULT_TUNING, JAY_MATTER_FIELDS, JAY_MATTER_RANGES, TUNING_FIELDS, TUNING_RANGES, type JayMatter, type PlatformDensity, type Tuning } from "@webwiz/content";
 
 const CSS = `
 .ww-tuning {
@@ -27,6 +27,8 @@ export type TuningPanelOptions = {
   /** Interface text from the locale files (CLAUDE.md rule 14). */
   t: (key: string) => string;
   onChange: (tuning: Tuning) => void;
+  /** ADR-029's six values (playtest α); without it the panel has no matter section. */
+  matter?: { values: JayMatter; onChange: (matter: JayMatter) => void };
   copy: (text: string) => Promise<void>;
 };
 
@@ -34,12 +36,14 @@ export type TuningPanel = {
   toggle(): void;
   readonly visible: boolean;
   readonly tuning: Tuning;
+  readonly matter: JayMatter | null;
   destroy(): void;
 };
 
 export const createTuningPanel = (o: TuningPanelOptions): TuningPanel => {
   const doc = o.root.ownerDocument;
   let tuning: Tuning = { ...o.tuning };
+  let matter: JayMatter | null = o.matter ? { ...o.matter.values } : null;
   let panel: HTMLElement | null = null;
   const style = doc.createElement("style");
   style.textContent = CSS;
@@ -55,6 +59,10 @@ export const createTuningPanel = (o: TuningPanelOptions): TuningPanel => {
     tuning = next;
     o.onChange({ ...tuning });
   };
+  const setMatter = (next: JayMatter) => {
+    matter = next;
+    o.matter?.onChange({ ...next });
+  };
 
   const build = (): HTMLElement => {
     const note = el("div", { className: "note" });
@@ -68,6 +76,19 @@ export const createTuningPanel = (o: TuningPanelOptions): TuningPanel => {
       });
       return el("label", {}, o.t(`tuning_${field}`), out, slider);
     });
+    const m = matter;
+    const matterSliders = m
+      ? JAY_MATTER_FIELDS.map((field) => {
+          const r = JAY_MATTER_RANGES[field];
+          const out = el("output", {}, String(m[field]));
+          const slider = inputEl({ type: "range", name: field, min: String(r.min), max: String(r.max), step: String(r.step), value: String(m[field]) });
+          slider.addEventListener("input", () => {
+            out.textContent = slider.value;
+            if (matter) setMatter({ ...matter, [field]: Number(slider.value) });
+          });
+          return el("label", {}, o.t(`matter_${field}`), out, slider);
+        })
+      : [];
     const presets = (["A", "B", "C"] as const).map((d: PlatformDensity) => {
       const radio = inputEl({ type: "radio", name: "density", value: d, checked: tuning.density === d });
       radio.addEventListener("change", () => {
@@ -78,11 +99,12 @@ export const createTuningPanel = (o: TuningPanelOptions): TuningPanel => {
     const reset = el("button", { type: "button", className: "reset" }, o.t("tuningReset"));
     reset.addEventListener("click", () => {
       set({ ...DEFAULT_TUNING });
+      if (matter) setMatter({ ...DEFAULT_JAY_MATTER });
       panel?.replaceWith((panel = build()));
     });
     const copy = el("button", { type: "button", className: "copy" }, o.t("tuningCopy"));
     copy.addEventListener("click", () => {
-      void o.copy(JSON.stringify(tuning, null, 2)).then(() => {
+      void o.copy(JSON.stringify(matter ? { ...tuning, matter } : tuning, null, 2)).then(() => {
         note.textContent = o.t("tuningCopied");
       });
     });
@@ -94,6 +116,7 @@ export const createTuningPanel = (o: TuningPanelOptions): TuningPanel => {
       el("h2", {}, o.t("tuningTitle")),
       el("fieldset", {}, el("legend", {}, o.t("tuningDensity")), ...presets),
       ...sliders,
+      ...(matterSliders.length ? [el("fieldset", {}, el("legend", {}, o.t("matterTitle")), ...matterSliders)] : []),
       el("div", { className: "buttons" }, reset, copy, close),
       note,
     );
@@ -119,6 +142,9 @@ export const createTuningPanel = (o: TuningPanelOptions): TuningPanel => {
     },
     get tuning() {
       return { ...tuning };
+    },
+    get matter() {
+      return matter ? { ...matter } : null;
     },
     destroy: hide,
   };

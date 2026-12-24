@@ -13,6 +13,8 @@ export type MatterMaterial = Readonly<{
   attachmentSpeed: number;
   bondFloorKg: number;
   cohesionSpeed: number;
+  /** Load capacity: the sustained impulse per step its attachment holds, N·s (impact strength is attachmentSpeed × mass). */
+  loadCapacity: number;
   /** Optional along-bond impulse limit per kg for loose-body fracture. */
   axialSpeed?: number;
 }>;
@@ -52,14 +54,14 @@ export const defaultMatterMaterial = (physics: PropPhysics, tuning: PiecePhysics
   return {
     density: physics.density.word, friction: physics.friction, restitution: physics.restitution,
     attachmentFloorKg: floor, attachmentSpeed: tuning.attachSpeed,
-    bondFloorKg: floor, cohesionSpeed: tuning.cohesionSpeed,
+    bondFloorKg: floor, cohesionSpeed: tuning.cohesionSpeed, loadCapacity: tuning.loadCapacity,
     ...(tuning.looseAxialSpeed !== undefined ? { axialSpeed: tuning.looseAxialSpeed } : {}),
   };
 };
 
 export const validMatterMaterial = (m: MatterMaterial): boolean =>
   Number.isFinite(m.density) && m.density > 0 &&
-  [m.friction, m.restitution, m.attachmentFloorKg, m.bondFloorKg].every((n) => Number.isFinite(n) && n >= 0) &&
+  [m.friction, m.restitution, m.attachmentFloorKg, m.bondFloorKg, m.loadCapacity].every((n) => Number.isFinite(n) && n >= 0) &&
   m.restitution <= 1 &&
   [m.attachmentSpeed, m.cohesionSpeed].every((n) => Number.isFinite(n) && n > 0) &&
   (m.axialSpeed === undefined || (Number.isFinite(m.axialSpeed) && m.axialSpeed > 0));

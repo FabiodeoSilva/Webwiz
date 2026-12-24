@@ -46,8 +46,8 @@ The report is pure data, sorted by matter key, so replays stay deterministic.
 
 **5. Support.** A contact supports Jay when all of these hold:
 
-- the normal points up (normal · up ≥ cos 40°);
-- the other body is resting, moving slower than `supportSpeed`, or attached;
+- the normal points up (normal · up ≥ cos 50°: `MAX_SLOPE_DEG`, the controller's own, by the architect's ruling on the build);
+- the other body is resting or attached, or its surface comes at Jay slower than `supportSpeed`. That speed is the surface's own velocity at the contact points, along the normal into him, not the body's centre speed and not his own motion. A body he rides as it tips or drops away stays support; one flung up into his feet meets him as a body. (Amended at Checkpoint A, T6: with centre speed, a crate tipping under him lost support, and his kinematic body drove it into the rule under it.)
 - the other body isn't held.
 
 The controller then treats the body's top as ground, with the same coyote time and jump rules as a line. Jay's weight (`jayMassKg × g`) goes to his supports as a force at the contact points, split by share of normal impulse. That force is the only load the controller applies. On attached matter it enters the break check through the solver's contact impulse (L4), so a fragile ledge can fail under Jay. No scripted impulse is involved.
@@ -71,7 +71,7 @@ If `M` is more than `strainFactor × pushMassKg`, the body doesn't move. Jay sto
 - `strainFactor`
 - `supportSpeed`
 - `hitImpulse`
-- the 40° support angle
+- the support angle (now 50°, one constant with the controller)
 
 The owner tunes them by playing. Starting values: `jayMassKg` 70, `pushMassKg` 32 (the current full-throw mass), `strainFactor` 3, `supportSpeed` 30 px/s.
 
@@ -114,7 +114,7 @@ The owner tunes them by playing. Starting values: `jayMassKg` 70, `pushMassKg` 3
 
 ## Action items
 
-1. [ ] The builder implements this after the props/physics split, behind no flag, with T1–T8 first.
-2. [ ] Build Jay's weight at the contact points (decision 5) first within A2, with T9, so the lever works before the rest of the contract.
-3. [ ] The owner plays and tunes the six values.
+1. [x] The builder implements this after the props/physics split, behind no flag, with T1–T8 first. Built in P2 A2 (`physics/jay.ts`, `meetMatter` in `world.ts`; tests in `packages/sim/test/jay-contract.test.ts`; T2 by the ruling on load capacity). PUSH_SHARE, PUSH_MAX_PX_S and the moving-support path are gone, and `apps/extension/test/adr-029-removed.test.ts` keeps them gone. What the build had to decide is in `docs/plans/physics.md`, "P2 A2, step 2", for the architect to confirm.
+2. [x] Build Jay's weight at the contact points (decision 5) first within A2, with T9, so the lever works before the rest of the contract. Built in P2 A2 (`loadOf` in `world.ts`, `bear` in the physics). Until the solver reports Jay's contacts (decision 4), the support is the one the controller found, and the weight is split equally between the two ends of his feet over it; the split by normal impulse comes with the report.
+3. [ ] The owner plays and tunes the five values (the support angle is no longer one).
 4. [ ] Consolidate into the extension doc at M3's end.

@@ -1,0 +1,220 @@
+// Publication (P2 A1): broken words become drawn pieces with their holes, in one
+// transaction per stroke, and the pieces draw where their bodies are.
+import { planDebrisSurface, createPropView, type PageBox, type DebrisAtom, type DebrisViewport } from "@webwiz/render";
+import { publishBody, publishCohorts } from "../fracture";
+import { commitDebrisPaint, rasterDebris } from "../debris-routing";
+import type { LiveWord } from "../pieces";
+import { pieceObj } from "../ledger";
+import { isImageSource, isPaintSource, isRuleSource, isSurfaceSource } from "../source";
+import { itemLook, type Prop, type PropsOptions, type Host } from "./host";
+import { sourcesOf, wordSources as wordSourcesOf } from "./transactions";
+
+export const installPublication = (host: Host, o: PropsOptions): void => {
+  const wordSources = (words: readonly LiveWord[]) => wordSourcesOf(host, words);
+  /** A piece's record for a loose body: its words, each drawn on its own, with the holes they left. */
+  host.pieceProp = (body: number, atoms: NonNullable<Prop["atoms"]>): Prop => {
+    const first = atoms[0]!.word;
+    const s = host.physics!.prop(body);
+    return {
+      obj: pieceObj(body),
+      phase: "flying",
+      ownership: 0,
+      snapshot: first.snapshot,
+      size: { w: s.w, h: s.h },
+      target: null,
+      anchor: first.anchor,
+      from: "page",
+      outside: false,
+      piece: true,
+      atoms,
+      looseSince: host.stepCount,
+      item: { id: `piece-${body}`, acquiredAt: 0, source: null },
+      body,
+      view: null,
+      hole: null,
+      restSteps: 0,
+      float: null,
+    };
+  };
+
+  /**
+   * What the strikes did this step (inside the frame, L2): words that came off open their
+   * holes now, from what the zone measured, and are drawn where their body is; a loose
+   * body that split takes its words with it. No layout read, no room.
+   */
+  host.atomView = (word: LiveWord) => {
+    const source = word.source;
+    const look = isImageSource(source)
+      ? { role: "body" as const, imageSrc: source.src, imageCrop: { u: source.u, v: source.v, du: source.du, dv: source.dv } }
+      : itemLook(word.snapshot, host.emPx);
+    const view = createPropView(o.layer, { ...look, w: word.box.w, h: word.box.h });
+    if (isRuleSource(word.source) || isPaintSource(word.source)) {
+      view.el.classList.remove("text");
+      view.el.style.backgroundColor = word.source.color;
+    }
+    return view;
+  };
+  host.absorb = () => {
+    if (!host.physics || !host.pieces) return;
+    const events = host.physics.takeEvents();
+    if (events.length === 0) return;
+    const { loosened, splits, refused } = host.pieces.take(events);
+    // Never a body with no hole and no owner: welded back home (finding 1's abort path).
+    const refusedSet = new Set(refused);
+    const badBatches = new Set(events.flatMap((e) => e.kind === "loose" && e.batch !== undefined && refusedSet.has(e.id) ? [e.batch] : []));
+    for (const body of refused) host.abortBody(body, false);
+    const epoch = { witness: host.levels, commit: host.levels };
+    if (refused.length) host.tx({ tx: "publish", via: "fracture", outcome: "refuse", reason: "ledger", objs: [], epoch, sources: [] });
+    const groups = new Map<string, typeof loosened>();
+    for (const l of loosened) {
+      if (l.batch !== undefined && badBatches.has(l.batch)) {
+        host.abortBody(l.body, true);
+        host.tx({ tx: "publish", via: "fracture", outcome: "refuse", reason: "ledger", objs: [], epoch, sources: wordSources(l.words) });
+        continue;
+      }
+      const key = l.batch === undefined ? `body:${l.body}` : `batch:${l.batch}`;
+      const group = groups.get(key) ?? [];
+      group.push(l);
+      groups.set(key, group);
+    }
+    // Treat the three pieces of a stroke as one publication transaction. An
+    // unexpected mask refusal closes ALL its holes and reattaches ALL bodies.
+    for (const group of groups.values()) {
+      const words = group.flatMap((l) => l.words);
+      const atoms = host.holes.batchPooled(() => {
+        if (!words.some((w) => isSurfaceSource(w.source))) return publishBody(words, {
+          open: (w) => isRuleSource(w.source) ? host.holes.openRule(w.source, w.rects) : host.holes.openText(w.ranges, w.rects, w.textSource),
+          close: (hole) => host.holes.close(hole),
+          view: host.atomView,
+          destroy: view=>view.destroy(),
+        });
+        return publishCohorts(words, {
+          key: (w) => isSurfaceSource(w.source) ? `surface:${w.source.group}` : `atom:${w.key}`,
+          valid: (cohort) => {
+            const s = cohort[0]?.source;
+            if (!s) return false;
+            if (!isSurfaceSource(s)) return cohort.length === 1;
+            return cohort.length === s.count &&
+              new Set(cohort.map((w) => w.key)).size === cohort.length &&
+              cohort.every((w) => isSurfaceSource(w.source) && w.source.kind === s.kind && w.source.group === s.group && w.source.count === s.count);
+          },
+          open: (cohort) => {
+            const w = cohort[0]!, s = w.source;
+            return isImageSource(s) ? host.holes.openImage(s) : isPaintSource(s) ? host.holes.openPaint(s) :
+              isRuleSource(s) ? host.holes.openRule(s, w.rects) : host.holes.openText(w.ranges, w.rects, w.textSource);
+          },
+          close: (hole) => host.holes.close(hole),
+          view: host.atomView,
+          destroy: view=>view.destroy(),
+        });
+      });
+      if (!atoms) {
+        for (const l of group) host.abortBody(l.body, true);
+        host.tx({ tx: "publish", via: "fracture", outcome: "refuse", reason: "mask", objs: [], epoch, sources: wordSources(words) });
+        continue;
+      }
+      let i = 0;
+      const published: Prop[] = [];
+      for (const l of group) {
+        const prop = host.pieceProp(l.body, atoms.slice(i, i + l.words.length));
+        i += l.words.length;
+        host.props.set(prop.obj, prop);
+        published.push(prop);
+      }
+      host.tx({ tx: "publish", via: "fracture", outcome: "commit", objs: published.map((p) => p.obj), epoch, sources: sourcesOf(host, published) });
+    }
+    for (const s of splits) {
+      const parent = [...host.props.values()].find((p) => p.piece && p.body === s.from);
+      if (!parent || !parent.atoms) {
+        host.abortBody(s.body, true); // its parent was never published: no orphan
+        continue;
+      }
+      const keys = new Set(host.pieces.wordsOf(s.body).map((w) => w.key));
+      const moving = parent.atoms.filter((a) => keys.has(a.word.key));
+      parent.atoms = parent.atoms.filter((a) => !keys.has(a.word.key));
+      const ps = host.physics.prop(s.from);
+      parent.size = { w: ps.w, h: ps.h };
+      const child = host.pieceProp(s.body, moving);
+      if (parent.phase === "carried") child.phase = "flying";
+      host.props.set(child.obj, child);
+    }
+    if (loosened.length > 0) host.holesChanged();
+  };
+
+  /**
+   * A loose body that can't be published is welded back where it came from, and its
+   * claim released if it had one (finding 1, step 3). Never a normal outcome: the gate
+   * prevents it; this is the guard, and what failure injection exercises.
+   */
+  host.abortBody = (body: number, claimed: boolean) => {
+    if (claimed) host.pieces?.unloose(body);
+    if (!host.physics?.reattach(body)) host.physics?.removeProp(body);
+  };
+
+
+  /** One paint owner per atom. All positions come from the same physics record.
+   * Keep DOM views until the painter has successfully drawn. A failure goes to the
+   * existing game guard; never drop an atom to make a frame fit. */
+  host.drawPieces = (drawn: PageBox | null, view?: DebrisViewport) => {
+    // Avoid a surface plan/allocation in ordinary play or when no debris exists.
+    let hasPieces = false;
+    for (const p of host.props.values()) if (p.piece) { hasPieces = true; break; }
+    if (!hasPieces) {
+      if (host.debris && host.debrisStats.backingPixels > 0) host.debrisStats = host.debris.clear();
+      return;
+    }
+    const surface = __PHYSICS_PREVIEW__ && host.debrisCanvas && view && view.width > 0 && view.height > 0 ? planDebrisSurface(view) : null;
+    const paint: DebrisAtom[] = [];
+    const retire: NonNullable<Prop["atoms"]> = [];
+    const seen = new Set<string>();
+    for (const p of host.props.values()) {
+      if (!p.piece) continue;
+      if (!p.atoms || p.body === null || !host.physics) {
+        if (host.debrisCanvas) throw new Error("debris body missing from paint");
+        continue;
+      }
+      const s = host.physics.prop(p.body);
+      const at = p.phase === "carried" && drawn && !host.physics.fixtureBody(p.body) ? host.carryAt(drawn, p) : { x: s.x, y: s.y };
+      const bodyAtoms = host.physics.atoms(p.body);
+      const poses = new Map(bodyAtoms.map((a) => [a.key, a]));
+      if (host.debrisCanvas && (poses.size !== p.atoms.length || poses.size !== bodyAtoms.length)) throw new Error("debris body/paint cardinality mismatch");
+      for (const a of p.atoms) {
+        const pose = poses.get(a.word.key);
+        if (!pose || seen.has(a.word.key)) {
+          if (host.debrisCanvas) throw new Error("unmatched or duplicate debris pose");
+          if (!pose) continue; // unchanged legacy DOM path
+        }
+        seen.add(a.word.key);
+        const x = pose.x + at.x - s.x, y = pose.y + at.y - s.y;
+        const snapshot = a.word.snapshot;
+        const command: DebrisAtom | null = surface && snapshot.style && snapshot.text ? {
+          id: a.word.key, x, y, angle: pose.angle, w: a.word.box.w, h: a.word.box.h,
+          text: snapshot.text, style: snapshot.style,
+        } : null;
+        // The debris canvas (preview) paints Play only: other planes keep their DOM views and cues (ADR-031).
+        if (__PHYSICS_PREVIEW__ && s.plane === "play" && rasterDebris(command, p.phase, surface)) {
+          paint.push(command);
+          if (a.view) retire.push(a);
+        } else {
+          a.view ??= host.atomView(a.word);
+          host.planes.place(a.view.el, s.plane);
+          a.view.moveTo(x, y, pose.angle);
+        }
+      }
+    }
+    // An uncovered fragment always has a real DOM view. No spatial culling of
+    // physics or masks, even when the cached viewport is a frame out of date.
+    if (__PHYSICS_PREVIEW__ && host.debris && paint.length && view) {
+      host.debrisStats = commitDebrisPaint(paint.length, () => host.debris!.draw(view, paint), retire);
+      host.maxCanvasAtoms = Math.max(host.maxCanvasAtoms, host.debrisStats.drawn);
+      host.maxBackingPixels = Math.max(host.maxBackingPixels, host.debrisStats.backingPixels);
+    } else if (host.debris && host.debrisStats.backingPixels > 0) {
+      host.debrisStats = host.debris.clear();
+    }
+  };
+  /** Paused/parked/hidden pages can scroll arbitrarily with no loop. Freeze their
+   * debris into native text and release the canvas; resume routes it anew. */
+  host.freezeDebris = () => {
+    if (host.debrisStats.backingPixels > 0) host.drawPieces(host.lastDrawn ?? host.wizardAt);
+  };
+};

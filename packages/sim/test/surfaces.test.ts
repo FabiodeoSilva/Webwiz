@@ -10,6 +10,7 @@ import { GROUND_KICK, kickRecord, groundOf, onGround, FIXED_DT, buildLevel, crea
 
 // The tests' own numbers (sim imports content for types only).
 const TUNING: Tuning = {
+  maxSlopeDeg: 50,
   density: "A",
   wizardWidth: 18,
   wizardHeight: 44,
@@ -110,12 +111,12 @@ const KICK_PIECES: PiecePhysics = {
   maxPieces:60, zoneHalfW:260, zoneHalfH:120, zoneMovePx:80,
   attachSpeed:900, cohesionSpeed:450, minAreaPx2:720, neighbourGapEm:1,
   kickMass:2, kickSpeed:700, kickLift:0.35, kickReachPx:7,
-  strikeRestitution:0.2, strikeFriction:0.6, hardLandingDropPx:270,
+  strikeRestitution:0.2, strikeFriction:0.6, hardLandingDropPx:270, loadCapacity:200, loadBreakSteps:6,
 };
 
-const kickOnRule = () => {
+const kickOnRule = (pieces: PiecePhysics = KICK_PIECES) => {
   const lv=level();
-  const p=createPhysics({level:lv,physics:PHYS,gravityPx:0,rng:seededRng(1),pieces:KICK_PIECES});
+  const p=createPhysics({level:lv,physics:PHYS,gravityPx:0,rng:seededRng(1),pieces});
   const rule=p.addProp({kind:"crate",x:200,y:402,w:240,h:4})!;
   p.placeProp(rule,200,402);
   const world=createWorld(lv,TUNING,{x:100,y:356});
@@ -127,9 +128,9 @@ const kickOnRule = () => {
 };
 
 describe("forward kicks on loose supports",()=>{
-  it("walking and repeatedly kicking along a long thin rule does not propel Jay or the rule",()=>{
+  for(const kickLift of [KICK_PIECES.kickLift,0]) it(`walking and repeatedly kicking along a long thin rule does not propel Jay or the rule (lift ${kickLift})`,()=>{
     const run=(kicking:boolean)=>{
-      const {p,world,rule}=kickOnRule();
+      const {p,world,rule}=kickOnRule({...KICK_PIECES,kickLift});
       for(let i=0;i<30;i++){
         p.step();
         world.surfaces=p.surfaces();
@@ -138,11 +139,17 @@ describe("forward kicks on loose supports",()=>{
           const record=kickRecord(world.wizard,{active:{tick:GROUND_KICK.startupTicks,facing:1,struck:false},buffered:0},KICK_PIECES)!;
           expect(p.strike(record)).toEqual({hit:"none"});
         }
+        // The boot's body for the kick's active steps (ADR-031, ruling 3): it never shoves the rule he stands on.
+        const into=i%15-3;
+        p.setKick(world.wizard,{active:kicking&&into>=0&&into<GROUND_KICK.activeTicks?{tick:GROUND_KICK.startupTicks+into,facing:1,struck:false}:null,buffered:0});
       }
       expect(groundOf(world.wizard)).toEqual({kind:"prop",id:rule});
       return {x:world.wizard.x,y:world.wizard.y,rule:p.prop(rule)};
     };
-    expect(run(true)).toEqual(run(false));
+    // Where he and the rule are and how they move, not whether the rule sleeps: the boot's body
+    // near it keeps it awake for a moment after a kick (ADR-031, ruling 3).
+    const still=(r:ReturnType<typeof run>)=>({x:r.x,y:r.y,rule:{x:r.rule.x,y:r.rule.y,angle:r.rule.angle,vx:r.rule.vx,vy:r.rule.vy}});
+    expect(still(run(true))).toEqual(still(run(false)));
   });
 
   for(const facing of [-1,1] as const) it(`still kicks a separate object ahead (facing ${facing})`,()=>{
@@ -150,8 +157,14 @@ describe("forward kicks on loose supports",()=>{
     const x=facing===1?132:88;
     const target=p.addProp({kind:"word",x,y:390,w:10,h:12})!;
     p.placeProp(target,x,390);
+    // The boot's body meets it through the solver (ADR-031, ruling 3); the sweep passes it.
     const record=kickRecord(world.wizard,{active:{tick:GROUND_KICK.startupTicks,facing,struck:false},buffered:0},KICK_PIECES)!;
-    expect(p.strike(record)).toMatchObject({hit:"prop",id:target});
+    expect(p.strike(record)).toEqual({hit:"none"});
+    for(let t=0;t<GROUND_KICK.activeTicks;t++){
+      p.setKick(world.wizard,{active:{tick:GROUND_KICK.startupTicks+t,facing,struck:false},buffered:0});
+      p.step();
+    }
+    p.setKick(world.wizard,{active:null,buffered:0});
     expect(p.prop(target).vx*facing).toBeGreaterThan(0);
     expect(p.prop(rule).vx).toBe(0);
   });
@@ -164,16 +177,14 @@ describe("forward kicks on loose supports",()=>{
 });
 
 describe("props as surfaces", () => {
-  it("lands on a resting prop from above, with an event for its wobble", () => {
+  it("lands on a resting prop from above", () => {
     const world = createWorld(level(), TUNING, { x: 100, y: 300 });
     const { events } = ride(world, 60, surface(7, 80, 160, 400));
     expect(onGround(world.wizard)).toBe(true);
     expect(groundOf(world.wizard)).toEqual({ kind: "prop", id: 7 });
     expect(feet(world)).toBeCloseTo(400, 6);
     expect(world.wizard.anchor).toBeNull();
-    const landed = events.find((e) => e.t === "landedOnProp");
-    expect(landed).toMatchObject({ t: "landedOnProp", prop: 7 });
-    expect((landed as { speed: number }).speed).toBeGreaterThan(0);
+    expect(events.filter((e) => e.t === "landed")).toHaveLength(1); // no impulse: his weight presses it (ADR-029)
   });
 
   it("stands on a falling prop: carried down and along with it", () => {
@@ -297,6 +308,24 @@ describe("sloped props (ADR-024, decision 3)", () => {
   });
 });
 
+describe("a slightly tilted box's corner", () => {
+  // At a hair of tilt the edge runs from a bottom corner up the box's side, then along its top:
+  // feet over the top corner stand on it, though their middle is past the edge's end (T8 seed 1).
+  for (const side of [-1, 1] as const) {
+    it(`feet reaching over its ${side < 0 ? "left" : "right"} top corner land on it, not on its side`, () => {
+      const q = side < 0 ? edge(3, [199.4, 420], [200, 400], [400, 400.2]) : edge(3, [200, 400.2], [400, 400], [400.6, 420]);
+      const x = side < 0 ? 200 - TUNING.wizardWidth + 4 : 400 - 4; // 4 px of his feet over the top, their middle past the corner
+      const world = createWorld(level(), TUNING, { x, y: 300 });
+      for (let i = 0; i < 60 && !onGround(world.wizard); i++) {
+        world.surfaces = [q];
+        step(world, [], FIXED_DT);
+      }
+      expect(groundOf(world.wizard)).toMatchObject({ kind: "prop", id: 3 });
+      expect(Math.abs(feet(world) - 400)).toBeLessThan(0.5);
+    });
+  }
+});
+
 describe("thin rules", () => {
   it("are one-way: jumped up through from below, then stood on", () => {
     const rule = { x0: 0, x1: 600, y: 420, blockId: -1, charStart: 0, charEnd: 0, kind: "rule" } as const;
@@ -348,13 +377,14 @@ describe("the physics' prop surfaces", () => {
     expect(Math.min(...slopes)).toBeCloseTo(Math.tan((20 * Math.PI) / 180), 6);
   });
 
-  it("a push wakes a resting prop and moves it down", () => {
+  it("his weight wakes a resting prop (ADR-029, decision 5)", () => {
     const p = phys();
     const a = p.addProp({ kind: "word", x: 300, y: 560, w: 80, h: 20 })!;
     p.throwProp(a, 0, 0);
     for (let i = 0; i < 240; i++) p.step();
     expect(p.prop(a).sleeping).toBe(true);
-    p.push(a, 400);
+    p.bear({ id: a, massKg: 70, points: [{ x: 280, y: 550 }, { x: 320, y: 550 }] });
+    p.step();
     expect(p.prop(a).sleeping).toBe(false);
   });
 });

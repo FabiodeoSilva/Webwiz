@@ -159,6 +159,34 @@ describe("frame plans (ruling 2 on the week 3 report)", () => {
     expect(mean).toBeGreaterThan(2);
   });
 
+  it("a frame's reads don't depend on the machine's speed: a faster machine reads no more in a frame (the layout-scan read cap)", () => {
+    // ADR-017's work counters are what the per-frame gate checks, so they must be the same on
+    // every machine. Bounded by time alone, a faster machine fits more cheap reads into 1.5 ms.
+    const reads = (phase: "loading" | "playing", budget: number, readMs: number) => {
+      const { win, doc, root } = page(40);
+      const clock = { t: 0 };
+      const scanner = createScanner({ doc, win, root, density: "A", now: () => clock.t, layout: fakeLayout(clock, () => readMs) });
+      const perFrame: number[] = [];
+      for (let f = 0; f < 200_000; f++) {
+        const done = scanner.step(budget, phase);
+        perFrame.push(scanner.lastWork.layoutReads);
+        clock.t += 16;
+        if (done) return perFrame;
+      }
+      throw new Error("the scan never finished");
+    };
+    for (const [phase, budget] of [["playing", 2], ["loading", 8]] as const) {
+      // Fast enough that the work budget, not the clock, ends each frame: then the frames are the same.
+      const fast = reads(phase, budget, 0.002); // every read 2 µs
+      const faster = reads(phase, budget, 0.001); // twice as fast
+      expect(Math.max(...faster), `${phase}: a faster machine`).toBe(Math.max(...fast));
+      expect(faster, `${phase}: the same frames, read for read`).toEqual(fast);
+      // Slower, the clock ends frames first: never more reads than on the fast machine.
+      expect(Math.max(...reads(phase, budget, 0.004)), `${phase}: a slower machine`).toBeLessThanOrEqual(Math.max(...fast));
+      expect(Math.max(...fast), `${phase}: within the e2e gate`).toBeLessThanOrEqual(phase === "playing" ? 800 : 2_200);
+    }
+  });
+
   it("before playable, keeps a reserve when pauses are frequent", () => {
     const { frames } = scanWith("loading", 8, (call) => (call % 30 === 0 ? 2 : 0.05));
     const ends = frames.map((f) => f.ms).sort((a, b) => a - b);

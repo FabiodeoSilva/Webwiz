@@ -7,7 +7,7 @@
 import type { PiecePhysics, Tuning } from "@webwiz/content";
 import { GROUND_KICK, type Melee } from "./melee.js";
 import type { Physics, StrikeRecord } from "./physics.js";
-import { groundOf, type Landing, type Wizard } from "./world.js";
+import { type Landing, type Wizard } from "./world.js";
 
 const PX_PER_M = 32;
 /** How far above the line a landing's strike starts, and how far into it it reaches, px. */
@@ -34,18 +34,40 @@ export const kickRecord = (w: Wizard, melee: Melee, t: PiecePhysics): StrikeReco
   const half = BOOT_HALF_H_PX;
   const y = w.y + w.h - GROUND_KICK.footAboveFloorPx;
   const front = w.x + w.w / 2 + (kick.facing * w.w) / 2;
-  // The boot's generous vertical tolerance overlaps the floor. A forward
-  // kick must not accelerate the same loose body that transports Jay.
-  // Keep attached-page fracture and all external impacts unchanged.
-  const support = groundOf(w);
+  // Loose matter meets the boot's body through the solver (bootOf); the sweep loads attached
+  // material only (ADR-031, the architect's ruling 3), so the prop under him is no target.
   return {
-    ...(support?.kind === "prop" ? { ignoreProp: support.id } : {}),
+    attachedOnly: true,
     from: { x: front - kick.facing, y },
     to: { x: front + kick.facing * (GROUND_KICK.reachBeyondBodyPx + t.kickReachPx), y },
     v: { x: kick.facing * t.kickSpeed + w.vx, y: -t.kickLift * t.kickSpeed },
     mass: t.kickMass,
     half: { x: 0, y: half },
   };
+};
+
+/** The boot's body stops this far above his feet, px: it meets matter ahead of him, never what he stands on (with no lift, a boot that dips into his support drags it). */
+export const BOOT_CLEAR_PX = 1;
+/** The kick's boot as a body in Play: a box in px, centred, moving at v. */
+export type BootPose = { x: number; y: number; w: number; h: number; vx: number; vy: number };
+
+/**
+ * The kick's boot (ADR-031, the architect's ruling 3): a kinematic body in Play for the
+ * strike's active steps only, posed from the kick's timing (GROUND_KICK) and reach (content):
+ * from the front of his body to the sweep's reach, from his foot's tolerance above the floor
+ * down to just above it, at the sweep's velocity. Null at every other step.
+ */
+export const bootOf = (w: Wizard, melee: Melee, t: PiecePhysics): BootPose | null => {
+  const kick = melee.active;
+  if (!kick) return null;
+  const into = kick.tick - GROUND_KICK.startupTicks;
+  if (into < 0 || into >= GROUND_KICK.activeTicks) return null;
+  const reach = GROUND_KICK.reachBeyondBodyPx + t.kickReachPx;
+  const front = w.x + w.w / 2 + (kick.facing * w.w) / 2;
+  const feet = w.y + w.h;
+  const top = feet - GROUND_KICK.footAboveFloorPx - GROUND_KICK.verticalTolerancePx;
+  const bottom = feet - BOOT_CLEAR_PX;
+  return { x: front + (kick.facing * reach) / 2, y: (top + bottom) / 2, w: reach, h: bottom - top, vx: kick.facing * t.kickSpeed + w.vx, vy: -t.kickLift * t.kickSpeed };
 };
 
 /**
@@ -86,13 +108,10 @@ export const watchDrop = (watch: DropWatch, w: Wizard): void => {
 export const landingRecord = (landing: Landing, watch: DropWatch, w: Wizard, tuning: Tuning, t: PiecePhysics, wordDensity: number): StrikeRecord => {
   // How far he fell: to his feet on a landing, to his top when his hands catch a ledge.
   const drop = watch.top === null ? 0 : Math.max(0, landing.y - (watch.top + (landing.by === "hands" ? 0 : w.h)));
-  // Moving supports use actual velocity, so rising or receding platforms
-  // cannot get an artificial impact from an old fall-height estimate.
-  const closing = landing.propContact ? landing.vy : Math.max(landing.vy, Math.sqrt(2 * tuning.gravity * tuning.fallGravityMultiplier * drop));
+  const closing = Math.max(landing.vy, Math.sqrt(2 * tuning.gravity * tuning.fallGravityMultiplier * drop));
   const x = (landing.x0 + landing.x1) / 2;
   return {
     ...(landing.solidId !== undefined ? { supportSolid: landing.solidId } : {}),
-    ...(landing.propContact ? { supportProp: landing.propContact } : {}),
     from: { x, y: landing.y - LANDING_FROM_PX },
     to: { x, y: landing.y + LANDING_DEPTH_PX },
     v: { x: landing.vx, y: closing },

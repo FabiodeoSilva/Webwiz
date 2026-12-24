@@ -6,7 +6,7 @@ import { buildLevel, createPhysics, defaultMatterMaterial, matterMass, planSuppo
 const PROPS: PropPhysics = { density: { heading:1.2,image:2,link:0.8,word:0.8,crate:1.5 },
   friction:0.6,restitution:0,throwSpeedMax:1400,throwSpin:6,staticMarginPx:160,maxStaticBodies:300,maxDynamicProps:30,hitSpeedMin:150 };
 const PIECES: PiecePhysics = { maxPieces:60,zoneHalfW:260,zoneHalfH:120,zoneMovePx:80,attachSpeed:900,cohesionSpeed:450,minAreaPx2:120,
-  neighbourGapEm:1,kickMass:2,kickSpeed:700,kickLift:0.35,kickReachPx:7,strikeRestitution:0.2,strikeFriction:0.6,hardLandingDropPx:270 };
+  neighbourGapEm:1,kickMass:2,kickSpeed:700,kickLift:0.35,kickReachPx:7,strikeRestitution:0.2,strikeFriction:0.6,hardLandingDropPx:270, loadCapacity:200, loadBreakSteps:6 };
 const network: SupportNetwork = {
   nodes: [{ key:"base", compound:1, rooted:true }, {key:"left", compound:2, rooted:false},
     {key:"right", compound:3, rooted:false}, {key:"beam", compound:4, rooted:false}],

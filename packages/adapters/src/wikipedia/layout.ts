@@ -184,12 +184,22 @@ export const groupLines = (fragments: readonly Fragment[]): Line[] => {
 // and the rest's): a solid's or rule's `source`, so a ledge follows its element through
 // a reflow and not a stranger in its place (B2-05).
 const sourceIds = new WeakMap<Element, number>();
+const sourceEls = new Map<number, WeakRef<Element>>();
 let nextSource = 1;
 export const sourceOf = (el: Element | undefined): number | undefined => {
   if (!el) return undefined;
   let id = sourceIds.get(el);
-  if (id === undefined) sourceIds.set(el, (id = nextSource++));
+  if (id === undefined) {
+    sourceIds.set(el, (id = nextSource++));
+    sourceEls.set(id, new WeakRef(el));
+  }
   return id;
+};
+/** The element a `source` number was given to, while it lives (P2 A3: a solid's element, from the level). */
+export const elementOfSource = (id: number): Element | undefined => {
+  const el = sourceEls.get(id)?.deref();
+  if (!el) sourceEls.delete(id);
+  return el;
 };
 
 export type BlockPlatformOptions = {
@@ -950,6 +960,11 @@ export const createScanner = (o: ScannerOptions): Scanner => {
   // so the scan always moves.
   const TICK_MS = 0.1;
   const PLAY_PLAN_MS = 1.5;
+  // A frame's work budget (ADR-017's counters), the same on every machine. The clock above only
+  // ends a frame early on a slow one: bounded by time alone, a fast machine fits more cheap reads
+  // into its 1.5 ms (815 in one CI frame against the e2e gate's 800). A frame stops before a unit
+  // once it has used its budget, so it ends within the budget plus the unit in hand.
+  const FRAME_WORK = { loading: { layoutReads: 1_800, elementsWalked: 3_000 }, playing: { layoutReads: 600, elementsWalked: 750 } } as const;
   let typicalMs = TICK_MS;
   let pausedShare = 0.5; // how often a frame holds a pause (a unit over 0.8 ms and 5x the typical one)
   let spikeMs = 2.5; // until measured: about the largest minor collection seen while reading the text
@@ -970,6 +985,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
       for (let first = true; ; first = false) {
         const t = o.now();
         if (!first && t - start + typicalMs > limit) break;
+        if (!first && (layoutReads - readsBefore >= FRAME_WORK[phase].layoutReads || normalizer.walked - walkedBefore >= FRAME_WORK[phase].elementsWalked)) break;
         const changesBefore = bandChanges;
         const more = unit();
         units++;

@@ -7,9 +7,14 @@ const bodies: SolverBody[] = [walls,
   { fixtures: [{ prop: 7 }] },
   { fixtures: [{ piece: 8, atom: "a" }, { piece: 8, atom: "b" }] },
 ];
-const expected: SolverExpectation = { statics: 1, staticFixtures: new Map([["platform:2", 2]]), props: [{ id: 7, fixtures: 1 }], attached: [{ id: 8, atoms: ["a", "b"] }] };
+const expected: SolverExpectation = { statics: 1, staticFixtures: new Map([["platform:2", 2]]), props: [{ id: 7, fixtures: 1 }], attached: [{ id: 8, atoms: ["a", "b"] }], pockets: [] };
 
 describe("resource census (planted solver corruption)", () => {
+  it("counts a pocket behind the page, and finds one left after its matter is gone (ADR-031)", () => {
+    const pocket: SolverBody = { fixtures: [0, 1, 2].map(() => ({ pocket: 4 })) };
+    expect(resourceErrors([...bodies, pocket], { ...expected, pockets: [4] })).toEqual([]);
+    expect(resourceErrors([...bodies, pocket], expected)).toContain("orphan solver body pocket:4");
+  });
   it("accepts an ordinary prop, attached compound, split platform and walls", () => {
     expect(resourceErrors(bodies, expected)).toEqual([]);
   });
@@ -46,7 +51,7 @@ describe("resource census (planted solver corruption)", () => {
     expect(resourceErrors([...bodies, { fixtures: [] }], expected)).toContain("empty or untagged solver body");
   });
   it("accepts only the three-fixture wall when returned to idle", () => {
-    const empty = { statics: 0, staticFixtures: new Map<string, number>(), props: [], attached: [] };
+    const empty = { statics: 0, staticFixtures: new Map<string, number>(), props: [], attached: [], pockets: [] };
     expect(resourceErrors([walls], empty)).toEqual([]);
     expect(resourceErrors([walls, bodies[1]!], empty)).toContain("static body count 1 instead of 0");
   });
