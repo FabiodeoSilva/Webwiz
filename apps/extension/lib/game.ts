@@ -418,7 +418,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       layer,
       room,
       rules: CLASSIFIER_RULES,
-      physics: DEFAULT_PROP_PHYSICS,
+      // B4's measurement builds raise the body limit to the load they measure (0 elsewhere).
+      physics: __BENCH_CAPACITY__ ? { ...DEFAULT_PROP_PHYSICS, maxDynamicProps: Math.max(DEFAULT_PROP_PHYSICS.maxDynamicProps, __BENCH_CAPACITY__ + 10) } : DEFAULT_PROP_PHYSICS,
       // Opt-in build, not production; native moving-text selection needs owner approval.
       // The debris canvas stays opt-in (ADR-028): compiled only into preview, used only in the lab.
       debrisCanvas: __PHYSICS_PREVIEW__ && lab,

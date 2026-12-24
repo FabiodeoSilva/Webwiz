@@ -12,7 +12,8 @@ export const holePath = (rects: readonly PageBox[]): string =>
   rects.map((r) => `M ${r.x} ${r.y} H ${r.x + r.w} V ${r.y + r.h} H ${r.x} Z`).join(" ");
 
 const SVG = "http://www.w3.org/2000/svg";
-export const createHoleCatcherPool = (layer: DocumentLayer) => {
+/** `max`: the rectangle budget (B4's measurement builds raise it; everything else uses the bound above). */
+export const createHoleCatcherPool = (layer: DocumentLayer, max = MAX_POOLED_HOLE_RECTS) => {
   let regions = new Map<number, readonly PageBox[]>();
   let count = 0;
   let svg: SVGSVGElement | null = null;
@@ -60,7 +61,7 @@ export const createHoleCatcherPool = (layer: DocumentLayer) => {
     let total = 0;
     for (const rects of next.values()) {
       total += rects.length;
-      if (total > MAX_POOLED_HOLE_RECTS || !rects.every(validHoleRect)) return false;
+      if (total > max || !rects.every(validHoleRect)) return false;
     }
     regions = new Map([...next].map(([id, rects]) => [id, rects.map((r) => ({ ...r }))]));
     count = total;
@@ -91,7 +92,7 @@ export const createHoleCatcherPool = (layer: DocumentLayer) => {
         flush();
       }
     },
-    remaining: () => MAX_POOLED_HOLE_RECTS - count,
+    remaining: () => max - count,
     status: () => ({ pooledHoles: regions.size, pooledRects: count, pooledNodes: svg ? 2 : 0 }),
     destroy() {
       disposed = true;

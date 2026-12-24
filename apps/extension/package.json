@@ -13,6 +13,7 @@
     "test:e2e:zero": "pnpm build:e2e && playwright test --project e2e --project playtest --project preview",
     "verify:e2e": "pnpm build:e2e && playwright test --project e2e --project latency-250-core --project startup --project preview --reporter=dot",
     "test:latency": "pnpm build:e2e && playwright test --project latency-250",
+    "bench:letters": "WEBWIZ_BENCH_CAPACITY=200 WEBWIZ_OUT_DIR=.output/bench-letters wxt build --level warn --mode e2e && WEBWIZ_BENCH_CAPACITY=200 WEBWIZ_PHYSICS=preview WEBWIZ_OUT_DIR=.output/bench-letters-preview wxt build --level warn --mode e2e && playwright test --config playwright.letters.config.ts --workers=1",
     "bench:debris": "pnpm build:e2e && WEBWIZ_PHYSICS=preview WXT_LATENCY_MS=250 WEBWIZ_OUT_DIR=.output/preview-250 wxt build --level warn --mode e2e && playwright test --config playwright.debris.config.ts --workers=1",
     "test:timing": "wxt build --level warn --mode e2e && playwright test --project timing --workers=1",
     "test:matrix": "pnpm build:e2e && playwright test --project s11-matrix",
