@@ -21,6 +21,14 @@ if (!(PHYSICS_PRESETS as readonly string[]).includes(preset)) throw new Error(`W
 const preview = preset === "preview";
 
 /**
+ * B4's measurement builds only (`bench:letters`): the drawn-letter load to measure past
+ * today's limits, which raises the physics body limit and the pooled-hole budget to fit
+ * it. 0, and so no change, in every other build; refused outside e2e builds.
+ */
+const benchCapacity = Number(process.env["WEBWIZ_BENCH_CAPACITY"] ?? 0);
+if (!Number.isInteger(benchCapacity) || benchCapacity < 0 || benchCapacity > 1000) throw new Error(`WEBWIZ_BENCH_CAPACITY must be a whole number up to 1000, not "${process.env["WEBWIZ_BENCH_CAPACITY"]}"`);
+
+/**
  * The lab's real article (playtest preview builds only): a saved test page from
  * packages/test-fixtures, scripts already removed, bundled as text into the lab's
  * Options page. Nothing is fetched; no other build imports it.
@@ -45,11 +53,12 @@ export default defineConfig({
   hooks: {
     "entrypoints:found": (wxt, infos) => {
       if (wxt.config.mode === "production" && preview) throw new Error("a release build is always the p1 preset");
+      if (wxt.config.mode !== "e2e" && benchCapacity) throw new Error("WEBWIZ_BENCH_CAPACITY is for e2e measurement builds only");
       if (wxt.config.mode === "playtest" && preview) return;
       for (let i = infos.length - 1; i >= 0; i--) if (infos[i]!.name === "options") infos.splice(i, 1);
     },
   },
-  vite: () => ({ define: { __PHYSICS_PREVIEW__: JSON.stringify(preview) }, plugins: [labArticle()] }),
+  vite: () => ({ define: { __PHYSICS_PREVIEW__: JSON.stringify(preview), __BENCH_CAPACITY__: JSON.stringify(benchCapacity) }, plugins: [labArticle()] }),
   // The e2e suite builds a second copy with injected latency into its own folder.
   outDir: process.env["WEBWIZ_OUT_DIR"] ?? ".output",
   manifest: {
