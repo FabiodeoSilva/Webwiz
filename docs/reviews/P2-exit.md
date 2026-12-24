@@ -1,0 +1,36 @@
+# P2 exit review (draft)
+
+**Date:** 2026-12-24 · **Against:** `docs/plans/P2.md`, exit criteria and step C2 · **Owner decisions:** P2.md, "Owner decisions recorded (2026-12-24)" (#246)
+
+**State: four of seven criteria met; three are waiting on runs that are scheduled or with the owner.** No criterion is failing. The exit ZIP is built from #247's merge commit, the PR that puts strain and dormancy in the player build.
+
+| Exit criterion | State | Evidence |
+|---|---|---|
+| 1. A word sheds real letters under force, no scripted breaks; the laws' tests green | **Met** | `pieces.spec`: a kick breaks the word at the boot and leaves exactly its hole; walking and jumping break nothing. `sim/test/hinges.test.ts`, `letter-groups.test.ts`, the T1–T9 law tests. Letters have been in the player build since B1. |
+| 2. No letter in two places (2a model, 2b screen) | **Met for P2** (2b by e2e until C1) | 2a: fuzzer Layers 1–2 and the transaction invariants. 2b: `pieces.spec`, where the hidden text is exactly the loose pieces' characters, one hole per atom; `dormancy.spec`, where every hidden word is drawn exactly once, before and after a wake. C1 (Layer 3) follows the exit, as the owner decided. |
+| 3. Dismiss restores the page byte-identical | **Met** | The restore gate; `dormancy.spec` D8 with dormant matter; `strain.spec`; the large-page lane after heavy damage, on all three longest fixtures. |
+| 4. A heading too heavy to lift strains | **Met in the player build once #247 merges** | `e2e/strain.spec.ts` on the Toaster fixture: it strains while E is held, doesn't move, the strain is gone within 300 ms, and the page is restored. A plant (the preview gate put back) is caught. |
+| 5. Large pages meet the targets the owner approves | **Met on the reference machine (one run); one more confirms** | M1 at d1463dd: every target met on all three fixtures. Start-up medians were 186–239 ms, longest gaps at most 83 ms, game and pre-paint p95 at most 2.8 ms. Per the owner, the targets become gates after one more reference run. |
+| 6. Every gate green, no threshold changed | **Pending the nightly** | #247's `pr` check is green. Nightlies on main: 12-22 red (fixed by #224), 12-23 and 12-24 green. C2 asks for three consecutive green nights, so 12-25 makes three. |
+| 7. The owner approves the exit ZIP | **Pending** | Built from #247's merge commit. |
+
+## What P2 decided
+
+- **Drawn-letter cap.** It is 30 until two `bench:letters` reference runs at #247's commit hold 60 with DOM text. The case for 60:
+  - In the two reference runs at d1463dd, preview-dom held 60 in both.
+  - The release renderer missed once, at 4.4 ms against the 4 ms target.
+  - #247 makes the release build behave like preview-dom: dormancy was the difference.
+- **Renderer.** DOM text. The debris canvas, `preview-body` (one element per rigid body) and `preview-bake` (dormant islands in canvas tiles) stay preview only.
+  - On the M1, the two variants were no faster than plain DOM.
+  - `preview-body` cuts our elements by about a fifth.
+- **In every renderer:** no work for matter off screen, and no DOM writes for sleeping bodies.
+  - On the US tour this cut style invalidations by about 6×.
+  - It removed the large-page long gaps seen on the old code: 117, 183 and 333 ms, down to at most 83 ms.
+- **In the player build:** letters, bonds, strain and dormancy (cap 2,000).
+- **C1** (browser fuzzer, Layer 3) comes after the exit and stays Codex's.
+
+## Open, for after the exit
+
+- **A pile that never sleeps.** Pieces resting on each other can stay awake for 20 s or more. That costs physics and writes every frame while it lasts. For the architect.
+- **The rare long frame** (style and layout of 114–187 ms with no script, seen on the cloud runners) didn't reproduce under a trace, and didn't appear on the M1 at d1463dd. The large-page lane's long-gap table names the step if it comes back.
+- **The large-page targets as gates:** a PR after the confirming reference run. They run on the reference machine before tester builds and in the nightly timing lane, and never fail a PR from a CI runner alone.
