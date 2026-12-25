@@ -337,7 +337,9 @@ describe("Jay's look", () => {
     for (const c of calls) text(`${c.name}(${c.args.map((a) => (typeof a === "object" && a !== null ? "obj" : String(a))).join(",")})`);
     expect(calls.length).toBeGreaterThan(100_000);
     expect(h.toString(16)).toBe("54bafeae");
-  });
+    // About 0.5 s alone, but it hashes some 10 million characters: under Turborepo's parallel test
+    // run it took 3 s locally and 5.07 s on CI's runner (nightly of 2026-12-25), past Vitest's 5 s default.
+  }, 30_000);
 
   it("sizes its pixels to the screen's density", () => {
     const look = createJayLook(box, art(), jayRest(movement));
