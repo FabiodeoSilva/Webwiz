@@ -10,7 +10,7 @@ import type { Page, Worker } from "@playwright/test";
 import { manifest, pageHtml } from "@webwiz/test-fixtures";
 import { articleUrl, expect, gameCall, gameStatus, pageLooks, serialize, test, toggleGame, WIZARD } from "../fixtures";
 import { summarize } from "./debris-tape";
-import { report, TARGETS, type LongGap, type Machine, type Phase, type Playable, type Run } from "./large-page-report";
+import { gateFailures, report, TARGETS, type LongGap, type Machine, type Phase, type Playable, type Run } from "./large-page-report";
 
 /** The three longest legacy fixtures. */
 export const FIXTURES = [...manifest().pages.filter((p) => p.engine === "legacy")]
@@ -203,5 +203,7 @@ for (const fixture of FIXTURES) {
     writeFileSync(`${dir}/large-page-report.md`, report(machine, done.map((d) => d.playable), done.flatMap((d) => d.runs)));
     console.log(`report: ${dir}/large-page-report.md`);
     expect(restored).toBe(true); // dismissing restores the page after heavy damage
+    // The gate (owner decision 3): on the longest fixture, every target, when asked for.
+    if (process.env["WEBWIZ_GATE"] === "1" && fixture === FIXTURES[0]) expect(gateFailures(fixture, [playable], runs), report(machine, [playable], runs)).toEqual([]);
   });
 }

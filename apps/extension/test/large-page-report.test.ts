@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allHold, misses, playableHolds, report, TARGETS, type Machine, type Playable, type Run } from "../e2e/bench/large-page-report";
+import { allHold, gateFailures, misses, playableHolds, report, TARGETS, type Machine, type Playable, type Run } from "../e2e/bench/large-page-report";
 import type { Summary } from "../e2e/bench/debris-tape";
 
 const s = (p95: number, max = p95): Summary => ({ n: 100, p50: p95 / 2, p95, p99: max, max, mean: p95 / 2 });
@@ -8,6 +8,21 @@ const run = (o: Partial<Run> = {}): Run => ({
 });
 const start = (medianMs: number): Playable => ({ fixture: "Long", times: [medianMs], medianMs });
 const machine = (reference: boolean): Machine => ({ cpu: "CPU", logicalCores: 8, totalMemoryGb: 16, os: "os", chrome: "1", commit: "abc", reference });
+
+describe("the large-page gate (owner decision 3)", () => {
+  it("passes only when the longest fixture's start-up and both phases meet every target", () => {
+    const both = [run(), run({ phase: "damage" })];
+    expect(gateFailures("Long", [start(300)], both)).toEqual([]);
+    expect(gateFailures("Long", [start(501)], both)).toEqual(["start-up: playable"]);
+    expect(gateFailures("Long", [start(300)], [run({ rafGapMs: s(17, 101) }), run({ phase: "damage", fps: 54 })])).toEqual(["tour: longest gap", "damage: fps"]);
+    // Other fixtures don't count against it.
+    expect(gateFailures("Long", [start(300), { ...start(900), fixture: "Other" }], [...both, run({ fixture: "Other", fps: 30 })])).toEqual([]);
+  });
+  it("fails a lane with nothing to judge", () => {
+    expect(gateFailures("Long", [], [run(), run({ phase: "damage" })])).toEqual(["Long: nothing to judge"]);
+    expect(gateFailures("Long", [start(300)], [run()])).toEqual(["Long: nothing to judge"]);
+  });
+});
 
 describe("the large-page report", () => {
   it("names each target a run misses, and a run on every boundary meets them all", () => {

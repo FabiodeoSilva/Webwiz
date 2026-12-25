@@ -43,6 +43,20 @@ export const misses = (r: Run): string[] => [
   ...(r.rafGapMs.max <= TARGETS.longestGapMs ? [] : ["longest gap"]),
 ];
 export const playableHolds = (p: Playable): boolean => p.medianMs <= TARGETS.playableMs;
+/**
+ * The gate (owner decision 3, 2026-12-24): on the longest fixture, every target its start-up
+ * and its runs miss, named "phase: target". Empty means the gate passes; a fixture with no
+ * start-up or no runs to judge fails, so a broken lane can't pass.
+ */
+export const gateFailures = (fixture: string, playables: readonly Playable[], runs: readonly Run[]): string[] => {
+  const start = playables.filter((p) => p.fixture === fixture);
+  const mine = runs.filter((r) => r.fixture === fixture);
+  if (start.length === 0 || mine.length < PHASES.length) return [`${fixture}: nothing to judge`];
+  return [
+    ...start.filter((p) => !playableHolds(p)).map(() => "start-up: playable"),
+    ...mine.flatMap((r) => misses(r).map((m) => `${r.phase}: ${m}`)),
+  ];
+};
 /** Every run and every start-up meets its targets, and there was something to judge. */
 export const allHold = (playables: readonly Playable[], runs: readonly Run[]): boolean =>
   playables.length > 0 && runs.length > 0 && playables.every(playableHolds) && runs.every((r) => misses(r).length === 0);
