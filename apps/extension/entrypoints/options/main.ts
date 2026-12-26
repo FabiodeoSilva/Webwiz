@@ -43,10 +43,22 @@ const go = (to: { chamber: ChamberId } | { article: true }) => {
   game()?.dismiss();
   const url = new URL(location.href);
   url.search = "chamber" in to ? `?chamber=${to.chamber}` : "?article=1";
+  if (resultsParam()) url.searchParams.set("results", resultsParam());
   location.assign(url.href);
 };
 get("article-link").addEventListener("click", (e) => { e.preventDefault(); go({ article: true }); });
 
+// The owner's checklist (2026-12-26): a verdict per room, carried in the lab's own URL
+// (`?results=text:pass,strain:fail`) so it survives a room change, which reloads the page,
+// with nothing saved anywhere (rule 6). "Copy report" puts every verdict on the clipboard.
+type Verdict = "pass" | "fail";
+const results: Partial<Record<ChamberId, Verdict>> = {};
+for (const pair of (params.get("results") ?? "").split(",")) {
+  const [id, v] = pair.split(":");
+  if (CHAMBERS.some((c) => c.id === id) && (v === "pass" || v === "fail")) results[id as ChamberId] = v;
+}
+const resultsParam = () => Object.entries(results).map(([id, v]) => `${id}:${v}`).join(",");
+const marks = new Map<ChamberId, HTMLSpanElement>();
 const rows = new Map<ChamberId, HTMLLIElement>();
 for (const [i, c] of CHAMBERS.entries()) {
   const li = document.createElement("li");
@@ -55,7 +67,10 @@ for (const [i, c] of CHAMBERS.entries()) {
   const n = document.createElement("span");
   n.className = "n";
   n.textContent = String(i + 1).padStart(2, "0");
-  b.append(n, document.createTextNode(t(c.title)));
+  const mark = document.createElement("span");
+  mark.className = "mark";
+  marks.set(c.id, mark);
+  b.append(n, document.createTextNode(t(c.title)), mark);
   b.addEventListener("click", () => go({ chamber: c.id }));
   li.append(b);
   get("rooms").append(li);
@@ -81,6 +96,42 @@ if (reading) {
   get("here-expect").textContent = t("labArticleExpect");
 } else show(start);
 reset.addEventListener("click", () => go(reading ? { article: true } : { chamber: here ?? start }));
+
+const pass = get<HTMLButtonElement>("pass"), fail = get<HTMLButtonElement>("fail"), report = get<HTMLButtonElement>("report");
+pass.textContent = t("labPass");
+fail.textContent = t("labFail");
+report.textContent = t("labCopyReport");
+const drawVerdicts = () => {
+  for (const [id, mark] of marks) {
+    const v = results[id];
+    mark.className = `mark${v ? ` ${v}` : ""}`;
+    mark.textContent = v === "pass" ? "✓" : v === "fail" ? "✗" : "";
+  }
+  const v = here ? results[here] : undefined;
+  pass.setAttribute("aria-pressed", String(v === "pass"));
+  fail.setAttribute("aria-pressed", String(v === "fail"));
+  pass.disabled = fail.disabled = reading;
+};
+const judge = (v: Verdict) => {
+  if (!here) return;
+  if (results[here] === v) delete results[here]; else results[here] = v;
+  const url = new URL(location.href);
+  if (resultsParam()) url.searchParams.set("results", resultsParam()); else url.searchParams.delete("results");
+  history.replaceState(null, "", url.href);
+  drawVerdicts();
+};
+pass.addEventListener("click", () => { judge("pass"); pass.blur(); });
+fail.addEventListener("click", () => { judge("fail"); fail.blur(); });
+report.addEventListener("click", () => {
+  const build = browser.runtime.getManifest().version_name ?? browser.runtime.getManifest().version;
+  const lines = CHAMBERS.map((c, i) => `${String(i + 1).padStart(2, "0")} ${t(c.title)}: ${t(results[c.id] === "pass" ? "labPass" : results[c.id] === "fail" ? "labFail" : "labNotTried")}`);
+  void navigator.clipboard.writeText([`${t("labTitle")} · ${build}`, ...lines].join("\n")).then(() => {
+    report.textContent = t("labCopied");
+    window.setTimeout(() => { report.textContent = t("labCopyReport"); }, 1500);
+  });
+  report.blur();
+});
+drawVerdicts();
 
 for (const s of CUE_STYLES) {
   const o = document.createElement("option");
@@ -141,7 +192,11 @@ const update = () => {
     return;
   }
   const s = current.status();
-  if (!reading) show(roomAt(s.wizard.x));
+  if (!reading) {
+    const was = here;
+    show(roomAt(s.wizard.x));
+    if (here !== was) drawVerdicts();
+  }
   const p = s.props.pieces;
   set(get("fps"), String(fps));
   set(get("pieces"), String(p.live + p.loose));
