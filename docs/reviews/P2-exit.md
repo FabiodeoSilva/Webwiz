@@ -1,18 +1,18 @@
 # P2 exit review (draft)
 
-**Date:** 2026-12-25 · **Against:** `docs/plans/P2.md`, exit criteria and step C2 · **Owner decisions:** P2.md, "Owner decisions recorded (2026-12-24)" (#246)
+**Date:** 2026-12-26 · **Against:** `docs/plans/P2.md`, exit criteria and step C2 · **Owner decisions:** P2.md, "Owner decisions recorded (2026-12-24)" (#246)
 
-**State: four of seven criteria met; three are waiting on runs that are scheduled or with the owner.** #247 merges after the next green nightly on main. No criterion is failing. The exit ZIP is built from #247's merge commit, the PR that puts strain and dormancy in the player build.
+**State: four of seven criteria met; three are waiting on runs that are scheduled or with the owner.** No criterion is failing. The exit ZIP, `webwiz-P1-p1-f0ddbd3.zip`, is built from f0ddbd3, #247's merge commit: the PR that puts strain and dormancy in the player build. It contains no preview marker.
 
 | Exit criterion | State | Evidence |
 |---|---|---|
 | 1. A word sheds real letters under force, no scripted breaks; the laws' tests green | **Met** | `pieces.spec`: a kick breaks the word at the boot and leaves exactly its hole; walking and jumping break nothing. `sim/test/hinges.test.ts`, `letter-groups.test.ts`, the T1–T9 law tests. Letters have been in the player build since B1. |
 | 2. No letter in two places (2a model, 2b screen) | **Met for P2** (2b by e2e until C1) | 2a: fuzzer Layers 1–2 and the transaction invariants. 2b: `pieces.spec`, where the hidden text is exactly the loose pieces' characters, one hole per atom; `dormancy.spec`, where every hidden word is drawn exactly once, before and after a wake. C1 (Layer 3) follows the exit, as the owner decided. |
 | 3. Dismiss restores the page byte-identical | **Met** | The restore gate; `dormancy.spec` D8 with dormant matter; `strain.spec`; the large-page lane after heavy damage, on all three longest fixtures. |
-| 4. A heading too heavy to lift strains | **Met in the player build once #247 merges** | `e2e/strain.spec.ts` on the Toaster fixture: it strains while E is held, doesn't move, the strain is gone within 300 ms, and the page is restored. A plant (the preview gate put back) is caught. |
-| 5. Large pages meet the targets the owner approves | **Met on the reference machine (one run); one more confirms** | M1 at d1463dd: every target met on all three fixtures. Start-up medians were 186–239 ms, longest gaps at most 83 ms, game and pre-paint p95 at most 2.8 ms. Per the owner, the targets become gates after one more reference run. |
-| 6. Every gate green, no threshold changed | **Pending: three green nights from now** | #247's `pr` check is green. Nightlies on main: 12-22 red (fixed by #224), 12-23 and 12-24 green, 12-25 red. The 12-25 red was one unit test: the jay-look paint pin took 5.07 s under the parallel test run, past Vitest's 5 s default. #248 gave that test its own 30 s timeout; its checks and pinned hash are unchanged, and no gate threshold changed. C2's three consecutive green nights start again from the next nightly. |
-| 7. The owner approves the exit ZIP | **Pending** | Built from #247's merge commit. |
+| 4. A heading too heavy to lift strains | **Met** (in the player build since #247, f0ddbd3) | `e2e/strain.spec.ts` on the Toaster fixture: it strains while E is held, doesn't move, the strain is gone within 300 ms, and the page is restored. A plant (the preview gate put back) is caught. |
+| 5. Large pages meet the targets the owner approves | **Met on the reference machine (one run); one more, at f0ddbd3, confirms** | M1 at d1463dd: every target met on all three fixtures. Start-up medians were 186–239 ms, longest gaps at most 83 ms, game and pre-paint p95 at most 2.8 ms. Per the owner, the targets become gates after one more reference run. |
+| 6. Every gate green, no threshold changed | **Pending: one green night of three** | Nightlies on main: 12-22 red (fixed by #224), 12-23 and 12-24 green, 12-25 red, 12-26 green (dispatched, run 51878158510 on f0ddbd3, the exit ZIP's commit). The 12-25 red The 12-25 red was one unit test: the jay-look paint pin took 5.07 s under the parallel test run, past Vitest's 5 s default. #248 gave that test its own 30 s timeout; its checks and pinned hash are unchanged, and no gate threshold changed. C2's three consecutive green nights count again from 12-26, so 12-27 and 12-28 complete them. |
+| 7. The owner approves the exit ZIP | **Pending** | `webwiz-P1-p1-f0ddbd3.zip`, built with `WEBWIZ_PHYSICS=p1 pnpm --filter @webwiz/extension zip:playtest P1`. |
 
 ## What P2 decided
 
