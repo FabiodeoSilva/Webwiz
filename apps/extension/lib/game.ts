@@ -499,9 +499,9 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       solidOwner: (box) => play.solidOwner(box),
     });
     disposables.add(() => reactions.dispose());
-    // P2 B3 (preview builds): strain, drawn in the document layer only.
-    const strain = __PHYSICS_PREVIEW__ ? createStrain(layer.root, { win }) : undefined;
-    if (strain) disposables.add(() => strain.destroy());
+    // P2 B3: strain, drawn in the document layer only (in release since the owner's 2026-12-24 decision).
+    const strain = createStrain(layer.root, { win });
+    disposables.add(() => strain.destroy());
     const links = createLinkTravel({
       win,
       root: contentRoot(doc) as Element,
@@ -597,7 +597,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       props,
       targeting,
       reactions,
-      ...(strain ? { strain } : {}),
+      strain,
       combat: {
         draw: (frame) => combatView.draw(frame),
         buggedOut: () => targeting.notice(message("combat_buggedOut"), BUGGED_OUT_MS),

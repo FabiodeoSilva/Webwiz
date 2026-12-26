@@ -1,4 +1,4 @@
-// ADR-030 in the browser (B5b), on a preview build: loose words that settle outside the
+// ADR-030 in the browser (B5b), on the player build (e2e project) and the preview build: loose words that settle outside the
 // live zone give up their bodies but stay drawn, wake when the wizard comes back, and a
 // dismiss with dormant matter restores the page byte for byte (D8).
 import type { BrowserContext, Page, Worker } from "@playwright/test";
@@ -129,7 +129,8 @@ test("B5b: past the dormant-atom cap, the oldest dormant words go home first, an
   expect(await pageLooks(page)).toBe(pristine.looks);
 });
 
-test("B4 preview-bake: dormant islands are painted once into tiles, their words drawn nowhere else, and get their views back when they wake", async ({ context, serviceWorker: sw }) => {
+test("B4 preview-bake: dormant islands are painted once into tiles, their words drawn nowhere else, and get their views back when they wake", async ({ context, serviceWorker: sw }, info) => {
+  test.skip(info.project.name !== "preview"); // the variant is compiled only into preview builds
   test.setTimeout(120_000);
   const { page, pristine: before, away } = await broken(context, sw, async () => {
     expect(await gameCall(sw, URL, "setPieceRenderer", "bake")).toBe(true);

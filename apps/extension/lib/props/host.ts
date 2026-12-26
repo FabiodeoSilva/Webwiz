@@ -540,8 +540,8 @@ export const createHost = (o: PropsOptions): Host => {
     if (!host.physics && host.level) {
       // The game's one field until spells use the others (P2 A5): gravity, the wizard's.
       host.physics = createPhysics({ level: host.level, physics: o.physics, gravityPx: o.gravityPx, fields: [gravityField(o.gravityPx)], rng: seededRng(1), jay: host.jayMatter, maxSlopeDeg: MAX_SLOPE_DEG, ...(o.pieces ? { pieces: o.pieces } : {}) });
-      // ADR-030: sleeping loose matter gives up its bodies; preview builds only.
-      if (__PHYSICS_PREVIEW__ && o.pieces) host.physics.setDormancy({ ...DEFAULT_DORMANCY, maxDormantAtoms: host.dormantCap });
+      // ADR-030: sleeping loose matter gives up its bodies (in release since the owner's 2026-12-24 decision).
+      if (o.pieces) host.physics.setDormancy({ ...DEFAULT_DORMANCY, maxDormantAtoms: host.dormantCap });
     }
     return host.physics;
   };

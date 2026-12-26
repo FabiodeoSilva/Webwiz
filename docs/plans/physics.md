@@ -405,7 +405,7 @@ The architect's ruling: find why T6 regressed from 17 px to 51 px, cap what his 
 - **How long:**
   - **A lift** strains while E is held, at least 200 ms so a click shows it too. Nothing moves.
   - **A push** strains while the sim holds it.
-- **Builds:** preview builds only (`__PHYSICS_PREVIEW__`). A p1 build creates no strain drawing and keeps lifting headings as before.
+- **Builds:** every build since the owner's 2026-12-24 decision (P2.md); until then preview only. `e2e/strain.spec.ts` proves it in the player build on a real article (below).
 - **Tests:**
   - `render/test/strain.test.ts`: the timing, with fully gone within 300 ms of letting go; the crack stays inside the body and keeps its shape; one canvas, removed on destroy.
   - The lab's "Too heavy" room and `e2e/playtest.spec.ts`: STONE (521 × 165 px, about 101 kg) strains while E is held, doesn't move, and is clear within 300 ms of release (measured 259 ms).
@@ -462,7 +462,7 @@ The architect's ruling: find why T6 regressed from 17 px to 51 px, cap what his 
 
 ## P2 B5b: dormancy in the extension (ADR-030) (2026-12-23)
 
-- **On in preview builds only.** `ensurePhysics` calls `setDormancy` with the owner's cap, **2,000** dormant atoms (`DORMANT_ATOM_CAP`). p1 builds never turn it on.
+- **On in every build** since the owner's 2026-12-24 decision (P2.md); until then preview only. `ensurePhysics` calls `setDormancy` with the owner's cap, **2,000** dormant atoms (`DORMANT_ATOM_CAP`).
 - **Each step.**
   - Before it: the live zone around Jay is the active region. Bodies count as under pressure from four fifths of the body room.
   - After it: past the cap, the oldest dormant island (then the farthest) goes home whole by cohort, through `restoreMatter(…, "cap")`.
@@ -478,7 +478,7 @@ The architect's ruling: find why T6 regressed from 17 px to 51 px, cap what his 
   - **Attached text is a sensor.** Loose words rest on the level's platforms, never on attached compounds. The pile on attached text in the sim tests lies on the floor through it. A grab is the only change that wakes nothing on its own, hence the wake in `takeAtoms`.
   - **Hinges.** A piece still hanging from the page by a hinge (B2) keeps its body, as decided.
 - **Tests.**
-  - **`e2e/dormancy.spec.ts`,** in a new `preview` Playwright project. It loads the e2e-mode preview build (test hooks on) and runs in the PR and nightly jobs. On the Toaster fixture:
+  - **`e2e/dormancy.spec.ts`,** in the `e2e` project (the player build) and the `preview` project (the e2e-mode preview build), both in the PR and nightly jobs. On the Toaster fixture:
     - words broken and left go dormant, still drawn (one view per hidden range);
     - Jay dropped on one wakes its island;
     - a dismiss with dormant matter restores the page byte for byte (**D8**);
@@ -528,3 +528,15 @@ C2 needs the large-page targets measured on the reference machine. The lane make
   - Dismissing after the damage must restore the page byte-identical.
 - **The report** (`large-page-report.ts`, unit-tested, planted twice): every window against every proposed target (≥ 55 fps, game p95 ≤ 4 ms, pre-paint p95 ≤ 4 ms, longest gap ≤ 100 ms) and every fixture's start-up against 500 ms, each miss named. It decides nothing: the targets are the owner's to approve, and P3 A3 makes them gates.
 - **The cloud run (4 cores, not the reference machine, so it decides nothing):** start-up met on all three (302–475 ms). Fps 57.7–59.9 and pre-paint p95 at most 4.0 ms everywhere. The game frame's p95 was 4.1 ms in two damage windows, and the longest gap 133–183 ms in four of the six. Each window includes his placement on a far paragraph with the view jumping there, as a player dragging the scrollbar would; those frames are kept, not filtered.
+
+## P2 exit: strain and dormancy in the player build (2026-12-24)
+
+- **The owner's decision 2 (P2.md):** B1–B5 are in `p1`. Letters and bonds (B1, B2) already were; this moves strain (B3) and dormancy (B5).
+  - **Strain:** `createStrain` in every build, and `heavyText`: a word or heading too heavy to lift strains instead of lifting.
+  - **Dormancy:** `setDormancy` with the 2,000-atom cap, the live zone as the active region, and reclaim past the cap.
+- **Still preview only:** rules, images, paint, frames, structures and containment, the CSSOM watch, the debris canvas, the `body` and `bake` piece renderers, and the lab.
+- **The release-marker gate** (`tools/gates/physics-preview.ts`) still passes: none of the moved code carries a preview marker.
+- **Tests in the player build:**
+  - `e2e/strain.spec.ts` (new): on the Toaster fixture, a test-owned heading too heavy to lift strains while E is held, doesn't move, the strain is gone within 300 ms of letting go, and a dismiss restores the page byte for byte.
+  - `e2e/dormancy.spec.ts`: its B5b tests now run in the `e2e` project too; the `bake` test runs in `preview` only.
+- **Plants, each caught:** the strain gate put back (the strain test fails: no lift strain); the dormancy gate put back (the dormancy test fails: nothing goes dormant).
