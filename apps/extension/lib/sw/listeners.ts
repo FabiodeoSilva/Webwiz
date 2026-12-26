@@ -24,6 +24,8 @@ export type ListenerHandlers = {
   /** Browser start: recovery of an item left in hand (H1). */
   startup(): Promise<void>;
   message(message: unknown, sender: Sender): Promise<unknown>;
+  /** Playtest builds: the toolbar button on a tab that isn't Wikipedia opens the lab (owner, 2026-12-26). */
+  openLab?(): void;
 };
 
 export const registerListeners = (api: ListenerApi, handlers: ListenerHandlers): void => {
@@ -31,7 +33,11 @@ export const registerListeners = (api: ListenerApi, handlers: ListenerHandlers):
   const toggle = (tab: Tab | undefined) => {
     if (tab?.id !== undefined && isWikipediaUrl(tab.url)) void handlers.toggleGame(tab.id);
   };
-  api.action.onClicked.addListener(toggle);
+  // The button only: the keyboard shortcut stays the game's.
+  api.action.onClicked.addListener((tab) => {
+    if (isWikipediaUrl(tab.url)) toggle(tab);
+    else handlers.openLab?.();
+  });
   api.commands.onCommand.addListener((command, tab) => {
     if (command === TOGGLE_COMMAND) toggle(tab);
   });

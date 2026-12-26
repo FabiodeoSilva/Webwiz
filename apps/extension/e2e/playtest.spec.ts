@@ -93,6 +93,16 @@ test("the private physics lab summons the real animated Jay and resets rooms", a
   await expect(page).toHaveURL(/chamber=rules/);
   await expect(page.locator("hr[data-specimen^=rule-]")).toHaveCount(4);
   await expect(page.locator("#rooms li.here")).toContainText(/Line strength/);
+  // The checklist: a verdict marks the room, and survives a room change (a reload).
+  await page.locator("#pass").click();
+  await expect(page.locator("#pass")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#rooms li.here .mark")).toHaveText("✓");
+  await page.locator("#rooms li").nth(2).locator("button").click();
+  await expect(page).toHaveURL(/chamber=text/);
+  await expect(page.locator("#rooms li").nth(5).locator(".mark")).toHaveText("✓");
+  await page.locator("#fail").click();
+  await expect(page.locator("#rooms li.here .mark")).toHaveText("✗");
+  await expect.poll(() => new URL(page.url()).searchParams.get("results")).toBe("rules:pass,text:fail");
   await expect.poll(async () => !!await status()).toBe(true);
   await page.locator("#summon").click();
   await expect.poll(status).toBeNull();

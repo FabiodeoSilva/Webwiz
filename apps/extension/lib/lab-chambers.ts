@@ -1,24 +1,29 @@
-// The physics lab's hall (playtest builds only): eleven rooms side by side on one floor,
+// The physics lab's hall (every playtest build; p1 shows only its own rooms): rooms side by side on one floor,
 // split by low rounded walls that keep each room's debris in and that Jay hops over, so
 // the hall is one continuous walk. Everything here is authored DOM that the normal
 // adapter reads like an article's paint and glyphs; nothing runs physics, creates
 // bespoke colliders or scripts a fracture. What a room tests is drawn in saturated
 // colour and can break; its furniture is pale stone, rounded paint the game keeps whole.
-export const CHAMBERS = [
-  { id:"open", title:"labOpenTitle", tryKey:"labOpenTry", expectKey:"labOpenExpect" },
-  { id:"closed", title:"labClosedTitle", tryKey:"labClosedTry", expectKey:"labClosedExpect" },
+/** Every room; `preview` marks those whose matter is still preview-only (docs/plans/physics.md). */
+export const ALL_CHAMBERS = [
+  { id:"open", title:"labOpenTitle", tryKey:"labOpenTry", expectKey:"labOpenExpect", preview: true },
+  { id:"closed", title:"labClosedTitle", tryKey:"labClosedTry", expectKey:"labClosedExpect", preview: true },
   { id:"text", title:"labTextTitle", tryKey:"labTextTry", expectKey:"labTextExpect" },
   { id:"hinges", title:"labHingesTitle", tryKey:"labHingesTry", expectKey:"labHingesExpect" },
   { id:"letgo", title:"labLetGoTitle", tryKey:"labLetGoTry", expectKey:"labLetGoExpect" },
-  { id:"rules", title:"labRulesTitle", tryKey:"labRulesTry", expectKey:"labRulesExpect" },
-  { id:"panels", title:"labPanelsTitle", tryKey:"labPanelsTry", expectKey:"labPanelsExpect" },
-  { id:"frames", title:"labFramesTitle", tryKey:"labFramesTry", expectKey:"labFramesExpect" },
-  { id:"images", title:"labImagesTitle", tryKey:"labImagesTry", expectKey:"labImagesExpect" },
+  { id:"rules", title:"labRulesTitle", tryKey:"labRulesTry", expectKey:"labRulesExpect", preview: true },
+  { id:"panels", title:"labPanelsTitle", tryKey:"labPanelsTry", expectKey:"labPanelsExpect", preview: true },
+  { id:"frames", title:"labFramesTitle", tryKey:"labFramesTry", expectKey:"labFramesExpect", preview: true },
+  { id:"images", title:"labImagesTitle", tryKey:"labImagesTry", expectKey:"labImagesExpect", preview: true },
   { id:"impact", title:"labImpactTitle", tryKey:"labImpactTry", expectKey:"labImpactExpect" },
   { id:"stress", title:"labStressTitle", tryKey:"labStressTry", expectKey:"labStressExpect" },
   { id:"strain", title:"labStrainTitle", tryKey:"labStrainTry", expectKey:"labStrainExpect" },
 ] as const;
-export type ChamberId = typeof CHAMBERS[number]["id"];
+export type ChamberId = typeof ALL_CHAMBERS[number]["id"];
+type Chamber = typeof ALL_CHAMBERS[number];
+/** The rooms a build has: all of them in preview, only the player build's matter in p1. */
+export const chambersFor = (preview: boolean): readonly Chamber[] => ALL_CHAMBERS.filter((c) => preview || !("preview" in c));
+export const CHAMBERS = chambersFor(__PHYSICS_PREVIEW__);
 type Translate = (key: string) => string;
 type Spec = { tag:"p"|"div"|"hr"|"img"|"span"|"h2"; at:[number,number]; style?:Partial<CSSStyleDeclaration>; text?:string; name?:string; image?:string };
 

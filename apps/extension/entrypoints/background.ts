@@ -19,6 +19,8 @@ export default defineBackground({
       installed: coordinator.installed,
       startup: coordinator.startup,
       message: (message, sender) => handleMessage(message, sender, browser.runtime.id, coordinator),
+      // Playtest builds carry the lab (wxt.config.ts): the button opens it off Wikipedia.
+      ...(import.meta.env.MODE === "playtest" ? { openLab: () => void browser.runtime.openOptionsPage() } : {}),
     });
 
     // End-to-end builds only (`wxt build --mode e2e`): Playwright can't click the
