@@ -23,6 +23,24 @@ describe("combat view", () => {
     view.destroy();
     expect(layer.root.querySelector(".melee-impact")).toBeNull();
   });
+  it("the star and the bugs stay where they are drawn: their grow and flip don't scale the move (owner, 2026-12-27)", () => {
+    const doc = new Window().document as unknown as Document;
+    const layer = createDocumentLayer(doc, "ww-doc");
+    const screen = createScreenLayer(doc, "ww-screen");
+    const view = createCombatView(layer, screen, 5, 4, String);
+    const frame = { bugs: [], spiders: [], hearts: 3, maxHearts: 3, safe: false };
+    for (const age of [0, 0.1, 0.19]) {
+      view.draw({ ...frame, impact: { x: 3400, y: 600, age } });
+      const star = layer.root.querySelector<HTMLElement>(".melee-impact")!;
+      expect(star.style.scale).toBe("");
+      expect(star.style.transform).toMatch(/^translate\(3400px, 600px\) scale\([\d.]+\)$/);
+    }
+    view.draw({ ...frame, bugs: [{ x: 3400, y: 600, w: 16, h: 10, dir: -1 as const, falling: false }] });
+    const bug = layer.root.querySelector<HTMLElement>(".bug")!;
+    expect(bug.style.transform).toBe("translate(3400px, 600px) scaleX(-1)");
+    expect(layer.root.querySelector("style")!.textContent).not.toMatch(/scale:/);
+    view.destroy();
+  });
   it("at most maxBugs bug elements, reused; hearts full and empty, labelled", () => {
     const doc = new Window().document as unknown as Document;
     const layer = createDocumentLayer(doc, "ww-doc");

@@ -168,6 +168,8 @@ export type PropsStatus = {
     kind: string;
     at: { x: number; y: number } | null;
     angle: number | null;
+    /** Its velocity, document px/s, while it has a body. */
+    v: { x: number; y: number } | null;
     /** Its plane (ADR-031), null without a body. */
     plane: Plane | null;
     /** ADR-030: dormant, drawn from its record without a body. */

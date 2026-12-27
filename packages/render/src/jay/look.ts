@@ -217,8 +217,32 @@ export type JayLook = {
   /** Places him in a w × h box: the feet on the middle of its bottom, moved by `offset` (px). */
   place(w: number, h: number, offset?: { x: number; y: number }): void;
   readonly el: HTMLCanvasElement;
+  /**
+   * The part of him drawn at a point on the page (client px), as he was last drawn, or null where
+   * he isn't: the deepest named part first, then the parts it is in (the lab's flags).
+   */
+  partAt(clientX: number, clientY: number): JayPart[] | null;
+  /** The angles he was last drawn at, in degrees from his rest pose: his head on his neck, and his lean (the lab's flags). */
+  angles(): { head: number; lean: number } | null;
   destroy(): void;
 };
+
+/** His named parts, for the lab's flags: the art's groups, and the legs and feet drawn from his joints. */
+export const JAY_PARTS = [
+  "hat", "hatStar", "head", "hair", "face", "ear", "eyebrow", "eye", "mustache", "mouth", "goatee",
+  "neck", "collar", "robe", "hem", "badge",
+  "armFar", "handFar", "cuffFar", "armNear", "handNear", "cuffNear",
+  "legFar", "footFar", "legNear", "footNear",
+] as const;
+export type JayPart = (typeof JAY_PARTS)[number];
+/** The art's group ids that name a part (the near arm's, drawn first for the far arm, are renamed then). */
+const PART_OF_ART: Readonly<Record<string, JayPart>> = {
+  "hat-group": "hat", "slot-hat-star-pin": "hatStar", head: "head", "slot-hair": "hair", "slot-face-skin": "face",
+  "slot-ear": "ear", "slot-eyebrow": "eyebrow", "slot-eye": "eye", "slot-mustache": "mustache", "slot-mouth": "mouth",
+  "slot-goatee": "goatee", neck: "neck", collar: "collar", "robe-back": "robe", "slot-robe-hem-flame": "hem",
+  accessories: "badge", "arm-near": "armNear", "slot-hand-near": "handNear", "profile-cuff": "cuffNear",
+};
+const FAR_OF: Partial<Record<JayPart, JayPart>> = { armNear: "armFar", handNear: "handFar", cuffNear: "cuffFar" };
 
 // --- his art as a display list: groups and paths, painted on one small canvas ------------------
 type Paint = string | null; // "#rrggbb", "url(#id)", or none
@@ -302,8 +326,14 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
   canvas.style.width = `${f1(cssW)}px`;
   canvas.style.height = `${f1(cssH)}px`;
   canvas.style.transformOrigin = `${f1((JAY_ANCHOR.x - VIEW.x) * JAY_PX_PER_UNIT)}px 0px`;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("no 2D canvas for Jay");
+  const shown = canvas.getContext("2d");
+  if (!shown) throw new Error("no 2D canvas for Jay");
+  // What he is painted on: his canvas, or for a pick the pick canvas (partAt).
+  let ctx: CanvasRenderingContext2D = shown;
+  // The pick canvas: detached, read on the CPU. Picking on his own canvas read it back from the
+  // GPU on every move of the glove over him, three paints a move (owner, 2026-12-27: Chrome's
+  // "multiple readback operations using getImageData" warning, and a slow lab).
+  let pick: CanvasRenderingContext2D | null = null;
   box.appendChild(canvas);
 
   const byId = new Map<string, Art>();
@@ -411,7 +441,29 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
     }
     ctx.restore();
   };
+  // Picking (the lab's flags): each part painted flat in its own colour, (index + 1) × 9 in red.
+  let picking = false;
+  let farPass = false;
+  const parts: JayPart[] = [];
+  const pickColour = () => {
+    const top = parts[parts.length - 1];
+    return `rgb(${top ? (JAY_PARTS.indexOf(top) + 1) * 9 : 250},0,0)`;
+  };
+  const enter = (part: JayPart | undefined) => {
+    if (part) parts.push(farPass ? FAR_OF[part] ?? part : part);
+    return part !== undefined;
+  };
   const shape = (segs: readonly Seg[], style: Style, pass: { warp: (p: Pt) => Pt; shade: number }) => {
+    if (picking) {
+      if (style.alpha < 1 || (!style.fill && !style.stroke)) return;
+      trace(segs, pass.warp);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = ctx.strokeStyle = pickColour();
+      ctx.lineWidth = style.width;
+      if (style.fill) ctx.fill(style.rule);
+      if (style.stroke) ctx.stroke();
+      return;
+    }
     const b = trace(segs, pass.warp);
     ctx.globalAlpha = style.alpha;
     ctx.lineWidth = style.width;
@@ -487,6 +539,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
       return;
     }
     ctx.save();
+    const named = enter(PART_OF_ART[a.id]);
     const next = hook(a.id, { ...pass, style });
     if (next) {
       ctx.translate(a.at[0], a.at[1]);
@@ -499,6 +552,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
       }
       for (const k of a.kids) drawArt(k, next);
     }
+    if (named) parts.pop();
     ctx.restore();
   };
 
@@ -533,6 +587,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
     const sr = add2(topAt, mul2(n2, -wS));
     const pass = { warp: ident, shade };
     const d = (segs: Seg[], st: Partial<Style>) => shape(segs, legStyle(st), pass);
+    parts.push(near ? "legNear" : "legFar");
     d(pathOf().M(hl).L(mix2(hl, kl, 0.74)).Q(kl, mix2(kl, sl, 0.4)).L(sl).L(sr).L(mix2(sr, kr, 0.6)).Q(kr, mix2(kr, hr, 0.27)).L(hr).Z().segs, { fill: "url(#skin)", width: 7.4 });
     const hairs = pathOf();
     for (const [a, b, nn, spots] of [
@@ -554,6 +609,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
     const slc = add2(mix2(sl, left, 0.57), mul2(n2, (3 * Math.abs(flex)) / 39));
     const src = mix2(sr, right, 0.57);
     const sock = pathOf().M(sl).Q(slc, left).path(FOOT.slice(1), w).Q(src, sr).Z().segs;
+    parts.push(near ? "footNear" : "footFar");
     shape(sock, legStyle({ fill: "url(#sock)", width: near ? 8.2 : 7.4 }), pass);
     ctx.save();
     trace(sock, ident);
@@ -566,6 +622,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
     shape(FOOT_LINE, legStyle({ fill: null, width: 4.3 }), { warp: w, shade: 0 });
     const fold = clamp(Math.abs(flex) / 39);
     if (fold > 0.06) shape(BALL_FOLD, legStyle({ fill: null, stroke: near ? "#b75185" : "#9d4070", width: 3 + 1.7 * fold, alpha: 0.25 + 0.5 * fold }), { warp: w, shade: 0 });
+    parts.length -= 2;
   };
 
   const r = measure(rest);
@@ -594,16 +651,9 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
   let placed = "";
   let faced: -1 | 1 | 0 = 0;
   let dpr = 0;
-  return {
-    el: canvas,
-    place(w, h, offset = { x: 0, y: 0 }) {
-      const s = `${w}x${h}x${f1(offset.x)}x${f1(offset.y)}`;
-      if (s === placed) return;
-      placed = s;
-      canvas.style.left = `${f1(w / 2 + offset.x - (JAY_ANCHOR.x - VIEW.x) * JAY_PX_PER_UNIT)}px`;
-      canvas.style.top = `${f1(h + offset.y - (JAY_ANCHOR.y - VIEW.y) * JAY_PX_PER_UNIT)}px`;
-    },
-    draw(pose, facing, motion, dt, grip, kick) {
+  let drawn: { head: number; lean: number } | null = null;
+  const paintFrame = (pose: Pose, facing: -1 | 1, motion: string, dt: number, grip?: Parameters<JayLook["draw"]>[4], kick?: Parameters<JayLook["draw"]>[5] ): void => {
+    {
       const ratio = Math.min(4, Math.max(1, win.devicePixelRatio || 1));
       if (ratio !== dpr) {
         dpr = ratio;
@@ -636,6 +686,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
         return [p[0] + dx, p[1] + dy];
       };
       rig.head = wrap(m.head - r.head) * DEG;
+      drawn = { head: rig.head, lean };
       rig.hat = 1.3 * amp * Math.sin(2 * k - 1.02);
       const hx = amp * (14 * Math.sin(2 * k - 1.26) + 8 * Math.sin(k - 0.7));
       const hy = amp * (2 + 3 * Math.cos(2 * k - 1.08));
@@ -667,7 +718,9 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
       ) : undefined;
       const [fs, fe] = armAngles("r");
       sleeveBend(fs, fe, k + Math.PI, amp, [22, -8], grip?.nearOnly ? undefined : localGrip, grip ? 1 - smooth((grip.progress - 0.48) / 0.18) : 0);
+      farPass = true;
       drawArt(arm, { ...base, shade: 0.14 });
+      farPass = false;
       for (const a of body) {
         if (a === arm) {
           const [ns, ne] = armAngles("l");
@@ -678,7 +731,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
       // Small contact rays, painted within Jay's existing canvas, not a page mutation.
       // This indicates the physical gesture, not a successful authority reply.
       const hitTime = (kick?.progress ?? 0) * PORTAL_KICK.total;
-      if (kick && kick.spark !== false && hitTime >= PORTAL_KICK.contact && hitTime < PORTAL_KICK.commit + 50) {
+      if (!picking && kick && kick.spark !== false && hitTime >= PORTAL_KICK.contact && hitTime < PORTAL_KICK.commit + 50) {
         const fade = 1 - smooth((hitTime - PORTAL_KICK.commit) / 50);
         ctx.save();
         ctx.setTransform(s, 0, 0, s, -VIEW.x * s, -VIEW.y * s);
@@ -695,6 +748,64 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
         }
         ctx.restore();
       }
+    }
+  };
+  let lastDraw: { pose: Pose; facing: -1 | 1; motion: string; grip: Parameters<JayLook["draw"]>[4]; kick: Parameters<JayLook["draw"]>[5] } | null = null;
+  return {
+    el: canvas,
+    place(w, h, offset = { x: 0, y: 0 }) {
+      const s = `${w}x${h}x${f1(offset.x)}x${f1(offset.y)}`;
+      if (s === placed) return;
+      placed = s;
+      canvas.style.left = `${f1(w / 2 + offset.x - (JAY_ANCHOR.x - VIEW.x) * JAY_PX_PER_UNIT)}px`;
+      canvas.style.top = `${f1(h + offset.y - (JAY_ANCHOR.y - VIEW.y) * JAY_PX_PER_UNIT)}px`;
+    },
+    draw(pose, facing, motion, dt, grip, kick) {
+      lastDraw = { pose, facing, motion, grip, kick };
+      paintFrame(pose, facing, motion, dt, grip, kick);
+    },
+    angles: () => drawn,
+    partAt(clientX, clientY) {
+      if (!lastDraw) return null;
+      const box = canvas.getBoundingClientRect();
+      if (clientX < box.left || clientX >= box.right || clientY < box.top || clientY >= box.bottom || box.width <= 0) return null;
+      // Mirrored when he faces left (scaleX(-1) about his anchor): the canvas's own x runs the other way.
+      const u = (faced < 0 ? box.right - clientX : clientX - box.left) / box.width;
+      const v = (clientY - box.top) / box.height;
+      const px = Math.min(canvas.width - 1, Math.floor(u * canvas.width));
+      const py = Math.min(canvas.height - 1, Math.floor(v * canvas.height));
+      const { pose, facing, motion, grip, kick } = lastDraw;
+      if (!pick) pick = doc.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      if (!pick) return null;
+      if (pick.canvas.width !== canvas.width || pick.canvas.height !== canvas.height) { pick.canvas.width = canvas.width; pick.canvas.height = canvas.height; }
+      picking = true;
+      ctx = pick;
+      let found: JayPart | null = null;
+      try {
+        paintFrame(pose, facing, motion, 0, grip, kick);
+        // The nearest solid pixel within 2 px: an edge is a blend of two colours, or of one and nothing.
+        const data = pick.getImageData(Math.max(0, px - 2), Math.max(0, py - 2), 5, 5).data;
+        let best = Infinity;
+        for (let i = 0; i < data.length; i += 4) {
+          const red = data[i] ?? 0, alpha = data[i + 3] ?? 0;
+          if (alpha < 250 || red % 9 !== 0 || red === 0) continue;
+          const at = i / 4, d = Math.hypot((at % 5) - 2, Math.floor(at / 5) - 2);
+          const part = JAY_PARTS[red / 9 - 1];
+          if (part && d < best) { best = d; found = part; }
+        }
+      } finally {
+        picking = false;
+        ctx = shown;
+      }
+      if (!found) return null;
+      // The parts it is in, from the art's nesting (a far part keeps its side).
+      const chain: JayPart[] = [found];
+      const within: Partial<Record<JayPart, JayPart>> = {
+        hatStar: "hat", hair: "head", face: "head", ear: "head", eyebrow: "head", eye: "head", mustache: "head", mouth: "head", goatee: "head",
+        hem: "robe", handNear: "armNear", cuffNear: "armNear", handFar: "armFar", cuffFar: "armFar", footNear: "legNear", footFar: "legFar",
+      };
+      for (let p = within[found]; p; p = within[p]) chain.push(p);
+      return chain;
     },
     destroy() {
       canvas.remove();

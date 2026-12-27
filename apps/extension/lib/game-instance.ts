@@ -1,7 +1,7 @@
 import type { PageRef } from "@webwiz/protocol";
 import type { LevelInput, PlatformDensity } from "@webwiz/sim";
 import type { Tuning } from "@webwiz/content";
-import type { CueStyle, PauseView } from "@webwiz/render";
+import type { CameraTuning, CueStyle, DrawPlane, JayPart, PauseView } from "@webwiz/render";
 import type { PlayStatus } from "./play";
 
 // The running game registers itself under this key in the extension's isolated
@@ -43,4 +43,21 @@ export type GameInstance = {
   setCueStyle?(style: CueStyle): void;
   /** Changes some movement values (playtest builds: the lab's Settings sheet); the rest stay as they are. */
   setTuning?(change: Partial<Tuning>): void;
+  /** The game's time (playtest builds: the lab's glove): 1, ½, ¼, ⅒, or 0 to stop it. */
+  setTimeScale?(scale: number): void;
+  timeScale?(): number;
+  /** Changes some of the camera's values (playtest builds: the lab's Settings sheet). */
+  setCamera?(change: Partial<CameraTuning>): void;
+  /** Shows the Back plane whole, not only through the page's holes (playtest builds: the lab's Look). */
+  seeBehind?(on: boolean): void;
+  /** Hides or shows one plane's drawings (playtest builds: the lab's planes stack). */
+  showPlane?(plane: DrawPlane, on: boolean): void;
+  /** The hosts of the game's two layers, the document's then the screen's (playtest builds: the lab's speed test hides them). */
+  layerHosts?(): readonly HTMLElement[];
+  /** While time is stopped, lives one step of the game (1/60 s) on the next frame. */
+  stepFrame?(): void;
+  /** Playtest builds: the angles Jay was last drawn at, degrees from rest, and his motion (the lab's record). */
+  jayAngles?(): { head: number; lean: number; motion: string } | null;
+  /** The part of Jay drawn at a point (client px), deepest first, with his motion and how far into it; null where he isn't. */
+  jayAt?(clientX: number, clientY: number): { parts: JayPart[]; motion: string; phase: number } | null;
 };

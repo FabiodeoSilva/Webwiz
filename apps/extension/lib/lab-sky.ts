@@ -27,12 +27,18 @@ const CONSTELLATIONS: { stars: [number, number][]; name: string }[] = [
   { stars: [[0, 0], [36, 40], [84, 46], [120, 20], [160, 52]], name: "labSkyCamel" },
 ];
 
-/** Draws the night into `host` (an absolutely placed box behind the room). `seed` varies the stars per room. */
+/** Above the floor, the highest a dune's crest reaches (crests(92, 40): 92 + 40 × 1.4, and a margin). */
+const DUNE_TOP = 160;
+/** Draws the night into `host` (the sky, then its moving layer, after it). `seed` varies the stars per room. */
 export const renderSky = (host: Element, frame: SkyFrame, seed: number, t: (key: string) => string) => {
   const doc = host.ownerDocument;
   const { x: L, width, floor, height, pxPerMetre, unit, sections = 1 } = frame;
   const W = L + width + 200;
   const svg = make(doc, "svg", { class: "sky", width: W, height, viewBox: `0 0 ${W} ${height}`, "aria-hidden": "true" }, host);
+  // What moves (the twinkling stars, the wind) is drawn in a second, small drawing laid over the
+  // sky, on its own layer: in the sky itself, each twinkle repainted its 2,000 shapes every frame,
+  // a third of a slowed lab's frame rate (owner, 2026-12-27: "something's slowing down").
+  const live = make(doc, "svg", { class: "sky-live", width: W, height, viewBox: `0 0 ${W} ${height}`, "aria-hidden": "true" }, host);
   const defs = make(doc, "defs", {}, svg);
   const grad = (id: string, stops: [number, string][]) => {
     const g = make(doc, "linearGradient", { id, x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
@@ -60,14 +66,18 @@ export const renderSky = (host: Element, frame: SkyFrame, seed: number, t: (key:
   const twinkle = W > 2000 ? 0.12 : 0.3;
   for (let i = 0; i < stars; i++) {
     const o = (rnd() * 0.32 + 0.05).toFixed(2);
-    const c = make(doc, "circle", { cx: (rnd() * W).toFixed(1), cy: (rnd() * (floor - 80)).toFixed(1), r: (rnd() * 0.8 + 0.25).toFixed(2), fill: "#f1ece2", opacity: o }, svg);
-    if (rnd() < twinkle) { c.setAttribute("class", "tw"); c.setAttribute("style", `--o:${o};animation-delay:${(rnd() * 5).toFixed(2)}s`); }
+    const cx = (rnd() * W).toFixed(1), cy = rnd() * (floor - 80), size = (rnd() * 0.8 + 0.25).toFixed(2);
+    // Only stars clear of the dunes twinkle: the moving layer lies over them.
+    const tw = rnd() < twinkle && cy < floor - DUNE_TOP;
+    const c = make(doc, "circle", { cx, cy: cy.toFixed(1), r: size, fill: "#f1ece2", opacity: o }, tw ? live : svg);
+    if (tw) { c.setAttribute("class", "tw"); c.setAttribute("style", `--o:${o};animation-delay:${(rnd() * 5).toFixed(2)}s`); }
   }
   // Constellations, thin, each named in italic (draft 1: the long stair, the lantern).
   const constellation = (con: (typeof CONSTELLATIONS)[number], cx: number, cy: number) => {
     const g = make(doc, "g", { class: "constellation", opacity: 0.55 }, svg);
     make(doc, "polyline", { points: con.stars.map(([a, b]) => `${cx + a},${cy + b}`).join(" "), fill: "none", stroke: "#d8cfbe", "stroke-opacity": 0.16, "stroke-width": 0.6 }, g);
-    for (const [i, [a, b]] of con.stars.entries()) make(doc, "circle", { cx: cx + a, cy: cy + b, r: i % 3 ? 1.4 : 2.2, fill: "#f6f1e7", class: "tw", style: `--o:.75;animation-delay:${(i * 0.7).toFixed(1)}s` }, g);
+    const lit = make(doc, "g", { class: "constellation-stars", opacity: 0.55 }, live);
+    for (const [i, [a, b]] of con.stars.entries()) make(doc, "circle", { cx: cx + a, cy: cy + b, r: i % 3 ? 1.4 : 2.2, fill: "#f6f1e7", class: "tw", style: `--o:.75;animation-delay:${(i * 0.7).toFixed(1)}s` }, lit);
     text(doc, g, t(con.name), { x: cx + 20, y: cy - 12, fill: "#d8cfbe", "fill-opacity": 0.45, "font-size": 11, "letter-spacing": 2, class: "serif-italic" });
   };
   if (sections === 1) {
@@ -105,7 +115,7 @@ export const renderSky = (host: Element, frame: SkyFrame, seed: number, t: (key:
   }
   for (let i = 0; i < (sections === 1 ? 4 : 2 * sections); i++) {
     const x0 = L + rnd() * width * 0.8, y = floor + 40 + rnd() * 160, w = 180 + rnd() * 160;
-    make(doc, "path", { class: "wind", d: `M${x0.toFixed(0)},${y.toFixed(0)} c${w * 0.3},-10 ${w * 0.6},8 ${w},-4`, fill: "none", stroke: "#e8e1d3", "stroke-opacity": 0.09, "stroke-linecap": "round", "stroke-dasharray": `${w * 0.5} ${w * 0.2} ${w * 0.15} 400`, style: `animation-delay:${(i * 2.3).toFixed(1)}s` }, svg);
+    make(doc, "path", { class: "wind", d: `M${x0.toFixed(0)},${y.toFixed(0)} c${w * 0.3},-10 ${w * 0.6},8 ${w},-4`, fill: "none", stroke: "#e8e1d3", "stroke-opacity": 0.09, "stroke-linecap": "round", "stroke-dasharray": `${w * 0.5} ${w * 0.2} ${w * 0.15} 400`, style: `animation-delay:${(i * 2.3).toFixed(1)}s` }, live);
   }
   // The ruler along the floor, and the height scale: fine lines, small ticks, quiet labels.
   const ruler = make(doc, "g", { class: "ruler" }, svg);
@@ -126,8 +136,10 @@ export const renderSky = (host: Element, frame: SkyFrame, seed: number, t: (key:
   make(doc, "line", { x1: sx, y1: floor, x2: sx, y2: floor - 92, stroke: "#93a7b8", "stroke-opacity": 0.45, "stroke-width": 1.5 }, stand);
   make(doc, "line", { x1: sx - 12, y1: floor - 0.5, x2: sx + 12, y2: floor - 0.5, stroke: "#93a7b8", "stroke-opacity": 0.45, "stroke-width": 1.5 }, stand);
   make(doc, "path", { d: `M${sx},${floor - 88} h14 v6`, fill: "none", stroke: "#93a7b8", "stroke-opacity": 0.5, "stroke-width": 1.2 }, stand);
-  // The glove: a cuff, a palm and a thumb, in bone, hanging from the hook.
-  make(doc, "path", { d: `M${sx + 8},${floor - 76} h12 v6 h-12 Z M${sx + 6},${floor - 70} h16 v18 q0,8 -8,8 q-8,0 -8,-8 Z M${sx + 22},${floor - 64} q7,2 5,10 l-5,2`, fill: "#e8e1d3", "fill-opacity": 0.16, stroke: "#e8e1d3", "stroke-opacity": 0.55, "stroke-width": 1 }, stand);
+  // The glove (draft 9, the drawing made for small sizes) hanging from the hook by its cuff, fingers down.
+  const hung = make(doc, "g", { class: "hung", transform: `translate(${sx + 14} ${floor - 82}) scale(0.6) rotate(180) translate(-22 -47)` }, stand);
+  make(doc, "path", { d: "M13.4,23 L13.4,4 C13.4,-.4 21,-.4 21,4 L21,17 C24,14 34,15.4 35.6,20 C36.8,23.6 36,30 32.6,33.6 C31,35 29,35.6 27,35.6 L16,35.6 C11.6,35 8.8,31 8.4,27.6 C6.4,25.6 6,21.6 8.4,20.6 C10.4,19.8 12.4,21.4 13.4,23 Z", fill: "#fbf8f2", "fill-opacity": 0.85, stroke: "#1d232c", "stroke-width": 2.2, "stroke-linejoin": "round" }, hung);
+  make(doc, "path", { d: "M14.6,34.6 L29.6,34.6 L33,45 C26.6,47.6 17.6,47.6 11,45 Z", fill: "#c9ab72", stroke: "#1d232c", "stroke-width": 2.2, "stroke-linejoin": "round" }, hung);
   text(doc, stand, t("labGloveStand"), { x: sx - 10, y: floor - 100, fill: "#d8cfbe", "fill-opacity": 0.5, "font-size": 10.5, class: "serif-italic" });
   return svg;
 };

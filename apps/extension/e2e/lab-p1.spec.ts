@@ -18,6 +18,6 @@ test("the p1 playtest lab summons Jay, who walks, and shows only p1's sections",
   await page.keyboard.up("d");
   // p1's nine sections on one walk (moving and walls first), none of the preview-only ones.
   await expect(page.locator("#rooms li")).toHaveCount(9);
-  await expect(page.locator(".beacon")).toHaveCount(9);
+  await expect(page.locator("#decor .beacon")).toHaveCount(9);
   await expect(page.locator("hr[data-specimen^=rule-]")).toHaveCount(0);
 });

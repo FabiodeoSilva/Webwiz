@@ -18,14 +18,15 @@ button{font:inherit;color:inherit}
 .serif-italic{font-family:var(--serif);font-style:italic}
 
 /* The night behind the room: twinkling stars, drifting wind (both still when motion is reduced). */
-.sky{position:absolute;left:0;top:0}
-.sky .tw{animation:tw 5s ease-in-out infinite}
+.sky,.sky-live{position:absolute;left:0;top:0}
+.sky-live{pointer-events:none;will-change:transform}
+.sky-live .tw{animation:tw 5s ease-in-out infinite}
 @keyframes tw{0%,100%{opacity:var(--o)}50%{opacity:calc(var(--o)*.3)}}
-.sky .wind{animation:wind 14s linear infinite}
+.sky-live .wind{animation:wind 14s linear infinite}
 @keyframes wind{from{stroke-dashoffset:0}to{stroke-dashoffset:-760}}
 .sky text{font-family:var(--sans)}
 .sky text.serif-italic{font-family:var(--serif)}
-@media (prefers-reduced-motion:reduce){.sky .tw,.sky .wind{animation:none}}
+@media (prefers-reduced-motion:reduce){.sky-live .tw,.sky-live .wind{animation:none}}
 /* Draft 1's notes in the scene: the hint in italic serif with a small ring, the hitboxes dashed, the furniture's size. */
 .scene-hint{position:absolute;z-index:1;margin:0;font:italic 400 15px/1.4 var(--serif);color:rgba(227,217,198,.62);pointer-events:none;white-space:nowrap}
 .scene-hint::before{content:"";display:inline-block;width:7px;height:7px;margin:0 9px 1px 0;border:1px solid rgba(196,167,116,.7);border-radius:50%}
@@ -95,8 +96,7 @@ button{font:inherit;color:inherit}
 .skylist li.now .t{color:rgba(246,240,224,.95)}
 .skylist li.now .n{color:rgba(246,240,224,.9)}
 
-/* The beacons (owner, 2026-12-27): a faint cream line where each section starts, rising from below the sand. */
-.beacons{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+/* The beacons (owner, 2026-12-27): a faint cream line where each section starts, rising from below the sand; decor, on the Back plane with the sky. */
 .beacons-svg{position:absolute;left:0;top:0;overflow:visible}
 .beacon-name{font:italic 400 13px var(--serif);fill:rgba(241,236,226,.5)}
 .beacon-num{font:400 9.5px var(--mono);font-style:normal;letter-spacing:.12em;fill:rgba(241,236,226,.36)}
@@ -128,11 +128,11 @@ button{font:inherit;color:inherit}
 .tab-tests{left:18px}.tab-settings{left:130px;filter:brightness(.9)}
 .tab[aria-pressed=true]{color:var(--ink)}
 .tint{position:absolute;z-index:2;left:8px;right:8px;top:58px;bottom:8px;border-radius:5px 5px 12px 12px;pointer-events:none;mix-blend-mode:multiply;
-  -webkit-mask:radial-gradient(circle 30px at 50% 0,transparent 29px,#000 30px);mask:radial-gradient(circle 30px at 50% 0,transparent 29px,#000 30px);
+  -webkit-mask:var(--cut,radial-gradient(circle 30px at 50% 0,transparent 29px,#000 30px));mask:var(--cut,radial-gradient(circle 30px at 50% 0,transparent 29px,#000 30px));
   background:radial-gradient(120% 60% at 100% 0%,#d4e2f0,rgba(212,226,240,0) 60%),linear-gradient(185deg,#c2d4ea,#b3c6dd 55%,#a9bcd3)}
 .front{position:absolute;z-index:3;left:8px;right:8px;top:58px;bottom:8px;border-radius:5px 5px 12px 12px;pointer-events:none;
-  -webkit-mask:radial-gradient(circle 30px at 50% 0,transparent 29px,#000 30px);mask:radial-gradient(circle 30px at 50% 0,transparent 29px,#000 30px);
-  background:linear-gradient(112deg,rgba(255,255,255,0) 22%,rgba(235,244,252,.13) 27%,rgba(255,255,255,0) 33%),
+  -webkit-mask:var(--cut,radial-gradient(circle 30px at 50% 0,transparent 29px,#000 30px));mask:var(--cut,radial-gradient(circle 30px at 50% 0,transparent 29px,#000 30px));
+  background:var(--rims,linear-gradient(transparent,transparent)),linear-gradient(112deg,rgba(255,255,255,0) 22%,rgba(235,244,252,.13) 27%,rgba(255,255,255,0) 33%),
     linear-gradient(112deg,rgba(255,255,255,0) 36%,rgba(235,244,252,.06) 38%,rgba(255,255,255,0) 41%),
     linear-gradient(112deg,rgba(255,255,255,0) 70%,rgba(235,244,252,.07) 78%,rgba(255,255,255,0) 86%),
     linear-gradient(195deg,rgba(210,225,240,.16),rgba(120,145,170,.05) 35%,rgba(30,40,55,.12));
@@ -288,3 +288,133 @@ body.reading .lab-mark{color:#54595d}
 .measure-read b{font:500 12px ui-monospace,"SF Mono",Menlo,monospace;color:var(--bone);font-variant-numeric:tabular-nums}
 .measure-read span{font:400 10px ui-monospace,"SF Mono",Menlo,monospace;color:var(--dim)}
 .measure-read[hidden]{display:none}
+
+/* The glove and the lab's time (owner, 2026-12-27). The bench bar: quiet mono words at the foot of the screen. */
+.bench{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:5px 8px;border-radius:10px;
+  background:rgba(14,18,25,.72);box-shadow:inset 0 0 0 1px var(--edge);font:400 10px/1 var(--mono);letter-spacing:.08em;color:rgba(220,228,238,.6)}
+.bench button{all:unset;cursor:pointer;padding:5px 7px;border-radius:6px;color:rgba(220,228,238,.62)}
+.bench button:hover{color:var(--bone)}
+.bench button[aria-pressed=true]{color:var(--bone);background:rgba(147,167,184,.18)}
+.bench button:disabled{opacity:.35;cursor:default}
+.bench .bench-glove{margin-right:6px;font-family:var(--serif);font-style:italic;font-size:12.5px;letter-spacing:0}
+.bench .bench-label{margin:0 2px 0 6px;color:rgba(220,228,238,.38);text-transform:uppercase;letter-spacing:.18em;font-size:9px}
+.bench .bench-stop{margin-left:6px;text-transform:uppercase;letter-spacing:.18em;font-size:9px}
+.bench .bench-step{text-transform:uppercase;letter-spacing:.18em;font-size:9px}
+.bench .bench-steps{min-width:74px;margin-left:6px;text-align:right;color:rgba(220,228,238,.4)}
+html.time-stopped .bench{box-shadow:inset 0 0 0 1px rgba(196,167,116,.55)}
+html.time-stopped .bench .bench-stop{color:var(--brass)}
+/* Worn: the mouse is a glove over the walk, and the hook hangs empty. */
+/* The glove from draft 9, drawn for real size: pointing; a fist while a press is held. */
+html.glove-worn #mw-content-text{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='35' viewBox='-1 -1 42 52'%3E%3Cpath d='M13.4,23 L13.4,4 C13.4,-.4 21,-.4 21,4 L21,17 C24,14 34,15.4 35.6,20 C36.8,23.6 36,30 32.6,33.6 C31,35 29,35.6 27,35.6 L16,35.6 C11.6,35 8.8,31 8.4,27.6 C6.4,25.6 6,21.6 8.4,20.6 C10.4,19.8 12.4,21.4 13.4,23 Z' fill='%23fbf8f2' stroke='%231d232c' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M14.6,34.6 L29.6,34.6 L33,45 C26.6,47.6 17.6,47.6 11,45 Z' fill='%23c9ab72' stroke='%231d232c' stroke-width='2.2' stroke-linejoin='round'/%3E%3C/svg%3E") 12 1,pointer}
+html.glove-worn.glove-pressing #mw-content-text{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='35' viewBox='-1 -1 42 52'%3E%3Cpath d='M9.6,21.4 C9.4,16.8 13.6,15 16.2,17.2 C17.2,13.6 22.4,13.4 23.6,16.6 C24.8,13.4 29.8,13.8 30.4,17.6 C32.8,16.6 36,18.8 35.4,23 C35.6,29.6 33.6,33.4 29.6,35.2 L15,35.2 C11.2,34.4 8.8,32 8.6,29 C8,26.4 8.6,23.6 9.6,21.4 Z' fill='%23fbf8f2' stroke='%231d232c' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M14.6,34.6 L29.6,34.6 L33,45 C26.6,47.6 17.6,47.6 11,45 Z' fill='%23c9ab72' stroke='%231d232c' stroke-width='2.2' stroke-linejoin='round'/%3E%3C/svg%3E") 15 12,grabbing}
+.glove-stand{pointer-events:auto;cursor:pointer}
+.glove-stand.worn .hung{opacity:0}
+.glove-layer{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;overflow:visible}
+.glove-layer .aim{fill:none;stroke:var(--bone);stroke-opacity:.8;stroke-width:1.2;stroke-dasharray:4 3}
+.glove-layer .pole{stroke:var(--bone);stroke-opacity:.8;stroke-width:1.2}
+.glove-layer .pin{pointer-events:auto;cursor:pointer}
+.glove-layer .pin .pennant{fill:#c8553f;fill-opacity:.95}
+.glove-layer .pin.meh .pennant{fill:#d9b44a}
+.glove-layer .pin:hover .pole{stroke-width:2}
+.glove-layer .foot{fill:var(--bone)}
+.glove-layer .pin-no{font:600 9px var(--mono);fill:#0e1219}
+.glove-read{position:fixed;margin:0;padding:5px 9px;border-radius:8px;background:rgba(14,18,25,.86);box-shadow:inset 0 0 0 1px var(--edge);pointer-events:none;
+  white-space:nowrap;font:italic 400 12.5px/1.3 var(--serif);color:var(--bone)}
+
+/* A choice with many options: name, value and mark on the first line, the options below across the column. */
+.set.long{grid-template-columns:minmax(0,1fr) 66px 12px;grid-template-areas:"name value mark" "control control control";row-gap:7px}
+.set.long>.name{grid-area:name}
+.set.long>.vbox{grid-area:value}
+.set.long>.dflt{grid-area:mark}
+.set.long>.control{grid-area:control;min-width:0}
+.set.long .steps{flex-wrap:wrap;width:auto;max-width:100%}
+
+/* Red and yellow flags (owner, 2026-12-27): the card at a pin, and the list on the test sheet. */
+.flag-card{position:fixed;width:280px;padding:8px;border-radius:10px;background:rgba(243,238,228,.97);box-shadow:0 8px 22px rgba(0,0,0,.4);color:#1c2633}
+.flag-card .levels{display:flex;gap:4px;margin-bottom:6px}
+.flag-card button{all:unset;cursor:pointer;padding:4px 8px;border-radius:6px;font:600 9px/1 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:rgba(28,38,51,.6)}
+.flag-card .level::before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;vertical-align:-1px}
+.flag-card .level.bug::before{background:#c8553f}
+.flag-card .level.meh::before{background:#d9b44a}
+.flag-card .level[aria-pressed=true]{background:rgba(28,38,51,.1);color:#1c2633}
+.flag-card .remove{margin-left:auto;color:#9a5a4c}
+.flag-card .remove:hover{background:rgba(154,90,76,.12)}
+.flag-note{box-sizing:border-box;width:100%;padding:6px 8px;border:1px solid rgba(28,38,51,.18);border-radius:6px;background:#fffdf8;color:#1c2633;font:italic 400 13px/1.3 var(--serif);outline:none}
+.flags{margin:4px 0 0;padding:0;list-style:none;font:italic 400 12px/1.45 var(--serif);color:#2c3a4a}
+.flags li{display:grid;grid-template-columns:12px minmax(0,1fr) auto;column-gap:6px;align-items:baseline;padding:4px 0;border-top:1px solid rgba(44,58,74,.12)}
+.flags li.none{display:block;color:var(--ink2);border:0}
+.flags .dot{width:8px;height:8px;border-radius:50%;background:#c8553f}
+.flags li.meh .dot{background:#d9b44a}
+.flags .scene{grid-column:2/4;font:400 9.5px/1.4 var(--mono);font-style:normal;color:var(--ink2)}
+.flags .x{all:unset;cursor:pointer;padding:0 5px;font:400 14px/1 var(--sans);color:var(--ink3)}
+.flags .x:hover{color:#9a5a4c}
+/* What the glove does: a quiet card above the bench bar while it is on. */
+/* Put away, where the eye is: a tab on the tray's top edge, and a pill beside the pocket's tabs. */
+.tray-close{all:unset;box-sizing:border-box;position:absolute;z-index:2;right:290px;top:-31px;height:22px;padding:7px 14px 0;border-radius:7px 7px 0 0;cursor:pointer;
+  font:600 8.5px/1 var(--sans);letter-spacing:.24em;text-transform:uppercase;color:#e3ecf4;background:rgba(34,48,64,.92);box-shadow:0 -2px 6px -2px rgba(0,0,0,.4)}
+.tray-close::after{content:" ✕";letter-spacing:0}
+.tray-close:hover{background:rgba(48,66,88,.96)}
+.pocket-holder[data-state=open] .pocket-toggle{left:252px;right:auto;bottom:auto;top:-17px;height:18px;box-sizing:border-box;padding:5px 12px 0;border-radius:7px 7px 0 0;background:rgba(34,48,64,.9);color:#e3ecf4;font-size:8.5px;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.pocket-holder[data-state=open] .pocket-toggle:hover{background:rgba(48,66,88,.96)}
+.pocket-holder[data-state=collapsed] .pocket-toggle{color:rgba(240,246,252,.85);font-size:8.5px}
+/* Trails and vectors (owner, 2026-12-27): subtle, not overwhelming. */
+.trails{position:absolute;z-index:1;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.trails .tail{fill:none;stroke:#dfe7ef;stroke-opacity:.22;stroke-width:1;stroke-linecap:round;stroke-linejoin:round}
+.trails .vel{fill:none;stroke:var(--brass);stroke-opacity:.5;stroke-width:1;stroke-linecap:round;stroke-linejoin:round}
+.trails .vec{font:400 9px ui-monospace,"SF Mono",Menlo,monospace;fill:#dfe7ef;fill-opacity:.42;letter-spacing:.02em}
+
+/* The glove's hold: a ring fills under the pointer; let go first and nothing is flagged. */
+.flag-hold{position:fixed;z-index:40;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;pointer-events:none;
+  background:conic-gradient(var(--flag-red,#e05a4f) calc(var(--fill,0) * 1turn),transparent 0);
+  -webkit-mask:radial-gradient(circle,transparent 9px,#000 10px);mask:radial-gradient(circle,transparent 9px,#000 10px);opacity:.85}
+.flag-hold.meh{--flag-red:#e3b341}
+@property --fill{syntax:"<number>";inherits:false;initial-value:0}
+.flag-hold.filling{animation:flag-fill var(--hold) linear forwards}
+@keyframes flag-fill{to{--fill:1}}
+.flag-hold[hidden],.gesture-said[hidden]{display:none}
+/* What a gesture did, said once beside the pointer. */
+.gesture-said{position:fixed;z-index:40;transform:translate(14px,-22px);pointer-events:none;
+  font:400 10px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;color:#dfe7ef;opacity:.7}
+
+/* The meter: what a frame costs, at the top in the middle, where nothing else sits (at the foot
+   the time bar covered it: owner, 2026-12-27, "there's no frame per second"); amber under 50 fps. */
+.meter{position:fixed;z-index:40;left:50%;top:8px;transform:translateX(-50%);display:flex;gap:10px;pointer-events:none;
+  padding:3px 10px;border-radius:7px;background:rgba(14,18,25,.55);
+  font:400 10.5px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em;color:#dfe7ef;opacity:.8}
+.meter .low{color:#e3b341;opacity:1}
+.meter[hidden]{display:none}
+
+/* The glove's card: bottom left, small; dragged by its title, folded to the title alone. */
+.glove-hint{position:fixed;left:16px;bottom:96px;z-index:35;max-width:290px;padding:6px 10px 8px;border-radius:9px;background:rgba(14,18,25,.72);box-shadow:inset 0 0 0 1px var(--edge);pointer-events:auto}
+.glove-hint .hint-head{display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:grab;user-select:none;
+  font:400 9.5px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.14em;text-transform:uppercase;color:rgba(220,228,238,.55)}
+.glove-hint .hint-head:active{cursor:grabbing}
+.glove-hint .hint-fold{border:0;background:none;color:rgba(220,228,238,.7);font:400 14px/1 ui-monospace,monospace;padding:0 2px;cursor:pointer}
+.glove-hint .hint-body{margin-top:4px}
+.glove-hint.folded .hint-body{display:none}
+.glove-hint p{margin:2px 0;font:italic 400 12px/1.35 var(--serif);color:rgba(232,226,210,.82)}
+.glove-hint p:last-child{font-size:11px;color:rgba(220,228,238,.5)}
+
+/* The planes stack (glove G4): in the glove's card, under its hints, and still there folded. */
+.planes-stack[hidden]{display:none}
+.planes-stack{margin-top:6px;padding-top:5px;border-top:1px solid var(--edge);font:400 10px ui-monospace,SFMono-Regular,Menlo,monospace;color:#dfe7ef}
+.planes-stack .stack-head{letter-spacing:.14em;text-transform:uppercase;font-size:9px;opacity:.5;margin-bottom:3px}
+.planes-stack .stack-row{display:flex;align-items:center;gap:8px;padding:1px 4px;border-radius:5px;opacity:.75}
+.planes-stack .stack-row.empty{opacity:.4}
+.planes-stack .stack-row.here{opacity:1;box-shadow:inset 0 0 0 1px var(--brass)}
+.planes-stack .stack-row.off .stack-name{text-decoration:line-through}
+.planes-stack .stack-name{flex:1}
+.planes-stack .stack-count{opacity:.8}
+.planes-stack .stack-eye{border:0;background:none;color:inherit;font:inherit;padding:0 2px;cursor:pointer}
+
+/* The speed test: its button in the meter, its card under it (speed-test.ts). */
+.meter .meter-read{display:flex;gap:12px}
+.meter .meter-test{pointer-events:auto;border:0;border-left:1px solid var(--edge);background:none;color:var(--brass);font:inherit;padding:0 0 0 10px;cursor:pointer}
+.meter .meter-test:disabled{opacity:.5;cursor:default}
+.speed-card{position:fixed;z-index:40;left:50%;top:36px;transform:translateX(-50%);max-width:min(640px,92vw);padding:8px 12px 10px;border-radius:9px;
+  background:rgb(14,18,25);box-shadow:inset 0 0 0 1px var(--edge),0 8px 30px rgba(0,0,0,.5);font:400 11px ui-monospace,SFMono-Regular,Menlo,monospace;color:#dfe7ef}
+.speed-card[hidden]{display:none}
+.speed-card p{margin:2px 0 6px;font:italic 400 13px/1.4 var(--serif);color:rgba(232,226,210,.92)}
+.speed-card pre{margin:0 0 8px;white-space:pre-wrap;font:inherit;line-height:1.5}
+.speed-card .speed-close{position:absolute;right:6px;top:4px;border:0;background:none;color:inherit;font:14px/1 inherit;cursor:pointer}
+.speed-card .speed-copy{border:1px solid var(--edge);background:none;color:var(--brass);font:inherit;padding:2px 10px;border-radius:5px;cursor:pointer}

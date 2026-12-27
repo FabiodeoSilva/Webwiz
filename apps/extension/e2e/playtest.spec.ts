@@ -6,6 +6,14 @@ import { articleUrl, expect, gameStatus, test, toggleGame } from "./fixtures";
 
 const TOASTER = articleUrl("Toaster");
 
+/** A glove press held still until it flags (a quick click flags nothing: owner, 2026-12-27). */
+const holdAt = async (page: import("@playwright/test").Page, x: number, y: number) => {
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.waitForTimeout(600);
+  await page.mouse.up();
+};
+
 test("the tuning panel switches the preset live, and the game leaves its keys alone", async ({ context, serviceWorker }) => {
   const page = await context.newPage();
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -87,11 +95,21 @@ test("the private physics lab: one walk of sections, checks on the sky, the glas
   await expect(page.locator("p", { hasText: /^START$/ })).toHaveCount(0);
   const sand = await page.evaluate(() => { const r = document.getElementById("lab-start")!.getBoundingClientRect(); return { x: r.left + scrollX, y: r.bottom + scrollY }; });
   await expect.poll(async () => { const w = (await status())!.wizard; return w.onGround && Math.abs(w.y + 44 - sand.y) < 3 && Math.abs(w.x - sand.x) < 3; }).toBe(true); // 44: his box (WIZARD_SIZE.h)
+  // Decor has no bodies (ADR-031): no solid as tall as the night. One was (the sky's svg, scanned as
+  // the page around the article), and inside it he could never stand up from a crouch (owner, 2026-12-27).
+  const tallSolids = await page.evaluate(() => (globalThis as unknown as { __webwizGame: { level(): { solids: { h: number }[] } } }).__webwizGame.level().solids.filter((o) => o.h > 600).length);
+  expect(tallSolids).toBe(0);
+  const standing = (await status())!.wizard.y;
+  await page.keyboard.down("c");
+  await expect.poll(async () => (await status())!.wizard.y).toBeGreaterThan(standing + 10); // crouched: his top comes down
+  await page.keyboard.up("c");
+  await expect.poll(async () => (await status())!.wizard.y).toBe(standing); // and up again on open sand
   // One walk (owner, 2026-12-27): every section side by side, a faint beacon at each start rising
   // from below the sand, no walls; each section's checks written on its own sky.
   const sections = await page.locator("#rooms li").count();
   expect(sections).toBe(15);
-  await expect(page.locator(".beacon")).toHaveCount(sections);
+  // Decor on the Back plane, with the sky (ADR-031): behind the page, so never a wall in his way.
+  await expect(page.locator("#decor .beacon")).toHaveCount(sections);
   await expect(page.locator(".skylist")).toHaveCount(sections);
   await expect(page.locator("[data-specimen^=wall-]")).toHaveCount(0);
   const room = (await page.locator("#decor").boundingBox())!;
@@ -182,7 +200,7 @@ test("the private physics lab: one walk of sections, checks on the sky, the glas
   await page.locator(".itab[data-tab=lab]").click();
   await row("quiet").locator("button[data-value=off]").click();
   await expect(page.locator("html")).not.toHaveClass(/quiet/);
-  await expect(page.locator("#set-count")).toHaveText("35 settings · 2 changed · 2 proposed");
+  await expect(page.locator("#set-count")).toHaveText("44 settings · 2 changed · 2 proposed");
   await page.locator("#report").dispatchEvent("click"); // the test sheet is in the pocket; the text is what matters
   const text = (await page.locator("#report").getAttribute("data-text"))!;
   expect(text).toContain("Settings in use\n   Height: 2.00 m\n   Quiet bench: Off");
@@ -197,6 +215,29 @@ test("the private physics lab: one walk of sections, checks on the sky, the glas
   await row("runSpeed").locator("input").fill("400");
   await expect.poll(async () => (await status())?.tuning.runSpeed).toBe(400);
   await expect(page.locator(".skylist[data-section=moves] li").first().locator(".t")).toContainText("runs at 3.18 m/s");
+  // The camera on the sheet (owner, 2026-12-27): Look's Camera group, with the shipped values notched.
+  await page.locator(".itab[data-tab=look]").click();
+  await expect(row("cam_followAt").locator(".vbox")).toHaveText("40%");
+  await expect(row("cam_springOmega").locator(".vbox")).toHaveText("8.0/s");
+  // One glass at a time: the pocket is folded to its lip while the tray is out.
+  await expect(page.locator("#pocket")).toHaveAttribute("data-state", "collapsed");
+  // The meter at the screen's foot: frames, the worst frame, and what can cost one.
+  await expect(page.locator("#meter")).toContainText(/\d+ fps/);
+  await expect(page.locator("#meter")).toContainText(/\d+\.\d ms worst frame/);
+  await expect(page.locator("#meter")).toContainText(/\d+ bodies.*\d+ asleep.*\d+ moving.*\d+ live words.*\d+ drawn/);
+  // No bugs or spiders in the lab, unless World's switch brings them.
+  expect((await status())!.tuning.bugMax).toBe(0);
+  expect((await status())!.tuning.spiderMax).toBe(0);
+  await page.locator(".itab[data-tab=world]").click();
+  await row("bugs").getByRole("radio", { name: "On" }).click();
+  await expect.poll(async () => (await status())?.tuning.bugMax).toBeGreaterThan(0);
+  await row("bugs").getByRole("radio", { name: "Off" }).click();
+  await expect.poll(async () => (await status())?.tuning.bugMax).toBe(0);
+  // What fell behind the page: seen through holes, or whole (World's Planes); the choice rides in the URL.
+  await expect(row("seeBehind").getByRole("radio", { name: "Through holes" })).toHaveAttribute("aria-checked", "true");
+  await row("seeBehind").getByRole("radio", { name: "Seen whole" }).click();
+  await expect.poll(() => page.url()).toContain("seeBehind%3Awhole");
+  await row("seeBehind").getByRole("radio", { name: "Through holes" }).click();
   await page.locator("#tray-close").click();
   await expect(page.locator("#tray")).toBeHidden();
   const before = (await status())!.wizard.x;
@@ -223,9 +264,38 @@ test("the private physics lab: one walk of sections, checks on the sky, the glas
   await expect.poll(async () => { const x = (await status())!.wizard.x; const still = x === lastX; lastX = x; return still; }, { intervals: [200] }).toBe(true);
   await expect.poll(async () => (await status())?.targeting.outline?.of ?? "").toBe("word");
   const aimed = (await status())!.targeting.selected!.name;
+  // The size tag is off unless asked for (owner, 2026-12-27: it was "over everything"); Look turns it on.
+  await expect(page.locator("#tag")).toBeHidden();
+  await page.locator("#tab-settings").click();
+  await page.locator(".itab[data-tab=look]").click();
+  await row("tag").getByRole("radio", { name: "On" }).click();
+  await page.locator("#tray-close").click();
   await expect(page.locator("#tag")).toBeVisible();
   await expect(page.locator("#tag-name")).toHaveText(aimed);
   await expect(page.locator("#tag-stats")).toContainText(/\d\.\d\d × \d\.\d\d m/);
+  // With the glove on, a click on that word, in his reach, flags it: the game's reach ring never
+  // sees the click, so nothing is grabbed, and Escape in the note doesn't open the game's menu.
+  {
+    const box = (await status())!.targeting.outline!.box;
+    const scroll = await page.evaluate(() => ({ x: scrollX, y: scrollY }));
+    await page.keyboard.press("g");
+    await holdAt(page, box.x + box.w / 2 - scroll.x, box.y + box.h / 2 - scroll.y);
+    await expect(page.locator("#flag-note")).toBeFocused();
+    // Escape on a new, empty flag takes it back (a flag planted by mistake); the game's menu stays shut.
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#flag-card")).toBeHidden();
+    await page.waitForTimeout(300);
+    const s = (await status())!;
+    expect(s.props.props.filter((p) => p.phase === "reaching" || p.phase === "carried")).toEqual([]);
+    expect(s.menu ?? null).toBeNull();
+    expect(new URL(page.url()).searchParams.get("flags") ?? "").toBe("");
+    // Enter keeps one.
+    await holdAt(page, box.x + box.w / 2 - scroll.x, box.y + box.h / 2 - scroll.y);
+    await expect(page.locator("#flag-note")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => new URL(page.url()).searchParams.get("flags") ?? "").toMatch(/^words~\d+~1~\d+~\d+~(prop|el|pt)/);
+    await page.keyboard.press("g");
+  }
   // What he picks up has its own box, in brass, that follows it; a kick frees more.
   await page.keyboard.press("e");
   await expect.poll(() => page.locator("#hitboxes rect.live").count(), { timeout: 5000 }).toBeGreaterThanOrEqual(1);
@@ -262,6 +332,181 @@ test("the private physics lab: one walk of sections, checks on the sky, the glas
   await expect(page.locator("#mw-content-text script")).toHaveCount(0);
   await expect(page.locator("#pocket")).toBeHidden();
   await expect.poll(async () => (await status())?.scan.complete ?? false, { timeout: 20_000 }).toBe(true);
+});
+
+test("the lab's glove: time stops and steps, a held press flags the part of Jay under it, and the flag rides in the URL, the sheet and the report", async ({ context, serviceWorker }) => {
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const id = new URL(serviceWorker.url()).host;
+  type G = import("../lib/game-instance").GameInstance;
+  const status = () => page.evaluate(() => (globalThis as unknown as { __webwizGame?: G }).__webwizGame?.status() ?? null);
+  const scale = () => page.evaluate(() => (globalThis as unknown as { __webwizGame?: G }).__webwizGame?.timeScale?.() ?? null);
+  await page.goto(`chrome-extension://${id}/options.html`);
+  await expect.poll(async () => { const s = await status(); return !!s && s.scan.total > 0 && s.scan.scanned === s.scan.total; }, { timeout: 15_000 }).toBe(true);
+
+  // Z stops the game's time: no steps while stopped, however long; period lives exactly one.
+  await page.keyboard.down("d");
+  await page.waitForTimeout(300);
+  await page.keyboard.up("d");
+  await page.keyboard.press("x"); // a kick, for the record
+  await page.waitForTimeout(500);
+  await page.keyboard.press("z");
+  expect(await scale()).toBe(0);
+  await expect(page.locator(".bench-stop")).toHaveAttribute("aria-pressed", "true");
+  const stopped = (await status())!.steps;
+  await page.waitForTimeout(400);
+  expect((await status())!.steps).toBe(stopped);
+  await page.keyboard.press("Period");
+  await expect.poll(async () => (await status())!.steps).toBe(stopped + 1);
+  await page.waitForTimeout(200);
+  expect((await status())!.steps).toBe(stopped + 1);
+
+  // G puts the glove on; over Jay it names the part of him under it, and his motion.
+  await page.keyboard.press("g");
+  await expect(page.locator("html")).toHaveClass(/glove-worn/);
+  const head = await page.evaluate(() => {
+    const g = (globalThis as unknown as { __webwizGame: G }).__webwizGame, w = g.status().wizard;
+    for (let dy = -200; dy < -100; dy += 4) for (let dx = 0; dx < 70; dx += 4) {
+      const x = w.x - scrollX + dx, y = w.y + 44 - scrollY + dy, j = g.jayAt!(x, y);
+      if (j?.parts.at(-1) === "head") return { x, y, parts: j.parts };
+    }
+    return null;
+  });
+  expect(head, "a point on his head").not.toBeNull();
+  // Naming the part under the glove reads pixels: never from his own canvas, read back from the GPU
+  // on every move (owner, 2026-12-27: Chrome's "willReadFrequently" warning, and a slow lab).
+  await page.evaluate(() => {
+    const reads: boolean[] = [];
+    (globalThis as unknown as { __reads: boolean[] }).__reads = reads;
+    const read = CanvasRenderingContext2D.prototype.getImageData;
+    CanvasRenderingContext2D.prototype.getImageData = function (this: CanvasRenderingContext2D, ...a: Parameters<typeof read>) { reads.push(this.canvas.isConnected); return read.apply(this, a); };
+  });
+  for (let i = 0; i < 12; i++) { await page.mouse.move(head!.x + (i % 3), head!.y + (i % 2)); await page.waitForTimeout(30); }
+  await page.mouse.move(head!.x, head!.y);
+  await expect(page.locator("#glove-read")).toContainText("Jay's");
+  const reads = await page.evaluate(() => (globalThis as unknown as { __reads: boolean[] }).__reads);
+  expect(reads.length, "the glove read what is under it").toBeGreaterThan(0);
+  expect(reads.filter((onPage) => onPage), "never read from a canvas on the page").toEqual([]);
+  await expect(page.locator("#glove-read")).toContainText("head");
+  await expect(page.locator("#glove-hint")).toContainText("Shift and hold: a yellow flag"); // what the glove does
+  await expect(page.locator("#measure-read")).toBeHidden(); // the glove, not the measure
+  // A quick click flags nothing (it says to hold); a press held still flags it, with a note,
+  // and the game never sees the press (nothing reached for).
+  await page.mouse.click(head!.x, head!.y);
+  await expect(page.locator("#gesture-said")).toHaveText("Hold to flag");
+  await expect(page.locator("#glove-layer .pin")).toHaveCount(0);
+  await page.waitForTimeout(400); // not a double-click
+  await holdAt(page, head!.x, head!.y);
+  await expect(page.locator("#flag-note")).toBeFocused();
+  await page.keyboard.type("his ear leaves his head ~ at 100%, why?");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#flag-card")).toBeHidden();
+  await expect(page.locator("#flag-note")).not.toBeFocused(); // the keys are the bench's again
+  expect((await status())!.props.props.filter((p) => p.phase === "reaching" || p.phase === "carried")).toEqual([]);
+  await expect(page.locator("#glove-layer .pin.bug")).toHaveCount(1); // a plain click: red, a bug
+  await expect.poll(() => new URL(page.url()).searchParams.get("flags") ?? "").toMatch(new RegExp(`^moves~${stopped + 1}~0~\\d+~\\d+~jay:[a-zA-Z.]*head:.*~r$`));
+  // Shift-click: yellow, not happy. Its card takes it away again.
+  await page.keyboard.down("Shift");
+  await holdAt(page, 560, 470); // open sky, clear of the sky list's buttons
+  await page.keyboard.up("Shift");
+  await expect(page.locator("#flag-card .level.meh")).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.type("too far");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#glove-layer .pin.meh")).toHaveCount(1);
+  await expect.poll(() => (new URL(page.url()).searchParams.get("flags") ?? "").split(",").length).toBe(2);
+  const pin = await page.locator("#glove-layer .pin.meh .pennant").boundingBox();
+  await page.mouse.click(pin!.x + 3, pin!.y + pin!.height / 2);
+  await expect(page.locator("#flag-note")).toHaveValue("too far");
+  await page.locator("#flag-card .remove").click();
+  await expect(page.locator("#glove-layer .pin")).toHaveCount(1);
+  await expect.poll(() => (new URL(page.url()).searchParams.get("flags") ?? "").split(",").length).toBe(1);
+  // Gestures (owner, 2026-12-27): stopped, a swipe right is one step; then faster, slower; a
+  // double-click starts and stops time. None of them flags anything.
+  {
+    const swipe = async (x0: number, x1: number) => { await page.mouse.move(x0, 470); await page.mouse.down(); for (let i = 1; i <= 8; i++) await page.mouse.move(x0 + ((x1 - x0) * i) / 8, 470 + (i % 2)); await page.mouse.up(); };
+    const scale = () => page.evaluate(() => (globalThis as unknown as { __webwizGame: import("../lib/game-instance").GameInstance }).__webwizGame.timeScale!());
+    const steps = (await status())!.steps;
+    await swipe(500, 640);
+    await expect(page.locator("#gesture-said")).toHaveText("One step");
+    await expect.poll(async () => (await status())!.steps).toBe(steps + 1);
+    expect(await scale()).toBe(0);
+    await page.waitForTimeout(400);
+    await swipe(640, 500); // slower than stopped: still stopped
+    expect(await scale()).toBe(0);
+    await page.mouse.dblclick(560, 470);
+    await expect.poll(scale).toBe(1);
+    await page.waitForTimeout(400);
+    await swipe(640, 500);
+    await expect.poll(scale).toBe(0.5);
+    await expect(page.locator("#gesture-said")).toHaveText("½ ×");
+    await page.waitForTimeout(400);
+    await page.mouse.dblclick(560, 470);
+    await expect.poll(scale).toBe(0);
+    await expect(page.locator("#glove-layer .pin")).toHaveCount(1);
+  }
+  // On the sheet, and in the report.
+  await page.locator("#pocket-toggle").click();
+  await expect(page.locator("#sheet-flags li.flag.bug")).toHaveCount(1);
+  await expect(page.locator("#sheet-flags li .line")).toContainText("his ear leaves his head ~ at 100%, why?");
+  await expect(page.locator("#sheet-flags li .line")).toContainText(`step ${stopped + 1}, time stopped`);
+  // And the scene around him: what he stands on, his last kick, his head over the last two seconds.
+  await expect(page.locator("#sheet-flags li .scene")).toContainText("around him: in no block; on a painted block; kicked "); // the lab's sand is painted stone
+  await expect(page.locator("#sheet-flags li .scene")).toContainText(/head turned \d+° in all \(from -?\d+° to -?\d+°\) over steps \d+–\d+/);
+  await page.locator("#report").click();
+  await expect.poll(() => page.locator("#report").getAttribute("data-text")).toContain("⚑ 1 · red · a bug · Jay's");
+  // Read back from the URL after a reload.
+  await page.reload();
+  await expect.poll(async () => { const s = await status(); return !!s && s.scan.total > 0; }, { timeout: 15_000 }).toBe(true);
+  await expect(page.locator("#glove-layer .pin")).toHaveCount(1);
+  await expect(page.locator("#sheet-flags li .line")).toContainText("his ear leaves his head");
+  await expect(page.locator("#sheet-flags li .scene")).toContainText("kicked ");
+  // × on the sheet takes it away.
+  await page.locator("#pocket-toggle").click();
+  await page.locator("#sheet-flags li .x").click();
+  await expect(page.locator("#glove-layer .pin")).toHaveCount(0);
+  await expect(page.locator("#sheet-flags li.none")).toHaveCount(1);
+  await expect.poll(() => new URL(page.url()).searchParams.get("flags")).toBeNull();
+  // A fresh page: time goes, the glove is on its hook; on and off again, and the mouse measures again.
+  expect(await scale()).toBe(1);
+  await expect(page.locator("html")).not.toHaveClass(/glove-worn/);
+  await page.keyboard.press("g");
+  await expect(page.locator("html")).toHaveClass(/glove-worn/);
+  await page.keyboard.press("g");
+  await expect(page.locator("html")).not.toHaveClass(/glove-worn/);
+  await page.mouse.move(700, 400);
+  await page.mouse.move(705, 405);
+  await expect(page.locator("#measure-read")).toBeVisible();
+  await expect(page.locator("#glove-read")).toBeHidden();
+});
+
+test("the lab's letters: one a in each size on the sand, and a kicked one leaves a faint trail with its speed, heading and acceleration", async ({ context, serviceWorker }) => {
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const status = () => page.evaluate(() => (globalThis as unknown as { __webwizGame?: import("../lib/game-instance").GameInstance }).__webwizGame?.status() ?? null);
+  await page.goto(`chrome-extension://${new URL(serviceWorker.url()).host}/options.html?chamber=text`);
+  await expect.poll(async () => { const s = await status(); return !!s && s.scan.total > 0 && s.scan.scanned === s.scan.total; }, { timeout: 15_000 }).toBe(true);
+  // Seven sizes, small to large, each standing on the sand (owner, 2026-12-27).
+  const letters = page.locator("[data-specimen^=letter-]");
+  await expect(letters).toHaveCount(7);
+  const sizes = await letters.evaluateAll((els) => els.map((e) => Number.parseFloat(getComputedStyle(e).fontSize)));
+  expect(sizes).toEqual([...sizes].sort((a, b) => a - b));
+  // No trail while nothing moves; kick along the row until something flies.
+  await expect(page.locator("#trails .tail")).toHaveCount(0);
+  // A small letter's flight is short: every frame, keep the first trail's words seen.
+  await page.evaluate(() => {
+    const w = window as unknown as { seenVec?: string };
+    const look = () => { const v = document.querySelector("#trails .vec"); if (v && !w.seenVec) w.seenVec = v.textContent ?? ""; requestAnimationFrame(look); };
+    requestAnimationFrame(look);
+  });
+  await expect.poll(async () => {
+    await page.keyboard.down("d"); await page.waitForTimeout(150); await page.keyboard.up("d");
+    await page.keyboard.press("x");
+    await page.waitForTimeout(300);
+    return page.evaluate(() => (window as unknown as { seenVec?: string }).seenVec ?? "");
+  }, { timeout: 12_000, intervals: [0] }).toMatch(/^\d+\.\d\d m\/s · -?\d+° · a \d+\.\d m\/s²$/);
+  // Settled again, the trails go.
+  await expect(page.locator("#trails .tail")).toHaveCount(0, { timeout: 10_000 });
+  expect((await status())!.props.props.length).toBeGreaterThan(0);
 });
 
 test("B3: a heading too heavy to lift strains while E is held, doesn't move, and the strain is gone within 300 ms of letting go", async ({ context, serviceWorker }) => {
@@ -307,3 +552,28 @@ test("the grab cue picker opens with a mouse click on the article, and the game 
   await page.keyboard.press("Enter");
   await expect.poll(cue).toBe("liquid");
 });
+
+test("the lab's speed test: each part of the scene off in turn, a verdict to copy, and everything back as it was", async ({ context, serviceWorker }) => {
+  // Owner, 2026-12-27: "It's still very slow. It's 30 frames per second" (measured on their machine, not ours).
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  type G = import("../lib/game-instance").GameInstance;
+  await page.goto(`chrome-extension://${new URL(serviceWorker.url()).host}/options.html`);
+  await expect.poll(() => page.evaluate(() => { const s = (globalThis as unknown as { __webwizGame?: G }).__webwizGame?.status(); return !!s && s.scan.scanned === s.scan.total && s.scan.total > 0; }), { timeout: 15_000 }).toBe(true);
+  await page.locator("#speed-test").click();
+  await expect(page.locator("#speed-card")).toContainText("Testing");
+  await expect(page.locator("#speed-card pre")).toContainText("Nothing of ours drawn", { timeout: 30_000 });
+  const lines = (await page.locator("#speed-card pre").textContent())!.split("\n");
+  expect(lines).toHaveLength(10); // the machine, eight passes, the verdict
+  for (const l of lines.slice(1, 9)) expect(l).toMatch(/\d+ fps · +\d+% slow frames · game \d+(\.\d)? ms$/);
+  expect(lines[9]).toMatch(/fps/);
+  await expect(page.locator(".speed-verdict")).toHaveText(lines[9]!);
+  // Put back: the sky drawn, the game's layers shown, no style of the test left.
+  await expect(page.locator("svg.sky")).toBeVisible();
+  expect(await page.evaluate(() => (globalThis as unknown as { __webwizGame: G }).__webwizGame.layerHosts!().map((h) => getComputedStyle(h).visibility))).toEqual(["visible", "visible"]);
+  expect(await page.evaluate(() => [...document.head.querySelectorAll("style")].some((s) => (s.textContent ?? "").includes("display: none !important")))).toBe(false);
+  await page.locator(".speed-close").click();
+  await expect(page.locator("#speed-card")).toBeHidden();
+  await page.close();
+});
+

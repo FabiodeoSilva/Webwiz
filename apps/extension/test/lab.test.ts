@@ -128,4 +128,17 @@ describe("private physics laboratory", () => {
       expect(host.textContent).not.toContain("missing:");
     }
   });
+  it("keeps what moves out of the sky's big drawing: twinkles and wind are in the small layer over it, clear of the dunes", () => {
+    // In the sky itself each twinkle repainted all of it, every frame (owner, 2026-12-27: a slow lab).
+    const host = document.createElement("div");
+    const t = (k: string) => (messages as Record<string, { message: string }>)[k]?.message ?? k;
+    renderSky(host, { x: ROOM.x, width: 9000, floor: ROOM.floor, height: 700, pxPerMetre: 60, unit: "m", sections: 9 }, 7, t);
+    const sky = host.querySelector("svg.sky")!, live = host.querySelector("svg.sky-live")!;
+    expect(sky.nextElementSibling).toBe(live);
+    expect(sky.querySelectorAll(".tw, .wind")).toHaveLength(0);
+    expect(live.querySelectorAll(".tw").length).toBeGreaterThan(20);
+    expect(live.querySelectorAll(".wind").length).toBeGreaterThan(0);
+    expect(live.querySelectorAll("*").length).toBeLessThan(sky.querySelectorAll("*").length / 5);
+    for (const c of live.querySelectorAll("circle")) expect(Number(c.getAttribute("cy"))).toBeLessThan(ROOM.floor - 150);
+  });
 });

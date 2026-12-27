@@ -12,6 +12,9 @@ export type Outline = {
   show(box: OutlineBox | null): void;
   /** Picks the cue's look (playtest builds). */
   setStyle(style: CueStyle): void;
+  /** The game's time rate and one step (playtest builds: the lab). */
+  setRate(rate: number): void;
+  step(ms: number): void;
   readonly style: CueStyle;
   destroy(): void;
 };
@@ -21,6 +24,8 @@ export const createOutline = (layer: DocumentLayer, style?: CueStyle): Outline =
   return {
     show: (b) => cue.show(b),
     setStyle: (s) => cue.setStyle(s),
+    setRate: (r) => cue.setRate(r),
+    step: (ms) => cue.step(ms),
     get style() { return cue.style; },
     destroy: () => cue.destroy(),
   };

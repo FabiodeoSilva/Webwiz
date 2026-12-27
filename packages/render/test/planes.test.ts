@@ -17,6 +17,20 @@ const setup = () => {
 };
 
 describe("ADR-031: drawing the planes", () => {
+  it("the lab's view behind the page: Back seen whole while on, and the holes' clip again when off", () => {
+    const { stage } = setup();
+    stage.setHoles([{ x: 500, y: 996, w: 60, h: 18 }]);
+    const holes = stage.back.style.clipPath;
+    stage.seeBehind(true);
+    expect(stage.back.style.clipPath).toBe("none");
+    stage.setHoles([]); // holes heal while it's on: still whole
+    expect(stage.back.style.clipPath).toBe("none");
+    stage.seeBehind(false);
+    expect(stage.back.style.clipPath).toBe(NO_HOLES_CLIP);
+    stage.setHoles([{ x: 500, y: 996, w: 60, h: 18 }]);
+    expect(stage.back.style.clipPath).toBe(holes);
+  });
+
   it("PL6: a view in Back moves behind everything, and is seen only through the open holes", () => {
     const { layer, stage, view } = setup();
     expect(stage.back.style.clipPath, "no hole: nothing of Back shows").toBe(NO_HOLES_CLIP);

@@ -79,6 +79,10 @@ export type Reactions = {
   active(): number;
   /** Effect elements in the layer now (playing or hidden). */
   count(): number;
+  /** The game's time rate (playtest builds: the lab's slow motion; 0 holds every effect where it is). */
+  setRate(rate: number): void;
+  /** Moves held effects on by `ms` (the lab's one step). */
+  step(ms: number): void;
   destroy(): void;
 };
 
@@ -90,6 +94,7 @@ export const createReactions = (layer: DocumentLayer, max: number, reducedMotion
   type Slot = { el: HTMLElement; anim: Animation | null; startedAt: number };
   const pool: Slot[] = [];
   let plays = 0; // orders the slots by when they started
+  let rate = 1;
 
   const end = (slot: Slot) => {
     slot.anim?.cancel();
@@ -130,6 +135,7 @@ export const createReactions = (layer: DocumentLayer, max: number, reducedMotion
         return;
       }
       const anim = s.el.animate(frames, { duration: REACTION_MS, easing: "ease-out", fill: "forwards" });
+      anim.playbackRate = rate;
       s.anim = anim;
       anim.onfinish = () => {
         if (s.anim === anim) end(s);
@@ -137,6 +143,13 @@ export const createReactions = (layer: DocumentLayer, max: number, reducedMotion
     },
     active: () => pool.filter((s) => !s.el.hidden).length,
     count: () => pool.length,
+    setRate(r) {
+      rate = Number.isFinite(r) ? Math.min(1, Math.max(0, r)) : 1;
+      for (const s of pool) if (s.anim) s.anim.playbackRate = rate;
+    },
+    step(ms) {
+      for (const s of pool) if (s.anim && typeof s.anim.currentTime === "number") s.anim.currentTime += ms;
+    },
     destroy: () => {
       for (const s of pool) {
         s.anim?.cancel();

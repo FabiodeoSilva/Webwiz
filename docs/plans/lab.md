@@ -34,7 +34,7 @@ The owner approved draft 9, then asked to bring it closer to draft 1 (2026-12-27
 This replaces the rooms, the panel, the checks line and the Defaults section above; what is not named here stays as described.
 
 - **One walk.** Every section stands side by side on one floor (`lib/lab-chambers.ts`: `ROOM.width` 1000 px a section, `sectionX`, `sectionAt`, `renderWalk`). There are no walls; the camera follows Jay along it. Movement comes first: *Moving* (open sand, a low stone to crouch under, a low and a high step) and *Walls and ledges* (a pillar, a high step, a shelf to catch).
-- **Beacons.** A faint cream line at each section's start, rising from the foot of the page (below the sand) into the night, with the section's number and name at its foot in the sand. The section Jay stands in is the one the list, the sheet and the readings follow.
+- **Beacons.** A faint cream line at each section's start, rising from the foot of the page (below the sand) into the night, with the section's number and name at its foot in the sand. They are decor, so they sit on the Back plane (ADR-031: decor has no bodies), drawn with the sky behind the page; a painted box in the page around the article would be a wall (ADR-024, decision 6). The section Jay stands in is the one the list, the sheet and the readings follow.
 - **The sky.** One night over the whole walk, one constellation over each section; the moon is in its own layer, fixed to the screen, because it is far away.
 - **Checks on the sky.** Each section's checks are written in its sky in the sky's own italic hand: the next step's method, then each check with its reading and *Pass* / *Fail* to click. A judged check is struck through and shows its verdict. The list is clipped where the section list ends.
 - **Measured checks.** Each check is a statement with its pass mark, and the marks that come from settings are quoted from the settings in use ("He walks at 1.75 m/s, and runs at 2.31 m/s once D is held for 0.40 s"; "A held jump rises 0.94 m", from jump speed²/2g on Jay's scale). What the owner describes rather than passes or fails is marked as a question (`?`). Each section has a hypothesis (`labHyp_<id>`).
@@ -61,9 +61,68 @@ The stages below carry this out; B1 to B3 come before L2's sliders.
 
 1. **L1, the look and the rooms (this PR).** One room per page; the backdrop; the room list; the tag; the panel with the grab cue and the readout; named checks in the URL; the keys card; every word in the locale file. A new first room, "Kicking words": lone words on the sand and a paragraph on a plinth.
 2. **L2, Jay's controls.** His tuning on sliders (five ticks, the default notch in the groove, double-click or 0 to reset, a hint on hover), wired through a lab-only `tune` on the game instance; the time scale as a detent slider (1, ½, ¼, ⅒, paused); tags on specimens ("breaks at 57 N").
-3. **L3, the glove.** Mouse physics through the same matter path as Jay, lab only. If any of it would reach the game, it goes to the architect first.
+3. **L3, the glove** (owner, 2026-12-27: "the gloves can do much more than just grabbing and throwing"). The mouse puts it on at its hook and hangs it back up; while it hangs, the mouse measures as before. Lab only; anything that would reach the game goes to the architect first.
+   - **G1, stop time and flag.** Time at 1, ½, ¼, ⅒ or stopped, and one frame at a time while stopped (B3), through a playtest-only time scale on the game instance. Z stops and starts time, and period (.) steps one frame; the bench bar at the foot of the screen holds the scale. G (or the hook in the sky) puts the glove on; with it on, a click flags what is under it, read from playtest-only, read-only calls on the game instance (`jayAt`, `jayAngles`) and the status:
+     - a part of Jay, as drawn (26 parts, from the hat's star to a foot), with the parts it is in; and the motion he is in and how far into it;
+     - a piece or prop: what it is, its phase (resting, flying, carried), its speed and spin, and whether it overlaps a solid or another body (clipping);
+     - an element: the section's specimen, or the point on the page.
+     - the scene around him (owner, 2026-12-27: does it know he is inside the paragraph, that he kicked the letters he walks on?): the lab records Jay every step for the last two seconds, in memory only (his motion, contact, and drawn head and lean angles), and a flag keeps what his body is in, what he stands on (by kind and count), what else touches him, how long since his last kick, how far his head turned in all over those two seconds (its least and most angle, and the steps), and his motions in order. The ghost runs (ADR-021) can't do this: 10 positions a second, no pose, and off in the lab.
+     A flag is a pin where it was placed, with an optional note. It carries the section, the frame, the time scale and the scene, and goes on the test sheet, in the report and in the URL (`flags=`); the lab still saves nothing.
+     Flags come in two colours (owner, 2026-12-27): red, a bug to fix first (a click), and yellow, not happy with it (Shift-click). Clicking a pin opens its card: change the colour or the note, or remove it; the sheet's list has a × on each flag too. The colour rides in the URL as a ninth field (`r` or `y`; older eight-field flags read as red). While the glove is on, a hint above the bench bar says what it does, and that grabbing, throwing and cutting come next.
+   - **G2, grab and throw.** The glove picks up pieces and props through the same matter path as Jay, carries them with the mouse and throws them with the mouse's speed, at Jay too; a hit on him is felt through the game's own hit reactions.
+   - **G4, the planes** (owner, 2026-12-27). A depth stack outside the glass pocket, on the right edge under its lip: the six planes of ADR-031 as thin panes seen edge-on, the camera's side on top (Screen, Fore, Near, Play, Far, Back), Play a little wider as the page's own plane. Each pane has an eye switch to hide or show what is drawn in it (drawing only: the physics goes on), its name, and how many bodies are in it now; Alt-click shows that plane alone. Whatever the glove is over lights up the pane it is in, and a flag records it. With something in the glove, a click on a pane (or [ and ]) sends it to that plane, as a transition with ADR-031's rules: refused, with the reason, until its spot there is clear (I6). Near and Far are Jay's own space (decision 3), so the glove sends things only to Fore, Play and Back; moving between planes by hand is a transition the ADR doesn't list, so it goes to the architect with G3.
+   - **G3, cut.** A stroke across text or paint splits what it crosses. This is a new way to break matter (laws L1 to L8), so it goes to the architect as a proposal before it is built.
 4. **L4, more rooms.** Throwing, falling heights, lifting by size, pictures; "Show me" on a check; a kick log (force, hold, distance).
 5. **L5, motion.** A motion room with bones, onion skin and a timeline; the night wind.
+
+### The bench's glass and its lists (owner, 2026-12-27)
+
+- One glass at a time: pulling out the settings tray folds the pocket to its lip, and putting the tray away brings the pocket back as it was. Both put-away controls sit on top: a tab on the tray's top edge, a tab beside the pocket's own.
+- Flag pins and the glove's hint are under the pocket and the tray; a pin's card is above everything.
+- Windows are cut in the pocket's glass over each check box, so the paper shows through untinted; the mask follows the sheet as it scrolls.
+- Each section's checks on the sky follow the camera across the section, from its beacon until just before the next one.
+- No bugs or spiders in the lab unless World's "Bugs and spiders" switch is on; choices with more than four options wrap under their name.
+- Decor has no bodies (ADR-031): the sky, moon, beacons and hitboxes sit before the page's body, outside what the game scans. Inside the body, the sky's svg had been read as a solid the size of the walk, and Jay, inside it, could never stand up from a crouch.
+
+### Letters, trails and the camera (owner, 2026-12-27)
+
+- Kicking letters has a row of single letters on the sand, one "a" in each of seven sizes (10 to 76 px), and a check that the same kick sends a small letter faster and farther than a large one.
+- Trails and vectors (Look, on by default): a faint tail behind each moving piece (its last half second), a short brass arrow for its velocity, and, for the three fastest, its speed, heading (degrees above the horizontal) and acceleration in small type. They run on the game's clock: slow motion slows them, a stopped game holds them. Drawn with the decor, behind the room.
+- The target's size tag is off unless switched on in Look: it covered the walk.
+- Look's Camera group: where Jay sits on screen, the catch-up speed, the look-ahead in a fall and its cap, and the free edge before the camera follows sideways. Playtest builds pass them to the camera through a playtest-only call; the shipped camera keeps its values. The lab is one screen tall, so only the sideways values show there; the rest show on taller pages.
+
+### Stop holds everything, the glove's gestures, the meter (owner, 2026-12-27)
+
+- Stop and slow motion hold everything that moves, not only Jay and the pieces: the grab cue and the hit effects follow the lab's rate too, and one step moves them one frame.
+- The kick's star was drawn with its grow as a separate scale, which scaled its place on the page too, so it swept across the screen (worse the farther right). It now grows where the boot lands. A bug facing left had the same fault and was mirrored off the page.
+- Flags take a held press: a ring fills under the glove for 0.45 s, and letting go or moving first plants nothing. A quick click says "Hold to flag". Escape on a new, empty flag's card takes it back.
+- Gestures, with the glove on: hold still flags; a circle flags what's inside it; a swipe right is faster (one step when stopped); a swipe left is slower, down to a stop; a double-click stops or starts time. Cut (a stroke across) and throw (a flick) reach the game and wait for the architect.
+- The glove is draft 9's: the drawing made for small sizes, pointing, a fist while a press is held, and hanging by its cuff from the hook.
+- The meter, at the screen's foot on the right: fps, the worst game frame in the last second, bodies and how many are asleep, how many are moving, live words, and the elements we draw. fps and the worst frame turn amber under 50 fps.
+- World's Planes: what fell behind the page (the Back plane) is seen through holes, as in the game, or whole, to find it. More planes than the six of ADR-031 is the architect's to rule on.
+
+### A faster lab, the planes stack, the card that moves (owner, 2026-12-27)
+
+- "Something's slowing down": three costs, each measured with the CPU slowed 4× (24 fps to 40 fps in all).
+  - The trails and the hitboxes asked where the arena sits every frame, after the game had moved the page: a layout of the whole page each frame (14% of the time). It's measured once, and again when the window or the page's size changes.
+  - The pocket's glass measured its holes ten times a second, closed too, and wrote a new mask each time. Closed, it measures nothing; open, it writes the mask only when the holes move.
+  - The twinkling stars and the wind were in the sky's one drawing (9,760 px, 2,000 shapes), so each twinkle repainted it every frame. They're in a small drawing laid over the sky, on its own layer; only stars clear of the dunes twinkle.
+  - The glove named the part of Jay under it by painting him in code colours on his own canvas and reading it back from the graphics card, on every move (Chrome's `willReadFrequently` warning). It paints on a detached canvas read on the processor; his own is painted once a frame and never read.
+  - The grab cue's cost is the same on or off: it wasn't the cause.
+- The meter is at the top in the middle, brighter: at the foot the time bar covered it.
+- The glove's card moves (drag its title) and folds (− or ?). It holds the planes stack: the five planes nearest first, how many pieces are on each and how many move, an eye to hide or show a plane's drawings, and the plane of the piece under the glove outlined. Hiding changes only what's drawn.
+- A choice with worded options ("Through holes · Seen whole") takes a line of its own on the Settings sheet; beside its value it overlapped.
+- A hit's spark is larger and brighter: full for the first third of its 0.3 s, then fading as it grows (at 0.2 s, fading from the start, it couldn't be seen).
+
+### The speed test (owner, 2026-12-27: "It's still very slow. It's 30 frames per second")
+
+- **Test speed**, in the meter, runs on the owner's own machine (the cloud machine that builds the lab has no graphics card and runs it at 60): eight passes of 2 s, each with one part of the scene off (the sky; its twinkle and wind; Jay, the words and the cue; the HUD; the panels; glows and shadows), then nothing of ours drawn. Each gives fps, the share of frames over 20 ms, and the game's own work per frame.
+- The verdict: at 55 fps or more, nothing to find; slow with nothing of ours drawn, the browser or the machine holds the page there (Chrome's Energy Saver caps pages at 30 fps); else the part whose absence gains most, or a cost spread out. Copy puts the lines on the clipboard to paste back; they hold the window's size, pixel ratio and core count, nothing of a page or a person.
+- It changes only what's drawn, for the test's 16 s, and puts it all back (`e2e/playtest.spec.ts`; the playtest-only `layerHosts` gives it the game's two layers).
+
+### The pocket and the tray move (owner, 2026-12-27: "animation when the pull down and pull away")
+
+- Pulled out, the pocket's glass unrolls down from its lip (a clip opening from the lip's corner, 0.26 s); put away, it rolls back up into the lip before folding. The Settings tray rises onto the bench as it fades in, and sinks as it's put away; while it sinks, clicks go through it. Reduced motion: both snap, as before.
 
 ## Rules this keeps
 

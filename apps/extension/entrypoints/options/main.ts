@@ -1,14 +1,18 @@
 import { browser } from "wxt/browser";
 import articleHtml from "virtual:lab-article";
-import { JAY_HEIGHT_PX, type CueStyle } from "@webwiz/render";
+import { JAY_HEIGHT_PX, type CameraTuning, type CueStyle } from "@webwiz/render";
 import { DEFAULT_TUNING, type PlatformDensity, type Tuning } from "@webwiz/content";
 import { startGame } from "../../lib/game";
 import { GAME_INSTANCE_KEY, type GameInstance } from "../../lib/game-instance";
+import { mountGlove } from "./glove";
 import { createLabBridge } from "../../lib/lab-bridge";
 import { CHAMBERS, JAY_START, ROOM, checksOf, expected, hypothesisOf, renderWalk, roomHeight, roomNumber, sectionAt, sectionX, walkWidth, type ChamberId, type ReadingId } from "../../lib/lab-chambers";
 import { mountArticle } from "../../lib/lab-article";
 import { renderMoon, renderSky } from "../../lib/lab-sky";
 import { createBoxes, type Box } from "../../lib/lab-boxes";
+import { createTrails, headingDeg } from "../../lib/lab-trails";
+import { mountPlanesStack } from "./planes-stack";
+import { runSpeedTest, speedReport, speedVerdict } from "./speed-test";
 import { createRoomScale } from "../../lib/lab-measure";
 import { createLabSettings, pxPerMetreFor } from "../../lib/lab-settings";
 import { ENTRIES, SHEET, settingDefs, shown, type Entry } from "../../lib/lab-catalogue";
@@ -46,8 +50,13 @@ const pxPerMetre = () => pxPerMetreFor(JAY_HEIGHT_PX, Number(settings.value("hei
 const unitM = t("labUnitMetre");
 const metres = (px: number) => (px / pxPerMetre()).toFixed(2);
 /** The movement values in use: what ships, with the sheet's changes. */
+/** Bugs and spiders: none in the lab unless World's switch is on (owner, 2026-12-27); on, the game's own numbers. */
+const foes = (): Pick<Tuning, "bugMax" | "spiderMax"> => settings.value("bugs") === "on"
+  ? { bugMax: DEFAULT_TUNING.bugMax, spiderMax: DEFAULT_TUNING.spiderMax } : { bugMax: 0, spiderMax: 0 };
+/** The camera's values in use (the sheet's Camera group). */
+const cameraNow = (): Partial<CameraTuning> => Object.fromEntries(ENTRIES.flatMap((e) => (e.cam ? [[e.cam, Number(settings.value(e.id))]] : [])));
 const tuningNow = (): Tuning => {
-  const out: Record<string, unknown> = { ...DEFAULT_TUNING, density: settings.value("density") };
+  const out: Record<string, unknown> = { ...DEFAULT_TUNING, ...foes(), density: settings.value("density") };
   for (const e of ENTRIES) if (e.field) out[e.field] = Number(settings.value(e.id));
   return out as Tuning;
 };
@@ -55,6 +64,8 @@ const writeUrl = () => {
   const url = new URL(location.href);
   for (const [k, v] of Object.entries(settings.params())) if (v) url.searchParams.set(k, v); else url.searchParams.delete(k);
   if (resultsParam()) url.searchParams.set("results", resultsParam()); else url.searchParams.delete("results");
+  const flagged = glove?.param() ?? params.get("flags") ?? "";
+  if (flagged) url.searchParams.set("flags", flagged); else url.searchParams.delete("flags");
   history.replaceState(null, "", url.href);
 };
 document.documentElement.classList.toggle("quiet", settings.value("quiet") === "on");
@@ -62,7 +73,7 @@ document.documentElement.classList.toggle("quiet", settings.value("quiet") === "
 document.title = t("labTitle");
 for (const [id, key] of [["lab-mark", "labMark"], ["article-link", "labArticleLink"], ["report", "labCopyReport"], ["tab-tests", "labTestSheet"], ["tab-settings", "labSettingsTab"],
   ["view-here", "labThisSection"], ["view-all", "labAllTests"], ["hyp-label", "labHypothesis"], ["method-label", "labMethod"], ["checks-head", "labCheckHead"], ["obs-label", "labObservation"],
-  ["pass-label", "labPass"], ["fail-label", "labFail"], ["readings-label", "labReadings"], ["tray-close", "labPutAway"], ["set-legend", "labSetLegend"]] as const) get(id).textContent = t(key);
+  ["pass-label", "labPass"], ["fail-label", "labFail"], ["readings-label", "labReadings"], ["tray-close", "labPutAway"], ["set-legend", "labSetLegend"], ["flags-label", "labFlags"]] as const) get(id).textContent = t(key);
 
 // The walk (owner, 2026-12-27): every section side by side toward the horizon, one floor, no walls.
 const room = get("mw-content-text");
@@ -74,6 +85,14 @@ if (reading) {
 } else {
   room.style.width = `${walkWidth(CHAMBERS.length)}px`;
   room.style.height = `${roomHeight()}px`;
+  // The night, the beacons and the hitboxes are decor (ADR-031: decor has no bodies). The game
+  // scans the page's body around the article (ADR-024, decision 6), where an svg is a solid: the
+  // sky there was a wall the size of the walk, and Jay, inside it, could never stand up from a
+  // crouch (owner, 2026-12-27). So decor sits before the body, where the scan doesn't look, the
+  // room's size and at its place, and first, behind everything.
+  decor!.style.width = room.style.width;
+  decor!.style.height = room.style.height;
+  document.body.before(decor!);
   renderWalk(get("arena"), CHAMBERS, t);
   // Where Jay starts: on the sand at the chosen section's beacon. Outside what the game reads;
   // the game looks for it only on this page.
@@ -90,17 +109,21 @@ const pageHeight = () => Math.max(roomHeight(), window.innerHeight);
 const drawSky = () => {
   if (!decor) return;
   decor.querySelector(":scope > svg.sky")?.remove();
+  decor.querySelector(":scope > svg.sky-live")?.remove();
   const width = CHAMBERS.length * ROOM.width + ROOM.tail - 200;
-  decor.prepend(renderSky(decor, { x: ROOM.x, width, floor: ROOM.floor, height: pageHeight(), pxPerMetre: pxPerMetre(), unit: unitM, sections: CHAMBERS.length }, 7, t));
+  const sky = renderSky(decor, { x: ROOM.x, width, floor: ROOM.floor, height: pageHeight(), pxPerMetre: pxPerMetre(), unit: unitM, sections: CHAMBERS.length }, 7, t);
+  decor.prepend(sky);
+  sky.after(decor.querySelector(":scope > svg.sky-live")!); // its moving layer, just over it
 };
 drawSky();
-if (decor) decor.querySelector(":scope > svg.sky")!.after(renderMoon(document));
+if (decor) decor.querySelector(":scope > svg.sky-live")!.after(renderMoon(document));
 const SVG = "http://www.w3.org/2000/svg";
 // The beacons (owner, 2026-12-27): a faint cream line at each section's start, rising from the
 // foot of the page (under the sand) into the night, with the section's number and name at its
-// foot, in the sand. Drawn in SVG: the game scans the page around the article too (ADR-024,
-// decision 6), and a painted box there would be a wall in his way.
-if (!reading) {
+// foot, in the sand. They are decor, so they live on the Back plane (ADR-031: decor has no bodies),
+// drawn with the sky behind the page. The game scans the page around the article too (ADR-024,
+// decision 6): a painted box in the page would be a wall in his way.
+if (decor) {
   const w = walkWidth(CHAMBERS.length), h = pageHeight();
   const svg = document.createElementNS(SVG, "svg");
   svg.setAttribute("class", "beacons-svg");
@@ -134,12 +157,23 @@ if (!reading) {
     name.append(num, document.createTextNode(t(c.title)));
     svg.append(line, name);
   }
-  get("beacons").append(svg);
+  decor.querySelector(":scope > svg.sky-live")!.after(svg);
 }
 
 // Hitboxes (draft 1): dashed, round each specimen until a piece comes off it, and round each
 // live piece, turned with it. Drawn in the night behind the walk, in document px.
-const origin = () => { const r = decor!.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY }; };
+// Where the arena sits on the page, measured once and again only when its layout can change:
+// measured every frame, by the trails and the hitboxes, it made the browser lay the page out
+// again each frame after the game moved it (owner, 2026-12-27: "something's slowing down";
+// 14% of a slowed lab's time).
+let originAt: { x: number; y: number } | null = null;
+const origin = () => {
+  if (!originAt) { const r = decor!.getBoundingClientRect(); originAt = { x: r.left + scrollX, y: r.top + scrollY }; }
+  return originAt;
+};
+const remeasure = () => { originAt = null; };
+window.addEventListener("resize", remeasure, { passive: true });
+if (decor) new ResizeObserver(remeasure).observe(document.body);
 const boxLayer = document.createElementNS(SVG, "svg");
 boxLayer.id = "hitboxes";
 boxLayer.setAttribute("class", "hitboxes");
@@ -169,6 +203,35 @@ const drawBoxes = (list: Box[]) => {
   for (const r of rects.slice(list.length)) r.remove();
 };
 drawBoxes(boxes.draw([]));
+// Trails and vectors (owner, 2026-12-27: "a small trace, a tail ... direction, vectors, velocity,
+// acceleration ... subtle, not overwhelming"): a faint tail behind each moving piece, a short arrow
+// for its velocity, and, for the few fastest, its speed, heading and acceleration in small type.
+// On the game's clock, so slow motion slows them and a stopped game holds them.
+const TRAIL_LABELS = 3, TRAIL_DRAWN = 12, ARROW_S = 0.06, ARROW_MAX = 46;
+const trailLayer = document.createElementNS(SVG, "svg");
+trailLayer.id = "trails";
+trailLayer.setAttribute("class", "trails");
+decor?.append(trailLayer);
+const trails = createTrails();
+let gameClock = 0, lastSample: number | null = null;
+const drawTrails = () => {
+  const on = settings.value("trails") === "on" && !reading;
+  trailLayer.style.display = on ? "" : "none";
+  if (!on) return;
+  const o = origin(), list = trails.moving().slice(0, TRAIL_DRAWN);
+  trailLayer.replaceChildren(...list.flatMap((m, i) => {
+    const last = m.points.at(-1)!, x = last.x - o.x, y = last.y - o.y;
+    const tail = svgEl("polyline", { class: "tail", points: m.points.map((p) => `${(p.x - o.x).toFixed(1)},${(p.y - o.y).toFixed(1)}`).join(" ") });
+    const len = Math.min(ARROW_MAX, m.speed * ARROW_S), ux = m.vx / m.speed, uy = m.vy / m.speed;
+    const tx = x + ux * len, ty = y + uy * len;
+    const head = `${(tx - ux * 5 - uy * 3).toFixed(1)},${(ty - uy * 5 + ux * 3).toFixed(1)} ${tx.toFixed(1)},${ty.toFixed(1)} ${(tx - ux * 5 + uy * 3).toFixed(1)},${(ty - uy * 5 - ux * 3).toFixed(1)}`;
+    const arrow = [svgEl("line", { class: "vel", x1: x.toFixed(1), y1: y.toFixed(1), x2: tx.toFixed(1), y2: ty.toFixed(1) }), svgEl("polyline", { class: "vel", points: head })];
+    if (i >= TRAIL_LABELS) return [tail, ...arrow];
+    const words = svgEl("text", { class: "vec", x: (tx + 6).toFixed(1), y: (ty - 6).toFixed(1) });
+    words.textContent = `${metres(m.speed)} ${unitM}/s · ${headingDeg(m.vx, m.vy)}° · a ${(m.accel / pxPerMetre()).toFixed(1)} ${unitM}/s²`;
+    return [tail, ...arrow, words];
+  }));
+};
 // The plinth's height, on the floor under it (draft 1: "plinth · 1.0 m").
 const notes = (reading ? [] : [...get("arena").querySelectorAll<HTMLElement>("[data-specimen=plinth]")]).map((e) => {
   const r = e.getBoundingClientRect(), o = origin();
@@ -190,7 +253,7 @@ const measureRead = get("measure-read");
 const scale = () => { const o = origin(); return createRoomScale({ left: o.x + ROOM.x, floor: o.y + ROOM.floor, pxPerMetre: pxPerMetre() }); };
 type DocPoint = { x: number; y: number };
 let pointer: DocPoint | null = null, from: DocPoint | null = null, to: DocPoint | null = null, dragging = false;
-const inRoom = (e: PointerEvent) => !reading && e.target instanceof Element && !!e.target.closest("#mw-content-text");
+const inRoom = (e: Event) => !reading && e.target instanceof Element && !!e.target.closest("#mw-content-text");
 const docPoint = (e: PointerEvent): DocPoint => { const p = { x: e.clientX + scrollX, y: e.clientY + scrollY }; return e.shiftKey ? scale().snap(p) : p; };
 const svgEl = <K extends keyof SVGElementTagNameMap>(tag: K, a: Record<string, string | number>) => {
   const e = document.createElementNS(SVG, tag);
@@ -231,7 +294,8 @@ const drawMeasure = () => {
   measureRead.style.top = `${p.y + 14}px`;
 };
 window.addEventListener("pointermove", (e) => {
-  pointer = inRoom(e) || dragging ? docPoint(e) : null;
+  // With the glove on, the mouse is the glove's (its own readout, below).
+  pointer = !glove?.worn() && (inRoom(e) || dragging) ? docPoint(e) : null;
   if (dragging && pointer) to = pointer;
   drawMeasure();
 }, { passive: true });
@@ -341,7 +405,7 @@ if (!reading) {
   for (const [i, c] of CHAMBERS.entries()) {
     const note = make("div", "skylist");
     note.dataset.section = c.id;
-    note.style.left = `${sectionX(i) + 110}px`; // just past its beacon, clear of the pocket
+    // Its left edge: placeSkyNotes, below.
     note.style.top = "104px";
     const method = make("p", "sky-method");
     const head = make("h4");
@@ -365,7 +429,18 @@ if (!reading) {
 }
 // The clip starts where the section list ends (lab.css: .sky-clip).
 const SKY_CLIP_LEFT = 210;
-const placeSkyNotes = () => { get("sky-notes").style.transform = `translate(${-scrollX - SKY_CLIP_LEFT}px, ${-scrollY}px)`; };
+// Each list follows the camera across its section (owner, 2026-12-27): it starts just past its
+// beacon, then keeps its place on screen as he walks on, and stops at the next beacon.
+const SKY_LIST_W = 400, SKY_PAST_BEACON = 110, SKY_FROM_SCREEN_LEFT = 140, SKY_BEFORE_NEXT = 60;
+const skyListLeft = (i: number, scroll: number): number => {
+  const start = sectionX(i) + SKY_PAST_BEACON;
+  const end = (i + 1 < CHAMBERS.length ? sectionX(i + 1) : walkWidth(CHAMBERS.length)) - SKY_BEFORE_NEXT - SKY_LIST_W;
+  return Math.max(start, Math.min(end, scroll + SKY_CLIP_LEFT + SKY_FROM_SCREEN_LEFT));
+};
+const placeSkyNotes = () => {
+  get("sky-notes").style.transform = `translate(${-scrollX - SKY_CLIP_LEFT}px, ${-scrollY}px)`;
+  for (const [i, el] of [...get("sky-notes").children].entries()) (el as HTMLElement).style.left = `${skyListLeft(i, scrollX)}px`;
+};
 window.addEventListener("scroll", () => { placeSkyNotes(); drawMeasure(); }, { passive: true });
 placeSkyNotes();
 
@@ -373,15 +448,36 @@ placeSkyNotes();
 // sheet for the section he's in. Its Settings tab slides that sheet out onto the tray.
 const pocket = get("pocket");
 const toggle = get<HTMLButtonElement>("pocket-toggle");
-const setPocket = (open: boolean) => {
-  pocket.dataset.state = open ? "open" : "collapsed";
-  toggle.setAttribute("aria-expanded", String(open));
-  set(toggle, `${t(open ? "labPutAway" : "labPullOut")} ${open ? "⌃" : "⌄"}`);
+// Pulled out, the glass unrolls down from its lip; put away, it rolls back up into it (owner,
+// 2026-12-27: "animation when the pull down and pull away"). Not with reduced motion.
+const SLIDE_MS = 260;
+const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const LIP = "inset(0px 0px calc(100% - 76px) calc(100% - 250px) round 12px)", WHOLE = "inset(0px 0px 0px 0px round 18px)";
+let pocketSlide: Animation | null = null;
+const setPocket = (open: boolean, animate = true) => {
+  pocketSlide?.cancel();
+  pocketSlide = null;
+  const was = pocket.dataset.state === "open";
+  const apply = () => {
+    pocket.dataset.state = open ? "open" : "collapsed";
+    toggle.setAttribute("aria-expanded", String(open));
+    set(toggle, `${t(open ? "labPutAway" : "labPullOut")} ${open ? "⌃" : "⌄"}`);
+  };
+  if (!animate || calm() || was === open || pocket.hidden) { apply(); return; }
+  if (open) {
+    apply();
+    pocketSlide = pocket.animate([{ clipPath: LIP }, { clipPath: WHOLE }], { duration: SLIDE_MS, easing: "cubic-bezier(.2,.8,.2,1)" });
+  } else {
+    // Rolled up while still open, then folded to the lip.
+    const slide = pocket.animate([{ clipPath: WHOLE }, { clipPath: LIP }], { duration: SLIDE_MS * 0.85, easing: "cubic-bezier(.5,0,.8,.4)" });
+    pocketSlide = slide;
+    slide.onfinish = () => { if (pocketSlide === slide) { pocketSlide = null; apply(); } };
+  }
 };
 toggle.addEventListener("click", () => { setPocket(pocket.dataset.state !== "open"); toggle.blur(); });
-get("tab-tests").addEventListener("click", () => { setPocket(true); get("tab-tests").blur(); });
+get("tab-tests").addEventListener("click", () => { openTray(false); setPocket(true); get("tab-tests").blur(); });
 pocket.hidden = reading;
-setPocket(false);
+setPocket(false, false);
 const viewHere = get<HTMLButtonElement>("view-here"), viewAll = get<HTMLButtonElement>("view-all");
 const setView = (all: boolean) => {
   get("sheet-here").hidden = all;
@@ -435,6 +531,21 @@ const drawSheet = () => {
     dl.replaceChildren(...shownIds.flatMap((id) => [make("dt", undefined, t(`labRead_${id}`)), make("dd")]));
   }
   for (const [n, id] of shownIds.entries()) set(dl.children[n * 2 + 1] as HTMLElement, readingText(id, r) ?? t("labNoReading"));
+  // The glove's flags in this section (owner, 2026-12-27), each with its note.
+  // Red: a bug; yellow: not happy. Each with its scene, and × to take it away.
+  const items = glove?.items(c.id) ?? [];
+  const ol = get("sheet-flags"), key = `${c.id}|${items.map((f) => `${f.i}${f.level}${f.text}${f.scene}`).join("\n")}`;
+  if (ol.dataset.key !== key) {
+    ol.dataset.key = key;
+    ol.replaceChildren(...(items.length ? items.map((f) => {
+      const li = make("li", `flag ${f.level}`);
+      const x = button("x", "×", () => glove?.remove(f.i));
+      x.title = t("labFlagRemove");
+      li.append(make("i", "dot"), make("span", "line", f.text), x);
+      if (f.scene) li.append(make("small", "scene", f.scene));
+      return li;
+    }) : [make("li", "none", t("labNoFlags"))]));
+  }
 };
 const drawAll = () => {
   const list = get("all-tests");
@@ -454,7 +565,57 @@ const paint = (row: Row, c: Section, n: number) => {
   const line = readingsLine(c, n);
   set(row.reading, line);
 };
+/**
+ * Windows cut in the pocket's glass over each check box (owner, 2026-12-27): the paper
+ * shows through untinted. A mask on the glass (the lip's notch kept), and a lit edge
+ * round each cut; redrawn when the sheet scrolls, the pocket opens or the page resizes.
+ */
+const CUT_PAD = 3, CUT_R = 4;
+const glassFront = pocket.querySelector<HTMLElement>(".front")!;
+let cutQueued = false;
+// Rewritten only when the cut changes: the checks redraw ten times a second, and each new mask
+// repainted the glass; closed, the pocket isn't measured at all (owner, 2026-12-27: a slow lab).
+let cutNow = "";
+const cutGlass = () => {
+  cutQueued = false;
+  const g = pocket.dataset.state === "open" ? glassFront.getBoundingClientRect() : null;
+  if (!g || g.width < 1 || g.height < 1) {
+    if (cutNow) { pocket.style.removeProperty("--cut"); pocket.style.removeProperty("--rims"); cutNow = ""; }
+    return;
+  }
+  const W = Math.round(g.width), H = Math.round(g.height);
+  const holes: string[] = [], rims: string[] = [];
+  for (const box of pocket.querySelectorAll<HTMLElement>(".checks-table .j")) {
+    const b = box.getBoundingClientRect();
+    const x = b.left - g.left - CUT_PAD, y = b.top - g.top - CUT_PAD, w = b.width + 2 * CUT_PAD, h = b.height + 2 * CUT_PAD;
+    if (b.width < 1 || y + h < 0 || y > H || x + w < 0 || x > W) continue;
+    const r = (n: number) => n.toFixed(1);
+    // A rounded rectangle as a sub-path, drawn the other way round so it punches out of the glass.
+    holes.push(`M${r(x + CUT_R)} ${r(y)}h${r(w - 2 * CUT_R)}a${CUT_R} ${CUT_R} 0 0 1 ${CUT_R} ${CUT_R}v${r(h - 2 * CUT_R)}a${CUT_R} ${CUT_R} 0 0 1 -${CUT_R} ${CUT_R}h-${r(w - 2 * CUT_R)}a${CUT_R} ${CUT_R} 0 0 1 -${CUT_R} -${CUT_R}v-${r(h - 2 * CUT_R)}a${CUT_R} ${CUT_R} 0 0 1 ${CUT_R} -${CUT_R}z`);
+    rims.push(`<rect x='${r(x - 0.5)}' y='${r(y - 0.5)}' width='${r(w + 1)}' height='${r(h + 1)}' rx='${CUT_R + 0.5}' fill='none' stroke='url(%23e)' stroke-width='1.2'/>`);
+  }
+  const svg = (body: string) => `url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='${W}' height='${H}' viewBox='0 0 ${W} ${H}'>${body}</svg>") 0 0/100% 100% no-repeat`;
+  const notch = `M${W / 2 - 29.5} 0a29.5 29.5 0 0 0 59 0z`;
+  const key = `${W}x${H}${holes.join("")}`;
+  if (key === cutNow) return;
+  cutNow = key;
+  pocket.style.setProperty("--cut", svg(`<path fill-rule='evenodd' fill='%23000' d='M0 0H${W}V${H}H0z${notch}${holes.join("")}'/>`));
+  // The cut edge: lit along the bottom, where the moon would catch it; dark along the top.
+  pocket.style.setProperty("--rims", svg(`<defs><linearGradient id='e' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%23141c28' stop-opacity='.55'/><stop offset='1' stop-color='%23f2f8ff' stop-opacity='.8'/></linearGradient></defs>${rims.join("")}`));
+};
+const queueCut = () => {
+  if (cutQueued) return;
+  cutQueued = true;
+  requestAnimationFrame(cutGlass);
+};
+window.addEventListener("resize", queueCut);
+pocket.addEventListener("scroll", queueCut, { capture: true, passive: true });
+pocket.addEventListener("transitionend", queueCut);
+new ResizeObserver(queueCut).observe(glassFront);
+new MutationObserver(queueCut).observe(pocket, { attributes: true, attributeFilter: ["data-state"] });
+
 const drawChecks = () => {
+  queueCut();
   for (const c of CHAMBERS) {
     const v = sectionVerdict(c), m = marks.get(c.id)!;
     m.v.className = `v${v ? ` ${v}` : ""}`;
@@ -499,7 +660,7 @@ report.addEventListener("click", () => {
     const answer = k.question ? (v ? `: ${t(v === "y" ? "labYes" : "labNo").toLowerCase()} ${t("labReportQuestion")}` : ` (${t("labNotTried")})`) : v ? "" : ` (${t("labNotTried")})`;
     const reads = k.readings.length ? ` — ${readingsLine(c, n)}` : "";
     return `   ${mark} ${checkText(c, n)}${answer}${reads}`;
-  })]);
+  }), ...(glove?.lines(c.id) ?? []).map((l) => `   ${l}`)]);
   const inUse = settings.defs.filter((d) => settings.value(d.id) !== settings.shipped(d.id)).map((d) => `   ${settingName(d.id)}: ${valueName(d.id, settings.value(d.id))}`);
   const proposed = settings.changes().map((c) => `   ${settingName(c.id)}: ${valueName(c.id, c.from)} → ${valueName(c.id, c.to)}`);
   const extra = [...(inUse.length ? [t("labReportSettings"), ...inUse] : []), ...(proposed.length ? [t("labReportDefaults"), ...proposed] : [])];
@@ -518,15 +679,20 @@ const settingName = (id: string) => t(`labSet_${id}`);
 const valueName = (id: string, v: string) => {
   const e = entryOf(id);
   if (id === "cue") return t(`playtestCue_${v}`);
-  if (id === "boxes" || id === "quiet") return t(v === "on" ? "labOn" : "labOff");
+  if (id === "seeBehind") return t(v === "whole" ? "labBehindWhole" : "labBehindHoles");
+  if (id === "boxes" || id === "quiet" || id === "bugs" || id === "trails" || id === "tag") return t(v === "on" ? "labOn" : "labOff");
   return shown(e, v, pxPerMetre(), unitM);
 };
 const apply = (id: string) => {
   const e = entryOf(id);
   if (e.field) game()?.setTuning?.({ [e.field]: Number(settings.value(id)) });
+  if (e.cam) game()?.setCamera?.({ [e.cam]: Number(settings.value(id)) });
   if (id === "density") game()?.setDensity(settings.value(id) as PlatformDensity);
   if (id === "cue") game()?.setCueStyle?.(settings.value("cue") as CueStyle);
   if (id === "quiet") document.documentElement.classList.toggle("quiet", settings.value("quiet") === "on");
+  if (id === "bugs") game()?.setTuning?.(foes());
+  if (id === "seeBehind") game()?.seeBehind?.(settings.value("seeBehind") === "whole");
+  if (id === "trails") drawTrails();
   if (id === "boxes") boxLayer.style.display = settings.value("boxes") === "on" && !reading ? "" : "none";
   if (id === "height") { drawSky(); drawNotes(); drawMeasure(); }
   drawChecks(); // the checks quote the settings in use
@@ -597,8 +763,12 @@ const buildTray = () => {
         const options = "options" in def ? def.options : Array.from({ length: def.range.max - def.range.min + 1 }, (_, n) => String(def.range.min + n));
         const wrap = make("span", "steps");
         wrap.setAttribute("role", "radiogroup");
+        // Many options (the grab cue's eight), or worded ones ("Through holes"), get a line of their
+        // own and wrap in the column: side by side with the value they overlapped it (owner, 2026-12-27).
+        const names = options.map((o) => ("options" in def ? valueName(e.id, o) : o));
+        if (options.length > 4 || names.join("").length > 12) row.classList.add("long");
         r.steps = options.map((o) => {
-          const b = button("", "options" in def ? valueName(e.id, o) : o, () => { settings.set(e.id, o); writeUrl(); apply(e.id); drawTray(); });
+          const b = button("", names[options.indexOf(o)]!, () => { settings.set(e.id, o); writeUrl(); apply(e.id); drawTray(); });
           b.setAttribute("role", "radio");
           b.dataset.value = o;
           wrap.append(b);
@@ -636,18 +806,44 @@ const drawTray = () => {
   set(get("set-count"), tn("labSetCount", ENTRIES.length, changed, settings.changes().length));
   set(get("set-tally"), tn("labDefaultsN", settings.changes().length));
 };
+// One glass at a time (owner, 2026-12-27: "it doesn't know if it's open"): the tray out, the pocket
+// folds to its lip; put away, the pocket is as it was.
+let pocketWasOpen = false;
+// The tray rises onto the bench when it slides out, and sinks back as it's put away.
+let trayOut = false, traySlide: Animation | null = null;
 const openTray = (open: boolean) => {
-  tray.hidden = !open || reading;
+  open = open && !reading;
+  if (open === trayOut) return;
+  if (open) { pocketWasOpen = pocket.dataset.state === "open"; setPocket(false); }
+  else setPocket(pocketWasOpen);
+  trayOut = open;
+  traySlide?.cancel();
+  traySlide = null;
+  document.documentElement.classList.toggle("tray-out", open);
   get("tab-settings").setAttribute("aria-pressed", String(open));
-  if (open) drawTray();
+  const down = { transform: "translateY(36px)", opacity: 0 }, up = { transform: "none", opacity: 1 };
+  // Sinking, it's already put away: a click goes through to what's under it.
+  tray.style.pointerEvents = open ? "" : "none";
+  tray.inert = !open;
+  if (open) {
+    tray.hidden = false;
+    drawTray();
+    if (!calm()) traySlide = tray.animate([down, up], { duration: SLIDE_MS, easing: "cubic-bezier(.2,.8,.2,1)" });
+  } else if (calm()) tray.hidden = true;
+  else {
+    const slide = tray.animate([up, down], { duration: SLIDE_MS * 0.8, easing: "cubic-bezier(.5,0,.8,.4)", fill: "forwards" });
+    traySlide = slide;
+    slide.onfinish = () => { if (traySlide === slide) { traySlide = null; tray.hidden = true; slide.cancel(); } };
+  }
 };
-get("tab-settings").addEventListener("click", () => { openTray(tray.hidden !== false); get("tab-settings").blur(); });
+get("tab-settings").addEventListener("click", () => { openTray(!trayOut); get("tab-settings").blur(); });
 get("tray-close").addEventListener("click", () => { openTray(false); get("tray-close").blur(); });
+get("tab-settings").setAttribute("aria-pressed", "false");
 openTray(params.has("settings"));
 
 // Help: the keys, behind the "?".
 for (const [cap, key] of [["A D", "labKeyMove"], ["Shift", "labKeySprint"], ["C", "labKeyCrouch"], ["W", "labKeyJump"], ["S", "labKeyDrop"], ["X", "labKeyKick"], ["E", "labKeyGrab"],
-  ["R", "labKeyLetGo"], ["K", "labKeyAll"], ["`", "labKeyTuning"]] as const) {
+  ["R", "labKeyLetGo"], ["K", "labKeyAll"], ["`", "labKeyTuning"], ["G", "labKeyGlove"], ["Z", "labKeyTime"], [".", "labKeyStep"]] as const) {
   const li = make("li");
   li.append(make("kbd", undefined, cap), document.createTextNode(t(key)));
   get("keys").append(li);
@@ -675,7 +871,7 @@ for (const key of ["labTagSize", "labTagBox"]) {
 }
 const drawTag = (s: ReturnType<GameInstance["status"]> | null) => {
   const box = s?.targeting.outline?.box, name = s?.targeting.selected?.name;
-  tag.hidden = !box || !name || reading;
+  tag.hidden = !box || !name || reading || settings.value("tag") !== "on"; // off unless asked for (owner, 2026-12-27: "over everything")
   if (tag.hidden || !box || !name) return;
   set(get("tag-name"), name);
   set(tagStats.get("labTagSize")!, `${metres(box.w)} × ${metres(box.h)} ${unitM}`);
@@ -686,6 +882,20 @@ const drawTag = (s: ReturnType<GameInstance["status"]> | null) => {
   tag.style.top = `${below + tag.offsetHeight < innerHeight - 80 ? below : box.y - scrollY - tag.offsetHeight - 14}px`;
 };
 
+// The glove and the lab's time (owner, 2026-12-27): mounted before the game starts, so its
+// presses on the walk come before the game's own (both listen on the window, in order).
+const glove = reading ? null : mountGlove(get("ui"), {
+  t, tn, game,
+  sectionAt: (x) => CHAMBERS[sectionAt(x, CHAMBERS.length)]!.id,
+  metresAt: (x, y) => { const s = scale(), a = s.at(x, y); return { along: s.metres(a.x), up: s.metres(a.h) }; },
+  mps: (v) => (v / pxPerMetre()).toFixed(2),
+  // Anywhere but the instruments, Jay's own layer included; the game's open menus stay the game's.
+  onWalk: (e) => !reading && e.target instanceof Element && !e.target.closest("#ui") && game()?.status().menu == null && game()?.status().bag.state !== "open",
+  changed: () => { writeUrl(); drawChecks(); },
+  initial: params.get("flags") ?? "",
+  jayHeightPx: () => Number(settings.value("height")) * pxPerMetre(),
+});
+const stack = reading ? null : mountPlanesStack(get("glove-hint"), { t, game, worn: () => glove?.worn() ?? false, hoverPlane: () => glove?.hoverPlane() ?? null });
 const summon = get<HTMLButtonElement>("summon");
 const begin = () => {
   if (game()) return;
@@ -693,6 +903,7 @@ const begin = () => {
   game()?.setCueStyle?.(settings.value("cue") as CueStyle);
   // The sheet's values in use, from the first frame.
   game()?.setTuning?.(tuningNow());
+  game()?.setCamera?.(cameraNow());
   if (settings.value("density") !== DEFAULT_TUNING.density) game()?.setDensity(settings.value("density") as PlatformDensity);
   // The game draws in layers at the top of the page; the instruments go after them, so they
   // stay on top of what is under them (debris, Jay, the game's corner labels).
@@ -702,12 +913,82 @@ summon.addEventListener("click", () => { if (game()) game()?.dismiss(); else beg
 
 // Every frame: the readings, from what the game reports; every tenth of a second, the instruments.
 let frames = 0, since = performance.now(), fps = 0;
+// The meter (owner, 2026-12-27: "frames per second ... how many objects ... that can influence
+// the meter"): what costs a frame, small, at the screen's foot. Worst game frame over the last second.
+let frameWorst = 0, frameWindow = 0, frameWindowSince = performance.now();
+const meter = document.createElement("div");
+meter.id = "meter";
+meter.className = "meter";
+const meterRead = document.createElement("span");
+meterRead.className = "meter-read";
+meterRead.setAttribute("aria-hidden", "true");
+// The speed test, beside the numbers it explains (speed-test.ts).
+const speedButton = document.createElement("button");
+speedButton.type = "button";
+speedButton.id = "speed-test";
+speedButton.className = "meter-test";
+speedButton.textContent = t("labSpeedRun");
+meter.append(meterRead, speedButton);
+document.documentElement.append(meter);
+const speedCard = document.createElement("div");
+speedCard.id = "speed-card";
+speedCard.className = "speed-card";
+speedCard.hidden = true;
+document.documentElement.append(speedCard);
+let speedText = "";
+speedButton.addEventListener("click", async () => {
+  if (speedButton.disabled || !game()) return;
+  speedButton.disabled = true;
+  speedButton.blur();
+  speedCard.hidden = false;
+  const said = document.createElement("p");
+  speedCard.replaceChildren(said);
+  const results = await runSpeedTest(game, (i, of) => { said.textContent = t("labSpeedRunning").replace("{i}", String(i)).replace("{of}", String(of)); });
+  const v = speedVerdict(results);
+  const verdict = t(v.key).replace("{fps}", String(v.fps)).replace("{gain}", String(v.gain ?? 0)).replace("{part}", v.part ? t(`labSpeed_${v.part}`) : "");
+  speedText = `${speedReport(results, t)}\n${verdict}`;
+  const pre = document.createElement("pre");
+  pre.textContent = speedText;
+  const copy = button("speed-copy", t("labSpeedCopy"), () => {
+    void navigator.clipboard.writeText(speedText).then(() => { copy.textContent = t("labSpeedCopied"); });
+  });
+  const close = button("speed-close", "×", () => { speedCard.hidden = true; });
+  close.setAttribute("aria-label", t("labSpeedClose"));
+  const head = document.createElement("p");
+  head.className = "speed-verdict";
+  head.textContent = verdict;
+  speedCard.replaceChildren(close, head, pre, copy);
+  speedButton.disabled = false;
+});
+const METER_FPS_LOW = 50; // the frame-budget gate's floor
+const drawMeter = (s: ReturnType<GameInstance["status"]> | null) => {
+  if (!s) { meter.hidden = true; return; }
+  meter.hidden = false;
+  const d = s.props.dormancy, moving = s.props.props.filter((q) => q.at).length;
+  const part = (n: string | number, key: string, cls = "") => { const e = document.createElement("span"); if (cls) e.className = cls; e.textContent = `${n} ${t(key)}`; return e; };
+  meterRead.replaceChildren(
+    part(fps, "labMeter_fps", fps < METER_FPS_LOW ? "low" : ""),
+    part(`${frameWorst.toFixed(1)} ms`, "labMeter_frame", frameWorst > 1000 / METER_FPS_LOW ? "low" : ""),
+    part(d.bodies, "labMeter_bodies"),
+    part(d.dormant, "labMeter_asleep"),
+    part(moving, "labMeter_moving"),
+    part(s.props.pieces.live, "labMeter_words"),
+    part(s.layer.elements, "labMeter_drawn"),
+  );
+};
 const sample = (now: number) => {
   frames++;
   if (now - since >= 500) { fps = Math.round(frames * 1000 / (now - since)); frames = 0; since = now; }
   const current = game();
   if (current && !reading) {
     const s = current.status(), p = s.props.pieces;
+    const scale = current.timeScale?.() ?? 1;
+    frameWindow = Math.max(frameWindow, s.perf.lastFrameMs);
+    if (now - frameWindowSince >= 1000) { frameWorst = frameWindow; frameWindow = 0; frameWindowSince = now; }
+    if (lastSample !== null) gameClock += (Math.min(0.1, (now - lastSample) / 1000)) * scale;
+    lastSample = now;
+    trails.push(gameClock, s.props.props.flatMap((q) => q.at ? [{ obj: String(q.obj), x: q.at.x, y: q.at.y }] : []));
+    drawTrails();
     recorders.get(hereSection().id)!.push({
       t: now / 1000,
       jay: { x: s.wizard.x, y: s.wizard.y, onGround: s.wizard.onGround },
@@ -722,6 +1003,7 @@ const update = () => {
   const current = game();
   summon.textContent = t(current ? "labDismiss" : "labSummon");
   if (!current) {
+    drawMeter(null);
     drawTag(null);
     drawBoxes(boxes.draw([]));
     return;
@@ -731,8 +1013,11 @@ const update = () => {
   const now = reading ? here : sectionAt(s.wizard.x, CHAMBERS.length);
   if (now !== here) here = now;
   drawTag(s);
+  drawMeter(s);
+  stack?.update(s.props.props);
   drawBoxes(boxes.draw(s.props.props.map((q) => ({ obj: String(q.obj), at: q.at, angle: q.angle, size: q.size }))));
   drawChecks();
+  glove?.update();
 };
 begin(); // opening the private lab is the explicit summon
 drawChecks();

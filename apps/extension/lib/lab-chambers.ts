@@ -18,7 +18,7 @@ export const ALL_CHAMBERS = [
   { id:"moves", title:"labMovesTitle", checks:[{ readings:["topSpeed"], quotes:["walk","run","ramp"] }, { readings:["topSpeed"], quotes:["sprint"] }, { readings:["jump"], quotes:["jump"] }, { readings:["jump"], quotes:["jump2"] }, {}] },
   { id:"walls", title:"labWallsTitle", checks:[{}, {}, {}] },
   { id:"words", title:"labWordsTitle", checks:[{ readings:["pieceSpeed"] }, { readings:["pieceSpeed"] }, { readings:["freed"] }] },
-  { id:"text", title:"labTextTitle", checks:[{ readings:["freed"] }, {}] },
+  { id:"text", title:"labTextTitle", checks:[{ readings:["freed"] }, {}, { readings:["pieceSpeed"] }] },
   { id:"hinges", title:"labHingesTitle", checks:[{}, {}, {}] },
   { id:"letgo", title:"labLetGoTitle", checks:[{}, { readings:["freed"] }] },
   { id:"impact", title:"labImpactTitle", checks:[{ readings:["fall","landing"], question:true }, {}] },
@@ -105,6 +105,9 @@ const shelf = () => solid(45,590,850,14,PAINT,"shelf");
 const shelfAt = (x:number,y:number,w:number,name:string):Spec =>
   ({tag:"div",at:[x,y],style:{width:`${w}px`,height:"14px",backgroundColor:STONE,border:"0",padding:"0",borderRadius:"7px"},name});
 
+/** The kicking-letters row: one "a" in each size, px, and where each stands (a letter's width apart, and a gap). */
+export const LETTER_SIZES = [10, 14, 20, 28, 40, 56, 76] as const;
+const LETTER_X = LETTER_SIZES.reduce<number[]>((xs, f, i) => [...xs, i === 0 ? 110 : xs[i - 1]! + LETTER_SIZES[i - 1]! * 0.6 + 34], []);
 /** A room's specimens, relative to its left edge. */
 const specimens = (id:ChamberId,t:Translate):Spec[] => {
   switch(id) {
@@ -145,7 +148,10 @@ const specimens = (id:ChamberId,t:Translate):Spec[] => {
       p("MIXED WIDTHS",330,285,{fontSize:"16px",fontFamily:"Arial"},"small-text"),
       p("Web wizard letters",470,350,{fontSize:"28px",fontFamily:"Georgia"},"medium-text"),
       p("TYPOGRAPHY",200,475,{fontSize:"54px",fontWeight:"700"},"large-text"),
-      p("العربية 日本語 café",560,570,{fontSize:"24px"},"shaped-text"),
+      p("العربية 日本語 café",700,570,{fontSize:"24px"},"shaped-text"),
+      // One letter at a time, small to large, standing on the sand (owner, 2026-12-27: "kick
+      // individual letters in different sizes ... when I kick a smaller letter, it flies").
+      ...LETTER_SIZES.map((f, i) => p("a", LETTER_X[i]!, ROOM.floor - f, { fontSize: `${f}px`, lineHeight: "1", fontFamily: "Georgia, serif" }, `letter-${f}`)),
     ];
     case "hinges": return [
       shelfAt(290,390,600,"hinge-shelf"),

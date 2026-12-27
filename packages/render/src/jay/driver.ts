@@ -69,7 +69,8 @@ const HEAD_TAU = 0.12;
  * A posed frame; `offset` moves his drawn feet off the box's (px, screen axes): hanging, his hands
  * are on the corner. `lean` is how far he leans with his acceleration, rad (+ forward).
  */
-export type JayFrame = { pose: Pose; facing: -1 | 1; motion: MotionId | "kick"; offset: { x: number; y: number }; lean: number };
+/** `phase`: how far into its motion he is, 0 to 1 (a gait's stride, a jump's arc; the lab's flags). */
+export type JayFrame = { pose: Pose; facing: -1 | 1; motion: MotionId | "kick"; phase: number; offset: { x: number; y: number }; lean: number };
 
 /** His rest pose, standing: the measure every drawn angle is taken from. */
 export const jayRest = (movement: Movement): Pose =>
@@ -337,7 +338,7 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
         z: kick.dx * facing * JAY_M_PER_PX,
         y: -kick.dy * JAY_M_PER_PX,
       }, i.carrying) : p;
-      return { pose: posed, facing, motion: kick ? "kick" : p0.id, offset, lean: leaning };
+      return { pose: posed, facing, motion: kick ? "kick" : p0.id, phase: kick ? kick.progress : p0.u, offset, lean: leaning };
     },
   };
 };

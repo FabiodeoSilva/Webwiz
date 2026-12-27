@@ -2,7 +2,7 @@
 // follows the wizard continuously with a critically damped spring, about 40% from
 // the top, looking ahead in a fall; the player's own scroll detaches it.
 import { describe, expect, it } from "vitest";
-import { FOLLOW_AT, initialCamera, planCamera, type CameraInput, type CameraState } from "../src/index.js";
+import { CAMERA_TUNING, FOLLOW_AT, initialCamera, planCamera, type CameraInput, type CameraState } from "../src/index.js";
 
 const view = { scrollX: 0, scrollY: 1000, width: 1000, height: 800 };
 const doc = { width: 1000, height: 20_000 };
@@ -34,6 +34,28 @@ const follow = (seconds: number, over: (t: number) => Partial<CameraInput>, star
   }
   return { state, view: v, tops };
 };
+
+describe("planCamera: the lab's camera values (playtest builds)", () => {
+  it("holds him where the lab says, catches up at the lab's speed, and leaves the shipped camera alone", () => {
+    const tuning = { ...CAMERA_TUNING, followAt: 0.6 };
+    expect(follow(2, () => ({ wizard: at(500, 3000), tuning })).view.scrollY).toBeCloseTo(3022 - 0.6 * 800, -0.5);
+    // A slower spring is further from home after the same quarter second.
+    const slow = follow(0.25, () => ({ wizard: at(500, 3000), tuning: { ...CAMERA_TUNING, springOmega: 3 } })).view.scrollY;
+    const shipped = follow(0.25, () => ({ wizard: at(500, 3000) })).view.scrollY;
+    expect(slow).toBeLessThan(shipped - 200);
+    expect(follow(2, () => ({ wizard: at(500, 3000), tuning: CAMERA_TUNING })).view.scrollY).toBe(follow(2, () => ({ wizard: at(500, 3000) })).view.scrollY);
+  });
+
+  it("follows sideways sooner with a smaller free edge", () => {
+    const wide = { ...view, width: 1000 };
+    const doc2 = { width: 5000, height: 20_000 };
+    // 650 px across: inside the shipped middle 60%, outside the middle 20% that a 0.4 edge leaves.
+    const shipped = follow(1, () => ({ wizard: at(641, 1378), doc: doc2 }), initialCamera, wide).view.scrollX;
+    const tight = follow(1, () => ({ wizard: at(641, 1378), doc: doc2, tuning: { ...CAMERA_TUNING, margin: 0.4 } }), initialCamera, wide).view.scrollX;
+    expect(shipped).toBe(0);
+    expect(tight).toBeGreaterThan(100);
+  });
+});
 
 describe("planCamera: continuous follow", () => {
   it("settles with the wizard's centre about 40% from the top of the screen", () => {

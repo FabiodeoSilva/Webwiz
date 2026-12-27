@@ -18,7 +18,7 @@ import { DEFAULT_BINDINGS, DEFAULT_JAY_MATTER, type JayMatter } from "@webwiz/co
 import { createCommandLog } from "@webwiz/effects";
 import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
-import { CLIMB_MS, type CombatFrame, climbOffset, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type Strain, type StrainMark, type WizardPose } from "@webwiz/render";
+import { CAMERA_TUNING, type CameraTuning, CLIMB_MS, type CombatFrame, climbOffset, IMPACT_SECONDS, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type Strain, type StrainMark, type WizardPose } from "@webwiz/render";
 import { sameLayout } from "./same-layout";
 import { FIXED_DT, createDropWatch, createLandingJudge, resetDrop, createMelee, cancelMelee, kickRecord, watchDrop, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, jayBodyOf, loadOf, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
 import { browserOrImeKey, createKeyInput, keyOrigin, nativeControl, nativeControlKey, typingEvent } from "./input";
@@ -67,8 +67,11 @@ export type PlayOptions = {
   spawn: { x: number; y: number };
   disposables: Disposables;
   screen: ScreenLayer;
-  /** Draws the wizard at a document position (its box is w × h), in a pose (B2-06). */
-  draw(x: number, y: number, w: number, h: number, pose: WizardPose, look: JayInput | null): { x: number; y: number } | void;
+  /**
+   * Draws the wizard at a document position (its box is w × h), in a pose (B2-06). `dt`, when given,
+   * is the game's time since the last frame, s (the lab's slowed or stopped time); otherwise the page's.
+   */
+  draw(x: number, y: number, w: number, h: number, pose: WizardPose, look: JayInput | null, dt?: number): { x: number; y: number } | void;
   /** Where a throw aims: the pointer if the mouse moved lately, else null (forward). */
   aim(): { x: number; y: number } | null;
   /** Runs one frame's work; a crash in it ends the game. */
@@ -133,6 +136,8 @@ export type PlayStatus = {
   perf: {
     playableAfterMs: number | null;
     maxFrameMs: number;
+    /** The last game frame's work, ms: the lab's meter. */
+    lastFrameMs: number;
     scannerBuildMs: number;
     /** How long each frame's scan took, in ms, before playable and during play (the ruling 4 budget check). */
     scanFrames: { loading: number[]; playing: number[] };
@@ -228,6 +233,7 @@ export const startPlay = (o: PlayOptions) => {
   const startedAt = win.performance.now();
   let playableAfterMs: number | null = null;
   let maxFrameMs = 0;
+  let lastFrameMs = 0;
   /** The most work the scan did in one frame, per phase (ADR-017's hard check). */
   const scanWork_ = { loading: { units: 0, layoutReads: 0, elementsWalked: 0 }, playing: { units: 0, layoutReads: 0, elementsWalked: 0 } };
   /** All the scan's work before playable, summed (ADR-019 amendment 1). */
@@ -428,12 +434,12 @@ export const startPlay = (o: PlayOptions) => {
       if (o.strain) showStrain(o.strain);
       watchDrop(dropWatch, world.wizard);
       const pieceTuning = o.props.pieceTuning();
-      if (hung && world.wizard.contact.kind === "ground") climb = startClimb(prev, world.wizard, win.performance.now());
+      if (hung && world.wizard.contact.kind === "ground") climb = startClimb(prev, world.wizard, simNow());
       else if (climb && (world.wizard.contact.kind !== "ground" || Math.abs(world.wizard.vx) > 10 || Math.abs(world.wizard.vy) > 10)) climb = null;
       if (grabbed) o.props.press(world.wizard, { kind: "grab", at: o.targeting.grabPoint(), aim: o.aim() });
       o.reactions.queue(o.props.takeHits(), world.level);
       if (swarm && o.combat) {
-        if (impact) { impact.age += FIXED_DT; if (impact.age >= 0.20) impact = null; }
+        if (impact) { impact.age += FIXED_DT; if (impact.age >= IMPACT_SECONDS) impact = null; }
         const view = { x: viewport.scrollX, y: viewport.scrollY, w: viewport.width, h: viewport.height };
         const combat = stepCombat(world, swarm, melee, commands, beforeWizard, view, bugRng, FIXED_DT, o.props.hitters(), !o.links.kickBusy() && climb === null);
         if (melee.active?.tick === 1 || combat.impact) learned.add("kick");
@@ -471,7 +477,7 @@ export const startPlay = (o: PlayOptions) => {
       frameNo++;
     }
     const w = world.wizard;
-    const now = win.performance.now();
+    const now = simNow();
     const off = climbOffset(climb, now);
     if (off.x === 0 && off.y === 0) climb = null;
     // A climb draws from the hang, not between steps: the step that climbed is already in prev.
@@ -508,7 +514,7 @@ export const startPlay = (o: PlayOptions) => {
       look: seen ? { dx: seen.x - (drawn.x + w.w / 2), dy: seen.y - (drawn.y + w.h) } : null,
       width: w.w,
     };
-    visualOffset = o.draw(drawn.x, drawn.y, w.w, w.h, pose, look) ?? { x: 0, y: 0 };
+    visualOffset = o.draw(drawn.x, drawn.y, w.w, w.h, pose, look, timeScale === 1 && !stepped ? undefined : drawDt) ?? { x: 0, y: 0 };
     o.props.draw({ x: drawn.x, y: drawn.y, w: w.w, h: w.h }, { x: viewport.scrollX, y: viewport.scrollY, width: viewport.width, height: viewport.height, dpr: viewport.dpr });
     // One relevant hint at a time, derived from already-known game state.
     // No layout reads, no extra target scans, no key combos.
@@ -543,6 +549,8 @@ export const startPlay = (o: PlayOptions) => {
   };
   /** Where the wizard was drawn this frame: the camera follows what the player sees. */
   let drawn: { x: number; y: number } | null = null;
+  /** The camera's values (playtest builds: the lab's Settings sheet); the shipped ones until changed. */
+  let cameraTuning: CameraTuning | undefined;
   let visualOffset = { x: 0, y: 0 };
   const cameraWork = (view: { scrollX: number; scrollY: number; width: number; height: number }, dt: number) => {
     if (!world) return;
@@ -559,6 +567,7 @@ export const startPlay = (o: PlayOptions) => {
       userScrolled,
       reducedMotion,
       recenter,
+      tuning: cameraTuning,
     });
     // Re-attached (C, or the wizard back in the middle): scroll input from before no
     // longer counts, so the camera's own next scrolls aren't taken for the player's.
@@ -646,6 +655,14 @@ export const startPlay = (o: PlayOptions) => {
 
   let sampleFrames = 0;
   let sampleMs = 0;
+  /** The lab's time scale (1, ½, ¼, ⅒, or 0 for stopped) and the single steps asked for while stopped. */
+  let timeScale = 1;
+  let stepsDue = 0;
+  let stepped = false;
+  let drawDt = 0;
+  /** Time not lived by the game while slowed or stopped, ms: the game's clock is the page's less this. */
+  let lostMs = 0;
+  const simNow = () => win.performance.now() - lostMs;
   const frame = (t: number) => {
     o.guard(() => {
       if (faultArmed) {
@@ -656,7 +673,12 @@ export const startPlay = (o: PlayOptions) => {
       last = t;
       const t0 = win.performance.now();
       drawsThisFrame = 0;
-      simWork(elapsed);
+      // The lab's time (playtest builds): scaled, stopped, or one step at a time. At 1 nothing changes.
+      stepped = timeScale === 0 && stepsDue > 0;
+      if (stepped) stepsDue--;
+      drawDt = stepped ? FIXED_DT : elapsed * timeScale;
+      lostMs += (elapsed - drawDt) * 1000;
+      simWork(drawDt);
       cameraWork(viewport, elapsed);
       // Includes work queued by this frame's simulation. One request, from rAF
       // only; the probe is never toggled inside its own observer.
@@ -665,6 +687,7 @@ export const startPlay = (o: PlayOptions) => {
         o.ghost?.(t, world);
         const ms = win.performance.now() - t0;
         maxFrameMs = Math.max(maxFrameMs, ms);
+        lastFrameMs = ms;
         sampleMs = Math.max(sampleMs, ms);
         if (++sampleFrames >= FRAME_SAMPLE_WINDOW) {
           o.sampleFrame?.(sampleMs);
@@ -889,6 +912,7 @@ export const startPlay = (o: PlayOptions) => {
       perf: {
         playableAfterMs,
         maxFrameMs,
+        lastFrameMs,
         scannerBuildMs,
         scanFrames,
         maxScanWork: { loading: { ...scanWork_.loading }, playing: { ...scanWork_.playing } },
@@ -990,6 +1014,18 @@ export const startPlay = (o: PlayOptions) => {
       if (!parked) return;
       parked = false;
       if (doc.visibilityState !== "hidden" && !paused) resume();
+    },
+    /** The lab's time (playtest builds): 1, ½, ¼, ⅒, or 0 to stop it. */
+    setTimeScale: (scale: number) => {
+      timeScale = Number.isFinite(scale) ? Math.min(1, Math.max(0, scale)) : 1;
+      if (timeScale !== 0) stepsDue = 0;
+    },
+    timeScale: (): number => timeScale,
+    /** The camera's values (playtest builds: the lab's Settings sheet); the rest stay as they are. */
+    setCamera: (change: Partial<CameraTuning>) => { cameraTuning = { ...(cameraTuning ?? CAMERA_TUNING), ...change }; },
+    /** While time is stopped, the next frame lives one step of the game (1/60 s). */
+    stepFrame: () => {
+      if (timeScale === 0) stepsDue++;
     },
     /** End-to-end builds only: makes the next frame throw. */
     fault: () => {
