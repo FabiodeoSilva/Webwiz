@@ -68,11 +68,21 @@ The stages below carry this out; B1 to B3 come before L2's sliders.
      - an element: the section's specimen, or the point on the page.
      - the scene around him (owner, 2026-12-27: does it know he is inside the paragraph, that he kicked the letters he walks on?): the lab records Jay every step for the last two seconds, in memory only (his motion, contact, and drawn head and lean angles), and a flag keeps what his body is in, what he stands on (by kind and count), what else touches him, how long since his last kick, how far his head turned in all over those two seconds (its least and most angle, and the steps), and his motions in order. The ghost runs (ADR-021) can't do this: 10 positions a second, no pose, and off in the lab.
      A flag is a pin where it was placed, with an optional note. It carries the section, the frame, the time scale and the scene, and goes on the test sheet, in the report and in the URL (`flags=`); the lab still saves nothing.
+     Flags come in two colours (owner, 2026-12-27): red, a bug to fix first (a click), and yellow, not happy with it (Shift-click). Clicking a pin opens its card: change the colour or the note, or remove it; the sheet's list has a × on each flag too. The colour rides in the URL as a ninth field (`r` or `y`; older eight-field flags read as red). While the glove is on, a hint above the bench bar says what it does, and that grabbing, throwing and cutting come next.
    - **G2, grab and throw.** The glove picks up pieces and props through the same matter path as Jay, carries them with the mouse and throws them with the mouse's speed, at Jay too; a hit on him is felt through the game's own hit reactions.
    - **G4, the planes** (owner, 2026-12-27). A depth stack outside the glass pocket, on the right edge under its lip: the six planes of ADR-031 as thin panes seen edge-on, the camera's side on top (Screen, Fore, Near, Play, Far, Back), Play a little wider as the page's own plane. Each pane has an eye switch to hide or show what is drawn in it (drawing only: the physics goes on), its name, and how many bodies are in it now; Alt-click shows that plane alone. Whatever the glove is over lights up the pane it is in, and a flag records it. With something in the glove, a click on a pane (or [ and ]) sends it to that plane, as a transition with ADR-031's rules: refused, with the reason, until its spot there is clear (I6). Near and Far are Jay's own space (decision 3), so the glove sends things only to Fore, Play and Back; moving between planes by hand is a transition the ADR doesn't list, so it goes to the architect with G3.
    - **G3, cut.** A stroke across text or paint splits what it crosses. This is a new way to break matter (laws L1 to L8), so it goes to the architect as a proposal before it is built.
 4. **L4, more rooms.** Throwing, falling heights, lifting by size, pictures; "Show me" on a check; a kick log (force, hold, distance).
 5. **L5, motion.** A motion room with bones, onion skin and a timeline; the night wind.
+
+### The bench's glass and its lists (owner, 2026-12-27)
+
+- One glass at a time: pulling out the settings tray folds the pocket to its lip, and putting the tray away brings the pocket back as it was. Both put-away controls sit on top: a tab on the tray's top edge, a tab beside the pocket's own.
+- Flag pins and the glove's hint are under the pocket and the tray; a pin's card is above everything.
+- Windows are cut in the pocket's glass over each check box, so the paper shows through untinted; the mask follows the sheet as it scrolls.
+- Each section's checks on the sky follow the camera across the section, from its beacon until just before the next one.
+- No bugs or spiders in the lab unless World's "Bugs and spiders" switch is on; choices with more than four options wrap under their name.
+- Decor has no bodies (ADR-031): the sky, moon, beacons and hitboxes sit before the page's body, outside what the game scans. Inside the body, the sky's svg had been read as a solid the size of the walk, and Jay, inside it, could never stand up from a crouch.
 
 ## Rules this keeps
 

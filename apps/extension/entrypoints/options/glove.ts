@@ -4,7 +4,7 @@
 // it names what is under it, and a click flags it. Z stops and starts time, and period steps one
 // frame while stopped. Flags ride in the URL (`flags=`), like every verdict: nothing is saved.
 import type { GameInstance } from "../../lib/game-instance";
-import { decodeFlags, encodeFlags, propsAt, type Flag, type FlagWhat, type Inspectable } from "../../lib/lab-inspect";
+import { decodeFlags, encodeFlags, propsAt, type Flag, type FlagLevel, type FlagWhat, type Inspectable } from "../../lib/lab-inspect";
 import { createRecord, sceneOf, type Scene } from "../../lib/lab-scene";
 import { WIZARD_SIZE } from "@webwiz/render";
 
@@ -60,7 +60,6 @@ export const mountGlove = (ui: HTMLElement, d: GloveDeps) => {
   const stepNo = document.createElement("span");
   stepNo.className = "bench-steps";
   bar.append(gloveBtn, label, ...scaleBtns, stopBtn, stepBtn, stepNo);
-  ui.append(bar);
 
   // What the glove is over, and the flags' pins: drawn in the viewport, again on every scroll.
   const layer = document.createElementNS(SVG, "svg");
@@ -70,12 +69,47 @@ export const mountGlove = (ui: HTMLElement, d: GloveDeps) => {
   read.id = "glove-read";
   read.className = "glove-read";
   read.hidden = true;
+  // What the glove does, while it is on (owner, 2026-12-27: "I don't know what to do with the glove").
+  const hint = document.createElement("div");
+  hint.id = "glove-hint";
+  hint.className = "glove-hint";
+  hint.hidden = true;
+  for (const k of ["labGloveHintFlag", "labGloveHintMeh", "labGloveHintPin", "labGloveHintTime", "labGloveHintSoon"]) {
+    const p = document.createElement("p");
+    p.textContent = t(k);
+    hint.append(p);
+  }
+  // A flag's card: red or yellow, its note, and remove.
+  const card = document.createElement("div");
+  card.id = "flag-card";
+  card.className = "flag-card";
+  card.hidden = true;
+  const levels = (["bug", "meh"] as const).map((lv) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `level ${lv}`;
+    b.dataset.level = lv;
+    b.textContent = t(`labFlagLevel_${lv}`);
+    b.addEventListener("click", () => { if (editing) { editing.level = lv; drawCard(); d.changed(); draw(); } note.focus(); });
+    return b;
+  });
   const note = document.createElement("input");
   note.id = "flag-note";
   note.className = "flag-note";
   note.placeholder = t("labFlagNote");
-  note.hidden = true;
-  ui.append(layer, read, note);
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "remove";
+  remove.textContent = t("labFlagRemove");
+  remove.addEventListener("click", () => { if (editing) removeFlag(flags.indexOf(editing)); });
+  const row = document.createElement("div");
+  row.className = "levels";
+  row.append(...levels, remove);
+  card.append(row, note);
+  // Under the pocket and the settings tray (owner: the pins sat on top of the settings); the card stays on top.
+  const pocketEl = ui.querySelector("#pocket");
+  for (const n of [bar, layer, read, hint]) ui.insertBefore(n, pocketEl);
+  ui.append(card);
 
   const scaleNow = () => d.game()?.timeScale?.() ?? 1;
   const setScale = (s: number) => {
@@ -196,12 +230,14 @@ export const mountGlove = (ui: HTMLElement, d: GloveDeps) => {
     for (const [i, f] of flags.entries()) {
       const x = f.x - scrollX, y = f.y - scrollY;
       if (x < -40 || y < -40 || x > innerWidth + 40 || y > innerHeight + 40) continue;
-      const g = el("g", { class: "pin", transform: `translate(${x},${y})` });
+      const g = el("g", { class: `pin ${f.level}`, transform: `translate(${x},${y})` });
+      g.dataset.flag = String(i);
       el("line", { x1: 0, y1: 0, x2: 0, y2: -26, class: "pole" }, g);
       el("path", { d: "M0,-26 L15,-21 L0,-16 Z", class: "pennant" }, g);
       el("circle", { cx: 0, cy: 0, r: 2.5, class: "foot" }, g);
       el("text", { x: 4, y: -28, class: "pin-no" }, g).textContent = String(i + 1);
     }
+    hint.hidden = !worn;
     if (!worn || !hover) return;
     const b = hover.box;
     if (b) {
@@ -221,20 +257,49 @@ export const mountGlove = (ui: HTMLElement, d: GloveDeps) => {
     drawBar();
     draw();
   };
+  const drawCard = () => { for (const b of levels) b.setAttribute("aria-pressed", String(editing?.level === b.dataset.level)); };
+  const openCard = (f: Flag, clientX: number, clientY: number) => {
+    editing = f;
+    note.value = f.note;
+    card.hidden = false;
+    card.style.left = `${Math.min(clientX + 18, innerWidth - 300)}px`;
+    card.style.top = `${Math.max(8, clientY - 70)}px`;
+    drawCard();
+    // At once, so the first key typed is the note's, not Jay's (the press itself is cancelled, so focus stays).
+    note.focus();
+    window.setTimeout(() => { if (editing === f && document.activeElement !== note) note.focus(); }, 0);
+  };
   const closeNote = (save: boolean) => {
     if (!editing) return;
     if (save) editing.note = note.value.trim();
     editing = null;
-    note.hidden = true;
+    note.blur(); // the keys are Jay's and the bench's again
+    card.hidden = true;
     note.value = "";
+    d.changed();
+    draw();
+  };
+  const removeFlag = (i: number) => {
+    if (i < 0) return;
+    if (editing === flags[i]) { editing = null; note.blur(); card.hidden = true; note.value = ""; }
+    flags.splice(i, 1);
     d.changed();
     draw();
   };
   note.addEventListener("keydown", (e) => {
     if (e.key === "Enter") { e.preventDefault(); closeNote(true); }
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeNote(false); }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeNote(true); }
   });
-  note.addEventListener("blur", () => closeNote(true));
+  // A press outside the card puts it away, keeping the note.
+  window.addEventListener("pointerdown", (e) => {
+    if (editing && !(e.target instanceof Node && card.contains(e.target))) closeNote(true);
+  }, { capture: true });
+  // A pin opens its card, glove on or off.
+  layer.addEventListener("click", (e) => {
+    const pin = e.target instanceof Element ? e.target.closest<SVGGElement>(".pin") : null;
+    const f = pin ? flags[Number(pin.dataset.flag)] : undefined;
+    if (f) openCard(f, e.clientX, e.clientY);
+  });
 
   // The hook in the sky puts it on too (draft 1: it hangs there).
   window.addEventListener("pointerdown", (e) => {
@@ -255,15 +320,12 @@ export const mountGlove = (ui: HTMLElement, d: GloveDeps) => {
       const at = { x: pe.clientX + scrollX, y: pe.clientY + scrollY };
       const u = under(pe.clientX, pe.clientY);
       const g = d.game();
-      const flag: Flag = { section: d.sectionAt(at.x), frame: g?.status().steps ?? 0, scale: scaleNow(), x: at.x, y: at.y, what: u.what, note: "", scene: sceneNow() };
+      const level: FlagLevel = pe.shiftKey ? "meh" : "bug";
+      const flag: Flag = { section: d.sectionAt(at.x), frame: g?.status().steps ?? 0, scale: scaleNow(), x: at.x, y: at.y, what: u.what, note: "", scene: sceneNow(), level };
       flags.push(flag);
       d.changed();
-      editing = flag;
-      note.hidden = false;
-      note.style.left = `${pe.clientX + 18}px`;
-      note.style.top = `${pe.clientY - 40}px`;
       draw();
-      window.setTimeout(() => note.focus(), 0);
+      openCard(flag, pe.clientX, pe.clientY);
     }, { capture: true });
   }
   window.addEventListener("pointermove", (e) => {
@@ -290,7 +352,11 @@ export const mountGlove = (ui: HTMLElement, d: GloveDeps) => {
     param: () => encodeFlags(flags),
     /** A section's flags, as lines: number, subject, when, and the note. */
     lines: (section: string) => flags.flatMap((f, i) => f.section === section
-      ? [`⚑ ${i + 1} · ${describe(f.what, f)} — ${when(f)}${f.note ? ` — “${f.note}”` : ""}`, ...(f.scene ? [`   ${t("labScene")}: ${sceneText(f.scene)}`] : [])] : []),
+      ? [`⚑ ${i + 1} · ${t(`labFlagLevel_${f.level}`)} · ${describe(f.what, f)} — ${when(f)}${f.note ? ` — “${f.note}”` : ""}`, ...(f.scene ? [`   ${t("labScene")}: ${sceneText(f.scene)}`] : [])] : []),
+    /** A section's flags for the test sheet: each with its number and level, to draw with a remove button. */
+    items: (section: string) => flags.flatMap((f, i) => f.section === section
+      ? [{ i, level: f.level, text: `⚑ ${i + 1} · ${describe(f.what, f)} — ${when(f)}${f.note ? ` — “${f.note}”` : ""}`, scene: f.scene ? `${t("labScene")}: ${sceneText(f.scene)}` : "" }] : []),
+    remove: (i: number) => removeFlag(i),
     count: () => flags.length,
   };
 };

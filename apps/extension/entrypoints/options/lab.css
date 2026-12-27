@@ -127,11 +127,11 @@ button{font:inherit;color:inherit}
 .tab-tests{left:18px}.tab-settings{left:130px;filter:brightness(.9)}
 .tab[aria-pressed=true]{color:var(--ink)}
 .tint{position:absolute;z-index:2;left:8px;right:8px;top:58px;bottom:8px;border-radius:5px 5px 12px 12px;pointer-events:none;mix-blend-mode:multiply;
-  -webkit-mask:radial-gradient(circle 30px at 50% 0,transparent 29px,#000 30px);mask:radial-gradient(circle 30px at 50% 0,transparent 29px,#000 30px);
+  -webkit-mask:var(--cut,radial-gradient(circle 30px at 50% 0,transparent 29px,#000 30px));mask:var(--cut,radial-gradient(circle 30px at 50% 0,transparent 29px,#000 30px));
   background:radial-gradient(120% 60% at 100% 0%,#d4e2f0,rgba(212,226,240,0) 60%),linear-gradient(185deg,#c2d4ea,#b3c6dd 55%,#a9bcd3)}
 .front{position:absolute;z-index:3;left:8px;right:8px;top:58px;bottom:8px;border-radius:5px 5px 12px 12px;pointer-events:none;
-  -webkit-mask:radial-gradient(circle 30px at 50% 0,transparent 29px,#000 30px);mask:radial-gradient(circle 30px at 50% 0,transparent 29px,#000 30px);
-  background:linear-gradient(112deg,rgba(255,255,255,0) 22%,rgba(235,244,252,.13) 27%,rgba(255,255,255,0) 33%),
+  -webkit-mask:var(--cut,radial-gradient(circle 30px at 50% 0,transparent 29px,#000 30px));mask:var(--cut,radial-gradient(circle 30px at 50% 0,transparent 29px,#000 30px));
+  background:var(--rims,linear-gradient(transparent,transparent)),linear-gradient(112deg,rgba(255,255,255,0) 22%,rgba(235,244,252,.13) 27%,rgba(255,255,255,0) 33%),
     linear-gradient(112deg,rgba(255,255,255,0) 36%,rgba(235,244,252,.06) 38%,rgba(255,255,255,0) 41%),
     linear-gradient(112deg,rgba(255,255,255,0) 70%,rgba(235,244,252,.07) 78%,rgba(255,255,255,0) 86%),
     linear-gradient(195deg,rgba(210,225,240,.16),rgba(120,145,170,.05) 35%,rgba(30,40,55,.12));
@@ -309,13 +309,51 @@ html.glove-worn #mw-content-text{cursor:url("data:image/svg+xml,%3Csvg xmlns='ht
 .glove-layer{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;overflow:visible}
 .glove-layer .aim{fill:none;stroke:var(--bone);stroke-opacity:.8;stroke-width:1.2;stroke-dasharray:4 3}
 .glove-layer .pole{stroke:var(--bone);stroke-opacity:.8;stroke-width:1.2}
-.glove-layer .pennant{fill:var(--brass);fill-opacity:.9}
+.glove-layer .pin{pointer-events:auto;cursor:pointer}
+.glove-layer .pin .pennant{fill:#c8553f;fill-opacity:.95}
+.glove-layer .pin.meh .pennant{fill:#d9b44a}
+.glove-layer .pin:hover .pole{stroke-width:2}
 .glove-layer .foot{fill:var(--bone)}
 .glove-layer .pin-no{font:600 9px var(--mono);fill:#0e1219}
 .glove-read{position:fixed;margin:0;padding:5px 9px;border-radius:8px;background:rgba(14,18,25,.86);box-shadow:inset 0 0 0 1px var(--edge);pointer-events:none;
   white-space:nowrap;font:italic 400 12.5px/1.3 var(--serif);color:var(--bone)}
-.flag-note{position:fixed;width:260px;padding:6px 9px;border:0;border-radius:8px;background:rgba(243,238,228,.95);color:#1c2633;font:italic 400 13px/1.3 var(--serif);
-  box-shadow:0 6px 18px rgba(0,0,0,.35);outline:none}
+
+/* A choice with many options: name, value and mark on the first line, the options below across the column. */
+.set.long{grid-template-columns:minmax(0,1fr) 66px 12px;grid-template-areas:"name value mark" "control control control";row-gap:7px}
+.set.long>.name{grid-area:name}
+.set.long>.vbox{grid-area:value}
+.set.long>.dflt{grid-area:mark}
+.set.long>.control{grid-area:control;min-width:0}
+.set.long .steps{flex-wrap:wrap;width:auto;max-width:100%}
+
+/* Red and yellow flags (owner, 2026-12-27): the card at a pin, and the list on the test sheet. */
+.flag-card{position:fixed;width:280px;padding:8px;border-radius:10px;background:rgba(243,238,228,.97);box-shadow:0 8px 22px rgba(0,0,0,.4);color:#1c2633}
+.flag-card .levels{display:flex;gap:4px;margin-bottom:6px}
+.flag-card button{all:unset;cursor:pointer;padding:4px 8px;border-radius:6px;font:600 9px/1 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:rgba(28,38,51,.6)}
+.flag-card .level::before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;vertical-align:-1px}
+.flag-card .level.bug::before{background:#c8553f}
+.flag-card .level.meh::before{background:#d9b44a}
+.flag-card .level[aria-pressed=true]{background:rgba(28,38,51,.1);color:#1c2633}
+.flag-card .remove{margin-left:auto;color:#9a5a4c}
+.flag-card .remove:hover{background:rgba(154,90,76,.12)}
+.flag-note{box-sizing:border-box;width:100%;padding:6px 8px;border:1px solid rgba(28,38,51,.18);border-radius:6px;background:#fffdf8;color:#1c2633;font:italic 400 13px/1.3 var(--serif);outline:none}
 .flags{margin:4px 0 0;padding:0;list-style:none;font:italic 400 12px/1.45 var(--serif);color:#2c3a4a}
-.flags li{padding:3px 0;border-top:1px solid rgba(44,58,74,.12)}
-.flags li.none{color:var(--ink2);border:0}
+.flags li{display:grid;grid-template-columns:12px minmax(0,1fr) auto;column-gap:6px;align-items:baseline;padding:4px 0;border-top:1px solid rgba(44,58,74,.12)}
+.flags li.none{display:block;color:var(--ink2);border:0}
+.flags .dot{width:8px;height:8px;border-radius:50%;background:#c8553f}
+.flags li.meh .dot{background:#d9b44a}
+.flags .scene{grid-column:2/4;font:400 9.5px/1.4 var(--mono);font-style:normal;color:var(--ink2)}
+.flags .x{all:unset;cursor:pointer;padding:0 5px;font:400 14px/1 var(--sans);color:var(--ink3)}
+.flags .x:hover{color:#9a5a4c}
+/* What the glove does: a quiet card above the bench bar while it is on. */
+.glove-hint{position:fixed;left:50%;bottom:62px;transform:translateX(-50%);padding:8px 14px;border-radius:10px;background:rgba(14,18,25,.72);box-shadow:inset 0 0 0 1px var(--edge);pointer-events:none;text-align:center}
+.glove-hint p{margin:2px 0;font:italic 400 12.5px/1.35 var(--serif);color:rgba(232,226,210,.82)}
+.glove-hint p:last-child{font-size:11.5px;color:rgba(220,228,238,.5)}
+/* Put away, where the eye is: a tab on the tray's top edge, and a pill beside the pocket's tabs. */
+.tray-close{all:unset;box-sizing:border-box;position:absolute;z-index:2;right:290px;top:-31px;height:22px;padding:7px 14px 0;border-radius:7px 7px 0 0;cursor:pointer;
+  font:600 8.5px/1 var(--sans);letter-spacing:.24em;text-transform:uppercase;color:#e3ecf4;background:rgba(34,48,64,.92);box-shadow:0 -2px 6px -2px rgba(0,0,0,.4)}
+.tray-close::after{content:" ✕";letter-spacing:0}
+.tray-close:hover{background:rgba(48,66,88,.96)}
+.pocket-holder[data-state=open] .pocket-toggle{left:252px;right:auto;bottom:auto;top:-17px;height:18px;box-sizing:border-box;padding:5px 12px 0;border-radius:7px 7px 0 0;background:rgba(34,48,64,.9);color:#e3ecf4;font-size:8.5px;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.pocket-holder[data-state=open] .pocket-toggle:hover{background:rgba(48,66,88,.96)}
+.pocket-holder[data-state=collapsed] .pocket-toggle{color:rgba(240,246,252,.85);font-size:8.5px}

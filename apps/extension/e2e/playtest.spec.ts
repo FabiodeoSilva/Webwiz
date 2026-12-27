@@ -87,6 +87,15 @@ test("the private physics lab: one walk of sections, checks on the sky, the glas
   await expect(page.locator("p", { hasText: /^START$/ })).toHaveCount(0);
   const sand = await page.evaluate(() => { const r = document.getElementById("lab-start")!.getBoundingClientRect(); return { x: r.left + scrollX, y: r.bottom + scrollY }; });
   await expect.poll(async () => { const w = (await status())!.wizard; return w.onGround && Math.abs(w.y + 44 - sand.y) < 3 && Math.abs(w.x - sand.x) < 3; }).toBe(true); // 44: his box (WIZARD_SIZE.h)
+  // Decor has no bodies (ADR-031): no solid as tall as the night. One was (the sky's svg, scanned as
+  // the page around the article), and inside it he could never stand up from a crouch (owner, 2026-12-27).
+  const tallSolids = await page.evaluate(() => (globalThis as unknown as { __webwizGame: { level(): { solids: { h: number }[] } } }).__webwizGame.level().solids.filter((o) => o.h > 600).length);
+  expect(tallSolids).toBe(0);
+  const standing = (await status())!.wizard.y;
+  await page.keyboard.down("c");
+  await expect.poll(async () => (await status())!.wizard.y).toBeGreaterThan(standing + 10); // crouched: his top comes down
+  await page.keyboard.up("c");
+  await expect.poll(async () => (await status())!.wizard.y).toBe(standing); // and up again on open sand
   // One walk (owner, 2026-12-27): every section side by side, a faint beacon at each start rising
   // from below the sand, no walls; each section's checks written on its own sky.
   const sections = await page.locator("#rooms li").count();
@@ -183,7 +192,7 @@ test("the private physics lab: one walk of sections, checks on the sky, the glas
   await page.locator(".itab[data-tab=lab]").click();
   await row("quiet").locator("button[data-value=off]").click();
   await expect(page.locator("html")).not.toHaveClass(/quiet/);
-  await expect(page.locator("#set-count")).toHaveText("35 settings · 2 changed · 2 proposed");
+  await expect(page.locator("#set-count")).toHaveText("36 settings · 2 changed · 2 proposed");
   await page.locator("#report").dispatchEvent("click"); // the test sheet is in the pocket; the text is what matters
   const text = (await page.locator("#report").getAttribute("data-text"))!;
   expect(text).toContain("Settings in use\n   Height: 2.00 m\n   Quiet bench: Off");
@@ -198,6 +207,16 @@ test("the private physics lab: one walk of sections, checks on the sky, the glas
   await row("runSpeed").locator("input").fill("400");
   await expect.poll(async () => (await status())?.tuning.runSpeed).toBe(400);
   await expect(page.locator(".skylist[data-section=moves] li").first().locator(".t")).toContainText("runs at 3.18 m/s");
+  // One glass at a time: the pocket is folded to its lip while the tray is out.
+  await expect(page.locator("#pocket")).toHaveAttribute("data-state", "collapsed");
+  // No bugs or spiders in the lab, unless World's switch brings them.
+  expect((await status())!.tuning.bugMax).toBe(0);
+  expect((await status())!.tuning.spiderMax).toBe(0);
+  await page.locator(".itab[data-tab=world]").click();
+  await row("bugs").getByRole("radio", { name: "On" }).click();
+  await expect.poll(async () => (await status())?.tuning.bugMax).toBeGreaterThan(0);
+  await row("bugs").getByRole("radio", { name: "Off" }).click();
+  await expect.poll(async () => (await status())?.tuning.bugMax).toBe(0);
   await page.locator("#tray-close").click();
   await expect(page.locator("#tray")).toBeHidden();
   const before = (await status())!.wizard.x;
@@ -236,7 +255,7 @@ test("the private physics lab: one walk of sections, checks on the sky, the glas
     await page.mouse.click(box.x + box.w / 2 - scroll.x, box.y + box.h / 2 - scroll.y);
     await expect(page.locator("#flag-note")).toBeFocused();
     await page.keyboard.press("Escape");
-    await expect(page.locator("#flag-note")).toBeHidden();
+    await expect(page.locator("#flag-card")).toBeHidden();
     await page.waitForTimeout(300);
     const s = (await status())!;
     expect(s.props.props.filter((p) => p.phase === "reaching" || p.phase === "carried")).toEqual([]);
@@ -324,32 +343,55 @@ test("the lab's glove: time stops and steps, a click flags the part of Jay under
   await page.mouse.move(head!.x, head!.y);
   await expect(page.locator("#glove-read")).toContainText("Jay's");
   await expect(page.locator("#glove-read")).toContainText("head");
+  await expect(page.locator("#glove-hint")).toContainText("Shift-click: a yellow flag"); // what the glove does
   await expect(page.locator("#measure-read")).toBeHidden(); // the glove, not the measure
   // A click flags it, with a note; the game never sees the click (nothing reached for).
   await page.mouse.click(head!.x, head!.y);
   await expect(page.locator("#flag-note")).toBeFocused();
   await page.keyboard.type("his ear leaves his head ~ at 100%, why?");
   await page.keyboard.press("Enter");
-  await expect(page.locator("#flag-note")).toBeHidden();
+  await expect(page.locator("#flag-card")).toBeHidden();
+  await expect(page.locator("#flag-note")).not.toBeFocused(); // the keys are the bench's again
   expect((await status())!.props.props.filter((p) => p.phase === "reaching" || p.phase === "carried")).toEqual([]);
+  await expect(page.locator("#glove-layer .pin.bug")).toHaveCount(1); // a plain click: red, a bug
+  await expect.poll(() => new URL(page.url()).searchParams.get("flags") ?? "").toMatch(new RegExp(`^moves~${stopped + 1}~0~\\d+~\\d+~jay:[a-zA-Z.]*head:.*~r$`));
+  // Shift-click: yellow, not happy. Its card takes it away again.
+  await page.keyboard.down("Shift");
+  await page.mouse.click(560, 470); // open sky, clear of the sky list's buttons
+  await page.keyboard.up("Shift");
+  await expect(page.locator("#flag-card .level.meh")).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.type("too far");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#glove-layer .pin.meh")).toHaveCount(1);
+  await expect.poll(() => (new URL(page.url()).searchParams.get("flags") ?? "").split(",").length).toBe(2);
+  const pin = await page.locator("#glove-layer .pin.meh .pennant").boundingBox();
+  await page.mouse.click(pin!.x + 3, pin!.y + pin!.height / 2);
+  await expect(page.locator("#flag-note")).toHaveValue("too far");
+  await page.locator("#flag-card .remove").click();
   await expect(page.locator("#glove-layer .pin")).toHaveCount(1);
-  await expect.poll(() => new URL(page.url()).searchParams.get("flags") ?? "").toMatch(new RegExp(`^moves~${stopped + 1}~0~\\d+~\\d+~jay:[a-zA-Z.]*head:`));
+  await expect.poll(() => (new URL(page.url()).searchParams.get("flags") ?? "").split(",").length).toBe(1);
   // On the sheet, and in the report.
   await page.locator("#pocket-toggle").click();
-  await expect(page.locator("#sheet-flags li")).toHaveCount(2); // the flag, and the scene around him
-  await expect(page.locator("#sheet-flags li").first()).toContainText("his ear leaves his head ~ at 100%, why?");
-  await expect(page.locator("#sheet-flags li").first()).toContainText(`step ${stopped + 1}, time stopped`);
+  await expect(page.locator("#sheet-flags li.flag.bug")).toHaveCount(1);
+  await expect(page.locator("#sheet-flags li .line")).toContainText("his ear leaves his head ~ at 100%, why?");
+  await expect(page.locator("#sheet-flags li .line")).toContainText(`step ${stopped + 1}, time stopped`);
   // And the scene around him: what he stands on, his last kick, his head over the last two seconds.
-  await expect(page.locator("#sheet-flags li").nth(1)).toContainText("around him: in no block; on a painted block; kicked "); // the lab's sand is painted stone
-  await expect(page.locator("#sheet-flags li").nth(1)).toContainText(/head turned \d+° in all \(from -?\d+° to -?\d+°\) over steps \d+–\d+/);
+  await expect(page.locator("#sheet-flags li .scene")).toContainText("around him: in no block; on a painted block; kicked "); // the lab's sand is painted stone
+  await expect(page.locator("#sheet-flags li .scene")).toContainText(/head turned \d+° in all \(from -?\d+° to -?\d+°\) over steps \d+–\d+/);
   await page.locator("#report").click();
-  await expect.poll(() => page.locator("#report").getAttribute("data-text")).toContain("⚑ 1 · Jay's");
+  await expect.poll(() => page.locator("#report").getAttribute("data-text")).toContain("⚑ 1 · red · a bug · Jay's");
   // Read back from the URL after a reload.
   await page.reload();
   await expect.poll(async () => { const s = await status(); return !!s && s.scan.total > 0; }, { timeout: 15_000 }).toBe(true);
   await expect(page.locator("#glove-layer .pin")).toHaveCount(1);
-  await expect(page.locator("#sheet-flags li").first()).toContainText("his ear leaves his head");
-  await expect(page.locator("#sheet-flags li").nth(1)).toContainText("kicked ");
+  await expect(page.locator("#sheet-flags li .line")).toContainText("his ear leaves his head");
+  await expect(page.locator("#sheet-flags li .scene")).toContainText("kicked ");
+  // × on the sheet takes it away.
+  await page.locator("#pocket-toggle").click();
+  await page.locator("#sheet-flags li .x").click();
+  await expect(page.locator("#glove-layer .pin")).toHaveCount(0);
+  await expect(page.locator("#sheet-flags li.none")).toHaveCount(1);
+  await expect.poll(() => new URL(page.url()).searchParams.get("flags")).toBeNull();
   // A fresh page: time goes, the glove is on its hook; on and off again, and the mouse measures again.
   expect(await scale()).toBe(1);
   await expect(page.locator("html")).not.toHaveClass(/glove-worn/);

@@ -96,7 +96,9 @@ export type FlagWhat =
   | { k: "pt" };
 /** A flag: where and when (the game's step, and the time scale it was placed at), what, and a note. */
 /** A flag: where and when, what was under the glove, the note, and the scene around Jay (lab-scene.ts). */
-export type Flag = { section: string; frame: number; scale: number; x: number; y: number; what: FlagWhat; note: string; scene: Scene | null };
+export type Flag = { section: string; frame: number; scale: number; x: number; y: number; what: FlagWhat; note: string; scene: Scene | null; level: FlagLevel };
+/** Red: a bug, a priority. Yellow: not happy with it (owner, 2026-12-27). */
+export type FlagLevel = "bug" | "meh";
 
 // Fields are joined by ~ and flags by commas; every field is escaped, so a note can say anything.
 const esc = (s: string) => encodeURIComponent(s).replace(/~/g, "%7E");
@@ -137,20 +139,20 @@ const whatOf = (text: string): FlagWhat | null => {
 
 /** The flags as one URL value. */
 export const encodeFlags = (flags: readonly Flag[]): string =>
-  flags.map((f) => [esc(f.section), String(f.frame), String(f.scale), String(Math.round(f.x)), String(Math.round(f.y)), whatText(f.what), esc(f.note), f.scene ? esc(encodeScene(f.scene)) : ""].join("~")).join(",");
+  flags.map((f) => [esc(f.section), String(f.frame), String(f.scale), String(Math.round(f.x)), String(Math.round(f.y)), whatText(f.what), esc(f.note), f.scene ? esc(encodeScene(f.scene)) : "", f.level === "meh" ? "y" : "r"].join("~")).join(",");
 
 /** The flags read back from the URL; one that can't be read is left out. */
 export const decodeFlags = (text: string): Flag[] => {
   const out: Flag[] = [];
   for (const part of text ? text.split(",") : []) {
     const f = part.split("~");
-    if (f.length !== 7 && f.length !== 8) continue; // 7: a flag from before scenes
+    if (f.length < 7 || f.length > 9) continue; // 7: a flag from before scenes; 8: before red and yellow
     try {
       const frame = num(f[1]), scale = num(f[2]), x = num(f[3]), y = num(f[4]);
       const what = whatOf(f[5]!);
       const section = decodeURIComponent(f[0]!);
       if (!section || frame === null || scale === null || x === null || y === null || !what) continue;
-      out.push({ section, frame, scale, x, y, what, note: decodeURIComponent(f[6]!), scene: f[7] ? decodeScene(decodeURIComponent(f[7])) : null });
+      out.push({ section, frame, scale, x, y, what, note: decodeURIComponent(f[6]!), scene: f[7] ? decodeScene(decodeURIComponent(f[7])) : null, level: f[8] === "y" ? "meh" : "bug" });
     } catch {
       continue; // a malformed escape: not one of ours
     }

@@ -27,6 +27,8 @@ export const SHEET: readonly Tab[] = [
   { id: "world", groups: [
     { id: "gravity", entries: [tune("gravity", "accel")] },
     { id: "pages", entries: [{ id: "density", unit: "choice", options: ["A", "B", "C"] }, tune("holeFeetFraction", "ratio"), tune("healAfter", "time")] },
+    // Bugs and spiders (M3): off in the lab unless switched on (owner, 2026-12-27).
+    { id: "foes", entries: [{ id: "bugs", unit: "choice", options: ["off", "on"] }] },
   ] },
   { id: "look", groups: [
     { id: "cue", entries: [{ id: "cue", unit: "choice", options: CUE_STYLES }] },

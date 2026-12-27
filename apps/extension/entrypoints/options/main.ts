@@ -47,8 +47,11 @@ const pxPerMetre = () => pxPerMetreFor(JAY_HEIGHT_PX, Number(settings.value("hei
 const unitM = t("labUnitMetre");
 const metres = (px: number) => (px / pxPerMetre()).toFixed(2);
 /** The movement values in use: what ships, with the sheet's changes. */
+/** Bugs and spiders: none in the lab unless World's switch is on (owner, 2026-12-27); on, the game's own numbers. */
+const foes = (): Pick<Tuning, "bugMax" | "spiderMax"> => settings.value("bugs") === "on"
+  ? { bugMax: DEFAULT_TUNING.bugMax, spiderMax: DEFAULT_TUNING.spiderMax } : { bugMax: 0, spiderMax: 0 };
 const tuningNow = (): Tuning => {
-  const out: Record<string, unknown> = { ...DEFAULT_TUNING, density: settings.value("density") };
+  const out: Record<string, unknown> = { ...DEFAULT_TUNING, ...foes(), density: settings.value("density") };
   for (const e of ENTRIES) if (e.field) out[e.field] = Number(settings.value(e.id));
   return out as Tuning;
 };
@@ -77,6 +80,14 @@ if (reading) {
 } else {
   room.style.width = `${walkWidth(CHAMBERS.length)}px`;
   room.style.height = `${roomHeight()}px`;
+  // The night, the beacons and the hitboxes are decor (ADR-031: decor has no bodies). The game
+  // scans the page's body around the article (ADR-024, decision 6), where an svg is a solid: the
+  // sky there was a wall the size of the walk, and Jay, inside it, could never stand up from a
+  // crouch (owner, 2026-12-27). So decor sits before the body, where the scan doesn't look, the
+  // room's size and at its place, and first, behind everything.
+  decor!.style.width = room.style.width;
+  decor!.style.height = room.style.height;
+  document.body.before(decor!);
   renderWalk(get("arena"), CHAMBERS, t);
   // Where Jay starts: on the sand at the chosen section's beacon. Outside what the game reads;
   // the game looks for it only on this page.
@@ -346,7 +357,7 @@ if (!reading) {
   for (const [i, c] of CHAMBERS.entries()) {
     const note = make("div", "skylist");
     note.dataset.section = c.id;
-    note.style.left = `${sectionX(i) + 110}px`; // just past its beacon, clear of the pocket
+    // Its left edge: placeSkyNotes, below.
     note.style.top = "104px";
     const method = make("p", "sky-method");
     const head = make("h4");
@@ -370,7 +381,18 @@ if (!reading) {
 }
 // The clip starts where the section list ends (lab.css: .sky-clip).
 const SKY_CLIP_LEFT = 210;
-const placeSkyNotes = () => { get("sky-notes").style.transform = `translate(${-scrollX - SKY_CLIP_LEFT}px, ${-scrollY}px)`; };
+// Each list follows the camera across its section (owner, 2026-12-27): it starts just past its
+// beacon, then keeps its place on screen as he walks on, and stops at the next beacon.
+const SKY_LIST_W = 400, SKY_PAST_BEACON = 110, SKY_FROM_SCREEN_LEFT = 140, SKY_BEFORE_NEXT = 60;
+const skyListLeft = (i: number, scroll: number): number => {
+  const start = sectionX(i) + SKY_PAST_BEACON;
+  const end = (i + 1 < CHAMBERS.length ? sectionX(i + 1) : walkWidth(CHAMBERS.length)) - SKY_BEFORE_NEXT - SKY_LIST_W;
+  return Math.max(start, Math.min(end, scroll + SKY_CLIP_LEFT + SKY_FROM_SCREEN_LEFT));
+};
+const placeSkyNotes = () => {
+  get("sky-notes").style.transform = `translate(${-scrollX - SKY_CLIP_LEFT}px, ${-scrollY}px)`;
+  for (const [i, el] of [...get("sky-notes").children].entries()) (el as HTMLElement).style.left = `${skyListLeft(i, scrollX)}px`;
+};
 window.addEventListener("scroll", () => { placeSkyNotes(); drawMeasure(); }, { passive: true });
 placeSkyNotes();
 
@@ -384,7 +406,7 @@ const setPocket = (open: boolean) => {
   set(toggle, `${t(open ? "labPutAway" : "labPullOut")} ${open ? "⌃" : "⌄"}`);
 };
 toggle.addEventListener("click", () => { setPocket(pocket.dataset.state !== "open"); toggle.blur(); });
-get("tab-tests").addEventListener("click", () => { setPocket(true); get("tab-tests").blur(); });
+get("tab-tests").addEventListener("click", () => { openTray(false); setPocket(true); get("tab-tests").blur(); });
 pocket.hidden = reading;
 setPocket(false);
 const viewHere = get<HTMLButtonElement>("view-here"), viewAll = get<HTMLButtonElement>("view-all");
@@ -441,11 +463,19 @@ const drawSheet = () => {
   }
   for (const [n, id] of shownIds.entries()) set(dl.children[n * 2 + 1] as HTMLElement, readingText(id, r) ?? t("labNoReading"));
   // The glove's flags in this section (owner, 2026-12-27), each with its note.
-  const lines = glove?.lines(c.id) ?? [];
-  const ol = get("sheet-flags"), key = `${c.id}|${lines.join("\n")}`;
+  // Red: a bug; yellow: not happy. Each with its scene, and × to take it away.
+  const items = glove?.items(c.id) ?? [];
+  const ol = get("sheet-flags"), key = `${c.id}|${items.map((f) => `${f.i}${f.level}${f.text}${f.scene}`).join("\n")}`;
   if (ol.dataset.key !== key) {
     ol.dataset.key = key;
-    ol.replaceChildren(...(lines.length ? lines.map((l) => make("li", undefined, l)) : [make("li", "none", t("labNoFlags"))]));
+    ol.replaceChildren(...(items.length ? items.map((f) => {
+      const li = make("li", `flag ${f.level}`);
+      const x = button("x", "×", () => glove?.remove(f.i));
+      x.title = t("labFlagRemove");
+      li.append(make("i", "dot"), make("span", "line", f.text), x);
+      if (f.scene) li.append(make("small", "scene", f.scene));
+      return li;
+    }) : [make("li", "none", t("labNoFlags"))]));
   }
 };
 const drawAll = () => {
@@ -466,7 +496,52 @@ const paint = (row: Row, c: Section, n: number) => {
   const line = readingsLine(c, n);
   set(row.reading, line);
 };
+/**
+ * Windows cut in the pocket's glass over each check box (owner, 2026-12-27): the paper
+ * shows through untinted. A mask on the glass (the lip's notch kept), and a lit edge
+ * round each cut; redrawn when the sheet scrolls, the pocket opens or the page resizes.
+ */
+const CUT_PAD = 3, CUT_R = 4;
+const glassFront = pocket.querySelector<HTMLElement>(".front")!;
+let cutQueued = false;
+const cutGlass = () => {
+  cutQueued = false;
+  const g = glassFront.getBoundingClientRect();
+  if (pocket.dataset.state !== "open" || g.width < 1 || g.height < 1) {
+    pocket.style.removeProperty("--cut");
+    pocket.style.removeProperty("--rims");
+    return;
+  }
+  const W = Math.round(g.width), H = Math.round(g.height);
+  const holes: string[] = [], rims: string[] = [];
+  for (const box of pocket.querySelectorAll<HTMLElement>(".checks-table .j")) {
+    const b = box.getBoundingClientRect();
+    const x = b.left - g.left - CUT_PAD, y = b.top - g.top - CUT_PAD, w = b.width + 2 * CUT_PAD, h = b.height + 2 * CUT_PAD;
+    if (b.width < 1 || y + h < 0 || y > H || x + w < 0 || x > W) continue;
+    const r = (n: number) => n.toFixed(1);
+    // A rounded rectangle as a sub-path, drawn the other way round so it punches out of the glass.
+    holes.push(`M${r(x + CUT_R)} ${r(y)}h${r(w - 2 * CUT_R)}a${CUT_R} ${CUT_R} 0 0 1 ${CUT_R} ${CUT_R}v${r(h - 2 * CUT_R)}a${CUT_R} ${CUT_R} 0 0 1 -${CUT_R} ${CUT_R}h-${r(w - 2 * CUT_R)}a${CUT_R} ${CUT_R} 0 0 1 -${CUT_R} -${CUT_R}v-${r(h - 2 * CUT_R)}a${CUT_R} ${CUT_R} 0 0 1 ${CUT_R} -${CUT_R}z`);
+    rims.push(`<rect x='${r(x - 0.5)}' y='${r(y - 0.5)}' width='${r(w + 1)}' height='${r(h + 1)}' rx='${CUT_R + 0.5}' fill='none' stroke='url(%23e)' stroke-width='1.2'/>`);
+  }
+  const svg = (body: string) => `url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='${W}' height='${H}' viewBox='0 0 ${W} ${H}'>${body}</svg>") 0 0/100% 100% no-repeat`;
+  const notch = `M${W / 2 - 29.5} 0a29.5 29.5 0 0 0 59 0z`;
+  pocket.style.setProperty("--cut", svg(`<path fill-rule='evenodd' fill='%23000' d='M0 0H${W}V${H}H0z${notch}${holes.join("")}'/>`));
+  // The cut edge: lit along the bottom, where the moon would catch it; dark along the top.
+  pocket.style.setProperty("--rims", svg(`<defs><linearGradient id='e' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%23141c28' stop-opacity='.55'/><stop offset='1' stop-color='%23f2f8ff' stop-opacity='.8'/></linearGradient></defs>${rims.join("")}`));
+};
+const queueCut = () => {
+  if (cutQueued) return;
+  cutQueued = true;
+  requestAnimationFrame(cutGlass);
+};
+window.addEventListener("resize", queueCut);
+pocket.addEventListener("scroll", queueCut, { capture: true, passive: true });
+pocket.addEventListener("transitionend", queueCut);
+new ResizeObserver(queueCut).observe(glassFront);
+new MutationObserver(queueCut).observe(pocket, { attributes: true, attributeFilter: ["data-state"] });
+
 const drawChecks = () => {
+  queueCut();
   for (const c of CHAMBERS) {
     const v = sectionVerdict(c), m = marks.get(c.id)!;
     m.v.className = `v${v ? ` ${v}` : ""}`;
@@ -530,7 +605,7 @@ const settingName = (id: string) => t(`labSet_${id}`);
 const valueName = (id: string, v: string) => {
   const e = entryOf(id);
   if (id === "cue") return t(`playtestCue_${v}`);
-  if (id === "boxes" || id === "quiet") return t(v === "on" ? "labOn" : "labOff");
+  if (id === "boxes" || id === "quiet" || id === "bugs") return t(v === "on" ? "labOn" : "labOff");
   return shown(e, v, pxPerMetre(), unitM);
 };
 const apply = (id: string) => {
@@ -539,6 +614,7 @@ const apply = (id: string) => {
   if (id === "density") game()?.setDensity(settings.value(id) as PlatformDensity);
   if (id === "cue") game()?.setCueStyle?.(settings.value("cue") as CueStyle);
   if (id === "quiet") document.documentElement.classList.toggle("quiet", settings.value("quiet") === "on");
+  if (id === "bugs") game()?.setTuning?.(foes());
   if (id === "boxes") boxLayer.style.display = settings.value("boxes") === "on" && !reading ? "" : "none";
   if (id === "height") { drawSky(); drawNotes(); drawMeasure(); }
   drawChecks(); // the checks quote the settings in use
@@ -609,6 +685,8 @@ const buildTray = () => {
         const options = "options" in def ? def.options : Array.from({ length: def.range.max - def.range.min + 1 }, (_, n) => String(def.range.min + n));
         const wrap = make("span", "steps");
         wrap.setAttribute("role", "radiogroup");
+        // Many options (the grab cue's eight) get a line of their own and wrap in the column.
+        if (options.length > 4) row.classList.add("long");
         r.steps = options.map((o) => {
           const b = button("", "options" in def ? valueName(e.id, o) : o, () => { settings.set(e.id, o); writeUrl(); apply(e.id); drawTray(); });
           b.setAttribute("role", "radio");
@@ -648,8 +726,14 @@ const drawTray = () => {
   set(get("set-count"), tn("labSetCount", ENTRIES.length, changed, settings.changes().length));
   set(get("set-tally"), tn("labDefaultsN", settings.changes().length));
 };
+// One glass at a time (owner, 2026-12-27: "it doesn't know if it's open"): the tray out, the pocket
+// folds to its lip; put away, the pocket is as it was.
+let pocketWasOpen = false;
 const openTray = (open: boolean) => {
+  if (open && tray.hidden) { pocketWasOpen = pocket.dataset.state === "open"; setPocket(false); }
+  else if (!open && !tray.hidden) setPocket(pocketWasOpen);
   tray.hidden = !open || reading;
+  document.documentElement.classList.toggle("tray-out", !tray.hidden);
   get("tab-settings").setAttribute("aria-pressed", String(open));
   if (open) drawTray();
 };
