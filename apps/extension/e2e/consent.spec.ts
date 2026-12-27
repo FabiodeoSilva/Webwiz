@@ -93,7 +93,7 @@ test("the first summon asks; the game waits behind the card; nothing is sent bef
 });
 
 test("with consent: closed-list samples and a scrubbed crash report reach the sink, and nothing else", async ({ context, serviceWorker }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(90_000);
   const page = await context.newPage();
   await page.goto(KETTLE);
   await toggleGame(serviceWorker, KETTLE);
@@ -107,8 +107,11 @@ test("with consent: closed-list samples and a scrubbed crash report reach the si
   await page.keyboard.press("Escape"); // Esc answers too, with the switches as set
   expect(await gameStatus(serviceWorker, KETTLE)).toMatchObject({ paused: false, menu: null });
 
-  // One frame sample per 600 play frames (about 10 s at 60 fps), then a crash.
-  await page.waitForTimeout(12_000);
+  // The game sends one frame sample per 600 play frames (about 10 s at 60 fps, longer on a busy
+  // runner): wait for it to reach the worker's buffer, or the sink, before the crash ends the game.
+  // A crash drops a window not yet full, so checking after a fixed wait was a race (nightly, 2026-12-26).
+  const buffered = () => serviceWorker.evaluate(async () => JSON.stringify(await (globalThis as unknown as { chrome: { storage: { local: { get(k: string): Promise<unknown> } } } }).chrome.storage.local.get("telemetryBuffer")));
+  await expect.poll(async () => (await buffered()).includes('"frame_ms_bucket"') || metrics(batches(ref)).includes("frame_ms_bucket"), { timeout: 45_000 }).toBe(true);
   await gameCall(serviceWorker, KETTLE, "injectFault");
   await expect.poll(async () => metrics(batches(ref)), { timeout: 10_000 }).toContain("session_length_s");
   const after = batches(ref);

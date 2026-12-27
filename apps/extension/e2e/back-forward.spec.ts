@@ -155,10 +155,12 @@ test("an element hole open while the page is in the cache: back, it's still hidd
   expect(await gameCall(serviceWorker, TOASTER, "grabAt", { x: img.x, y: img.y })).not.toBeNull();
   await inHand(serviceWorker, TOASTER);
   // Put it down: a prop lying on its page stays across the cache, and so does its hole. A hard landing may
-  // break the picture into pieces (image pieces); whole or in pieces, everything on the page is the picture, at rest.
+  // break the picture into pieces (image pieces), and may knock words loose from the line it lands on (an
+  // impact fracture, L1–L8: the sweep of 2026-12-27 saw it in 7 runs of 12); the picture is there, and
+  // everything on the page is at rest.
   await gameCall(serviceWorker, TOASTER, "dropCarried");
   await expect
-    .poll(async () => { const ps = (await gameStatus(serviceWorker, TOASTER))!.props.props; return ps.length > 0 && ps.every((p) => p.kind === "image" && p.phase === "resting"); }, { timeout: 15_000 })
+    .poll(async () => { const ps = (await gameStatus(serviceWorker, TOASTER))!.props.props; return ps.some((p) => p.kind === "image") && ps.every((p) => p.phase === "resting"); }, { timeout: 15_000 })
     .toBe(true);
   expect(await look()).toEqual({ visibility: "hidden", adopted: 1 });
   expect((await gameStatus(serviceWorker, TOASTER))!.props.holes).toMatchObject({ hidden: 1, sheet: true, observing: true });
