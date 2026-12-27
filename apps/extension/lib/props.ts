@@ -83,7 +83,7 @@ export const createProps = (o: PropsOptions) => {
         }
         host.pieces.newEpoch(host.physics);
         const loose = [...host.props.values()].filter((p) => p.piece && p.body !== null);
-        const going = healOnEpoch(loose.map((p) => ({ key: p, held: host.cohortOf(p).some((q) => q.phase === "carried") })));
+        const going = healOnEpoch(loose.map((p) => ({ key: p, held: host.cohortOf(p).some((q) => q.phase === "carried" || q.gloved === true) }))); // in Jay's hand or the lab's glove (G2)
         host.tx({ tx: "epoch", epoch: host.levels - 1, kept: loose.filter((p) => !going.includes(p)).map((p) => p.obj) });
         host.restoreMatter(going, "epoch");
       }
@@ -413,6 +413,7 @@ export const createProps = (o: PropsOptions) => {
           plane: s ? s.plane : null,
           dormant: s?.dormant === true,
           sleeping: s?.sleeping === true,
+          hinged: p.body !== null && host.physics?.hinge(p.body) != null,
           size: { ...p.size },
           chars: p.piece ? (p.atoms ?? []).reduce((n, a) => n + graphemeStarts(a.word.snapshot.text ?? "").length, 0) : p.snapshot.text ? graphemeStarts(p.snapshot.text).length : 0,
           atoms: p.piece ? (p.atoms ?? []).length : 0,

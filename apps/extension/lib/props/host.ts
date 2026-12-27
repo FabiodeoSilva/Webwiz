@@ -180,6 +180,8 @@ export type PropsStatus = {
     dormant: boolean;
     /** Asleep in the solver (no work this frame). */
     sleeping: boolean;
+    /** Still hung from its line by a hinge (B2): loose, but not free. */
+    hinged: boolean;
     size: { w: number; h: number };
     chars: number;
     /** Words in it: a live piece's count, 0 for anything else. */

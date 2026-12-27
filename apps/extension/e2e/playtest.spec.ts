@@ -587,8 +587,9 @@ test("the lab's glove as a hand (G2): a press takes what's loose, the drag carri
   const held = () => page.evaluate(() => (globalThis as unknown as { __webwizGame?: G }).__webwizGame?.gloveHeld?.() ?? null);
   await page.goto(`chrome-extension://${new URL(serviceWorker.url()).host}/options.html?chamber=text`);
   await expect.poll(async () => { const s = await status(); return !!s && s.scan.total > 0 && s.scan.scanned === s.scan.total; }, { timeout: 15_000 }).toBe(true);
-  // Something loose and still on the sand: kick along the letters until a prop rests.
-  const resting = async () => (await status())!.props.props.find((p) => p.phase === "resting" && p.at && !p.dormant) ?? null;
+  // Something loose, free and still on the sand: kick along the letters until a prop rests off its
+  // hinge. (A hinged one stays on its line in G2: peeling it off is G3's.)
+  const resting = async () => (await status())!.props.props.find((p) => p.phase === "resting" && p.at && !p.dormant && !p.hinged) ?? null;
   await expect.poll(async () => {
     if (await resting()) return true;
     await page.keyboard.down("d"); await page.waitForTimeout(150); await page.keyboard.up("d");
@@ -607,27 +608,30 @@ test("the lab's glove as a hand (G2): a press takes what's loose, the drag carri
   expect(await held()).toBeNull();
   await page.mouse.move(start.x, start.y - 20);
   await expect.poll(held, { timeout: 3000 }).toBe(p0.obj);
-  const of = async () => (await status())!.props.props.find((p) => p.obj === p0.obj)!;
+  const of = async () => (await status())!.props.props.find((p) => p.obj === p0.obj);
   // The drag carries it up off the sand, in its own plane, colliding as itself (not kinematic in a hand).
   for (let i = 1; i <= 6; i++) await page.mouse.move(start.x, start.y - i * 30);
-  await expect.poll(async () => p0.at!.y - (await of()).at!.y, { timeout: 3000 }).toBeGreaterThan(100);
-  expect((await of()).phase).toBe("flying");
-  expect((await of()).plane).toBe(p0.plane);
+  await expect.poll(async () => p0.at!.y - (await of())!.at!.y, { timeout: 3000 }).toBeGreaterThan(100);
+  expect((await of())!.phase).toBe("flying");
+  expect((await of())!.plane).toBe(p0.plane);
   // Time stopped: it holds where it is, however the glove moves, until a step.
   await page.keyboard.press("z");
-  const still = (await of()).at!;
+  const still = (await of())!.at!;
   await page.mouse.move(start.x + 200, start.y - 180);
   await page.waitForTimeout(400);
-  expect((await of()).at).toEqual(still);
+  expect((await of())!.at).toEqual(still);
   await page.keyboard.press("Period");
-  await expect.poll(async () => (await of()).at!.x, { timeout: 2000 }).toBeGreaterThan(still.x);
+  await expect.poll(async () => (await of())!.at!.x, { timeout: 2000 }).toBeGreaterThan(still.x);
   await page.keyboard.press("z");
   // A flick, then let go: it flies on with the speed it had, and the glove is empty.
   for (let i = 1; i <= 4; i++) await page.mouse.move(start.x + 200 + i * 40, start.y - 180);
   await page.waitForTimeout(50);
+  const flung = (await of())!.at!.x;
   await page.mouse.up();
   await expect.poll(held, { timeout: 3000 }).toBeNull();
-  await expect.poll(async () => (await of()).phase, { timeout: 15_000 }).toBe("resting");
+  // It carries on to the right on its own speed, then lands; a piece may then heal home (L8).
+  await expect.poll(async () => { const p = await of(); return !p || p.at!.x > flung + 20; }, { timeout: 3000 }).toBe(true);
+  await expect.poll(async () => { const p = await of(); return !p || p.phase === "resting"; }, { timeout: 15_000 }).toBe(true);
   // A quick tap on nothing loose takes nothing.
   await page.mouse.click(700, 120);
   expect(await held()).toBeNull();
