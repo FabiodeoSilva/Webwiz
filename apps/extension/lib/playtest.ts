@@ -84,7 +84,9 @@ const mountCorner = (o: { doc: Document; win: Window; screenRoot: ShadowRoot; di
   o.disposables.add(() => { o.win.cancelAnimationFrame(raf); meter.remove(); });
   // The grab cue's look, under the meter: the owner's six, to compare in play.
   const cue = o.doc.createElement("label");
-  cue.setAttribute("style", "position:fixed;left:8px;top:32px;z-index:2147483647;display:flex;gap:6px;align-items:center;" +
+  // pointer-events:auto: the screen layer passes the mouse through to the page, and the
+  // picker has to take it back, or its menu can't be opened by a click (owner, 2026-12-26).
+  cue.setAttribute("style", "position:fixed;left:8px;top:32px;z-index:2147483647;display:flex;gap:6px;align-items:center;pointer-events:auto;" +
     "font:12px/1.3 system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.65);padding:3px 6px;border-radius:4px");
   const pick = o.doc.createElement("select");
   pick.setAttribute("style", "font:inherit;color:#fff;background:#222;border:1px solid #555;border-radius:3px");

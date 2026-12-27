@@ -39,6 +39,8 @@ export type TargetingStatus = {
   notice: string | null;
   /** What the one outline marks: what E grabs ("word"), the character under the pointer, or the selected element when nothing in it can be grabbed. */
   outline: { box: PageBox; of: "word" | "character" | "element" } | null;
+  /** The grab cue's look (the playtest picker sets it). */
+  cue: CueStyle;
 };
 
 export type TargetingOptions = {
@@ -233,6 +235,7 @@ export const createTargeting = (o: TargetingOptions) => {
         announced: hud.announced(),
         notice: hud.noticeShown(),
         outline: outlined,
+        cue: outline.style,
       };
     },
     /** A short message on the HUD (it owns the screen layer's HUD): a refused grab. */
