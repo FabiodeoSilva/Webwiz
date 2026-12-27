@@ -451,6 +451,8 @@ export const createProps = (o: PropsOptions) => {
       pieces: host.pieces?.status() ?? { live: 0, loose: 0, freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, aborted: 0, epoch: 0, reads: 0, lastReadMs: 0 },
       transactions: { ...host.txCounts },
     }),
+    /** Playtest builds (the lab): Back seen whole, not only through holes. */
+    seeBehind: (on: boolean) => host.planes.seeBehind(on),
     dispose() {
       o.doc.removeEventListener("scroll", host.innerScroll, { capture: true });
       host.disposed = true;

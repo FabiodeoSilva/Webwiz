@@ -937,10 +937,12 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       setDensity: (density) => play.setDensity(density),
       // Playtest builds: the cue's look, and the movement values (the lab's Settings sheet).
       ...(import.meta.env.MODE === "playtest" ? { setCueStyle: (s: CueStyle) => targeting.setCueStyle(s), setTuning: (c: Partial<Tuning>) => play.setTuning({ ...play.tuning(), ...c }),
-        setTimeScale: (scale: number) => play.setTimeScale(scale),
+        // Everything that moves follows the lab's clock: the game, the grab cue, the hit effects.
+        setTimeScale: (scale: number) => { play.setTimeScale(scale); const r = play.timeScale(); targeting.setCueRate(r); reactions.setRate(r); },
         timeScale: () => play.timeScale(),
         setCamera: (c: Partial<CameraTuning>) => play.setCamera(c),
-        stepFrame: () => play.stepFrame(),
+        seeBehind: (on: boolean) => props.seeBehind(on),
+        stepFrame: () => { play.stepFrame(); targeting.stepCue(1000 / 60); reactions.step(1000 / 60); },
         jayAngles: () => { const a = jay.look.angles(); return a && jay.frame ? { ...a, motion: jay.frame.motion } : null; },
         jayAt: (clientX: number, clientY: number) => {
           const parts = jay.look.partAt(clientX, clientY);

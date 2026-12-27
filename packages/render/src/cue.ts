@@ -137,6 +137,10 @@ export type Cue = {
   /** Shows the cue on this box (document px), or lets it go. */
   show(box: CueBox | null): void;
   setStyle(style: CueStyle): void;
+  /** The game's time rate (playtest builds: the lab's slow motion; 0 stops the cue's motion). */
+  setRate(rate: number): void;
+  /** Moves a stopped cue on by `ms` (the lab's one step). */
+  step(ms: number): void;
   readonly style: CueStyle;
   destroy(): void;
 };
@@ -257,7 +261,8 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       sparks.push({ x: x0 + (x1 - x0) * (k + 0.5) / n + (Math.random() - 0.5) * 3 * sz, y, vx: 0, vy: -(0.009 + beat * 0.013) * lift, age: 0, s: 0.75 + beat * 0.45, ph: k * 2.1 });
     }
     for (const p of sparks) {
-      p.age += dt; p.vx += Math.sin(t * 0.0022 + p.ph + p.y * 0.15 / sz) * 0.00012 * lift * dt; p.vy -= 0.000007 * lift * dt;
+      // The sway settles (damped), so a tongue flickers about its place rather than drifting off the word.
+      p.age += dt; p.vx = p.vx * Math.exp(-dt / 160) + Math.sin(t * 0.0022 + p.ph + p.y * 0.15 / sz) * 0.00012 * lift * dt; p.vy -= 0.000007 * lift * dt;
       p.x += p.vx * dt; p.y += p.vy * dt;
     }
     sparks = sparks.filter((p) => p.age < SPARK_LIFE);
@@ -311,7 +316,9 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
 
   const frame = (t: number, dt: number, b: CueBox) => {
     if (!ctx) return;
-    const quiet = still() || loaded;
+    // Under load the cue still moves, drawn every few frames (tick): held still, fire and drip
+    // showed nothing at all (owner, 2026-12-27: "the fire ... does not work", "the drip is not dripping").
+    const quiet = still();
     const parts: Part[] = [];
     const moving = t - changedAt < 120;
     const sz = sizeOf(b), grid = Math.max(1, Math.min(2.6, sz * 0.85));
@@ -382,6 +389,9 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     return { x: Math.floor(x0), y: Math.floor(y0), w: Math.ceil(x1 - x0), h: Math.ceil(y1 - y0) };
   };
 
+  /** The cue's clock is the page's less the time the game didn't live (the lab's slow motion and
+   *  Stop), plus its single steps: at the game's own rate it is the page's clock exactly. */
+  let rate = 1, lostMs = 0, stepMs = 0;
   const tick = (t: number) => {
     raf = 0;
     if (!ctx) return;
@@ -391,8 +401,13 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     if (loaded && box && !changed && ++sinceDraw < LOADED_REDRAW_FRAMES) { raf = win.requestAnimationFrame(tick); return; }
     sinceDraw = 0;
     changed = false;
-    const dt = Math.min(50, prev ? t - prev : 16);
+    // Under load a draw covers the frames skipped since the last one.
+    const lived = Math.min(loaded ? 50 * LOADED_REDRAW_FRAMES : 50, prev ? t - prev : 16);
+    const dt = lived * rate + stepMs;
+    lostMs += lived * (1 - rate) - stepMs;
+    stepMs = 0;
     prev = t;
+    const clock = t - lostMs;
     alpha += ((box ? 1 : 0) - alpha) * Math.min(1, dt / (box ? 120 : 150));
     const b = box ?? last;
     if (!b || alpha < 0.02) { el.style.display = "none"; prev = 0; seen = 0; if (!box) reset(); return; }
@@ -406,7 +421,7 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     ctx.clearRect(0, 0, W, H);
     ctx.setTransform(dpr, 0, 0, dpr, -r.x * dpr, -r.y * dpr);
     ctx.globalAlpha = alpha;
-    frame(t, dt, b);
+    frame(clock, dt, b);
     ctx.globalAlpha = 1;
     raf = win.requestAnimationFrame(tick);
   };
@@ -417,10 +432,20 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       const same = (a: CueBox | null, c: CueBox | null) => !!a && !!c && Math.abs(a.x - c.x) < 1 && Math.abs(a.y - c.y) < 1 && Math.abs(a.w - c.w) < 1 && Math.abs(a.h - c.h) < 1;
       if (same(next, box) || (!next && !box)) return;
       if (next) {
-        if (!same(next, last)) { changedAt = win.performance.now(); settledAt = Infinity; spawn = 0; }
+        if (!same(next, last)) { changedAt = win.performance.now() - lostMs; settledAt = Infinity; spawn = 0; }
         last = next;
       }
       box = next;
+      changed = true;
+      run();
+    },
+    setRate(r) {
+      rate = Number.isFinite(r) ? Math.min(1, Math.max(0, r)) : 1;
+      changed = true;
+      run();
+    },
+    step(ms) {
+      stepMs += ms;
       changed = true;
       run();
     },

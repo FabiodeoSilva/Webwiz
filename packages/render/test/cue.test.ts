@@ -112,8 +112,8 @@ describe("the grab cue's look is pinned", () => {
   const word = { x: 200, y: 300, w: 60, h: 18 };
   const heading = { x: 100, y: 120, w: 260, h: 40 };
   const expected: Record<string, Record<CueStyle, string>> = {
-    word: { all: "d4f870ed", liquid: "cf2397d1", fireflies: "14aa2013", pool: "9ab436d1", fire: "313fbaf2", drip: "d3025b71" },
-    heading: { all: "68b47e0b", liquid: "542cbb37", fireflies: "cfb1ff37", pool: "d015310d", fire: "f7ca070e", drip: "df3c1703" },
+    word: { all: "dacdc0eb", liquid: "cf2397d1", fireflies: "14aa2013", pool: "9ab436d1", fire: "7aba5608", drip: "d3025b71" },
+    heading: { all: "f54724fa", liquid: "542cbb37", fireflies: "cfb1ff37", pool: "d015310d", fire: "fe454529", drip: "df3c1703" },
   };
   for (const [name, box] of [["word", word], ["heading", heading]] as const) {
     for (const style of CUE_STYLES) {
@@ -124,7 +124,7 @@ describe("the grab cue's look is pinned", () => {
   }
 });
 
-describe("under load the cue holds still and draws only now and then", () => {
+describe("under load the cue draws only now and then, and still moves", () => {
   const word = { x: 200, y: 300, w: 60, h: 18 };
   it("draws every frame at 60 fps and at 41 fps", () => {
     expect(run("all", word, every(16.7)).draws).toBe(90);
@@ -136,7 +136,7 @@ describe("under load the cue holds still and draws only now and then", () => {
     expect(drawnAt).toContain(60); // the frame the target moved
     for (let i = 1; i < drawnAt.length; i++) if (drawnAt[i]! > 20 && drawnAt[i] !== 60) expect(drawnAt[i]! - drawnAt[i - 1]!).toBeGreaterThanOrEqual(6);
   });
-  it("draws the still look under load: the same pixels as with reduced motion", () => {
+  it("moves under load, unlike reduced motion: held still, fire and drip showed nothing (owner, 2026-12-27)", () => {
     // A cue that already knows the page is loaded: shown, let go and faded, then shown again.
     // Only the second showing is compared (the first frames of the first ran before the
     // smoothed gap crossed the line).
@@ -144,7 +144,7 @@ describe("under load the cue holds still and draws only now and then", () => {
     for (const style of CUE_STYLES) {
       const moving = run(style, word, every(50, 120), -1, false, shows, 50), still = run(style, word, every(50, 120), -1, true, shows, 50);
       expect(moving.draws, style).toBeGreaterThan(0);
-      expect(moving.hash, style).toBe(still.hash);
+      expect(moving.hash, style).not.toBe(still.hash);
     }
     // and at full frame rate the two differ: the comparison can fail
     expect(run("all", word).hash).not.toBe(run("all", word, every(16.7), 45, true).hash);

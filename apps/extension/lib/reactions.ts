@@ -102,6 +102,8 @@ export const createHitReactions = (o: ReactionsOptions) => {
     },
     /** Effect elements in the document layer (for the element budget). */
     count: () => view.count(),
+    setRate: (r: number) => view.setRate(r),
+    step: (ms: number) => view.step(ms),
     status: (): ReactionsStatus => ({ played: played.map((p) => ({ ...p })), total, missed, pending: pending.length, active: view.active(), maxPerFrame }),
     dispose() {
       view.destroy();

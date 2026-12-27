@@ -637,6 +637,7 @@ const settingName = (id: string) => t(`labSet_${id}`);
 const valueName = (id: string, v: string) => {
   const e = entryOf(id);
   if (id === "cue") return t(`playtestCue_${v}`);
+  if (id === "seeBehind") return t(v === "whole" ? "labBehindWhole" : "labBehindHoles");
   if (id === "boxes" || id === "quiet" || id === "bugs" || id === "trails" || id === "tag") return t(v === "on" ? "labOn" : "labOff");
   return shown(e, v, pxPerMetre(), unitM);
 };
@@ -648,6 +649,7 @@ const apply = (id: string) => {
   if (id === "cue") game()?.setCueStyle?.(settings.value("cue") as CueStyle);
   if (id === "quiet") document.documentElement.classList.toggle("quiet", settings.value("quiet") === "on");
   if (id === "bugs") game()?.setTuning?.(foes());
+  if (id === "seeBehind") game()?.seeBehind?.(settings.value("seeBehind") === "whole");
   if (id === "trails") drawTrails();
   if (id === "boxes") boxLayer.style.display = settings.value("boxes") === "on" && !reading ? "" : "none";
   if (id === "height") { drawSky(); drawNotes(); drawMeasure(); }
@@ -846,6 +848,30 @@ summon.addEventListener("click", () => { if (game()) game()?.dismiss(); else beg
 
 // Every frame: the readings, from what the game reports; every tenth of a second, the instruments.
 let frames = 0, since = performance.now(), fps = 0;
+// The meter (owner, 2026-12-27: "frames per second ... how many objects ... that can influence
+// the meter"): what costs a frame, small, at the screen's foot. Worst game frame over the last second.
+let frameWorst = 0, frameWindow = 0, frameWindowSince = performance.now();
+const meter = document.createElement("div");
+meter.id = "meter";
+meter.className = "meter";
+meter.setAttribute("aria-hidden", "true");
+document.documentElement.append(meter);
+const METER_FPS_LOW = 50; // the frame-budget gate's floor
+const drawMeter = (s: ReturnType<GameInstance["status"]> | null) => {
+  if (!s) { meter.hidden = true; return; }
+  meter.hidden = false;
+  const d = s.props.dormancy, moving = s.props.props.filter((q) => q.at).length;
+  const part = (n: string | number, key: string, cls = "") => { const e = document.createElement("span"); if (cls) e.className = cls; e.textContent = `${n} ${t(key)}`; return e; };
+  meter.replaceChildren(
+    part(fps, "labMeter_fps", fps < METER_FPS_LOW ? "low" : ""),
+    part(`${frameWorst.toFixed(1)} ms`, "labMeter_frame", frameWorst > 1000 / METER_FPS_LOW ? "low" : ""),
+    part(d.bodies, "labMeter_bodies"),
+    part(d.dormant, "labMeter_asleep"),
+    part(moving, "labMeter_moving"),
+    part(s.props.pieces.live, "labMeter_words"),
+    part(s.layer.elements, "labMeter_drawn"),
+  );
+};
 const sample = (now: number) => {
   frames++;
   if (now - since >= 500) { fps = Math.round(frames * 1000 / (now - since)); frames = 0; since = now; }
@@ -853,6 +879,8 @@ const sample = (now: number) => {
   if (current && !reading) {
     const s = current.status(), p = s.props.pieces;
     const scale = current.timeScale?.() ?? 1;
+    frameWindow = Math.max(frameWindow, s.perf.lastFrameMs);
+    if (now - frameWindowSince >= 1000) { frameWorst = frameWindow; frameWindow = 0; frameWindowSince = now; }
     if (lastSample !== null) gameClock += (Math.min(0.1, (now - lastSample) / 1000)) * scale;
     lastSample = now;
     trails.push(gameClock, s.props.props.flatMap((q) => q.at ? [{ obj: String(q.obj), x: q.at.x, y: q.at.y }] : []));
@@ -871,6 +899,7 @@ const update = () => {
   const current = game();
   summon.textContent = t(current ? "labDismiss" : "labSummon");
   if (!current) {
+    drawMeter(null);
     drawTag(null);
     drawBoxes(boxes.draw([]));
     return;
@@ -880,6 +909,7 @@ const update = () => {
   const now = reading ? here : sectionAt(s.wizard.x, CHAMBERS.length);
   if (now !== here) here = now;
   drawTag(s);
+  drawMeter(s);
   drawBoxes(boxes.draw(s.props.props.map((q) => ({ obj: String(q.obj), at: q.at, angle: q.angle, size: q.size }))));
   drawChecks();
   glove?.update();

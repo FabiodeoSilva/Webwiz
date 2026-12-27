@@ -303,9 +303,11 @@ body.reading .lab-mark{color:#54595d}
 html.time-stopped .bench{box-shadow:inset 0 0 0 1px rgba(196,167,116,.55)}
 html.time-stopped .bench .bench-stop{color:var(--brass)}
 /* Worn: the mouse is a glove over the walk, and the hook hangs empty. */
-html.glove-worn #mw-content-text{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='28' viewBox='0 0 24 28'%3E%3Cpath d='M4 2h3v9h1V1h3v10h1V2h3v10h1V5h3v12q0 9-9 9q-6 0-8-6L1 13q1-2 3-1l1 3V2z' fill='%23f3eee4' fill-opacity='.9' stroke='%230e1219' stroke-width='1.2'/%3E%3C/svg%3E") 9 2,pointer}
+/* The glove from draft 9, drawn for real size: pointing; a fist while a press is held. */
+html.glove-worn #mw-content-text{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='35' viewBox='-1 -1 42 52'%3E%3Cpath d='M13.4,23 L13.4,4 C13.4,-.4 21,-.4 21,4 L21,17 C24,14 34,15.4 35.6,20 C36.8,23.6 36,30 32.6,33.6 C31,35 29,35.6 27,35.6 L16,35.6 C11.6,35 8.8,31 8.4,27.6 C6.4,25.6 6,21.6 8.4,20.6 C10.4,19.8 12.4,21.4 13.4,23 Z' fill='%23fbf8f2' stroke='%231d232c' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M14.6,34.6 L29.6,34.6 L33,45 C26.6,47.6 17.6,47.6 11,45 Z' fill='%23c9ab72' stroke='%231d232c' stroke-width='2.2' stroke-linejoin='round'/%3E%3C/svg%3E") 12 1,pointer}
+html.glove-worn.glove-pressing #mw-content-text{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='35' viewBox='-1 -1 42 52'%3E%3Cpath d='M9.6,21.4 C9.4,16.8 13.6,15 16.2,17.2 C17.2,13.6 22.4,13.4 23.6,16.6 C24.8,13.4 29.8,13.8 30.4,17.6 C32.8,16.6 36,18.8 35.4,23 C35.6,29.6 33.6,33.4 29.6,35.2 L15,35.2 C11.2,34.4 8.8,32 8.6,29 C8,26.4 8.6,23.6 9.6,21.4 Z' fill='%23fbf8f2' stroke='%231d232c' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M14.6,34.6 L29.6,34.6 L33,45 C26.6,47.6 17.6,47.6 11,45 Z' fill='%23c9ab72' stroke='%231d232c' stroke-width='2.2' stroke-linejoin='round'/%3E%3C/svg%3E") 15 12,grabbing}
 .glove-stand{pointer-events:auto;cursor:pointer}
-.glove-stand.worn path:last-of-type{opacity:0}
+.glove-stand.worn .hung{opacity:0}
 .glove-layer{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;overflow:visible}
 .glove-layer .aim{fill:none;stroke:var(--bone);stroke-opacity:.8;stroke-width:1.2;stroke-dasharray:4 3}
 .glove-layer .pole{stroke:var(--bone);stroke-opacity:.8;stroke-width:1.2}
@@ -362,3 +364,22 @@ html.glove-worn #mw-content-text{cursor:url("data:image/svg+xml,%3Csvg xmlns='ht
 .trails .tail{fill:none;stroke:#dfe7ef;stroke-opacity:.22;stroke-width:1;stroke-linecap:round;stroke-linejoin:round}
 .trails .vel{fill:none;stroke:var(--brass);stroke-opacity:.5;stroke-width:1;stroke-linecap:round;stroke-linejoin:round}
 .trails .vec{font:400 9px ui-monospace,"SF Mono",Menlo,monospace;fill:#dfe7ef;fill-opacity:.42;letter-spacing:.02em}
+
+/* The glove's hold: a ring fills under the pointer; let go first and nothing is flagged. */
+.flag-hold{position:fixed;z-index:40;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;pointer-events:none;
+  background:conic-gradient(var(--flag-red,#e05a4f) calc(var(--fill,0) * 1turn),transparent 0);
+  -webkit-mask:radial-gradient(circle,transparent 9px,#000 10px);mask:radial-gradient(circle,transparent 9px,#000 10px);opacity:.85}
+.flag-hold.meh{--flag-red:#e3b341}
+@property --fill{syntax:"<number>";inherits:false;initial-value:0}
+.flag-hold.filling{animation:flag-fill var(--hold) linear forwards}
+@keyframes flag-fill{to{--fill:1}}
+.flag-hold[hidden],.gesture-said[hidden]{display:none}
+/* What a gesture did, said once beside the pointer. */
+.gesture-said{position:fixed;z-index:40;transform:translate(14px,-22px);pointer-events:none;
+  font:400 10px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;color:#dfe7ef;opacity:.7}
+
+/* The meter: what a frame costs, at the screen's foot, right; amber under the 50 fps floor. */
+.meter{position:fixed;z-index:30;right:16px;bottom:14px;display:flex;gap:12px;pointer-events:none;
+  font:400 10px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em;color:#dfe7ef;opacity:.45}
+.meter .low{color:#e3b341;opacity:1}
+.meter[hidden]{display:none}

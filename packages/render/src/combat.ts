@@ -16,7 +16,6 @@ const DOC_CSS = `
   background: #2b2b2b; box-shadow: inset 0 -2px 0 #8a6a3c; }
 .bug::before, .bug::after { content: ""; position: absolute; bottom: -2px; width: 3px; height: 3px; background: #2b2b2b; border-radius: 1px; }
 .bug::before { left: 2px; } .bug::after { right: 2px; }
-.bug.left { scale: -1 1; }
 .bug.falling { rotate: 180deg; }
 .bug[hidden] { display: none; }
 .spider { position: absolute; top: 0; left: 0; pointer-events: none; border-radius: 50%;
@@ -31,7 +30,7 @@ const DOC_CSS = `
   background: #ffcc32; filter: drop-shadow(0 0 2px #fff);
   clip-path: polygon(50% 0, 59% 32%, 85% 12%, 70% 43%, 100% 50%, 70% 59%, 85% 88%, 59% 69%, 50% 100%, 41% 69%, 15% 88%, 30% 59%, 0 50%, 30% 43%, 15% 12%, 41% 32%); }
 .melee-impact[hidden] { display: none; }
-@media (prefers-reduced-motion: reduce) { .melee-impact { filter: none; scale: 1 !important; } }
+@media (prefers-reduced-motion: reduce) { .melee-impact { filter: none; } }
 `;
 const SCREEN_CSS = `
 .hearts { position: fixed; top: 10px; left: 10px; display: flex; gap: 4px; pointer-events: none; }
@@ -64,6 +63,7 @@ export const createCombatView = (layer: DocumentLayer, screen: ScreenLayer, maxB
   const pool: HTMLElement[] = [];
   const spiderPool: { body: HTMLElement; silk: HTMLElement }[] = [];
   let burst: HTMLElement | null = null;
+  const reduced = doc.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
   let shownHearts = -1;
   let shownMax = -1;
   return {
@@ -78,8 +78,9 @@ export const createCombatView = (layer: DocumentLayer, screen: ScreenLayer, maxB
         burst.hidden = !impact;
         if (impact) {
           const t = Math.min(1, Math.max(0, impact.age / 0.20));
-          burst.style.transform = `translate(${impact.x}px, ${impact.y}px)`;
-          burst.style.scale = String(0.85 + 0.5 * t);
+          // The grow goes inside the transform, after the move: as its own scale property it
+          // would scale the move too, and the star would sweep across the page (owner, 2026-12-27).
+          burst.style.transform = `translate(${impact.x}px, ${impact.y}px) scale(${reduced ? 1 : 0.85 + 0.5 * t})`;
           burst.style.opacity = String(1 - t);
         }
       }
@@ -99,7 +100,8 @@ export const createCombatView = (layer: DocumentLayer, screen: ScreenLayer, maxB
         }
         el.style.width = `${b.w}px`;
         el.style.height = `${b.h}px`;
-        el.style.transform = `translate(${b.x}px, ${b.y}px)`;
+        // Facing left is a flip inside the transform, after the move (a scale property would mirror the move).
+        el.style.transform = `translate(${b.x}px, ${b.y}px)${b.dir === -1 ? " scaleX(-1)" : ""}`;
         el.classList.toggle("left", b.dir === -1);
         el.classList.toggle("falling", b.falling);
         el.hidden = false;

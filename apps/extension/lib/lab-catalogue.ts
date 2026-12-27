@@ -38,6 +38,8 @@ export const SHEET: readonly Tab[] = [
     { id: "pages", entries: [{ id: "density", unit: "choice", options: ["A", "B", "C"] }, tune("holeFeetFraction", "ratio"), tune("healAfter", "time")] },
     // Bugs and spiders (M3): off in the lab unless switched on (owner, 2026-12-27).
     { id: "foes", entries: [{ id: "bugs", unit: "choice", options: ["off", "on"] }] },
+    // What fell behind the page (the Back plane) is seen only through holes; "whole" shows all of it.
+    { id: "planes", entries: [{ id: "seeBehind", unit: "choice", options: ["holes", "whole"] }] },
   ] },
   { id: "look", groups: [
     { id: "cue", entries: [{ id: "cue", unit: "choice", options: CUE_STYLES }] },

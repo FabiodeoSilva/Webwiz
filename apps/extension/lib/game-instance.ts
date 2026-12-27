@@ -48,6 +48,8 @@ export type GameInstance = {
   timeScale?(): number;
   /** Changes some of the camera's values (playtest builds: the lab's Settings sheet). */
   setCamera?(change: Partial<CameraTuning>): void;
+  /** Shows the Back plane whole, not only through the page's holes (playtest builds: the lab's Look). */
+  seeBehind?(on: boolean): void;
   /** While time is stopped, lives one step of the game (1/60 s) on the next frame. */
   stepFrame?(): void;
   /** The part of Jay drawn at a point (client px), deepest first, with his motion and how far into it; null where he isn't. */

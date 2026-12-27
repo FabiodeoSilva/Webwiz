@@ -6,6 +6,7 @@
 import type { GameInstance } from "../../lib/game-instance";
 import { decodeFlags, encodeFlags, propsAt, type Flag, type FlagLevel, type FlagWhat, type Inspectable } from "../../lib/lab-inspect";
 import { createRecord, sceneOf, type Scene } from "../../lib/lab-scene";
+import { nextScale, readGesture, type StrokePoint } from "../../lib/lab-gestures";
 import { WIZARD_SIZE } from "@webwiz/render";
 
 export type GloveDeps = {
@@ -30,6 +31,10 @@ export type GloveDeps = {
 const SCALES = [1, 0.5, 0.25, 0.1] as const;
 const SCALE_TEXT: Record<number, string> = { 1: "1", 0.5: "½", 0.25: "¼", 0.1: "⅒", 0: "0" };
 const SVG = "http://www.w3.org/2000/svg";
+/** How long a press is held, still, before it plants a flag; and how far it may wander. */
+const HOLD_MS = 450;
+const HOLD_SLOP_PX = 6;
+const DOUBLE_TAP_MS = 350;
 const typing = (e: Event) => e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
 
 export const mountGlove = (ui: HTMLElement, d: GloveDeps) => {
@@ -74,11 +79,20 @@ export const mountGlove = (ui: HTMLElement, d: GloveDeps) => {
   hint.id = "glove-hint";
   hint.className = "glove-hint";
   hint.hidden = true;
-  for (const k of ["labGloveHintFlag", "labGloveHintMeh", "labGloveHintPin", "labGloveHintTime", "labGloveHintSoon"]) {
+  for (const k of ["labGloveHintFlag", "labGloveHintMeh", "labGloveHintPin", "labGloveHintGestures", "labGloveHintTime", "labGloveHintSoon"]) {
     const p = document.createElement("p");
     p.textContent = t(k);
     hint.append(p);
   }
+  // The hold ring: how long until a press becomes a flag.
+  const ring = document.createElement("div");
+  ring.id = "flag-hold";
+  ring.className = "flag-hold";
+  ring.hidden = true;
+  ring.style.setProperty("--hold", `${HOLD_MS}ms`);
+  let hold: { x: number; y: number; timer: number } | null = null;
+  /** The flag just planted, until its card closes: Escape there takes it back. */
+  let fresh: Flag | null = null;
   // A flag's card: red or yellow, its note, and remove.
   const card = document.createElement("div");
   card.id = "flag-card";
@@ -109,7 +123,7 @@ export const mountGlove = (ui: HTMLElement, d: GloveDeps) => {
   // Under the pocket and the settings tray (owner: the pins sat on top of the settings); the card stays on top.
   const pocketEl = ui.querySelector("#pocket");
   for (const n of [bar, layer, read, hint]) ui.insertBefore(n, pocketEl);
-  ui.append(card);
+  ui.append(card, ring);
 
   const scaleNow = () => d.game()?.timeScale?.() ?? 1;
   const setScale = (s: number) => {
@@ -271,6 +285,7 @@ export const mountGlove = (ui: HTMLElement, d: GloveDeps) => {
   };
   const closeNote = (save: boolean) => {
     if (!editing) return;
+    fresh = null;
     if (save) editing.note = note.value.trim();
     editing = null;
     note.blur(); // the keys are Jay's and the bench's again
@@ -281,14 +296,20 @@ export const mountGlove = (ui: HTMLElement, d: GloveDeps) => {
   };
   const removeFlag = (i: number) => {
     if (i < 0) return;
-    if (editing === flags[i]) { editing = null; note.blur(); card.hidden = true; note.value = ""; }
+    if (editing === flags[i]) { editing = null; fresh = null; note.blur(); card.hidden = true; note.value = ""; }
     flags.splice(i, 1);
     d.changed();
     draw();
   };
   note.addEventListener("keydown", (e) => {
     if (e.key === "Enter") { e.preventDefault(); closeNote(true); }
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeNote(true); }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      // A flag planted by mistake: Escape on its first card takes it back. An older flag's note is kept.
+      if (editing && editing === fresh && !note.value.trim()) removeFlag(flags.indexOf(editing));
+      else closeNote(true);
+    }
   });
   // A press outside the card puts it away, keeping the note.
   window.addEventListener("pointerdown", (e) => {
@@ -315,19 +336,103 @@ export const mountGlove = (ui: HTMLElement, d: GloveDeps) => {
       if (!worn || !d.onWalk(e) || (e as MouseEvent).button !== 0) return;
       e.preventDefault();
       e.stopImmediatePropagation();
+      // The release ends the stroke here: this listener stops it reaching any other.
+      if (type === "pointerup") { document.documentElement.classList.remove("glove-pressing"); finishStroke(e as PointerEvent); }
       if (type !== "pointerdown") return;
-      const pe = e as PointerEvent;
-      const at = { x: pe.clientX + scrollX, y: pe.clientY + scrollY };
-      const u = under(pe.clientX, pe.clientY);
-      const g = d.game();
-      const level: FlagLevel = pe.shiftKey ? "meh" : "bug";
-      const flag: Flag = { section: d.sectionAt(at.x), frame: g?.status().steps ?? 0, scale: scaleNow(), x: at.x, y: at.y, what: u.what, note: "", scene: sceneNow(), level };
-      flags.push(flag);
-      d.changed();
-      draw();
-      openCard(flag, pe.clientX, pe.clientY);
+      startHold(e as PointerEvent);
     }, { capture: true });
   }
+  // A flag takes a press held still (owner, 2026-12-27: "I'm constantly putting flags everywhere
+  // ... by accident"): a ring fills under the glove; letting go or moving first plants nothing.
+  const startHold = (pe: PointerEvent) => {
+    cancelHold();
+    document.documentElement.classList.add("glove-pressing");
+    const x = pe.clientX, y = pe.clientY;
+    // What was under the glove, and the game's step, when the press began: the thing being flagged.
+    const at = { x: x + scrollX, y: y + scrollY };
+    const g = d.game();
+    const flag: Flag = { section: d.sectionAt(at.x), frame: g?.status().steps ?? 0, scale: scaleNow(), x: at.x, y: at.y, what: under(x, y).what, note: "", scene: sceneNow(), level: pe.shiftKey ? "meh" : "bug" };
+    ring.style.left = `${x}px`;
+    ring.style.top = `${y}px`;
+    ring.classList.toggle("meh", flag.level === "meh");
+    ring.hidden = false;
+    ring.classList.remove("filling");
+    void ring.getBoundingClientRect(); // restart the fill
+    ring.classList.add("filling");
+    stroke = [{ x, y, t: performance.now() }];
+    hold = { x, y, timer: window.setTimeout(() => {
+      hold = null;
+      stroke = null;
+      ring.hidden = true;
+      flags.push(flag);
+      fresh = flag;
+      d.changed();
+      draw();
+      openCard(flag, x, y);
+    }, HOLD_MS) };
+  };
+  const cancelHold = () => {
+    if (hold) window.clearTimeout(hold.timer);
+    hold = null;
+    ring.hidden = true;
+    ring.classList.remove("filling");
+  };
+  // The stroke since the press: a gesture once it moves off the spot (owner, 2026-12-27: "gestures").
+  let stroke: StrokePoint[] | null = null;
+  let lastTap = -Infinity;
+  const said = document.createElement("div");
+  said.id = "gesture-said";
+  said.className = "gesture-said";
+  said.hidden = true;
+  ui.append(said);
+  let saidTimer = 0;
+  const say = (text: string, x: number, y: number) => {
+    said.textContent = text;
+    said.style.left = `${x}px`;
+    said.style.top = `${y}px`;
+    said.hidden = false;
+    window.clearTimeout(saidTimer);
+    saidTimer = window.setTimeout(() => { said.hidden = true; }, 900);
+  };
+  const plant = (x: number, y: number, level: FlagLevel) => {
+    const at = { x: x + scrollX, y: y + scrollY };
+    const flag: Flag = { section: d.sectionAt(at.x), frame: d.game()?.status().steps ?? 0, scale: scaleNow(), x: at.x, y: at.y, what: under(x, y).what, note: "", scene: sceneNow(), level };
+    flags.push(flag);
+    fresh = flag;
+    d.changed();
+    draw();
+    openCard(flag, x, y);
+  };
+  const finishStroke = (e: PointerEvent) => {
+    const points = stroke;
+    const wasHolding = hold !== null;
+    cancelHold();
+    stroke = null;
+    if (!points) return;
+    points.push({ x: e.clientX, y: e.clientY, t: performance.now() });
+    // Still, and let go early: a tap. Two quick taps stop or start time; one says how to flag.
+    if (wasHolding) {
+      const now = performance.now();
+      if (now - lastTap < DOUBLE_TAP_MS) { lastTap = -Infinity; toggleTime(); say(t(scaleNow() === 0 ? "labGestureStopped" : "labGestureGoing"), e.clientX, e.clientY); }
+      else { lastTap = now; say(t("labGestureHold"), e.clientX, e.clientY); }
+      return;
+    }
+    const g = readGesture(points);
+    if (!g) return;
+    if (g.kind === "circle") { plant(g.centre.x, g.centre.y, e.shiftKey ? "meh" : "bug"); return; }
+    if (g.dir === "right" && scaleNow() === 0) { step(); say(t("labGestureStep"), e.clientX, e.clientY); return; }
+    if (g.dir === "left" || g.dir === "right") {
+      setScale(nextScale(SCALES, scaleNow(), g.dir));
+      say(scaleNow() === 0 ? t("labGestureStopped") : `${SCALE_TEXT[scaleNow()] ?? scaleNow()} ×`, e.clientX, e.clientY);
+    }
+  };
+  window.addEventListener("pointerup", (e) => { document.documentElement.classList.remove("glove-pressing"); finishStroke(e); }, { capture: true });
+  window.addEventListener("pointercancel", () => { document.documentElement.classList.remove("glove-pressing"); cancelHold(); stroke = null; }, { capture: true });
+  window.addEventListener("pointermove", (e) => {
+    if (!stroke) return;
+    stroke.push({ x: e.clientX, y: e.clientY, t: performance.now() });
+    if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > HOLD_SLOP_PX) { window.clearTimeout(hold.timer); hold = null; ring.hidden = true; ring.classList.remove("filling"); }
+  }, { capture: true, passive: true });
   window.addEventListener("pointermove", (e) => {
     if (!worn) return;
     hover = d.onWalk(e) ? { ...under(e.clientX, e.clientY), at: { x: e.clientX + scrollX, y: e.clientY + scrollY } } : null;

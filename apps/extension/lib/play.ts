@@ -136,6 +136,8 @@ export type PlayStatus = {
   perf: {
     playableAfterMs: number | null;
     maxFrameMs: number;
+    /** The last game frame's work, ms: the lab's meter. */
+    lastFrameMs: number;
     scannerBuildMs: number;
     /** How long each frame's scan took, in ms, before playable and during play (the ruling 4 budget check). */
     scanFrames: { loading: number[]; playing: number[] };
@@ -231,6 +233,7 @@ export const startPlay = (o: PlayOptions) => {
   const startedAt = win.performance.now();
   let playableAfterMs: number | null = null;
   let maxFrameMs = 0;
+  let lastFrameMs = 0;
   /** The most work the scan did in one frame, per phase (ADR-017's hard check). */
   const scanWork_ = { loading: { units: 0, layoutReads: 0, elementsWalked: 0 }, playing: { units: 0, layoutReads: 0, elementsWalked: 0 } };
   /** All the scan's work before playable, summed (ADR-019 amendment 1). */
@@ -684,6 +687,7 @@ export const startPlay = (o: PlayOptions) => {
         o.ghost?.(t, world);
         const ms = win.performance.now() - t0;
         maxFrameMs = Math.max(maxFrameMs, ms);
+        lastFrameMs = ms;
         sampleMs = Math.max(sampleMs, ms);
         if (++sampleFrames >= FRAME_SAMPLE_WINDOW) {
           o.sampleFrame?.(sampleMs);
@@ -908,6 +912,7 @@ export const startPlay = (o: PlayOptions) => {
       perf: {
         playableAfterMs,
         maxFrameMs,
+        lastFrameMs,
         scannerBuildMs,
         scanFrames,
         maxScanWork: { loading: { ...scanWork_.loading }, playing: { ...scanWork_.playing } },

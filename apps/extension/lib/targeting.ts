@@ -250,6 +250,9 @@ export const createTargeting = (o: TargetingOptions) => {
     setCueStyle(style: CueStyle) {
       outline.setStyle(style);
     },
+    /** The game's time rate and one step, for the cue (playtest builds: the lab). */
+    setCueRate: (rate: number) => outline.setRate(rate),
+    stepCue: (ms: number) => outline.step(ms),
     dispose() {
       outline.destroy();
       hud.destroy();

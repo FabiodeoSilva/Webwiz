@@ -91,6 +91,16 @@ The stages below carry this out; B1 to B3 come before L2's sliders.
 - The target's size tag is off unless switched on in Look: it covered the walk.
 - Look's Camera group: where Jay sits on screen, the catch-up speed, the look-ahead in a fall and its cap, and the free edge before the camera follows sideways. Playtest builds pass them to the camera through a playtest-only call; the shipped camera keeps its values. The lab is one screen tall, so only the sideways values show there; the rest show on taller pages.
 
+### Stop holds everything, the glove's gestures, the meter (owner, 2026-12-27)
+
+- Stop and slow motion hold everything that moves, not only Jay and the pieces: the grab cue and the hit effects follow the lab's rate too, and one step moves them one frame.
+- The kick's star was drawn with its grow as a separate scale, which scaled its place on the page too, so it swept across the screen (worse the farther right). It now grows where the boot lands. A bug facing left had the same fault and was mirrored off the page.
+- Flags take a held press: a ring fills under the glove for 0.45 s, and letting go or moving first plants nothing. A quick click says "Hold to flag". Escape on a new, empty flag's card takes it back.
+- Gestures, with the glove on: hold still flags; a circle flags what's inside it; a swipe right is faster (one step when stopped); a swipe left is slower, down to a stop; a double-click stops or starts time. Cut (a stroke across) and throw (a flick) reach the game and wait for the architect.
+- The glove is draft 9's: the drawing made for small sizes, pointing, a fist while a press is held, and hanging by its cuff from the hook.
+- The meter, at the screen's foot on the right: fps, the worst game frame in the last second, bodies and how many are asleep, how many are moving, live words, and the elements we draw. fps and the worst frame turn amber under 50 fps.
+- World's Planes: what fell behind the page (the Back plane) is seen through holes, as in the game, or whole, to find it. More planes than the six of ADR-031 is the architect's to rule on.
+
 ## Rules this keeps
 
 - The game reads only `.mw-parser-output`; the backdrop and the instruments sit outside it, and the instruments are appended after the game's layers so they stay on top.

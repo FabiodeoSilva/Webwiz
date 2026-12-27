@@ -126,8 +126,10 @@ export const renderSky = (host: Element, frame: SkyFrame, seed: number, t: (key:
   make(doc, "line", { x1: sx, y1: floor, x2: sx, y2: floor - 92, stroke: "#93a7b8", "stroke-opacity": 0.45, "stroke-width": 1.5 }, stand);
   make(doc, "line", { x1: sx - 12, y1: floor - 0.5, x2: sx + 12, y2: floor - 0.5, stroke: "#93a7b8", "stroke-opacity": 0.45, "stroke-width": 1.5 }, stand);
   make(doc, "path", { d: `M${sx},${floor - 88} h14 v6`, fill: "none", stroke: "#93a7b8", "stroke-opacity": 0.5, "stroke-width": 1.2 }, stand);
-  // The glove: a cuff, a palm and a thumb, in bone, hanging from the hook.
-  make(doc, "path", { d: `M${sx + 8},${floor - 76} h12 v6 h-12 Z M${sx + 6},${floor - 70} h16 v18 q0,8 -8,8 q-8,0 -8,-8 Z M${sx + 22},${floor - 64} q7,2 5,10 l-5,2`, fill: "#e8e1d3", "fill-opacity": 0.16, stroke: "#e8e1d3", "stroke-opacity": 0.55, "stroke-width": 1 }, stand);
+  // The glove (draft 9, the drawing made for small sizes) hanging from the hook by its cuff, fingers down.
+  const hung = make(doc, "g", { class: "hung", transform: `translate(${sx + 14} ${floor - 82}) scale(0.6) rotate(180) translate(-22 -47)` }, stand);
+  make(doc, "path", { d: "M13.4,23 L13.4,4 C13.4,-.4 21,-.4 21,4 L21,17 C24,14 34,15.4 35.6,20 C36.8,23.6 36,30 32.6,33.6 C31,35 29,35.6 27,35.6 L16,35.6 C11.6,35 8.8,31 8.4,27.6 C6.4,25.6 6,21.6 8.4,20.6 C10.4,19.8 12.4,21.4 13.4,23 Z", fill: "#fbf8f2", "fill-opacity": 0.85, stroke: "#1d232c", "stroke-width": 2.2, "stroke-linejoin": "round" }, hung);
+  make(doc, "path", { d: "M14.6,34.6 L29.6,34.6 L33,45 C26.6,47.6 17.6,47.6 11,45 Z", fill: "#c9ab72", stroke: "#1d232c", "stroke-width": 2.2, "stroke-linejoin": "round" }, hung);
   text(doc, stand, t("labGloveStand"), { x: sx - 10, y: floor - 100, fill: "#d8cfbe", "fill-opacity": 0.5, "font-size": 10.5, class: "serif-italic" });
   return svg;
 };

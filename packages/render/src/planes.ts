@@ -16,6 +16,8 @@ export type PlaneStage = {
   place(el: HTMLElement, plane: DrawPlane): void;
   /** The page's open holes, document px: Back is seen only through them. */
   setHoles(rects: readonly PageBox[]): void;
+  /** Playtest builds (the lab): show Back whole, not only through holes, to see what fell behind the page. */
+  seeBehind(on: boolean): void;
   destroy(): void;
 };
 
@@ -41,6 +43,7 @@ export const createPlaneStage = (layer: DocumentLayer, look: PlaneLook): PlaneSt
   // First, so every other view draws over it: it is behind the page.
   layer.root.insertBefore(back, layer.root.firstChild);
   let clip = NO_HOLES_CLIP;
+  let behind = false;
   return {
     back,
     place(el, plane) {
@@ -54,7 +57,11 @@ export const createPlaneStage = (layer: DocumentLayer, look: PlaneLook): PlaneSt
       const next = d ? `path("${d}")` : NO_HOLES_CLIP;
       if (next === clip) return;
       clip = next;
-      back.style.clipPath = next;
+      if (!behind) back.style.clipPath = next;
+    },
+    seeBehind(on) {
+      behind = on;
+      back.style.clipPath = on ? "none" : clip;
     },
     destroy() {
       back.remove();
