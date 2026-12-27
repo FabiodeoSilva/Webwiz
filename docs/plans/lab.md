@@ -138,3 +138,14 @@ The stages below carry this out; B1 to B3 come before L2's sliders.
 - Nothing is saved: verdicts ride in the URL; no `localStorage` or `sessionStorage` (rule 6).
 - No fetched fonts or images: system font stacks; the sky is drawn in code (rule 12).
 - No `innerHTML`; every element is built with `createElement` or `createElementNS`.
+
+## The report keeps everything (owner, 2026-12-27: "it does not have the stats, it does not have the flags")
+
+- **Readings ride in the URL** (`reads=`), beside `results=` and `flags=`. They're written about once a second, and Reset or a section jump carries them. Before, they lived only in memory, and every Reset (a fresh document) blanked them while the verdicts stayed.
+- **Reset keeps the flags.** It used to rebuild the URL without `flags=`.
+- **A later run goes on from what a section measured.** The best (top speed, fastest piece, lowest fps) and the last (rise, fall, landing) stay until a new run beats or replaces them. Try again inside the section clears them.
+- **What the report holds:**
+  - under each section, a `measured:` line with every reading it took, or "nothing yet";
+  - every setting, with what ships beside a changed one;
+  - Stats: the flag count, the visit's lowest fps and worst frame, the most bodies, asleep, moving, live words and drawn at once, and the window size;
+  - the speed test, if it ran.

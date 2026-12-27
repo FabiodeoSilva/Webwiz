@@ -203,7 +203,12 @@ test("the private physics lab: one walk of sections, checks on the sky, the glas
   await expect(page.locator("#set-count")).toHaveText("44 settings · 2 changed · 2 proposed");
   await page.locator("#report").dispatchEvent("click"); // the test sheet is in the pocket; the text is what matters
   const text = (await page.locator("#report").getAttribute("data-text"))!;
-  expect(text).toContain("Settings in use\n   Height: 2.00 m\n   Quiet bench: Off");
+  // Every setting, with what ships beside a changed one.
+  expect(text).toContain("Settings in use\n");
+  expect(text).toContain("\n   Height: 2.00 m (ships 1.75 m)\n");
+  expect(text).toMatch(/\n {3}Quiet bench: Off \(ships On\)\n/);
+  // The stats: flags, the frame rate, the most at once, the window.
+  expect(text).toMatch(/\nStats\n {3}0 flags\n {3}lowest fps \d+ · worst frame \d+\.\d ms\n {3}most at once: \d+ bodies/);
   expect(text).toContain("Proposed defaults\n   Height: 1.75 m → 2.00 m\n   Grab cue: All in one → Fireflies");
   // The verdict and its reading, side by side, both at the height in use (2 m: 110 px a metre).
   expect(text).toMatch(/✓ A held jump rises 1\.07 m — rise \d\.\d\d m/);
@@ -460,6 +465,14 @@ test("the lab's glove: time stops and steps, a held press flags the part of Jay 
   await expect(page.locator("#glove-layer .pin")).toHaveCount(1);
   await expect(page.locator("#sheet-flags li .line")).toContainText("his ear leaves his head");
   await expect(page.locator("#sheet-flags li .scene")).toContainText("kicked ");
+  // And after a Reset (a fresh document, built from scratch): the flag stays (owner, 2026-12-27:
+  // "it does not have the flags").
+  await page.locator("#reset").click();
+  await expect.poll(async () => { const s = await status(); return !!s && s.scan.total > 0; }, { timeout: 15_000 }).toBe(true);
+  await expect(page.locator("#glove-layer .pin")).toHaveCount(1);
+  await page.locator("#report").dispatchEvent("click");
+  await expect.poll(() => page.locator("#report").getAttribute("data-text")).toContain("⚑ 1 · red · a bug · Jay's");
+  expect(await page.locator("#report").getAttribute("data-text")).toContain("\n   1 flags\n");
   // × on the sheet takes it away.
   await page.locator("#pocket-toggle").click();
   await page.locator("#sheet-flags li .x").click();
