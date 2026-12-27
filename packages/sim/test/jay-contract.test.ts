@@ -252,6 +252,39 @@ describe("ADR-029: Jay meets matter through the solver", () => {
     expect(stood, "the controller stands him on the 45° face").toBeGreaterThan(10);
   });
 
+  it("standing still on a prop, his weight lets it fall asleep and keeps it asleep (B4 settle flake)", () => {
+    // His weight was applied with Planck's wake flag every step: the prop slept for a step every
+    // half second, his weight woke it, and it never stayed resting (the e2e settle timeout).
+    const s = scene({ boxes: [{ kind: "crate", x: 600, y: FLOOR - 20, w: 160, h: 40 }], jayX: 560, jayY: FLOOR - 40 - 30 });
+    for (let i = 0; i < steps(1); i++) s.tick(); // he lands on it and it settles
+    expect(groundOf(s.world.wizard)).toMatchObject({ kind: "prop", id: s.ids[0] });
+    let awakeSteps = 0;
+    for (let i = 0; i < steps(2); i++) {
+      s.tick();
+      if (!s.physics.prop(s.ids[0]!).sleeping) awakeSteps++;
+    }
+    expect(awakeSteps).toBe(0);
+    expect(onGround(s.world.wizard)).toBe(true);
+  });
+
+  it("a speck of speed he reports while standing still doesn't keep a prop leaning on him awake (B4 settle flake)", () => {
+    // Riding a prop, the controller can report its last hair of speed (0.002 px/s) with his
+    // place unchanged. The solver moved his body by it, setJay teleported it back, and Planck
+    // wakes what it teleports: a piece resting against his side never slept.
+    const jayX = 560;
+    const s = scene({ boxes: [{ kind: "word", x: jayX + WIZ.wizardWidth + 20 - 0.5, y: FLOOR - 8, w: 40, h: 16 }], jayX });
+    for (let i = 0; i < steps(1); i++) s.tick();
+    expect(s.world.contacts.some((c) => c.id === s.ids[0]), "it leans on him").toBe(true);
+    let awakeSteps = 0;
+    for (let i = 0; i < steps(2); i++) {
+      s.physics.setJay({ ...jayBodyOf(s.world.wizard), vx: 0, vy: -0.002 });
+      s.physics.bear(loadOf(s.world, MATTER.jayMassKg));
+      s.physics.step();
+      if (i >= steps(1) && !s.physics.prop(s.ids[0]!).sleeping) awakeSteps++;
+    }
+    expect(awakeSteps).toBe(0);
+  });
+
   it("T3: walking into a prop heavier than strainFactor × pushMassKg, he stops within one step, it moves at most v·dt, and strain fires once", () => {
     // "Within one step": from his first contact on, he goes on by at most one step's motion (decision 3's bound).
     const heavy = { kind: "image" as const, x: 900, y: FLOOR - 100, w: 260, h: 200 };
