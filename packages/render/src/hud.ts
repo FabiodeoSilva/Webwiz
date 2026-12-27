@@ -8,16 +8,16 @@ const CSS = `
 .hud-target {
   position: absolute; left: 16px; bottom: 16px; max-width: min(360px, calc(100vw - 32px));
   padding: 4px 10px; border-radius: 6px; box-sizing: border-box;
-  background: rgba(43, 36, 96, .9); color: #fff; border: 1px solid #f5d76e;
+  background: rgba(20, 26, 35, .9); color: #f3eee4; border: 1px solid #c4a774;
   font: 13px/1.4 system-ui, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .card {
   position: absolute; right: 16px; bottom: 16px; width: min(320px, calc(100vw - 32px));
   padding: 12px 14px; border-radius: 8px; box-sizing: border-box;
-  background: #2b2460; color: #fff; border: 1px solid #f5d76e;
+  background: #141a23; color: #f3eee4; border: 1px solid #c4a774;
   font: 14px/1.4 system-ui, sans-serif; box-shadow: 0 2px 12px rgba(0, 0, 0, .3);
 }
-.card .tag { font: bold 15px/1.3 ui-monospace, monospace; color: #f5d76e; margin: 0 0 6px; }
+.card .tag { font: bold 15px/1.3 ui-monospace, monospace; color: #c4a774; margin: 0 0 6px; }
 .card .line { margin: 0 0 8px; }
 .card dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 12px; }
 .card dt { font-family: ui-monospace, monospace; opacity: .8; }
@@ -25,7 +25,7 @@ const CSS = `
 .notice {
   position: absolute; left: 50%; top: 16px; transform: translateX(-50%); max-width: min(420px, calc(100vw - 32px));
   padding: 6px 12px; border-radius: 6px; box-sizing: border-box;
-  background: rgba(43, 36, 96, .95); color: #fff; border: 1px solid #f5d76e;
+  background: rgba(20, 26, 35, .95); color: #f3eee4; border: 1px solid #c4a774;
   font: 13px/1.4 system-ui, sans-serif; text-align: center;
 }
 .live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
