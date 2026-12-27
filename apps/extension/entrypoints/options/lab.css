@@ -127,7 +127,8 @@ button{font:inherit;color:inherit}
 .decor,.room>article{position:absolute;left:0;top:0;width:100%;height:100%;margin:0}
 #arena{position:relative;width:100%;height:100%}
 .specimen{position:absolute;margin:0;color:var(--bone);font:400 18px/1.25 Arial,sans-serif;overflow:visible}
-.spawn{color:var(--brass);font-size:12px;font-weight:600;letter-spacing:.18em}
+/* Where Jay starts: on the sand, invisible; the game reads it only on this page. */
+#lab-start{position:absolute;height:1px;pointer-events:none}
 .spec-label{color:rgba(185,202,216,.6);font:400 var(--t-small)/1.2 var(--sans);position:absolute;margin:0;pointer-events:none}
 
 /* The real article: a plain reading layout for the saved page (no site styles are loaded), on paper. */

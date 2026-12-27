@@ -4,7 +4,7 @@ import { CUE_STYLES, JAY_HEIGHT_PX, type CueStyle } from "@webwiz/render";
 import { startGame } from "../../lib/game";
 import { GAME_INSTANCE_KEY, type GameInstance } from "../../lib/game-instance";
 import { createLabBridge } from "../../lib/lab-bridge";
-import { CHAMBERS, ROOM, checksOf, renderRoom, roomNumber, roomHeight, roomWidth, type ChamberId } from "../../lib/lab-chambers";
+import { CHAMBERS, JAY_START, ROOM, checksOf, renderRoom, roomNumber, roomHeight, roomWidth, type ChamberId } from "../../lib/lab-chambers";
 import { mountArticle } from "../../lib/lab-article";
 import { renderSky } from "../../lib/lab-sky";
 import { createBoxes, type Box } from "../../lib/lab-boxes";
@@ -64,6 +64,14 @@ if (reading) {
   renderRoom(get("arena"), start, t);
   const label = get("here");
   label.append(make("i", undefined, roomNumber(hereIndex)), document.createTextNode(t(here.title)));
+  // Where Jay starts (owner, 2026-12-27): on the sand, a step from the glove's hook. Outside what
+  // the game reads; the game looks for it only on this page.
+  const mark = make("i");
+  mark.id = "lab-start";
+  mark.style.left = `${ROOM.x + JAY_START.x}px`;
+  mark.style.top = `${ROOM.floor - 1}px`;
+  mark.style.width = `${JAY_START.w}px`;
+  get("decor").append(mark);
   // The hint, in the scene (draft 1): where the room is quiet, above its specimens.
   const hint = get("scene-hint");
   hint.style.left = `${ROOM.x + 300}px`;
@@ -92,7 +100,7 @@ boxLayer.id = "hitboxes";
 boxLayer.setAttribute("class", "hitboxes");
 decor?.append(boxLayer);
 const specimenRects = reading ? [] : [...get("arena").querySelectorAll<HTMLElement>(".specimen[data-specimen]")]
-  .filter((e) => e.dataset.room !== "room" && e.dataset.specimen !== "spawn")
+  .filter((e) => e.dataset.room !== "room")
   .map((e) => {
     const r = e.getBoundingClientRect();
     return { name: e.dataset.specimen!, x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height };

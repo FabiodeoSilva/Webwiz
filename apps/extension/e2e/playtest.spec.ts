@@ -83,10 +83,14 @@ test("the private physics lab summons the real animated Jay and resets rooms", a
     [...(n.children ?? []), ...(n.shadowRoots ?? [])].some(hasJay);
   expect(hasJay(root)).toBe(true);
   await cdp.detach();
+  // He starts on the sand (owner, 2026-12-27), at the lab's mark: no sign to stand on.
+  await expect(page.locator("p", { hasText: /^START$/ })).toHaveCount(0);
+  const sand = await page.evaluate(() => { const r = document.getElementById("lab-start")!.getBoundingClientRect(); return { x: r.left + scrollX, y: r.bottom + scrollY }; });
+  await expect.poll(async () => { const w = (await status())!.wizard; return w.onGround && Math.abs(w.y + 44 - sand.y) < 3 && Math.abs(w.x - sand.x) < 3; }).toBe(true); // 44: his box (WIZARD_SIZE.h)
   // Draft 1's notes in the scene: the check's hint, dashed hitboxes, the plinth's height, the night's names.
   await expect(page.locator("#scene-hint")).toHaveText("Kick ash, lantern or constellation on the sand.");
   await expect(page.locator("#scene-hint")).toBeVisible();
-  expect(await page.locator("#hitboxes rect").count()).toBeGreaterThanOrEqual(6);
+  expect(await page.locator("#hitboxes rect").count()).toBeGreaterThanOrEqual(5);
   await expect(page.locator(".furniture-note[data-of=plinth]")).toHaveText(/^plinth · \d\.\d\d m$/);
   await expect(page.locator(".sky .constellation")).toHaveCount(2);
   await expect(page.locator(".sky .glove-stand")).toHaveCount(1);
