@@ -182,6 +182,8 @@ export type PropsStatus = {
     sleeping: boolean;
     /** Still hung from its line by a hinge (B2): loose, but not free. */
     hinged: boolean;
+    /** The writing its text is in (the lab's readings: Latin breaks into letters, Arabic and Japanese stay whole). */
+    script: "latin" | "arabic" | "cjk" | "other";
     size: { w: number; h: number };
     chars: number;
     /** Words in it: a live piece's count, 0 for anything else. */

@@ -32,6 +32,8 @@ test("the lab's readings survive a Reset into the report (owner, 2026-12-27: \"i
   await page.waitForTimeout(800);
   await page.keyboard.down("d"); await page.waitForTimeout(1500); await page.keyboard.up("d");
   await page.keyboard.press("w"); await page.waitForTimeout(1200);
+  await page.keyboard.down("c"); await page.waitForTimeout(400); await page.keyboard.up("c"); // crouched: his height is read
+  await page.waitForTimeout(1200);
   // The URL carries what the section measured (about once a second), and Reset keeps it.
   await expect.poll(() => new URL(page.url()).searchParams.get("reads") ?? "", { timeout: 5000 }).toMatch(/^moves:\d/);
   await page.locator("#reset").click();
@@ -44,6 +46,11 @@ test("the lab's readings survive a Reset into the report (owner, 2026-12-27: \"i
   expect(text).toMatch(/top speed \d\.\d\d m\/s/); // the check's reading, from before the Reset
   expect(text).toMatch(/\n {3}measured: top speed \d\.\d\d m\/s · rise \d\.\d\d m/);
   expect(text).toMatch(/\n {3}measured: nothing yet/); // a section not visited says so
+  // Every check has its reading now (part 2): the crouch's height, beside its check, lower than him standing.
+  const crouched = /C crouches him under the low stone \(not tried\) — crouched height (\d\.\d\d) m/.exec(text);
+  expect(crouched).not.toBeNull();
+  expect(Number(crouched![1])).toBeLessThan(1.5);
+  expect(text).toContain("Pressing toward the pillar in the air, he slides down it (not tried) — wall slide –");
   expect(text).toContain("\nStats\n");
 });
 

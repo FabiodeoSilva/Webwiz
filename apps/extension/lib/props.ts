@@ -18,6 +18,7 @@
 // module shares), admission (grab, arrival, the grant's publication), carry (hand, throw,
 // settle), publication (broken words become drawn pieces), retirement (heal, reclaim,
 // the dropped sheet). This file wires them and is the API the game uses.
+import { scriptOf } from "./script";
 import { graphemeStarts, previewAt, type Reading } from "@webwiz/adapters";
 import { ABILITIES, type GrabGranularity, type JayMatter, type PiecePhysics } from "@webwiz/content";
 import type { Item, ObjectId } from "@webwiz/protocol";
@@ -414,6 +415,7 @@ export const createProps = (o: PropsOptions) => {
           dormant: s?.dormant === true,
           sleeping: s?.sleeping === true,
           hinged: p.body !== null && host.physics?.hinge(p.body) != null,
+          script: scriptOf(p.piece ? (p.atoms ?? []).map((a) => a.word.snapshot.text ?? "").join("") : p.snapshot.text ?? ""),
           size: { ...p.size },
           chars: p.piece ? (p.atoms ?? []).reduce((n, a) => n + graphemeStarts(a.word.snapshot.text ?? "").length, 0) : p.snapshot.text ? graphemeStarts(p.snapshot.text).length : 0,
           atoms: p.piece ? (p.atoms ?? []).length : 0,
