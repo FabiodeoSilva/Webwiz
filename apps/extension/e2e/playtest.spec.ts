@@ -91,7 +91,8 @@ test("the private physics lab: one walk of sections, checks on the sky, the glas
   // from below the sand, no walls; each section's checks written on its own sky.
   const sections = await page.locator("#rooms li").count();
   expect(sections).toBe(15);
-  await expect(page.locator(".beacon")).toHaveCount(sections);
+  // Decor on the Back plane, with the sky (ADR-031): behind the page, so never a wall in his way.
+  await expect(page.locator("#decor .beacon")).toHaveCount(sections);
   await expect(page.locator(".skylist")).toHaveCount(sections);
   await expect(page.locator("[data-specimen^=wall-]")).toHaveCount(0);
   const room = (await page.locator("#decor").boundingBox())!;
@@ -226,6 +227,23 @@ test("the private physics lab: one walk of sections, checks on the sky, the glas
   await expect(page.locator("#tag")).toBeVisible();
   await expect(page.locator("#tag-name")).toHaveText(aimed);
   await expect(page.locator("#tag-stats")).toContainText(/\d\.\d\d × \d\.\d\d m/);
+  // With the glove on, a click on that word, in his reach, flags it: the game's reach ring never
+  // sees the click, so nothing is grabbed, and Escape in the note doesn't open the game's menu.
+  {
+    const box = (await status())!.targeting.outline!.box;
+    const scroll = await page.evaluate(() => ({ x: scrollX, y: scrollY }));
+    await page.keyboard.press("g");
+    await page.mouse.click(box.x + box.w / 2 - scroll.x, box.y + box.h / 2 - scroll.y);
+    await expect(page.locator("#flag-note")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#flag-note")).toBeHidden();
+    await page.waitForTimeout(300);
+    const s = (await status())!;
+    expect(s.props.props.filter((p) => p.phase === "reaching" || p.phase === "carried")).toEqual([]);
+    expect(s.menu ?? null).toBeNull();
+    await expect.poll(() => new URL(page.url()).searchParams.get("flags") ?? "").toMatch(/^words~\d+~1~\d+~\d+~(prop|el|pt)/);
+    await page.keyboard.press("g");
+  }
   // What he picks up has its own box, in brass, that follows it; a kick frees more.
   await page.keyboard.press("e");
   await expect.poll(() => page.locator("#hitboxes rect.live").count(), { timeout: 5000 }).toBeGreaterThanOrEqual(1);
@@ -262,6 +280,87 @@ test("the private physics lab: one walk of sections, checks on the sky, the glas
   await expect(page.locator("#mw-content-text script")).toHaveCount(0);
   await expect(page.locator("#pocket")).toBeHidden();
   await expect.poll(async () => (await status())?.scan.complete ?? false, { timeout: 20_000 }).toBe(true);
+});
+
+test("the lab's glove: time stops and steps, a click flags the part of Jay under it, and the flag rides in the URL, the sheet and the report", async ({ context, serviceWorker }) => {
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const id = new URL(serviceWorker.url()).host;
+  type G = import("../lib/game-instance").GameInstance;
+  const status = () => page.evaluate(() => (globalThis as unknown as { __webwizGame?: G }).__webwizGame?.status() ?? null);
+  const scale = () => page.evaluate(() => (globalThis as unknown as { __webwizGame?: G }).__webwizGame?.timeScale?.() ?? null);
+  await page.goto(`chrome-extension://${id}/options.html`);
+  await expect.poll(async () => { const s = await status(); return !!s && s.scan.total > 0 && s.scan.scanned === s.scan.total; }, { timeout: 15_000 }).toBe(true);
+
+  // Z stops the game's time: no steps while stopped, however long; period lives exactly one.
+  await page.keyboard.down("d");
+  await page.waitForTimeout(300);
+  await page.keyboard.up("d");
+  await page.keyboard.press("x"); // a kick, for the record
+  await page.waitForTimeout(500);
+  await page.keyboard.press("z");
+  expect(await scale()).toBe(0);
+  await expect(page.locator(".bench-stop")).toHaveAttribute("aria-pressed", "true");
+  const stopped = (await status())!.steps;
+  await page.waitForTimeout(400);
+  expect((await status())!.steps).toBe(stopped);
+  await page.keyboard.press("Period");
+  await expect.poll(async () => (await status())!.steps).toBe(stopped + 1);
+  await page.waitForTimeout(200);
+  expect((await status())!.steps).toBe(stopped + 1);
+
+  // G puts the glove on; over Jay it names the part of him under it, and his motion.
+  await page.keyboard.press("g");
+  await expect(page.locator("html")).toHaveClass(/glove-worn/);
+  const head = await page.evaluate(() => {
+    const g = (globalThis as unknown as { __webwizGame: G }).__webwizGame, w = g.status().wizard;
+    for (let dy = -200; dy < -100; dy += 4) for (let dx = 0; dx < 70; dx += 4) {
+      const x = w.x - scrollX + dx, y = w.y + 44 - scrollY + dy, j = g.jayAt!(x, y);
+      if (j?.parts.at(-1) === "head") return { x, y, parts: j.parts };
+    }
+    return null;
+  });
+  expect(head, "a point on his head").not.toBeNull();
+  await page.mouse.move(head!.x, head!.y);
+  await expect(page.locator("#glove-read")).toContainText("Jay's");
+  await expect(page.locator("#glove-read")).toContainText("head");
+  await expect(page.locator("#measure-read")).toBeHidden(); // the glove, not the measure
+  // A click flags it, with a note; the game never sees the click (nothing reached for).
+  await page.mouse.click(head!.x, head!.y);
+  await expect(page.locator("#flag-note")).toBeFocused();
+  await page.keyboard.type("his ear leaves his head ~ at 100%, why?");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#flag-note")).toBeHidden();
+  expect((await status())!.props.props.filter((p) => p.phase === "reaching" || p.phase === "carried")).toEqual([]);
+  await expect(page.locator("#glove-layer .pin")).toHaveCount(1);
+  await expect.poll(() => new URL(page.url()).searchParams.get("flags") ?? "").toMatch(new RegExp(`^moves~${stopped + 1}~0~\\d+~\\d+~jay:[a-zA-Z.]*head:`));
+  // On the sheet, and in the report.
+  await page.locator("#pocket-toggle").click();
+  await expect(page.locator("#sheet-flags li")).toHaveCount(2); // the flag, and the scene around him
+  await expect(page.locator("#sheet-flags li").first()).toContainText("his ear leaves his head ~ at 100%, why?");
+  await expect(page.locator("#sheet-flags li").first()).toContainText(`step ${stopped + 1}, time stopped`);
+  // And the scene around him: what he stands on, his last kick, his head over the last two seconds.
+  await expect(page.locator("#sheet-flags li").nth(1)).toContainText("around him: in no block; on a painted block; kicked "); // the lab's sand is painted stone
+  await expect(page.locator("#sheet-flags li").nth(1)).toContainText(/head turned \d+° in all \(from -?\d+° to -?\d+°\) over steps \d+–\d+/);
+  await page.locator("#report").click();
+  await expect.poll(() => page.locator("#report").getAttribute("data-text")).toContain("⚑ 1 · Jay's");
+  // Read back from the URL after a reload.
+  await page.reload();
+  await expect.poll(async () => { const s = await status(); return !!s && s.scan.total > 0; }, { timeout: 15_000 }).toBe(true);
+  await expect(page.locator("#glove-layer .pin")).toHaveCount(1);
+  await expect(page.locator("#sheet-flags li").first()).toContainText("his ear leaves his head");
+  await expect(page.locator("#sheet-flags li").nth(1)).toContainText("kicked ");
+  // A fresh page: time goes, the glove is on its hook; on and off again, and the mouse measures again.
+  expect(await scale()).toBe(1);
+  await expect(page.locator("html")).not.toHaveClass(/glove-worn/);
+  await page.keyboard.press("g");
+  await expect(page.locator("html")).toHaveClass(/glove-worn/);
+  await page.keyboard.press("g");
+  await expect(page.locator("html")).not.toHaveClass(/glove-worn/);
+  await page.mouse.move(700, 400);
+  await page.mouse.move(705, 405);
+  await expect(page.locator("#measure-read")).toBeVisible();
+  await expect(page.locator("#glove-read")).toBeHidden();
 });
 
 test("B3: a heading too heavy to lift strains while E is held, doesn't move, and the strain is gone within 300 ms of letting go", async ({ context, serviceWorker }) => {

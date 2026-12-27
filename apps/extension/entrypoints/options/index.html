@@ -49,6 +49,8 @@
           <table class="checks-table"><thead><tr><th></th><th id="obs-label"></th><th id="pass-label"></th><th id="fail-label"></th></tr></thead><tbody id="sheet-checks"></tbody></table>
           <h3 id="readings-label" class="label"></h3>
           <dl id="sheet-readings" class="readings"></dl>
+          <h3 id="flags-label" class="label"></h3>
+          <ol id="sheet-flags" class="flags"></ol>
         </div>
         <div id="sheet-all" class="sheet-body" hidden><ol id="all-tests" class="all-tests"></ol></div>
         <div class="sheet-foot"><span id="tally"></span><button id="report" type="button" class="copy"></button></div>
@@ -77,8 +79,6 @@
     <article class="mw-parser-output" lang="en" dir="ltr">
       <div id="arena"></div>
     </article>
-    <!-- The beacons between sections, over the sand so they rise from below it; outside what the game reads. -->
-    <div id="beacons" class="beacons" aria-hidden="true"></div>
   </main>
   <script type="module" src="./main.ts"></script>
 </body>

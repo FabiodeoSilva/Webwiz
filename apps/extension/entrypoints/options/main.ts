@@ -4,6 +4,7 @@ import { JAY_HEIGHT_PX, type CueStyle } from "@webwiz/render";
 import { DEFAULT_TUNING, type PlatformDensity, type Tuning } from "@webwiz/content";
 import { startGame } from "../../lib/game";
 import { GAME_INSTANCE_KEY, type GameInstance } from "../../lib/game-instance";
+import { mountGlove } from "./glove";
 import { createLabBridge } from "../../lib/lab-bridge";
 import { CHAMBERS, JAY_START, ROOM, checksOf, expected, hypothesisOf, renderWalk, roomHeight, roomNumber, sectionAt, sectionX, walkWidth, type ChamberId, type ReadingId } from "../../lib/lab-chambers";
 import { mountArticle } from "../../lib/lab-article";
@@ -55,6 +56,8 @@ const writeUrl = () => {
   const url = new URL(location.href);
   for (const [k, v] of Object.entries(settings.params())) if (v) url.searchParams.set(k, v); else url.searchParams.delete(k);
   if (resultsParam()) url.searchParams.set("results", resultsParam()); else url.searchParams.delete("results");
+  const flagged = glove?.param() ?? params.get("flags") ?? "";
+  if (flagged) url.searchParams.set("flags", flagged); else url.searchParams.delete("flags");
   history.replaceState(null, "", url.href);
 };
 document.documentElement.classList.toggle("quiet", settings.value("quiet") === "on");
@@ -62,7 +65,7 @@ document.documentElement.classList.toggle("quiet", settings.value("quiet") === "
 document.title = t("labTitle");
 for (const [id, key] of [["lab-mark", "labMark"], ["article-link", "labArticleLink"], ["report", "labCopyReport"], ["tab-tests", "labTestSheet"], ["tab-settings", "labSettingsTab"],
   ["view-here", "labThisSection"], ["view-all", "labAllTests"], ["hyp-label", "labHypothesis"], ["method-label", "labMethod"], ["checks-head", "labCheckHead"], ["obs-label", "labObservation"],
-  ["pass-label", "labPass"], ["fail-label", "labFail"], ["readings-label", "labReadings"], ["tray-close", "labPutAway"], ["set-legend", "labSetLegend"]] as const) get(id).textContent = t(key);
+  ["pass-label", "labPass"], ["fail-label", "labFail"], ["readings-label", "labReadings"], ["tray-close", "labPutAway"], ["set-legend", "labSetLegend"], ["flags-label", "labFlags"]] as const) get(id).textContent = t(key);
 
 // The walk (owner, 2026-12-27): every section side by side toward the horizon, one floor, no walls.
 const room = get("mw-content-text");
@@ -98,9 +101,10 @@ if (decor) decor.querySelector(":scope > svg.sky")!.after(renderMoon(document));
 const SVG = "http://www.w3.org/2000/svg";
 // The beacons (owner, 2026-12-27): a faint cream line at each section's start, rising from the
 // foot of the page (under the sand) into the night, with the section's number and name at its
-// foot, in the sand. Drawn in SVG: the game scans the page around the article too (ADR-024,
-// decision 6), and a painted box there would be a wall in his way.
-if (!reading) {
+// foot, in the sand. They are decor, so they live on the Back plane (ADR-031: decor has no bodies),
+// drawn with the sky behind the page. The game scans the page around the article too (ADR-024,
+// decision 6): a painted box in the page would be a wall in his way.
+if (decor) {
   const w = walkWidth(CHAMBERS.length), h = pageHeight();
   const svg = document.createElementNS(SVG, "svg");
   svg.setAttribute("class", "beacons-svg");
@@ -134,7 +138,7 @@ if (!reading) {
     name.append(num, document.createTextNode(t(c.title)));
     svg.append(line, name);
   }
-  get("beacons").append(svg);
+  decor.querySelector(":scope > svg.sky")!.after(svg);
 }
 
 // Hitboxes (draft 1): dashed, round each specimen until a piece comes off it, and round each
@@ -190,7 +194,7 @@ const measureRead = get("measure-read");
 const scale = () => { const o = origin(); return createRoomScale({ left: o.x + ROOM.x, floor: o.y + ROOM.floor, pxPerMetre: pxPerMetre() }); };
 type DocPoint = { x: number; y: number };
 let pointer: DocPoint | null = null, from: DocPoint | null = null, to: DocPoint | null = null, dragging = false;
-const inRoom = (e: PointerEvent) => !reading && e.target instanceof Element && !!e.target.closest("#mw-content-text");
+const inRoom = (e: Event) => !reading && e.target instanceof Element && !!e.target.closest("#mw-content-text");
 const docPoint = (e: PointerEvent): DocPoint => { const p = { x: e.clientX + scrollX, y: e.clientY + scrollY }; return e.shiftKey ? scale().snap(p) : p; };
 const svgEl = <K extends keyof SVGElementTagNameMap>(tag: K, a: Record<string, string | number>) => {
   const e = document.createElementNS(SVG, tag);
@@ -231,7 +235,8 @@ const drawMeasure = () => {
   measureRead.style.top = `${p.y + 14}px`;
 };
 window.addEventListener("pointermove", (e) => {
-  pointer = inRoom(e) || dragging ? docPoint(e) : null;
+  // With the glove on, the mouse is the glove's (its own readout, below).
+  pointer = !glove?.worn() && (inRoom(e) || dragging) ? docPoint(e) : null;
   if (dragging && pointer) to = pointer;
   drawMeasure();
 }, { passive: true });
@@ -435,6 +440,13 @@ const drawSheet = () => {
     dl.replaceChildren(...shownIds.flatMap((id) => [make("dt", undefined, t(`labRead_${id}`)), make("dd")]));
   }
   for (const [n, id] of shownIds.entries()) set(dl.children[n * 2 + 1] as HTMLElement, readingText(id, r) ?? t("labNoReading"));
+  // The glove's flags in this section (owner, 2026-12-27), each with its note.
+  const lines = glove?.lines(c.id) ?? [];
+  const ol = get("sheet-flags"), key = `${c.id}|${lines.join("\n")}`;
+  if (ol.dataset.key !== key) {
+    ol.dataset.key = key;
+    ol.replaceChildren(...(lines.length ? lines.map((l) => make("li", undefined, l)) : [make("li", "none", t("labNoFlags"))]));
+  }
 };
 const drawAll = () => {
   const list = get("all-tests");
@@ -499,7 +511,7 @@ report.addEventListener("click", () => {
     const answer = k.question ? (v ? `: ${t(v === "y" ? "labYes" : "labNo").toLowerCase()} ${t("labReportQuestion")}` : ` (${t("labNotTried")})`) : v ? "" : ` (${t("labNotTried")})`;
     const reads = k.readings.length ? ` — ${readingsLine(c, n)}` : "";
     return `   ${mark} ${checkText(c, n)}${answer}${reads}`;
-  })]);
+  }), ...(glove?.lines(c.id) ?? []).map((l) => `   ${l}`)]);
   const inUse = settings.defs.filter((d) => settings.value(d.id) !== settings.shipped(d.id)).map((d) => `   ${settingName(d.id)}: ${valueName(d.id, settings.value(d.id))}`);
   const proposed = settings.changes().map((c) => `   ${settingName(c.id)}: ${valueName(c.id, c.from)} → ${valueName(c.id, c.to)}`);
   const extra = [...(inUse.length ? [t("labReportSettings"), ...inUse] : []), ...(proposed.length ? [t("labReportDefaults"), ...proposed] : [])];
@@ -647,7 +659,7 @@ openTray(params.has("settings"));
 
 // Help: the keys, behind the "?".
 for (const [cap, key] of [["A D", "labKeyMove"], ["Shift", "labKeySprint"], ["C", "labKeyCrouch"], ["W", "labKeyJump"], ["S", "labKeyDrop"], ["X", "labKeyKick"], ["E", "labKeyGrab"],
-  ["R", "labKeyLetGo"], ["K", "labKeyAll"], ["`", "labKeyTuning"]] as const) {
+  ["R", "labKeyLetGo"], ["K", "labKeyAll"], ["`", "labKeyTuning"], ["G", "labKeyGlove"], ["Z", "labKeyTime"], [".", "labKeyStep"]] as const) {
   const li = make("li");
   li.append(make("kbd", undefined, cap), document.createTextNode(t(key)));
   get("keys").append(li);
@@ -686,6 +698,19 @@ const drawTag = (s: ReturnType<GameInstance["status"]> | null) => {
   tag.style.top = `${below + tag.offsetHeight < innerHeight - 80 ? below : box.y - scrollY - tag.offsetHeight - 14}px`;
 };
 
+// The glove and the lab's time (owner, 2026-12-27): mounted before the game starts, so its
+// presses on the walk come before the game's own (both listen on the window, in order).
+const glove = reading ? null : mountGlove(get("ui"), {
+  t, tn, game,
+  sectionAt: (x) => CHAMBERS[sectionAt(x, CHAMBERS.length)]!.id,
+  metresAt: (x, y) => { const s = scale(), a = s.at(x, y); return { along: s.metres(a.x), up: s.metres(a.h) }; },
+  mps: (v) => (v / pxPerMetre()).toFixed(2),
+  // Anywhere but the instruments, Jay's own layer included; the game's open menus stay the game's.
+  onWalk: (e) => !reading && e.target instanceof Element && !e.target.closest("#ui") && game()?.status().menu == null && game()?.status().bag.state !== "open",
+  changed: () => { writeUrl(); drawChecks(); },
+  initial: params.get("flags") ?? "",
+  jayHeightPx: () => Number(settings.value("height")) * pxPerMetre(),
+});
 const summon = get<HTMLButtonElement>("summon");
 const begin = () => {
   if (game()) return;
@@ -733,6 +758,7 @@ const update = () => {
   drawTag(s);
   drawBoxes(boxes.draw(s.props.props.map((q) => ({ obj: String(q.obj), at: q.at, angle: q.angle, size: q.size }))));
   drawChecks();
+  glove?.update();
 };
 begin(); // opening the private lab is the explicit summon
 drawChecks();

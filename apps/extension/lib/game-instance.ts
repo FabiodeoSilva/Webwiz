@@ -1,7 +1,7 @@
 import type { PageRef } from "@webwiz/protocol";
 import type { LevelInput, PlatformDensity } from "@webwiz/sim";
 import type { Tuning } from "@webwiz/content";
-import type { CueStyle, PauseView } from "@webwiz/render";
+import type { CueStyle, JayPart, PauseView } from "@webwiz/render";
 import type { PlayStatus } from "./play";
 
 // The running game registers itself under this key in the extension's isolated
@@ -43,4 +43,13 @@ export type GameInstance = {
   setCueStyle?(style: CueStyle): void;
   /** Changes some movement values (playtest builds: the lab's Settings sheet); the rest stay as they are. */
   setTuning?(change: Partial<Tuning>): void;
+  /** The game's time (playtest builds: the lab's glove): 1, ½, ¼, ⅒, or 0 to stop it. */
+  setTimeScale?(scale: number): void;
+  timeScale?(): number;
+  /** While time is stopped, lives one step of the game (1/60 s) on the next frame. */
+  stepFrame?(): void;
+  /** The part of Jay drawn at a point (client px), deepest first, with his motion and how far into it; null where he isn't. */
+  /** Playtest builds: the angles Jay was last drawn at, degrees from rest, and his motion (the lab's record). */
+  jayAngles?(): { head: number; lean: number; motion: string } | null;
+  jayAt?(clientX: number, clientY: number): { parts: JayPart[]; motion: string; phase: number } | null;
 };

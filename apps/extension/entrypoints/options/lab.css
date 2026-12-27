@@ -95,8 +95,7 @@ button{font:inherit;color:inherit}
 .skylist li.now .t{color:rgba(246,240,224,.95)}
 .skylist li.now .n{color:rgba(246,240,224,.9)}
 
-/* The beacons (owner, 2026-12-27): a faint cream line where each section starts, rising from below the sand. */
-.beacons{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+/* The beacons (owner, 2026-12-27): a faint cream line where each section starts, rising from below the sand; decor, on the Back plane with the sky. */
 .beacons-svg{position:absolute;left:0;top:0;overflow:visible}
 .beacon-name{font:italic 400 13px var(--serif);fill:rgba(241,236,226,.5)}
 .beacon-num{font:400 9.5px var(--mono);font-style:normal;letter-spacing:.12em;fill:rgba(241,236,226,.36)}
@@ -288,3 +287,35 @@ body.reading .lab-mark{color:#54595d}
 .measure-read b{font:500 12px ui-monospace,"SF Mono",Menlo,monospace;color:var(--bone);font-variant-numeric:tabular-nums}
 .measure-read span{font:400 10px ui-monospace,"SF Mono",Menlo,monospace;color:var(--dim)}
 .measure-read[hidden]{display:none}
+
+/* The glove and the lab's time (owner, 2026-12-27). The bench bar: quiet mono words at the foot of the screen. */
+.bench{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:5px 8px;border-radius:10px;
+  background:rgba(14,18,25,.72);box-shadow:inset 0 0 0 1px var(--edge);font:400 10px/1 var(--mono);letter-spacing:.08em;color:rgba(220,228,238,.6)}
+.bench button{all:unset;cursor:pointer;padding:5px 7px;border-radius:6px;color:rgba(220,228,238,.62)}
+.bench button:hover{color:var(--bone)}
+.bench button[aria-pressed=true]{color:var(--bone);background:rgba(147,167,184,.18)}
+.bench button:disabled{opacity:.35;cursor:default}
+.bench .bench-glove{margin-right:6px;font-family:var(--serif);font-style:italic;font-size:12.5px;letter-spacing:0}
+.bench .bench-label{margin:0 2px 0 6px;color:rgba(220,228,238,.38);text-transform:uppercase;letter-spacing:.18em;font-size:9px}
+.bench .bench-stop{margin-left:6px;text-transform:uppercase;letter-spacing:.18em;font-size:9px}
+.bench .bench-step{text-transform:uppercase;letter-spacing:.18em;font-size:9px}
+.bench .bench-steps{min-width:74px;margin-left:6px;text-align:right;color:rgba(220,228,238,.4)}
+html.time-stopped .bench{box-shadow:inset 0 0 0 1px rgba(196,167,116,.55)}
+html.time-stopped .bench .bench-stop{color:var(--brass)}
+/* Worn: the mouse is a glove over the walk, and the hook hangs empty. */
+html.glove-worn #mw-content-text{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='28' viewBox='0 0 24 28'%3E%3Cpath d='M4 2h3v9h1V1h3v10h1V2h3v10h1V5h3v12q0 9-9 9q-6 0-8-6L1 13q1-2 3-1l1 3V2z' fill='%23f3eee4' fill-opacity='.9' stroke='%230e1219' stroke-width='1.2'/%3E%3C/svg%3E") 9 2,pointer}
+.glove-stand{pointer-events:auto;cursor:pointer}
+.glove-stand.worn path:last-of-type{opacity:0}
+.glove-layer{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;overflow:visible}
+.glove-layer .aim{fill:none;stroke:var(--bone);stroke-opacity:.8;stroke-width:1.2;stroke-dasharray:4 3}
+.glove-layer .pole{stroke:var(--bone);stroke-opacity:.8;stroke-width:1.2}
+.glove-layer .pennant{fill:var(--brass);fill-opacity:.9}
+.glove-layer .foot{fill:var(--bone)}
+.glove-layer .pin-no{font:600 9px var(--mono);fill:#0e1219}
+.glove-read{position:fixed;margin:0;padding:5px 9px;border-radius:8px;background:rgba(14,18,25,.86);box-shadow:inset 0 0 0 1px var(--edge);pointer-events:none;
+  white-space:nowrap;font:italic 400 12.5px/1.3 var(--serif);color:var(--bone)}
+.flag-note{position:fixed;width:260px;padding:6px 9px;border:0;border-radius:8px;background:rgba(243,238,228,.95);color:#1c2633;font:italic 400 13px/1.3 var(--serif);
+  box-shadow:0 6px 18px rgba(0,0,0,.35);outline:none}
+.flags{margin:4px 0 0;padding:0;list-style:none;font:italic 400 12px/1.45 var(--serif);color:#2c3a4a}
+.flags li{padding:3px 0;border-top:1px solid rgba(44,58,74,.12)}
+.flags li.none{color:var(--ink2);border:0}

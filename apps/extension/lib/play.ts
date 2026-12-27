@@ -67,8 +67,11 @@ export type PlayOptions = {
   spawn: { x: number; y: number };
   disposables: Disposables;
   screen: ScreenLayer;
-  /** Draws the wizard at a document position (its box is w × h), in a pose (B2-06). */
-  draw(x: number, y: number, w: number, h: number, pose: WizardPose, look: JayInput | null): { x: number; y: number } | void;
+  /**
+   * Draws the wizard at a document position (its box is w × h), in a pose (B2-06). `dt`, when given,
+   * is the game's time since the last frame, s (the lab's slowed or stopped time); otherwise the page's.
+   */
+  draw(x: number, y: number, w: number, h: number, pose: WizardPose, look: JayInput | null, dt?: number): { x: number; y: number } | void;
   /** Where a throw aims: the pointer if the mouse moved lately, else null (forward). */
   aim(): { x: number; y: number } | null;
   /** Runs one frame's work; a crash in it ends the game. */
@@ -428,7 +431,7 @@ export const startPlay = (o: PlayOptions) => {
       if (o.strain) showStrain(o.strain);
       watchDrop(dropWatch, world.wizard);
       const pieceTuning = o.props.pieceTuning();
-      if (hung && world.wizard.contact.kind === "ground") climb = startClimb(prev, world.wizard, win.performance.now());
+      if (hung && world.wizard.contact.kind === "ground") climb = startClimb(prev, world.wizard, simNow());
       else if (climb && (world.wizard.contact.kind !== "ground" || Math.abs(world.wizard.vx) > 10 || Math.abs(world.wizard.vy) > 10)) climb = null;
       if (grabbed) o.props.press(world.wizard, { kind: "grab", at: o.targeting.grabPoint(), aim: o.aim() });
       o.reactions.queue(o.props.takeHits(), world.level);
@@ -471,7 +474,7 @@ export const startPlay = (o: PlayOptions) => {
       frameNo++;
     }
     const w = world.wizard;
-    const now = win.performance.now();
+    const now = simNow();
     const off = climbOffset(climb, now);
     if (off.x === 0 && off.y === 0) climb = null;
     // A climb draws from the hang, not between steps: the step that climbed is already in prev.
@@ -508,7 +511,7 @@ export const startPlay = (o: PlayOptions) => {
       look: seen ? { dx: seen.x - (drawn.x + w.w / 2), dy: seen.y - (drawn.y + w.h) } : null,
       width: w.w,
     };
-    visualOffset = o.draw(drawn.x, drawn.y, w.w, w.h, pose, look) ?? { x: 0, y: 0 };
+    visualOffset = o.draw(drawn.x, drawn.y, w.w, w.h, pose, look, timeScale === 1 && !stepped ? undefined : drawDt) ?? { x: 0, y: 0 };
     o.props.draw({ x: drawn.x, y: drawn.y, w: w.w, h: w.h }, { x: viewport.scrollX, y: viewport.scrollY, width: viewport.width, height: viewport.height, dpr: viewport.dpr });
     // One relevant hint at a time, derived from already-known game state.
     // No layout reads, no extra target scans, no key combos.
@@ -646,6 +649,14 @@ export const startPlay = (o: PlayOptions) => {
 
   let sampleFrames = 0;
   let sampleMs = 0;
+  /** The lab's time scale (1, ½, ¼, ⅒, or 0 for stopped) and the single steps asked for while stopped. */
+  let timeScale = 1;
+  let stepsDue = 0;
+  let stepped = false;
+  let drawDt = 0;
+  /** Time not lived by the game while slowed or stopped, ms: the game's clock is the page's less this. */
+  let lostMs = 0;
+  const simNow = () => win.performance.now() - lostMs;
   const frame = (t: number) => {
     o.guard(() => {
       if (faultArmed) {
@@ -656,7 +667,12 @@ export const startPlay = (o: PlayOptions) => {
       last = t;
       const t0 = win.performance.now();
       drawsThisFrame = 0;
-      simWork(elapsed);
+      // The lab's time (playtest builds): scaled, stopped, or one step at a time. At 1 nothing changes.
+      stepped = timeScale === 0 && stepsDue > 0;
+      if (stepped) stepsDue--;
+      drawDt = stepped ? FIXED_DT : elapsed * timeScale;
+      lostMs += (elapsed - drawDt) * 1000;
+      simWork(drawDt);
       cameraWork(viewport, elapsed);
       // Includes work queued by this frame's simulation. One request, from rAF
       // only; the probe is never toggled inside its own observer.
@@ -990,6 +1006,16 @@ export const startPlay = (o: PlayOptions) => {
       if (!parked) return;
       parked = false;
       if (doc.visibilityState !== "hidden" && !paused) resume();
+    },
+    /** The lab's time (playtest builds): 1, ½, ¼, ⅒, or 0 to stop it. */
+    setTimeScale: (scale: number) => {
+      timeScale = Number.isFinite(scale) ? Math.min(1, Math.max(0, scale)) : 1;
+      if (timeScale !== 0) stepsDue = 0;
+    },
+    timeScale: (): number => timeScale,
+    /** While time is stopped, the next frame lives one step of the game (1/60 s). */
+    stepFrame: () => {
+      if (timeScale === 0) stepsDue++;
     },
     /** End-to-end builds only: makes the next frame throw. */
     fault: () => {

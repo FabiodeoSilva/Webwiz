@@ -310,6 +310,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       look: createJayLook(wizard.el, readJayArt(win, jaySvg), jayRest(movement)),
       last: 0,
       at: { x: 0, y: 0 },
+      /** His motion as last drawn, and how far into it (the lab's flags). */
+      frame: null as { motion: string; phase: number } | null,
     };
     wizard.el.classList.add("has-jay");
     disposables.add(() => jay.look.destroy());
@@ -566,7 +568,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       spawn,
       disposables,
       screen,
-      draw: (x, y, w, h, pose, look) => {
+      draw: (x, y, w, h, pose, look, gameDt) => {
         wizard.moveTo(x, y);
         wizard.size(w, h);
         wizard.pose(pose);
@@ -576,14 +578,17 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
           const now = win.performance.now();
           // After a pause, a new page or a teleport (respawn, bring-him-here), no cosmetic state carries over.
           const jumped = Math.abs(x - jay.at.x) > 120 || Math.abs(y - jay.at.y) > 120;
-          if (!jay.last || now - jay.last > 250 || jumped) {
+          // With the lab's time in charge, only a teleport counts: a stopped game lives no time however long the page waits.
+          if (!jay.last || (gameDt === undefined && now - jay.last > 250) || jumped) {
             jay.driver.reset();
             jay.last = 0;
           }
-          const dt = jay.last ? Math.min(0.1, (now - jay.last) / 1000) : 0;
+          // The game's own time when the lab slows or stops it; otherwise the page's.
+          const dt = gameDt !== undefined ? Math.min(0.1, gameDt) : jay.last ? Math.min(0.1, (now - jay.last) / 1000) : 0;
           jay.last = now;
           jay.at = { x, y };
           const f = jay.driver.step(look, dt);
+          jay.frame = { motion: f.motion, phase: f.phase };
           jay.look.place(w, h, f.offset);
           const grip = look.ledge && (f.motion === "hang" || f.motion === "climb") ? {
             x: look.ledge.dx - f.offset.x * f.facing,
@@ -930,7 +935,15 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       level: () => play.level(),
       setDensity: (density) => play.setDensity(density),
       // Playtest builds: the cue's look, and the movement values (the lab's Settings sheet).
-      ...(import.meta.env.MODE === "playtest" ? { setCueStyle: (s: CueStyle) => targeting.setCueStyle(s), setTuning: (c: Partial<Tuning>) => play.setTuning({ ...play.tuning(), ...c }) } : {}),
+      ...(import.meta.env.MODE === "playtest" ? { setCueStyle: (s: CueStyle) => targeting.setCueStyle(s), setTuning: (c: Partial<Tuning>) => play.setTuning({ ...play.tuning(), ...c }),
+        setTimeScale: (scale: number) => play.setTimeScale(scale),
+        timeScale: () => play.timeScale(),
+        stepFrame: () => play.stepFrame(),
+        jayAngles: () => { const a = jay.look.angles(); return a && jay.frame ? { ...a, motion: jay.frame.motion } : null; },
+        jayAt: (clientX: number, clientY: number) => {
+          const parts = jay.look.partAt(clientX, clientY);
+          return parts && jay.frame ? { parts, motion: jay.frame.motion, phase: jay.frame.phase } : null;
+        } } : {}),
       // End-to-end builds only: grab at a document point, as if it were in reach.
       ...(import.meta.env.MODE === "e2e"
         ? {

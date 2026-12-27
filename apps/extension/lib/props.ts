@@ -406,6 +406,7 @@ export const createProps = (o: PropsOptions) => {
           kind: p.snapshot.kind,
           at: s ? { x: s.x, y: s.y } : null,
           angle: s ? s.angle : null,
+          v: s ? { x: s.vx, y: s.vy } : null,
           plane: s ? s.plane : null,
           dormant: s?.dormant === true,
           sleeping: s?.sleeping === true,
