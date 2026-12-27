@@ -1,6 +1,6 @@
 import { browser } from "wxt/browser";
 import articleHtml from "virtual:lab-article";
-import { JAY_HEIGHT_PX, type CueStyle } from "@webwiz/render";
+import { JAY_HEIGHT_PX, type CameraTuning, type CueStyle } from "@webwiz/render";
 import { DEFAULT_TUNING, type PlatformDensity, type Tuning } from "@webwiz/content";
 import { startGame } from "../../lib/game";
 import { GAME_INSTANCE_KEY, type GameInstance } from "../../lib/game-instance";
@@ -10,6 +10,7 @@ import { CHAMBERS, JAY_START, ROOM, checksOf, expected, hypothesisOf, renderWalk
 import { mountArticle } from "../../lib/lab-article";
 import { renderMoon, renderSky } from "../../lib/lab-sky";
 import { createBoxes, type Box } from "../../lib/lab-boxes";
+import { createTrails, headingDeg } from "../../lib/lab-trails";
 import { createRoomScale } from "../../lib/lab-measure";
 import { createLabSettings, pxPerMetreFor } from "../../lib/lab-settings";
 import { ENTRIES, SHEET, settingDefs, shown, type Entry } from "../../lib/lab-catalogue";
@@ -50,6 +51,8 @@ const metres = (px: number) => (px / pxPerMetre()).toFixed(2);
 /** Bugs and spiders: none in the lab unless World's switch is on (owner, 2026-12-27); on, the game's own numbers. */
 const foes = (): Pick<Tuning, "bugMax" | "spiderMax"> => settings.value("bugs") === "on"
   ? { bugMax: DEFAULT_TUNING.bugMax, spiderMax: DEFAULT_TUNING.spiderMax } : { bugMax: 0, spiderMax: 0 };
+/** The camera's values in use (the sheet's Camera group). */
+const cameraNow = (): Partial<CameraTuning> => Object.fromEntries(ENTRIES.flatMap((e) => (e.cam ? [[e.cam, Number(settings.value(e.id))]] : [])));
 const tuningNow = (): Tuning => {
   const out: Record<string, unknown> = { ...DEFAULT_TUNING, ...foes(), density: settings.value("density") };
   for (const e of ENTRIES) if (e.field) out[e.field] = Number(settings.value(e.id));
@@ -184,6 +187,35 @@ const drawBoxes = (list: Box[]) => {
   for (const r of rects.slice(list.length)) r.remove();
 };
 drawBoxes(boxes.draw([]));
+// Trails and vectors (owner, 2026-12-27: "a small trace, a tail ... direction, vectors, velocity,
+// acceleration ... subtle, not overwhelming"): a faint tail behind each moving piece, a short arrow
+// for its velocity, and, for the few fastest, its speed, heading and acceleration in small type.
+// On the game's clock, so slow motion slows them and a stopped game holds them.
+const TRAIL_LABELS = 3, TRAIL_DRAWN = 12, ARROW_S = 0.06, ARROW_MAX = 46;
+const trailLayer = document.createElementNS(SVG, "svg");
+trailLayer.id = "trails";
+trailLayer.setAttribute("class", "trails");
+decor?.append(trailLayer);
+const trails = createTrails();
+let gameClock = 0, lastSample: number | null = null;
+const drawTrails = () => {
+  const on = settings.value("trails") === "on" && !reading;
+  trailLayer.style.display = on ? "" : "none";
+  if (!on) return;
+  const o = origin(), list = trails.moving().slice(0, TRAIL_DRAWN);
+  trailLayer.replaceChildren(...list.flatMap((m, i) => {
+    const last = m.points.at(-1)!, x = last.x - o.x, y = last.y - o.y;
+    const tail = svgEl("polyline", { class: "tail", points: m.points.map((p) => `${(p.x - o.x).toFixed(1)},${(p.y - o.y).toFixed(1)}`).join(" ") });
+    const len = Math.min(ARROW_MAX, m.speed * ARROW_S), ux = m.vx / m.speed, uy = m.vy / m.speed;
+    const tx = x + ux * len, ty = y + uy * len;
+    const head = `${(tx - ux * 5 - uy * 3).toFixed(1)},${(ty - uy * 5 + ux * 3).toFixed(1)} ${tx.toFixed(1)},${ty.toFixed(1)} ${(tx - ux * 5 + uy * 3).toFixed(1)},${(ty - uy * 5 - ux * 3).toFixed(1)}`;
+    const arrow = [svgEl("line", { class: "vel", x1: x.toFixed(1), y1: y.toFixed(1), x2: tx.toFixed(1), y2: ty.toFixed(1) }), svgEl("polyline", { class: "vel", points: head })];
+    if (i >= TRAIL_LABELS) return [tail, ...arrow];
+    const words = svgEl("text", { class: "vec", x: (tx + 6).toFixed(1), y: (ty - 6).toFixed(1) });
+    words.textContent = `${metres(m.speed)} ${unitM}/s · ${headingDeg(m.vx, m.vy)}° · a ${(m.accel / pxPerMetre()).toFixed(1)} ${unitM}/s²`;
+    return [tail, ...arrow, words];
+  }));
+};
 // The plinth's height, on the floor under it (draft 1: "plinth · 1.0 m").
 const notes = (reading ? [] : [...get("arena").querySelectorAll<HTMLElement>("[data-specimen=plinth]")]).map((e) => {
   const r = e.getBoundingClientRect(), o = origin();
@@ -605,16 +637,18 @@ const settingName = (id: string) => t(`labSet_${id}`);
 const valueName = (id: string, v: string) => {
   const e = entryOf(id);
   if (id === "cue") return t(`playtestCue_${v}`);
-  if (id === "boxes" || id === "quiet" || id === "bugs") return t(v === "on" ? "labOn" : "labOff");
+  if (id === "boxes" || id === "quiet" || id === "bugs" || id === "trails" || id === "tag") return t(v === "on" ? "labOn" : "labOff");
   return shown(e, v, pxPerMetre(), unitM);
 };
 const apply = (id: string) => {
   const e = entryOf(id);
   if (e.field) game()?.setTuning?.({ [e.field]: Number(settings.value(id)) });
+  if (e.cam) game()?.setCamera?.({ [e.cam]: Number(settings.value(id)) });
   if (id === "density") game()?.setDensity(settings.value(id) as PlatformDensity);
   if (id === "cue") game()?.setCueStyle?.(settings.value("cue") as CueStyle);
   if (id === "quiet") document.documentElement.classList.toggle("quiet", settings.value("quiet") === "on");
   if (id === "bugs") game()?.setTuning?.(foes());
+  if (id === "trails") drawTrails();
   if (id === "boxes") boxLayer.style.display = settings.value("boxes") === "on" && !reading ? "" : "none";
   if (id === "height") { drawSky(); drawNotes(); drawMeasure(); }
   drawChecks(); // the checks quote the settings in use
@@ -771,7 +805,7 @@ for (const key of ["labTagSize", "labTagBox"]) {
 }
 const drawTag = (s: ReturnType<GameInstance["status"]> | null) => {
   const box = s?.targeting.outline?.box, name = s?.targeting.selected?.name;
-  tag.hidden = !box || !name || reading;
+  tag.hidden = !box || !name || reading || settings.value("tag") !== "on"; // off unless asked for (owner, 2026-12-27: "over everything")
   if (tag.hidden || !box || !name) return;
   set(get("tag-name"), name);
   set(tagStats.get("labTagSize")!, `${metres(box.w)} × ${metres(box.h)} ${unitM}`);
@@ -802,6 +836,7 @@ const begin = () => {
   game()?.setCueStyle?.(settings.value("cue") as CueStyle);
   // The sheet's values in use, from the first frame.
   game()?.setTuning?.(tuningNow());
+  game()?.setCamera?.(cameraNow());
   if (settings.value("density") !== DEFAULT_TUNING.density) game()?.setDensity(settings.value("density") as PlatformDensity);
   // The game draws in layers at the top of the page; the instruments go after them, so they
   // stay on top of what is under them (debris, Jay, the game's corner labels).
@@ -817,6 +852,11 @@ const sample = (now: number) => {
   const current = game();
   if (current && !reading) {
     const s = current.status(), p = s.props.pieces;
+    const scale = current.timeScale?.() ?? 1;
+    if (lastSample !== null) gameClock += (Math.min(0.1, (now - lastSample) / 1000)) * scale;
+    lastSample = now;
+    trails.push(gameClock, s.props.props.flatMap((q) => q.at ? [{ obj: String(q.obj), x: q.at.x, y: q.at.y }] : []));
+    drawTrails();
     recorders.get(hereSection().id)!.push({
       t: now / 1000,
       jay: { x: s.wizard.x, y: s.wizard.y, onGround: s.wizard.onGround },

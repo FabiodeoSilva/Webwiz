@@ -40,6 +40,8 @@ export type CameraInput = {
   userScrolled: boolean;
   reducedMotion: boolean;
   recenter: boolean;
+  /** The camera's values (playtest builds: the lab's Settings sheet); the shipped ones when left out. */
+  tuning?: CameraTuning;
 };
 
 export type CameraPlan = {
@@ -58,7 +60,10 @@ export const LOOK_AHEAD_S = 0.25;
 /** …up to this share of the screen's height. */
 export const LOOK_AHEAD_MAX = 0.25;
 /** The middle of the screen leaves this share on each side (horizontal follow, re-attaching, reduced motion). */
-const MARGIN = 0.2;
+export const MARGIN = 0.2;
+/** The camera's values, together: what the lab's Settings sheet changes (playtest builds only). */
+export type CameraTuning = { followAt: number; springOmega: number; lookAheadS: number; lookAheadMax: number; margin: number };
+export const CAMERA_TUNING: CameraTuning = { followAt: FOLLOW_AT, springOmega: SPRING_OMEGA, lookAheadS: LOOK_AHEAD_S, lookAheadMax: LOOK_AHEAD_MAX, margin: MARGIN };
 /** The arrow's distance from the screen edge. */
 const ARROW_INSET = 24;
 /** Longest step a spring takes at once, s (a long pause shouldn't fling it). */
@@ -67,8 +72,7 @@ const MAX_DT = 0.1;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** One exact step of a critically damped spring toward `target`. */
-const springStep = (s: Spring, target: number, dt: number): Spring => {
-  const w = SPRING_OMEGA;
+const springStep = (s: Spring, target: number, dt: number, w: number): Spring => {
   const e = s.at - target;
   const k = s.v + w * e;
   const decay = Math.exp(-w * dt);
@@ -76,17 +80,18 @@ const springStep = (s: Spring, target: number, dt: number): Spring => {
 };
 
 export const planCamera = (state: CameraState, i: CameraInput): CameraPlan => {
+  const { followAt, springOmega, lookAheadS, lookAheadMax, margin } = i.tuning ?? CAMERA_TUNING;
   const cx = i.wizard.x + i.wizard.w / 2;
   const cy = i.wizard.y + i.wizard.h / 2;
   const v = i.view;
   const maxLeft = Math.max(0, i.doc.width - v.width);
   const maxTop = Math.max(0, i.doc.height - v.height);
-  const inBoxX = cx >= v.scrollX + v.width * MARGIN && cx <= v.scrollX + v.width * (1 - MARGIN);
-  const inBoxY = cy >= v.scrollY + v.height * MARGIN && cy <= v.scrollY + v.height * (1 - MARGIN);
+  const inBoxX = cx >= v.scrollX + v.width * margin && cx <= v.scrollX + v.width * (1 - margin);
+  const inBoxY = cy >= v.scrollY + v.height * margin && cy <= v.scrollY + v.height * (1 - margin);
   const inBox = inBoxX && inBoxY;
   const onScreen = cx >= v.scrollX && cx <= v.scrollX + v.width && cy >= v.scrollY && cy <= v.scrollY + v.height;
   const centreX = clamp(cx - v.width / 2, 0, maxLeft);
-  const followY = clamp(cy - v.height * FOLLOW_AT, 0, maxTop);
+  const followY = clamp(cy - v.height * followAt, 0, maxTop);
   const detachedPlan = (): CameraPlan => {
     const next: CameraState = { ...initialCamera, mode: "detached", inBox };
     if (onScreen) return { state: next, arrow: null };
@@ -121,7 +126,7 @@ export const planCamera = (state: CameraState, i: CameraInput): CameraPlan => {
   }
 
   const dt = clamp(i.dt, 0, MAX_DT);
-  const lookAhead = i.wizardVy > 0 ? Math.min(i.wizardVy * LOOK_AHEAD_S, v.height * LOOK_AHEAD_MAX) : 0;
+  const lookAhead = i.wizardVy > 0 ? Math.min(i.wizardVy * lookAheadS, v.height * lookAheadMax) : 0;
   const targetY = clamp(followY + lookAhead, 0, maxTop);
   const keepX = state.targetX ?? v.scrollX;
   const targetX = i.recenter || !inBoxX ? centreX : fresh ? v.scrollX : keepX;
@@ -131,8 +136,8 @@ export const planCamera = (state: CameraState, i: CameraInput): CameraPlan => {
     !fresh && spring && Math.abs(Math.round(spring.at) - scroll) <= 1 ? spring : { at: scroll, v: 0 };
   const startX = resume(state.x, v.scrollX);
   const startY = resume(state.y, v.scrollY);
-  const sx = springStep(startX, targetX, dt);
-  const sy = springStep(startY, targetY, dt);
+  const sx = springStep(startX, targetX, dt, springOmega);
+  const sy = springStep(startY, targetY, dt, springOmega);
   const x = { at: clamp(sx.at, 0, maxLeft), v: sx.v };
   const y = { at: clamp(sy.at, 0, maxTop), v: sy.v };
   return scrollIfMoved({ mode: "attached", x, y, targetX, inBox }, Math.round(x.at), Math.round(y.at));

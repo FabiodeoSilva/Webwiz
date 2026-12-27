@@ -357,3 +357,8 @@ html.glove-worn #mw-content-text{cursor:url("data:image/svg+xml,%3Csvg xmlns='ht
 .pocket-holder[data-state=open] .pocket-toggle{left:252px;right:auto;bottom:auto;top:-17px;height:18px;box-sizing:border-box;padding:5px 12px 0;border-radius:7px 7px 0 0;background:rgba(34,48,64,.9);color:#e3ecf4;font-size:8.5px;box-shadow:0 2px 6px rgba(0,0,0,.35)}
 .pocket-holder[data-state=open] .pocket-toggle:hover{background:rgba(48,66,88,.96)}
 .pocket-holder[data-state=collapsed] .pocket-toggle{color:rgba(240,246,252,.85);font-size:8.5px}
+/* Trails and vectors (owner, 2026-12-27): subtle, not overwhelming. */
+.trails{position:absolute;z-index:1;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.trails .tail{fill:none;stroke:#dfe7ef;stroke-opacity:.22;stroke-width:1;stroke-linecap:round;stroke-linejoin:round}
+.trails .vel{fill:none;stroke:var(--brass);stroke-opacity:.5;stroke-width:1;stroke-linecap:round;stroke-linejoin:round}
+.trails .vec{font:400 9px ui-monospace,"SF Mono",Menlo,monospace;fill:#dfe7ef;fill-opacity:.42;letter-spacing:.02em}

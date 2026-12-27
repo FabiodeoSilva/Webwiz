@@ -18,7 +18,7 @@ import { DEFAULT_BINDINGS, DEFAULT_JAY_MATTER, type JayMatter } from "@webwiz/co
 import { createCommandLog } from "@webwiz/effects";
 import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
-import { CLIMB_MS, type CombatFrame, climbOffset, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type Strain, type StrainMark, type WizardPose } from "@webwiz/render";
+import { CAMERA_TUNING, type CameraTuning, CLIMB_MS, type CombatFrame, climbOffset, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type Strain, type StrainMark, type WizardPose } from "@webwiz/render";
 import { sameLayout } from "./same-layout";
 import { FIXED_DT, createDropWatch, createLandingJudge, resetDrop, createMelee, cancelMelee, kickRecord, watchDrop, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, jayBodyOf, loadOf, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
 import { browserOrImeKey, createKeyInput, keyOrigin, nativeControl, nativeControlKey, typingEvent } from "./input";
@@ -546,6 +546,8 @@ export const startPlay = (o: PlayOptions) => {
   };
   /** Where the wizard was drawn this frame: the camera follows what the player sees. */
   let drawn: { x: number; y: number } | null = null;
+  /** The camera's values (playtest builds: the lab's Settings sheet); the shipped ones until changed. */
+  let cameraTuning: CameraTuning | undefined;
   let visualOffset = { x: 0, y: 0 };
   const cameraWork = (view: { scrollX: number; scrollY: number; width: number; height: number }, dt: number) => {
     if (!world) return;
@@ -562,6 +564,7 @@ export const startPlay = (o: PlayOptions) => {
       userScrolled,
       reducedMotion,
       recenter,
+      tuning: cameraTuning,
     });
     // Re-attached (C, or the wizard back in the middle): scroll input from before no
     // longer counts, so the camera's own next scrolls aren't taken for the player's.
@@ -1013,6 +1016,8 @@ export const startPlay = (o: PlayOptions) => {
       if (timeScale !== 0) stepsDue = 0;
     },
     timeScale: (): number => timeScale,
+    /** The camera's values (playtest builds: the lab's Settings sheet); the rest stay as they are. */
+    setCamera: (change: Partial<CameraTuning>) => { cameraTuning = { ...(cameraTuning ?? CAMERA_TUNING), ...change }; },
     /** While time is stopped, the next frame lives one step of the game (1/60 s). */
     stepFrame: () => {
       if (timeScale === 0) stepsDue++;

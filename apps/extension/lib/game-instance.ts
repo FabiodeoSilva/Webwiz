@@ -1,7 +1,7 @@
 import type { PageRef } from "@webwiz/protocol";
 import type { LevelInput, PlatformDensity } from "@webwiz/sim";
 import type { Tuning } from "@webwiz/content";
-import type { CueStyle, JayPart, PauseView } from "@webwiz/render";
+import type { CameraTuning, CueStyle, JayPart, PauseView } from "@webwiz/render";
 import type { PlayStatus } from "./play";
 
 // The running game registers itself under this key in the extension's isolated
@@ -46,6 +46,8 @@ export type GameInstance = {
   /** The game's time (playtest builds: the lab's glove): 1, ½, ¼, ⅒, or 0 to stop it. */
   setTimeScale?(scale: number): void;
   timeScale?(): number;
+  /** Changes some of the camera's values (playtest builds: the lab's Settings sheet). */
+  setCamera?(change: Partial<CameraTuning>): void;
   /** While time is stopped, lives one step of the game (1/60 s) on the next frame. */
   stepFrame?(): void;
   /** The part of Jay drawn at a point (client px), deepest first, with his motion and how far into it; null where he isn't. */

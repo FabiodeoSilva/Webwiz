@@ -61,6 +61,7 @@ import {
   showToast,
   type Toast,
   type CueStyle,
+  type CameraTuning,
 } from "@webwiz/render";
 import { contextHint, controlsList, keysCardText, shortcutLine } from "./controls";
 import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type BagStatus, type GameInstance } from "./game-instance";
@@ -938,6 +939,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       ...(import.meta.env.MODE === "playtest" ? { setCueStyle: (s: CueStyle) => targeting.setCueStyle(s), setTuning: (c: Partial<Tuning>) => play.setTuning({ ...play.tuning(), ...c }),
         setTimeScale: (scale: number) => play.setTimeScale(scale),
         timeScale: () => play.timeScale(),
+        setCamera: (c: Partial<CameraTuning>) => play.setCamera(c),
         stepFrame: () => play.stepFrame(),
         jayAngles: () => { const a = jay.look.angles(); return a && jay.frame ? { ...a, motion: jay.frame.motion } : null; },
         jayAt: (clientX: number, clientY: number) => {

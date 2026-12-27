@@ -192,7 +192,7 @@ test("the private physics lab: one walk of sections, checks on the sky, the glas
   await page.locator(".itab[data-tab=lab]").click();
   await row("quiet").locator("button[data-value=off]").click();
   await expect(page.locator("html")).not.toHaveClass(/quiet/);
-  await expect(page.locator("#set-count")).toHaveText("36 settings · 2 changed · 2 proposed");
+  await expect(page.locator("#set-count")).toHaveText("43 settings · 2 changed · 2 proposed");
   await page.locator("#report").dispatchEvent("click"); // the test sheet is in the pocket; the text is what matters
   const text = (await page.locator("#report").getAttribute("data-text"))!;
   expect(text).toContain("Settings in use\n   Height: 2.00 m\n   Quiet bench: Off");
@@ -207,6 +207,10 @@ test("the private physics lab: one walk of sections, checks on the sky, the glas
   await row("runSpeed").locator("input").fill("400");
   await expect.poll(async () => (await status())?.tuning.runSpeed).toBe(400);
   await expect(page.locator(".skylist[data-section=moves] li").first().locator(".t")).toContainText("runs at 3.18 m/s");
+  // The camera on the sheet (owner, 2026-12-27): Look's Camera group, with the shipped values notched.
+  await page.locator(".itab[data-tab=look]").click();
+  await expect(row("cam_followAt").locator(".vbox")).toHaveText("40%");
+  await expect(row("cam_springOmega").locator(".vbox")).toHaveText("8.0/s");
   // One glass at a time: the pocket is folded to its lip while the tray is out.
   await expect(page.locator("#pocket")).toHaveAttribute("data-state", "collapsed");
   // No bugs or spiders in the lab, unless World's switch brings them.
@@ -243,6 +247,12 @@ test("the private physics lab: one walk of sections, checks on the sky, the glas
   await expect.poll(async () => { const x = (await status())!.wizard.x; const still = x === lastX; lastX = x; return still; }, { intervals: [200] }).toBe(true);
   await expect.poll(async () => (await status())?.targeting.outline?.of ?? "").toBe("word");
   const aimed = (await status())!.targeting.selected!.name;
+  // The size tag is off unless asked for (owner, 2026-12-27: it was "over everything"); Look turns it on.
+  await expect(page.locator("#tag")).toBeHidden();
+  await page.locator("#tab-settings").click();
+  await page.locator(".itab[data-tab=look]").click();
+  await row("tag").getByRole("radio", { name: "On" }).click();
+  await page.locator("#tray-close").click();
   await expect(page.locator("#tag")).toBeVisible();
   await expect(page.locator("#tag-name")).toHaveText(aimed);
   await expect(page.locator("#tag-stats")).toContainText(/\d\.\d\d × \d\.\d\d m/);
@@ -403,6 +413,36 @@ test("the lab's glove: time stops and steps, a click flags the part of Jay under
   await page.mouse.move(705, 405);
   await expect(page.locator("#measure-read")).toBeVisible();
   await expect(page.locator("#glove-read")).toBeHidden();
+});
+
+test("the lab's letters: one a in each size on the sand, and a kicked one leaves a faint trail with its speed, heading and acceleration", async ({ context, serviceWorker }) => {
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const status = () => page.evaluate(() => (globalThis as unknown as { __webwizGame?: import("../lib/game-instance").GameInstance }).__webwizGame?.status() ?? null);
+  await page.goto(`chrome-extension://${new URL(serviceWorker.url()).host}/options.html?chamber=text`);
+  await expect.poll(async () => { const s = await status(); return !!s && s.scan.total > 0 && s.scan.scanned === s.scan.total; }, { timeout: 15_000 }).toBe(true);
+  // Seven sizes, small to large, each standing on the sand (owner, 2026-12-27).
+  const letters = page.locator("[data-specimen^=letter-]");
+  await expect(letters).toHaveCount(7);
+  const sizes = await letters.evaluateAll((els) => els.map((e) => Number.parseFloat(getComputedStyle(e).fontSize)));
+  expect(sizes).toEqual([...sizes].sort((a, b) => a - b));
+  // No trail while nothing moves; kick along the row until something flies.
+  await expect(page.locator("#trails .tail")).toHaveCount(0);
+  // A small letter's flight is short: every frame, keep the first trail's words seen.
+  await page.evaluate(() => {
+    const w = window as unknown as { seenVec?: string };
+    const look = () => { const v = document.querySelector("#trails .vec"); if (v && !w.seenVec) w.seenVec = v.textContent ?? ""; requestAnimationFrame(look); };
+    requestAnimationFrame(look);
+  });
+  await expect.poll(async () => {
+    await page.keyboard.down("d"); await page.waitForTimeout(150); await page.keyboard.up("d");
+    await page.keyboard.press("x");
+    await page.waitForTimeout(300);
+    return page.evaluate(() => (window as unknown as { seenVec?: string }).seenVec ?? "");
+  }, { timeout: 12_000, intervals: [0] }).toMatch(/^\d+\.\d\d m\/s · -?\d+° · a \d+\.\d m\/s²$/);
+  // Settled again, the trails go.
+  await expect(page.locator("#trails .tail")).toHaveCount(0, { timeout: 10_000 });
+  expect((await status())!.props.props.length).toBeGreaterThan(0);
 });
 
 test("B3: a heading too heavy to lift strains while E is held, doesn't move, and the strain is gone within 300 ms of letting go", async ({ context, serviceWorker }) => {

@@ -84,6 +84,13 @@ The stages below carry this out; B1 to B3 come before L2's sliders.
 - No bugs or spiders in the lab unless World's "Bugs and spiders" switch is on; choices with more than four options wrap under their name.
 - Decor has no bodies (ADR-031): the sky, moon, beacons and hitboxes sit before the page's body, outside what the game scans. Inside the body, the sky's svg had been read as a solid the size of the walk, and Jay, inside it, could never stand up from a crouch.
 
+### Letters, trails and the camera (owner, 2026-12-27)
+
+- Kicking letters has a row of single letters on the sand, one "a" in each of seven sizes (10 to 76 px), and a check that the same kick sends a small letter faster and farther than a large one.
+- Trails and vectors (Look, on by default): a faint tail behind each moving piece (its last half second), a short brass arrow for its velocity, and, for the three fastest, its speed, heading (degrees above the horizontal) and acceleration in small type. They run on the game's clock: slow motion slows them, a stopped game holds them. Drawn with the decor, behind the room.
+- The target's size tag is off unless switched on in Look: it covered the walk.
+- Look's Camera group: where Jay sits on screen, the catch-up speed, the look-ahead in a fall and its cap, and the free edge before the camera follows sideways. Playtest builds pass them to the camera through a playtest-only call; the shipped camera keeps its values. The lab is one screen tall, so only the sideways values show there; the rest show on taller pages.
+
 ## Rules this keeps
 
 - The game reads only `.mw-parser-output`; the backdrop and the instruments sit outside it, and the instruments are appended after the game's layers so they stay on top.
