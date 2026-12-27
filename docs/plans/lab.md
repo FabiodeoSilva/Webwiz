@@ -28,6 +28,21 @@ The owner approved draft 9, then asked to bring it closer to draft 1 (2026-12-27
 - **Checks line:** the room's number and name, "Checks n / m", progress dots, the next check, Yes and No; ▴ opens the room's whole list and Copy report.
 - **Type:** serif for names, sans for controls, monospace for numbers; three sizes.
 
+## The lab as a science bench (owner, 2026-12-27)
+
+The owner: every new feature, wherever it lands, gets a lab scene to test it in a controlled way, like a mock version of real science, with precise instruments and a report written for him.
+
+- **An experiment per feature.** Each room is an experiment card: a *hypothesis* (what the feature should do, in one line), a *method* (the steps to try, two to four), the *instruments* it turns on, and *checks* that are the hypothesis made testable. Every PR that adds or changes behaviour adds or updates its experiment; the PR description names the room.
+- **Precise instruments, the mouse first.** The mouse is the measuring tool: the tape and crosshair (built), and a probe that reads any body under it, with a click to pin it. Readings come from the solver, not from the page: m and px on one scale, two decimals.
+- **Everything that can show, shows.** Hitboxes are the bodies' real collision shapes, drawn as boxes (Jay's too). Everything that moves carries a velocity arrow with its speed. Contacts show their normals. Force fields show as vector maps. Asleep, dormant and carried read at a glance. Time can be slowed, paused and stepped, so a reading can be taken at the right moment.
+- **The report writes itself.** The owner judges each check Pass or Fail with a click and never types. The report is composed automatically: build, room, hypothesis, each check's verdict, and what the instruments recorded during the run (peak speeds, jump peaks, fall heights, tape readings, frame rate, refusals, pieces freed). One click copies it for the owner to paste back to the builder. The extension cannot send it anywhere itself: no server, the telemetry list is closed, and the permissions are frozen (rules 10 and 11).
+
+The stages below carry this out; B1 to B3 come before L2's sliders.
+
+1. **B1, experiment cards and the automatic report.** Hypothesis, method and checks per room; an instrument log recorded while the room runs; Copy report with all of it.
+2. **B2, the solver's view.** A lab-only, read-only view of the physics on the game instance (playtest builds only; the "No playtest tools in production" gate covers it): each body's shapes, velocity, angle, spin, sleep and plane; contacts and their normals; field vectors. Drawn as boxes, arrows and maps, each on its own switch.
+3. **B3, the probe and time.** Hover reads a body; click pins it; time at 1, ½, ¼, ⅒, paused, and step one frame.
+
 ## Stages
 
 1. **L1, the look and the rooms (this PR).** One room per page; the backdrop; the room list; the tag; the panel with the grab cue and the readout; named checks in the URL; the keys card; every word in the locale file. A new first room, "Kicking words": lone words on the sand and a paragraph on a plinth.
