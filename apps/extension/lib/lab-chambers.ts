@@ -5,7 +5,8 @@
 // creates bespoke colliders or scripts a fracture. What a room tests is drawn in bone ink and
 // can break; its furniture is rounded stone paint, which the game keeps whole.
 /** What a check reads (lib/lab-readings.ts), shown beside it and carried in the report. */
-export type ReadingId = "topSpeed" | "jump" | "fall" | "landing" | "pieceSpeed" | "freed" | "refused" | "fpsLow";
+export type ReadingId = "topSpeed" | "jump" | "fall" | "landing" | "pieceSpeed" | "freed" | "refused" | "fpsLow"
+  | "crouchH" | "wallSlide" | "wallKick" | "hang" | "swing" | "settle" | "unhooked" | "landingFreed" | "moved" | "scripts";
 /** The values a check's own text quotes from the settings in use ($1, $2…): what the game should do. */
 export type ExpectId = "walk" | "run" | "ramp" | "sprint" | "jump" | "jump2";
 /** One check (owner, 2026-12-27: measured, with its pass mark): the readings it shows, the settings
@@ -15,14 +16,14 @@ type Check = { readings?: readonly ReadingId[]; quotes?: readonly ExpectId[]; qu
 type Room = { id: string; title: string; checks: readonly Check[]; preview?: true };
 /** Every section, in the walk's order, from the start toward the horizon. */
 export const ALL_CHAMBERS = [
-  { id:"moves", title:"labMovesTitle", checks:[{ readings:["topSpeed"], quotes:["walk","run","ramp"] }, { readings:["topSpeed"], quotes:["sprint"] }, { readings:["jump"], quotes:["jump"] }, { readings:["jump"], quotes:["jump2"] }, {}] },
-  { id:"walls", title:"labWallsTitle", checks:[{}, {}, {}] },
+  { id:"moves", title:"labMovesTitle", checks:[{ readings:["topSpeed"], quotes:["walk","run","ramp"] }, { readings:["topSpeed"], quotes:["sprint"] }, { readings:["jump"], quotes:["jump"] }, { readings:["jump"], quotes:["jump2"] }, { readings:["crouchH"] }] },
+  { id:"walls", title:"labWallsTitle", checks:[{ readings:["wallSlide"] }, { readings:["wallKick"] }, { readings:["hang"] }] },
   { id:"words", title:"labWordsTitle", checks:[{ readings:["pieceSpeed"] }, { readings:["pieceSpeed"] }, { readings:["freed"] }] },
-  { id:"text", title:"labTextTitle", checks:[{ readings:["freed"] }, {}, { readings:["pieceSpeed"] }] },
-  { id:"hinges", title:"labHingesTitle", checks:[{}, {}, {}] },
+  { id:"text", title:"labTextTitle", checks:[{ readings:["freed"] }, { readings:["scripts"] }, { readings:["pieceSpeed"] }] },
+  { id:"hinges", title:"labHingesTitle", checks:[{ readings:["swing"] }, { readings:["settle"] }, { readings:["unhooked"] }] },
   { id:"letgo", title:"labLetGoTitle", checks:[{}, { readings:["freed"] }] },
-  { id:"impact", title:"labImpactTitle", checks:[{ readings:["fall","landing"], question:true }, {}] },
-  { id:"strain", title:"labStrainTitle", checks:[{}, {}, {}] },
+  { id:"impact", title:"labImpactTitle", checks:[{ readings:["fall","landing","landingFreed"], question:true }, { readings:["landingFreed"] }] },
+  { id:"strain", title:"labStrainTitle", checks:[{}, { readings:["moved"] }, {}] },
   { id:"stress", title:"labStressTitle", checks:[{ readings:["fpsLow"] }, {}] },
   { id:"images", title:"labImagesTitle", checks:[{ readings:["pieceSpeed"] }, { readings:["refused"] }], preview: true },
   { id:"open", title:"labOpenTitle", checks:[{ readings:["freed"] }, {}], preview: true },

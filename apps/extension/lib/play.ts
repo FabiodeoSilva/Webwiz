@@ -222,7 +222,7 @@ export const startPlay = (o: PlayOptions) => {
   // The lab's per-step trace (playtest builds): Jay at every step of the game, not every frame of
   // the screen, so a reading never misses a jump's top between two frames. Read and emptied by the lab.
   const TRACE_MAX = 600;
-  const trace: { step: number; x: number; y: number; onGround: boolean }[] = [];
+  const trace: { step: number; x: number; y: number; h: number; onGround: boolean; contact: "ground" | "wall" | "ledge" | "air" }[] = [];
   let accumulator = 0;
   let last: number | null = null;
   let prev = { x: o.spawn.x, y: o.spawn.y };
@@ -480,7 +480,7 @@ export const startPlay = (o: PlayOptions) => {
       }
       frameNo++;
       if (import.meta.env.MODE === "playtest") {
-        trace.push({ step: frameNo, x: world.wizard.x, y: world.wizard.y, onGround: onGround(world.wizard) });
+        trace.push({ step: frameNo, x: world.wizard.x, y: world.wizard.y, h: world.wizard.h, onGround: onGround(world.wizard), contact: world.wizard.contact.kind });
         if (trace.length > TRACE_MAX) trace.shift();
       }
     }

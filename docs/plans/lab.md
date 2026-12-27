@@ -155,3 +155,22 @@ The stages below carry this out; B1 to B3 come before L2's sliders.
 - **Game time, not the screen's.** The game keeps, in playtest builds only, Jay's place at every step (`labTrace`). The lab times readings by step number × 1/60 s. Slow motion reads the same speed as full speed, and stopped time adds nothing. A jump's top can no longer fall between two screen frames.
 - **A set per settings.** When a setting that moves things changes (movement, the world, the density, the foes; not Jay's height, which only sets the metre), what each section measured becomes its own set. Each set is labelled with the settings it was measured under, and the readings start again. There are at most three sets a section, and they ride in the URL (`earlier=`). The report shows `measured (with …)` and `measured before (with …)`.
 - Next: part 2 (a reading for every check), then part 3 (expected beside measured, every try, a trace).
+
+## A reading for every check (part 2 of the readings plan)
+
+Every check that had no reading now has one. They're timed by the game's own steps, ride in `reads=`, and appear in the report beside their checks and in each section's `measured:` line.
+
+| Section | Check | Reading |
+|---|---|---|
+| Moving | C crouches him | crouched height (his lowest on the ground) |
+| Walls | slides down the pillar | wall slide (fastest down, against a wall) |
+| Walls | W kicks him off | wall kick rise (from where he left the wall to the top) |
+| Walls | catches the shelf | longest hang (on the ledge) |
+| Hanging words | peels off and hangs | widest swing (a hinged piece's angle) |
+| Hanging words | swings to a stop | swung for (first move to rest) |
+| Hanging words | a second kick drops it | off the hinge (count) |
+| Falling | both checks | broken by the landing (pieces freed within 0.5 s of a landing; the most) |
+| Lifting | it doesn't move | most moved (the farthest a prop went from where it was first seen) |
+| Kicking letters | Arabic and Japanese stay whole | pieces by writing: Latin, Arabic, Japanese, each with the smallest piece's letters |
+
+The game adds Jay's height and contact to its per-step trace (playtest only), and each prop's writing to its status (`lib/script.ts`, Unicode scripts).

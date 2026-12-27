@@ -358,14 +358,29 @@ const readingText = (id: ReadingId, r: Readings): string | null => {
     case "freed": return String(r.freed);
     case "refused": return String(r.refused);
     case "fpsLow": return r.fpsLow === null ? null : `${r.fpsLow} fps`;
+    case "crouchH": return r.crouchH === null ? null : `${metres(r.crouchH)} ${unitM}`;
+    case "wallSlide": return r.wallSlide > 0 ? ms(r.wallSlide) : null;
+    case "wallKick": return r.wallKick === null ? null : `${metres(r.wallKick)} ${unitM}`;
+    case "hang": return r.hang === null ? null : `${r.hang.toFixed(2)} s`;
+    case "swing": return r.swing > 0 ? `${Math.round((r.swing * 180) / Math.PI)}°` : null;
+    case "settle": return r.settle === null ? null : `${r.settle.toFixed(1)} s`;
+    case "unhooked": return String(r.unhooked);
+    case "landingFreed": return r.landingFreed === null ? null : String(r.landingFreed);
+    case "moved": return `${metres(r.moved)} ${unitM}`;
+    case "scripts": {
+      const sc = r.scripts;
+      if (sc.latin.n + sc.arabic.n + sc.cjk.n === 0) return null;
+      return (["latin", "arabic", "cjk"] as const).map((k) => `${t(`labScript_${k}`)} ${sc[k].n}${sc[k].min === null ? "" : ` (${tn("labScriptSmallest", sc[k].min)})`}`).join(", ");
+    }
   }
 };
 /** Everything a section measured, its checks' readings or not: the report's stats line, when there is one. */
-const ALL_READINGS: ReadingId[] = ["topSpeed", "jump", "fall", "landing", "pieceSpeed", "freed", "refused", "fpsLow"];
+const ALL_READINGS: ReadingId[] = ["topSpeed", "jump", "fall", "landing", "pieceSpeed", "freed", "refused", "fpsLow",
+  "crouchH", "wallSlide", "wallKick", "hang", "swing", "settle", "unhooked", "landingFreed", "moved", "scripts"];
 const readingParts = (r: Readings): string[] => {
   const parts = ALL_READINGS.flatMap((id) => {
     const v = readingText(id, r);
-    return v === null || (id === "freed" && r.freed === 0) || (id === "refused" && r.refused === 0) ? [] : [`${t(`labRead_${id}`)} ${v}`];
+    return v === null || (id === "freed" && r.freed === 0) || (id === "refused" && r.refused === 0) || (id === "unhooked" && r.unhooked === 0) || (id === "moved" && r.moved === 0) ? [] : [`${t(`labRead_${id}`)} ${v}`];
   });
   if (r.jumps > 1) parts.push(tn("labReportJumps", r.jumps));
   return parts;
@@ -1060,10 +1075,10 @@ const sample = (now: number) => {
     // Every step of the game since the last frame, timed by the game (slow motion reads true, and
     // stopped time adds nothing); the props ride on the step the frame shows.
     const rec = recorders.get(hereSection().id)!, steps = current.labTrace?.() ?? [];
-    const loose = s.props.props.flatMap((q) => q.at ? [{ obj: String(q.obj), x: q.at.x, y: q.at.y }] : []);
+    const loose = s.props.props.flatMap((q) => q.at ? [{ obj: String(q.obj), x: q.at.x, y: q.at.y, angle: q.angle ?? 0, sleeping: q.sleeping, hinged: q.hinged, piece: q.atoms > 0, script: q.script, chars: q.chars }] : []);
     for (const [n, j] of steps.entries()) rec.push({
       t: j.step * STEP_S,
-      jay: { x: j.x, y: j.y, onGround: j.onGround },
+      jay: { x: j.x, y: j.y, h: j.h, onGround: j.onGround, contact: j.contact },
       props: n === steps.length - 1 ? loose : [],
       freed: p.freed, refused: p.aborted + s.props.capacityRefusals, fps,
     });

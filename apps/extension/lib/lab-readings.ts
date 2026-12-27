@@ -7,13 +7,19 @@
 export type Sample = {
   /** Seconds, from the lab's own clock. */
   t: number;
-  jay: { x: number; y: number; onGround: boolean } | null;
-  props: { obj: string; x: number; y: number }[];
+  /** Jay: his box's top-left, its height, and what he touches (the game's contact). */
+  jay: { x: number; y: number; onGround: boolean; h?: number; contact?: "ground" | "wall" | "ledge" | "air" } | null;
+  /** The loose props; the lab passes what the game says of each (a hinge, its angle, asleep, a piece's script and size). */
+  props: { obj: string; x: number; y: number; angle?: number; sleeping?: boolean; hinged?: boolean; piece?: boolean; script?: Script; chars?: number }[];
   /** The game's running totals: pieces freed, grabs or breaks refused. */
   freed: number;
   refused: number;
   fps: number;
 };
+
+/** The writing a loose piece came from (the lab's text section: Latin breaks into letters, Arabic and Japanese stay whole). */
+export type Script = "latin" | "arabic" | "cjk" | "other";
+type ScriptCount = { n: number; min: number | null };
 
 export type Readings = {
   /** Jay's horizontal speed now, px/s, over a short window. */
@@ -32,6 +38,26 @@ export type Readings = {
   freed: number;
   refused: number;
   fpsLow: number | null;
+  /** His lowest height on the ground (crouched), px. */
+  crouchH: number | null;
+  /** His fastest slide down a wall, px/s. */
+  wallSlide: number;
+  /** The last kick off a wall: its rise from where he left the wall, px. */
+  wallKick: number | null;
+  /** His longest hang from a ledge, s. */
+  hang: number | null;
+  /** The widest a hinged piece swung, rad. */
+  swing: number;
+  /** How long the last hinged piece swung, from its first move to rest, s. */
+  settle: number | null;
+  /** Pieces that came off their hinge. */
+  unhooked: number;
+  /** The most pieces freed in the half second after a landing. */
+  landingFreed: number | null;
+  /** The farthest any prop moved from where it was first seen, px. */
+  moved: number;
+  /** Loose pieces per script, and the smallest of each, in characters. */
+  scripts: Record<"latin" | "arabic" | "cjk", ScriptCount>;
 };
 
 /** The window Jay's speed is read over, s. */
@@ -40,6 +66,9 @@ const WINDOW = 0.15;
 const TELEPORT = 8000;
 /** A rise smaller than this is a step off a ledge, not a jump: px. */
 const MIN_RISE = 2;
+/** What breaks this soon after a landing is the landing's, s. */
+const LANDING_S = 0.5;
+const noScripts = (): Readings["scripts"] => ({ latin: { n: 0, min: null }, arabic: { n: 0, min: null }, cjk: { n: 0, min: null } });
 
 export const createReadings = () => {
   let history: { t: number; x: number; y: number }[] = [];
@@ -49,8 +78,16 @@ export const createReadings = () => {
   /** What an earlier run of this section measured (carried in the URL across a reset): kept until beaten. */
   let carried = { freed: 0, refused: 0 };
   const pieces = new Map<string, { t: number; x: number; y: number }>();
+  const firstSeen = new Map<string, { x: number; y: number }>();
+  const swinging = new Map<string, number>(); // a hinged piece's first move, s
+  const wasHinged = new Set<string>();
+  const counted = new Set<string>(); // pieces counted by script
+  let kick: { takeoff: number; top: number } | null = null;
+  let hangFrom: number | null = null;
+  let landed: { t: number; freed: number } | null = null;
   let v: Readings;
-  const blank = (): Readings => ({ speed: 0, topSpeed: 0, jump: null, jumps: 0, fall: null, landing: null, pieceSpeed: 0, freed: 0, refused: 0, fpsLow: null });
+  const blank = (): Readings => ({ speed: 0, topSpeed: 0, jump: null, jumps: 0, fall: null, landing: null, pieceSpeed: 0, freed: 0, refused: 0, fpsLow: null,
+    crouchH: null, wallSlide: 0, wallKick: null, hang: null, swing: 0, settle: null, unhooked: 0, landingFreed: null, moved: 0, scripts: noScripts() });
   v = blank();
 
   const push = (s: Sample) => {
@@ -81,7 +118,42 @@ export const createReadings = () => {
         air = null;
       }
     }
+    if (j) {
+      const prev = last?.jay ?? null, dt = last ? s.t - last.t : 0;
+      const contact = j.contact ?? (j.onGround ? "ground" : "air");
+      const before = prev ? prev.contact ?? (prev.onGround ? "ground" : "air") : null;
+      if (j.onGround && j.h !== undefined) v.crouchH = v.crouchH === null ? j.h : Math.min(v.crouchH, j.h);
+      if (contact === "wall" && before === "wall" && prev && dt > 0) {
+        const down = (j.y - prev.y) / dt;
+        if (down < TELEPORT) v.wallSlide = Math.max(v.wallSlide, down);
+      }
+      // A kick off a wall: from where he left it to the top, until he touches something again.
+      if (before === "wall" && contact === "air" && prev) kick = { takeoff: prev.y, top: Math.min(prev.y, j.y) };
+      else if (kick && contact === "air") kick.top = Math.min(kick.top, j.y);
+      else if (kick) { const rise = kick.takeoff - kick.top; if (rise >= MIN_RISE) v.wallKick = rise; kick = null; }
+      // A hang: from the first step on the ledge to the last.
+      if (contact === "ledge") { hangFrom ??= s.t; v.hang = Math.max(v.hang ?? 0, s.t - hangFrom); }
+      else hangFrom = null;
+      // A landing: what breaks in the next half second is its own.
+      if (before !== null && before !== "ground" && contact === "ground") { landed = { t: s.t, freed: s.freed }; v.landingFreed ??= 0; }
+      if (landed && s.t - landed.t <= LANDING_S) v.landingFreed = Math.max(v.landingFreed ?? 0, s.freed - landed.freed);
+    }
     for (const p of s.props) {
+      const first = firstSeen.get(p.obj);
+      if (!first) firstSeen.set(p.obj, { x: p.x, y: p.y });
+      else { const d = Math.hypot(p.x - first.x, p.y - first.y); if (d < TELEPORT / 60) v.moved = Math.max(v.moved, d); }
+      if (p.hinged) {
+        wasHinged.add(p.obj);
+        if (p.angle !== undefined) v.swing = Math.max(v.swing, Math.abs(p.angle));
+        if (p.sleeping === false && !swinging.has(p.obj)) swinging.set(p.obj, s.t);
+        if (p.sleeping === true && swinging.has(p.obj)) { v.settle = s.t - swinging.get(p.obj)!; swinging.delete(p.obj); }
+      } else if (p.hinged === false && wasHinged.has(p.obj)) { wasHinged.delete(p.obj); swinging.delete(p.obj); v.unhooked++; }
+      if (p.piece && p.script && p.script !== "other" && !counted.has(p.obj)) {
+        counted.add(p.obj);
+        const c = v.scripts[p.script];
+        c.n++;
+        if (p.chars !== undefined) c.min = c.min === null ? p.chars : Math.min(c.min, p.chars);
+      }
       const was = pieces.get(p.obj);
       if (was && s.t > was.t) {
         const speed = Math.hypot(p.x - was.x, p.y - was.y) / (s.t - was.t);
@@ -94,11 +166,12 @@ export const createReadings = () => {
 
   return {
     push,
-    value: (): Readings => ({ ...v }),
+    value: (): Readings => ({ ...v, scripts: { latin: { ...v.scripts.latin }, arabic: { ...v.scripts.arabic }, cjk: { ...v.scripts.cjk } } }),
     /** Goes on from what an earlier run measured (the URL, after a reset): the best and the last stay until beaten or replaced. */
-    seed: (r: Readings) => {
-      v = { ...r, speed: 0 };
-      carried = { freed: r.freed, refused: r.refused };
+    seed: (r: Partial<Readings>) => {
+      const sc = r.scripts ?? noScripts();
+      v = { ...blank(), ...r, speed: 0, scripts: { latin: { ...sc.latin }, arabic: { ...sc.arabic }, cjk: { ...sc.cjk } } };
+      carried = { freed: v.freed, refused: v.refused };
       base = null;
     },
     /** Starts again: a new section, or Try again. */
@@ -109,6 +182,8 @@ export const createReadings = () => {
       history = [];
       air = null;
       pieces.clear();
+      firstSeen.clear(); swinging.clear(); wasHinged.clear(); counted.clear();
+      kick = null; hangFrom = null; landed = null;
     },
   };
 };
@@ -116,14 +191,35 @@ export const createReadings = () => {
 // In the lab's URL (`reads=`), beside `results=` and `flags=`: what each section measured, so a
 // reset (a fresh document) and the report keep it. `id:top_jump_jumps_fall_landing_piece_freed_refused_fps`,
 // sections joined by `;`, an empty field for nothing measured. Nothing is saved anywhere else.
-const FIELDS = ["topSpeed", "jump", "jumps", "fall", "landing", "pieceSpeed", "freed", "refused", "fpsLow"] as const;
-const NULLABLE = new Set<string>(["jump", "fall", "landing", "fpsLow"]);
-const measured = (r: Readings) => r.topSpeed > 0 || r.jump !== null || r.fall !== null || r.landing !== null || r.pieceSpeed > 0 || r.freed > 0 || r.refused > 0 || r.fpsLow !== null;
+const FIELDS = ["topSpeed", "jump", "jumps", "fall", "landing", "pieceSpeed", "freed", "refused", "fpsLow",
+  "crouchH", "wallSlide", "wallKick", "hang", "swing", "settle", "unhooked", "landingFreed", "moved",
+  "latinN", "latinMin", "arabicN", "arabicMin", "cjkN", "cjkMin"] as const;
+const NULLABLE = new Set<string>(["jump", "fall", "landing", "fpsLow", "crouchH", "wallKick", "hang", "settle", "landingFreed", "latinMin", "arabicMin", "cjkMin"]);
+type Flat = Record<(typeof FIELDS)[number], number | null>;
+const flat = (r: Readings): Flat => {
+  const out: Record<string, number | null> = {};
+  for (const f of FIELDS) {
+    const m = /^(latin|arabic|cjk)(N|Min)$/.exec(f);
+    out[f] = m ? (m[2] === "N" ? r.scripts[m[1] as "latin"].n : r.scripts[m[1] as "latin"].min) : (r[f as keyof Readings] as number | null);
+  }
+  return out as Flat;
+};
+const unflat = (x: Flat): Readings => {
+  const r: Record<string, unknown> = { speed: 0, scripts: noScripts() };
+  for (const f of FIELDS) {
+    const m = /^(latin|arabic|cjk)(N|Min)$/.exec(f);
+    if (!m) r[f] = x[f];
+    else if (m[2] === "N") (r.scripts as Readings["scripts"])[m[1] as "latin"].n = x[f] ?? 0;
+    else (r.scripts as Readings["scripts"])[m[1] as "latin"].min = x[f];
+  }
+  return r as unknown as Readings;
+};
+const measured = (r: Readings) => Object.entries(flat(r)).some(([f, n]) => n !== null && (NULLABLE.has(f) || n > 0));
 
 export const encodeReadings = (all: ReadonlyMap<string, Readings>): string =>
   [...all].filter(([, r]) => measured(r)).map(([id, r]) => `${id}:${FIELDS.map((f) => {
-    const n = r[f];
-    return n === null ? "" : String(Math.round(n * 10) / 10);
+    const n = flat(r)[f];
+    return n === null ? "" : String(Math.round(n * 1000) / 1000);
   }).join("_")}`).join(";");
 
 const SECTION_ID = /^[a-z][a-z0-9-]*$/;
@@ -134,7 +230,7 @@ export const decodeReadings = (text: string): Map<string, Readings> => {
     if (!id || !SECTION_ID.test(id) || body === undefined) continue;
     const xs = body.split("_");
     if (xs.length !== FIELDS.length) continue;
-    const r: Record<string, number | null> = { speed: 0 };
+    const r: Record<string, number | null> = {};
     let ok = true;
     for (const [i, f] of FIELDS.entries()) {
       const x = xs[i]!;
@@ -143,7 +239,7 @@ export const decodeReadings = (text: string): Map<string, Readings> => {
       if (!Number.isFinite(n) || n < 0) { ok = false; break; }
       r[f] = n;
     }
-    if (ok) out.set(id, r as unknown as Readings);
+    if (ok) out.set(id, unflat(r as Flat));
   }
   return out;
 };
