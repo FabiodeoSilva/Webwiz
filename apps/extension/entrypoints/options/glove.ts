@@ -91,7 +91,7 @@ export const mountGlove = (ui: HTMLElement, d: GloveDeps) => {
   head.append(title, fold);
   const body = document.createElement("div");
   body.className = "hint-body";
-  for (const k of ["labGloveHintFlag", "labGloveHintMeh", "labGloveHintPin", "labGloveHintGestures", "labGloveHintTime", "labGloveHintSoon"]) {
+  for (const k of ["labGloveHintGrab", "labGloveHintFlag", "labGloveHintMeh", "labGloveHintPin", "labGloveHintGestures", "labGloveHintTime", "labGloveHintSoon"]) {
     const p = document.createElement("p");
     p.textContent = t(k);
     body.append(p);
@@ -440,11 +440,15 @@ export const mountGlove = (ui: HTMLElement, d: GloveDeps) => {
     draw();
     openCard(flag, x, y);
   };
+  // The glove holds something taken at the press (G2): the drag carries it, the release lets it go.
+  let carrying = false;
   const finishStroke = (e: PointerEvent) => {
     const points = stroke;
     const wasHolding = hold !== null;
+    const carried = carrying;
     cancelHold();
     stroke = null;
+    if (carrying) { carrying = false; d.game()?.gloveLetGo?.(); }
     if (!points) return;
     points.push({ x: e.clientX, y: e.clientY, t: performance.now() });
     // Still, and let go early: a tap. Two quick taps stop or start time; one says how to flag.
@@ -454,6 +458,7 @@ export const mountGlove = (ui: HTMLElement, d: GloveDeps) => {
       else { lastTap = now; say(t("labGestureHold"), e.clientX, e.clientY); }
       return;
     }
+    if (carried) return; // a carry, not a gesture
     const g = readGesture(points);
     if (!g) return;
     if (g.kind === "circle") { plant(g.centre.x, g.centre.y, e.shiftKey ? "meh" : "bug"); return; }
@@ -464,11 +469,24 @@ export const mountGlove = (ui: HTMLElement, d: GloveDeps) => {
     }
   };
   window.addEventListener("pointerup", (e) => { document.documentElement.classList.remove("glove-pressing"); finishStroke(e); }, { capture: true });
-  window.addEventListener("pointercancel", () => { document.documentElement.classList.remove("glove-pressing"); cancelHold(); stroke = null; }, { capture: true });
+  window.addEventListener("pointercancel", () => {
+    document.documentElement.classList.remove("glove-pressing");
+    cancelHold();
+    stroke = null;
+    if (carrying) { carrying = false; d.game()?.gloveLetGo?.(); }
+  }, { capture: true });
   window.addEventListener("pointermove", (e) => {
     if (!stroke) return;
+    if (carrying) d.game()?.gloveTo?.(e.clientX + scrollX, e.clientY + scrollY);
     stroke.push({ x: e.clientX, y: e.clientY, t: performance.now() });
-    if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > HOLD_SLOP_PX) { window.clearTimeout(hold.timer); hold = null; ring.hidden = true; ring.classList.remove("filling"); }
+    if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > HOLD_SLOP_PX) {
+      // Held still it flags; dragged, the glove takes what was under the press (G2), through the
+      // room for a prop of ours, and carries it from there.
+      const from = hold;
+      window.clearTimeout(hold.timer); hold = null; ring.hidden = true; ring.classList.remove("filling");
+      const took = d.game()?.gloveTake?.(from.x + scrollX, from.y + scrollY) ?? "none";
+      carrying = took === "held" || took === "asking";
+    }
   }, { capture: true, passive: true });
   window.addEventListener("pointermove", (e) => {
     if (!worn) return;

@@ -54,6 +54,12 @@ export type GameInstance = {
   showPlane?(plane: DrawPlane, on: boolean): void;
   /** The hosts of the game's two layers, the document's then the screen's (playtest builds: the lab's speed test hides them). */
   layerHosts?(): readonly HTMLElement[];
+  /** The lab's glove as a hand (G2), document px: take what's there (held, asked of the room, refused, or nothing), pull it, let it go. */
+  gloveTake?(x: number, y: number): "held" | "asking" | "refused" | "none";
+  gloveTo?(x: number, y: number): void;
+  gloveLetGo?(): void;
+  /** What the glove holds (its object), or null. */
+  gloveHeld?(): string | null;
   /** While time is stopped, lives one step of the game (1/60 s) on the next frame. */
   stepFrame?(): void;
   /** Playtest builds: the angles Jay was last drawn at, degrees from rest, and his motion (the lab's record). */

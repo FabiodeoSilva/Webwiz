@@ -32,6 +32,7 @@ import { installCarry } from "./props/carry";
 import { installContact } from "./props/contact";
 import { installPublication } from "./props/publication";
 import { installRetirement } from "./props/retirement";
+import { installGloveHand } from "./props/glove-hand";
 
 export { LOCAL_OBJECT_PREFIX, MAX_DRAWN_PROPS, itemLook, itemName } from "./props/host";
 export type { GrabRecord, LinkProp, Press, PropFrom, PropObserver, PropPhase, PropsOptions, PropsStatus } from "./props/host";
@@ -43,6 +44,8 @@ export const createProps = (o: PropsOptions) => {
   installContact(host, o);
   installPublication(host, o);
   installRetirement(host, o);
+  // The lab's glove as a hand (G2): playtest builds only, so the release build drops the module.
+  const gloveHand = import.meta.env.MODE === "playtest" && o.gloveRoom ? installGloveHand(host, o, o.gloveRoom) : null;
   /** Counts layout changes (a new level, a page change that can move words, a text change): see `preview`. */
   let layoutEpoch = 0;
   let previewMemo: { key: string; reading: Reading; box: PageBox | null } | null = null;
@@ -455,6 +458,8 @@ export const createProps = (o: PropsOptions) => {
     seeBehind: (on: boolean) => host.planes.seeBehind(on),
     /** Playtest builds (the lab's planes stack): one plane's drawings hidden or shown. */
     showPlane: (plane: DrawPlane, on: boolean) => host.planes.showPlane(plane, on),
+    /** The lab's glove (G2, playtest builds): take, pull and let go; null elsewhere. */
+    glove: gloveHand,
     dispose() {
       o.doc.removeEventListener("scroll", host.innerScroll, { capture: true });
       host.disposed = true;

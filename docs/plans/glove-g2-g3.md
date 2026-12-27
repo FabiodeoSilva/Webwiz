@@ -15,6 +15,8 @@
 - **G4: yes, lab-only,** refused until the spot is clear (I6); added to ADR-031 as a lab-only
   transition when it's built.
 - One lab step per PR: G2, then G3, then G4.
+- *As built (G2):* see lab.md, "The glove as a hand". Words still in their paragraph aren't taken
+  by the glove yet: a drag across one belongs to G3 (a cut, then a peel).
 
 Where a ruling differs from the proposal below (4: the body's own velocity, not the mouse's;
 7: a load on bonds, not a third cause), the ruling wins.

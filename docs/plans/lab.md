@@ -124,6 +124,14 @@ The stages below carry this out; B1 to B3 come before L2's sliders.
 
 - Pulled out, the pocket's glass unrolls down from its lip (a clip opening from the lip's corner, 0.26 s); put away, it rolls back up into the lip before folding. The Settings tray rises onto the bench as it fades in, and sinks as it's put away; while it sinks, clicks go through it. Reduced motion: both snap, as before.
 
+### The glove as a hand (G2; the architect's rulings, 2026-12-27)
+
+- **Gesture:** with the glove on, a press held still flags as before; a press that drags takes what was under it (a loose piece or a resting prop of ours) and carries it; letting go lets it fly on with its own speed. While it carries, the stroke is not a gesture.
+- **Holder:** a second player on the same room, `lab-glove` (`LocalRoomAuthority.as("lab-glove")`, with the build's latency): a prop of ours is taken only once the room grants it, and its throw is sent to the room before the joint lets go; a piece is ours alone and held at once, as in Jay's hand. Session-only: nothing it holds goes to the bag, the Store or a saved item. Jay's hand can't take what the glove holds, and the glove can't take what's in his hand (kinematic there).
+- **Physics:** `@webwiz/sim`'s `installGlove`, passed to `createPhysics` only in playtest builds: a mouse joint at the point taken, its force capped at Jay's carry limit (96 kg, lifted with a quarter to spare), its target a command applied at the next step (stopped time: nothing follows until a step). The body stays dynamic in its own plane and collides as itself. Letting go keeps the body's own velocity, never one from the mouse. Without the glove, or holding nothing, the physics steps exactly as before (a test compares the traces).
+- **Release builds:** the joint and its command compile out; the gate "No physics preview in production" also fails a build that carries the glove's marker `ww-lab-glove`.
+- Tests: `packages/sim/test/glove.test.ts` (8, each planted), the gate's test, and the lab e2e "the lab's glove as a hand (G2)".
+
 ## Rules this keeps
 
 - The game reads only `.mw-parser-output`; the backdrop and the instruments sit outside it, and the instruments are appended after the game's layers so they stay on top.
