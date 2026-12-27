@@ -17,7 +17,8 @@ const text = (doc: Document, parent: Element, s: string, a: Attrs) => {
 };
 
 /** Where the sky is drawn: the room's left edge and width, its floor, and px per metre (the game's scale). */
-export type SkyFrame = { x: number; width: number; floor: number; height: number; pxPerMetre: number; unit: string };
+/** The night's frame: where the walk starts and how long it is; `sections` places one constellation over each. */
+export type SkyFrame = { x: number; width: number; floor: number; height: number; pxPerMetre: number; unit: string; sections?: number };
 
 /** One small constellation per room, chosen by the room's number; its name is a locale key. */
 const CONSTELLATIONS: { stars: [number, number][]; name: string }[] = [
@@ -29,7 +30,7 @@ const CONSTELLATIONS: { stars: [number, number][]; name: string }[] = [
 /** Draws the night into `host` (an absolutely placed box behind the room). `seed` varies the stars per room. */
 export const renderSky = (host: Element, frame: SkyFrame, seed: number, t: (key: string) => string) => {
   const doc = host.ownerDocument;
-  const { x: L, width, floor, height, pxPerMetre, unit } = frame;
+  const { x: L, width, floor, height, pxPerMetre, unit, sections = 1 } = frame;
   const W = L + width + 200;
   const svg = make(doc, "svg", { class: "sky", width: W, height, viewBox: `0 0 ${W} ${height}`, "aria-hidden": "true" }, host);
   const defs = make(doc, "defs", {}, svg);
@@ -54,40 +55,55 @@ export const renderSky = (host: Element, frame: SkyFrame, seed: number, t: (key:
   for (let i = 0, gx = L; gx <= W; gx += step, i++) make(doc, "line", { x1: gx, y1: 0, x2: gx, y2: floor, stroke: "#b9cad8", "stroke-opacity": i % 5 ? 0.018 : 0.04 }, grid);
   for (let i = 0, gy = floor; gy >= 0; gy -= step, i++) make(doc, "line", { x1: L, y1: gy, x2: W, y2: gy, stroke: "#b9cad8", "stroke-opacity": i % 5 ? 0.018 : 0.04 }, grid);
   // Stars: some twinkle.
-  for (let i = 0; i < 170; i++) {
+  // As many stars per stretch however long the walk; fewer twinkle on a long one (the frame budget).
+  const stars = Math.round(170 * Math.min(1, 1440 / W) + 70 * Math.max(0, W - 1440) / 1000);
+  const twinkle = W > 2000 ? 0.12 : 0.3;
+  for (let i = 0; i < stars; i++) {
     const o = (rnd() * 0.32 + 0.05).toFixed(2);
     const c = make(doc, "circle", { cx: (rnd() * W).toFixed(1), cy: (rnd() * (floor - 80)).toFixed(1), r: (rnd() * 0.8 + 0.25).toFixed(2), fill: "#f1ece2", opacity: o }, svg);
-    if (rnd() < 0.3) { c.setAttribute("class", "tw"); c.setAttribute("style", `--o:${o};animation-delay:${(rnd() * 5).toFixed(2)}s`); }
+    if (rnd() < twinkle) { c.setAttribute("class", "tw"); c.setAttribute("style", `--o:${o};animation-delay:${(rnd() * 5).toFixed(2)}s`); }
   }
-  // The crescent, faint, with the dark of the moon just visible.
-  const moon = make(doc, "g", { transform: `translate(${L + width - 340} 130) rotate(-18)`, opacity: 0.62 }, svg);
-  make(doc, "circle", { r: 150, fill: "url(#lab-halo)" }, moon);
-  make(doc, "circle", { r: 46, fill: "none", stroke: "#f1ece2", "stroke-opacity": 0.05 }, moon);
-  make(doc, "path", { d: "M0,-46 A46,46 0 1,0 0,46 A38,46 0 1,1 0,-46 Z", fill: "#efe8da", "fill-opacity": 0.6 }, moon);
-  // Two constellations, thin, each named in italic (draft 1: the long stair, the lantern).
+  // Constellations, thin, each named in italic (draft 1: the long stair, the lantern).
   const constellation = (con: (typeof CONSTELLATIONS)[number], cx: number, cy: number) => {
     const g = make(doc, "g", { class: "constellation", opacity: 0.55 }, svg);
     make(doc, "polyline", { points: con.stars.map(([a, b]) => `${cx + a},${cy + b}`).join(" "), fill: "none", stroke: "#d8cfbe", "stroke-opacity": 0.16, "stroke-width": 0.6 }, g);
     for (const [i, [a, b]] of con.stars.entries()) make(doc, "circle", { cx: cx + a, cy: cy + b, r: i % 3 ? 1.4 : 2.2, fill: "#f6f1e7", class: "tw", style: `--o:.75;animation-delay:${(i * 0.7).toFixed(1)}s` }, g);
     text(doc, g, t(con.name), { x: cx + 20, y: cy - 12, fill: "#d8cfbe", "fill-opacity": 0.45, "font-size": 11, "letter-spacing": 2, class: "serif-italic" });
   };
-  constellation(CONSTELLATIONS[seed % CONSTELLATIONS.length]!, L + width - 620, 60);
-  constellation(CONSTELLATIONS[(seed + 1) % CONSTELLATIONS.length]!, L + 130, 104);
+  if (sections === 1) {
+    constellation(CONSTELLATIONS[seed % CONSTELLATIONS.length]!, L + width - 620, 60);
+    constellation(CONSTELLATIONS[(seed + 1) % CONSTELLATIONS.length]!, L + 130, 104);
+  } else {
+    // One over each section, high on its right, clear of the checks written on its sky.
+    const each = width / sections;
+    for (let i = 0; i < sections; i++) constellation(CONSTELLATIONS[(seed + i) % CONSTELLATIONS.length]!, L + i * each + each * 0.72, 40 + (i % 2) * 34);
+  }
   // Dunes, far to near; each crest catches a little moonlight.
   const dune = (d: string, fill: string, crest: number) => {
     make(doc, "path", { d: `${d} L${W},${floor} L0,${floor} Z`, fill }, svg);
     make(doc, "path", { d, fill: "none", stroke: "#c9d6e1", "stroke-opacity": crest }, svg);
   };
-  const f = floor;
-  dune(`M0,${f - 92} C${W * 0.15},${f - 110} ${W * 0.25},${f - 128} ${W * 0.36},${f - 114} C${W * 0.48},${f - 100} ${W * 0.56},${f - 74} ${W * 0.66},${f - 88} C${W * 0.78},${f - 102} ${W * 0.88},${f - 134} ${W},${f - 120}`, "url(#lab-dune1)", 0.07);
-  dune(`M0,${f - 50} C${W * 0.14},${f - 70} ${W * 0.28},${f - 80} ${W * 0.4},${f - 64} C${W * 0.52},${f - 50} ${W * 0.6},${f - 40} ${W * 0.72},${f - 56} C${W * 0.84},${f - 72} ${W * 0.94},${f - 66} ${W},${f - 54}`, "url(#lab-dune2)", 0.1);
+  // The crests keep their size however long the walk: one swell about every screen, each a little
+  // different, so a long walk doesn't stretch them flat.
+  const crests = (base: number, rise: number, period: number) => {
+    let d = `M0,${(floor - base).toFixed(1)}`;
+    for (let x0 = 0; x0 < W; x0 += period) {
+      const p = period * (0.8 + rnd() * 0.4), h = rise * (0.6 + rnd() * 0.8);
+      const x1 = Math.min(W, x0 + p), y1 = floor - base - (rnd() - 0.5) * rise * 0.5;
+      d += ` C${(x0 + p * 0.3).toFixed(1)},${(floor - base - h).toFixed(1)} ${(x0 + p * 0.6).toFixed(1)},${(floor - base - h * 0.9).toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`;
+      x0 = x1 - period;
+    }
+    return d;
+  };
+  dune(crests(92, 40, 1440), "url(#lab-dune1)", 0.07);
+  dune(crests(50, 28, 980), "url(#lab-dune2)", 0.1);
   // The ground: a lighter blue than the sky, with ripples and threads of wind.
   make(doc, "rect", { x: 0, y: floor, width: W, height: height - floor, fill: "url(#lab-ground)" }, svg);
-  for (let i = 0; i < 10; i++) {
-    const y = floor + 90 + i * 19 + rnd() * 6, x0 = L + rnd() * width, w = 140 + rnd() * 260;
+  for (let i = 0; i < 10 * sections; i++) {
+    const y = floor + 90 + (i % 10) * 19 + rnd() * 6, x0 = L + rnd() * width, w = 140 + rnd() * 260;
     make(doc, "path", { d: `M${x0.toFixed(0)},${y.toFixed(0)} q${w / 2},-${(4 + rnd() * 4).toFixed(1)} ${w},0`, fill: "none", stroke: "#c9d6e1", "stroke-opacity": (0.04 + rnd() * 0.03).toFixed(3) }, svg);
   }
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < (sections === 1 ? 4 : 2 * sections); i++) {
     const x0 = L + rnd() * width * 0.8, y = floor + 40 + rnd() * 160, w = 180 + rnd() * 160;
     make(doc, "path", { class: "wind", d: `M${x0.toFixed(0)},${y.toFixed(0)} c${w * 0.3},-10 ${w * 0.6},8 ${w},-4`, fill: "none", stroke: "#e8e1d3", "stroke-opacity": 0.09, "stroke-linecap": "round", "stroke-dasharray": `${w * 0.5} ${w * 0.2} ${w * 0.15} 400`, style: `animation-delay:${(i * 2.3).toFixed(1)}s` }, svg);
   }
@@ -113,5 +129,20 @@ export const renderSky = (host: Element, frame: SkyFrame, seed: number, t: (key:
   // The glove: a cuff, a palm and a thumb, in bone, hanging from the hook.
   make(doc, "path", { d: `M${sx + 8},${floor - 76} h12 v6 h-12 Z M${sx + 6},${floor - 70} h16 v18 q0,8 -8,8 q-8,0 -8,-8 Z M${sx + 22},${floor - 64} q7,2 5,10 l-5,2`, fill: "#e8e1d3", "fill-opacity": 0.16, stroke: "#e8e1d3", "stroke-opacity": 0.55, "stroke-width": 1 }, stand);
   text(doc, stand, t("labGloveStand"), { x: sx - 10, y: floor - 100, fill: "#d8cfbe", "fill-opacity": 0.5, "font-size": 10.5, class: "serif-italic" });
+  return svg;
+};
+
+/** The crescent, faint, with the dark of the moon just visible: in its own layer, fixed to the
+ *  screen, so it stays where it is as he walks (it is far away). */
+export const renderMoon = (doc: Document) => {
+  const svg = make(doc, "svg", { class: "moon", width: 300, height: 300, viewBox: "-150 -150 300 300", "aria-hidden": "true" });
+  const defs = make(doc, "defs", {}, svg);
+  const halo = make(doc, "radialGradient", { id: "lab-moon-halo" }, defs);
+  make(doc, "stop", { offset: 0, "stop-color": "#f1ece2", "stop-opacity": 0.07 }, halo);
+  make(doc, "stop", { offset: 1, "stop-color": "#f1ece2", "stop-opacity": 0 }, halo);
+  const moon = make(doc, "g", { transform: "rotate(-18)", opacity: 0.62 }, svg);
+  make(doc, "circle", { r: 150, fill: "url(#lab-moon-halo)" }, moon);
+  make(doc, "circle", { r: 46, fill: "none", stroke: "#f1ece2", "stroke-opacity": 0.05 }, moon);
+  make(doc, "path", { d: "M0,-46 A46,46 0 1,0 0,46 A38,46 0 1,1 0,-46 Z", fill: "#efe8da", "fill-opacity": 0.6 }, moon);
   return svg;
 };

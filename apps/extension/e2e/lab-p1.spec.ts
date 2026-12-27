@@ -2,7 +2,7 @@
 // a lab gated on the preview preset opened to an empty hall in that ZIP.
 import { expect, test } from "./fixtures";
 
-test("the p1 playtest lab summons Jay, who walks, and shows only p1's rooms", async ({ context, serviceWorker }) => {
+test("the p1 playtest lab summons Jay, who walks, and shows only p1's sections", async ({ context, serviceWorker }) => {
   const page = await context.newPage();
   await page.setViewportSize({ width: 1280, height: 900 });
   const id = new URL(serviceWorker.url()).host;
@@ -16,7 +16,8 @@ test("the p1 playtest lab summons Jay, who walks, and shows only p1's rooms", as
   await page.keyboard.down("d");
   await expect.poll(async () => (await status())?.wizard.x ?? before).toBeGreaterThan(before + 4);
   await page.keyboard.up("d");
-  // p1's seven rooms, none of the preview-only ones.
-  await expect(page.locator("#rooms li")).toHaveCount(7);
+  // p1's nine sections on one walk (moving and walls first), none of the preview-only ones.
+  await expect(page.locator("#rooms li")).toHaveCount(9);
+  await expect(page.locator(".beacon")).toHaveCount(9);
   await expect(page.locator("hr[data-specimen^=rule-]")).toHaveCount(0);
 });

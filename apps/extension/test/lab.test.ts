@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import { createLabBridge } from "../lib/lab-bridge";
-import { ALL_CHAMBERS, CHAMBERS, LAB_IMAGE_SRC, ROOM, checksOf, renderRoom, roomNumber } from "../lib/lab-chambers";
+import { ALL_CHAMBERS, CHAMBERS, LAB_IMAGE_SRC, ROOM, checksOf, expected, hypothesisOf, renderWalk, roomNumber, sectionAt, sectionX, walkWidth } from "../lib/lab-chambers";
+import { DEFAULT_TUNING } from "@webwiz/content";
 import messages from "../public/_locales/en/messages.json";
 import { renderSky } from "../lib/lab-sky";
 import type { Item } from "@webwiz/protocol";
@@ -36,46 +37,79 @@ describe("private physics laboratory", () => {
     expect(await bridge.send(call("game.navigate"))).toMatchObject({ ok: false });
     expect(await bridge.send(call("store.op", { ns: NS, seq: 1, payload: { kind: "add", item: {} } }))).toMatchObject({ ok: false });
   });
-  it("authors each room as real DOM, one per page, with its specimens inside its walls", () => {
-    expect(new Set(ALL_CHAMBERS.map(c => c.id)).size).toBe(13);
-    for (const c of ALL_CHAMBERS) {
-      const arena = document.createElement("div");
-      renderRoom(arena, c.id, (k: string) => k);
-      // No sign to start on (owner, 2026-12-27): Jay starts on the sand, at #lab-start outside the room.
-      expect(arena.querySelectorAll("[data-specimen=spawn]")).toHaveLength(0);
-      expect([...arena.querySelectorAll("p")].map(e => e.textContent)).not.toContain("labSpawn");
-      expect(arena.querySelectorAll("script, button, form, iframe, a")).toHaveLength(0);
+  it("authors the whole walk as real DOM: each section's specimens inside its own stretch, one floor under all, no walls", () => {
+    expect(new Set(ALL_CHAMBERS.map(c => c.id)).size).toBe(15);
+    const arena = document.createElement("div");
+    renderWalk(arena, ALL_CHAMBERS, (k: string) => k);
+    expect(arena.querySelectorAll("script, button, form, iframe, a")).toHaveLength(0);
+    // No sign to start on, and no walls (owner, 2026-12-27): only the floor is structure.
+    expect(arena.querySelectorAll("[data-specimen=spawn], [data-specimen^=wall-]")).toHaveLength(0);
+    const floor = [...arena.querySelectorAll<HTMLElement>("[data-room=room]")];
+    expect(floor.map(e => e.dataset["specimen"])).toEqual(["floor"]);
+    expect(parseFloat(floor[0]!.style.left)).toBe(0);
+    expect(parseFloat(floor[0]!.style.width)).toBe(walkWidth(ALL_CHAMBERS.length));
+    for (const [i, c] of ALL_CHAMBERS.entries()) {
       const named = [...arena.querySelectorAll<HTMLElement>(`[data-room=${c.id}][data-specimen]:not([data-specimen=label])`)].map(e => e.dataset["specimen"]);
-      expect(named.length).toBeGreaterThan(0); // every room has something to test
+      expect(named.length, c.id).toBeGreaterThan(0); // every section has something to test
       expect(new Set(named).size).toBe(named.length);
-      for (const image of arena.querySelectorAll("img")) expect(image.src).toBe(LAB_IMAGE_SRC);
-      // Specimens stay between the room's walls.
       for (const el of arena.querySelectorAll<HTMLElement>(`[data-room=${c.id}]`)) {
         const x = parseFloat(el.style.left), w = parseFloat(el.style.width || "0");
-        expect(x).toBeGreaterThan(ROOM.x);
-        expect(x + w).toBeLessThan(ROOM.x + ROOM.width);
+        expect(x, `${c.id} ${el.dataset["specimen"]}`).toBeGreaterThan(sectionX(i));
+        expect(x + w, `${c.id} ${el.dataset["specimen"]}`).toBeLessThan(sectionX(i + 1));
+        expect(sectionAt(x, ALL_CHAMBERS.length)).toBe(i);
       }
-      // The room's structure, the plinth and the steps are paint the game keeps whole (rounded, as on real pages).
-      const stone = [...arena.querySelectorAll<HTMLElement>("[data-room=room], [data-specimen^=step-], [data-specimen=plinth]")];
-      expect(stone.length).toBeGreaterThanOrEqual(3);
-      for (const el of stone) expect(el.style.borderRadius).not.toBe("");
     }
-    const arena = document.createElement("div");
-    renderRoom(arena, "open", (k: string) => k);
+    for (const image of arena.querySelectorAll("img")) expect(image.src).toBe(LAB_IMAGE_SRC);
+    // The floor, the plinth, the steps and the movement stones are paint the game keeps whole (rounded, as on real pages).
+    const stone = [...arena.querySelectorAll<HTMLElement>("[data-room=room], [data-specimen^=step-], [data-specimen=plinth], [data-specimen=pillar], [data-specimen=low-stone], [data-specimen=shelf][data-room=walls]")];
+    expect(stone.length).toBeGreaterThanOrEqual(8);
+    for (const el of stone) expect(el.style.borderRadius).not.toBe("");
     const shell = arena.querySelector<HTMLElement>("p[data-room=open][data-specimen=shell]")!;
     expect(shell.style.borderTop).toBe("0px");
     expect(shell.textContent).toBe("PIXEL");
     expect(shell.childNodes).toHaveLength(1);
   });
-  it("gives every room two or three named checks, each with a hint, all in the locale file", () => {
+  it("keeps the walk passable: each block of paint can be jumped onto, or leaves room to crouch under it", () => {
+    const arena = document.createElement("div");
+    renderWalk(arena, ALL_CHAMBERS, (k: string) => k);
+    // A held jump and the air jump, with room for a late second press (a double jump reaches 200 of 236 px by hand).
+    const t = DEFAULT_TUNING, reach = 0.8 * (t.jumpSpeed ** 2 / (2 * t.gravity)) * (1 + Math.min(1, t.airJumps));
+    for (const el of arena.querySelectorAll<HTMLElement>("div[data-specimen]")) {
+      if (el.dataset["room"] === "room" || !el.style.backgroundColor) continue;
+      const top = parseFloat(el.style.top), bottom = top + parseFloat(el.style.height);
+      const climb = ROOM.floor - top, under = ROOM.floor - bottom;
+      expect(climb <= reach || under >= t.crouchHeight, `${el.dataset["room"]} ${el.dataset["specimen"]}: ${climb} px up, ${under} px under`).toBe(true);
+    }
+  });
+  it("finds the section a place along the walk is in, and keeps the ends to the first and last", () => {
+    expect(sectionAt(0, 15)).toBe(0);
+    expect(sectionAt(sectionX(3) + 1, 15)).toBe(3);
+    expect(sectionAt(sectionX(4) - 1, 15)).toBe(3);
+    expect(sectionAt(walkWidth(15), 15)).toBe(14);
+  });
+  it("quotes what the settings in use say: speeds, the run's ramp, and a held jump's rise from its speed and gravity", () => {
+    const t = { ...DEFAULT_TUNING, walkSpeed: 220, runSpeed: 290, runRampTime: 0.4, sprintSpeed: 420, jumpSpeed: 720, gravity: 2200, airJumps: 1 };
+    expect(expected("walk", t, 100)).toBe("2.20");
+    expect(expected("run", t, 100)).toBe("2.90");
+    expect(expected("ramp", t, 100)).toBe("0.40");
+    expect(expected("sprint", t, 100)).toBe("4.20");
+    expect(expected("jump", t, 100)).toBe("1.18"); // 720² / (2 · 2200) = 117.8 px
+    expect(expected("jump2", t, 100)).toBe("2.36");
+    expect(expected("jump2", { ...t, airJumps: 0 }, 100)).toBe("1.18");
+  });
+  it("gives every section a hypothesis and two to five checks, each with its method, all in the locale file; quoted checks say $1", () => {
     const keys = messages as Record<string, { message: string }>;
     for (const [i, c] of ALL_CHAMBERS.entries()) {
-      expect(c.checks).toBeGreaterThanOrEqual(2);
-      expect(c.checks).toBeLessThanOrEqual(3);
+      expect(c.checks.length).toBeGreaterThanOrEqual(2);
+      expect(c.checks.length).toBeLessThanOrEqual(5);
       expect(keys[c.title]?.message).toBeTruthy();
+      expect(keys[hypothesisOf(c)]?.message, hypothesisOf(c)).toBeTruthy();
       for (const k of checksOf(c)) {
         expect(keys[k.key]?.message, k.key).toBeTruthy();
         expect(keys[k.hint]?.message, k.hint).toBeTruthy();
+        for (const [n] of k.quotes.entries()) expect(keys[k.key]!.message, k.key).toContain(`$${n + 1}`);
+        if (!k.quotes.length) expect(keys[k.key]!.message, k.key).not.toContain("$1");
+        for (const r of k.readings) expect(keys[`labRead_${r}`]?.message, r).toBeTruthy();
       }
       expect(roomNumber(i)).toMatch(/^\d\d$/);
     }
