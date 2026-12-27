@@ -13,18 +13,20 @@ The owner approved mockup draft 9 on 2026-12-27 ("Ok, lets say I approve. Lets m
 - **Motion tools:** bones, onion skin, trails, a timeline to scrub.
 - **Later:** the same style in the game's other screens.
 
-## The approved look (draft 9)
+## The look
 
-- **Backdrop** (`lib/lab-sky.ts`), outside the article the game reads: draft 1's night palette, a crescent moon, one small constellation named in lower-case italics, two dunes with moonlit crests, a ground lighter than the sky with ripples and wind threads, a faint drafting grid, a ruler and height scale in metres on Jay's scale (`JAY_M_PER_PX`). Stars twinkle and the wind drifts unless the player prefers reduced motion.
-- **Rail:** Roman numerals with a pass or fail dot; hovering lists the rooms by name with how many checks are judged, and the real article.
-- **Heading:** "Figure N", the room's name in italic serif, Try again, Summon or Dismiss, and "?" for the keys.
+The owner approved draft 9, then asked to bring it closer to draft 1 (2026-12-27): mostly sky, numbers on the things, rooms named.
+
+- **Backdrop** (`lib/lab-sky.ts`), outside the article the game reads: draft 1's night palette, a crescent moon, one small constellation named in lower-case italics, two dunes with moonlit crests, a ground lighter than the sky with ripples and wind threads, a faint drafting grid, a ruler and height scale in metres on Jay's scale (`JAY_M_PER_PX`). Stars twinkle and the wind drifts unless the player prefers reduced motion. The room's walls barely show; its floor is the sand's colour.
+- **Room list:** every room by number and name, always in view, with ✓ or ✗ once its checks are judged; the real article; Try again, Summon or Dismiss, and "?" for the keys.
+- **Tag:** what Jay is aiming at, by name, with its size in metres and px, on a small cream card under it.
 - **Panel:** folding sections; a folded one says what differs from its default.
-- **Checks line:** "Checks n / m", progress dots, the next check, Yes and No; ▴ opens the room's whole list and Copy report.
-- **Type:** serif for names, sans for numbers and controls; three sizes.
+- **Checks line:** the room's number and name, "Checks n / m", progress dots, the next check, Yes and No; ▴ opens the room's whole list and Copy report.
+- **Type:** serif for names, sans for controls, monospace for numbers; three sizes.
 
 ## Stages
 
-1. **L1, the look and the rooms (this PR).** One room per page; the backdrop; the rail; the heading; the panel with the grab cue and the readout; named checks in the URL; the keys card; every word in the locale file. A new first room, "Kicking words": lone words on the sand and a paragraph on a plinth.
+1. **L1, the look and the rooms (this PR).** One room per page; the backdrop; the room list; the tag; the panel with the grab cue and the readout; named checks in the URL; the keys card; every word in the locale file. A new first room, "Kicking words": lone words on the sand and a paragraph on a plinth.
 2. **L2, Jay's controls.** His tuning on sliders (five ticks, the default notch in the groove, double-click or 0 to reset, a hint on hover), wired through a lab-only `tune` on the game instance; the time scale as a detent slider (1, ½, ¼, ⅒, paused); a hitbox switch; tags on specimens ("breaks at 57 N").
 3. **L3, the glove.** Mouse physics through the same matter path as Jay, lab only. If any of it would reach the game, it goes to the architect first.
 4. **L4, more rooms.** Throwing, falling heights, lifting by size, pictures; "Show me" on a check; a kick log (force, hold, distance).

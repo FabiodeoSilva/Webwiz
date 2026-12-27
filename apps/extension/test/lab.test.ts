@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import { createLabBridge } from "../lib/lab-bridge";
-import { ALL_CHAMBERS, CHAMBERS, LAB_IMAGE_SRC, ROOM, checksOf, numeral, renderRoom } from "../lib/lab-chambers";
+import { ALL_CHAMBERS, CHAMBERS, LAB_IMAGE_SRC, ROOM, checksOf, renderRoom, roomNumber } from "../lib/lab-chambers";
 import messages from "../public/_locales/en/messages.json";
 import type { Item } from "@webwiz/protocol";
 
@@ -78,7 +78,7 @@ describe("private physics laboratory", () => {
         expect(keys[k.key]?.message, k.key).toBeTruthy();
         expect(keys[k.hint]?.message, k.hint).toBeTruthy();
       }
-      expect(numeral(i)).toMatch(/^[IVX]+$/);
+      expect(roomNumber(i)).toMatch(/^\d\d$/);
     }
     expect(CHAMBERS.length).toBeGreaterThan(0);
   });

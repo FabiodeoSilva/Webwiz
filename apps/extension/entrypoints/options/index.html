@@ -12,25 +12,17 @@
   <div id="ui" class="ui">
     <nav id="rail" class="rail" aria-labelledby="lab-mark">
       <p id="lab-mark" class="lab-mark"></p>
-      <ol id="rooms" class="numerals"></ol>
-      <div id="menu" class="menu">
-        <ol id="menu-rooms"></ol>
-        <a id="article-link" class="article-link" href="?article=1"></a>
-        <p class="menu-foot" id="rooms-done"></p>
-      </div>
-    </nav>
-
-    <header class="head">
-      <div>
-        <p class="figure" id="figure"></p>
-        <h1 id="here-title"></h1>
-      </div>
+      <ol id="rooms" class="rooms"></ol>
+      <a id="article-link" class="article-link" href="?article=1"></a>
       <div class="acts">
         <button id="reset" type="button" class="act"></button>
         <button id="summon" type="button" class="act"></button>
         <button id="help" type="button" class="act help" aria-expanded="false">?</button>
       </div>
-    </header>
+      <p class="rooms-done" id="rooms-done"></p>
+    </nav>
+
+    <div id="tag" class="tag" hidden><b id="tag-name"></b><dl id="tag-stats"></dl></div>
 
     <aside id="panel" class="panel">
       <section class="sec open" data-sec="look">
@@ -54,6 +46,7 @@
         <p class="checks-foot"><span id="checks-progress"></span><button id="report" type="button" class="pill"></button></p>
       </div>
       <div class="checkline">
+        <span class="here" id="here"></span>
         <span class="n"><b id="checks-label"></b><em id="checks-count"></em></span>
         <span id="checks-dots" class="dots"></span>
         <p id="check-now"></p>

@@ -4,7 +4,7 @@ import { CUE_STYLES, JAY_M_PER_PX, type CueStyle } from "@webwiz/render";
 import { startGame } from "../../lib/game";
 import { GAME_INSTANCE_KEY, type GameInstance } from "../../lib/game-instance";
 import { createLabBridge } from "../../lib/lab-bridge";
-import { CHAMBERS, ROOM, checksOf, numeral, renderRoom, roomHeight, roomWidth, type ChamberId } from "../../lib/lab-chambers";
+import { CHAMBERS, ROOM, checksOf, renderRoom, roomNumber, roomHeight, roomWidth, type ChamberId } from "../../lib/lab-chambers";
 import { mountArticle } from "../../lib/lab-article";
 import { renderSky } from "../../lib/lab-sky";
 
@@ -37,15 +37,13 @@ if (reading) {
   document.body.classList.add("reading");
   mountArticle(room, articleHtml, t("labArticleCredit"));
   get("article-link").classList.add("here");
-  get("figure").textContent = t("labArticleEyebrow");
-  get("here-title").textContent = t("labArticleTitle");
 } else {
   room.style.width = `${roomWidth()}px`;
   room.style.height = `${roomHeight()}px`;
   renderRoom(get("arena"), start, t);
   renderSky(get("decor"), { x: ROOM.x, width: ROOM.width, floor: ROOM.floor, height: Math.max(roomHeight(), window.innerHeight), pxPerMetre: 1 / JAY_M_PER_PX, unit: t("labUnitMetre") }, hereIndex + 7, t);
-  get("figure").textContent = `${t("labFigure")} ${numeral(hereIndex)}`;
-  get("here-title").textContent = t(here.title);
+  const label = get("here");
+  label.append(make("i", undefined, roomNumber(hereIndex)), document.createTextNode(t(here.title)));
 }
 
 // The owner's checks (2026-12-27): two or three named checks per room, each judged yes or no,
@@ -78,30 +76,18 @@ const go = (to: { chamber: ChamberId } | { article: true }) => {
 get("article-link").addEventListener("click", (e) => { e.preventDefault(); go({ article: true }); });
 get("reset").addEventListener("click", () => go(reading ? { article: true } : { chamber: start }));
 
-// The rail: numerals, and on hover the rooms by name with how many checks are judged.
-const dots = new Map<ChamberId, HTMLSpanElement>();
-const counts = new Map<ChamberId, HTMLSpanElement>();
+// The room list (draft 1): every room by name, with its verdict once its checks are judged.
+const marks = new Map<ChamberId, HTMLSpanElement>();
 for (const [i, c] of CHAMBERS.entries()) {
   const li = make("li", !reading && c.id === start ? "here" : "");
   const b = make("button");
   b.type = "button";
-  b.textContent = numeral(i);
-  b.setAttribute("aria-label", t(c.title));
   const v = make("span", "v");
-  b.append(v);
-  dots.set(c.id, v);
+  marks.set(c.id, v);
+  b.append(make("span", "n", roomNumber(i)), make("span", "name", t(c.title)), v);
   b.addEventListener("click", () => go({ chamber: c.id }));
   li.append(b);
   get("rooms").append(li);
-  const mi = make("li", !reading && c.id === start ? "here" : "");
-  const mb = make("button");
-  mb.type = "button";
-  const count = make("span", "c");
-  counts.set(c.id, count);
-  mb.append(make("span", "n", numeral(i)), make("span", "name", t(c.title)), count);
-  mb.addEventListener("click", () => go({ chamber: c.id }));
-  mi.append(mb);
-  get("menu-rooms").append(mi);
 }
 
 // The checks line: the next check to judge; ▴ opens the room's whole list.
@@ -132,9 +118,10 @@ more.addEventListener("click", () => {
 });
 const drawChecks = () => {
   for (const c of CHAMBERS) {
-    const v = roomVerdict(c);
-    dots.get(c.id)!.className = `v${v ? ` ${v}` : ""}`;
-    counts.get(c.id)!.textContent = judged(c) ? `${judged(c)} / ${c.checks}${v === "pass" ? " ✓" : v === "fail" ? " ✗" : ""}` : "";
+    const v = roomVerdict(c), mark = marks.get(c.id)!;
+    mark.className = `v${v ? ` ${v}` : ""}`;
+    mark.textContent = v === "pass" ? "✓" : v === "fail" ? "✗" : judged(c) ? "·" : "";
+    mark.title = judged(c) ? `${judged(c)} / ${c.checks}` : "";
   }
   const done = CHAMBERS.filter((c) => roomVerdict(c)).length;
   const doneText = tn("labRoomsDone", done, CHAMBERS.length);
@@ -172,7 +159,7 @@ current = firstOpen();
 const report = get<HTMLButtonElement>("report");
 report.addEventListener("click", () => {
   const build = browser.runtime.getManifest().version_name ?? browser.runtime.getManifest().version;
-  const lines = CHAMBERS.flatMap((c, i) => [`${numeral(i)} ${t(c.title)}`, ...checksOf(c).map((k, n) => {
+  const lines = CHAMBERS.flatMap((c, i) => [`${roomNumber(i)} ${t(c.title)}`, ...checksOf(c).map((k, n) => {
     const v = results.get(`${c.id}.${n + 1}`);
     return `   ${v === "y" ? "✓" : v === "n" ? "✗" : "·"} ${t(k.key)}${v ? "" : ` (${t("labNotTried")})`}`;
   })]);
@@ -234,6 +221,28 @@ for (const key of ["labStatFps", "labPieces", "labTarget", "labStatLive", "labSt
 }
 const set = (el: HTMLElement | undefined, v: string) => { if (el && el.textContent !== v) el.textContent = v; };
 
+// The tag (draft 1): what Jay is aiming at, with its size, on a small card beside it.
+const tag = get("tag");
+const tagStats = new Map<string, HTMLElement>();
+for (const key of ["labTagSize", "labTagBox"]) {
+  const dd = make("dd");
+  get("tag-stats").append(make("dt", undefined, t(key)), dd);
+  tagStats.set(key, dd);
+}
+const metres = (px: number) => (px * JAY_M_PER_PX).toFixed(2);
+const drawTag = (s: ReturnType<GameInstance["status"]> | null) => {
+  const box = s?.targeting.outline?.box, name = s?.targeting.selected?.name;
+  tag.hidden = !box || !name || reading;
+  if (tag.hidden || !box || !name) return;
+  set(get("tag-name"), name);
+  set(tagStats.get("labTagSize")!, `${metres(box.w)} × ${metres(box.h)} ${t("labUnitMetre")}`);
+  set(tagStats.get("labTagBox")!, `${Math.round(box.w)} × ${Math.round(box.h)} px`);
+  // Under the target, where Jay isn't (he stands on it); above it when the screen ends; never over the room list.
+  const x = Math.max(210, box.x - scrollX), below = box.y - scrollY + box.h + 14;
+  tag.style.left = `${Math.min(x, innerWidth - tag.offsetWidth - 16)}px`;
+  tag.style.top = `${below + tag.offsetHeight < innerHeight - 80 ? below : box.y - scrollY - tag.offsetHeight - 14}px`;
+};
+
 const summon = get<HTMLButtonElement>("summon");
 const begin = () => {
   if (!game()) {
@@ -258,6 +267,7 @@ const update = () => {
   summon.textContent = t(current ? "labDismiss" : "labSummon");
   if (!current) {
     for (const c of cells.values()) set(c, "–");
+    drawTag(null);
     set(get("sum-read"), "–");
     return;
   }
@@ -272,8 +282,9 @@ const update = () => {
   set(cells.get("labStatRefused"), String(p.aborted + s.props.capacityRefusals));
   set(cells.get("labStatMasks"), String(s.props.holes.open));
   set(get("sum-read"), `${fps} ${t("labStatFps")} · ${p.live + p.loose} ${t("labPieces")}`);
+  drawTag(s);
 };
 begin(); // opening the private lab is the explicit summon
 update();
-const timer = window.setInterval(update, 250);
+const timer = window.setInterval(update, 100); // the tag keeps up with the target
 window.addEventListener("pagehide", () => { window.clearInterval(timer); cancelAnimationFrame(raf); }, { once: true });

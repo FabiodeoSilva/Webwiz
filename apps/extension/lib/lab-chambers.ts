@@ -28,27 +28,28 @@ export const chambersFor = (preview: boolean): readonly Chamber[] => ALL_CHAMBER
 export const CHAMBERS = chambersFor(__PHYSICS_PREVIEW__);
 /** A room's checks, as locale keys: the check, and its hint. */
 export const checksOf = (c: Chamber) => Array.from({ length: c.checks }, (_, i) => ({ key: `labCheck_${c.id}_${i + 1}`, hint: `labCheck_${c.id}_${i + 1}_hint` }));
-const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII", "XIV", "XV"];
-/** The room's figure number, as on a plate. */
-export const numeral = (i: number) => ROMAN[i] ?? String(i + 1);
+/** The room's number in the list: 01, 02, … */
+export const roomNumber = (i: number) => String(i + 1).padStart(2, "0");
 type Translate = (key: string) => string;
 type Spec = { tag:"p"|"div"|"hr"|"img"|"span"|"h2"; at:[number,number]; style?:Partial<CSSStyleDeclaration>; text?:string; name?:string; image?:string };
 
 /** A room's geometry, document px: one room per page, with full-height walls so nothing leaves it. */
 export const ROOM = {
-  /** Where the room starts (clear of the rail). */
-  x: 96,
-  width: 1100,
+  /** Where the room starts (clear of the room list). */
+  x: 240,
+  width: 1000,
   floor: 640, floorThickness: 24,
   wall: 18, height: 640,
 } as const;
 /** The page's size: the room, its walls and a margin. */
-export const roomWidth = () => ROOM.x + ROOM.width + ROOM.wall + 64;
+export const roomWidth = () => ROOM.x + ROOM.width + ROOM.wall + 16;
 export const roomHeight = () => ROOM.floor + ROOM.floorThickness + 16;
 
 // Under test: bone ink, sage and terracotta, bright on the night. Furniture: dark stone.
 const STONE = "rgb(44, 54, 68)";
-const STRUCTURE = "rgb(37, 48, 62)";
+/** The walls barely show against the night; the floor is the sand's own colour (draft 1: mostly sky). */
+const WALL = "rgb(28, 36, 49)";
+const SAND = "rgb(44, 57, 75)";
 const INK = "rgb(243, 238, 228)";
 const PAINT = "rgb(122, 160, 132)";
 const RUST = "rgb(210, 122, 90)";
@@ -78,12 +79,12 @@ const specimens = (id:ChamberId,t:Translate):Spec[] => {
   switch(id) {
     case "words": return [
       approach(),
-      p(t("labWordsAsh"),190,592,{fontSize:"36px",fontFamily:"Georgia, serif"},"lone-a"),
-      p(t("labWordsLantern"),280,592,{fontSize:"36px",fontFamily:"Georgia, serif"},"lone-b"),
-      p(t("labWordsConstellation"),420,592,{fontSize:"36px",fontFamily:"Georgia, serif"},"lone-c"),
+      p(t("labWordsAsh"),130,592,{fontSize:"36px",fontFamily:"Georgia, serif"},"lone-a"),
+      p(t("labWordsLantern"),220,592,{fontSize:"36px",fontFamily:"Georgia, serif"},"lone-b"),
+      p(t("labWordsConstellation"),360,592,{fontSize:"36px",fontFamily:"Georgia, serif"},"lone-c"),
       // The paragraph on its plinth: rounded stone, kept whole.
-      {tag:"div",at:[650,540],style:{width:"420px",height:"100px",backgroundColor:STONE,border:"0",padding:"0",borderRadius:"6px"},name:"plinth"},
-      p(t("labWordsParagraph"),662,440,{width:"396px",fontSize:"22px",lineHeight:"1.5",fontFamily:"Georgia, serif"},"paragraph"),
+      {tag:"div",at:[590,540],style:{width:"390px",height:"100px",backgroundColor:STONE,border:"0",padding:"0",borderRadius:"6px"},name:"plinth"},
+      p(t("labWordsParagraph"),602,404,{width:"366px",fontSize:"22px",lineHeight:"1.5",fontFamily:"Georgia, serif"},"paragraph"),
     ];
     case "open": return [
       approach(),frame("PIXEL",290,265,168,126,4,true,"shell"),shelf(),
@@ -156,14 +157,14 @@ const specimens = (id:ChamberId,t:Translate):Spec[] => {
 };
 
 /** The room's structure is stone the game never breaks, as on real pages: rounded paint. */
-const stone = (x: number, y: number, w: number, h: number, name: string, radius: string): Spec =>
-  ({ tag: "div", at: [x, y], style: { width: `${w}px`, height: `${h}px`, backgroundColor: STRUCTURE, border: "0", padding: "0", borderRadius: radius }, name });
+const stone = (x: number, y: number, w: number, h: number, name: string, radius: string, colour: string): Spec =>
+  ({ tag: "div", at: [x, y], style: { width: `${w}px`, height: `${h}px`, backgroundColor: colour, border: "0", padding: "0", borderRadius: radius }, name });
 const structure = (): Spec[] => {
   const { x, width, floor, floorThickness, wall, height } = ROOM;
   return [
-    stone(x - wall, floor, width + 2 * wall, floorThickness, "floor", "6px"),
-    stone(x - wall, floor - height, wall, height, "wall-left", "9px 9px 0 0"),
-    stone(x + width, floor - height, wall, height, "wall-right", "9px 9px 0 0"),
+    stone(x - wall, floor, width + 2 * wall, floorThickness, "floor", "2px", SAND),
+    stone(x - wall, floor - height, wall, height, "wall-left", "9px 9px 0 0", WALL),
+    stone(x + width, floor - height, wall, height, "wall-right", "9px 9px 0 0", WALL),
   ];
 };
 
