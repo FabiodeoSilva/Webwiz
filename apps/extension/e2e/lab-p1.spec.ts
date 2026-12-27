@@ -46,3 +46,35 @@ test("the lab's readings survive a Reset into the report (owner, 2026-12-27: \"i
   expect(text).toMatch(/\n {3}measured: nothing yet/); // a section not visited says so
   expect(text).toContain("\nStats\n");
 });
+
+test("the lab's readings count game time (slow motion reads true) and keep a set per settings", async ({ context, serviceWorker }) => {
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  type G = { status(): { scan: { total: number } }; setTimeScale?(s: number): void };
+  const game = "__webwizGame";
+  const ready = () => page.evaluate((k) => (((globalThis as unknown as Record<string, G | undefined>)[k])?.status().scan.total ?? 0) > 0, game);
+  const report = async () => { await page.locator("#report").dispatchEvent("click"); return (await page.locator("#report").getAttribute("data-text"))!; };
+  const topSpeed = (text: string) => Number(/\n {3}measured[^:\n]*: top speed (\d\.\d\d) m\/s/.exec(text)?.[1] ?? NaN);
+  await page.goto(`chrome-extension://${new URL(serviceWorker.url()).host}/options.html?chamber=moves`);
+  await expect.poll(ready, { timeout: 15_000 }).toBe(true);
+  await page.waitForTimeout(800);
+  // At ¼ speed, a long run on D: his top speed reads his real run, not a quarter of it.
+  await page.evaluate((k) => ((globalThis as unknown as Record<string, G | undefined>)[k])?.setTimeScale?.(0.25), game);
+  await page.keyboard.down("d"); await page.waitForTimeout(4000); await page.keyboard.up("d");
+  await page.evaluate((k) => ((globalThis as unknown as Record<string, G | undefined>)[k])?.setTimeScale?.(1), game);
+  const slow = topSpeed(await report());
+  expect(slow).toBeGreaterThan(1.6); // walk 1.75 m/s, run 2.31 m/s; a quarter would be under 0.6
+  expect(slow).toBeLessThan(2.6);
+  // A setting that moves him changes: what was measured becomes its own set, labelled, and the readings start again.
+  await page.locator("#tab-settings").click();
+  await page.locator(".set[data-setting=runSpeed] input").fill("400");
+  const after = await report();
+  expect(after).toMatch(/\n {3}measured \(with Run \d\.\d\d m\/s\): nothing yet/);
+  expect(after).toMatch(/\n {3}measured before \(every setting as shipped\): top speed \d\.\d\d m\/s/);
+  // And it rides in the URL across a Reset.
+  await page.locator("#tray-close").click();
+  await page.locator("#reset").click();
+  await page.waitForURL(/earlier=/);
+  await expect.poll(ready, { timeout: 15_000 }).toBe(true);
+  expect(await report()).toMatch(/\n {3}measured before \(every setting as shipped\): top speed \d\.\d\d m\/s/);
+});

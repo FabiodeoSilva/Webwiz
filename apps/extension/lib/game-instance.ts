@@ -46,6 +46,8 @@ export type GameInstance = {
   /** The game's time (playtest builds: the lab's glove): 1, ½, ¼, ⅒, or 0 to stop it. */
   setTimeScale?(scale: number): void;
   timeScale?(): number;
+  /** Jay at each step of the game since the lab last asked (playtest builds): its readings count game time, not the screen's. */
+  labTrace?(): readonly { step: number; x: number; y: number; onGround: boolean }[];
   /** Changes some of the camera's values (playtest builds: the lab's Settings sheet). */
   setCamera?(change: Partial<CameraTuning>): void;
   /** Shows the Back plane whole, not only through the page's holes (playtest builds: the lab's Look). */

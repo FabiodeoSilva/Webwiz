@@ -219,6 +219,10 @@ export const startPlay = (o: PlayOptions) => {
   };
   const log = createCommandLog();
   let frameNo = 0;
+  // The lab's per-step trace (playtest builds): Jay at every step of the game, not every frame of
+  // the screen, so a reading never misses a jump's top between two frames. Read and emptied by the lab.
+  const TRACE_MAX = 600;
+  const trace: { step: number; x: number; y: number; onGround: boolean }[] = [];
   let accumulator = 0;
   let last: number | null = null;
   let prev = { x: o.spawn.x, y: o.spawn.y };
@@ -475,6 +479,10 @@ export const startPlay = (o: PlayOptions) => {
         }
       }
       frameNo++;
+      if (import.meta.env.MODE === "playtest") {
+        trace.push({ step: frameNo, x: world.wizard.x, y: world.wizard.y, onGround: onGround(world.wizard) });
+        if (trace.length > TRACE_MAX) trace.shift();
+      }
     }
     const w = world.wizard;
     const now = simNow();
@@ -1021,6 +1029,8 @@ export const startPlay = (o: PlayOptions) => {
       if (timeScale !== 0) stepsDue = 0;
     },
     timeScale: (): number => timeScale,
+    /** The lab's trace since it last asked (playtest builds): Jay at each step, with the step's number. */
+    trace: () => trace.splice(0, trace.length),
     /** The camera's values (playtest builds: the lab's Settings sheet); the rest stay as they are. */
     setCamera: (change: Partial<CameraTuning>) => { cameraTuning = { ...(cameraTuning ?? CAMERA_TUNING), ...change }; },
     /** While time is stopped, the next frame lives one step of the game (1/60 s). */
