@@ -943,6 +943,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         // Everything that moves follows the lab's clock: the game, the grab cue, the hit effects.
         setTimeScale: (scale: number) => { play.setTimeScale(scale); const r = play.timeScale(); targeting.setCueRate(r); reactions.setRate(r); },
         timeScale: () => play.timeScale(),
+        labTrace: () => play.trace(),
         setCamera: (c: Partial<CameraTuning>) => play.setCamera(c),
         seeBehind: (on: boolean) => props.seeBehind(on),
         showPlane: (plane: DrawPlane, on: boolean) => props.showPlane(plane, on),

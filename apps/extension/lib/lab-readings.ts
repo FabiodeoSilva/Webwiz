@@ -147,3 +147,33 @@ export const decodeReadings = (text: string): Map<string, Readings> => {
   }
   return out;
 };
+
+/**
+ * What a section measured under other settings (owner, 2026-12-27): when a setting that moves Jay or
+ * the world changes, what was measured so far becomes its own set, labelled with the settings it
+ * was measured with (those not as shipped), and the readings start again. At most three a section.
+ */
+export type Earlier = { section: string; with: [string, string][]; r: Readings };
+const EARLIER_MAX = 3;
+export const archive = (earlier: readonly Earlier[], section: string, wth: readonly [string, string][], r: Readings): Earlier[] => {
+  if (!measured(r)) return [...earlier];
+  const out = [...earlier, { section, with: wth.map(([k, v]) => [k, v] as [string, string]), r: { ...r, speed: 0 } }];
+  const mine = out.filter((e) => e.section === section);
+  return mine.length > EARLIER_MAX ? out.filter((e) => e !== mine[0]) : out;
+};
+// `earlier=section|id~value!id~value|fields;…`, the fields as in `reads=`.
+const SETTING = /^[A-Za-z0-9.-]+$/;
+export const encodeEarlier = (earlier: readonly Earlier[]): string =>
+  earlier.map((e) => `${e.section}|${e.with.map(([k, v]) => `${k}~${v}`).join("!")}|${encodeReadings(new Map([["x", e.r]])).slice(2)}`).join(";");
+export const decodeEarlier = (text: string): Earlier[] => {
+  const out: Earlier[] = [];
+  for (const part of text.split(";")) {
+    const [section, wth, fields, ...rest] = part.split("|");
+    if (rest.length || section === undefined || wth === undefined || !fields || !SECTION_ID.test(section)) continue;
+    const pairs = wth === "" ? [] : wth.split("!").map((p) => p.split("~"));
+    if (pairs.some((p) => p.length !== 2 || !SETTING.test(p[0]!) || !SETTING.test(p[1]!))) continue;
+    const r = decodeReadings(`x:${fields}`).get("x");
+    if (r) out.push({ section, with: pairs as [string, string][], r });
+  }
+  return out;
+};

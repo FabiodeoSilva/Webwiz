@@ -149,3 +149,9 @@ The stages below carry this out; B1 to B3 come before L2's sliders.
   - every setting, with what ships beside a changed one;
   - Stats: the flag count, the visit's lowest fps and worst frame, the most bodies, asleep, moving, live words and drawn at once, and the window size;
   - the speed test, if it ran.
+
+## Readings that read true (part 1 of the readings plan, owner, 2026-12-27)
+
+- **Game time, not the screen's.** The game keeps, in playtest builds only, Jay's place at every step (`labTrace`). The lab times readings by step number × 1/60 s. Slow motion reads the same speed as full speed, and stopped time adds nothing. A jump's top can no longer fall between two screen frames.
+- **A set per settings.** When a setting that moves things changes (movement, the world, the density, the foes; not Jay's height, which only sets the metre), what each section measured becomes its own set. Each set is labelled with the settings it was measured under, and the readings start again. There are at most three sets a section, and they ride in the URL (`earlier=`). The report shows `measured (with …)` and `measured before (with …)`.
+- Next: part 2 (a reading for every check), then part 3 (expected beside measured, every try, a trace).

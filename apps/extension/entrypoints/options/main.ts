@@ -16,7 +16,7 @@ import { runSpeedTest, speedReport, speedVerdict } from "./speed-test";
 import { createRoomScale } from "../../lib/lab-measure";
 import { createLabSettings, pxPerMetreFor } from "../../lib/lab-settings";
 import { ENTRIES, SHEET, settingDefs, shown, type Entry } from "../../lib/lab-catalogue";
-import { createReadings, decodeReadings, encodeReadings, type Readings } from "../../lib/lab-readings";
+import { archive, createReadings, decodeEarlier, decodeReadings, encodeEarlier, encodeReadings, type Earlier, type Readings } from "../../lib/lab-readings";
 
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const t = (key: string) => browser.i18n.getMessage(key as never) || key;
@@ -68,6 +68,7 @@ const writeUrl = () => {
   if (flagged) url.searchParams.set("flags", flagged); else url.searchParams.delete("flags");
   const reads = readsParam();
   if (reads) url.searchParams.set("reads", reads); else url.searchParams.delete("reads");
+  if (earlierParam()) url.searchParams.set("earlier", earlierParam()); else url.searchParams.delete("earlier");
   history.replaceState(null, "", url.href);
 };
 document.documentElement.classList.toggle("quiet", settings.value("quiet") === "on");
@@ -340,6 +341,11 @@ const judgedIn = (c: Section) => checksOf(c).filter((_, i) => verdictOf(c, i) !=
 const recorders = new Map<ChamberId, ReturnType<typeof createReadings>>(CHAMBERS.map((c) => [c.id, createReadings()]));
 for (const [id, r] of decodeReadings(params.get("reads") ?? "")) recorders.get(id as ChamberId)?.seed(r);
 const readsParam = () => encodeReadings(new Map([...recorders].map(([id, r]) => [id, r.value()])));
+// What sections measured under other settings: kept as their own sets, in the URL too (`earlier=`).
+let earlier: Earlier[] = decodeEarlier(params.get("earlier") ?? "");
+const earlierParam = () => encodeEarlier(earlier);
+/** The lab's own clock: one step of the game, s (its readings count game time, not the screen's). */
+const STEP_S = 1 / 60;
 const readingsOf = (c: Section): Readings => recorders.get(c.id)!.value();
 const readingText = (id: ReadingId, r: Readings): string | null => {
   const ms = (px: number) => `${metres(px)} ${t("labUnitSpeed")}`;
@@ -356,15 +362,22 @@ const readingText = (id: ReadingId, r: Readings): string | null => {
 };
 /** Everything a section measured, its checks' readings or not: the report's stats line, when there is one. */
 const ALL_READINGS: ReadingId[] = ["topSpeed", "jump", "fall", "landing", "pieceSpeed", "freed", "refused", "fpsLow"];
-const measuredLine = (c: Section): string[] => {
-  const r = readingsOf(c);
+const readingParts = (r: Readings): string[] => {
   const parts = ALL_READINGS.flatMap((id) => {
     const v = readingText(id, r);
     return v === null || (id === "freed" && r.freed === 0) || (id === "refused" && r.refused === 0) ? [] : [`${t(`labRead_${id}`)} ${v}`];
   });
   if (r.jumps > 1) parts.push(tn("labReportJumps", r.jumps));
-  return parts.length ? [`   ${t("labReportMeasured")}: ${parts.join(" · ")}`] : [`   ${t("labReportMeasured")}: ${t("labReportNothing")}`];
+  return parts;
 };
+const measuredLine = (c: Section): string[] => {
+  const parts = readingParts(readingsOf(c));
+  const head = `   ${t("labReportMeasured")}${withText(measuredWith)}`;
+  return [parts.length ? `${head}: ${parts.join(" · ")}` : `${head}: ${t("labReportNothing")}`,
+    ...earlier.filter((e) => e.section === c.id).map((e) => `   ${t("labReportEarlier")}${withText(e.with) || ` (${t("labReportShippedAll")})`}: ${readingParts(e.r).join(" · ")}`)];
+};
+/** " (with Jump speed 700 px/s, Height 2.00 m)", or nothing with every setting as shipped. */
+const withText = (wth: readonly [string, string][]) => wth.length ? ` (${t("labReportWith")} ${wth.map(([id, v]) => `${settingName(id)} ${valueName(id, v)}`).join(", ")})` : "";
 const readingsLine = (c: Section, i: number) => {
   const k = checksOf(c)[i]!, r = readingsOf(c);
   return k.readings.map((id) => `${t(`labRead_${id}`)} ${readingText(id, r) ?? t("labNoReading")}`).join(" · ");
@@ -388,6 +401,7 @@ const go = (to: { chamber: ChamberId } | { article: true }) => {
   const flagged = glove?.param() ?? params.get("flags") ?? "";
   if (flagged) url.searchParams.set("flags", flagged);
   if (readsParam()) url.searchParams.set("reads", readsParam());
+  if (earlierParam()) url.searchParams.set("earlier", earlierParam());
   location.assign(url.href);
 };
 let here = startIndex;
@@ -716,8 +730,20 @@ const valueName = (id: string, v: string) => {
   if (id === "boxes" || id === "quiet" || id === "bugs" || id === "trails" || id === "tag") return t(v === "on" ? "labOn" : "labOff");
   return shown(e, v, pxPerMetre(), unitM);
 };
+/** Settings that change what the readings measure: movement, the world, the density, the foes. (Not Jay's height:
+ * it only sets the lab's metre, and the readings, kept in px, are shown in the metre in use.) */
+const moves = (id: string) => entryOf(id).field !== undefined || id === "density" || id === "bugs";
+const measuringWith = (): [string, string][] => settings.defs.flatMap((d) => moves(d.id) && settings.value(d.id) !== settings.shipped(d.id) ? [[d.id, settings.value(d.id)] as [string, string]] : []);
+let measuredWith = measuringWith();
 const apply = (id: string) => {
   const e = entryOf(id);
+  // A setting that moves things changed: what was measured so far becomes its own set, and the readings start again.
+  const nowWith = measuringWith();
+  if (JSON.stringify(nowWith) !== JSON.stringify(measuredWith)) {
+    for (const [section, rec] of recorders) { earlier = archive(earlier, section, measuredWith, rec.value()); rec.reset(); }
+    measuredWith = nowWith;
+    writeUrl();
+  }
   if (e.field) game()?.setTuning?.({ [e.field]: Number(settings.value(id)) });
   if (e.cam) game()?.setCamera?.({ [e.cam]: Number(settings.value(id)) });
   if (id === "density") game()?.setDensity(settings.value(id) as PlatformDensity);
@@ -1031,10 +1057,14 @@ const sample = (now: number) => {
     lastSample = now;
     trails.push(gameClock, s.props.props.flatMap((q) => q.at ? [{ obj: String(q.obj), x: q.at.x, y: q.at.y }] : []));
     drawTrails();
-    recorders.get(hereSection().id)!.push({
-      t: now / 1000,
-      jay: { x: s.wizard.x, y: s.wizard.y, onGround: s.wizard.onGround },
-      props: s.props.props.flatMap((q) => q.at ? [{ obj: String(q.obj), x: q.at.x, y: q.at.y }] : []),
+    // Every step of the game since the last frame, timed by the game (slow motion reads true, and
+    // stopped time adds nothing); the props ride on the step the frame shows.
+    const rec = recorders.get(hereSection().id)!, steps = current.labTrace?.() ?? [];
+    const loose = s.props.props.flatMap((q) => q.at ? [{ obj: String(q.obj), x: q.at.x, y: q.at.y }] : []);
+    for (const [n, j] of steps.entries()) rec.push({
+      t: j.step * STEP_S,
+      jay: { x: j.x, y: j.y, onGround: j.onGround },
+      props: n === steps.length - 1 ? loose : [],
       freed: p.freed, refused: p.aborted + s.props.capacityRefusals, fps,
     });
   }

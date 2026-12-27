@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createReadings, decodeReadings, encodeReadings, type Sample } from "../lib/lab-readings";
+import { archive, createReadings, decodeEarlier, decodeReadings, encodeEarlier, encodeReadings, type Earlier, type Sample } from "../lib/lab-readings";
 
 const at = (t: number, x: number, y: number, onGround: boolean, extra: Partial<Sample> = {}): Sample =>
   ({ t, jay: { x, y, onGround }, props: [], freed: 0, refused: 0, fps: 60, ...extra });
@@ -105,5 +105,24 @@ describe("the lab's readings", () => {
     // Try again clears what it carried too.
     r.reset();
     expect(r.value()).toMatchObject({ topSpeed: 0, jump: null, freed: 0, fpsLow: null });
+  });
+
+  it("keeps what was measured under other settings as its own set, labelled with them, in the URL", () => {
+    const r = { ...createReadings().value(), topSpeed: 321.4, jump: 30.5, jumps: 1 };
+    let earlier: Earlier[] = [];
+    earlier = archive(earlier, "moves", [["jumpSpeed", "700"], ["height", "2.00"]], r);
+    earlier = archive(earlier, "moves", [], { ...r, jump: 28 }); // measured with every setting as shipped
+    const back = decodeEarlier(encodeEarlier(earlier));
+    expect(back).toEqual([
+      { section: "moves", with: [["jumpSpeed", "700"], ["height", "2.00"]], r: expect.objectContaining({ topSpeed: 321.4, jump: 30.5 }) },
+      { section: "moves", with: [], r: expect.objectContaining({ jump: 28 }) },
+    ]);
+    // Nothing measured is not a set.
+    expect(archive([], "walls", [], createReadings().value())).toEqual([]);
+    // At most three a section: the oldest goes.
+    for (let i = 0; i < 4; i++) earlier = archive(earlier, "moves", [["jumpSpeed", String(600 + i)]], r);
+    expect(earlier.filter((e) => e.section === "moves").map((e) => e.with[0]?.[1])).toEqual(["601", "602", "603"]);
+    // Garbage is ignored, never a crash.
+    expect(decodeEarlier("x|y|z;;moves||1_2;moves|a~b!c|")).toEqual([]);
   });
 });
