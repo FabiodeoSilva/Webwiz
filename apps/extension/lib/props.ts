@@ -32,6 +32,7 @@ import { installCarry } from "./props/carry";
 import { installContact } from "./props/contact";
 import { installPublication } from "./props/publication";
 import { installRetirement } from "./props/retirement";
+import { installGloveHand } from "./props/glove-hand";
 
 export { LOCAL_OBJECT_PREFIX, MAX_DRAWN_PROPS, itemLook, itemName } from "./props/host";
 export type { GrabRecord, LinkProp, Press, PropFrom, PropObserver, PropPhase, PropsOptions, PropsStatus } from "./props/host";
@@ -43,6 +44,8 @@ export const createProps = (o: PropsOptions) => {
   installContact(host, o);
   installPublication(host, o);
   installRetirement(host, o);
+  // The lab's glove as a hand (G2): playtest builds only, so the release build drops the module.
+  const gloveHand = import.meta.env.MODE === "playtest" && o.gloveRoom ? installGloveHand(host, o, o.gloveRoom) : null;
   /** Counts layout changes (a new level, a page change that can move words, a text change): see `preview`. */
   let layoutEpoch = 0;
   let previewMemo: { key: string; reading: Reading; box: PageBox | null } | null = null;
@@ -80,7 +83,7 @@ export const createProps = (o: PropsOptions) => {
         }
         host.pieces.newEpoch(host.physics);
         const loose = [...host.props.values()].filter((p) => p.piece && p.body !== null);
-        const going = healOnEpoch(loose.map((p) => ({ key: p, held: host.cohortOf(p).some((q) => q.phase === "carried") })));
+        const going = healOnEpoch(loose.map((p) => ({ key: p, held: host.cohortOf(p).some((q) => q.phase === "carried" || q.gloved === true) }))); // in Jay's hand or the lab's glove (G2)
         host.tx({ tx: "epoch", epoch: host.levels - 1, kept: loose.filter((p) => !going.includes(p)).map((p) => p.obj) });
         host.restoreMatter(going, "epoch");
       }
@@ -410,6 +413,7 @@ export const createProps = (o: PropsOptions) => {
           plane: s ? s.plane : null,
           dormant: s?.dormant === true,
           sleeping: s?.sleeping === true,
+          hinged: p.body !== null && host.physics?.hinge(p.body) != null,
           size: { ...p.size },
           chars: p.piece ? (p.atoms ?? []).reduce((n, a) => n + graphemeStarts(a.word.snapshot.text ?? "").length, 0) : p.snapshot.text ? graphemeStarts(p.snapshot.text).length : 0,
           atoms: p.piece ? (p.atoms ?? []).length : 0,
@@ -455,6 +459,8 @@ export const createProps = (o: PropsOptions) => {
     seeBehind: (on: boolean) => host.planes.seeBehind(on),
     /** Playtest builds (the lab's planes stack): one plane's drawings hidden or shown. */
     showPlane: (plane: DrawPlane, on: boolean) => host.planes.showPlane(plane, on),
+    /** The lab's glove (G2, playtest builds): take, pull and let go; null elsewhere. */
+    glove: gloveHand,
     dispose() {
       o.doc.removeEventListener("scroll", host.innerScroll, { capture: true });
       host.disposed = true;

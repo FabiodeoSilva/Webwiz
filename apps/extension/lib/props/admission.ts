@@ -70,7 +70,7 @@ export const installAdmission = (host: Host, o: PropsOptions): void => {
     // Candidates from the broadphase (P2 A3), 2 px around the point, in body order; then the exact test.
     const near = new Set(host.geometry.bodiesIn({ x: x - 2, y: y - 2, w: 4, h: 4 }));
     for (const p of host.props.values()) {
-      if (p.body === null || !near.has(p.body)) continue;
+      if (p.body === null || !near.has(p.body) || p.gloved) continue; // in the lab's glove: not his to take
       if (p.phase !== "resting" && !(p.phase === "flying" && host.physics.fixtureBody(p.body))) continue;
       const s = host.physics.prop(p.body);
       if (p.phase === "flying" && Math.hypot(s.vx,s.vy) > 180) continue;
@@ -298,6 +298,7 @@ export const installAdmission = (host: Host, o: PropsOptions): void => {
         return;
       }
       prop.ownership = res.data.ownership;
+      delete prop.room; // his again: it settles through the game's own room
       host.tx({ tx: "grant", obj: prop.obj, outcome: "granted", ownership: res.data.ownership, pending: pendingOf(host) });
       if (first) {
         const p = host.ensurePhysics();

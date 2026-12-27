@@ -6,7 +6,7 @@ import { blockExtents, createClassifier, graphemeStarts, readPage, type BlockExt
 import { DEFAULT_JAY_MATTER, MAX_SLOPE_DEG, PLANE_LOOK, type GrabGranularity, type JayMatter, type PiecePhysics, type PropPhysics } from "@webwiz/content";
 import { type BlockRef, blockRef, codePointStart, seededRng, type Anchor, type GrabGranted, type Heal, type Item, type ObjectId, type PageRef, type PropSnapshot, type Res, type Rest, type RoomAuthority, type SavedSource, type Settle, type Throw as ThrowMsg } from "@webwiz/protocol";
 import { type BakedIsland, createDebrisRenderer, createPlaneStage, type DocumentLayer, type PlaneStage, type PageBox, type PageLook, type PropLook, type PropView, type DebrisStats, type DebrisViewport } from "@webwiz/render";
-import { DEFAULT_DORMANCY, createPhysics, gravityField, type ClassifierRule, type Plane, type FractureGate, type Hit, type Hitter, type Level, type Physics, type Platform, type PropSurface, type Solid, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
+import { DEFAULT_DORMANCY, createPhysics, gravityField, installGlove, type ClassifierRule, type Plane, type FractureGate, type Hit, type Hitter, type Level, type Physics, type Platform, type PropSurface, type Solid, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
 import { createHoles, type HolesStatus } from "../holes";
 import { createGeometry, type GeometryQuery } from "../geometry";
 import { createGrabHistory, type GrabRecord } from "../grab-history";
@@ -120,6 +120,10 @@ export type Prop = {
   /** As an item (Section 7.1): kept through links, so it arrives as the same item. */
   item: { id: string; acquiredAt: number; source: SavedSource | null };
   body: number | null;
+  /** The lab's glove holds it (G2, playtest builds): no settling while it does. */
+  gloved?: boolean;
+  /** The room that last granted it, when it isn't the game's own (the lab's glove, G2). */
+  room?: RoomAuthority;
   view: PropView | null;
   /** The hole it left (ADR-023), from the grab's grant until it heals. */
   hole: number | null;
@@ -176,6 +180,8 @@ export type PropsStatus = {
     dormant: boolean;
     /** Asleep in the solver (no work this frame). */
     sleeping: boolean;
+    /** Still hung from its line by a hinge (B2): loose, but not free. */
+    hinged: boolean;
     size: { w: number; h: number };
     chars: number;
     /** Words in it: a live piece's count, 0 for anything else. */
@@ -219,6 +225,8 @@ export type PropsOptions = {
   root: Element;
   layer: DocumentLayer;
   room: RoomAuthority;
+  /** The lab's glove, a second holder (G2): playtest builds only. */
+  gloveRoom?: RoomAuthority;
   rules: readonly ClassifierRule[];
   physics: PropPhysics;
   /** Live pieces (P1); without them, no word is live. */
@@ -541,7 +549,9 @@ export const createHost = (o: PropsOptions): Host => {
   host.ensurePhysics = (): Physics | null => {
     if (!host.physics && host.level) {
       // The game's one field until spells use the others (P2 A5): gravity, the wizard's.
-      host.physics = createPhysics({ level: host.level, physics: o.physics, gravityPx: o.gravityPx, fields: [gravityField(o.gravityPx)], rng: seededRng(1), jay: host.jayMatter, maxSlopeDeg: MAX_SLOPE_DEG, ...(o.pieces ? { pieces: o.pieces } : {}) });
+      host.physics = createPhysics({ level: host.level, physics: o.physics, gravityPx: o.gravityPx, fields: [gravityField(o.gravityPx)], rng: seededRng(1), jay: host.jayMatter, maxSlopeDeg: MAX_SLOPE_DEG, ...(o.pieces ? { pieces: o.pieces } : {}),
+        // The lab's glove (G2): its joint only in playtest builds; the release build drops the module.
+        ...(import.meta.env.MODE === "playtest" ? { glove: installGlove } : {}) });
       // ADR-030: sleeping loose matter gives up its bodies (in release since the owner's 2026-12-24 decision).
       if (o.pieces) host.physics.setDormancy({ ...DEFAULT_DORMANCY, maxDormantAtoms: host.dormantCap });
     }

@@ -21,6 +21,7 @@
 // statics, admission, publication, retirement, contact, bodies and structure. This file
 // wires them and is the API the engine uses.
 import { PX_PER_M } from "./matter.js";
+import type { GloveApi } from "./physics/glove.js";
 import { initHost, installHost, type Host, px, type PropState, type Hit, type MatterState, type PieceEvent, type PhysicsOptions } from "./physics/host.js";
 import { installStatics } from "./physics/statics.js";
 import { installAdmission } from "./physics/admission.js";
@@ -42,7 +43,9 @@ export { PX_PER_M } from "./matter.js";
 export { MAX_HITS, HIT_REPEAT_STEPS } from "./physics/host.js";
 export type { PropMode, PropState, Hit, PropMatter, NewProp, NewAtom, AtomState, MatterState, PieceEvent, StrikeRecord, StrikeResult, PhysicsOptions, FractureGate } from "./physics/host.js";
 
-export const createPhysics = (opts: PhysicsOptions) => {
+export { GLOVE_MARKER, installGlove, type GloveApi } from "./physics/glove.js";
+
+export const createPhysics = (opts: PhysicsOptions & { glove?: (host: Host) => GloveApi }) => {
   const host = {} as Host;
   installHost(host, opts);
   installStatics(host, opts);
@@ -60,7 +63,10 @@ export const createPhysics = (opts: PhysicsOptions) => {
   installPlanes(host);
   installBoot(host, opts);
   initHost(host, opts);
+  const glove = opts.glove ? opts.glove(host) : null;
   return {
+    /** The lab's glove (G2): only in builds that pass `installGlove` in; null otherwise. */
+    glove,
     setLevel: host.setLevel,
     addProp: host.addProp,
     supports: host.supports,

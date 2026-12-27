@@ -343,6 +343,8 @@ export type Host = {
   overload: Map<string, number>;
   bearOnPage: () => void;
   jay: Body | null;
+  /** The lab's glove (G2), when the build passed it in: its target for this step. */
+  gloveStep?: () => void;
   /** ADR-030 (dormancy.ts): off (null) until the host sets the options. */
   dormancy: DormancyOptions | null;
   initDormancy: () => void;
@@ -427,6 +429,7 @@ export const installHost = (host: Host, opts: PhysicsOptions): void => {
     host.jayImpulses.clear();
     host.applyFields(); // forces for this step: Planck clears them after
     host.applyJayLoad();
+    host.gloveStep?.();
     host.bearOnPage();
     host.jayLoad = null;
     host.world.step(FIXED_DT, VELOCITY_ITERATIONS, POSITION_ITERATIONS);

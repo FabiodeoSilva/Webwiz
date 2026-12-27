@@ -429,6 +429,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       root: contentRoot(doc) as Element,
       layer,
       room,
+      // The lab's glove, a second holder on the same room (G2): playtest builds only, session-only.
+      ...(import.meta.env.MODE === "playtest" ? { gloveRoom: withLatency(localRoom.as("lab-glove"), { latencyMs, delay: (ms) => new Promise<void>((resolve) => win.setTimeout(resolve, ms)) }) } : {}),
       rules: CLASSIFIER_RULES,
       // B4's measurement builds raise the body limit to the load they measure (0 elsewhere).
       physics: __BENCH_CAPACITY__ ? { ...DEFAULT_PROP_PHYSICS, maxDynamicProps: Math.max(DEFAULT_PROP_PHYSICS.maxDynamicProps, __BENCH_CAPACITY__ + 10) } : DEFAULT_PROP_PHYSICS,
@@ -945,6 +947,11 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         seeBehind: (on: boolean) => props.seeBehind(on),
         showPlane: (plane: DrawPlane, on: boolean) => props.showPlane(plane, on),
         layerHosts: () => [layer.host, screen.host],
+        // The lab's glove as a hand (G2): document px; the joint follows on the game's own steps.
+        gloveTake: (x: number, y: number) => props.glove?.take(x, y) ?? "none",
+        gloveTo: (x: number, y: number) => props.glove?.to(x, y),
+        gloveLetGo: () => props.glove?.letGo(),
+        gloveHeld: () => props.glove?.held() ?? null,
         stepFrame: () => { play.stepFrame(); targeting.stepCue(1000 / 60); reactions.step(1000 / 60); },
         jayAngles: () => { const a = jay.look.angles(); return a && jay.frame ? { ...a, motion: jay.frame.motion } : null; },
         jayAt: (clientX: number, clientY: number) => {

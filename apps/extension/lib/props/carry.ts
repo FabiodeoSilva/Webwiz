@@ -121,7 +121,7 @@ export const installCarry = (host: Host, o: PropsOptions): void => {
     }
     prop.phase = "settling";
     const msg: Settle = { obj: prop.obj, ownership: prop.ownership, rest: host.restOf(prop) };
-    void o.room.settle(msg).then((res) => {
+    void (prop.room ?? o.room).settle(msg).then((res) => {
       if (!host.live(prop) || prop.phase !== "settling") return;
       prop.phase = res.ok ? "resting" : "flying";
       prop.restSteps = 0;
