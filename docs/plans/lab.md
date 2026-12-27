@@ -114,6 +114,12 @@ The stages below carry this out; B1 to B3 come before L2's sliders.
 - A choice with worded options ("Through holes · Seen whole") takes a line of its own on the Settings sheet; beside its value it overlapped.
 - A hit's spark is larger and brighter: full for the first third of its 0.3 s, then fading as it grows (at 0.2 s, fading from the start, it couldn't be seen).
 
+### The speed test (owner, 2026-12-27: "It's still very slow. It's 30 frames per second")
+
+- **Test speed**, in the meter, runs on the owner's own machine (the cloud machine that builds the lab has no graphics card and runs it at 60): eight passes of 2 s, each with one part of the scene off (the sky; its twinkle and wind; Jay, the words and the cue; the HUD; the panels; glows and shadows), then nothing of ours drawn. Each gives fps, the share of frames over 20 ms, and the game's own work per frame.
+- The verdict: at 55 fps or more, nothing to find; slow with nothing of ours drawn, the browser or the machine holds the page there (Chrome's Energy Saver caps pages at 30 fps); else the part whose absence gains most, or a cost spread out. Copy puts the lines on the clipboard to paste back; they hold the window's size, pixel ratio and core count, nothing of a page or a person.
+- It changes only what's drawn, for the test's 16 s, and puts it all back (`e2e/playtest.spec.ts`; the playtest-only `layerHosts` gives it the game's two layers).
+
 ## Rules this keeps
 
 - The game reads only `.mw-parser-output`; the backdrop and the instruments sit outside it, and the instruments are appended after the game's layers so they stay on top.

@@ -552,3 +552,28 @@ test("the grab cue picker opens with a mouse click on the article, and the game 
   await page.keyboard.press("Enter");
   await expect.poll(cue).toBe("liquid");
 });
+
+test("the lab's speed test: each part of the scene off in turn, a verdict to copy, and everything back as it was", async ({ context, serviceWorker }) => {
+  // Owner, 2026-12-27: "It's still very slow. It's 30 frames per second" (measured on their machine, not ours).
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  type G = import("../lib/game-instance").GameInstance;
+  await page.goto(`chrome-extension://${new URL(serviceWorker.url()).host}/options.html`);
+  await expect.poll(() => page.evaluate(() => { const s = (globalThis as unknown as { __webwizGame?: G }).__webwizGame?.status(); return !!s && s.scan.scanned === s.scan.total && s.scan.total > 0; }), { timeout: 15_000 }).toBe(true);
+  await page.locator("#speed-test").click();
+  await expect(page.locator("#speed-card")).toContainText("Testing");
+  await expect(page.locator("#speed-card pre")).toContainText("Nothing of ours drawn", { timeout: 30_000 });
+  const lines = (await page.locator("#speed-card pre").textContent())!.split("\n");
+  expect(lines).toHaveLength(10); // the machine, eight passes, the verdict
+  for (const l of lines.slice(1, 9)) expect(l).toMatch(/\d+ fps · +\d+% slow frames · game \d+(\.\d)? ms$/);
+  expect(lines[9]).toMatch(/fps/);
+  await expect(page.locator(".speed-verdict")).toHaveText(lines[9]!);
+  // Put back: the sky drawn, the game's layers shown, no style of the test left.
+  await expect(page.locator("svg.sky")).toBeVisible();
+  expect(await page.evaluate(() => (globalThis as unknown as { __webwizGame: G }).__webwizGame.layerHosts!().map((h) => getComputedStyle(h).visibility))).toEqual(["visible", "visible"]);
+  expect(await page.evaluate(() => [...document.head.querySelectorAll("style")].some((s) => (s.textContent ?? "").includes("display: none !important")))).toBe(false);
+  await page.locator(".speed-close").click();
+  await expect(page.locator("#speed-card")).toBeHidden();
+  await page.close();
+});
+

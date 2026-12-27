@@ -12,6 +12,7 @@ import { renderMoon, renderSky } from "../../lib/lab-sky";
 import { createBoxes, type Box } from "../../lib/lab-boxes";
 import { createTrails, headingDeg } from "../../lib/lab-trails";
 import { mountPlanesStack } from "./planes-stack";
+import { runSpeedTest, speedReport, speedVerdict } from "./speed-test";
 import { createRoomScale } from "../../lib/lab-measure";
 import { createLabSettings, pxPerMetreFor } from "../../lib/lab-settings";
 import { ENTRIES, SHEET, settingDefs, shown, type Entry } from "../../lib/lab-catalogue";
@@ -877,15 +878,54 @@ let frameWorst = 0, frameWindow = 0, frameWindowSince = performance.now();
 const meter = document.createElement("div");
 meter.id = "meter";
 meter.className = "meter";
-meter.setAttribute("aria-hidden", "true");
+const meterRead = document.createElement("span");
+meterRead.className = "meter-read";
+meterRead.setAttribute("aria-hidden", "true");
+// The speed test, beside the numbers it explains (speed-test.ts).
+const speedButton = document.createElement("button");
+speedButton.type = "button";
+speedButton.id = "speed-test";
+speedButton.className = "meter-test";
+speedButton.textContent = t("labSpeedRun");
+meter.append(meterRead, speedButton);
 document.documentElement.append(meter);
+const speedCard = document.createElement("div");
+speedCard.id = "speed-card";
+speedCard.className = "speed-card";
+speedCard.hidden = true;
+document.documentElement.append(speedCard);
+let speedText = "";
+speedButton.addEventListener("click", async () => {
+  if (speedButton.disabled || !game()) return;
+  speedButton.disabled = true;
+  speedButton.blur();
+  speedCard.hidden = false;
+  const said = document.createElement("p");
+  speedCard.replaceChildren(said);
+  const results = await runSpeedTest(game, (i, of) => { said.textContent = t("labSpeedRunning").replace("{i}", String(i)).replace("{of}", String(of)); });
+  const v = speedVerdict(results);
+  const verdict = t(v.key).replace("{fps}", String(v.fps)).replace("{gain}", String(v.gain ?? 0)).replace("{part}", v.part ? t(`labSpeed_${v.part}`) : "");
+  speedText = `${speedReport(results, t)}\n${verdict}`;
+  const pre = document.createElement("pre");
+  pre.textContent = speedText;
+  const copy = button("speed-copy", t("labSpeedCopy"), () => {
+    void navigator.clipboard.writeText(speedText).then(() => { copy.textContent = t("labSpeedCopied"); });
+  });
+  const close = button("speed-close", "×", () => { speedCard.hidden = true; });
+  close.setAttribute("aria-label", t("labSpeedClose"));
+  const head = document.createElement("p");
+  head.className = "speed-verdict";
+  head.textContent = verdict;
+  speedCard.replaceChildren(close, head, pre, copy);
+  speedButton.disabled = false;
+});
 const METER_FPS_LOW = 50; // the frame-budget gate's floor
 const drawMeter = (s: ReturnType<GameInstance["status"]> | null) => {
   if (!s) { meter.hidden = true; return; }
   meter.hidden = false;
   const d = s.props.dormancy, moving = s.props.props.filter((q) => q.at).length;
   const part = (n: string | number, key: string, cls = "") => { const e = document.createElement("span"); if (cls) e.className = cls; e.textContent = `${n} ${t(key)}`; return e; };
-  meter.replaceChildren(
+  meterRead.replaceChildren(
     part(fps, "labMeter_fps", fps < METER_FPS_LOW ? "low" : ""),
     part(`${frameWorst.toFixed(1)} ms`, "labMeter_frame", frameWorst > 1000 / METER_FPS_LOW ? "low" : ""),
     part(d.bodies, "labMeter_bodies"),

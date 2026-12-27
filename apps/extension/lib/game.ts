@@ -944,6 +944,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         setCamera: (c: Partial<CameraTuning>) => play.setCamera(c),
         seeBehind: (on: boolean) => props.seeBehind(on),
         showPlane: (plane: DrawPlane, on: boolean) => props.showPlane(plane, on),
+        layerHosts: () => [layer.host, screen.host],
         stepFrame: () => { play.stepFrame(); targeting.stepCue(1000 / 60); reactions.step(1000 / 60); },
         jayAngles: () => { const a = jay.look.angles(); return a && jay.frame ? { ...a, motion: jay.frame.motion } : null; },
         jayAt: (clientX: number, clientY: number) => {

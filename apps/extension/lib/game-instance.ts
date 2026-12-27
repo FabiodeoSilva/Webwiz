@@ -52,6 +52,8 @@ export type GameInstance = {
   seeBehind?(on: boolean): void;
   /** Hides or shows one plane's drawings (playtest builds: the lab's planes stack). */
   showPlane?(plane: DrawPlane, on: boolean): void;
+  /** The hosts of the game's two layers, the document's then the screen's (playtest builds: the lab's speed test hides them). */
+  layerHosts?(): readonly HTMLElement[];
   /** While time is stopped, lives one step of the game (1/60 s) on the next frame. */
   stepFrame?(): void;
   /** The part of Jay drawn at a point (client px), deepest first, with his motion and how far into it; null where he isn't. */
