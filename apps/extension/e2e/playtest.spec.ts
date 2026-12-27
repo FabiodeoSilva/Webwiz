@@ -119,8 +119,9 @@ test("the private physics lab: one walk of sections, checks on the sky, the glas
   expect(beacon.y + beacon.height).toBeGreaterThan(floor + 24 + 100); // below the sand (ROOM.floorThickness)
   expect(beacon.y).toBeLessThan(floor - 400); // and up into the night
   await expect(page.locator(".skylist[data-section=moves] .sky-method")).toHaveText("Hold D across the open sand; the top speed is recorded.");
-  // The checks quote what the settings in use say: at 1.75 m, a held jump of 720 px/s against 2,200 px/s² rises 0.94 m.
-  await expect(page.locator(".skylist[data-section=moves] li").nth(2).locator(".t")).toHaveText("A held jump rises 0.94 m");
+  // The checks quote what the settings in use say: at 1.75 m, a held jump of 720 px/s against 2,200 px/s²
+  // rises 0.94 m smooth, 0.89 m as the game steps it (60 a second).
+  await expect(page.locator(".skylist[data-section=moves] li").nth(2).locator(".t")).toHaveText("A held jump rises 0.89 m");
   expect(await page.locator("#hitboxes rect").count()).toBeGreaterThanOrEqual(5);
   await expect(page.locator(".furniture-note[data-of=plinth]")).toHaveText(/^plinth · \d\.\d\d m$/);
   await expect(page.locator(".sky .constellation")).toHaveCount(sections);
@@ -140,8 +141,9 @@ test("the private physics lab: one walk of sections, checks on the sky, the glas
   await page.waitForTimeout(700);
   await page.keyboard.up("w");
   const rise = page.locator(".skylist[data-section=moves] li").nth(2).locator(".r");
-  await expect(rise).toHaveText(/^rise \d\.\d\d m$/, { timeout: 5000 });
-  expect(Math.abs(Number(/(\d\.\d\d)/.exec((await rise.textContent())!)![1]) - 0.94)).toBeLessThan(0.05);
+  // Beside it, what the lab suggests from it: within 5% of what the settings say.
+  await expect(rise).toHaveText(/^rise \d\.\d\d m · suggests ✓ \(\d\.\d\d m of 0\.89 m, [+−±]\d%\)$/, { timeout: 5000 });
+  expect(Math.abs(Number(/(\d\.\d\d)/.exec((await rise.textContent())!)![1]) - 0.89)).toBeLessThan(0.02);
   // Pass by a click on the sky: the check is struck through, the URL carries it, the sheet agrees.
   await page.locator(".skylist[data-section=moves] li").nth(2).locator(".j.pass").click();
   await expect(page.locator(".skylist[data-section=moves] li").nth(2)).toHaveClass(/done/);
@@ -211,7 +213,7 @@ test("the private physics lab: one walk of sections, checks on the sky, the glas
   expect(text).toMatch(/\nStats\n {3}0 flags\n {3}lowest fps \d+ · worst frame \d+\.\d ms\n {3}most at once: \d+ bodies/);
   expect(text).toContain("Proposed defaults\n   Height: 1.75 m → 2.00 m\n   Grab cue: All in one → Fireflies");
   // The verdict and its reading, side by side, both at the height in use (2 m: 110 px a metre).
-  expect(text).toMatch(/✓ A held jump rises 1\.07 m — rise \d\.\d\d m/);
+  expect(text).toMatch(/✓ A held jump rises 1\.02 m — rise \d\.\d\d m · suggests [✓✗]/); // at 2.00 m: 1.07 m smooth, 1.02 m as stepped
   expect(text).toContain("· He walks at 2.00 m/s, and runs at 2.64 m/s once D is held for 0.40 s (not tried) — top speed –");
   // A movement value goes to the game at once, and the checks quote it.
   await page.locator(".itab[data-tab=jay]").click();
@@ -249,7 +251,7 @@ test("the private physics lab: one walk of sections, checks on the sky, the glas
   await page.keyboard.down("d");
   await expect.poll(async () => (await status())?.wizard.x ?? before).toBeGreaterThan(before + 4);
   await page.keyboard.up("d");
-  await expect(page.locator(".skylist[data-section=moves] li").first().locator(".r")).toHaveText(/^top speed \d\.\d\d m\/s$/);
+  await expect(page.locator(".skylist[data-section=moves] li").first().locator(".r")).toHaveText(/^top speed \d\.\d\d m\/s( · suggests [✓✗] \(\d\.\d\d m\/s of \d\.\d\d m\/s, [+−±]\d+%\))?$/); // a short walk: the run's verdict may not be in yet
 
   // A section from the list: the page reloads with Jay at its beacon; the settings and verdicts ride along.
   await page.locator("#rooms li").nth(2).locator("button").click();

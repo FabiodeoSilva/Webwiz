@@ -58,7 +58,16 @@ export type Readings = {
   moved: number;
   /** Loose pieces per script, and the smallest of each, in characters. */
   scripts: Record<"latin" | "arabic" | "cjk", ScriptCount>;
+  /** The last five of each event (owner, 2026-12-27): one lucky jump doesn't hide four short ones. */
+  tries: Tries;
+  /** The last jump, every 0.1 s: his height above where he left the ground, px (a small trace of it). */
+  jumpTrace: number[];
 };
+export const TRY_KINDS = ["jump", "wallKick", "hang", "fall"] as const;
+export type Tries = Record<(typeof TRY_KINDS)[number], number[]>;
+const TRIES_KEPT = 5;
+const noTries = (): Tries => ({ jump: [], wallKick: [], hang: [], fall: [] });
+const cloneTries = (t: Tries): Tries => ({ jump: [...t.jump], wallKick: [...t.wallKick], hang: [...t.hang], fall: [...t.fall] });
 
 /** The window Jay's speed is read over, s. */
 const WINDOW = 0.15;
@@ -68,11 +77,13 @@ const TELEPORT = 8000;
 const MIN_RISE = 2;
 /** What breaks this soon after a landing is the landing's, s. */
 const LANDING_S = 0.5;
+/** The jump trace: a point every 0.1 s, at most 40 of them (4 s in the air). */
+const TRACE_S = 0.1, TRACE_MAX = 40;
 const noScripts = (): Readings["scripts"] => ({ latin: { n: 0, min: null }, arabic: { n: 0, min: null }, cjk: { n: 0, min: null } });
 
 export const createReadings = () => {
   let history: { t: number; x: number; y: number }[] = [];
-  let air: { takeoff: number; top: number } | null = null;
+  let air: { takeoff: number; top: number; trace: number[]; traced: number } | null = null;
   let last: Sample | null = null;
   let base: { freed: number; refused: number } | null = null;
   /** What an earlier run of this section measured (carried in the URL across a reset): kept until beaten. */
@@ -83,11 +94,12 @@ export const createReadings = () => {
   const wasHinged = new Set<string>();
   const counted = new Set<string>(); // pieces counted by script
   let kick: { takeoff: number; top: number } | null = null;
-  let hangFrom: number | null = null;
+  let hangFrom: number | null = null, hangLast = 0;
   let landed: { t: number; freed: number } | null = null;
   let v: Readings;
   const blank = (): Readings => ({ speed: 0, topSpeed: 0, jump: null, jumps: 0, fall: null, landing: null, pieceSpeed: 0, freed: 0, refused: 0, fpsLow: null,
-    crouchH: null, wallSlide: 0, wallKick: null, hang: null, swing: 0, settle: null, unhooked: 0, landingFreed: null, moved: 0, scripts: noScripts() });
+    crouchH: null, wallSlide: 0, wallKick: null, hang: null, swing: 0, settle: null, unhooked: 0, landingFreed: null, moved: 0, scripts: noScripts(), tries: noTries(), jumpTrace: [] });
+  const tried = (kind: keyof Tries, n: number) => { const list = v.tries[kind]; list.push(n); if (list.length > TRIES_KEPT) list.shift(); };
   v = blank();
 
   const push = (s: Sample) => {
@@ -107,12 +119,16 @@ export const createReadings = () => {
       v.speed = s.t > first.t ? Math.abs(j.x - first.x) / (s.t - first.t) : 0;
       if (j.onGround) v.topSpeed = Math.max(v.topSpeed, v.speed);
       const wasGround = last?.jay?.onGround ?? true;
-      if (wasGround && !j.onGround) air = { takeoff: last?.jay?.y ?? j.y, top: Math.min(last?.jay?.y ?? j.y, j.y) };
-      else if (air && !j.onGround) air.top = Math.min(air.top, j.y);
+      if (wasGround && !j.onGround) { const from = last?.jay?.y ?? j.y; air = { takeoff: from, top: Math.min(from, j.y), trace: [0, from - j.y], traced: s.t }; }
+      else if (air && !j.onGround) {
+        air.top = Math.min(air.top, j.y);
+        if (s.t - air.traced >= TRACE_S - 1e-9 && air.trace.length < TRACE_MAX) { air.trace.push(air.takeoff - j.y); air.traced = s.t; }
+      }
       else if (air && j.onGround) {
         const rise = air.takeoff - air.top;
-        if (rise >= MIN_RISE) { v.jump = rise; v.jumps++; }
+        if (rise >= MIN_RISE) { v.jump = rise; v.jumps++; tried("jump", rise); v.jumpTrace = [...air.trace, air.takeoff - j.y]; }
         v.fall = j.y - air.top;
+        tried("fall", v.fall);
         const before = last?.jay;
         v.landing = before && last && s.t > last.t ? Math.max(0, (j.y - before.y) / (s.t - last.t)) : null;
         air = null;
@@ -130,10 +146,10 @@ export const createReadings = () => {
       // A kick off a wall: from where he left it to the top, until he touches something again.
       if (before === "wall" && contact === "air" && prev) kick = { takeoff: prev.y, top: Math.min(prev.y, j.y) };
       else if (kick && contact === "air") kick.top = Math.min(kick.top, j.y);
-      else if (kick) { const rise = kick.takeoff - kick.top; if (rise >= MIN_RISE) v.wallKick = rise; kick = null; }
+      else if (kick) { const rise = kick.takeoff - kick.top; if (rise >= MIN_RISE) { v.wallKick = rise; tried("wallKick", rise); } kick = null; }
       // A hang: from the first step on the ledge to the last.
-      if (contact === "ledge") { hangFrom ??= s.t; v.hang = Math.max(v.hang ?? 0, s.t - hangFrom); }
-      else hangFrom = null;
+      if (contact === "ledge") { hangFrom ??= s.t; hangLast = s.t; v.hang = Math.max(v.hang ?? 0, s.t - hangFrom); }
+      else if (hangFrom !== null) { tried("hang", hangLast - hangFrom); hangFrom = null; }
       // A landing: what breaks in the next half second is its own.
       if (before !== null && before !== "ground" && contact === "ground") { landed = { t: s.t, freed: s.freed }; v.landingFreed ??= 0; }
       if (landed && s.t - landed.t <= LANDING_S) v.landingFreed = Math.max(v.landingFreed ?? 0, s.freed - landed.freed);
@@ -166,11 +182,11 @@ export const createReadings = () => {
 
   return {
     push,
-    value: (): Readings => ({ ...v, scripts: { latin: { ...v.scripts.latin }, arabic: { ...v.scripts.arabic }, cjk: { ...v.scripts.cjk } } }),
+    value: (): Readings => ({ ...v, tries: cloneTries(v.tries), jumpTrace: [...v.jumpTrace], scripts: { latin: { ...v.scripts.latin }, arabic: { ...v.scripts.arabic }, cjk: { ...v.scripts.cjk } } }),
     /** Goes on from what an earlier run measured (the URL, after a reset): the best and the last stay until beaten or replaced. */
     seed: (r: Partial<Readings>) => {
       const sc = r.scripts ?? noScripts();
-      v = { ...blank(), ...r, speed: 0, scripts: { latin: { ...sc.latin }, arabic: { ...sc.arabic }, cjk: { ...sc.cjk } } };
+      v = { ...blank(), ...r, speed: 0, tries: cloneTries(r.tries ?? noTries()), jumpTrace: [...(r.jumpTrace ?? [])], scripts: { latin: { ...sc.latin }, arabic: { ...sc.arabic }, cjk: { ...sc.cjk } } };
       carried = { freed: v.freed, refused: v.refused };
       base = null;
     },
@@ -205,7 +221,7 @@ const flat = (r: Readings): Flat => {
   return out as Flat;
 };
 const unflat = (x: Flat): Readings => {
-  const r: Record<string, unknown> = { speed: 0, scripts: noScripts() };
+  const r: Record<string, unknown> = { speed: 0, scripts: noScripts(), tries: noTries(), jumpTrace: [] };
   for (const f of FIELDS) {
     const m = /^(latin|arabic|cjk)(N|Min)$/.exec(f);
     if (!m) r[f] = x[f];
@@ -253,7 +269,7 @@ export type Earlier = { section: string; with: [string, string][]; r: Readings }
 const EARLIER_MAX = 3;
 export const archive = (earlier: readonly Earlier[], section: string, wth: readonly [string, string][], r: Readings): Earlier[] => {
   if (!measured(r)) return [...earlier];
-  const out = [...earlier, { section, with: wth.map(([k, v]) => [k, v] as [string, string]), r: { ...r, speed: 0 } }];
+  const out = [...earlier, { section, with: wth.map(([k, v]) => [k, v] as [string, string]), r: { ...r, speed: 0, tries: noTries(), jumpTrace: [] } }];
   const mine = out.filter((e) => e.section === section);
   return mine.length > EARLIER_MAX ? out.filter((e) => e !== mine[0]) : out;
 };
@@ -270,6 +286,30 @@ export const decodeEarlier = (text: string): Earlier[] => {
     if (pairs.some((p) => p.length !== 2 || !SETTING.test(p[0]!) || !SETTING.test(p[1]!))) continue;
     const r = decodeReadings(`x:${fields}`).get("x");
     if (r) out.push({ section, with: pairs as [string, string][], r });
+  }
+  return out;
+};
+
+// `tries=section.kind:v~v~v;…`: the last five of each event, px or s.
+// The jump trace rides as `section.trace:…`, rounded to whole px (it can dip below the takeoff: a step down).
+export type Kept = Tries & { trace: number[] };
+const round = (n: number) => Math.round(n * 1000) / 1000;
+export const encodeTries = (all: ReadonlyMap<string, Readings>): string =>
+  [...all].flatMap(([id, r]) => [
+    ...TRY_KINDS.flatMap((k) => r.tries[k].length ? [`${id}.${k}:${r.tries[k].map(round).join("~")}`] : []),
+    ...(r.jumpTrace.length ? [`${id}.trace:${r.jumpTrace.map((n) => Math.round(n)).join("~")}`] : []),
+  ]).join(";");
+export const decodeTries = (text: string): Map<string, Kept> => {
+  const out = new Map<string, Kept>();
+  for (const part of text.split(";")) {
+    const m = /^([a-z][a-z0-9-]*)\.(jump|wallKick|hang|fall|trace):(-?[0-9.]+(?:~-?[0-9.]+)*)$/.exec(part);
+    if (!m) continue;
+    const ns = m[3]!.split("~").map(Number);
+    if (ns.some((n) => !Number.isFinite(n) || (m[2] !== "trace" && n < 0))) continue;
+    const t = out.get(m[1]!) ?? { ...noTries(), trace: [] };
+    if (m[2] === "trace") t.trace = ns.slice(0, TRACE_MAX + 1);
+    else t[m[2] as keyof Tries] = ns.slice(-TRIES_KEPT);
+    out.set(m[1]!, t);
   }
   return out;
 };

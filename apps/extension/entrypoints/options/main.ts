@@ -6,7 +6,8 @@ import { startGame } from "../../lib/game";
 import { GAME_INSTANCE_KEY, type GameInstance } from "../../lib/game-instance";
 import { mountGlove } from "./glove";
 import { createLabBridge } from "../../lib/lab-bridge";
-import { CHAMBERS, JAY_START, ROOM, checksOf, expected, hypothesisOf, renderWalk, roomHeight, roomNumber, sectionAt, sectionX, walkWidth, type ChamberId, type ReadingId } from "../../lib/lab-chambers";
+import { suggest } from "../../lib/lab-verdict";
+import { CHAMBERS, JAY_START, ROOM, checksOf, expected, expectedPx, hypothesisOf, renderWalk, roomHeight, roomNumber, sectionAt, sectionX, walkWidth, type ChamberId, type ReadingId } from "../../lib/lab-chambers";
 import { mountArticle } from "../../lib/lab-article";
 import { renderMoon, renderSky } from "../../lib/lab-sky";
 import { createBoxes, type Box } from "../../lib/lab-boxes";
@@ -16,7 +17,7 @@ import { runSpeedTest, speedReport, speedVerdict } from "./speed-test";
 import { createRoomScale } from "../../lib/lab-measure";
 import { createLabSettings, pxPerMetreFor } from "../../lib/lab-settings";
 import { ENTRIES, SHEET, settingDefs, shown, type Entry } from "../../lib/lab-catalogue";
-import { archive, createReadings, decodeEarlier, decodeReadings, encodeEarlier, encodeReadings, type Earlier, type Readings } from "../../lib/lab-readings";
+import { archive, createReadings, decodeEarlier, decodeReadings, decodeTries, encodeEarlier, encodeReadings, encodeTries, type Earlier, type Readings } from "../../lib/lab-readings";
 
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const t = (key: string) => browser.i18n.getMessage(key as never) || key;
@@ -69,6 +70,7 @@ const writeUrl = () => {
   const reads = readsParam();
   if (reads) url.searchParams.set("reads", reads); else url.searchParams.delete("reads");
   if (earlierParam()) url.searchParams.set("earlier", earlierParam()); else url.searchParams.delete("earlier");
+  if (triesParam()) url.searchParams.set("tries", triesParam()); else url.searchParams.delete("tries");
   history.replaceState(null, "", url.href);
 };
 document.documentElement.classList.toggle("quiet", settings.value("quiet") === "on");
@@ -340,15 +342,21 @@ const judgedIn = (c: Section) => checksOf(c).filter((_, i) => verdictOf(c, i) !=
 // what the game reports every frame while Jay is in it.
 const recorders = new Map<ChamberId, ReturnType<typeof createReadings>>(CHAMBERS.map((c) => [c.id, createReadings()]));
 for (const [id, r] of decodeReadings(params.get("reads") ?? "")) recorders.get(id as ChamberId)?.seed(r);
+// The last five tries and the last jump's trace ride beside them (`tries=`), across a reset too.
+for (const [id, k] of decodeTries(params.get("tries") ?? "")) {
+  const rec = recorders.get(id as ChamberId);
+  if (rec) { const { trace, ...tries } = k; rec.seed({ ...rec.value(), tries, jumpTrace: trace }); }
+}
 const readsParam = () => encodeReadings(new Map([...recorders].map(([id, r]) => [id, r.value()])));
+const triesParam = () => encodeTries(new Map([...recorders].map(([id, r]) => [id, r.value()])));
 // What sections measured under other settings: kept as their own sets, in the URL too (`earlier=`).
 let earlier: Earlier[] = decodeEarlier(params.get("earlier") ?? "");
 const earlierParam = () => encodeEarlier(earlier);
 /** The lab's own clock: one step of the game, s (its readings count game time, not the screen's). */
 const STEP_S = 1 / 60;
 const readingsOf = (c: Section): Readings => recorders.get(c.id)!.value();
+const ms = (px: number) => `${metres(px)} ${t("labUnitSpeed")}`;
 const readingText = (id: ReadingId, r: Readings): string | null => {
-  const ms = (px: number) => `${metres(px)} ${t("labUnitSpeed")}`;
   switch (id) {
     case "topSpeed": return r.topSpeed > 0 ? ms(r.topSpeed) : null;
     case "jump": return r.jump === null ? null : `${metres(r.jump)} ${unitM}`;
@@ -388,15 +396,40 @@ const readingParts = (r: Readings): string[] => {
 const measuredLine = (c: Section): string[] => {
   const parts = readingParts(readingsOf(c));
   const head = `   ${t("labReportMeasured")}${withText(measuredWith)}`;
-  return [parts.length ? `${head}: ${parts.join(" · ")}` : `${head}: ${t("labReportNothing")}`,
+  const trace = traceLine(readingsOf(c));
+  return [parts.length ? `${head}: ${parts.join(" · ")}` : `${head}: ${t("labReportNothing")}`, ...(trace ? [trace] : []),
     ...earlier.filter((e) => e.section === c.id).map((e) => `   ${t("labReportEarlier")}${withText(e.with) || ` (${t("labReportShippedAll")})`}: ${readingParts(e.r).join(" · ")}`)];
 };
 /** " (with Jump speed 700 px/s, Height 2.00 m)", or nothing with every setting as shipped. */
 const withText = (wth: readonly [string, string][]) => wth.length ? ` (${t("labReportWith")} ${wth.map(([id, v]) => `${settingName(id)} ${valueName(id, v)}`).join(", ")})` : "";
 const readingsLine = (c: Section, i: number) => {
   const k = checksOf(c)[i]!, r = readingsOf(c);
-  return k.readings.map((id) => `${t(`labRead_${id}`)} ${readingText(id, r) ?? t("labNoReading")}`).join(" · ");
+  const parts = k.readings.map((id) => `${t(`labRead_${id}`)} ${readingText(id, r) ?? t("labNoReading")}`);
+  // Every try, not only the last (part 3): one lucky jump doesn't hide four short ones.
+  if (k.readings.includes("jump") && r.tries.jump.length > 1) parts.push(`${t("labTries")} ${r.tries.jump.map((n) => metres(n)).join(", ")} ${unitM}`);
+  const s = suggestionText(c, i);
+  return [...parts, ...(s ? [s] : [])].join(" · ");
 };
+/** What the lab suggests for a check, from its reading: "suggests ✓ (1.84 m of 1.87 m, −2%)". The owner still judges. */
+const suggestionOf = (c: Section, i: number) => {
+  const rule = checksOf(c)[i]!.rule;
+  return rule ? suggest(rule, readingsOf(c), expectedPx(tuningNow())) : null;
+};
+const suggestionText = (c: Section, i: number): string | null => {
+  const rule = checksOf(c)[i]!.rule, s = suggestionOf(c, i);
+  if (!rule || !s || s.verdict === null) return null;
+  const mark = s.verdict === "y" ? "✓" : "✗";
+  let how = "";
+  if (rule.kind === "near" && s.measured !== undefined && s.expected !== undefined && s.delta !== undefined) {
+    const v = rule.reading === "jump" ? (n: number) => `${metres(n)} ${unitM}` : ms;
+    const pct = Math.round(s.delta * 100);
+    how = ` (${tn("labSuggestOf", v(s.measured), v(s.expected))}, ${pct > 0 ? "+" : pct < 0 ? "−" : "±"}${Math.abs(pct)}%)`;
+  }
+  return `${t("labSuggests")} ${mark}${how}`;
+};
+/** The last jump's trace: his height every 0.1 s, in metres. */
+const traceLine = (r: Readings): string | null =>
+  r.jumpTrace.length < 2 ? null : `   ${t("labReportTrace")}: ${r.jumpTrace.map((n) => metres(Math.max(0, n))).join(" ")} ${unitM}`;
 /** A check's text, with the values the settings in use say it should read. */
 const checkText = (c: Section, i: number) => {
   const k = checksOf(c)[i]!;
@@ -417,6 +450,7 @@ const go = (to: { chamber: ChamberId } | { article: true }) => {
   if (flagged) url.searchParams.set("flags", flagged);
   if (readsParam()) url.searchParams.set("reads", readsParam());
   if (earlierParam()) url.searchParams.set("earlier", earlierParam());
+  if (triesParam()) url.searchParams.set("tries", triesParam());
   location.assign(url.href);
 };
 let here = startIndex;
@@ -1106,7 +1140,7 @@ const update = () => {
   drawChecks();
   glove?.update();
   // What each section measured, into the URL about once a second: a reset or a reload keeps it.
-  if (++urlTicks % 10 === 0 && readsParam() !== readsWritten) { readsWritten = readsParam(); writeUrl(); }
+  if (++urlTicks % 10 === 0 && readsParam() + triesParam() !== readsWritten) { readsWritten = readsParam() + triesParam(); writeUrl(); }
 };
 let urlTicks = 0, readsWritten = params.get("reads") ?? "";
 begin(); // opening the private lab is the explicit summon

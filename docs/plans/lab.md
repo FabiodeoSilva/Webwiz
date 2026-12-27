@@ -174,3 +174,13 @@ Every check that had no reading now has one. They're timed by the game's own ste
 | Kicking letters | Arabic and Japanese stay whole | pieces by writing: Latin, Arabic, Japanese, each with the smallest piece's letters |
 
 The game adds Jay's height and contact to its per-step trace (playtest only), and each prop's writing to its status (`lib/script.ts`, Unicode scripts).
+
+## Expected beside measured (part 3 of the readings plan)
+
+- **Suggested verdicts.** A check with a rule (`lib/lab-verdict.ts`, set in `lib/lab-chambers.ts`) shows what the lab suggests from its reading, next to the Pass and Fail buttons: `suggests ✓ (0.89 m of 0.89 m, ±0%)`. The owner still judges; a suggestion never sets a verdict.
+  - Rules: within 5% of what the settings say (speeds and jumps); a count that must stay at zero (pieces freed, broken by the landing); a floor (lowest fps 50); something that must happen (off the hinge, refused); it stays put (most moved within 8 px); Latin breaks into single letters; Arabic and Japanese leave whole.
+  - A top speed suggests nothing for the run if he went faster, toward the sprint.
+  - A jump is judged on the try closest to what the settings say, so the single and the air jump both find theirs.
+- **Every try.** The last five jumps, wall kicks, hangs and falls are kept (`tries=` in the URL, across a reset). The jump checks list them.
+- **A trace.** The last jump's height every 0.1 s is in the report, under the section's `measured:` line.
+- **The expected jump is the stepped one.** The lab used to quote v²/2g. The game steps at 60 a second, gravity first and then the move (sim `world.ts`, step 3), so a jump rises v·dt/2 less: about 4 cm at the shipped settings. The lab now quotes the stepped rise (`riseOf`, checked against a step-by-step loop). The owner's ✗ on "A held jump rises 0.94 m" (measured 0.89 m) was this: the game was right and the lab's number was wrong. The game itself is unchanged.
