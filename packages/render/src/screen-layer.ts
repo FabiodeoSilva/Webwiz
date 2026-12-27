@@ -12,8 +12,8 @@ const CSS = `
   position: absolute; top: 0; left: 0;
   width: 0; height: 0;
   border-top: 10px solid transparent; border-bottom: 10px solid transparent;
-  border-left: 18px solid #4b3f9e;
-  filter: drop-shadow(0 0 2px #f5d76e);
+  border-left: 18px solid #3d4f63;
+  filter: drop-shadow(0 0 2px #c4a774);
   will-change: transform;
 }
 .arrow[hidden] { display: none; }

@@ -8,6 +8,13 @@ import { type Host, GROUP_JAY, GROUP_PROP, m, px, type PhysicsOptions, type Prop
 
 /** A body comes at him only faster than this, px/s: a resting one reads ±1e-9 from the solver. */
 const COMING_PX_S = 1;
+/**
+ * His body's speed below this is rest, px/s: Planck's linear sleep tolerance (0.01 m/s). The
+ * controller can report a hair of speed while he stands still on a prop; given to his body, the
+ * solver moved it, setJay teleported it back, and Planck wakes what it teleports and what
+ * touches it, so a piece leaning on him never slept (the B4 settle flake).
+ */
+const REST_PX_S = px(0.01);
 /** Positions closer than this are the same place for his body, m (1e-6 px). */
 const SAME_M = m(1e-6);
 /** A body overlaps his box by more than this both ways to be inside him, m (touching is not inside). */
@@ -72,7 +79,8 @@ export const installJay = (host: Host, opts: PhysicsOptions): void => {
     const at = body.getPosition();
     if (Math.abs(at.x - m(b.x)) > SAME_M || Math.abs(at.y - m(b.y)) > SAME_M) body.setTransform({ x: m(b.x), y: m(b.y) }, 0);
     const v = body.getLinearVelocity();
-    if (v.x !== m(b.vx) || v.y !== m(b.vy)) body.setLinearVelocity({ x: m(b.vx), y: m(b.vy) });
+    const want = Math.hypot(b.vx, b.vy) < REST_PX_S ? { x: 0, y: 0 } : { x: m(b.vx), y: m(b.vy) };
+    if (v.x !== want.x || v.y !== want.y) body.setLinearVelocity(want);
     host.jayVelocity = { x: b.vx, y: b.vy };
   };
 

@@ -20,27 +20,27 @@ ${PROP_CSS}
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
   width: min(${COLUMNS * (BAG_CELL_PX + 6) + 34}px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto;
   padding: 16px; border-radius: 10px; box-sizing: border-box; pointer-events: auto;
-  background: #2b2460; color: #fff; border: 1px solid #f5d76e;
+  background: #141a23; color: #f3eee4; border: 1px solid #c4a774;
   font: 14px/1.4 system-ui, sans-serif; box-shadow: 0 4px 24px rgba(0, 0, 0, .4);
 }
-.bag h2 { margin: 0 0 4px; font: bold 18px/1.3 system-ui, sans-serif; color: #f5d76e; }
+.bag h2 { margin: 0 0 4px; font: bold 18px/1.3 system-ui, sans-serif; color: #c4a774; }
 .bag p { margin: 0 0 12px; }
 .bag ul { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .bag li { margin: 0; padding: 0; }
 .bag .cell {
   position: relative; display: block; width: ${BAG_CELL_PX}px; height: ${BAG_CELL_PX}px; padding: 0; overflow: hidden;
   border-radius: 6px; box-sizing: border-box; cursor: pointer;
-  background: #f8f9fa; border: 2px solid #6c60c8;
+  background: #f8f9fa; border: 2px solid #4a5d72;
 }
-.bag .cell:hover { border-color: #f5d76e; }
-.bag .cell:focus-visible { outline: 3px solid #f5d76e; outline-offset: 2px; }
+.bag .cell:hover { border-color: #c4a774; }
+.bag .cell:focus-visible { outline: 3px solid #c4a774; outline-offset: 2px; }
 .bag .cell .prop { pointer-events: none; user-select: none; -webkit-user-select: none; cursor: inherit; transform-origin: 0 0; will-change: auto; }
 .bag .close {
   display: block; width: 100%; padding: 8px 12px; border-radius: 6px; box-sizing: border-box;
-  background: #3a3180; color: #fff; border: 1px solid #6c60c8; font: 14px/1.3 system-ui, sans-serif; text-align: left; cursor: pointer;
+  background: #222c3a; color: #f3eee4; border: 1px solid #4a5d72; font: 14px/1.3 system-ui, sans-serif; text-align: left; cursor: pointer;
 }
-.bag .close:hover { background: #463c99; }
-.bag .close:focus-visible { outline: 2px solid #f5d76e; outline-offset: 2px; }
+.bag .close:hover { background: #2d3a4b; }
+.bag .close:focus-visible { outline: 2px solid #c4a774; outline-offset: 2px; }
 [hidden] { display: none !important; }
 `;
 
