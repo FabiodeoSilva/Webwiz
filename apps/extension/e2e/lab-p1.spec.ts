@@ -30,8 +30,10 @@ test("the lab's readings survive a Reset into the report (owner, 2026-12-27: \"i
   await page.goto(`chrome-extension://${new URL(serviceWorker.url()).host}/options.html?chamber=moves`);
   await expect.poll(ready, { timeout: 15_000 }).toBe(true);
   await page.waitForTimeout(800);
-  await page.keyboard.down("d"); await page.waitForTimeout(1500); await page.keyboard.up("d");
+  // Two jumps on the open sand (two tries), then the run, which ends under the low stone.
   await page.keyboard.press("w"); await page.waitForTimeout(1200);
+  await page.keyboard.down("w"); await page.waitForTimeout(500); await page.keyboard.up("w"); await page.waitForTimeout(1200);
+  await page.keyboard.down("d"); await page.waitForTimeout(1500); await page.keyboard.up("d");
   await page.keyboard.down("c"); await page.waitForTimeout(400); await page.keyboard.up("c"); // crouched: his height is read
   await page.waitForTimeout(1200);
   // The URL carries what the section measured (about once a second), and Reset keeps it.
@@ -51,6 +53,11 @@ test("the lab's readings survive a Reset into the report (owner, 2026-12-27: \"i
   expect(crouched).not.toBeNull();
   expect(Number(crouched![1])).toBeLessThan(1.5);
   expect(text).toContain("Pressing toward the pillar in the air, he slides down it (not tried) — wall slide –");
+  // Part 3: every try, what the lab suggests against what the settings say, and the last jump's trace.
+  expect(text).toMatch(/A held jump rises \d\.\d\d m \(not tried\) — rise \d\.\d\d m · tries \d\.\d\d, \d\.\d\d m · suggests [✓✗] \(\d\.\d\d m of \d\.\d\d m, [+−±]\d+%\)/);
+  expect(text).toMatch(/\n {3}last jump, every 0\.1 s: 0\.00( \d\.\d\d){4,} m\n/);
+  expect(text).toMatch(/A held jump rises \d\.\d\d m .* tries \d\.\d\d, \d\.\d\d m · suggests ✓/); // held on the open sand, it rises as the settings say
+  expect(new URL(page.url()).searchParams.get("tries")).toMatch(/moves\.jump:[\d.]+~[\d.]+/);
   expect(text).toContain("\nStats\n");
 });
 
