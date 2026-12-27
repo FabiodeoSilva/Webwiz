@@ -48,13 +48,14 @@ const labArticle = () => ({
 // The permissions gate (tools/gates/permissions.ts) checks the built manifest.
 export default defineConfig({
   manifestVersion: 3,
-  // The extension-owned lab is visible as Options only in preview playtest builds.
+  // The extension-owned lab is visible as Options in every playtest build (owner, 2026-12-26), with
+  // only the rooms its preset has (lib/lab-chambers.ts); release and e2e builds never carry it.
   // Omit its entire entrypoint before bundling in every other build.
   hooks: {
     "entrypoints:found": (wxt, infos) => {
       if (wxt.config.mode === "production" && preview) throw new Error("a release build is always the p1 preset");
       if (wxt.config.mode !== "e2e" && benchCapacity) throw new Error("WEBWIZ_BENCH_CAPACITY is for e2e measurement builds only");
-      if (wxt.config.mode === "playtest" && preview) return;
+      if (wxt.config.mode === "playtest") return;
       for (let i = infos.length - 1; i >= 0; i--) if (infos[i]!.name === "options") infos.splice(i, 1);
     },
   },

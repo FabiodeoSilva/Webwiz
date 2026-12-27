@@ -534,7 +534,14 @@ C2 needs the large-page targets measured on the reference machine. The lane make
 - **The owner's decision 2 (P2.md):** B1–B5 are in `p1`. Letters and bonds (B1, B2) already were; this moves strain (B3) and dormancy (B5).
   - **Strain:** `createStrain` in every build, and `heavyText`: a word or heading too heavy to lift strains instead of lifting.
   - **Dormancy:** `setDormancy` with the 2,000-atom cap, the live zone as the active region, and reclaim past the cap.
-- **Still preview only:** rules, images, paint, frames, structures and containment, the CSSOM watch, the debris canvas, the `body` and `bake` piece renderers, and the lab.
+- **Still preview only:** rules, images, paint, frames, structures and containment, the CSSOM watch, the debris canvas, and the `body` and `bake` piece renderers.
+
+## The lab in every playtest build (owner, 2026-12-26)
+
+- **Where:** every playtest ZIP, the player build (`p1`) included, carries the lab as the extension's options page. Release and e2e builds never do (`wxt.config.ts`).
+- **Opening it:** the toolbar button on any tab that isn't Wikipedia opens it (`openLab` in `lib/sw/listeners.ts`; no new listener or permission). The keyboard shortcut stays the game's.
+- **Rooms:** a `p1` build shows only the rooms whose matter is in it: letters and words, hinges, letting go, hard landings, debris stress, too heavy. A preview build shows all twelve (`chambersFor` in `lib/lab-chambers.ts`).
+- **Checklist:** each room has "Works" / "Doesn't work". The verdicts ride in the lab's own URL (`?results=`), so they survive a room change and nothing is saved (rule 6). "Copy report" puts the build and every room's verdict on the clipboard.
 - **The release-marker gate** (`tools/gates/physics-preview.ts`) still passes: none of the moved code carries a preview marker.
 - **Tests in the player build:**
   - `e2e/strain.spec.ts` (new): on the Toaster fixture, a test-owned heading too heavy to lift strains while E is held, doesn't move, the strain is gone within 300 ms of letting go, and a dismiss restores the page byte for byte.
