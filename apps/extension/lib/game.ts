@@ -171,7 +171,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
   // The only exception to article eligibility is the bundled, explicitly
   // opened playtest Options page. It uses a separate in-memory bridge, never
   // a simulated Wikipedia identity or the real service worker's Store.
-  const lab = __PHYSICS_PREVIEW__ && import.meta.env.MODE === "playtest" && sandbox?.lab === true &&
+  const lab = import.meta.env.MODE === "playtest" && sandbox?.lab === true &&
     win.location.protocol === "chrome-extension:" && win.location.pathname === "/options.html" &&
     win.location.host === (globalThis as { chrome?: { runtime?: Runtime } }).chrome?.runtime?.id;
   if (sandbox && !lab) return "ineligible";
@@ -404,7 +404,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     let levelNow: Level | null = null;
     // The physics preset is fixed at build time (wxt.config.ts): `preview` turns on every
     // preview kind at once (letters, rules, images, paint, frames, structures, containment);
-    // `p1`, what players get, compiles them out. The lab only exists in preview builds.
+    // `p1`, what players get, compiles them out. The lab is in every playtest build (#252),
+    // with p1's rooms in p1; only its debris canvas is preview-only.
     const preview = __PHYSICS_PREVIEW__;
     let frameMaskReady = false;
     // E2E only: the matter transaction records (#206), for the suites to check against the invariants.
