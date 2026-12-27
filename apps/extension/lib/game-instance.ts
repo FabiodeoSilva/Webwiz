@@ -56,8 +56,8 @@ export type GameInstance = {
   layerHosts?(): readonly HTMLElement[];
   /** While time is stopped, lives one step of the game (1/60 s) on the next frame. */
   stepFrame?(): void;
-  /** The part of Jay drawn at a point (client px), deepest first, with his motion and how far into it; null where he isn't. */
   /** Playtest builds: the angles Jay was last drawn at, degrees from rest, and his motion (the lab's record). */
   jayAngles?(): { head: number; lean: number; motion: string } | null;
+  /** The part of Jay drawn at a point (client px), deepest first, with his motion and how far into it; null where he isn't. */
   jayAt?(clientX: number, clientY: number): { parts: JayPart[]; motion: string; phase: number } | null;
 };

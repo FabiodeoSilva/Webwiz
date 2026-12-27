@@ -1,4 +1,25 @@
-# The glove's hand: grab, throw, cut, move between planes (proposal for the architect)
+# The glove's hand: grab, throw, cut, move between planes
+
+## Rulings (architect, 2026-12-27)
+
+- **G2: yes to 1–6.** The `lab-glove` holder goes through request → grant, is session-only, and
+  never touches the bag or saved items. Reach: anywhere. Carry: a capped mouse joint, with its
+  target arriving as a command each step. A glove-held item stays in Play and collides normally
+  (Near is Jay's hands only). Release keeps the body's own velocity, never one computed from the
+  mouse. Jay himself: later. Stopped time: the item follows only on steps. The joint and its
+  command compile out of release builds, proven with the release-marker gate.
+- **G3: a cut is a blade load, not a new cause.** The stroke applies a load above bond strength to
+  the bonds it crosses, through the normal fracture path. By L3 the halves stay attached; a glove
+  pull peels a half off once the joint's capped force beats its attachment. Text only; healing and
+  limits as usual.
+- **G4: yes, lab-only,** refused until the spot is clear (I6); added to ADR-031 as a lab-only
+  transition when it's built.
+- One lab step per PR: G2, then G3, then G4.
+
+Where a ruling differs from the proposal below (4: the body's own velocity, not the mouse's;
+7: a load on bonds, not a third cause), the ruling wins.
+
+## The proposal, as sent
 
 Owner, 2026-12-27: "So can we move on with the glove? Like cutting, grabbing, throwing, etc."
 The lab's glove (lab.md, L3) flags, stops time and shows the planes; the rest reaches the game,
