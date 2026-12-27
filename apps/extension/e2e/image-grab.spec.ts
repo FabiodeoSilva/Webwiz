@@ -38,10 +38,13 @@ for (const name of PAGES) {
     const img = await imageBox(page);
     // Standing on it: on its top edge, in the middle.
     await liftWithE(page, serviceWorker, url, { x: img.x + img.w / 2 - WIZARD.w / 2, y: img.y - WIZARD.h - 4 });
+    // The worker must have recorded the grab, then the drop, before the reload: otherwise, at
+    // 250 ms, the game comes back with the image still in hand and E throws it instead of lifting
+    // one. Waiting for an empty hand alone proved nothing: it was empty before the grab's write
+    // arrived (sweep, 2026-12-27: the write landed after the check, and the drop's died with the page).
+    await expect.poll(async () => (await workerState(serviceWorker)).held?.snapshot.kind ?? null, { timeout: 15_000 }).toBe("image");
     await gameCall(serviceWorker, url, "dropCarried");
     await expect.poll(async () => (await status(serviceWorker, url)).props.props[0]?.phase, { timeout: 15_000 }).not.toBe("carried");
-    // The worker must have recorded the drop before the reload: otherwise, at 250 ms, the
-    // game comes back with the image still in hand and E throws it instead of lifting one.
     await expect.poll(async () => (await workerState(serviceWorker)).held, { timeout: 15_000 }).toBeNull();
     await page.reload(); // the game comes back through the relay (ADR-016): no summon
     await expect.poll(async () => (await gameStatus(serviceWorker, url))?.playing, { timeout: 15_000 }).toBe(true);
