@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createLabBridge } from "../lib/lab-bridge";
 import { ALL_CHAMBERS, CHAMBERS, LAB_IMAGE_SRC, ROOM, checksOf, renderRoom, roomNumber } from "../lib/lab-chambers";
 import messages from "../public/_locales/en/messages.json";
+import { renderSky } from "../lib/lab-sky";
 import type { Item } from "@webwiz/protocol";
 
 const NS = "11111111-1111-4111-8111-111111111111";
@@ -81,5 +82,18 @@ describe("private physics laboratory", () => {
       expect(roomNumber(i)).toMatch(/^\d\d$/);
     }
     expect(CHAMBERS.length).toBeGreaterThan(0);
+  });
+  it("draws draft 1's night: two different named constellations and the glove on its hook, all from locale text", () => {
+    const host = document.createElement("div");
+    const t = (k: string) => (messages as Record<string, { message: string }>)[k]?.message ?? `missing:${k}`;
+    for (const seed of [7, 8, 9]) {
+      host.replaceChildren();
+      renderSky(host, { x: ROOM.x, width: ROOM.width, floor: ROOM.floor, height: 700, pxPerMetre: 60, unit: "m" }, seed, t);
+      const names = [...host.querySelectorAll(".constellation text")].map((e) => e.textContent);
+      expect(names).toHaveLength(2);
+      expect(new Set(names).size).toBe(2);
+      expect(host.querySelector(".glove-stand text")?.textContent).toBe(t("labGloveStand"));
+      expect(host.textContent).not.toContain("missing:");
+    }
   });
 });

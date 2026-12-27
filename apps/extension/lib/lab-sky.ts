@@ -1,5 +1,5 @@
-// The lab's night (owner, 2026-12-27, mockup draft 9): a desert under a crescent moon, a few
-// stars that twinkle, one small constellation, dunes with moonlit crests, ripples and threads of
+// The lab's night (owner, 2026-12-27, mockup draft 9, then closer to draft 1): a desert under a
+// crescent moon, a few stars that twinkle, two small named constellations, the glove on its hook, dunes with moonlit crests, ripples and threads of
 // wind in the sand, and quiet drafting marks: a faint grid, the floor's ruler in metres and the
 // height scale. All of it is drawn behind the room, outside the part of the page the game reads.
 const NS = "http://www.w3.org/2000/svg";
@@ -64,13 +64,15 @@ export const renderSky = (host: Element, frame: SkyFrame, seed: number, t: (key:
   make(doc, "circle", { r: 150, fill: "url(#lab-halo)" }, moon);
   make(doc, "circle", { r: 46, fill: "none", stroke: "#f1ece2", "stroke-opacity": 0.05 }, moon);
   make(doc, "path", { d: "M0,-46 A46,46 0 1,0 0,46 A38,46 0 1,1 0,-46 Z", fill: "#efe8da", "fill-opacity": 0.6 }, moon);
-  // One constellation, thin, named in lower case.
-  const con = CONSTELLATIONS[seed % CONSTELLATIONS.length]!;
-  const cx = L + width - 620, cy = 60;
-  const g = make(doc, "g", { opacity: 0.55 }, svg);
-  make(doc, "polyline", { points: con.stars.map(([a, b]) => `${cx + a},${cy + b}`).join(" "), fill: "none", stroke: "#d8cfbe", "stroke-opacity": 0.16, "stroke-width": 0.6 }, g);
-  for (const [i, [a, b]] of con.stars.entries()) make(doc, "circle", { cx: cx + a, cy: cy + b, r: i % 3 ? 1.4 : 2.2, fill: "#f6f1e7", class: "tw", style: `--o:.75;animation-delay:${(i * 0.7).toFixed(1)}s` }, g);
-  text(doc, g, t(con.name), { x: cx + 20, y: cy - 12, fill: "#d8cfbe", "fill-opacity": 0.45, "font-size": 11, "letter-spacing": 2, class: "serif-italic" });
+  // Two constellations, thin, each named in italic (draft 1: the long stair, the lantern).
+  const constellation = (con: (typeof CONSTELLATIONS)[number], cx: number, cy: number) => {
+    const g = make(doc, "g", { class: "constellation", opacity: 0.55 }, svg);
+    make(doc, "polyline", { points: con.stars.map(([a, b]) => `${cx + a},${cy + b}`).join(" "), fill: "none", stroke: "#d8cfbe", "stroke-opacity": 0.16, "stroke-width": 0.6 }, g);
+    for (const [i, [a, b]] of con.stars.entries()) make(doc, "circle", { cx: cx + a, cy: cy + b, r: i % 3 ? 1.4 : 2.2, fill: "#f6f1e7", class: "tw", style: `--o:.75;animation-delay:${(i * 0.7).toFixed(1)}s` }, g);
+    text(doc, g, t(con.name), { x: cx + 20, y: cy - 12, fill: "#d8cfbe", "fill-opacity": 0.45, "font-size": 11, "letter-spacing": 2, class: "serif-italic" });
+  };
+  constellation(CONSTELLATIONS[seed % CONSTELLATIONS.length]!, L + width - 620, 60);
+  constellation(CONSTELLATIONS[(seed + 1) % CONSTELLATIONS.length]!, L + 130, 104);
   // Dunes, far to near; each crest catches a little moonlight.
   const dune = (d: string, fill: string, crest: number) => {
     make(doc, "path", { d: `${d} L${W},${floor} L0,${floor} Z`, fill }, svg);
@@ -102,5 +104,14 @@ export const renderSky = (host: Element, frame: SkyFrame, seed: number, t: (key:
     make(doc, "line", { x1: L - 14, y1: ty, x2: L - 14 + (i % 5 ? 3 : 7), y2: ty, stroke: "#93a7b8", "stroke-opacity": i % 5 ? 0.15 : 0.35 }, ruler);
     if (i % 5 === 0 && i) text(doc, ruler, `${i / 5} ${unit}`, { x: L - 18, y: ty + 3, fill: "#93a7b8", "fill-opacity": 0.45, "font-size": 9.5, "text-anchor": "end" });
   }
+  // The glove on its hook (draft 1), at the room's foot: a thin stand, the glove hanging, its name.
+  const stand = make(doc, "g", { class: "glove-stand", opacity: 0.7 }, svg);
+  const sx = L + 26;
+  make(doc, "line", { x1: sx, y1: floor, x2: sx, y2: floor - 92, stroke: "#93a7b8", "stroke-opacity": 0.45, "stroke-width": 1.5 }, stand);
+  make(doc, "line", { x1: sx - 12, y1: floor - 0.5, x2: sx + 12, y2: floor - 0.5, stroke: "#93a7b8", "stroke-opacity": 0.45, "stroke-width": 1.5 }, stand);
+  make(doc, "path", { d: `M${sx},${floor - 88} h14 v6`, fill: "none", stroke: "#93a7b8", "stroke-opacity": 0.5, "stroke-width": 1.2 }, stand);
+  // The glove: a cuff, a palm and a thumb, in bone, hanging from the hook.
+  make(doc, "path", { d: `M${sx + 8},${floor - 76} h12 v6 h-12 Z M${sx + 6},${floor - 70} h16 v18 q0,8 -8,8 q-8,0 -8,-8 Z M${sx + 22},${floor - 64} q7,2 5,10 l-5,2`, fill: "#e8e1d3", "fill-opacity": 0.16, stroke: "#e8e1d3", "stroke-opacity": 0.55, "stroke-width": 1 }, stand);
+  text(doc, stand, t("labGloveStand"), { x: sx - 10, y: floor - 100, fill: "#d8cfbe", "fill-opacity": 0.5, "font-size": 10.5, class: "serif-italic" });
   return svg;
 };

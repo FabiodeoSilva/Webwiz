@@ -7,6 +7,7 @@ import { createLabBridge } from "../../lib/lab-bridge";
 import { CHAMBERS, ROOM, checksOf, renderRoom, roomNumber, roomHeight, roomWidth, type ChamberId } from "../../lib/lab-chambers";
 import { mountArticle } from "../../lib/lab-article";
 import { renderSky } from "../../lib/lab-sky";
+import { createBoxes, type Box } from "../../lib/lab-boxes";
 
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const t = (key: string) => browser.i18n.getMessage(key as never) || key;
@@ -28,7 +29,7 @@ const here = CHAMBERS[hereIndex]!;
 
 document.title = t("labTitle");
 for (const [id, key] of [["lab-mark", "labMark"], ["article-link", "labArticleLink"], ["sec-look", "labSecLook"], ["sec-read", "labSecRead"],
-  ["cue-label", "playtestCue"], ["checks-label", "labChecks"], ["yes", "labYes"], ["no", "labNo"], ["report", "labCopyReport"]] as const) get(id).textContent = t(key);
+  ["cue-label", "playtestCue"], ["boxes-label", "labHitboxes"], ["checks-label", "labChecks"], ["yes", "labYes"], ["no", "labNo"], ["report", "labCopyReport"]] as const) get(id).textContent = t(key);
 get("reset").textContent = `↺ ${t(reading ? "labResetArticle" : "labReset")}`;
 
 // The room: one per page (owner, 2026-12-27). The night behind it, outside what the game reads.
@@ -44,6 +45,59 @@ if (reading) {
   renderSky(get("decor"), { x: ROOM.x, width: ROOM.width, floor: ROOM.floor, height: Math.max(roomHeight(), window.innerHeight), pxPerMetre: 1 / JAY_M_PER_PX, unit: t("labUnitMetre") }, hereIndex + 7, t);
   const label = get("here");
   label.append(make("i", undefined, roomNumber(hereIndex)), document.createTextNode(t(here.title)));
+  // The hint, in the scene (draft 1): where the room is quiet, above its specimens.
+  const hint = get("scene-hint");
+  hint.style.left = `${ROOM.x + 300}px`;
+  hint.style.top = "196px";
+}
+
+const set = (el: HTMLElement | undefined, v: string) => { if (el && el.textContent !== v) el.textContent = v; };
+const metres = (px: number) => (px * JAY_M_PER_PX).toFixed(2);
+
+// Hitboxes (draft 1): dashed, round each specimen until a piece comes off it, and round each
+// live piece, turned with it. Drawn in the night behind the room, in document px.
+const SVG = "http://www.w3.org/2000/svg";
+// The article view replaces the room, and the night with it: none of this is drawn there.
+const decor = reading ? null : get("decor");
+const origin = () => { const r = decor!.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY }; };
+const boxLayer = document.createElementNS(SVG, "svg");
+boxLayer.id = "hitboxes";
+boxLayer.setAttribute("class", "hitboxes");
+decor?.append(boxLayer);
+const specimenRects = reading ? [] : [...get("arena").querySelectorAll<HTMLElement>(".specimen[data-specimen]")]
+  .filter((e) => e.dataset.room !== "room" && e.dataset.specimen !== "spawn")
+  .map((e) => {
+    const r = e.getBoundingClientRect();
+    return { name: e.dataset.specimen!, x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height };
+  });
+const boxes = createBoxes(specimenRects);
+let boxesOn = true;
+const drawBoxes = (list: Box[]) => {
+  if (!decor) return;
+  boxLayer.style.display = boxesOn ? "" : "none";
+  const o = origin();
+  const rects = [...boxLayer.children];
+  for (const [i, b] of list.entries()) {
+    const r = (rects[i] as SVGRectElement | undefined) ?? boxLayer.appendChild(document.createElementNS(SVG, "rect"));
+    r.setAttribute("x", (b.x - o.x).toFixed(1));
+    r.setAttribute("y", (b.y - o.y).toFixed(1));
+    r.setAttribute("width", b.w.toFixed(1));
+    r.setAttribute("height", b.h.toFixed(1));
+    r.setAttribute("class", b.live ? "live" : "");
+    const cx = b.x - o.x + b.w / 2, cy = b.y - o.y + b.h / 2;
+    r.setAttribute("transform", b.angle ? `rotate(${(b.angle * 180 / Math.PI).toFixed(2)} ${cx.toFixed(1)} ${cy.toFixed(1)})` : "");
+  }
+  for (const r of rects.slice(list.length)) r.remove();
+};
+drawBoxes(boxes.draw([]));
+// The plinth's height, on the floor under it (draft 1: "plinth · 1.0 m").
+for (const e of reading ? [] : get("arena").querySelectorAll<HTMLElement>("[data-specimen=plinth]")) {
+  const r = e.getBoundingClientRect(), o = origin();
+  const note = make("p", "furniture-note", `${t("labPlinth")} · ${metres(r.height)} ${t("labUnitMetre")}`);
+  note.dataset.of = "plinth";
+  note.style.left = `${r.left + scrollX - o.x}px`;
+  note.style.top = `${r.bottom + scrollY - o.y + 30}px`;
+  decor?.append(note);
 }
 
 // The owner's checks (2026-12-27): two or three named checks per room, each judged yes or no,
@@ -132,6 +186,7 @@ const drawChecks = () => {
   get("checks-count").textContent = `${current + 1} / ${checks.length}`;
   get("check-now").textContent = t(checks[current]!.key);
   get("check-now").title = t(checks[current]!.hint);
+  set(get("scene-hint"), t(checks[current]!.hint));
   const dotsEl = get("checks-dots");
   dotsEl.replaceChildren(...checks.map((_, i) => make("i", i === current ? "now" : results.get(`${start}.${i + 1}`) ?? "")));
   const v = results.get(`${start}.${current + 1}`);
@@ -191,10 +246,25 @@ const cueButtons = CUE_STYLES.map((s) => {
 const drawCue = () => {
   for (const [i, b] of cueButtons.entries()) b.setAttribute("aria-checked", String(CUE_STYLES[i] === cueNow));
   const sum = get("sum-look");
-  sum.textContent = cueNow === CUE_STYLES[0] ? t("labDefault") : t(`playtestCue_${cueNow}`);
-  sum.classList.toggle("def", cueNow === CUE_STYLES[0]);
+  const changed = [...(cueNow === CUE_STYLES[0] ? [] : [t(`playtestCue_${cueNow}`)]), ...(boxesOn ? [] : [`${t("labHitboxes")} ${t("labOff")}`])];
+  sum.textContent = changed.length ? changed.join(" · ") : t("labDefault");
+  sum.classList.toggle("def", !changed.length);
 };
 drawCue();
+// Hitboxes on or off: a row of two steps, like the cue's.
+const boxButtons = ([true, false] as const).map((on) => {
+  const b = make("button", undefined, t(on ? "labOn" : "labOff"));
+  b.type = "button";
+  b.setAttribute("role", "radio");
+  b.addEventListener("click", () => { boxesOn = on; drawBoxSwitch(); boxLayer.style.display = on && !reading ? "" : "none"; b.blur(); });
+  get("boxes").append(b);
+  return { b, on };
+});
+const drawBoxSwitch = () => {
+  for (const { b, on } of boxButtons) b.setAttribute("aria-checked", String(on === boxesOn));
+  drawCue();
+};
+drawBoxSwitch();
 
 // Help: the keys, behind the "?".
 for (const [cap, key] of [["A D", "labKeyMove"], ["W", "labKeyJump"], ["S", "labKeyDrop"], ["X", "labKeyKick"], ["E", "labKeyGrab"],
@@ -219,7 +289,6 @@ for (const key of ["labStatFps", "labPieces", "labTarget", "labStatLive", "labSt
   get("lab-stats").append(make("dt", undefined, t(key)), dd);
   cells.set(key, dd);
 }
-const set = (el: HTMLElement | undefined, v: string) => { if (el && el.textContent !== v) el.textContent = v; };
 
 // The tag (draft 1): what Jay is aiming at, with its size, on a small card beside it.
 const tag = get("tag");
@@ -229,7 +298,6 @@ for (const key of ["labTagSize", "labTagBox"]) {
   get("tag-stats").append(make("dt", undefined, t(key)), dd);
   tagStats.set(key, dd);
 }
-const metres = (px: number) => (px * JAY_M_PER_PX).toFixed(2);
 const drawTag = (s: ReturnType<GameInstance["status"]> | null) => {
   const box = s?.targeting.outline?.box, name = s?.targeting.selected?.name;
   tag.hidden = !box || !name || reading;
@@ -268,6 +336,7 @@ const update = () => {
   if (!current) {
     for (const c of cells.values()) set(c, "–");
     drawTag(null);
+    drawBoxes(boxes.draw([]));
     set(get("sum-read"), "–");
     return;
   }
@@ -283,6 +352,7 @@ const update = () => {
   set(cells.get("labStatMasks"), String(s.props.holes.open));
   set(get("sum-read"), `${fps} ${t("labStatFps")} · ${p.live + p.loose} ${t("labPieces")}`);
   drawTag(s);
+  drawBoxes(boxes.draw(s.props.props.map((q) => ({ obj: String(q.obj), at: q.at, angle: q.angle, size: q.size }))));
 };
 begin(); // opening the private lab is the explicit summon
 update();

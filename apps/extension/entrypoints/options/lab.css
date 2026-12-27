@@ -25,6 +25,13 @@ button{font:inherit;color:inherit}
 .sky text{font-family:var(--sans)}
 .sky text.serif-italic{font-family:var(--serif)}
 @media (prefers-reduced-motion:reduce){.sky .tw,.sky .wind{animation:none}}
+/* Draft 1's notes in the scene: the hint in italic serif with a small ring, the hitboxes dashed, the furniture's size. */
+.scene-hint{position:absolute;z-index:1;margin:0;font:italic 400 15px/1.4 var(--serif);color:rgba(227,217,198,.62);pointer-events:none;white-space:nowrap}
+.scene-hint::before{content:"";display:inline-block;width:7px;height:7px;margin:0 9px 1px 0;border:1px solid rgba(196,167,116,.7);border-radius:50%}
+.hitboxes{position:absolute;z-index:1;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.hitboxes rect{fill:none;stroke:#b9cad8;stroke-opacity:.32;stroke-width:1;stroke-dasharray:3 3}
+.hitboxes rect.live{stroke:var(--brass);stroke-opacity:.6}
+.furniture-note{position:absolute;z-index:1;margin:0;font:italic 400 11px/1.2 var(--serif);color:rgba(185,202,216,.55);pointer-events:none;white-space:nowrap}
 
 /* The instruments sit over the game's layers; only their own parts take the mouse. */
 .ui{position:fixed;inset:0;z-index:2147483647;pointer-events:none}

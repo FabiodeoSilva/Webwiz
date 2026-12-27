@@ -83,6 +83,18 @@ test("the private physics lab summons the real animated Jay and resets rooms", a
     [...(n.children ?? []), ...(n.shadowRoots ?? [])].some(hasJay);
   expect(hasJay(root)).toBe(true);
   await cdp.detach();
+  // Draft 1's notes in the scene: the check's hint, dashed hitboxes, the plinth's height, the night's names.
+  await expect(page.locator("#scene-hint")).toHaveText("Kick ash, lantern or constellation on the sand.");
+  await expect(page.locator("#scene-hint")).toBeVisible();
+  expect(await page.locator("#hitboxes rect").count()).toBeGreaterThanOrEqual(6);
+  await expect(page.locator(".furniture-note[data-of=plinth]")).toHaveText(/^plinth · \d\.\d\d m$/);
+  await expect(page.locator(".sky .constellation")).toHaveCount(2);
+  await expect(page.locator(".sky .glove-stand")).toHaveCount(1);
+  await page.locator("#boxes button", { hasText: "Off" }).click();
+  await expect(page.locator("#hitboxes")).toBeHidden();
+  await expect(page.locator("#sum-look")).toHaveText("Hitboxes Off");
+  await page.locator("#boxes button", { hasText: "On" }).click();
+  await expect(page.locator("#hitboxes")).toBeVisible();
   const before = (await status())!.wizard.x;
   await page.keyboard.down("d");
   await expect.poll(async () => (await status())?.wizard.x ?? before).toBeGreaterThan(before + 4);
@@ -95,6 +107,9 @@ test("the private physics lab summons the real animated Jay and resets rooms", a
   await expect(page.locator("#tag-stats")).toContainText(/\d\.\d\d × \d\.\d\d m/);
   await page.keyboard.press("x");
   await expect(page.locator("#lab-stats")).toContainText("Live");
+  // A piece in the game's hands (here, the sign he grabs) has its own box, in brass, that follows it.
+  await page.keyboard.press("e");
+  await expect.poll(() => page.locator("#hitboxes rect.live").count(), { timeout: 5000 }).toBe(1);
   // One room per page: the rail's numerals change room (a reload); the heading names it.
   await page.locator("#rooms li").nth(10).locator("button").click();
   await expect(page).toHaveURL(/chamber=rules/);
