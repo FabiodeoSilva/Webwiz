@@ -12,7 +12,7 @@ const CSS = `
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
   max-width: min(420px, calc(100vw - 32px)); box-sizing: border-box;
   padding: 10px 16px; border-radius: 8px;
-  background: #2b2460; color: #fff; border: 1px solid #f5d76e;
+  background: #141a23; color: #f3eee4; border: 1px solid #c4a774;
   font: 14px/1.4 system-ui, sans-serif; text-align: center;
   box-shadow: 0 2px 12px rgba(0, 0, 0, .3);
 }

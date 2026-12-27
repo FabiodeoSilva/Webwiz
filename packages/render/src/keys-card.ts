@@ -8,21 +8,21 @@ const CSS = `
 .keys-hint {
   position: absolute; right: 16px; top: 16px;
   padding: 2px 8px; border-radius: 6px;
-  background: rgba(43, 36, 96, .75); color: #fff; border: 1px solid rgba(245, 215, 110, .6);
+  background: rgba(20, 26, 35, .75); color: #f3eee4; border: 1px solid rgba(196, 167, 116, .6);
   font: 12px/1.4 system-ui, sans-serif; pointer-events: none; max-width: calc(100vw - 32px); box-sizing: border-box;
 }
 .keys-card {
   position: absolute; right: 16px; top: 44px; width: min(380px, calc(100vw - 32px));
   max-height: calc(100vh - 60px); overflow: auto;
   padding: 12px 14px; border-radius: 8px; box-sizing: border-box;
-  background: rgba(43, 36, 96, .95); color: #fff; border: 1px solid #f5d76e;
+  background: rgba(20, 26, 35, .95); color: #f3eee4; border: 1px solid #c4a774;
   font: 13px/1.4 system-ui, sans-serif; box-shadow: 0 2px 12px rgba(0, 0, 0, .3);
   pointer-events: none;
 }
-.keys-card h2 { margin: 0 0 8px; font-size: 14px; color: #f5d76e; }
-.keys-card h3 { margin: 8px 0 4px; color: #f5d76e; font-size: 11px; font-weight: 600; }
+.keys-card h2 { margin: 0 0 8px; font-size: 14px; color: #c4a774; }
+.keys-card h3 { margin: 8px 0 4px; color: #c4a774; font-size: 11px; font-weight: 600; }
 .keys-card dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; }
-.keys-card dt { font-family: ui-monospace, monospace; color: #f5d76e; white-space: nowrap; }
+.keys-card dt { font-family: ui-monospace, monospace; color: #c4a774; white-space: nowrap; }
 .keys-card dd { margin: 0; }
 [hidden] { display: none !important; }
 `;

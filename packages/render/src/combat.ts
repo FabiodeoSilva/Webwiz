@@ -13,7 +13,7 @@ export type CombatFrame = { bugs: readonly BugBox[]; spiders: readonly SpiderBox
 
 const DOC_CSS = `
 .bug { position: absolute; top: 0; left: 0; pointer-events: none; border-radius: 50% 50% 35% 35%;
-  background: #2b2b2b; box-shadow: inset 0 -2px 0 #6b3fa0; }
+  background: #2b2b2b; box-shadow: inset 0 -2px 0 #8a6a3c; }
 .bug::before, .bug::after { content: ""; position: absolute; bottom: -2px; width: 3px; height: 3px; background: #2b2b2b; border-radius: 1px; }
 .bug::before { left: 2px; } .bug::after { right: 2px; }
 .bug.left { scale: -1 1; }

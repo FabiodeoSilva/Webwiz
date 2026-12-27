@@ -335,6 +335,8 @@ export type Host = {
   surfaces: () => PropSurface[];
   /** Jay's load for the next step only (ADR-029, decision 5). */
   jayLoad: JayLoad | null;
+  /** The weight he put on a prop last step: the same weight doesn't wake a prop that fell asleep under it. */
+  jayLoadBorne: JayLoad | null;
   bear: (load: JayLoad | null) => void;
   applyJayLoad: () => void;
   /** Steps in a row each attached atom has been loaded over its load capacity (the ruling on T2). */
@@ -459,6 +461,7 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
   host.hinges = new Map();
   host.level = opts.level;
   host.jayLoad = null;
+  host.jayLoadBorne = null;
   host.jay = null;
   host.jaySize = null;
   host.boot = null;

@@ -14,22 +14,22 @@ const CSS = `
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
   width: min(340px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto;
   padding: 16px; border-radius: 10px; box-sizing: border-box; pointer-events: auto;
-  background: #2b2460; color: #fff; border: 1px solid #f5d76e;
+  background: #141a23; color: #f3eee4; border: 1px solid #c4a774;
   font: 14px/1.4 system-ui, sans-serif; box-shadow: 0 4px 24px rgba(0, 0, 0, .4);
 }
-.pause h2 { margin: 0 0 12px; font: bold 18px/1.3 system-ui, sans-serif; color: #f5d76e; }
+.pause h2 { margin: 0 0 12px; font: bold 18px/1.3 system-ui, sans-serif; color: #c4a774; }
 .pause button {
   display: block; width: 100%; margin: 0 0 8px; padding: 8px 12px; border-radius: 6px; box-sizing: border-box;
-  background: #3a3180; color: #fff; border: 1px solid #6c60c8; font: 14px/1.3 system-ui, sans-serif; text-align: left; cursor: pointer;
+  background: #222c3a; color: #f3eee4; border: 1px solid #4a5d72; font: 14px/1.3 system-ui, sans-serif; text-align: left; cursor: pointer;
 }
-.pause button:hover { background: #463c99; }
-.pause button:focus-visible { outline: 2px solid #f5d76e; outline-offset: 2px; }
+.pause button:hover { background: #2d3a4b; }
+.pause button:focus-visible { outline: 2px solid #c4a774; outline-offset: 2px; }
 .pause dl { margin: 0 0 12px; display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
 .pause dd { margin: 0; font-family: ui-monospace, monospace; text-align: right; }
 .pause p { margin: 0 0 12px; }
 .pause label { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; cursor: pointer; }
-.pause input[role=switch] { width: 18px; height: 18px; margin: 0; accent-color: #f5d76e; cursor: pointer; }
-.pause input[role=switch]:focus-visible { outline: 2px solid #f5d76e; outline-offset: 2px; }
+.pause input[role=switch] { width: 18px; height: 18px; margin: 0; accent-color: #c4a774; cursor: pointer; }
+.pause input[role=switch]:focus-visible { outline: 2px solid #c4a774; outline-offset: 2px; }
 [hidden] { display: none !important; }
 `;
 

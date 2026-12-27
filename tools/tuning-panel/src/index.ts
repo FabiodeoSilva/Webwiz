@@ -10,7 +10,7 @@ const CSS = `
   position: fixed; top: 12px; right: 12px; width: 300px; max-height: calc(100vh - 24px); overflow: auto;
   pointer-events: auto; box-sizing: border-box; padding: 12px;
   font: 12px/1.4 system-ui, sans-serif; color: #1a1a1a; background: rgba(255, 255, 255, 0.96);
-  border: 1px solid #4b3f9e; border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  border: 1px solid #3d4f63; border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
 }
 .ww-tuning h2 { margin: 0 0 8px; font-size: 14px; }
 .ww-tuning label { display: block; margin: 6px 0 0; }

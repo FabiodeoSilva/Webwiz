@@ -11,20 +11,20 @@ const CSS = `
   position: absolute; top: 0; left: 0;
   width: 18px; height: 44px;
   will-change: transform;
-  background: #4b3f9e;
+  background: #3d4f63;
   border-radius: 6px 6px 3px 3px;
-  box-shadow: 0 0 0 2px #f5d76e;
+  box-shadow: 0 0 0 2px #c4a774;
 }
 .wizard::before {
   content: ""; position: absolute; left: -5px; top: -18px;
   border-left: 14px solid transparent; border-right: 14px solid transparent;
-  border-bottom: 20px solid #2c2466;
+  border-bottom: 20px solid #1e2836;
 }
 /* B2-06: hanging from a ledge, both arms up to its top; climbing, one arm up and the body tucked. */
 .wizard.hanging, .wizard.climbing { border-radius: 3px 3px 6px 6px; }
 .wizard.hanging::after, .wizard.climbing::after {
   content: ""; position: absolute; top: -4px; left: -4px; width: 20px; height: 14px;
-  border-left: 3px solid #4b3f9e; border-right: 3px solid #4b3f9e; border-top: 3px solid #f5d76e;
+  border-left: 3px solid #3d4f63; border-right: 3px solid #3d4f63; border-top: 3px solid #c4a774;
 }
 .wizard.hanging::before { top: -10px; }
 .wizard.climbing::after { border-left-color: transparent; }
@@ -34,7 +34,7 @@ const CSS = `
 .wizard.sliding { border-radius: 10px 4px 3px 3px; }
 .wizard.sliding::after {
   content: ""; position: absolute; bottom: 2px; right: 100%; width: 22px; height: 3px;
-  background: linear-gradient(to left, #f5d76e, transparent);
+  background: linear-gradient(to left, #c4a774, transparent);
 }
 /* Jay drawn: the box is only where he is; the canvas inside it is what shows. */
 .wizard.has-jay { background: none; box-shadow: none; border-radius: 0; }
@@ -47,7 +47,7 @@ const CSS = `
   opacity: 0.45;
 }
 .remote.echo { background: #6aa9b8; box-shadow: 0 0 0 2px #e8f4f7; outline: 1px dashed #2f6f7e; outline-offset: 2px; }
-.remote.live { background: #4b3f9e; box-shadow: 0 0 0 2px #f5d76e; }
+.remote.live { background: #3d4f63; box-shadow: 0 0 0 2px #c4a774; }
 .remote::after {
   content: attr(data-label); position: absolute; left: 50%; bottom: calc(100% + 8px);
   transform: translateX(-50%); white-space: nowrap;
