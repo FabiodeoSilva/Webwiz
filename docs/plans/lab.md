@@ -120,6 +120,10 @@ The stages below carry this out; B1 to B3 come before L2's sliders.
 - The verdict: at 55 fps or more, nothing to find; slow with nothing of ours drawn, the browser or the machine holds the page there (Chrome's Energy Saver caps pages at 30 fps); else the part whose absence gains most, or a cost spread out. Copy puts the lines on the clipboard to paste back; they hold the window's size, pixel ratio and core count, nothing of a page or a person.
 - It changes only what's drawn, for the test's 16 s, and puts it all back (`e2e/playtest.spec.ts`; the playtest-only `layerHosts` gives it the game's two layers).
 
+### The pocket and the tray move (owner, 2026-12-27: "animation when the pull down and pull away")
+
+- Pulled out, the pocket's glass unrolls down from its lip (a clip opening from the lip's corner, 0.26 s); put away, it rolls back up into the lip before folding. The Settings tray rises onto the bench as it fades in, and sinks as it's put away; while it sinks, clicks go through it. Reduced motion: both snap, as before.
+
 ## Rules this keeps
 
 - The game reads only `.mw-parser-output`; the backdrop and the instruments sit outside it, and the instruments are appended after the game's layers so they stay on top.

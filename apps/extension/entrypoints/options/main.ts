@@ -448,15 +448,36 @@ placeSkyNotes();
 // sheet for the section he's in. Its Settings tab slides that sheet out onto the tray.
 const pocket = get("pocket");
 const toggle = get<HTMLButtonElement>("pocket-toggle");
-const setPocket = (open: boolean) => {
-  pocket.dataset.state = open ? "open" : "collapsed";
-  toggle.setAttribute("aria-expanded", String(open));
-  set(toggle, `${t(open ? "labPutAway" : "labPullOut")} ${open ? "⌃" : "⌄"}`);
+// Pulled out, the glass unrolls down from its lip; put away, it rolls back up into it (owner,
+// 2026-12-27: "animation when the pull down and pull away"). Not with reduced motion.
+const SLIDE_MS = 260;
+const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const LIP = "inset(0px 0px calc(100% - 76px) calc(100% - 250px) round 12px)", WHOLE = "inset(0px 0px 0px 0px round 18px)";
+let pocketSlide: Animation | null = null;
+const setPocket = (open: boolean, animate = true) => {
+  pocketSlide?.cancel();
+  pocketSlide = null;
+  const was = pocket.dataset.state === "open";
+  const apply = () => {
+    pocket.dataset.state = open ? "open" : "collapsed";
+    toggle.setAttribute("aria-expanded", String(open));
+    set(toggle, `${t(open ? "labPutAway" : "labPullOut")} ${open ? "⌃" : "⌄"}`);
+  };
+  if (!animate || calm() || was === open || pocket.hidden) { apply(); return; }
+  if (open) {
+    apply();
+    pocketSlide = pocket.animate([{ clipPath: LIP }, { clipPath: WHOLE }], { duration: SLIDE_MS, easing: "cubic-bezier(.2,.8,.2,1)" });
+  } else {
+    // Rolled up while still open, then folded to the lip.
+    const slide = pocket.animate([{ clipPath: WHOLE }, { clipPath: LIP }], { duration: SLIDE_MS * 0.85, easing: "cubic-bezier(.5,0,.8,.4)" });
+    pocketSlide = slide;
+    slide.onfinish = () => { if (pocketSlide === slide) { pocketSlide = null; apply(); } };
+  }
 };
 toggle.addEventListener("click", () => { setPocket(pocket.dataset.state !== "open"); toggle.blur(); });
 get("tab-tests").addEventListener("click", () => { openTray(false); setPocket(true); get("tab-tests").blur(); });
 pocket.hidden = reading;
-setPocket(false);
+setPocket(false, false);
 const viewHere = get<HTMLButtonElement>("view-here"), viewAll = get<HTMLButtonElement>("view-all");
 const setView = (all: boolean) => {
   get("sheet-here").hidden = all;
@@ -788,16 +809,36 @@ const drawTray = () => {
 // One glass at a time (owner, 2026-12-27: "it doesn't know if it's open"): the tray out, the pocket
 // folds to its lip; put away, the pocket is as it was.
 let pocketWasOpen = false;
+// The tray rises onto the bench when it slides out, and sinks back as it's put away.
+let trayOut = false, traySlide: Animation | null = null;
 const openTray = (open: boolean) => {
-  if (open && tray.hidden) { pocketWasOpen = pocket.dataset.state === "open"; setPocket(false); }
-  else if (!open && !tray.hidden) setPocket(pocketWasOpen);
-  tray.hidden = !open || reading;
-  document.documentElement.classList.toggle("tray-out", !tray.hidden);
+  open = open && !reading;
+  if (open === trayOut) return;
+  if (open) { pocketWasOpen = pocket.dataset.state === "open"; setPocket(false); }
+  else setPocket(pocketWasOpen);
+  trayOut = open;
+  traySlide?.cancel();
+  traySlide = null;
+  document.documentElement.classList.toggle("tray-out", open);
   get("tab-settings").setAttribute("aria-pressed", String(open));
-  if (open) drawTray();
+  const down = { transform: "translateY(36px)", opacity: 0 }, up = { transform: "none", opacity: 1 };
+  // Sinking, it's already put away: a click goes through to what's under it.
+  tray.style.pointerEvents = open ? "" : "none";
+  tray.inert = !open;
+  if (open) {
+    tray.hidden = false;
+    drawTray();
+    if (!calm()) traySlide = tray.animate([down, up], { duration: SLIDE_MS, easing: "cubic-bezier(.2,.8,.2,1)" });
+  } else if (calm()) tray.hidden = true;
+  else {
+    const slide = tray.animate([up, down], { duration: SLIDE_MS * 0.8, easing: "cubic-bezier(.5,0,.8,.4)", fill: "forwards" });
+    traySlide = slide;
+    slide.onfinish = () => { if (traySlide === slide) { traySlide = null; tray.hidden = true; slide.cancel(); } };
+  }
 };
-get("tab-settings").addEventListener("click", () => { openTray(tray.hidden !== false); get("tab-settings").blur(); });
+get("tab-settings").addEventListener("click", () => { openTray(!trayOut); get("tab-settings").blur(); });
 get("tray-close").addEventListener("click", () => { openTray(false); get("tray-close").blur(); });
+get("tab-settings").setAttribute("aria-pressed", "false");
 openTray(params.has("settings"));
 
 // Help: the keys, behind the "?".
