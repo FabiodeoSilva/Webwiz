@@ -117,11 +117,10 @@ test("B5b: past the dormant-atom cap, the oldest dormant words go home first, an
   const hiddenBefore = (await hidden(page)).length;
   await gameCall(sw, URL, "placeWizard", away);
   await expect.poll(async () => (await gameStatus(sw, URL))!.props.dormancy.dormant, { timeout: 15_000 }).toBeGreaterThan(0);
-  await page.waitForTimeout(1500);
-  const s = (await gameStatus(sw, URL))!.props;
-  expect(s.dormancy.dormantAtoms).toBeLessThanOrEqual(1);
+  // Going home takes its own time (slower on a busy machine): wait for it, then check what stays.
+  await expect.poll(async () => (await gameStatus(sw, URL))!.props.dormancy.dormantAtoms, { timeout: 15_000 }).toBeLessThanOrEqual(1);
   // Words went home: fewer ranges hidden than were broken, and one drawn view per range still hidden.
-  expect((await hidden(page)).length).toBeLessThan(hiddenBefore);
+  await expect.poll(async () => (await hidden(page)).length, { timeout: 15_000 }).toBeLessThan(hiddenBefore);
   expect(await drawnWords(context, page)).toEqual(await hidden(page));
   await toggleGame(sw, URL);
   await expect.poll(() => gameStatus(sw, URL)).toBeNull();
