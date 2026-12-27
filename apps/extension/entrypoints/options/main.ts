@@ -8,6 +8,7 @@ import { CHAMBERS, ROOM, checksOf, renderRoom, roomNumber, roomHeight, roomWidth
 import { mountArticle } from "../../lib/lab-article";
 import { renderSky } from "../../lib/lab-sky";
 import { createBoxes, type Box } from "../../lib/lab-boxes";
+import { createRoomScale } from "../../lib/lab-measure";
 
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const t = (key: string) => browser.i18n.getMessage(key as never) || key;
@@ -103,6 +104,75 @@ for (const e of reading ? [] : get("arena").querySelectorAll<HTMLElement>("[data
   note.style.top = `${r.bottom + scrollY - o.y + 30}px`;
   decor?.append(note);
 }
+
+// The grid as a measure (owner, 2026-12-27): the mouse over the room reads its place in metres
+// along the floor and up from it; a drag reads the distance, run and rise; Shift snaps to the
+// grid's 20 cm crossings. A press on the game's own layers (the reach ring) is the game's, not ours.
+const measureSvg = get("measure") as unknown as SVGSVGElement;
+const measureRead = get("measure-read");
+const scale = () => { const o = origin(); return createRoomScale({ left: o.x + ROOM.x, floor: o.y + ROOM.floor, pxPerMetre: 1 / JAY_M_PER_PX }); };
+type DocPoint = { x: number; y: number };
+let pointer: DocPoint | null = null, from: DocPoint | null = null, to: DocPoint | null = null, dragging = false;
+const inRoom = (e: PointerEvent) => !reading && e.target instanceof Element && !!e.target.closest("#mw-content-text");
+const docPoint = (e: PointerEvent): DocPoint => { const p = { x: e.clientX + scrollX, y: e.clientY + scrollY }; return e.shiftKey ? scale().snap(p) : p; };
+const svgEl = <K extends keyof SVGElementTagNameMap>(tag: K, a: Record<string, string | number>) => {
+  const e = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(a)) e.setAttribute(k, String(v));
+  measureSvg.append(e);
+  return e;
+};
+const drawMeasure = () => {
+  measureSvg.replaceChildren();
+  measureRead.hidden = true;
+  if (reading) return;
+  const s = scale();
+  const c = (p: DocPoint) => ({ x: p.x - scrollX, y: p.y - scrollY });
+  if (from && to) {
+    const a = c(from), b = c(to);
+    svgEl("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: "tape" });
+    svgEl("line", { x1: a.x, y1: a.y, x2: b.x, y2: a.y, class: "leg" });
+    svgEl("line", { x1: b.x, y1: a.y, x2: b.x, y2: b.y, class: "leg" });
+    for (const p of [a, b]) svgEl("circle", { cx: p.x, cy: p.y, r: 3, class: "end" });
+    const m = s.between(from, to);
+    measureRead.hidden = false;
+    measureRead.querySelector("b")!.textContent = `${s.metres(m.distance)} ${t("labUnitMetre")}`;
+    measureRead.querySelector("span")!.textContent = tn("labMeasureRun", s.metres(m.run), s.metres(m.rise), s.px(m.distancePx));
+    measureRead.style.left = `${(a.x + b.x) / 2 + 12}px`;
+    measureRead.style.top = `${(a.y + b.y) / 2 - 12}px`;
+    if (!dragging || !pointer) return;
+  }
+  if (!pointer) return;
+  const p = c(pointer);
+  svgEl("line", { x1: p.x, y1: 0, x2: p.x, y2: innerHeight, class: "cross" });
+  svgEl("line", { x1: 0, y1: p.y, x2: innerWidth, y2: p.y, class: "cross" });
+  if (from && to) return; // the tape's readout wins while dragging
+  const at = s.at(pointer.x, pointer.y);
+  measureRead.hidden = false;
+  measureRead.querySelector("b")!.textContent = tn("labMeasurePoint", s.metres(at.x), s.metres(at.h));
+  measureRead.querySelector("span")!.textContent = tn("labMeasurePointPx", s.px(at.xPx), s.px(at.hPx));
+  measureRead.style.left = `${p.x + 14}px`;
+  measureRead.style.top = `${p.y + 14}px`;
+};
+window.addEventListener("pointermove", (e) => {
+  pointer = inRoom(e) || dragging ? docPoint(e) : null;
+  if (dragging && pointer) to = pointer;
+  drawMeasure();
+}, { passive: true });
+window.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0 || !inRoom(e)) return;
+  e.preventDefault(); // no text selection while measuring
+  from = to = docPoint(e);
+  dragging = true;
+  drawMeasure();
+});
+window.addEventListener("pointerup", () => {
+  if (!dragging) return;
+  dragging = false;
+  // A click without a drag clears the tape.
+  if (from && to && Math.hypot(to.x - from.x, to.y - from.y) < 4) from = to = null;
+  drawMeasure();
+});
+window.addEventListener("scroll", drawMeasure, { passive: true });
 
 // The owner's checks (2026-12-27): two or three named checks per room, each judged yes or no,
 // carried in the lab's own URL (`?results=words.1:y,words.2:n`) so they survive a room change,
@@ -295,6 +365,11 @@ for (const [cap, key] of [["A D", "labKeyMove"], ["W", "labKeyJump"], ["S", "lab
   ["R", "labKeyLetGo"], ["K", "labKeyAll"], ["`", "labKeyTuning"]] as const) {
   const li = make("li");
   li.append(make("kbd", undefined, cap), document.createTextNode(t(key)));
+  get("keys").append(li);
+}
+{
+  const li = make("li");
+  li.append(make("kbd", undefined, t("labCapDrag")), document.createTextNode(t("labKeyMeasure")));
   get("keys").append(li);
 }
 const help = get<HTMLButtonElement>("help");

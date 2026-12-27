@@ -166,3 +166,16 @@ body.reading .lab-mark{color:#54595d}
 .quiet .rail:not(:hover):not(:focus-within) .article-link:not(.here),
 .quiet .rail:not(:hover):not(:focus-within) .acts,
 .quiet .rail:not(:hover):not(:focus-within) .rooms-done{opacity:.14}
+
+/* The grid as a measure: a fine crosshair, a brass tape with its run and rise, and a small readout. */
+.measure{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;overflow:visible}
+.measure .cross{stroke:#c4a774;stroke-opacity:.28;stroke-width:1;stroke-dasharray:2 4}
+.measure .tape{stroke:var(--brass);stroke-opacity:.85;stroke-width:1.5}
+.measure .leg{stroke:var(--brass);stroke-opacity:.35;stroke-width:1;stroke-dasharray:3 3}
+.measure .end{fill:var(--brass)}
+.measure-read{position:fixed;margin:0;padding:5px 9px;border-radius:8px;background:rgba(14,18,25,.86);box-shadow:inset 0 0 0 1px var(--edge);pointer-events:none;white-space:nowrap;
+  display:flex;flex-direction:column;gap:1px}
+.measure-read b{font:500 12px ui-monospace,"SF Mono",Menlo,monospace;color:var(--bone);font-variant-numeric:tabular-nums}
+.measure-read span{font:400 10px ui-monospace,"SF Mono",Menlo,monospace;color:var(--dim)}
+.measure-read[hidden]{display:none}
+

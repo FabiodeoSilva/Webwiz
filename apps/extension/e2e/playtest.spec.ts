@@ -112,6 +112,25 @@ test("the private physics lab summons the real animated Jay and resets rooms", a
   await page.mouse.move(700, 450);
   await expect.poll(panelX).toBeLessThan(1280 - 200);
   expect(new URL(page.url()).searchParams.get("quiet")).toBe("0");
+  // The grid as a measure: hover reads metres along and up; Shift snaps to 20 cm; a drag is a tape.
+  const room = (await page.locator("#decor").boundingBox())!;
+  const left = room.x + 240, floor = room.y + 640; // ROOM.x and ROOM.floor
+  const read = page.locator("#measure-read b");
+  await page.mouse.move(left + 500, floor - 120);
+  await expect(read).toHaveText(/^\d\.\d\d m along · 2\.01 m up$/);
+  await page.keyboard.down("Shift");
+  await page.mouse.move(left + 503, floor - 118);
+  await expect(read).toHaveText(/^\d\.\d0 m along · 2\.00 m up$/);
+  await page.mouse.down();
+  await page.mouse.move(left + 563, floor - 155, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  // Snapped both ends: 1.00 m along and 0.60 m up, so the tape reads 1.17 m.
+  await expect(read).toHaveText("1.17 m");
+  await expect(page.locator("#measure-read span")).toHaveText(/^→ 1\.00 m · ↑ 0\.60 m · \d+ px$/);
+  await expect(page.locator("#measure .tape")).toHaveCount(1);
+  await page.mouse.click(left + 563, floor - 155); // a click without a drag clears it
+  await expect(page.locator("#measure .tape")).toHaveCount(0);
   const before = (await status())!.wizard.x;
   await page.keyboard.down("d");
   await expect.poll(async () => (await status())?.wizard.x ?? before).toBeGreaterThan(before + 4);
