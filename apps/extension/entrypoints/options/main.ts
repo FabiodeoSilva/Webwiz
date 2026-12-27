@@ -16,7 +16,7 @@ import { runSpeedTest, speedReport, speedVerdict } from "./speed-test";
 import { createRoomScale } from "../../lib/lab-measure";
 import { createLabSettings, pxPerMetreFor } from "../../lib/lab-settings";
 import { ENTRIES, SHEET, settingDefs, shown, type Entry } from "../../lib/lab-catalogue";
-import { createReadings, type Readings } from "../../lib/lab-readings";
+import { createReadings, decodeReadings, encodeReadings, type Readings } from "../../lib/lab-readings";
 
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const t = (key: string) => browser.i18n.getMessage(key as never) || key;
@@ -66,6 +66,8 @@ const writeUrl = () => {
   if (resultsParam()) url.searchParams.set("results", resultsParam()); else url.searchParams.delete("results");
   const flagged = glove?.param() ?? params.get("flags") ?? "";
   if (flagged) url.searchParams.set("flags", flagged); else url.searchParams.delete("flags");
+  const reads = readsParam();
+  if (reads) url.searchParams.set("reads", reads); else url.searchParams.delete("reads");
   history.replaceState(null, "", url.href);
 };
 document.documentElement.classList.toggle("quiet", settings.value("quiet") === "on");
@@ -336,6 +338,8 @@ const judgedIn = (c: Section) => checksOf(c).filter((_, i) => verdictOf(c, i) !=
 // The readings (owner, 2026-12-27: "the report writes itself"): each section keeps its own, from
 // what the game reports every frame while Jay is in it.
 const recorders = new Map<ChamberId, ReturnType<typeof createReadings>>(CHAMBERS.map((c) => [c.id, createReadings()]));
+for (const [id, r] of decodeReadings(params.get("reads") ?? "")) recorders.get(id as ChamberId)?.seed(r);
+const readsParam = () => encodeReadings(new Map([...recorders].map(([id, r]) => [id, r.value()])));
 const readingsOf = (c: Section): Readings => recorders.get(c.id)!.value();
 const readingText = (id: ReadingId, r: Readings): string | null => {
   const ms = (px: number) => `${metres(px)} ${t("labUnitSpeed")}`;
@@ -349,6 +353,17 @@ const readingText = (id: ReadingId, r: Readings): string | null => {
     case "refused": return String(r.refused);
     case "fpsLow": return r.fpsLow === null ? null : `${r.fpsLow} fps`;
   }
+};
+/** Everything a section measured, its checks' readings or not: the report's stats line, when there is one. */
+const ALL_READINGS: ReadingId[] = ["topSpeed", "jump", "fall", "landing", "pieceSpeed", "freed", "refused", "fpsLow"];
+const measuredLine = (c: Section): string[] => {
+  const r = readingsOf(c);
+  const parts = ALL_READINGS.flatMap((id) => {
+    const v = readingText(id, r);
+    return v === null || (id === "freed" && r.freed === 0) || (id === "refused" && r.refused === 0) ? [] : [`${t(`labRead_${id}`)} ${v}`];
+  });
+  if (r.jumps > 1) parts.push(tn("labReportJumps", r.jumps));
+  return parts.length ? [`   ${t("labReportMeasured")}: ${parts.join(" · ")}`] : [`   ${t("labReportMeasured")}: ${t("labReportNothing")}`];
 };
 const readingsLine = (c: Section, i: number) => {
   const k = checksOf(c)[i]!, r = readingsOf(c);
@@ -368,6 +383,11 @@ const go = (to: { chamber: ChamberId } | { article: true }) => {
   url.search = "chamber" in to ? `?chamber=${to.chamber}` : "?article=1";
   if (resultsParam()) url.searchParams.set("results", resultsParam());
   for (const [k, v] of Object.entries(settings.params())) if (v) url.searchParams.set(k, v);
+  // The flags and what each section measured go along (the report keeps them): a reset is a fresh
+  // document, not a fresh sheet.
+  const flagged = glove?.param() ?? params.get("flags") ?? "";
+  if (flagged) url.searchParams.set("flags", flagged);
+  if (readsParam()) url.searchParams.set("reads", readsParam());
   location.assign(url.href);
 };
 let here = startIndex;
@@ -660,11 +680,24 @@ report.addEventListener("click", () => {
     const answer = k.question ? (v ? `: ${t(v === "y" ? "labYes" : "labNo").toLowerCase()} ${t("labReportQuestion")}` : ` (${t("labNotTried")})`) : v ? "" : ` (${t("labNotTried")})`;
     const reads = k.readings.length ? ` — ${readingsLine(c, n)}` : "";
     return `   ${mark} ${checkText(c, n)}${answer}${reads}`;
-  }), ...(glove?.lines(c.id) ?? []).map((l) => `   ${l}`)]);
-  const inUse = settings.defs.filter((d) => settings.value(d.id) !== settings.shipped(d.id)).map((d) => `   ${settingName(d.id)}: ${valueName(d.id, settings.value(d.id))}`);
+  }), ...measuredLine(c), ...(glove?.lines(c.id) ?? []).map((l) => `   ${l}`)]);
+  // Settings: every one, the value in use, and what ships where it differs.
+  const inUse = settings.defs.map((d) => {
+    const now = settings.value(d.id), ship = settings.shipped(d.id);
+    return `   ${settingName(d.id)}: ${valueName(d.id, now)}${now !== ship ? ` (${t("labReportShipped")} ${valueName(d.id, ship)})` : ""}`;
+  });
   const proposed = settings.changes().map((c) => `   ${settingName(c.id)}: ${valueName(c.id, c.from)} → ${valueName(c.id, c.to)}`);
   const extra = [...(inUse.length ? [t("labReportSettings"), ...inUse] : []), ...(proposed.length ? [t("labReportDefaults"), ...proposed] : [])];
-  const text = [`${t("labTitle")} · ${build}`, ...lines, ...extra].join("\n");
+  const flagCount = glove?.count() ?? 0;
+  const stats = [
+    t("labReportStats"),
+    `   ${tn("labReportFlagCount", flagCount)}`,
+    `   ${t("labRead_fpsLow")} ${peak.fpsLow ?? t("labNoReading")} · ${t("labMeter_frame")} ${peak.frame.toFixed(1)} ms`,
+    `   ${t("labReportPeak")}: ${peak.bodies} ${t("labMeter_bodies")} · ${peak.asleep} ${t("labMeter_asleep")} · ${peak.moving} ${t("labMeter_moving")} · ${peak.words} ${t("labMeter_words")} · ${peak.drawn} ${t("labMeter_drawn")}`,
+    `   ${t("labReportScreen")}: ${innerWidth}×${innerHeight} @${devicePixelRatio}×`,
+    ...(speedText ? [t("labReportSpeedTest"), ...speedText.split("\n").map((l) => `   ${l}`)] : []),
+  ];
+  const text = [`${t("labTitle")} · ${build}`, ...lines, ...stats, ...extra].join("\n");
   report.dataset.text = text; // what was copied, for the end-to-end test
   void navigator.clipboard.writeText(text).then(() => {
     report.textContent = t("labCopied");
@@ -961,10 +994,19 @@ speedButton.addEventListener("click", async () => {
   speedButton.disabled = false;
 });
 const METER_FPS_LOW = 50; // the frame-budget gate's floor
+// The whole visit's worst, for the report (owner, 2026-12-27: "it does not have the stats").
+const peak = { fpsLow: null as number | null, frame: 0, bodies: 0, asleep: 0, moving: 0, words: 0, drawn: 0 };
 const drawMeter = (s: ReturnType<GameInstance["status"]> | null) => {
   if (!s) { meter.hidden = true; return; }
   meter.hidden = false;
   const d = s.props.dormancy, moving = s.props.props.filter((q) => q.at).length;
+  if (fps > 0) peak.fpsLow = peak.fpsLow === null ? fps : Math.min(peak.fpsLow, fps);
+  peak.frame = Math.max(peak.frame, frameWorst);
+  peak.bodies = Math.max(peak.bodies, d.bodies);
+  peak.asleep = Math.max(peak.asleep, d.dormant);
+  peak.moving = Math.max(peak.moving, moving);
+  peak.words = Math.max(peak.words, s.props.pieces.live);
+  peak.drawn = Math.max(peak.drawn, s.layer.elements);
   const part = (n: string | number, key: string, cls = "") => { const e = document.createElement("span"); if (cls) e.className = cls; e.textContent = `${n} ${t(key)}`; return e; };
   meterRead.replaceChildren(
     part(fps, "labMeter_fps", fps < METER_FPS_LOW ? "low" : ""),
@@ -1018,7 +1060,10 @@ const update = () => {
   drawBoxes(boxes.draw(s.props.props.map((q) => ({ obj: String(q.obj), at: q.at, angle: q.angle, size: q.size }))));
   drawChecks();
   glove?.update();
+  // What each section measured, into the URL about once a second: a reset or a reload keeps it.
+  if (++urlTicks % 10 === 0 && readsParam() !== readsWritten) { readsWritten = readsParam(); writeUrl(); }
 };
+let urlTicks = 0, readsWritten = params.get("reads") ?? "";
 begin(); // opening the private lab is the explicit summon
 drawChecks();
 update();

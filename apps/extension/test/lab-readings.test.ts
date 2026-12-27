@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createReadings, type Sample } from "../lib/lab-readings";
+import { createReadings, decodeReadings, encodeReadings, type Sample } from "../lib/lab-readings";
 
 const at = (t: number, x: number, y: number, onGround: boolean, extra: Partial<Sample> = {}): Sample =>
   ({ t, jay: { x, y, onGround }, props: [], freed: 0, refused: 0, fps: 60, ...extra });
@@ -63,5 +63,47 @@ describe("the lab's readings", () => {
     r.reset();
     r.push(at(0.3, 0, 600, true, { freed: 9, refused: 3, props: [{ obj: "a", x: 3000, y: 40 }] }));
     expect(r.value()).toMatchObject({ freed: 0, refused: 0, pieceSpeed: 0, topSpeed: 0, jumps: 0, jump: null, fall: null, fpsLow: 60 });
+  });
+
+  it("rides in the URL: what a section measured comes back after a reset, as it was", () => {
+    const r = createReadings();
+    for (let i = 0; i <= 30; i++) r.push(at(i / 60, i * 321.37 / 60, 600, true, { freed: 4, fps: 57 }));
+    r.push(at(0.6, 150, 560, false));
+    r.push(at(0.7, 150, 520, false));
+    r.push(at(0.8, 150, 600, true, { freed: 7, fps: 48 }));
+    const text = encodeReadings(new Map([["moving", r.value()]]));
+    expect(text).not.toMatch(/[,&=#?]/); // one URL parameter, beside results= and flags=
+    expect(r.value().topSpeed % 1).not.toBe(0); // a fraction: the decimal point must survive the URL
+    const back = decodeReadings(text).get("moving")!;
+    const was = r.value();
+    expect(back.topSpeed).toBeCloseTo(was.topSpeed, 0);
+    expect(back.jump).toBeCloseTo(was.jump!, 0);
+    expect(back.fall).toBeCloseTo(was.fall!, 0);
+    expect(back).toMatchObject({ freed: 3, fpsLow: 48, jumps: 1, refused: 0 });
+    // Nothing measured stays nothing: no zeros made up.
+    expect(encodeReadings(new Map([["walls", createReadings().value()]]))).toBe(""); // a section nothing measured is left out
+    const one = { ...createReadings().value(), topSpeed: 120 };
+    const some = decodeReadings(encodeReadings(new Map([["walls", one]]))).get("walls")!;
+    expect(some).toMatchObject({ topSpeed: 120, jump: null, fall: null, landing: null, fpsLow: null, freed: 0 });
+    // Garbage is ignored, never a crash.
+    expect(decodeReadings("zz;moving:x.y;;:::").size).toBe(0);
+  });
+
+  it("goes on from what it carried: the best and the last stay until a new run beats or replaces them", () => {
+    const r = createReadings();
+    r.seed({ speed: 0, topSpeed: 500, jump: 40, jumps: 2, fall: 60, landing: 300, pieceSpeed: 900, freed: 5, refused: 1, fpsLow: 44 });
+    // A new run: slower, nothing freed yet, a better frame rate. Nothing it carried is lost.
+    for (let i = 0; i <= 30; i++) r.push(at(i / 60, i * 100 / 60, 600, true, { freed: 10, refused: 2, fps: 60 }));
+    expect(r.value()).toMatchObject({ topSpeed: 500, jump: 40, jumps: 2, fall: 60, landing: 300, pieceSpeed: 900, freed: 5, refused: 1, fpsLow: 44 });
+    // This run frees more than the last one did: its own count shows.
+    r.push(at(0.6, 50, 600, true, { freed: 16, refused: 2, fps: 60 }));
+    expect(r.value().freed).toBe(6);
+    // A new jump replaces the last one.
+    r.push(at(0.7, 50, 580, false, { freed: 16 }));
+    r.push(at(0.8, 50, 600, true, { freed: 16 }));
+    expect(r.value()).toMatchObject({ jump: 20, jumps: 3 });
+    // Try again clears what it carried too.
+    r.reset();
+    expect(r.value()).toMatchObject({ topSpeed: 0, jump: null, freed: 0, fpsLow: null });
   });
 });

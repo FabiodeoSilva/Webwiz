@@ -46,6 +46,8 @@ export const createReadings = () => {
   let air: { takeoff: number; top: number } | null = null;
   let last: Sample | null = null;
   let base: { freed: number; refused: number } | null = null;
+  /** What an earlier run of this section measured (carried in the URL across a reset): kept until beaten. */
+  let carried = { freed: 0, refused: 0 };
   const pieces = new Map<string, { t: number; x: number; y: number }>();
   let v: Readings;
   const blank = (): Readings => ({ speed: 0, topSpeed: 0, jump: null, jumps: 0, fall: null, landing: null, pieceSpeed: 0, freed: 0, refused: 0, fpsLow: null });
@@ -53,8 +55,8 @@ export const createReadings = () => {
 
   const push = (s: Sample) => {
     base ??= { freed: s.freed, refused: s.refused };
-    v.freed = s.freed - base.freed;
-    v.refused = s.refused - base.refused;
+    v.freed = Math.max(carried.freed, s.freed - base.freed);
+    v.refused = Math.max(carried.refused, s.refused - base.refused);
     if (s.fps > 0) v.fpsLow = v.fpsLow === null ? s.fps : Math.min(v.fpsLow, s.fps);
     const j = s.jay;
     if (j) {
@@ -93,13 +95,55 @@ export const createReadings = () => {
   return {
     push,
     value: (): Readings => ({ ...v }),
+    /** Goes on from what an earlier run measured (the URL, after a reset): the best and the last stay until beaten or replaced. */
+    seed: (r: Readings) => {
+      v = { ...r, speed: 0 };
+      carried = { freed: r.freed, refused: r.refused };
+      base = null;
+    },
     /** Starts again: a new section, or Try again. */
     reset: () => {
       v = blank();
+      carried = { freed: 0, refused: 0 };
       base = null;
       history = [];
       air = null;
       pieces.clear();
     },
   };
+};
+
+// In the lab's URL (`reads=`), beside `results=` and `flags=`: what each section measured, so a
+// reset (a fresh document) and the report keep it. `id:top_jump_jumps_fall_landing_piece_freed_refused_fps`,
+// sections joined by `;`, an empty field for nothing measured. Nothing is saved anywhere else.
+const FIELDS = ["topSpeed", "jump", "jumps", "fall", "landing", "pieceSpeed", "freed", "refused", "fpsLow"] as const;
+const NULLABLE = new Set<string>(["jump", "fall", "landing", "fpsLow"]);
+const measured = (r: Readings) => r.topSpeed > 0 || r.jump !== null || r.fall !== null || r.landing !== null || r.pieceSpeed > 0 || r.freed > 0 || r.refused > 0 || r.fpsLow !== null;
+
+export const encodeReadings = (all: ReadonlyMap<string, Readings>): string =>
+  [...all].filter(([, r]) => measured(r)).map(([id, r]) => `${id}:${FIELDS.map((f) => {
+    const n = r[f];
+    return n === null ? "" : String(Math.round(n * 10) / 10);
+  }).join("_")}`).join(";");
+
+const SECTION_ID = /^[a-z][a-z0-9-]*$/;
+export const decodeReadings = (text: string): Map<string, Readings> => {
+  const out = new Map<string, Readings>();
+  for (const part of text.split(";")) {
+    const [id, body] = part.split(":");
+    if (!id || !SECTION_ID.test(id) || body === undefined) continue;
+    const xs = body.split("_");
+    if (xs.length !== FIELDS.length) continue;
+    const r: Record<string, number | null> = { speed: 0 };
+    let ok = true;
+    for (const [i, f] of FIELDS.entries()) {
+      const x = xs[i]!;
+      if (x === "") { if (NULLABLE.has(f)) { r[f] = null; continue; } ok = false; break; }
+      const n = Number(x);
+      if (!Number.isFinite(n) || n < 0) { ok = false; break; }
+      r[f] = n;
+    }
+    if (ok) out.set(id, r as unknown as Readings);
+  }
+  return out;
 };
