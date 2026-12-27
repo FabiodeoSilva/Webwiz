@@ -826,6 +826,7 @@
   "labHitboxes": {"message": "Hitboxes"},
   "labOn": {"message": "On"},
   "labOff": {"message": "Off"},
+  "labQuiet": {"message": "Quiet"},
   "labWordsTitle": {"message": "Kicking words"},
   "labWordsAsh": {"message": "ash"},
   "labWordsLantern": {"message": "lantern"},

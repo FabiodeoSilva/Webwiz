@@ -22,6 +22,7 @@ The owner approved draft 9, then asked to bring it closer to draft 1 (2026-12-27
 - **Scene notes (draft 1):** the next check's hint in italic serif in the sky; dashed hitboxes round each specimen until a piece comes off it, and round each live piece (brass), turned with it, from the game's status (`lib/lab-boxes.ts`); the plinth's height under it. A Hitboxes switch in the panel turns the boxes off.
 - **Tag:** what Jay is aiming at, by name, with its size in metres and px, on a small cream card under it.
 - **Panel:** folding sections; a folded one says what differs from its default.
+- **Quiet** (on by default, toward draft 1): the panel waits past the right edge behind a brass hairline, and the room list keeps only the room you're in; the mouse or keyboard focus brings either back. A Quiet switch in the panel turns it off, and the URL carries the choice (`quiet=0`) through a room change.
 - **Checks line:** the room's number and name, "Checks n / m", progress dots, the next check, Yes and No; ▴ opens the room's whole list and Copy report.
 - **Type:** serif for names, sans for controls, monospace for numbers; three sizes.
 

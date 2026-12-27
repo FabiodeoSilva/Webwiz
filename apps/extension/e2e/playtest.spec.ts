@@ -90,11 +90,28 @@ test("the private physics lab summons the real animated Jay and resets rooms", a
   await expect(page.locator(".furniture-note[data-of=plinth]")).toHaveText(/^plinth · \d\.\d\d m$/);
   await expect(page.locator(".sky .constellation")).toHaveCount(2);
   await expect(page.locator(".sky .glove-stand")).toHaveCount(1);
+  // Quiet (toward draft 1): the panel waits past the right edge and the room list keeps only this room, till the mouse goes to them.
+  await expect(page.locator("html")).toHaveClass(/quiet/);
+  const panelX = async () => (await page.locator("#panel").boundingBox())?.x ?? 0;
+  const otherRoom = () => page.locator("#rooms li:not(.here)").first().evaluate((e) => Number(getComputedStyle(e).opacity));
+  await page.mouse.move(700, 450);
+  await expect.poll(panelX).toBeGreaterThanOrEqual(1280);
+  await expect.poll(otherRoom).toBeLessThan(0.3);
+  await page.locator("#rooms").hover();
+  await expect.poll(otherRoom).toBe(1);
+  await page.locator("#panel-edge").hover();
+  await expect.poll(panelX).toBeLessThan(1280 - 200);
   await page.locator("#boxes button", { hasText: "Off" }).click();
   await expect(page.locator("#hitboxes")).toBeHidden();
   await expect(page.locator("#sum-look")).toHaveText("Hitboxes Off");
   await page.locator("#boxes button", { hasText: "On" }).click();
   await expect(page.locator("#hitboxes")).toBeVisible();
+  // Quiet off: the panel stays out, and the choice lasts through a room change (the URL carries it).
+  await page.locator("#quiet button", { hasText: "Off" }).click();
+  await expect(page.locator("html")).not.toHaveClass(/quiet/);
+  await page.mouse.move(700, 450);
+  await expect.poll(panelX).toBeLessThan(1280 - 200);
+  expect(new URL(page.url()).searchParams.get("quiet")).toBe("0");
   const before = (await status())!.wizard.x;
   await page.keyboard.down("d");
   await expect.poll(async () => (await status())?.wizard.x ?? before).toBeGreaterThan(before + 4);
@@ -113,6 +130,8 @@ test("the private physics lab summons the real animated Jay and resets rooms", a
   // One room per page: the rail's numerals change room (a reload); the heading names it.
   await page.locator("#rooms li").nth(10).locator("button").click();
   await expect(page).toHaveURL(/chamber=rules/);
+  await expect(page).toHaveURL(/quiet=0/);
+  await expect(page.locator("html")).not.toHaveClass(/quiet/);
   await expect(page.locator("hr[data-specimen^=rule-]")).toHaveCount(4);
   await expect(page.locator("#here")).toHaveText("11Line strength");
   await expect(page.locator("#rooms li.here .name")).toHaveText("Line strength");

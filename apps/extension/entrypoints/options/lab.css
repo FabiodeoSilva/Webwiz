@@ -151,3 +151,18 @@ body.reading{background:#f3f1ec}
 body.reading .rail{background:#f3f1ec;box-shadow:1px 0 0 #d8d4ca}
 body.reading .rooms .name,body.reading .article-link{color:#202122}
 body.reading .lab-mark{color:#54595d}
+
+/* Quiet (toward draft 1): the night, the specimens and their notes, and the checks line. The panel
+   waits past the right edge behind a hairline; the room list keeps only the room you're in. The
+   mouse brings either back, and so does keyboard focus. */
+.panel{transition:transform .35s ease,opacity .35s ease}
+.panel-edge{display:none}
+.quiet .panel-edge{display:block;position:fixed;right:0;top:56px;width:34px;height:240px;cursor:pointer}
+.quiet .panel-edge::after{content:"";position:absolute;right:7px;top:84px;width:2px;height:56px;border-radius:2px;background:var(--brass);opacity:.35}
+.quiet .panel{transform:translateX(calc(100% + 30px));opacity:0}
+.quiet .panel-edge:hover~.panel,.quiet .panel:hover,.quiet .panel:focus-within{transform:none;opacity:1}
+.rail>*,.rooms li{transition:opacity .4s ease}
+.quiet .rail:not(:hover):not(:focus-within) .rooms li:not(.here),
+.quiet .rail:not(:hover):not(:focus-within) .article-link:not(.here),
+.quiet .rail:not(:hover):not(:focus-within) .acts,
+.quiet .rail:not(:hover):not(:focus-within) .rooms-done{opacity:.14}

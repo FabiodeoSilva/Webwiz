@@ -25,11 +25,15 @@ const params = new URL(location.href).searchParams;
 const reading = params.has("article");
 const start: ChamberId = (CHAMBERS.find((c) => c.id === params.get("chamber")) ?? CHAMBERS[0]!).id;
 const hereIndex = CHAMBERS.findIndex((c) => c.id === start);
+// Quiet (owner, 2026-12-27, toward draft 1): the panel tucks away at the right edge and the room
+// list fades to the room you're in, until the mouse goes to them. On unless the URL says quiet=0.
+let quiet = params.get("quiet") !== "0";
+document.documentElement.classList.toggle("quiet", quiet);
 const here = CHAMBERS[hereIndex]!;
 
 document.title = t("labTitle");
 for (const [id, key] of [["lab-mark", "labMark"], ["article-link", "labArticleLink"], ["sec-look", "labSecLook"], ["sec-read", "labSecRead"],
-  ["cue-label", "playtestCue"], ["boxes-label", "labHitboxes"], ["checks-label", "labChecks"], ["yes", "labYes"], ["no", "labNo"], ["report", "labCopyReport"]] as const) get(id).textContent = t(key);
+  ["cue-label", "playtestCue"], ["boxes-label", "labHitboxes"], ["quiet-label", "labQuiet"], ["checks-label", "labChecks"], ["yes", "labYes"], ["no", "labNo"], ["report", "labCopyReport"]] as const) get(id).textContent = t(key);
 get("reset").textContent = `↺ ${t(reading ? "labResetArticle" : "labReset")}`;
 
 // The room: one per page (owner, 2026-12-27). The night behind it, outside what the game reads.
@@ -125,6 +129,7 @@ const go = (to: { chamber: ChamberId } | { article: true }) => {
   const url = new URL(location.href);
   url.search = "chamber" in to ? `?chamber=${to.chamber}` : "?article=1";
   if (resultsParam()) url.searchParams.set("results", resultsParam());
+  if (!quiet) url.searchParams.set("quiet", "0");
   location.assign(url.href);
 };
 get("article-link").addEventListener("click", (e) => { e.preventDefault(); go({ article: true }); });
@@ -265,6 +270,25 @@ const drawBoxSwitch = () => {
   drawCue();
 };
 drawBoxSwitch();
+// Quiet on or off, kept in the URL so it lasts through a room change.
+const quietButtons = ([true, false] as const).map((on) => {
+  const b = make("button", undefined, t(on ? "labOn" : "labOff"));
+  b.type = "button";
+  b.setAttribute("role", "radio");
+  b.addEventListener("click", () => {
+    quiet = on;
+    document.documentElement.classList.toggle("quiet", on);
+    const url = new URL(location.href);
+    if (on) url.searchParams.delete("quiet"); else url.searchParams.set("quiet", "0");
+    history.replaceState(null, "", url.href);
+    drawQuiet();
+    b.blur();
+  });
+  get("quiet").append(b);
+  return { b, on };
+});
+const drawQuiet = () => { for (const { b, on } of quietButtons) b.setAttribute("aria-checked", String(on === quiet)); };
+drawQuiet();
 
 // Help: the keys, behind the "?".
 for (const [cap, key] of [["A D", "labKeyMove"], ["W", "labKeyJump"], ["S", "labKeyDrop"], ["X", "labKeyKick"], ["E", "labKeyGrab"],
