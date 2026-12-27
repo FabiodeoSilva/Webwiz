@@ -89,26 +89,38 @@ test("the private physics lab summons the real animated Jay and resets rooms", a
   await page.keyboard.up("d");
   await page.keyboard.press("x");
   await expect(page.locator("#lab-stats")).toContainText("Live");
-  await page.locator("#rooms li").nth(5).locator("button").click();
+  // One room per page: the rail's numerals change room (a reload); the heading names it.
+  await page.locator("#rooms li").nth(10).locator("button").click();
   await expect(page).toHaveURL(/chamber=rules/);
   await expect(page.locator("hr[data-specimen^=rule-]")).toHaveCount(4);
-  await expect(page.locator("#rooms li.here")).toContainText(/Line strength/);
-  // The checklist: a verdict marks the room, and survives a room change (a reload).
-  await page.locator("#pass").click();
-  await expect(page.locator("#pass")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("#rooms li.here .mark")).toHaveText("✓");
-  await page.locator("#rooms li").nth(2).locator("button").click();
+  await expect(page.locator("#figure")).toHaveText("Figure XI");
+  await expect(page.locator("#here-title")).toHaveText("Line strength");
+  // The checks: the line shows the next one; a verdict moves it on and marks the room when all are judged.
+  await expect(page.locator("#checks-count")).toHaveText("1 / 2");
+  await expect(page.locator("#check-now")).toHaveText(/1, 2 and 4 px lines break/);
+  await page.locator("#yes").click();
+  await expect(page.locator("#checks-count")).toHaveText("2 / 2");
+  await expect(page.locator("#check-now")).toHaveText(/8 px bar holds/);
+  await page.locator("#yes").click();
+  await expect(page.locator("#rooms li.here .v")).toHaveClass(/pass/);
+  // Verdicts survive a room change, which reloads the page; nothing is saved anywhere.
+  await page.locator("#rooms li").nth(1).locator("button").click();
   await expect(page).toHaveURL(/chamber=text/);
-  await expect(page.locator("#rooms li").nth(5).locator(".mark")).toHaveText("✓");
-  await page.locator("#fail").click();
-  await expect(page.locator("#rooms li.here .mark")).toHaveText("✗");
-  await expect.poll(() => new URL(page.url()).searchParams.get("results")).toBe("rules:pass,text:fail");
+  await expect(page.locator("#rooms li").nth(10).locator(".v")).toHaveClass(/pass/);
+  // The whole list opens on ▴, and judging any check there works too.
+  await page.locator("#checks-more").click();
+  await expect(page.locator("#checks-all li")).toHaveCount(2);
+  await page.locator("#checks-all li").nth(1).locator(".pill.n").click();
+  await expect(page.locator("#rooms li.here .v")).toHaveClass(/fail/);
+  await expect.poll(() => new URL(page.url()).searchParams.get("results")).toBe("rules.1:y,rules.2:y,text.2:n");
   await expect.poll(async () => !!await status()).toBe(true);
   await page.locator("#summon").click();
   await expect.poll(status).toBeNull();
   await page.locator("#summon").click();
   await expect.poll(async () => !!await status()).toBe(true);
   // The real article: a saved page's content is the game's content root, and the game scans all of it.
+  // It's in the rail's room list, which opens on hover.
+  await page.locator("#rail").hover();
   await page.locator("#article-link").click();
   await expect(page).toHaveURL(/article=1/);
   await expect(page.locator("#mw-content-text .mw-parser-output")).toContainText(/toaster is a small electric appliance/i);

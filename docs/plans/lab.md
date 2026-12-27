@@ -1,0 +1,38 @@
+# The lab redesign
+
+The owner approved mockup draft 9 on 2026-12-27 ("Ok, lets say I approve. Lets move on to implement it."). This plan builds it in five small PRs. The lab is the options page of playtest builds only (`docs/plans/physics.md`, "The lab in every playtest build"); release and e2e builds never carry it.
+
+## What the owner asked for
+
+- **Feel:** minimalist, elegant, modern, tranquil; a subtle desert night; diegetic; no harsh interface, no purple.
+- **Structure:** separate rooms with a menu to jump between them, not a long walk.
+- **Numbers on everything:** hitboxes, weights, speeds; slow motion.
+- **The glove:** the mouse puts it on at a hook, then picks up, breaks and throws with the same physics as Jay; it hangs back up. Lab only.
+- **Controls:** every quality of Jay and the glove on sliders, switches and buttons (no rotary knobs).
+- **Sound:** a quiet night wind, shipped inside the build (rule 12).
+- **Motion tools:** bones, onion skin, trails, a timeline to scrub.
+- **Later:** the same style in the game's other screens.
+
+## The approved look (draft 9)
+
+- **Backdrop** (`lib/lab-sky.ts`), outside the article the game reads: draft 1's night palette, a crescent moon, one small constellation named in lower-case italics, two dunes with moonlit crests, a ground lighter than the sky with ripples and wind threads, a faint drafting grid, a ruler and height scale in metres on Jay's scale (`JAY_M_PER_PX`). Stars twinkle and the wind drifts unless the player prefers reduced motion.
+- **Rail:** Roman numerals with a pass or fail dot; hovering lists the rooms by name with how many checks are judged, and the real article.
+- **Heading:** "Figure N", the room's name in italic serif, Try again, Summon or Dismiss, and "?" for the keys.
+- **Panel:** folding sections; a folded one says what differs from its default.
+- **Checks line:** "Checks n / m", progress dots, the next check, Yes and No; ▴ opens the room's whole list and Copy report.
+- **Type:** serif for names, sans for numbers and controls; three sizes.
+
+## Stages
+
+1. **L1, the look and the rooms (this PR).** One room per page; the backdrop; the rail; the heading; the panel with the grab cue and the readout; named checks in the URL; the keys card; every word in the locale file. A new first room, "Kicking words": lone words on the sand and a paragraph on a plinth.
+2. **L2, Jay's controls.** His tuning on sliders (five ticks, the default notch in the groove, double-click or 0 to reset, a hint on hover), wired through a lab-only `tune` on the game instance; the time scale as a detent slider (1, ½, ¼, ⅒, paused); a hitbox switch; tags on specimens ("breaks at 57 N").
+3. **L3, the glove.** Mouse physics through the same matter path as Jay, lab only. If any of it would reach the game, it goes to the architect first.
+4. **L4, more rooms.** Throwing, falling heights, lifting by size, pictures; "Show me" on a check; a kick log (force, hold, distance).
+5. **L5, motion.** A motion room with bones, onion skin and a timeline; the night wind.
+
+## Rules this keeps
+
+- The game reads only `.mw-parser-output`; the backdrop and the instruments sit outside it, and the instruments are appended after the game's layers so they stay on top.
+- Nothing is saved: verdicts ride in the URL; no `localStorage` or `sessionStorage` (rule 6).
+- No fetched fonts or images: system font stacks; the sky is drawn in code (rule 12).
+- No `innerHTML`; every element is built with `createElement` or `createElementNS`.

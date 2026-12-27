@@ -16,7 +16,7 @@ test("the p1 playtest lab summons Jay, who walks, and shows only p1's rooms", as
   await page.keyboard.down("d");
   await expect.poll(async () => (await status())?.wizard.x ?? before).toBeGreaterThan(before + 4);
   await page.keyboard.up("d");
-  // p1's six rooms, none of the preview-only ones.
-  await expect(page.locator("#rooms li")).toHaveCount(6);
+  // p1's seven rooms, none of the preview-only ones.
+  await expect(page.locator("#rooms li")).toHaveCount(7);
   await expect(page.locator("hr[data-specimen^=rule-]")).toHaveCount(0);
 });

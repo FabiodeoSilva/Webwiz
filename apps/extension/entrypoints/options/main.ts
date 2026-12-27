@@ -1,44 +1,73 @@
 import { browser } from "wxt/browser";
 import articleHtml from "virtual:lab-article";
-import { CUE_STYLES, type CueStyle } from "@webwiz/render";
+import { CUE_STYLES, JAY_M_PER_PX, type CueStyle } from "@webwiz/render";
 import { startGame } from "../../lib/game";
 import { GAME_INSTANCE_KEY, type GameInstance } from "../../lib/game-instance";
 import { createLabBridge } from "../../lib/lab-bridge";
-import { CHAMBERS, HALL, hallHeight, hallWidth, renderHall, roomAt, roomX, type ChamberId } from "../../lib/lab-chambers";
+import { CHAMBERS, ROOM, checksOf, numeral, renderRoom, roomHeight, roomWidth, type ChamberId } from "../../lib/lab-chambers";
 import { mountArticle } from "../../lib/lab-article";
+import { renderSky } from "../../lib/lab-sky";
 
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const t = (key: string) => browser.i18n.getMessage(key as never) || key;
-const reset = get<HTMLButtonElement>("reset");
-const summon = get<HTMLButtonElement>("summon");
-const cue = get<HTMLSelectElement>("cue");
+/** A message with numbers in it ($1, $2 in the locale file). */
+const tn = (key: string, ...subs: (string | number)[]) => browser.i18n.getMessage(key as never, subs.map(String)) || key;
+const make = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
 const registry = globalThis as unknown as Record<string, GameInstance | undefined>;
 const game = () => registry[GAME_INSTANCE_KEY];
 const params = new URL(location.href).searchParams;
 const reading = params.has("article");
 const start: ChamberId = (CHAMBERS.find((c) => c.id === params.get("chamber")) ?? CHAMBERS[0]!).id;
+const hereIndex = CHAMBERS.findIndex((c) => c.id === start);
+const here = CHAMBERS[hereIndex]!;
 
 document.title = t("labTitle");
-for (const [id, key] of [["lab-title", "labTitle"], ["lab-subtitle", "labSubtitle"], ["try-label", "labTry"], ["expect-label", "labExpect"],
-  ["cue-label", "playtestCue"], ["target-label", "labTarget"], ["more-label", "labMore"], ["fps-label", "labStatFps"],
-  ["pieces-label", "labPieces"], ["article-link", "labArticleLink"]] as const) get(id).textContent = t(key);
-reset.textContent = t(reading ? "labResetArticle" : "labReset");
+for (const [id, key] of [["lab-mark", "labMark"], ["article-link", "labArticleLink"], ["sec-look", "labSecLook"], ["sec-read", "labSecRead"],
+  ["cue-label", "playtestCue"], ["checks-label", "labChecks"], ["yes", "labYes"], ["no", "labNo"], ["report", "labCopyReport"]] as const) get(id).textContent = t(key);
+get("reset").textContent = `↺ ${t(reading ? "labResetArticle" : "labReset")}`;
 
-// Where you are: a room of the hall, or the real article.
-const hall = get("mw-content-text");
+// The room: one per page (owner, 2026-12-27). The night behind it, outside what the game reads.
+const room = get("mw-content-text");
 if (reading) {
-  mountArticle(hall, articleHtml, t("labArticleCredit"));
+  document.body.classList.add("reading");
+  mountArticle(room, articleHtml, t("labArticleCredit"));
   get("article-link").classList.add("here");
+  get("figure").textContent = t("labArticleEyebrow");
+  get("here-title").textContent = t("labArticleTitle");
 } else {
-  hall.style.width = `${hallWidth()}px`;
-  hall.style.height = `${hallHeight()}px`;
-  renderHall(get("arena"), get("decor"), start, t);
-  // The room starts lined up against the rail, its left wall in view.
-  window.scrollTo({ left: Math.max(0, roomX(CHAMBERS.findIndex((c) => c.id === start)) - get("rail").offsetWidth - HALL.wall - 12), top: 0, behavior: "instant" });
+  room.style.width = `${roomWidth()}px`;
+  room.style.height = `${roomHeight()}px`;
+  renderRoom(get("arena"), start, t);
+  renderSky(get("decor"), { x: ROOM.x, width: ROOM.width, floor: ROOM.floor, height: Math.max(roomHeight(), window.innerHeight), pxPerMetre: 1 / JAY_M_PER_PX, unit: t("labUnitMetre") }, hereIndex + 7, t);
+  get("figure").textContent = `${t("labFigure")} ${numeral(hereIndex)}`;
+  get("here-title").textContent = t(here.title);
 }
 
-// A fresh document is the reset: no live bodies, claims, masks or pending Store
-// operations survive, and nothing is saved. Jay starts where asked.
+// The owner's checks (2026-12-27): two or three named checks per room, each judged yes or no,
+// carried in the lab's own URL (`?results=words.1:y,words.2:n`) so they survive a room change,
+// which reloads the page, with nothing saved anywhere (rule 6). "Copy report" puts them all on the clipboard.
+type Verdict = "y" | "n";
+const results = new Map<string, Verdict>();
+for (const pair of (params.get("results") ?? "").split(",")) {
+  const [id, v] = pair.split(":");
+  const [roomId, n] = (id ?? "").split(".");
+  const c = CHAMBERS.find((x) => x.id === roomId);
+  if (c && Number(n) >= 1 && Number(n) <= c.checks && (v === "y" || v === "n")) results.set(`${roomId}.${Number(n)}`, v);
+}
+const resultsParam = () => [...results].map(([k, v]) => `${k}:${v}`).join(",");
+const roomVerdict = (c: typeof CHAMBERS[number]): "pass" | "fail" | null => {
+  const vs = checksOf(c).map((_, i) => results.get(`${c.id}.${i + 1}`));
+  return vs.includes("n") ? "fail" : vs.every((v) => v === "y") ? "pass" : null;
+};
+const judged = (c: typeof CHAMBERS[number]) => checksOf(c).filter((_, i) => results.has(`${c.id}.${i + 1}`)).length;
+
+// A fresh document is the reset: no live bodies, claims, masks or pending Store operations
+// survive, and nothing is saved. Jay starts where asked.
 const go = (to: { chamber: ChamberId } | { article: true }) => {
   game()?.dismiss();
   const url = new URL(location.href);
@@ -47,132 +76,173 @@ const go = (to: { chamber: ChamberId } | { article: true }) => {
   location.assign(url.href);
 };
 get("article-link").addEventListener("click", (e) => { e.preventDefault(); go({ article: true }); });
+get("reset").addEventListener("click", () => go(reading ? { article: true } : { chamber: start }));
 
-// The owner's checklist (2026-12-26): a verdict per room, carried in the lab's own URL
-// (`?results=text:pass,strain:fail`) so it survives a room change, which reloads the page,
-// with nothing saved anywhere (rule 6). "Copy report" puts every verdict on the clipboard.
-type Verdict = "pass" | "fail";
-const results: Partial<Record<ChamberId, Verdict>> = {};
-for (const pair of (params.get("results") ?? "").split(",")) {
-  const [id, v] = pair.split(":");
-  if (CHAMBERS.some((c) => c.id === id) && (v === "pass" || v === "fail")) results[id as ChamberId] = v;
-}
-const resultsParam = () => Object.entries(results).map(([id, v]) => `${id}:${v}`).join(",");
-const marks = new Map<ChamberId, HTMLSpanElement>();
-const rows = new Map<ChamberId, HTMLLIElement>();
+// The rail: numerals, and on hover the rooms by name with how many checks are judged.
+const dots = new Map<ChamberId, HTMLSpanElement>();
+const counts = new Map<ChamberId, HTMLSpanElement>();
 for (const [i, c] of CHAMBERS.entries()) {
-  const li = document.createElement("li");
-  const b = document.createElement("button");
+  const li = make("li", !reading && c.id === start ? "here" : "");
+  const b = make("button");
   b.type = "button";
-  const n = document.createElement("span");
-  n.className = "n";
-  n.textContent = String(i + 1).padStart(2, "0");
-  const mark = document.createElement("span");
-  mark.className = "mark";
-  marks.set(c.id, mark);
-  b.append(n, document.createTextNode(t(c.title)), mark);
+  b.textContent = numeral(i);
+  b.setAttribute("aria-label", t(c.title));
+  const v = make("span", "v");
+  b.append(v);
+  dots.set(c.id, v);
   b.addEventListener("click", () => go({ chamber: c.id }));
   li.append(b);
   get("rooms").append(li);
-  rows.set(c.id, li);
+  const mi = make("li", !reading && c.id === start ? "here" : "");
+  const mb = make("button");
+  mb.type = "button";
+  const count = make("span", "c");
+  counts.set(c.id, count);
+  mb.append(make("span", "n", numeral(i)), make("span", "name", t(c.title)), count);
+  mb.addEventListener("click", () => go({ chamber: c.id }));
+  mi.append(mb);
+  get("menu-rooms").append(mi);
 }
 
-let here: ChamberId | null = null;
-const show = (id: ChamberId) => {
-  if (id === here) return;
-  if (here) rows.get(here)?.classList.remove("here");
-  here = id;
-  rows.get(id)?.classList.add("here");
-  const i = CHAMBERS.findIndex((x) => x.id === id), c = CHAMBERS[i]!;
-  get("here-eyebrow").textContent = `${t("labRoom")} ${String(i + 1).padStart(2, "0")}`;
-  get("here-title").textContent = t(c.title);
-  get("here-try").textContent = t(c.tryKey);
-  get("here-expect").textContent = t(c.expectKey);
-};
-if (reading) {
-  get("here-eyebrow").textContent = t("labArticleEyebrow");
-  get("here-title").textContent = t("labArticleTitle");
-  get("here-try").textContent = t("labArticleTry");
-  get("here-expect").textContent = t("labArticleExpect");
-} else show(start);
-reset.addEventListener("click", () => go(reading ? { article: true } : { chamber: here ?? start }));
-
-const pass = get<HTMLButtonElement>("pass"), fail = get<HTMLButtonElement>("fail"), report = get<HTMLButtonElement>("report");
-pass.textContent = t("labPass");
-fail.textContent = t("labFail");
-report.textContent = t("labCopyReport");
-const drawVerdicts = () => {
-  for (const [id, mark] of marks) {
-    const v = results[id];
-    mark.className = `mark${v ? ` ${v}` : ""}`;
-    mark.textContent = v === "pass" ? "✓" : v === "fail" ? "✗" : "";
+// The checks line: the next check to judge; ▴ opens the room's whole list.
+const checks = reading ? [] : checksOf(here);
+let current = 0;
+const firstOpen = () => { const i = checks.findIndex((_, n) => !results.has(`${start}.${n + 1}`)); return i < 0 ? checks.length - 1 : i; };
+const rowButtons: { y: HTMLButtonElement; n: HTMLButtonElement }[] = [];
+for (const [i, c] of checks.entries()) {
+  const li = make("li", "check-row");
+  const p = make("p", undefined, t(c.key));
+  p.append(make("small", undefined, t(c.hint)));
+  const yn = make("span", "yn");
+  const y = make("button", "pill y", t("labYes")), n = make("button", "pill n", t("labNo"));
+  y.type = n.type = "button";
+  y.addEventListener("click", () => judge(i, "y"));
+  n.addEventListener("click", () => judge(i, "n"));
+  yn.append(y, n);
+  li.append(p, yn);
+  get("checks-all").append(li);
+  rowButtons.push({ y, n });
+}
+const more = get<HTMLButtonElement>("checks-more");
+more.addEventListener("click", () => {
+  const list = get("checks-list");
+  list.hidden = !list.hidden;
+  more.setAttribute("aria-expanded", String(!list.hidden));
+  more.textContent = list.hidden ? "▴" : "▾";
+});
+const drawChecks = () => {
+  for (const c of CHAMBERS) {
+    const v = roomVerdict(c);
+    dots.get(c.id)!.className = `v${v ? ` ${v}` : ""}`;
+    counts.get(c.id)!.textContent = judged(c) ? `${judged(c)} / ${c.checks}${v === "pass" ? " ✓" : v === "fail" ? " ✗" : ""}` : "";
   }
-  const v = here ? results[here] : undefined;
-  pass.setAttribute("aria-pressed", String(v === "pass"));
-  fail.setAttribute("aria-pressed", String(v === "fail"));
-  pass.disabled = fail.disabled = reading;
+  const done = CHAMBERS.filter((c) => roomVerdict(c)).length;
+  const doneText = tn("labRoomsDone", done, CHAMBERS.length);
+  get("rooms-done").textContent = doneText;
+  get("checks-progress").textContent = doneText;
+  get("checks").hidden = reading;
+  if (reading) return;
+  get("checks-count").textContent = `${current + 1} / ${checks.length}`;
+  get("check-now").textContent = t(checks[current]!.key);
+  get("check-now").title = t(checks[current]!.hint);
+  const dotsEl = get("checks-dots");
+  dotsEl.replaceChildren(...checks.map((_, i) => make("i", i === current ? "now" : results.get(`${start}.${i + 1}`) ?? "")));
+  const v = results.get(`${start}.${current + 1}`);
+  get("yes").setAttribute("aria-pressed", String(v === "y"));
+  get("no").setAttribute("aria-pressed", String(v === "n"));
+  for (const [i, b] of rowButtons.entries()) {
+    const r = results.get(`${start}.${i + 1}`);
+    b.y.setAttribute("aria-pressed", String(r === "y"));
+    b.n.setAttribute("aria-pressed", String(r === "n"));
+  }
 };
-const judge = (v: Verdict) => {
-  if (!here) return;
-  if (results[here] === v) delete results[here]; else results[here] = v;
+const judge = (i: number, v: Verdict) => {
+  const key = `${start}.${i + 1}`;
+  if (results.get(key) === v) results.delete(key); else results.set(key, v);
   const url = new URL(location.href);
   if (resultsParam()) url.searchParams.set("results", resultsParam()); else url.searchParams.delete("results");
   history.replaceState(null, "", url.href);
-  drawVerdicts();
+  // Move on to the next unjudged check once this one is answered.
+  current = results.has(key) ? firstOpen() : i;
+  drawChecks();
 };
-pass.addEventListener("click", () => { judge("pass"); pass.blur(); });
-fail.addEventListener("click", () => { judge("fail"); fail.blur(); });
+get("yes").addEventListener("click", () => judge(current, "y"));
+get("no").addEventListener("click", () => judge(current, "n"));
+current = firstOpen();
+const report = get<HTMLButtonElement>("report");
 report.addEventListener("click", () => {
   const build = browser.runtime.getManifest().version_name ?? browser.runtime.getManifest().version;
-  const lines = CHAMBERS.map((c, i) => `${String(i + 1).padStart(2, "0")} ${t(c.title)}: ${t(results[c.id] === "pass" ? "labPass" : results[c.id] === "fail" ? "labFail" : "labNotTried")}`);
+  const lines = CHAMBERS.flatMap((c, i) => [`${numeral(i)} ${t(c.title)}`, ...checksOf(c).map((k, n) => {
+    const v = results.get(`${c.id}.${n + 1}`);
+    return `   ${v === "y" ? "✓" : v === "n" ? "✗" : "·"} ${t(k.key)}${v ? "" : ` (${t("labNotTried")})`}`;
+  })]);
   void navigator.clipboard.writeText([`${t("labTitle")} · ${build}`, ...lines].join("\n")).then(() => {
     report.textContent = t("labCopied");
     window.setTimeout(() => { report.textContent = t("labCopyReport"); }, 1500);
   });
-  report.blur();
 });
-drawVerdicts();
+drawChecks();
 
-for (const s of CUE_STYLES) {
-  const o = document.createElement("option");
-  o.value = s;
-  o.textContent = t(`playtestCue_${s}`);
-  cue.append(o);
+// The panel's sections fold; a folded one says what it holds.
+for (const sec of document.querySelectorAll<HTMLElement>(".sec")) {
+  const head = sec.querySelector<HTMLButtonElement>(".sec-head")!;
+  head.addEventListener("click", () => {
+    sec.classList.toggle("open");
+    head.setAttribute("aria-expanded", String(sec.classList.contains("open")));
+  });
 }
-cue.addEventListener("keydown", (e) => e.stopPropagation()); // keys here pick a look, not move Jay
-cue.addEventListener("change", () => { game()?.setCueStyle?.(cue.value as CueStyle); cue.blur(); });
+// The grab cue's look, as a row of steps.
+let cueNow: CueStyle = CUE_STYLES[0]!;
+const cueButtons = CUE_STYLES.map((s) => {
+  const b = make("button", undefined, t(`playtestCue_${s}`));
+  b.type = "button";
+  b.setAttribute("role", "radio");
+  b.addEventListener("click", () => { cueNow = s; game()?.setCueStyle?.(s); drawCue(); b.blur(); });
+  get("cue").append(b);
+  return b;
+});
+const drawCue = () => {
+  for (const [i, b] of cueButtons.entries()) b.setAttribute("aria-checked", String(CUE_STYLES[i] === cueNow));
+  const sum = get("sum-look");
+  sum.textContent = cueNow === CUE_STYLES[0] ? t("labDefault") : t(`playtestCue_${cueNow}`);
+  sum.classList.toggle("def", cueNow === CUE_STYLES[0]);
+};
+drawCue();
 
-// The keys, as key caps.
+// Help: the keys, behind the "?".
 for (const [cap, key] of [["A D", "labKeyMove"], ["W", "labKeyJump"], ["S", "labKeyDrop"], ["X", "labKeyKick"], ["E", "labKeyGrab"],
   ["R", "labKeyLetGo"], ["K", "labKeyAll"], ["`", "labKeyTuning"]] as const) {
-  const li = document.createElement("li");
-  const k = document.createElement("kbd");
-  k.textContent = cap;
-  li.append(k, document.createTextNode(t(key)));
+  const li = make("li");
+  li.append(make("kbd", undefined, cap), document.createTextNode(t(key)));
   get("keys").append(li);
 }
+const help = get<HTMLButtonElement>("help");
+help.addEventListener("click", () => {
+  const card = get("keys-card");
+  card.hidden = !card.hidden;
+  help.setAttribute("aria-expanded", String(!card.hidden));
+});
+// Clicks on the instruments never leave focus there: the game's keys keep working.
+for (const b of document.querySelectorAll<HTMLButtonElement>(".ui button")) b.addEventListener("click", () => b.blur());
 
-// The details, folded away: each value written in place.
+// The readout, written in place.
 const cells = new Map<string, HTMLElement>();
-for (const key of ["labStatLive", "labStatLoose", "labStatFreed", "labStatRefused", "labStatMasks"]) {
-  const dt = document.createElement("dt");
-  dt.textContent = t(key);
-  const dd = document.createElement("dd");
-  dd.textContent = "–";
-  get("lab-stats").append(dt, dd);
+for (const key of ["labStatFps", "labPieces", "labTarget", "labStatLive", "labStatLoose", "labStatFreed", "labStatRefused", "labStatMasks"]) {
+  const dd = make("dd", undefined, "–");
+  get("lab-stats").append(make("dt", undefined, t(key)), dd);
   cells.set(key, dd);
 }
 const set = (el: HTMLElement | undefined, v: string) => { if (el && el.textContent !== v) el.textContent = v; };
 
+const summon = get<HTMLButtonElement>("summon");
 const begin = () => {
   if (!game()) {
     startGame(window, createLabBridge(crypto.randomUUID()), { lab: true });
-    game()?.setCueStyle?.(cue.value as CueStyle);
-    // The game draws in layers at the top of the page; the rail goes after them, so it
-    // stays on top of what is under it (debris, Jay, the game's corner labels).
-    document.documentElement.append(get("rail"));
+    game()?.setCueStyle?.(cueNow);
+    // The game draws in layers at the top of the page; the instruments go after them, so they
+    // stay on top of what is under them (debris, Jay, the game's corner labels).
+    document.documentElement.append(get("ui"));
   }
-  summon.blur();
 };
 summon.addEventListener("click", () => game() ? game()?.dismiss() : begin());
 
@@ -187,25 +257,21 @@ const update = () => {
   const current = game();
   summon.textContent = t(current ? "labDismiss" : "labSummon");
   if (!current) {
-    for (const id of ["fps", "pieces", "target"]) set(get(id), "–");
     for (const c of cells.values()) set(c, "–");
+    set(get("sum-read"), "–");
     return;
   }
   const s = current.status();
-  if (!reading) {
-    const was = here;
-    show(roomAt(s.wizard.x));
-    if (here !== was) drawVerdicts();
-  }
   const p = s.props.pieces;
-  set(get("fps"), String(fps));
-  set(get("pieces"), String(p.live + p.loose));
-  set(get("target"), s.targeting.selected?.name ?? "–");
+  set(cells.get("labStatFps"), String(fps));
+  set(cells.get("labPieces"), String(p.live + p.loose));
+  set(cells.get("labTarget"), s.targeting.selected?.name ?? "–");
   set(cells.get("labStatLive"), String(p.live));
   set(cells.get("labStatLoose"), String(p.loose));
   set(cells.get("labStatFreed"), String(p.freed));
   set(cells.get("labStatRefused"), String(p.aborted + s.props.capacityRefusals));
   set(cells.get("labStatMasks"), String(s.props.holes.open));
+  set(get("sum-read"), `${fps} ${t("labStatFps")} · ${p.live + p.loose} ${t("labPieces")}`);
 };
 begin(); // opening the private lab is the explicit summon
 update();
