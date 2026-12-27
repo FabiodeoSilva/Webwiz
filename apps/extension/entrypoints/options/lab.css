@@ -127,7 +127,8 @@ button{font:inherit;color:inherit}
 .decor,.room>article{position:absolute;left:0;top:0;width:100%;height:100%;margin:0}
 #arena{position:relative;width:100%;height:100%}
 .specimen{position:absolute;margin:0;color:var(--bone);font:400 18px/1.25 Arial,sans-serif;overflow:visible}
-.spawn{color:var(--brass);font-size:12px;font-weight:600;letter-spacing:.18em}
+/* Where Jay starts: on the sand, invisible; the game reads it only on this page. */
+#lab-start{position:absolute;height:1px;pointer-events:none}
 .spec-label{color:rgba(185,202,216,.6);font:400 var(--t-small)/1.2 var(--sans);position:absolute;margin:0;pointer-events:none}
 
 /* The real article: a plain reading layout for the saved page (no site styles are loaded), on paper. */
@@ -166,3 +167,27 @@ body.reading .lab-mark{color:#54595d}
 .quiet .rail:not(:hover):not(:focus-within) .article-link:not(.here),
 .quiet .rail:not(:hover):not(:focus-within) .acts,
 .quiet .rail:not(:hover):not(:focus-within) .rooms-done{opacity:.14}
+
+/* The grid as a measure: a fine crosshair, a brass tape with its run and rise, and a small readout. */
+.measure{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;overflow:visible}
+.measure .cross{stroke:#c4a774;stroke-opacity:.28;stroke-width:1;stroke-dasharray:2 4}
+.measure .tape{stroke:var(--brass);stroke-opacity:.85;stroke-width:1.5}
+.measure .leg{stroke:var(--brass);stroke-opacity:.35;stroke-width:1;stroke-dasharray:3 3}
+.measure .end{fill:var(--brass)}
+.measure-read{position:fixed;margin:0;padding:5px 9px;border-radius:8px;background:rgba(14,18,25,.86);box-shadow:inset 0 0 0 1px var(--edge);pointer-events:none;white-space:nowrap;
+  display:flex;flex-direction:column;gap:1px}
+.measure-read b{font:500 12px ui-monospace,"SF Mono",Menlo,monospace;color:var(--bone);font-variant-numeric:tabular-nums}
+.measure-read span{font:400 10px ui-monospace,"SF Mono",Menlo,monospace;color:var(--dim)}
+.measure-read[hidden]{display:none}
+
+/* Jay's height on a slider; the Defaults section's rows, brass where a new default is proposed. */
+.row-label output{float:right;font:400 var(--t-small) ui-monospace,"SF Mono",Menlo,monospace;color:var(--bone)}
+.slider{width:100%;margin:2px 0 10px;accent-color:var(--brass)}
+.sec-body .steps+.row-label{margin-top:10px}
+.default-row{margin-bottom:10px}
+.default-row .row-label{display:flex;justify-content:space-between;gap:8px}
+.default-row .was{font:italic 400 10px var(--serif);color:var(--dim)}
+.default-row.changed .row-label span{color:var(--brass)}
+.steps button.use-current,.steps button.use-shipped{flex:1 0 auto}
+.steps button.use-current[aria-checked=true],.steps button.use-shipped[aria-checked=true]{color:#1d2530;background:linear-gradient(180deg,#fffdf8,#e7e1d6)}
+

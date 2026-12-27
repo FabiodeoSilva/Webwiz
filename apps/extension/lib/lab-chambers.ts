@@ -71,51 +71,44 @@ const shelf = () => solid(45,590,850,14,PAINT,"shelf");
 /** A shelf that isn't under test: rounded paint, which the game keeps whole. */
 const shelfAt = (x:number,y:number,w:number,name:string):Spec =>
   ({tag:"div",at:[x,y],style:{width:`${w}px`,height:"14px",backgroundColor:STONE,border:"0",padding:"0",borderRadius:"7px"},name});
-/** Where Jay starts each room: not under test, so it stays whole. */
-const approach = () => shelfAt(60,345,215,"approach");
 
 /** A room's specimens, relative to its left edge. */
 const specimens = (id:ChamberId,t:Translate):Spec[] => {
   switch(id) {
     case "words": return [
-      approach(),
-      p(t("labWordsAsh"),130,592,{fontSize:"36px",fontFamily:"Georgia, serif"},"lone-a"),
-      p(t("labWordsLantern"),220,592,{fontSize:"36px",fontFamily:"Georgia, serif"},"lone-b"),
-      p(t("labWordsConstellation"),360,592,{fontSize:"36px",fontFamily:"Georgia, serif"},"lone-c"),
+      p(t("labWordsAsh"),185,592,{fontSize:"36px",fontFamily:"Georgia, serif"},"lone-a"),
+      p(t("labWordsLantern"),268,592,{fontSize:"36px",fontFamily:"Georgia, serif"},"lone-b"),
+      p(t("labWordsConstellation"),398,592,{fontSize:"36px",fontFamily:"Georgia, serif"},"lone-c"),
       // The paragraph on its plinth: rounded stone, kept whole.
       {tag:"div",at:[590,540],style:{width:"390px",height:"100px",backgroundColor:STONE,border:"0",padding:"0",borderRadius:"6px"},name:"plinth"},
       p(t("labWordsParagraph"),602,404,{width:"366px",fontSize:"22px",lineHeight:"1.5",fontFamily:"Georgia, serif"},"paragraph"),
     ];
     case "open": return [
-      approach(),frame("PIXEL",290,265,168,126,4,true,"shell"),shelf(),
+      frame("PIXEL",290,265,168,126,4,true,"shell"),shelf(),
       label(t("labOpenMouth"),292,410),
       p(t("labTextThrow"),540,380,{fontSize:"19px"},"throw-target"),
     ];
     case "closed": return [
-      approach(),frame("PIXEL",290,265,168,126,4,false,"shell"),shelf(),
+      frame("PIXEL",290,265,168,126,4,false,"shell"),shelf(),
       label(t("labClosedMouth"),292,410),p(t("labTextThrow"),540,380,{fontSize:"19px"},"throw-target"),
     ];
     case "text": return [
-      approach(),
       p("MIXED WIDTHS",330,285,{fontSize:"16px",fontFamily:"Arial"},"small-text"),
       p("Web wizard letters",470,350,{fontSize:"28px",fontFamily:"Georgia"},"medium-text"),
       p("TYPOGRAPHY",200,475,{fontSize:"54px",fontWeight:"700"},"large-text"),
       p("العربية 日本語 café",560,570,{fontSize:"24px"},"shaped-text"),
     ];
     case "hinges": return [
-      approach(),
       shelfAt(290,390,600,"hinge-shelf"),
       p("Swing",560,354,{fontSize:"28px",fontFamily:"Georgia"},"swing-a"),
       p("pendulum",720,354,{fontSize:"28px",fontFamily:"Georgia"},"swing-b"),
     ];
     case "letgo": return [
-      approach(),
-      p("TYPES",80,315,{fontSize:"22px",fontWeight:"700",letterSpacing:"0.04em"},"types"),
+      p("TYPES",190,604,{fontSize:"22px",fontWeight:"700",letterSpacing:"0.04em"},"types"),
       p("White bread, brown bread, rye, sourdough, brioche and bagels all toast differently.",360,480,{width:"420px",fontSize:"19px",lineHeight:"1.5"},"paragraph"),
       shelfAt(340,600,460,"paragraph-shelf"),
     ];
     case "rules": return [
-      approach(),
       ...[1,2,4,8].flatMap((h,i)=>[
         label(`${h} px`,335+i*150,390),
         rule(330+i*150,420,120,h,`rule-${h}`),
@@ -123,33 +116,33 @@ const specimens = (id:ChamberId,t:Translate):Spec[] => {
       rule(300,560,460,2,"long-rule"),
     ];
     case "panels": return [
-      approach(),solid(330,275,130,95,RUST,"small-panel"),
+      solid(330,275,130,95,RUST,"small-panel"),
       solid(515,300,210,150,PAINT,"large-panel"),
       solid(780,375,22,135,INK,"vertical-stroke"),
     ];
     case "frames": return [
-      approach(),frame("A, B!",320,260,175,135,4,false,"four-sided-frame"),
+      frame("A, B!",320,260,175,135,4,false,"four-sided-frame"),
       frame("C, D!",620,295,180,155,3,true,"three-sided-frame"),
       p(t("labTextThrow"),540,520),
     ];
     case "images": return [
-      approach(),img(320,290,96,72,"light-image"),img(450,275,200,150,"medium-image"),
+      img(320,290,96,72,"light-image"),img(450,275,200,150,"medium-image"),
       img(660,295,270,200,"heavy-image"),
       label("96 × 72",320,370),label("200 × 150",450,433),label("270 × 200",660,503),
     ];
     case "impact": return [
-      rule(60,345,195,4,"jump-off"),
-      p("Break this landing",325,520,{fontSize:"24px"},"landing-text"),
-      rule(300,600,250,2,"landing-rule"),
-      solid(615,440,115,100,RUST,"wall"),
+      // Stone steps up to the high line, to his right (he starts on the sand): each a jump above the last.
+      shelfAt(180,555,80,"step-1"),shelfAt(280,450,80,"step-2"),
+      rule(380,345,140,4,"jump-off"),
+      p("Break this landing",560,520,{fontSize:"24px"},"landing-text"),
+      rule(540,600,250,2,"landing-rule"),
+      solid(840,440,115,100,RUST,"wall"),
     ];
     case "strain": return [
-      approach(),
       // Over his 96 kg limit at heading density: about 100,000 px².
       {tag:"h2",text:"STONE",at:[320,440],style:{fontSize:"150px",fontWeight:"800",lineHeight:"1.1",fontFamily:"Georgia, serif",letterSpacing:"0.02em",margin:"0",padding:"0",border:"0"},name:"monument"},
     ];
     case "stress": return [
-      approach(),
       ...Array.from({length:7},(_,i)=>p("Pixels words letters fragments",300+(i%2)*85,260+i*55,{fontSize:`${18+(i%3)*3}px`},`stress-${i}`)),
       ...Array.from({length:5},(_,i)=>solid(700+i*45,270+i*65,36,36,RUST,`block-${i}`)),
     ];
@@ -170,7 +163,7 @@ const structure = (): Spec[] => {
 
 const build = (doc: Document, s: Spec, t: Translate, room: string, dx: number): HTMLElement => {
   const el = doc.createElement(s.tag);
-  el.className = s.name === "label" ? "spec-label" : `specimen${s.name === "spawn" ? " spawn" : ""}`;
+  el.className = s.name === "label" ? "spec-label" : "specimen";
   el.style.left = `${s.at[0] + dx}px`;
   el.style.top = `${s.at[1]}px`;
   if (s.style) Object.assign(el.style, s.style);
@@ -185,10 +178,11 @@ const build = (doc: Document, s: Spec, t: Translate, room: string, dx: number): 
   return el;
 };
 
-/** Authors one room into `arena`, the part of the page the game reads. Jay starts on its sign, the first paragraph. */
+/** Where Jay starts in every room: on the sand, a step from the glove's hook, clear of the specimens. */
+export const JAY_START = { x: 70, w: 24 } as const;
+/** Authors one room into `arena`, the part of the page the game reads. Jay starts on the sand (`#lab-start`, outside it). */
 export const renderRoom = (arena: HTMLElement, id: ChamberId, t: Translate) => {
   const doc = arena.ownerDocument;
-  arena.append(build(doc, p(t("labSpawn"), 70, 326, {}, "spawn"), t, id, ROOM.x));
   for (const s of specimens(id, t)) arena.append(build(doc, s, t, id, ROOM.x));
   for (const s of structure()) arena.append(build(doc, s, t, "room", 0));
 };

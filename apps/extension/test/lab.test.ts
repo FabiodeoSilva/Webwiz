@@ -41,14 +41,12 @@ describe("private physics laboratory", () => {
     for (const c of ALL_CHAMBERS) {
       const arena = document.createElement("div");
       renderRoom(arena, c.id, (k: string) => k);
-      // Jay starts on the room's sign: the first paragraph.
-      const spawn = arena.querySelector<HTMLElement>("p")!;
-      expect(spawn.dataset["specimen"]).toBe("spawn");
-      expect(spawn.dataset["room"]).toBe(c.id);
-      expect(arena.querySelectorAll("p[data-specimen=spawn]")).toHaveLength(1);
+      // No sign to start on (owner, 2026-12-27): Jay starts on the sand, at #lab-start outside the room.
+      expect(arena.querySelectorAll("[data-specimen=spawn]")).toHaveLength(0);
+      expect([...arena.querySelectorAll("p")].map(e => e.textContent)).not.toContain("labSpawn");
       expect(arena.querySelectorAll("script, button, form, iframe, a")).toHaveLength(0);
       const named = [...arena.querySelectorAll<HTMLElement>(`[data-room=${c.id}][data-specimen]:not([data-specimen=label])`)].map(e => e.dataset["specimen"]);
-      expect(named.length).toBeGreaterThan(1);
+      expect(named.length).toBeGreaterThan(0); // every room has something to test
       expect(new Set(named).size).toBe(named.length);
       for (const image of arena.querySelectorAll("img")) expect(image.src).toBe(LAB_IMAGE_SRC);
       // Specimens stay between the room's walls.
@@ -57,8 +55,8 @@ describe("private physics laboratory", () => {
         expect(x).toBeGreaterThan(ROOM.x);
         expect(x + w).toBeLessThan(ROOM.x + ROOM.width);
       }
-      // The room's structure and the starting ledge are paint the game keeps whole (rounded, as on real pages).
-      const stone = [...arena.querySelectorAll<HTMLElement>("[data-room=room], [data-specimen=approach], [data-specimen=plinth]")];
+      // The room's structure, the plinth and the steps are paint the game keeps whole (rounded, as on real pages).
+      const stone = [...arena.querySelectorAll<HTMLElement>("[data-room=room], [data-specimen^=step-], [data-specimen=plinth]")];
       expect(stone.length).toBeGreaterThanOrEqual(3);
       for (const el of stone) expect(el.style.borderRadius).not.toBe("");
     }
