@@ -34,6 +34,14 @@ button,select{font:inherit}
 .actions .primary:hover{background:var(--accent-ink)}
 .actions button:focus-visible,.rooms button:focus-visible,.article-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
+.verdict button[aria-pressed=true]#pass{background:#dff3e4;box-shadow:inset 0 0 0 1px #6fbf85}
+.verdict button[aria-pressed=true]#fail{background:#f8e0dd;box-shadow:inset 0 0 0 1px #d0776b}
+.rooms .mark{margin-left:auto;font-size:12px}
+.rooms .mark.pass{color:#2f8a4a}
+.rooms .mark.fail{color:#b4493b}
+.report{all:unset;box-sizing:border-box;display:block;margin:10px 0 0;padding:7px 10px;border-radius:9px;cursor:pointer;font-size:13px;text-align:center;box-shadow:inset 0 0 0 1px var(--line)}
+.report:hover{background:#f6f4ef}
+.report:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .rooms{list-style:none;padding:0;display:flex;flex-direction:column}
 .rooms button{all:unset;box-sizing:border-box;display:flex;gap:10px;align-items:center;width:100%;padding:4px 8px;border-radius:8px;cursor:pointer;font-size:13px;color:#4a4d58}
 .rooms button:hover{background:#f6f4ef;color:var(--ink)}
