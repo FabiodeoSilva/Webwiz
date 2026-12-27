@@ -48,4 +48,13 @@ describe("lab settings and their defaults (owner, 2026-12-27)", () => {
       { id: "height", from: "1.75", to: "1.80" },
     ]);
   });
+  it("writes a range value one way, as many decimals as its step: 0.4 and 0.40 are one value, and the shipped one isn't carried", () => {
+    const ramp = [{ id: "ramp", range: { min: 0, max: 2, step: 0.05 }, shipped: "0.4" }, { id: "run", range: { min: 60, max: 600, step: 10 }, shipped: "290" }] as const;
+    const s = createLabSettings(ramp, new URLSearchParams("set=ramp:0.40,run:300.0"));
+    expect(s.value("ramp")).toBe("0.40");
+    expect(s.shipped("ramp")).toBe("0.40");
+    expect(s.params()).toEqual({ set: "run:300", defaults: "" });
+    s.propose("ramp", "0.4");
+    expect(s.changes()).toEqual([]);
+  });
 });

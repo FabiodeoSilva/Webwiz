@@ -1,0 +1,64 @@
+// The lab's Settings sheet (owner, 2026-12-27: "settings for literally everything", Jay's height one
+// setting among Jay's properties, not on its own): every value by subject, in groups. The game's
+// movement values come straight from its tuning (their ranges are the S1 tuning panel's); the lab's
+// own settings (the cue's look, hitboxes, quiet, Jay's height as the scale) sit beside them.
+import { CUE_STYLES } from "@webwiz/render";
+import { DEFAULT_TUNING, TUNING_RANGES, type TuningField } from "@webwiz/content";
+import { JAY_HEIGHT_M, type SettingDef } from "./lab-settings";
+
+/** How a value is shown: px/s as m/s, px as m, and so on (Jay's height sets px per metre). */
+export type Unit = "speed" | "accel" | "length" | "metre" | "time" | "ratio" | "count" | "angle" | "choice";
+export type Entry = { id: string; unit: Unit; field?: TuningField; options?: readonly string[] };
+export type Group = { id: string; entries: readonly Entry[] };
+export type Tab = { id: string; groups: readonly Group[] };
+
+const tune = (field: TuningField, unit: Unit): Entry => ({ id: field, field, unit });
+
+export const SHEET: readonly Tab[] = [
+  { id: "jay", groups: [
+    { id: "body", entries: [{ id: "height", unit: "metre" }, tune("crouchHeight", "length")] },
+    { id: "moving", entries: [tune("walkSpeed", "speed"), tune("runSpeed", "speed"), tune("runRampTime", "time"), tune("sprintSpeed", "speed"), tune("crouchSpeed", "speed"),
+      tune("groundAccel", "accel"), tune("airAccel", "accel"), tune("groundFriction", "accel"), tune("slideFriction", "accel")] },
+    { id: "jumping", entries: [tune("jumpSpeed", "speed"), tune("jumpCut", "ratio"), tune("airJumps", "count"), tune("coyoteTime", "time"), tune("jumpBuffer", "time")] },
+    { id: "falling", entries: [tune("fallGravityMultiplier", "ratio"), tune("maxFallSpeed", "speed"), tune("fallThroughSpeed", "speed")] },
+    { id: "walls", entries: [tune("wallSlideSpeed", "speed"), tune("wallJumpSpeed", "speed"), tune("wallJumpAngle", "angle"), tune("wallJumpLock", "time"), tune("ledgeReach", "length"), tune("ledgeLetGoLock", "time")] },
+    { id: "health", entries: [tune("hearts", "count"), tune("hurtInvulnerable", "time"), tune("knockbackSpeed", "speed")] },
+  ] },
+  { id: "world", groups: [
+    { id: "gravity", entries: [tune("gravity", "accel")] },
+    { id: "pages", entries: [{ id: "density", unit: "choice", options: ["A", "B", "C"] }, tune("holeFeetFraction", "ratio"), tune("healAfter", "time")] },
+  ] },
+  { id: "look", groups: [
+    { id: "cue", entries: [{ id: "cue", unit: "choice", options: CUE_STYLES }] },
+    { id: "instruments", entries: [{ id: "boxes", unit: "choice", options: ["on", "off"] }] },
+  ] },
+  { id: "lab", groups: [
+    { id: "quiet", entries: [{ id: "quiet", unit: "choice", options: ["on", "off"] }] },
+  ] },
+];
+
+export const ENTRIES: readonly Entry[] = SHEET.flatMap((t) => t.groups.flatMap((g) => g.entries));
+
+/** The settings behind the sheet: each with its options or range and the value that ships. */
+export const settingDefs = (): SettingDef[] => ENTRIES.map((e): SettingDef => {
+  if (e.field) return { id: e.id, range: TUNING_RANGES[e.field], shipped: String(DEFAULT_TUNING[e.field]) };
+  if (e.id === "height") return { id: e.id, range: { min: 1.5, max: 2.1, step: 0.01 }, shipped: JAY_HEIGHT_M.toFixed(2) };
+  if (e.id === "density") return { id: e.id, options: e.options!, shipped: DEFAULT_TUNING.density };
+  return { id: e.id, options: e.options!, shipped: e.options![0]! };
+});
+
+/** A value as the sheet shows it, with its unit: m/s, m/s², m, s, ×, °. */
+export const shown = (e: Entry, v: string, pxPerMetre: number, unitM: string): string => {
+  const n = Number(v);
+  switch (e.unit) {
+    case "speed": return `${(n / pxPerMetre).toFixed(2)} ${unitM}/s`;
+    case "accel": return `${(n / pxPerMetre).toFixed(1)} ${unitM}/s²`;
+    case "length": return `${(n / pxPerMetre).toFixed(2)} ${unitM}`;
+    case "metre": return `${n.toFixed(2)} ${unitM}`;
+    case "time": return `${n.toFixed(2)} s`;
+    case "ratio": return `${n.toFixed(2)}`;
+    case "angle": return `${Math.round(n)}°`;
+    case "count": return String(Math.round(n));
+    case "choice": return v;
+  }
+};

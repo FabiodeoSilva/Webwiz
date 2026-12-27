@@ -1,15 +1,18 @@
 import { browser } from "wxt/browser";
 import articleHtml from "virtual:lab-article";
-import { CUE_STYLES, JAY_HEIGHT_PX, type CueStyle } from "@webwiz/render";
+import { JAY_HEIGHT_PX, type CueStyle } from "@webwiz/render";
+import { DEFAULT_TUNING, type PlatformDensity, type Tuning } from "@webwiz/content";
 import { startGame } from "../../lib/game";
 import { GAME_INSTANCE_KEY, type GameInstance } from "../../lib/game-instance";
 import { createLabBridge } from "../../lib/lab-bridge";
-import { CHAMBERS, JAY_START, ROOM, checksOf, renderRoom, roomNumber, roomHeight, roomWidth, type ChamberId } from "../../lib/lab-chambers";
+import { CHAMBERS, JAY_START, ROOM, checksOf, expected, hypothesisOf, renderWalk, roomHeight, roomNumber, sectionAt, sectionX, walkWidth, type ChamberId, type ReadingId } from "../../lib/lab-chambers";
 import { mountArticle } from "../../lib/lab-article";
-import { renderSky } from "../../lib/lab-sky";
+import { renderMoon, renderSky } from "../../lib/lab-sky";
 import { createBoxes, type Box } from "../../lib/lab-boxes";
 import { createRoomScale } from "../../lib/lab-measure";
-import { JAY_HEIGHT_M, createLabSettings, pxPerMetreFor } from "../../lib/lab-settings";
+import { createLabSettings, pxPerMetreFor } from "../../lib/lab-settings";
+import { ENTRIES, SHEET, settingDefs, shown, type Entry } from "../../lib/lab-catalogue";
+import { createReadings, type Readings } from "../../lib/lab-readings";
 
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const t = (key: string) => browser.i18n.getMessage(key as never) || key;
@@ -21,79 +24,121 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?
   if (text !== undefined) e.textContent = text;
   return e;
 };
+const button = (cls: string, text: string, onClick: () => void) => {
+  const b = make("button", cls, text);
+  b.type = "button";
+  // Clicks on the instruments never leave focus there: the game's keys keep working.
+  b.addEventListener("click", () => { onClick(); b.blur(); });
+  return b;
+};
+const set = (el: HTMLElement | null | undefined, v: string) => { if (el && el.textContent !== v) el.textContent = v; };
 const registry = globalThis as unknown as Record<string, GameInstance | undefined>;
 const game = () => registry[GAME_INSTANCE_KEY];
 const params = new URL(location.href).searchParams;
 const reading = params.has("article");
-const start: ChamberId = (CHAMBERS.find((c) => c.id === params.get("chamber")) ?? CHAMBERS[0]!).id;
-const hereIndex = CHAMBERS.findIndex((c) => c.id === start);
-// The lab's settings (owner, 2026-12-27): each has the value that ships, the value in use, and the
-// default the owner proposes in the Defaults section; the URL carries what differs (`set=`, `defaults=`).
-const settings = createLabSettings([
-  { id: "cue", options: CUE_STYLES, shipped: CUE_STYLES[0]! },
-  { id: "boxes", options: ["on", "off"], shipped: "on" },
-  // Quiet (toward draft 1): the panel tucks away at the right edge and the room list fades to the
-  // room you're in, until the mouse goes to them.
-  { id: "quiet", options: ["on", "off"], shipped: "on" },
-  // Jay's height sets the scale of every measure: his drawing is this tall.
-  { id: "height", range: { min: 1.5, max: 2.1, step: 0.01 }, shipped: JAY_HEIGHT_M.toFixed(2) },
-], params);
+const startIndex = Math.max(0, CHAMBERS.findIndex((c) => c.id === params.get("chamber")));
+type Section = typeof CHAMBERS[number];
+
+// Every setting (owner, 2026-12-27): the value that ships, the value in use, and the default the
+// owner proposes with ◆; the URL carries only what differs (`set=`, `defaults=`), nothing is saved.
+const settings = createLabSettings(settingDefs(), params);
 const pxPerMetre = () => pxPerMetreFor(JAY_HEIGHT_PX, Number(settings.value("height")));
-const writeSettings = () => {
+const unitM = t("labUnitMetre");
+const metres = (px: number) => (px / pxPerMetre()).toFixed(2);
+/** The movement values in use: what ships, with the sheet's changes. */
+const tuningNow = (): Tuning => {
+  const out: Record<string, unknown> = { ...DEFAULT_TUNING, density: settings.value("density") };
+  for (const e of ENTRIES) if (e.field) out[e.field] = Number(settings.value(e.id));
+  return out as Tuning;
+};
+const writeUrl = () => {
   const url = new URL(location.href);
   for (const [k, v] of Object.entries(settings.params())) if (v) url.searchParams.set(k, v); else url.searchParams.delete(k);
+  if (resultsParam()) url.searchParams.set("results", resultsParam()); else url.searchParams.delete("results");
   history.replaceState(null, "", url.href);
 };
 document.documentElement.classList.toggle("quiet", settings.value("quiet") === "on");
-const here = CHAMBERS[hereIndex]!;
 
 document.title = t("labTitle");
-for (const [id, key] of [["lab-mark", "labMark"], ["article-link", "labArticleLink"], ["sec-look", "labSecLook"], ["sec-read", "labSecRead"],
-  ["cue-label", "playtestCue"], ["boxes-label", "labHitboxes"], ["quiet-label", "labQuiet"], ["height-label", "labHeight"], ["sec-defaults", "labSecDefaults"], ["checks-label", "labChecks"], ["yes", "labYes"], ["no", "labNo"], ["report", "labCopyReport"]] as const) get(id).textContent = t(key);
-get("reset").textContent = `↺ ${t(reading ? "labResetArticle" : "labReset")}`;
+for (const [id, key] of [["lab-mark", "labMark"], ["article-link", "labArticleLink"], ["report", "labCopyReport"], ["tab-tests", "labTestSheet"], ["tab-settings", "labSettingsTab"],
+  ["view-here", "labThisSection"], ["view-all", "labAllTests"], ["hyp-label", "labHypothesis"], ["method-label", "labMethod"], ["checks-head", "labCheckHead"], ["obs-label", "labObservation"],
+  ["pass-label", "labPass"], ["fail-label", "labFail"], ["readings-label", "labReadings"], ["tray-close", "labPutAway"], ["set-legend", "labSetLegend"]] as const) get(id).textContent = t(key);
 
-// The room: one per page (owner, 2026-12-27). The night behind it, outside what the game reads.
+// The walk (owner, 2026-12-27): every section side by side toward the horizon, one floor, no walls.
 const room = get("mw-content-text");
+const decor = reading ? null : get("decor");
 if (reading) {
   document.body.classList.add("reading");
   mountArticle(room, articleHtml, t("labArticleCredit"));
   get("article-link").classList.add("here");
 } else {
-  room.style.width = `${roomWidth()}px`;
+  room.style.width = `${walkWidth(CHAMBERS.length)}px`;
   room.style.height = `${roomHeight()}px`;
-  renderRoom(get("arena"), start, t);
-  const label = get("here");
-  label.append(make("i", undefined, roomNumber(hereIndex)), document.createTextNode(t(here.title)));
-  // Where Jay starts (owner, 2026-12-27): on the sand, a step from the glove's hook. Outside what
-  // the game reads; the game looks for it only on this page.
+  renderWalk(get("arena"), CHAMBERS, t);
+  // Where Jay starts: on the sand at the chosen section's beacon. Outside what the game reads;
+  // the game looks for it only on this page.
   const mark = make("i");
   mark.id = "lab-start";
-  mark.style.left = `${ROOM.x + JAY_START.x}px`;
+  mark.style.left = `${sectionX(startIndex) + JAY_START.x}px`;
   mark.style.top = `${ROOM.floor - 1}px`;
   mark.style.width = `${JAY_START.w}px`;
-  get("decor").append(mark);
-  // The hint, in the scene (draft 1): where the room is quiet, above its specimens.
-  const hint = get("scene-hint");
-  hint.style.left = `${ROOM.x + 300}px`;
-  hint.style.top = "196px";
+  decor!.append(mark);
 }
-
-const set = (el: HTMLElement | undefined, v: string) => { if (el && el.textContent !== v) el.textContent = v; };
-const metres = (px: number) => (px / pxPerMetre()).toFixed(2);
+const pageHeight = () => Math.max(roomHeight(), window.innerHeight);
 // The night and its ruler, drawn again when Jay's height (the scale) changes; always first, behind the rest.
+// The moon stays where it is as he walks: it's far away.
 const drawSky = () => {
-  if (reading) return;
-  get("decor").querySelector(":scope > svg.sky")?.remove();
-  const sky = renderSky(get("decor"), { x: ROOM.x, width: ROOM.width, floor: ROOM.floor, height: Math.max(roomHeight(), window.innerHeight), pxPerMetre: pxPerMetre(), unit: t("labUnitMetre") }, hereIndex + 7, t);
-  get("decor").prepend(sky);
+  if (!decor) return;
+  decor.querySelector(":scope > svg.sky")?.remove();
+  const width = CHAMBERS.length * ROOM.width + ROOM.tail - 200;
+  decor.prepend(renderSky(decor, { x: ROOM.x, width, floor: ROOM.floor, height: pageHeight(), pxPerMetre: pxPerMetre(), unit: unitM, sections: CHAMBERS.length }, 7, t));
 };
 drawSky();
+if (decor) decor.querySelector(":scope > svg.sky")!.after(renderMoon(document));
+const SVG = "http://www.w3.org/2000/svg";
+// The beacons (owner, 2026-12-27): a faint cream line at each section's start, rising from the
+// foot of the page (under the sand) into the night, with the section's number and name at its
+// foot, in the sand. Drawn in SVG: the game scans the page around the article too (ADR-024,
+// decision 6), and a painted box there would be a wall in his way.
+if (!reading) {
+  const w = walkWidth(CHAMBERS.length), h = pageHeight();
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("class", "beacons-svg");
+  svg.setAttribute("width", String(w));
+  svg.setAttribute("height", String(h));
+  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  const defs = document.createElementNS(SVG, "defs");
+  const grad = document.createElementNS(SVG, "linearGradient");
+  for (const [k, v] of [["id", "lab-beacon"], ["x1", "0"], ["y1", "1"], ["x2", "0"], ["y2", "0"]]) grad.setAttribute(k!, v!);
+  for (const [o, a] of [[0, 0.34], [0.42, 0.16], [1, 0]] as const) {
+    const stop = document.createElementNS(SVG, "stop");
+    stop.setAttribute("offset", String(o));
+    stop.setAttribute("stop-color", "#f1ece2");
+    stop.setAttribute("stop-opacity", String(a));
+    grad.append(stop);
+  }
+  defs.append(grad);
+  svg.append(defs);
+  for (const [i, c] of CHAMBERS.entries()) {
+    const x = sectionX(i) + 0.5;
+    const line = document.createElementNS(SVG, "rect");
+    for (const [k, v] of [["class", "beacon"], ["x", String(x - 0.5)], ["y", "36"], ["width", "1"], ["height", String(h - 36)], ["fill", "url(#lab-beacon)"]]) line.setAttribute(k!, v!);
+    line.dataset.section = c.id;
+    const name = document.createElementNS(SVG, "text");
+    name.setAttribute("class", "beacon-name");
+    name.setAttribute("x", String(sectionX(i) + 10));
+    name.setAttribute("y", String(ROOM.floor + ROOM.floorThickness + 40));
+    const num = document.createElementNS(SVG, "tspan");
+    num.setAttribute("class", "beacon-num");
+    num.textContent = `${roomNumber(i)}  `;
+    name.append(num, document.createTextNode(t(c.title)));
+    svg.append(line, name);
+  }
+  get("beacons").append(svg);
+}
 
 // Hitboxes (draft 1): dashed, round each specimen until a piece comes off it, and round each
-// live piece, turned with it. Drawn in the night behind the room, in document px.
-const SVG = "http://www.w3.org/2000/svg";
-// The article view replaces the room, and the night with it: none of this is drawn there.
-const decor = reading ? null : get("decor");
+// live piece, turned with it. Drawn in the night behind the walk, in document px.
 const origin = () => { const r = decor!.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY }; };
 const boxLayer = document.createElementNS(SVG, "svg");
 boxLayer.id = "hitboxes";
@@ -106,7 +151,6 @@ const specimenRects = reading ? [] : [...get("arena").querySelectorAll<HTMLEleme
     return { name: e.dataset.specimen!, x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height };
   });
 const boxes = createBoxes(specimenRects);
-
 const drawBoxes = (list: Box[]) => {
   if (!decor) return;
   boxLayer.style.display = settings.value("boxes") === "on" ? "" : "none";
@@ -135,10 +179,10 @@ const notes = (reading ? [] : [...get("arena").querySelectorAll<HTMLElement>("[d
   decor?.append(note);
   return { note, h: r.height };
 });
-const drawNotes = () => { for (const { note, h } of notes) set(note, `${t("labPlinth")} · ${metres(h)} ${t("labUnitMetre")}`); };
+const drawNotes = () => { for (const { note, h } of notes) set(note, `${t("labPlinth")} · ${metres(h)} ${unitM}`); };
 drawNotes();
 
-// The grid as a measure (owner, 2026-12-27): the mouse over the room reads its place in metres
+// The grid as a measure (owner, 2026-12-27): the mouse over the walk reads its place in metres
 // along the floor and up from it; a drag reads the distance, run and rise; Shift snaps to the
 // grid's 20 cm crossings. A press on the game's own layers (the reach ring) is the game's, not ours.
 const measureSvg = get("measure") as unknown as SVGSVGElement;
@@ -168,7 +212,7 @@ const drawMeasure = () => {
     for (const p of [a, b]) svgEl("circle", { cx: p.x, cy: p.y, r: 3, class: "end" });
     const m = s.between(from, to);
     measureRead.hidden = false;
-    measureRead.querySelector("b")!.textContent = `${s.metres(m.distance)} ${t("labUnitMetre")}`;
+    measureRead.querySelector("b")!.textContent = `${s.metres(m.distance)} ${unitM}`;
     measureRead.querySelector("span")!.textContent = tn("labMeasureRun", s.metres(m.run), s.metres(m.rise), s.px(m.distancePx));
     measureRead.style.left = `${(a.x + b.x) / 2 + 12}px`;
     measureRead.style.top = `${(a.y + b.y) / 2 - 12}px`;
@@ -205,28 +249,55 @@ window.addEventListener("pointerup", () => {
   if (from && to && Math.hypot(to.x - from.x, to.y - from.y) < 4) from = to = null;
   drawMeasure();
 });
-window.addEventListener("scroll", drawMeasure, { passive: true });
 
-// The owner's checks (2026-12-27): two or three named checks per room, each judged yes or no,
-// carried in the lab's own URL (`?results=words.1:y,words.2:n`) so they survive a room change,
-// which reloads the page, with nothing saved anywhere (rule 6). "Copy report" puts them all on the clipboard.
+// The owner's verdicts (2026-12-27): each check passed or failed, each question answered yes or
+// no, by a click; carried in the lab's own URL (`results=words.1:y`), with nothing saved (rule 6).
 type Verdict = "y" | "n";
 const results = new Map<string, Verdict>();
 for (const pair of (params.get("results") ?? "").split(",")) {
   const [id, v] = pair.split(":");
-  const [roomId, n] = (id ?? "").split(".");
-  const c = CHAMBERS.find((x) => x.id === roomId);
-  if (c && Number(n) >= 1 && Number(n) <= c.checks && (v === "y" || v === "n")) results.set(`${roomId}.${Number(n)}`, v);
+  const [sectionId, n] = (id ?? "").split(".");
+  const c = CHAMBERS.find((x) => x.id === sectionId);
+  if (c && Number(n) >= 1 && Number(n) <= c.checks.length && (v === "y" || v === "n")) results.set(`${sectionId}.${Number(n)}`, v);
 }
 const resultsParam = () => [...results].map(([k, v]) => `${k}:${v}`).join(",");
-const roomVerdict = (c: typeof CHAMBERS[number]): "pass" | "fail" | null => {
-  const vs = checksOf(c).map((_, i) => results.get(`${c.id}.${i + 1}`));
-  return vs.includes("n") ? "fail" : vs.every((v) => v === "y") ? "pass" : null;
+const verdictOf = (c: Section, i: number) => results.get(`${c.id}.${i + 1}`);
+const sectionVerdict = (c: Section): "pass" | "fail" | null => {
+  const ks = checksOf(c), vs = ks.map((_, i) => verdictOf(c, i));
+  if (ks.some((k, i) => !k.question && vs[i] === "n")) return "fail";
+  return vs.every((v) => v !== undefined) ? "pass" : null;
 };
-const judged = (c: typeof CHAMBERS[number]) => checksOf(c).filter((_, i) => results.has(`${c.id}.${i + 1}`)).length;
+const judgedIn = (c: Section) => checksOf(c).filter((_, i) => verdictOf(c, i) !== undefined).length;
+
+// The readings (owner, 2026-12-27: "the report writes itself"): each section keeps its own, from
+// what the game reports every frame while Jay is in it.
+const recorders = new Map<ChamberId, ReturnType<typeof createReadings>>(CHAMBERS.map((c) => [c.id, createReadings()]));
+const readingsOf = (c: Section): Readings => recorders.get(c.id)!.value();
+const readingText = (id: ReadingId, r: Readings): string | null => {
+  const ms = (px: number) => `${metres(px)} ${t("labUnitSpeed")}`;
+  switch (id) {
+    case "topSpeed": return r.topSpeed > 0 ? ms(r.topSpeed) : null;
+    case "jump": return r.jump === null ? null : `${metres(r.jump)} ${unitM}`;
+    case "fall": return r.fall === null ? null : `${metres(r.fall)} ${unitM}`;
+    case "landing": return r.landing === null ? null : ms(r.landing);
+    case "pieceSpeed": return r.pieceSpeed > 0 ? ms(r.pieceSpeed) : null;
+    case "freed": return String(r.freed);
+    case "refused": return String(r.refused);
+    case "fpsLow": return r.fpsLow === null ? null : `${r.fpsLow} fps`;
+  }
+};
+const readingsLine = (c: Section, i: number) => {
+  const k = checksOf(c)[i]!, r = readingsOf(c);
+  return k.readings.map((id) => `${t(`labRead_${id}`)} ${readingText(id, r) ?? t("labNoReading")}`).join(" · ");
+};
+/** A check's text, with the values the settings in use say it should read. */
+const checkText = (c: Section, i: number) => {
+  const k = checksOf(c)[i]!;
+  return k.quotes.length ? tn(k.key, ...k.quotes.map((q) => expected(q, tuningNow(), pxPerMetre()))) : t(k.key);
+};
 
 // A fresh document is the reset: no live bodies, claims, masks or pending Store operations
-// survive, and nothing is saved. Jay starts where asked.
+// survive, and nothing is saved. Jay starts at the section asked for.
 const go = (to: { chamber: ChamberId } | { article: true }) => {
   game()?.dismiss();
   const url = new URL(location.href);
@@ -235,100 +306,202 @@ const go = (to: { chamber: ChamberId } | { article: true }) => {
   for (const [k, v] of Object.entries(settings.params())) if (v) url.searchParams.set(k, v);
   location.assign(url.href);
 };
+let here = startIndex;
+const hereSection = () => CHAMBERS[here]!;
 get("article-link").addEventListener("click", (e) => { e.preventDefault(); go({ article: true }); });
-get("reset").addEventListener("click", () => go(reading ? { article: true } : { chamber: start }));
+const reset = get<HTMLButtonElement>("reset");
+reset.textContent = `↺ ${t(reading ? "labResetArticle" : "labReset")}`;
+reset.addEventListener("click", () => go(reading ? { article: true } : { chamber: hereSection().id }));
 
-// The room list (draft 1): every room by name, with its verdict once its checks are judged.
-const marks = new Map<ChamberId, HTMLSpanElement>();
+// The section list (draft 1): every section by name, with its verdict once its checks are judged.
+const marks = new Map<ChamberId, { li: HTMLLIElement; v: HTMLSpanElement }>();
 for (const [i, c] of CHAMBERS.entries()) {
-  const li = make("li", !reading && c.id === start ? "here" : "");
+  const li = make("li");
   const b = make("button");
   b.type = "button";
   const v = make("span", "v");
-  marks.set(c.id, v);
   b.append(make("span", "n", roomNumber(i)), make("span", "name", t(c.title)), v);
   b.addEventListener("click", () => go({ chamber: c.id }));
   li.append(b);
   get("rooms").append(li);
+  marks.set(c.id, { li, v });
 }
 
-// The checks line: the next check to judge; ▴ opens the room's whole list.
-const checks = reading ? [] : checksOf(here);
-let current = 0;
-const firstOpen = () => { const i = checks.findIndex((_, n) => !results.has(`${start}.${n + 1}`)); return i < 0 ? checks.length - 1 : i; };
-const rowButtons: { y: HTMLButtonElement; n: HTMLButtonElement }[] = [];
-for (const [i, c] of checks.entries()) {
-  const li = make("li", "check-row");
-  const p = make("p", undefined, t(c.key));
-  p.append(make("small", undefined, t(c.hint)));
-  const yn = make("span", "yn");
-  const y = make("button", "pill y", t("labYes")), n = make("button", "pill n", t("labNo"));
-  y.type = n.type = "button";
-  y.addEventListener("click", () => judge(i, "y"));
-  n.addEventListener("click", () => judge(i, "n"));
-  yn.append(y, n);
-  li.append(p, yn);
-  get("checks-all").append(li);
-  rowButtons.push({ y, n });
-}
-const more = get<HTMLButtonElement>("checks-more");
-more.addEventListener("click", () => {
-  const list = get("checks-list");
-  list.hidden = !list.hidden;
-  more.setAttribute("aria-expanded", String(!list.hidden));
-  more.textContent = list.hidden ? "▴" : "▾";
-});
-const drawChecks = () => {
-  for (const c of CHAMBERS) {
-    const v = roomVerdict(c), mark = marks.get(c.id)!;
-    mark.className = `v${v ? ` ${v}` : ""}`;
-    mark.textContent = v === "pass" ? "✓" : v === "fail" ? "✗" : judged(c) ? "·" : "";
-    mark.title = judged(c) ? `${judged(c)} / ${c.checks}` : "";
-  }
-  const done = CHAMBERS.filter((c) => roomVerdict(c)).length;
-  const doneText = tn("labRoomsDone", done, CHAMBERS.length);
-  get("rooms-done").textContent = doneText;
-  get("checks-progress").textContent = doneText;
-  get("checks").hidden = reading;
-  if (reading) return;
-  get("checks-count").textContent = `${current + 1} / ${checks.length}`;
-  get("check-now").textContent = t(checks[current]!.key);
-  get("check-now").title = t(checks[current]!.hint);
-  set(get("scene-hint"), t(checks[current]!.hint));
-  const dotsEl = get("checks-dots");
-  dotsEl.replaceChildren(...checks.map((_, i) => make("i", i === current ? "now" : results.get(`${start}.${i + 1}`) ?? "")));
-  const v = results.get(`${start}.${current + 1}`);
-  get("yes").setAttribute("aria-pressed", String(v === "y"));
-  get("no").setAttribute("aria-pressed", String(v === "n"));
-  for (const [i, b] of rowButtons.entries()) {
-    const r = results.get(`${start}.${i + 1}`);
-    b.y.setAttribute("aria-pressed", String(r === "y"));
-    b.n.setAttribute("aria-pressed", String(r === "n"));
-  }
+// The checks, written on each section's sky (owner, 2026-12-27): the next thing to do, then each
+// check with its reading and two words to click. The same verdicts fill the test sheet.
+type Row = { pass: HTMLButtonElement; fail: HTMLButtonElement; reading: HTMLElement; text: HTMLElement; li: HTMLElement };
+const skyRows = new Map<ChamberId, { method: HTMLElement; tally: HTMLElement; rows: Row[] }>();
+const verdictButtons = (c: Section, i: number) => {
+  const q = checksOf(c)[i]!.question;
+  const pass = button("j pass", t(q ? "labYes" : "labPass"), () => judge(c, i, "y"));
+  const fail = button("j fail", t(q ? "labNo" : "labFail"), () => judge(c, i, "n"));
+  return { pass, fail };
 };
-const judge = (i: number, v: Verdict) => {
-  const key = `${start}.${i + 1}`;
-  if (results.get(key) === v) results.delete(key); else results.set(key, v);
-  const url = new URL(location.href);
-  if (resultsParam()) url.searchParams.set("results", resultsParam()); else url.searchParams.delete("results");
-  history.replaceState(null, "", url.href);
-  // Move on to the next unjudged check once this one is answered.
-  current = results.has(key) ? firstOpen() : i;
+if (!reading) {
+  for (const [i, c] of CHAMBERS.entries()) {
+    const note = make("div", "skylist");
+    note.dataset.section = c.id;
+    note.style.left = `${sectionX(i) + 110}px`; // just past its beacon, clear of the pocket
+    note.style.top = "104px";
+    const method = make("p", "sky-method");
+    const head = make("h4");
+    const tally = make("small");
+    head.append(make("span", undefined, `${roomNumber(i)} · ${t(c.title)}`), tally);
+    const ol = make("ol");
+    const rows: Row[] = checksOf(c).map((k, n) => {
+      const li = make("li");
+      if (k.question) li.classList.add("question");
+      const text = make("span", "t");
+      const r = make("span", "r");
+      const { pass, fail } = verdictButtons(c, n);
+      li.append(make("span", "n", `${i + 1}.${n + 1}`), text, r, pass, fail);
+      ol.append(li);
+      return { pass, fail, reading: r, text, li };
+    });
+    note.append(method, head, ol);
+    get("sky-notes").append(note);
+    skyRows.set(c.id, { method, tally, rows });
+  }
+}
+// The clip starts where the section list ends (lab.css: .sky-clip).
+const SKY_CLIP_LEFT = 210;
+const placeSkyNotes = () => { get("sky-notes").style.transform = `translate(${-scrollX - SKY_CLIP_LEFT}px, ${-scrollY}px)`; };
+window.addEventListener("scroll", () => { placeSkyNotes(); drawMeasure(); }, { passive: true });
+placeSkyNotes();
+
+// The glass pocket (owner, 2026-12-27): collapsed to its lip while he walks, or open on the test
+// sheet for the section he's in. Its Settings tab slides that sheet out onto the tray.
+const pocket = get("pocket");
+const toggle = get<HTMLButtonElement>("pocket-toggle");
+const setPocket = (open: boolean) => {
+  pocket.dataset.state = open ? "open" : "collapsed";
+  toggle.setAttribute("aria-expanded", String(open));
+  set(toggle, `${t(open ? "labPutAway" : "labPullOut")} ${open ? "⌃" : "⌄"}`);
+};
+toggle.addEventListener("click", () => { setPocket(pocket.dataset.state !== "open"); toggle.blur(); });
+get("tab-tests").addEventListener("click", () => { setPocket(true); get("tab-tests").blur(); });
+pocket.hidden = reading;
+setPocket(false);
+const viewHere = get<HTMLButtonElement>("view-here"), viewAll = get<HTMLButtonElement>("view-all");
+const setView = (all: boolean) => {
+  get("sheet-here").hidden = all;
+  get("sheet-all").hidden = !all;
+  viewHere.setAttribute("aria-pressed", String(!all));
+  viewAll.setAttribute("aria-pressed", String(all));
   drawChecks();
 };
-get("yes").addEventListener("click", () => judge(current, "y"));
-get("no").addEventListener("click", () => judge(current, "n"));
-current = firstOpen();
+viewHere.addEventListener("click", () => { setView(false); viewHere.blur(); });
+viewAll.addEventListener("click", () => { setView(true); viewAll.blur(); });
+
+const sheetRows: Row[] = [];
+const drawSheet = () => {
+  const c = hereSection(), i = here;
+  set(get("sheet-no"), tn("labSheetNo", roomNumber(i), CHAMBERS.length));
+  set(get("sheet-title"), t(c.title));
+  set(get("sheet-num"), roomNumber(i));
+  const build = browser.runtime.getManifest().version_name ?? browser.runtime.getManifest().version;
+  set(get("sheet-meta"), `${build} · ${__PHYSICS_PREVIEW__ ? "preview" : "p1"} · ${settings.value("height")} ${unitM}`);
+  set(get("sheet-hyp"), t(hypothesisOf(c)));
+  const ks = checksOf(c);
+  const method = get("sheet-method");
+  if (method.dataset.section !== c.id) {
+    method.dataset.section = c.id;
+    method.replaceChildren(...ks.map((k) => make("li", undefined, t(k.hint))));
+    const body = get("sheet-checks");
+    body.replaceChildren();
+    sheetRows.length = 0;
+    for (const [n, k] of ks.entries()) {
+      const tr = make("tr");
+      if (k.question) tr.classList.add("question");
+      const text = make("span", "t"), r = make("small", "r");
+      const td = make("td");
+      td.append(text, r);
+      const { pass, fail } = verdictButtons(c, n);
+      const a = make("td"), b = make("td");
+      a.append(pass);
+      b.append(fail);
+      tr.append(make("td", "n", `${i + 1}.${n + 1}`), td, a, b);
+      body.append(tr);
+      sheetRows.push({ pass, fail, reading: r, text, li: tr });
+    }
+  }
+  // Every reading the section's checks take, live.
+  const ids = [...new Set(ks.flatMap((k) => k.readings))] as ReadingId[];
+  const shownIds: ReadingId[] = ids.length ? ids : ["topSpeed", "freed", "fpsLow"];
+  const dl = get("sheet-readings");
+  const r = readingsOf(c);
+  if (dl.dataset.section !== c.id) {
+    dl.dataset.section = c.id;
+    dl.replaceChildren(...shownIds.flatMap((id) => [make("dt", undefined, t(`labRead_${id}`)), make("dd")]));
+  }
+  for (const [n, id] of shownIds.entries()) set(dl.children[n * 2 + 1] as HTMLElement, readingText(id, r) ?? t("labNoReading"));
+};
+const drawAll = () => {
+  const list = get("all-tests");
+  list.replaceChildren(...CHAMBERS.map((c, i) => {
+    const li = make("li");
+    const v = sectionVerdict(c);
+    li.append(make("b", undefined, `${roomNumber(i)} · ${t(c.title)}`), make("span", `v${v ? ` ${v}` : ""}`, `${judgedIn(c)} / ${c.checks.length}`));
+    return li;
+  }));
+};
+const paint = (row: Row, c: Section, n: number) => {
+  const v = verdictOf(c, n);
+  row.pass.setAttribute("aria-pressed", String(v === "y"));
+  row.fail.setAttribute("aria-pressed", String(v === "n"));
+  row.li.classList.toggle("done", v !== undefined);
+  set(row.text, checkText(c, n));
+  const line = readingsLine(c, n);
+  set(row.reading, line);
+};
+const drawChecks = () => {
+  for (const c of CHAMBERS) {
+    const v = sectionVerdict(c), m = marks.get(c.id)!;
+    m.v.className = `v${v ? ` ${v}` : ""}`;
+    m.v.textContent = v === "pass" ? "✓" : v === "fail" ? "✗" : judgedIn(c) ? "·" : "";
+    m.li.classList.toggle("here", !reading && c === hereSection());
+    const sky = skyRows.get(c.id);
+    if (!sky) continue;
+    const ks = checksOf(c);
+    const next = ks.findIndex((_, n) => verdictOf(c, n) === undefined);
+    set(sky.method, t(ks[next < 0 ? ks.length - 1 : next]!.hint));
+    const pass = ks.filter((k, n) => !k.question && verdictOf(c, n) === "y").length;
+    set(sky.tally, `${judgedIn(c)} / ${ks.length}${pass ? ` · ${pass} ${t("labPass").toLowerCase()}` : ""}`);
+    for (const [n, row] of sky.rows.entries()) { paint(row, c, n); row.li.classList.toggle("now", n === next); }
+  }
+  const done = CHAMBERS.filter((c) => sectionVerdict(c)).length;
+  set(get("rooms-done"), tn("labRoomsDone", done, CHAMBERS.length));
+  if (reading) return;
+  drawSheet();
+  for (const [n, row] of sheetRows.entries()) paint(row, hereSection(), n);
+  if (!get("sheet-all").hidden) drawAll();
+  const c = hereSection(), ks = checksOf(c);
+  const passN = ks.filter((k, n) => !k.question && verdictOf(c, n) === "y").length;
+  const failN = ks.filter((k, n) => !k.question && verdictOf(c, n) === "n").length;
+  set(get("tally"), tn("labTally", judgedIn(c), ks.length, passN, failN));
+  // The paper's head, all that shows above the lip when the pocket is collapsed.
+  (document.querySelector(".sheet-top") as HTMLElement).dataset.tally = tn("labJudged", judgedIn(c), ks.length);
+};
+const judge = (c: Section, i: number, v: Verdict) => {
+  const key = `${c.id}.${i + 1}`;
+  if (results.get(key) === v) results.delete(key); else results.set(key, v);
+  writeUrl();
+  drawChecks();
+};
+
+// The report: every verdict with its readings, the settings in use and the proposed defaults.
 const report = get<HTMLButtonElement>("report");
 report.addEventListener("click", () => {
   const build = browser.runtime.getManifest().version_name ?? browser.runtime.getManifest().version;
   const lines = CHAMBERS.flatMap((c, i) => [`${roomNumber(i)} ${t(c.title)}`, ...checksOf(c).map((k, n) => {
-    const v = results.get(`${c.id}.${n + 1}`);
-    return `   ${v === "y" ? "✓" : v === "n" ? "✗" : "·"} ${t(k.key)}${v ? "" : ` (${t("labNotTried")})`}`;
+    const v = verdictOf(c, n);
+    const mark = k.question ? "?" : v === "y" ? "✓" : v === "n" ? "✗" : "·";
+    const answer = k.question ? (v ? `: ${t(v === "y" ? "labYes" : "labNo").toLowerCase()} ${t("labReportQuestion")}` : ` (${t("labNotTried")})`) : v ? "" : ` (${t("labNotTried")})`;
+    const reads = k.readings.length ? ` — ${readingsLine(c, n)}` : "";
+    return `   ${mark} ${checkText(c, n)}${answer}${reads}`;
   })]);
-  // The settings in use and the proposed defaults, so the builder can make them real.
-  const inUse = settings.defs.filter((d) => settings.value(d.id) !== d.shipped).map((d) => `   ${settingName(d.id)}: ${optionName(d.id, settings.value(d.id))}`);
-  const proposed = settings.changes().map((c) => `   ${settingName(c.id)}: ${optionName(c.id, c.from)} → ${optionName(c.id, c.to)}`);
+  const inUse = settings.defs.filter((d) => settings.value(d.id) !== settings.shipped(d.id)).map((d) => `   ${settingName(d.id)}: ${valueName(d.id, settings.value(d.id))}`);
+  const proposed = settings.changes().map((c) => `   ${settingName(c.id)}: ${valueName(c.id, c.from)} → ${valueName(c.id, c.to)}`);
   const extra = [...(inUse.length ? [t("labReportSettings"), ...inUse] : []), ...(proposed.length ? [t("labReportDefaults"), ...proposed] : [])];
   const text = [`${t("labTitle")} · ${build}`, ...lines, ...extra].join("\n");
   report.dataset.text = text; // what was copied, for the end-to-end test
@@ -337,103 +510,143 @@ report.addEventListener("click", () => {
     window.setTimeout(() => { report.textContent = t("labCopyReport"); }, 1500);
   });
 });
-drawChecks();
 
-// The panel's sections fold; a folded one says what it holds.
-for (const sec of document.querySelectorAll<HTMLElement>(".sec")) {
-  const head = sec.querySelector<HTMLButtonElement>(".sec-head")!;
-  head.addEventListener("click", () => {
-    sec.classList.toggle("open");
-    head.setAttribute("aria-expanded", String(sec.classList.contains("open")));
-  });
-}
-// The settings, as rows of steps (no knobs): the cue's look, hitboxes, quiet; Jay's height on a slider.
-const settingName = (id: string) => t({ cue: "playtestCue", boxes: "labHitboxes", quiet: "labQuiet", height: "labHeight" }[id] ?? id);
-const optionName = (id: string, v: string) => id === "cue" ? t(`playtestCue_${v}`) : id === "height" ? `${v} ${t("labUnitMetre")}` : t(v === "on" ? "labOn" : "labOff");
+// The settings sheet on its tray (owner, 2026-12-27): every value by subject, in groups, the
+// shipped value notched on each rail, ◆ to propose the value in use as the new default.
+const entryOf = (id: string) => ENTRIES.find((e) => e.id === id)!;
+const settingName = (id: string) => t(`labSet_${id}`);
+const valueName = (id: string, v: string) => {
+  const e = entryOf(id);
+  if (id === "cue") return t(`playtestCue_${v}`);
+  if (id === "boxes" || id === "quiet") return t(v === "on" ? "labOn" : "labOff");
+  return shown(e, v, pxPerMetre(), unitM);
+};
 const apply = (id: string) => {
+  const e = entryOf(id);
+  if (e.field) game()?.setTuning?.({ [e.field]: Number(settings.value(id)) });
+  if (id === "density") game()?.setDensity(settings.value(id) as PlatformDensity);
   if (id === "cue") game()?.setCueStyle?.(settings.value("cue") as CueStyle);
   if (id === "quiet") document.documentElement.classList.toggle("quiet", settings.value("quiet") === "on");
   if (id === "boxes") boxLayer.style.display = settings.value("boxes") === "on" && !reading ? "" : "none";
   if (id === "height") { drawSky(); drawNotes(); drawMeasure(); }
+  drawChecks(); // the checks quote the settings in use
 };
-const stepRows: { id: string; v: string; b: HTMLButtonElement; proposal: boolean }[] = [];
-const steps = (host: HTMLElement, id: string, options: readonly string[], proposal: boolean) => {
-  for (const v of options) {
-    const b = make("button", undefined, optionName(id, v));
-    b.type = "button";
-    b.setAttribute("role", "radio");
-    b.dataset.value = v;
-    b.addEventListener("click", () => {
-      if (proposal) settings.propose(id, v); else { settings.set(id, v); apply(id); }
-      writeSettings();
-      drawSettings();
-      b.blur();
-    });
-    host.append(b);
-    stepRows.push({ id, v, b, proposal });
-  }
-};
-steps(get("cue"), "cue", CUE_STYLES, false);
-steps(get("boxes"), "boxes", ["on", "off"], false);
-steps(get("quiet"), "quiet", ["on", "off"], false);
-const height = get<HTMLInputElement>("height");
-height.value = settings.value("height");
-height.addEventListener("input", () => {
-  settings.set("height", Number(height.value).toFixed(2));
-  writeSettings();
-  apply("height");
-  drawSettings();
+const tray = get("tray");
+let tab = SHEET[0]!.id;
+type SetRow = { e: Entry; row: HTMLElement; value: HTMLElement; ship: HTMLElement; mark: HTMLButtonElement; input?: HTMLInputElement; steps?: HTMLButtonElement[]; notch?: HTMLElement };
+const setRows: SetRow[] = [];
+const tabButtons = SHEET.map((s) => {
+  const b = button("itab", t(`labTab_${s.id}`), () => { tab = s.id; drawTray(); });
+  b.setAttribute("role", "tab");
+  b.dataset.tab = s.id;
+  get("set-tabs").append(b);
+  return b;
 });
-// Let go of the slider and the keys are Jay's again, as after any step button.
-height.addEventListener("change", () => height.blur());
-// Defaults (owner, 2026-12-27): which value each setting starts with. A proposal changes nothing
-// now; the report carries it to the builder, who makes it the shipped default.
-const defaultsBody = get("defaults");
-for (const d of settings.defs) {
-  const row = make("div", "default-row");
-  row.dataset.setting = d.id;
-  const head = make("p", "row-label");
-  head.append(make("span", undefined, settingName(d.id)), make("small", "was"));
-  const host = make("div", "steps");
-  host.setAttribute("role", "radiogroup");
-  row.append(head, host);
-  defaultsBody.append(row);
-  if ("options" in d) steps(host, d.id, d.options, true);
-  else {
-    const use = make("button", "use-current");
-    use.type = "button";
-    use.addEventListener("click", () => { settings.propose(d.id, settings.value(d.id)); writeSettings(); drawSettings(); use.blur(); });
-    const back = make("button", "use-shipped", optionName(d.id, d.shipped));
-    back.type = "button";
-    back.addEventListener("click", () => { settings.propose(d.id, d.shipped); writeSettings(); drawSettings(); back.blur(); });
-    host.append(back, use);
-  }
-}
-const drawSettings = () => {
-  for (const r of stepRows) r.b.setAttribute("aria-checked", String((r.proposal ? settings.proposed(r.id) : settings.value(r.id)) === r.v));
-  set(get("height-out"), optionName("height", settings.value("height")));
-  for (const row of defaultsBody.querySelectorAll<HTMLElement>(".default-row")) {
-    const id = row.dataset.setting!, p = settings.proposed(id), shipped = settings.shipped(id);
-    row.classList.toggle("changed", p !== shipped);
-    set(row.querySelector<HTMLElement>(".was")!, p !== shipped ? tn("labDefaultWas", optionName(id, shipped)) : "");
-    const use = row.querySelector<HTMLButtonElement>(".use-current");
-    if (use) {
-      set(use, tn("labUseCurrent", optionName(id, settings.value(id))));
-      use.setAttribute("aria-checked", String(p === settings.value(id) && p !== shipped));
-      row.querySelector<HTMLButtonElement>(".use-shipped")!.setAttribute("aria-checked", String(p === shipped));
+const buildTray = () => {
+  const s = SHEET.find((x) => x.id === tab)!;
+  set(get("set-title"), t(`labTab_${s.id}`));
+  set(get("set-groups"), s.groups.map((g) => t(`labGroup_${g.id}`)).join(" · "));
+  const cols = get("set-cols");
+  cols.replaceChildren();
+  setRows.length = 0;
+  // Three columns, the groups filled in order.
+  const columns = [make("div"), make("div"), make("div")];
+  const weight = (g: typeof s.groups[number]) => g.entries.length + 2;
+  const total = s.groups.reduce((a, g) => a + weight(g), 0);
+  let acc = 0;
+  for (const g of s.groups) {
+    const col = columns[Math.min(2, Math.floor(acc / (total / 3)))]!;
+    acc += weight(g);
+    const box = make("div", "grp");
+    const h = make("h3");
+    h.append(document.createTextNode(t(`labGroup_${g.id}`)), make("small", undefined, String(g.entries.length)));
+    box.append(h);
+    for (const e of g.entries) {
+      const row = make("div", "set");
+      row.dataset.setting = e.id;
+      const value = make("span", "val"), ship = make("small", "ship"), mark = make("button", "dflt");
+      mark.type = "button";
+      mark.title = t("labProposeDefault");
+      mark.addEventListener("click", () => {
+        const now = settings.value(e.id);
+        settings.propose(e.id, settings.proposed(e.id) === now ? settings.shipped(e.id) : now);
+        writeUrl();
+        drawTray();
+        mark.blur();
+      });
+      const control = make("span", "control");
+      const r: SetRow = { e, row, value, ship, mark };
+      const def = settings.defs.find((d) => d.id === e.id)!;
+      if ("range" in def && !(e.unit === "count" && def.range.max - def.range.min <= 5)) {
+        const input = make("input", "slide");
+        input.type = "range";
+        input.min = String(def.range.min);
+        input.max = String(def.range.max);
+        input.step = String(def.range.step);
+        input.setAttribute("aria-label", settingName(e.id));
+        input.addEventListener("input", () => { settings.set(e.id, input.value); writeUrl(); apply(e.id); drawTray(); });
+        // Let go of the rail and the keys are Jay's again.
+        input.addEventListener("change", () => input.blur());
+        const notch = make("i", "notch");
+        const pct = (Number(settings.shipped(e.id)) - def.range.min) / (def.range.max - def.range.min);
+        notch.style.left = `${(pct * 100).toFixed(2)}%`;
+        control.append(input, notch);
+        r.input = input;
+        r.notch = notch;
+      } else {
+        const options = "options" in def ? def.options : Array.from({ length: def.range.max - def.range.min + 1 }, (_, n) => String(def.range.min + n));
+        const wrap = make("span", "steps");
+        wrap.setAttribute("role", "radiogroup");
+        r.steps = options.map((o) => {
+          const b = button("", "options" in def ? valueName(e.id, o) : o, () => { settings.set(e.id, o); writeUrl(); apply(e.id); drawTray(); });
+          b.setAttribute("role", "radio");
+          b.dataset.value = o;
+          wrap.append(b);
+          return b;
+        });
+        control.append(wrap);
+      }
+      const name = make("span", "name", settingName(e.id));
+      const vbox = make("span", "vbox");
+      vbox.append(value, ship);
+      row.append(name, control, vbox, mark);
+      box.append(row);
+      setRows.push(r);
     }
+    col.append(box);
   }
-  const changed = settings.defs.filter((d) => settings.value(d.id) !== d.shipped && d.id !== "quiet").map((d) => `${settingName(d.id)} ${optionName(d.id, settings.value(d.id))}`);
-  set(get("sum-look"), changed.length ? changed.join(" · ") : t("labDefault"));
-  get("sum-look").classList.toggle("def", !changed.length);
-  const n = settings.changes().length;
-  set(get("sum-defaults"), n ? tn("labDefaultsN", n) : t("labDefaultsNone"));
-  get("sum-defaults").classList.toggle("def", !n);
+  cols.append(...columns);
 };
-drawSettings();
+const drawTray = () => {
+  if (tray.dataset.tab !== tab) { tray.dataset.tab = tab; buildTray(); }
+  for (const b of tabButtons) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
+  for (const r of setRows) {
+    const v = settings.value(r.e.id), shippedV = settings.shipped(r.e.id), p = settings.proposed(r.e.id);
+    if (r.input && r.input.value !== v && document.activeElement !== r.input) r.input.value = v;
+    for (const b of r.steps ?? []) b.setAttribute("aria-checked", String(b.dataset.value === v));
+    set(r.value, valueName(r.e.id, v));
+    set(r.ship, v !== shippedV ? tn("labDefaultWas", valueName(r.e.id, shippedV)) : "");
+    r.row.classList.toggle("changed", v !== shippedV);
+    // ◆ on: this value is proposed as the new default. It can only propose a change.
+    r.mark.setAttribute("aria-pressed", String(p !== shippedV && p === v));
+    r.mark.disabled = v === shippedV && p === shippedV;
+    r.row.classList.toggle("proposed", p !== shippedV);
+  }
+  const changed = settings.defs.filter((d) => settings.value(d.id) !== settings.shipped(d.id)).length;
+  set(get("set-count"), tn("labSetCount", ENTRIES.length, changed, settings.changes().length));
+  set(get("set-tally"), tn("labDefaultsN", settings.changes().length));
+};
+const openTray = (open: boolean) => {
+  tray.hidden = !open || reading;
+  get("tab-settings").setAttribute("aria-pressed", String(open));
+  if (open) drawTray();
+};
+get("tab-settings").addEventListener("click", () => { openTray(tray.hidden !== false); get("tab-settings").blur(); });
+get("tray-close").addEventListener("click", () => { openTray(false); get("tray-close").blur(); });
+openTray(params.has("settings"));
 
 // Help: the keys, behind the "?".
-for (const [cap, key] of [["A D", "labKeyMove"], ["W", "labKeyJump"], ["S", "labKeyDrop"], ["X", "labKeyKick"], ["E", "labKeyGrab"],
+for (const [cap, key] of [["A D", "labKeyMove"], ["Shift", "labKeySprint"], ["C", "labKeyCrouch"], ["W", "labKeyJump"], ["S", "labKeyDrop"], ["X", "labKeyKick"], ["E", "labKeyGrab"],
   ["R", "labKeyLetGo"], ["K", "labKeyAll"], ["`", "labKeyTuning"]] as const) {
   const li = make("li");
   li.append(make("kbd", undefined, cap), document.createTextNode(t(key)));
@@ -449,19 +662,10 @@ help.addEventListener("click", () => {
   const card = get("keys-card");
   card.hidden = !card.hidden;
   help.setAttribute("aria-expanded", String(!card.hidden));
+  help.blur();
 });
-// Clicks on the instruments never leave focus there: the game's keys keep working.
-for (const b of document.querySelectorAll<HTMLButtonElement>(".ui button")) b.addEventListener("click", () => b.blur());
 
-// The readout, written in place.
-const cells = new Map<string, HTMLElement>();
-for (const key of ["labStatFps", "labPieces", "labTarget", "labStatLive", "labStatLoose", "labStatFreed", "labStatRefused", "labStatMasks"]) {
-  const dd = make("dd", undefined, "–");
-  get("lab-stats").append(make("dt", undefined, t(key)), dd);
-  cells.set(key, dd);
-}
-
-// The tag (draft 1): what Jay is aiming at, with its size, on a small card beside it.
+// The tag (draft 1): what Jay is aiming at, with its size, beside it.
 const tag = get("tag");
 const tagStats = new Map<string, HTMLElement>();
 for (const key of ["labTagSize", "labTagBox"]) {
@@ -474,9 +678,9 @@ const drawTag = (s: ReturnType<GameInstance["status"]> | null) => {
   tag.hidden = !box || !name || reading;
   if (tag.hidden || !box || !name) return;
   set(get("tag-name"), name);
-  set(tagStats.get("labTagSize")!, `${metres(box.w)} × ${metres(box.h)} ${t("labUnitMetre")}`);
+  set(tagStats.get("labTagSize")!, `${metres(box.w)} × ${metres(box.h)} ${unitM}`);
   set(tagStats.get("labTagBox")!, `${Math.round(box.w)} × ${Math.round(box.h)} px`);
-  // Under the target, where Jay isn't (he stands on it); above it when the screen ends; never over the room list.
+  // Under the target, where Jay isn't (he stands on it); above it when the screen ends; never over the section list.
   const x = Math.max(210, box.x - scrollX), below = box.y - scrollY + box.h + 14;
   tag.style.left = `${Math.min(x, innerWidth - tag.offsetWidth - 16)}px`;
   tag.style.top = `${below + tag.offsetHeight < innerHeight - 80 ? below : box.y - scrollY - tag.offsetHeight - 14}px`;
@@ -484,48 +688,54 @@ const drawTag = (s: ReturnType<GameInstance["status"]> | null) => {
 
 const summon = get<HTMLButtonElement>("summon");
 const begin = () => {
-  if (!game()) {
-    startGame(window, createLabBridge(crypto.randomUUID()), { lab: true });
-    game()?.setCueStyle?.(settings.value("cue") as CueStyle);
-    // The game draws in layers at the top of the page; the instruments go after them, so they
-    // stay on top of what is under them (debris, Jay, the game's corner labels).
-    document.documentElement.append(get("ui"));
-  }
+  if (game()) return;
+  startGame(window, createLabBridge(crypto.randomUUID()), { lab: true });
+  game()?.setCueStyle?.(settings.value("cue") as CueStyle);
+  // The sheet's values in use, from the first frame.
+  game()?.setTuning?.(tuningNow());
+  if (settings.value("density") !== DEFAULT_TUNING.density) game()?.setDensity(settings.value("density") as PlatformDensity);
+  // The game draws in layers at the top of the page; the instruments go after them, so they
+  // stay on top of what is under them (debris, Jay, the game's corner labels).
+  document.documentElement.append(get("ui"));
 };
-summon.addEventListener("click", () => game() ? game()?.dismiss() : begin());
+summon.addEventListener("click", () => { if (game()) game()?.dismiss(); else begin(); summon.blur(); });
 
+// Every frame: the readings, from what the game reports; every tenth of a second, the instruments.
 let frames = 0, since = performance.now(), fps = 0;
-const count = (now: number) => {
+const sample = (now: number) => {
   frames++;
   if (now - since >= 500) { fps = Math.round(frames * 1000 / (now - since)); frames = 0; since = now; }
-  raf = requestAnimationFrame(count);
+  const current = game();
+  if (current && !reading) {
+    const s = current.status(), p = s.props.pieces;
+    recorders.get(hereSection().id)!.push({
+      t: now / 1000,
+      jay: { x: s.wizard.x, y: s.wizard.y, onGround: s.wizard.onGround },
+      props: s.props.props.flatMap((q) => q.at ? [{ obj: String(q.obj), x: q.at.x, y: q.at.y }] : []),
+      freed: p.freed, refused: p.aborted + s.props.capacityRefusals, fps,
+    });
+  }
+  raf = requestAnimationFrame(sample);
 };
-let raf = requestAnimationFrame(count);
+let raf = requestAnimationFrame(sample);
 const update = () => {
   const current = game();
   summon.textContent = t(current ? "labDismiss" : "labSummon");
   if (!current) {
-    for (const c of cells.values()) set(c, "–");
     drawTag(null);
     drawBoxes(boxes.draw([]));
-    set(get("sum-read"), "–");
     return;
   }
   const s = current.status();
-  const p = s.props.pieces;
-  set(cells.get("labStatFps"), String(fps));
-  set(cells.get("labPieces"), String(p.live + p.loose));
-  set(cells.get("labTarget"), s.targeting.selected?.name ?? "–");
-  set(cells.get("labStatLive"), String(p.live));
-  set(cells.get("labStatLoose"), String(p.loose));
-  set(cells.get("labStatFreed"), String(p.freed));
-  set(cells.get("labStatRefused"), String(p.aborted + s.props.capacityRefusals));
-  set(cells.get("labStatMasks"), String(s.props.holes.open));
-  set(get("sum-read"), `${fps} ${t("labStatFps")} · ${p.live + p.loose} ${t("labPieces")}`);
+  // The section he's in is the one the sheet and the readings follow.
+  const now = reading ? here : sectionAt(s.wizard.x, CHAMBERS.length);
+  if (now !== here) here = now;
   drawTag(s);
   drawBoxes(boxes.draw(s.props.props.map((q) => ({ obj: String(q.obj), at: q.at, angle: q.angle, size: q.size }))));
+  drawChecks();
 };
 begin(); // opening the private lab is the explicit summon
+drawChecks();
 update();
-const timer = window.setInterval(update, 100); // the tag keeps up with the target
+const timer = window.setInterval(update, 100); // the tag and the readings keep up
 window.addEventListener("pagehide", () => { window.clearInterval(timer); cancelAnimationFrame(raf); }, { once: true });

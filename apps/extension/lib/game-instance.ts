@@ -1,5 +1,6 @@
 import type { PageRef } from "@webwiz/protocol";
 import type { LevelInput, PlatformDensity } from "@webwiz/sim";
+import type { Tuning } from "@webwiz/content";
 import type { CueStyle, PauseView } from "@webwiz/render";
 import type { PlayStatus } from "./play";
 
@@ -40,4 +41,6 @@ export type GameInstance = {
   setDensity(density: PlatformDensity): void;
   /** The grab cue's look (playtest builds: the cue menu, and the lab's rail). */
   setCueStyle?(style: CueStyle): void;
+  /** Changes some movement values (playtest builds: the lab's Settings sheet); the rest stay as they are. */
+  setTuning?(change: Partial<Tuning>): void;
 };

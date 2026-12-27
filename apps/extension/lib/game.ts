@@ -929,7 +929,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       }),
       level: () => play.level(),
       setDensity: (density) => play.setDensity(density),
-      ...(import.meta.env.MODE === "playtest" ? { setCueStyle: (s: CueStyle) => targeting.setCueStyle(s) } : {}),
+      // Playtest builds: the cue's look, and the movement values (the lab's Settings sheet).
+      ...(import.meta.env.MODE === "playtest" ? { setCueStyle: (s: CueStyle) => targeting.setCueStyle(s), setTuning: (c: Partial<Tuning>) => play.setTuning({ ...play.tuning(), ...c }) } : {}),
       // End-to-end builds only: grab at a document point, as if it were in reach.
       ...(import.meta.env.MODE === "e2e"
         ? {

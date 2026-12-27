@@ -5,7 +5,7 @@ The owner approved mockup draft 9 on 2026-12-27 ("Ok, lets say I approve. Lets m
 ## What the owner asked for
 
 - **Feel:** minimalist, elegant, modern, tranquil; a subtle desert night; diegetic; no harsh interface, no purple.
-- **Structure:** separate rooms with a menu to jump between them, not a long walk.
+- **Structure:** first separate rooms with a menu; since 2026-12-27, one horizontal walk toward the horizon, its sections marked by faint cream beacons that rise from below the sand, with the same list to jump to a section (see "The walk").
 - **Numbers on everything:** hitboxes, weights, speeds; slow motion.
 - **The glove:** the mouse puts it on at a hook, then picks up, breaks and throws with the same physics as Jay; it hangs back up. Lab only.
 - **Controls:** every quality of Jay and the glove on sliders, switches and buttons (no rotary knobs).
@@ -28,6 +28,19 @@ The owner approved draft 9, then asked to bring it closer to draft 1 (2026-12-27
 - **Quiet** (on by default, toward draft 1): the panel waits past the right edge behind a brass hairline, and the room list keeps only the room you're in; the mouse or keyboard focus brings either back. A Quiet switch in the panel turns it off, and the URL carries the choice (`quiet=0`) through a room change.
 - **Checks line:** the room's number and name, "Checks n / m", progress dots, the next check, Yes and No; ▴ opens the room's whole list and Copy report.
 - **Type:** serif for names, sans for controls, monospace for numbers; three sizes.
+
+## The walk (owner, 2026-12-27)
+
+This replaces the rooms, the panel, the checks line and the Defaults section above; what is not named here stays as described.
+
+- **One walk.** Every section stands side by side on one floor (`lib/lab-chambers.ts`: `ROOM.width` 1000 px a section, `sectionX`, `sectionAt`, `renderWalk`). There are no walls; the camera follows Jay along it. Movement comes first: *Moving* (open sand, a low stone to crouch under, a low and a high step) and *Walls and ledges* (a pillar, a high step, a shelf to catch).
+- **Beacons.** A faint cream line at each section's start, rising from the foot of the page (below the sand) into the night, with the section's number and name at its foot in the sand. The section Jay stands in is the one the list, the sheet and the readings follow.
+- **The sky.** One night over the whole walk, one constellation over each section; the moon is in its own layer, fixed to the screen, because it is far away.
+- **Checks on the sky.** Each section's checks are written in its sky in the sky's own italic hand: the next step's method, then each check with its reading and *Pass* / *Fail* to click. A judged check is struck through and shows its verdict. The list is clipped where the section list ends.
+- **Measured checks.** Each check is a statement with its pass mark, and the marks that come from settings are quoted from the settings in use ("He walks at 1.75 m/s, and runs at 2.31 m/s once D is held for 0.40 s"; "A held jump rises 0.94 m", from jump speed²/2g on Jay's scale). What the owner describes rather than passes or fails is marked as a question (`?`). Each section has a hypothesis (`labHyp_<id>`).
+- **Readings** (`lib/lab-readings.ts`, pure, tested): from what the game reports every frame, kept per section: top speed on the ground, a jump's rise and the fall after it, the landing speed, the fastest piece, pieces freed, refusals, the lowest frame rate. A frame that moves something faster than 8,000 px/s is a jump in place (a respawn, a rescan), not a speed. A check shows the readings it takes, and so does the report.
+- **The glass pocket.** At the top right, dark glass holds a sheet of laid paper slipped in from the top: cream where it shows above the lip, moonlit ash-blue under the glass. Collapsed, only the paper's head shows ("No. 01 of 15", "1 of 5 judged", *Pull out*). Open, the *Test sheet*: the section's hypothesis, method, the checks with boxes to tick, its readings, and Copy report; *All tests* lists every section.
+- **The settings sheet** (`lib/lab-catalogue.ts`): its tab slides it out onto a wide glass tray, leaving Jay in view at the left. Index tabs: Jay (body, moving, jumping, falling, walls and ledges, health; Jay's height is one of his body's settings), World (gravity; pages), Look (grab cue, hitboxes), Lab (quiet). Movement values come from the game's tuning with its S1 ranges and go to the game at once (a playtest-only `setTuning` on the game instance). Each rail has a notch at the shipped value; a changed value shows "ships as …"; ◆ proposes the value in use as the new default. The report lists *Settings in use* and *Proposed defaults*, and the URL carries `set=`, `defaults=` and `results=` through a reload (rule 6). Put away slides it back (Escape stays the game's pause menu). Still to come: creatures and matter tabs, and a search line.
 
 ## The lab as a science bench (owner, 2026-12-27)
 

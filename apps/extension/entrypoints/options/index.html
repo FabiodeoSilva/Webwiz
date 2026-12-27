@@ -8,7 +8,8 @@
   <link rel="stylesheet" href="./lab.css">
 </head>
 <body>
-  <!-- The lab's instruments, on top of the game's layers: the rail, the room's heading, the panel, the checks. -->
+  <!-- The lab's instruments, on top of the game's layers: the section list, the checks written on
+       the sky, the glass pocket with its two sheets, the measure and the tag. -->
   <div id="ui" class="ui">
     <nav id="rail" class="rail" aria-labelledby="lab-mark">
       <p id="lab-mark" class="lab-mark"></p>
@@ -22,60 +23,62 @@
       <p class="rooms-done" id="rooms-done"></p>
     </nav>
 
+    <!-- Each section's checks, in its own sky: moved with the page, so they stay over their section. -->
+    <div class="sky-clip"><div id="sky-notes" class="sky-notes"></div></div>
+
     <svg id="measure" class="measure" aria-hidden="true"></svg>
     <p id="measure-read" class="measure-read" hidden><b></b><span></span></p>
     <div id="tag" class="tag" hidden><b id="tag-name"></b><dl id="tag-stats"></dl></div>
 
-    <div id="panel-edge" class="panel-edge" aria-hidden="true"></div>
-    <aside id="panel" class="panel">
-      <section class="sec open" data-sec="look">
-        <button type="button" class="sec-head" aria-expanded="true"><b id="sec-look"></b><span class="sum" id="sum-look"></span></button>
-        <div class="sec-body">
-          <p class="row-label" id="cue-label"></p>
-          <div id="cue" class="steps" role="radiogroup"></div>
-          <p class="row-label" id="boxes-label"></p>
-          <div id="boxes" class="steps" role="radiogroup"></div>
-          <p class="row-label" id="quiet-label"></p>
-          <div id="quiet" class="steps" role="radiogroup"></div>
-          <p class="row-label"><span id="height-label"></span><output id="height-out" for="height"></output></p>
-          <input id="height" class="slider" type="range" min="1.5" max="2.1" step="0.01">
+    <!-- The glass pocket: collapsed to its lip, or open on the test sheet. The settings sheet slides out onto the tray. -->
+    <section id="pocket" class="pocket-holder" data-state="collapsed">
+      <div class="pocket"></div>
+      <div class="paper behind" aria-hidden="true"></div>
+      <div id="sheet" class="paper sheet">
+        <button id="tab-tests" type="button" class="tab tab-tests" aria-pressed="true"></button>
+        <button id="tab-settings" type="button" class="tab tab-settings" aria-pressed="false"></button>
+        <div class="sheet-top"><span id="sheet-no"></span><span class="views"><button id="view-here" type="button" aria-pressed="true"></button><button id="view-all" type="button" aria-pressed="false"></button></span></div>
+        <div id="sheet-here" class="sheet-body">
+          <div class="sheet-head"><h2 id="sheet-title"></h2><span id="sheet-num" class="big-num"></span></div>
+          <p id="sheet-meta" class="meta"></p>
+          <h3 id="hyp-label" class="label"></h3>
+          <p id="sheet-hyp" class="hyp"></p>
+          <h3 id="method-label" class="label"></h3>
+          <ol id="sheet-method" class="method"></ol>
+          <h3 id="checks-head" class="label"></h3>
+          <table class="checks-table"><thead><tr><th></th><th id="obs-label"></th><th id="pass-label"></th><th id="fail-label"></th></tr></thead><tbody id="sheet-checks"></tbody></table>
+          <h3 id="readings-label" class="label"></h3>
+          <dl id="sheet-readings" class="readings"></dl>
         </div>
-      </section>
-      <section class="sec" data-sec="defaults">
-        <button type="button" class="sec-head" aria-expanded="false"><b id="sec-defaults"></b><span class="sum" id="sum-defaults"></span></button>
-        <div class="sec-body" id="defaults"></div>
-      </section>
-      <section class="sec" data-sec="read">
-        <button type="button" class="sec-head" aria-expanded="false"><b id="sec-read"></b><span class="sum" id="sum-read"></span></button>
-        <div class="sec-body">
-          <dl id="lab-stats" class="stats"></dl>
-        </div>
-      </section>
-    </aside>
+        <div id="sheet-all" class="sheet-body" hidden><ol id="all-tests" class="all-tests"></ol></div>
+        <div class="sheet-foot"><span id="tally"></span><button id="report" type="button" class="copy"></button></div>
+      </div>
+      <div class="tint" aria-hidden="true"></div>
+      <div class="front" aria-hidden="true"></div>
+      <button id="pocket-toggle" type="button" class="pocket-toggle" aria-expanded="false"></button>
+    </section>
 
-    <div id="checks" class="checks" aria-live="polite">
-      <div id="checks-list" class="checks-list" hidden>
-        <ol id="checks-all"></ol>
-        <p class="checks-foot"><span id="checks-progress"></span><button id="report" type="button" class="pill"></button></p>
+    <!-- The settings sheet, pulled out of the pocket onto a wide glass tray (owner, 2026-12-27: "too small a workspace"). -->
+    <section id="tray" class="tray" hidden>
+      <div class="paper wide">
+        <div id="set-tabs" class="set-tabs" role="tablist"></div>
+        <div class="wide-head"><div><h2 id="set-title"></h2><p id="set-groups" class="meta"></p></div><p id="set-count" class="meta"></p></div>
+        <div id="set-cols" class="set-cols"></div>
+        <p id="set-legend" class="legend"></p>
+        <div class="sheet-foot"><span id="set-tally"></span><button id="tray-close" type="button" class="copy"></button></div>
       </div>
-      <div class="checkline">
-        <span class="here" id="here"></span>
-        <span class="n"><b id="checks-label"></b><em id="checks-count"></em></span>
-        <span id="checks-dots" class="dots"></span>
-        <p id="check-now"></p>
-        <span class="yn"><button id="yes" type="button" class="pill"></button><button id="no" type="button" class="pill"></button></span>
-        <button id="checks-more" type="button" class="more" aria-expanded="false">▴</button>
-      </div>
-    </div>
+    </section>
 
     <div id="keys-card" class="keys-card" hidden><ul id="keys" class="keys"></ul></div>
   </div>
 
   <main id="mw-content-text" class="room">
-    <div id="decor" class="decor" aria-hidden="true"><p id="scene-hint" class="scene-hint"></p></div>
+    <div id="decor" class="decor" aria-hidden="true"></div>
     <article class="mw-parser-output" lang="en" dir="ltr">
       <div id="arena"></div>
     </article>
+    <!-- The beacons between sections, over the sand so they rise from below it; outside what the game reads. -->
+    <div id="beacons" class="beacons" aria-hidden="true"></div>
   </main>
   <script type="module" src="./main.ts"></script>
 </body>

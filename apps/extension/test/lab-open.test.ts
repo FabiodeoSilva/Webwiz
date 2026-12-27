@@ -41,8 +41,8 @@ describe("the lab from the toolbar", () => {
 });
 
 describe("the lab's rooms", () => {
-  it("shows every room in a preview build, and only the player build's matter in a p1 build", () => {
-    expect(chambersFor(true).map((c) => c.id)).toEqual(["words", "text", "hinges", "letgo", "impact", "strain", "stress", "images", "open", "closed", "rules", "panels", "frames"]);
-    expect(chambersFor(false).map((c) => c.id)).toEqual(["words", "text", "hinges", "letgo", "impact", "strain", "stress"]);
+  it("shows every section in a preview build, movement first, and only the player build's matter in a p1 build", () => {
+    expect(chambersFor(true).map((c) => c.id)).toEqual(["moves", "walls", "words", "text", "hinges", "letgo", "impact", "strain", "stress", "images", "open", "closed", "rules", "panels", "frames"]);
+    expect(chambersFor(false).map((c) => c.id)).toEqual(["moves", "walls", "words", "text", "hinges", "letgo", "impact", "strain", "stress"]);
   });
 });

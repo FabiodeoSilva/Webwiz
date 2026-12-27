@@ -1,54 +1,87 @@
-// The physics lab (every playtest build; p1 shows only its own rooms): one room per page, reached
-// from the rail (owner, 2026-12-27: "separate rooms, not a long walk"). Everything here is authored
+// The physics lab (every playtest build; p1 shows only its own sections): one long walk toward the
+// horizon on the right, its sections side by side and parted by faint beacons (owner, 2026-12-27,
+// reversing "separate rooms": "he can test literally everything as he walks"). Everything here is authored
 // DOM that the normal adapter reads like an article's paint and glyphs; nothing runs physics,
 // creates bespoke colliders or scripts a fracture. What a room tests is drawn in bone ink and
 // can break; its furniture is rounded stone paint, which the game keeps whole.
-/** A room: its title, and the checks the owner judges in it (2 or 3, each with a hint). */
-type Room = { id: string; title: string; checks: number; preview?: true };
-/** Every room, in the rail's order; `preview` marks those whose matter is still preview-only (docs/plans/physics.md). */
+/** What a check reads (lib/lab-readings.ts), shown beside it and carried in the report. */
+export type ReadingId = "topSpeed" | "jump" | "fall" | "landing" | "pieceSpeed" | "freed" | "refused" | "fpsLow";
+/** The values a check's own text quotes from the settings in use ($1, $2…): what the game should do. */
+export type ExpectId = "walk" | "run" | "ramp" | "sprint" | "jump" | "jump2";
+/** One check (owner, 2026-12-27: measured, with its pass mark): the readings it shows, the settings
+ *  its text quotes, and `question` for what the owner describes rather than passes or fails. */
+type Check = { readings?: readonly ReadingId[]; quotes?: readonly ExpectId[]; question?: true };
+/** A section: its title and checks; `preview` marks those whose matter is still preview-only (docs/plans/physics.md). */
+type Room = { id: string; title: string; checks: readonly Check[]; preview?: true };
+/** Every section, in the walk's order, from the start toward the horizon. */
 export const ALL_CHAMBERS = [
-  { id:"words", title:"labWordsTitle", checks:3 },
-  { id:"text", title:"labTextTitle", checks:2 },
-  { id:"hinges", title:"labHingesTitle", checks:3 },
-  { id:"letgo", title:"labLetGoTitle", checks:2 },
-  { id:"impact", title:"labImpactTitle", checks:2 },
-  { id:"strain", title:"labStrainTitle", checks:3 },
-  { id:"stress", title:"labStressTitle", checks:2 },
-  { id:"images", title:"labImagesTitle", checks:2, preview: true },
-  { id:"open", title:"labOpenTitle", checks:2, preview: true },
-  { id:"closed", title:"labClosedTitle", checks:2, preview: true },
-  { id:"rules", title:"labRulesTitle", checks:2, preview: true },
-  { id:"panels", title:"labPanelsTitle", checks:2, preview: true },
-  { id:"frames", title:"labFramesTitle", checks:2, preview: true },
+  { id:"moves", title:"labMovesTitle", checks:[{ readings:["topSpeed"], quotes:["walk","run","ramp"] }, { readings:["topSpeed"], quotes:["sprint"] }, { readings:["jump"], quotes:["jump"] }, { readings:["jump"], quotes:["jump2"] }, {}] },
+  { id:"walls", title:"labWallsTitle", checks:[{}, {}, {}] },
+  { id:"words", title:"labWordsTitle", checks:[{ readings:["pieceSpeed"] }, { readings:["pieceSpeed"] }, { readings:["freed"] }] },
+  { id:"text", title:"labTextTitle", checks:[{ readings:["freed"] }, {}] },
+  { id:"hinges", title:"labHingesTitle", checks:[{}, {}, {}] },
+  { id:"letgo", title:"labLetGoTitle", checks:[{}, { readings:["freed"] }] },
+  { id:"impact", title:"labImpactTitle", checks:[{ readings:["fall","landing"], question:true }, {}] },
+  { id:"strain", title:"labStrainTitle", checks:[{}, {}, {}] },
+  { id:"stress", title:"labStressTitle", checks:[{ readings:["fpsLow"] }, {}] },
+  { id:"images", title:"labImagesTitle", checks:[{ readings:["pieceSpeed"] }, { readings:["refused"] }], preview: true },
+  { id:"open", title:"labOpenTitle", checks:[{ readings:["freed"] }, {}], preview: true },
+  { id:"closed", title:"labClosedTitle", checks:[{}, {}], preview: true },
+  { id:"rules", title:"labRulesTitle", checks:[{ readings:["freed"] }, {}], preview: true },
+  { id:"panels", title:"labPanelsTitle", checks:[{}, { question:true }], preview: true },
+  { id:"frames", title:"labFramesTitle", checks:[{}, {}], preview: true },
 ] as const satisfies readonly Room[];
 export type ChamberId = typeof ALL_CHAMBERS[number]["id"];
 type Chamber = typeof ALL_CHAMBERS[number];
 /** The rooms a build has: all of them in preview, only the player build's matter in p1. */
 export const chambersFor = (preview: boolean): readonly Chamber[] => ALL_CHAMBERS.filter((c) => preview || !("preview" in c));
 export const CHAMBERS = chambersFor(__PHYSICS_PREVIEW__);
-/** A room's checks, as locale keys: the check, and its hint. */
-export const checksOf = (c: Chamber) => Array.from({ length: c.checks }, (_, i) => ({ key: `labCheck_${c.id}_${i + 1}`, hint: `labCheck_${c.id}_${i + 1}_hint` }));
+/** A section's checks: the check and how to run it (locale keys), and what it reads, quotes and is. */
+export const checksOf = (c: Chamber) => c.checks.map((k: Check, i) => ({
+  key: `labCheck_${c.id}_${i + 1}`, hint: `labCheck_${c.id}_${i + 1}_hint`,
+  readings: k.readings ?? [], quotes: k.quotes ?? [], question: k.question === true,
+}));
+/** A section's hypothesis (locale key). */
+export const hypothesisOf = (c: Chamber) => `labHyp_${c.id}`;
+/** What the settings in use say the game should do, in metres and seconds, for a check's text. */
+export const expected = (id: ExpectId, tuning: { walkSpeed: number; runSpeed: number; runRampTime: number; sprintSpeed: number; jumpSpeed: number; gravity: number; airJumps: number }, pxPerMetre: number): string => {
+  const m = (px: number) => (px / pxPerMetre).toFixed(2);
+  const rise = tuning.jumpSpeed ** 2 / (2 * tuning.gravity);
+  switch (id) {
+    case "walk": return m(tuning.walkSpeed);
+    case "run": return m(tuning.runSpeed);
+    case "ramp": return tuning.runRampTime.toFixed(2);
+    case "sprint": return m(tuning.sprintSpeed);
+    case "jump": return m(rise);
+    // Each air jump starts again from the top at full jump speed.
+    case "jump2": return m(rise * (1 + Math.min(1, tuning.airJumps)));
+  }
+};
 /** The room's number in the list: 01, 02, … */
 export const roomNumber = (i: number) => String(i + 1).padStart(2, "0");
 type Translate = (key: string) => string;
 type Spec = { tag:"p"|"div"|"hr"|"img"|"span"|"h2"; at:[number,number]; style?:Partial<CSSStyleDeclaration>; text?:string; name?:string; image?:string };
 
-/** A room's geometry, document px: one room per page, with full-height walls so nothing leaves it. */
+/** The walk's geometry, document px: where the first section starts (clear of the room list), each
+ *  section's width, the floor, and the sand that runs on past the last section toward the horizon. */
 export const ROOM = {
-  /** Where the room starts (clear of the room list). */
   x: 240,
   width: 1000,
   floor: 640, floorThickness: 24,
-  wall: 18, height: 640,
+  /** The sand past the last section: the horizon, nothing to test. */
+  tail: 520,
 } as const;
-/** The page's size: the room, its walls and a margin. */
-export const roomWidth = () => ROOM.x + ROOM.width + ROOM.wall + 16;
+/** Where section `i` starts, document px. */
+export const sectionX = (i: number) => ROOM.x + i * ROOM.width;
+/** The section a document x is in (clamped to the walk). */
+export const sectionAt = (x: number, n: number) => Math.min(n - 1, Math.max(0, Math.floor((x - ROOM.x) / ROOM.width)));
+/** The page's size: every section side by side, then the tail. */
+export const walkWidth = (n: number) => sectionX(n) + ROOM.tail;
 export const roomHeight = () => ROOM.floor + ROOM.floorThickness + 16;
 
 // Under test: bone ink, sage and terracotta, bright on the night. Furniture: dark stone.
 const STONE = "rgb(44, 54, 68)";
-/** The walls barely show against the night; the floor is the sand's own colour (draft 1: mostly sky). */
-const WALL = "rgb(28, 36, 49)";
+/** The floor is the sand's own colour (draft 1: mostly sky); there are no walls (owner, 2026-12-27). */
 const SAND = "rgb(44, 57, 75)";
 const INK = "rgb(243, 238, 228)";
 const PAINT = "rgb(122, 160, 132)";
@@ -75,13 +108,29 @@ const shelfAt = (x:number,y:number,w:number,name:string):Spec =>
 /** A room's specimens, relative to its left edge. */
 const specimens = (id:ChamberId,t:Translate):Spec[] => {
   switch(id) {
+    case "moves": return [
+      // Open sand to run on (the floor's ruler marks the metres), then a step for a jump and one for the air jump.
+      shelfAt(620,562,120,"step-low"),
+      {tag:"div",at:[800,470],style:{width:"150px",height:"170px",backgroundColor:STONE,border:"0",padding:"0",borderRadius:"6px"},name:"step-high"},
+      // A low stone to crouch under: lower than he stands, higher than he crouches.
+      {tag:"div",at:[380,560],style:{width:"160px",height:"44px",backgroundColor:STONE,border:"0",padding:"0",borderRadius:"6px"},name:"low-stone"},
+    ];
+    case "walls": return [
+      // A pillar to slide down and kick off, hung clear of the sand so the walk goes on under it,
+      // and a high step beside a shelf whose edge he can catch. Everything on the walk can be passed:
+      // walked under, jumped (a held jump and the air jump reach 236 px) or crouched under.
+      {tag:"div",at:[300,200],style:{width:"40px",height:"330px",backgroundColor:STONE,border:"0",padding:"0",borderRadius:"6px"},name:"pillar"},
+      {tag:"div",at:[560,470],style:{width:"120px",height:"170px",backgroundColor:STONE,border:"0",padding:"0",borderRadius:"6px"},name:"step-high"},
+      shelfAt(780,380,180,"shelf"),
+    ];
     case "words": return [
       p(t("labWordsAsh"),185,592,{fontSize:"36px",fontFamily:"Georgia, serif"},"lone-a"),
       p(t("labWordsLantern"),268,592,{fontSize:"36px",fontFamily:"Georgia, serif"},"lone-b"),
       p(t("labWordsConstellation"),398,592,{fontSize:"36px",fontFamily:"Georgia, serif"},"lone-c"),
-      // The paragraph on its plinth: rounded stone, kept whole.
+      // The paragraph over its plinth: rounded stone, kept whole, with headroom for him between
+      // them (his box is 44 px), so the walk goes on across the plinth.
       {tag:"div",at:[590,540],style:{width:"390px",height:"100px",backgroundColor:STONE,border:"0",padding:"0",borderRadius:"6px"},name:"plinth"},
-      p(t("labWordsParagraph"),602,404,{width:"366px",fontSize:"22px",lineHeight:"1.5",fontFamily:"Georgia, serif"},"paragraph"),
+      p(t("labWordsParagraph"),602,350,{width:"366px",fontSize:"22px",lineHeight:"1.5",fontFamily:"Georgia, serif"},"paragraph"),
     ];
     case "open": return [
       frame("PIXEL",290,265,168,126,4,true,"shell"),shelf(),
@@ -149,17 +198,9 @@ const specimens = (id:ChamberId,t:Translate):Spec[] => {
   }
 };
 
-/** The room's structure is stone the game never breaks, as on real pages: rounded paint. */
-const stone = (x: number, y: number, w: number, h: number, name: string, radius: string, colour: string): Spec =>
-  ({ tag: "div", at: [x, y], style: { width: `${w}px`, height: `${h}px`, backgroundColor: colour, border: "0", padding: "0", borderRadius: radius }, name });
-const structure = (): Spec[] => {
-  const { x, width, floor, floorThickness, wall, height } = ROOM;
-  return [
-    stone(x - wall, floor, width + 2 * wall, floorThickness, "floor", "2px", SAND),
-    stone(x - wall, floor - height, wall, height, "wall-left", "9px 9px 0 0", WALL),
-    stone(x + width, floor - height, wall, height, "wall-right", "9px 9px 0 0", WALL),
-  ];
-};
+/** The floor is stone the game never breaks, as on real pages: rounded paint, under the whole walk. */
+const floor = (n: number): Spec =>
+  ({ tag: "div", at: [0, ROOM.floor], style: { width: `${walkWidth(n)}px`, height: `${ROOM.floorThickness}px`, backgroundColor: SAND, border: "0", padding: "0", borderRadius: "2px" }, name: "floor" });
 
 const build = (doc: Document, s: Spec, t: Translate, room: string, dx: number): HTMLElement => {
   const el = doc.createElement(s.tag);
@@ -178,11 +219,12 @@ const build = (doc: Document, s: Spec, t: Translate, room: string, dx: number): 
   return el;
 };
 
-/** Where Jay starts in every room: on the sand, a step from the glove's hook, clear of the specimens. */
+/** Where Jay starts in each section: on the sand, near its beacon, clear of the specimens. */
 export const JAY_START = { x: 70, w: 24 } as const;
-/** Authors one room into `arena`, the part of the page the game reads. Jay starts on the sand (`#lab-start`, outside it). */
-export const renderRoom = (arena: HTMLElement, id: ChamberId, t: Translate) => {
+/** Authors the whole walk into `arena`, the part of the page the game reads: each section's
+ *  specimens at its place along the walk, and one floor under all of them. */
+export const renderWalk = (arena: HTMLElement, sections: readonly { id: ChamberId }[], t: Translate) => {
   const doc = arena.ownerDocument;
-  for (const s of specimens(id, t)) arena.append(build(doc, s, t, id, ROOM.x));
-  for (const s of structure()) arena.append(build(doc, s, t, "room", 0));
+  for (const [i, c] of sections.entries()) for (const s of specimens(c.id, t)) arena.append(build(doc, s, t, c.id, sectionX(i)));
+  arena.append(build(doc, floor(sections.length), t, "room", 0));
 };
