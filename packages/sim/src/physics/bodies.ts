@@ -213,8 +213,15 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
     }
     return lightest;
   };
+  /** The same weight on the same prop at the same points (within half a px) as last step. */
+  const sameLoad = (a: JayLoad | null, b: JayLoad): boolean => {
+    if (!a || !("id" in a) || !("id" in b) || a.id !== b.id || a.massKg !== b.massKg || a.points.length !== b.points.length) return false;
+    return a.points.every((p, i) => Math.abs(p.x - b.points[i]!.x) <= 0.5 && Math.abs(p.y - b.points[i]!.y) <= 0.5);
+  };
   host.applyJayLoad = (): void => {
     const load = host.jayLoad;
+    const borne = host.jayLoadBorne;
+    host.jayLoadBorne = load;
     const prop = load && "id" in load ? host.props.get(load.id) : undefined;
     if (!load || !("id" in load)) return;
     if (!prop || prop.mode === "carried" || !prop.body.isDynamic() || load.points.length === 0) return;
@@ -224,7 +231,12 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
     // And through it, a lighter body under it takes at most SUPPORT_RATIO times its own (T6).
     const massKg = Math.min(load.massKg, LOAD_RATIO * prop.body.getMass(), SUPPORT_RATIO * lightestUnder(load.id));
     const share = (massKg * host.world.getGravity().y) / load.points.length;
-    for (const p of load.points) prop.body.applyForce({ x: 0, y: share }, { x: m(p.x), y: m(p.y) }, true);
+    // His weight wakes a resting prop (decision 5) when it is new or has changed: he stepped
+    // on, moved along it, or his mass changed. A prop that fell asleep under the same weight is
+    // in balance with it and stays asleep. Waking it each time it slept kept it from ever
+    // resting (the B4 settle flake: asleep for a step every half second).
+    const wake = !sameLoad(borne, load);
+    for (const p of load.points) prop.body.applyForce({ x: 0, y: share }, { x: m(p.x), y: m(p.y) }, wake);
   };
   /** A dormant compound's state from its record: where it went dormant, at rest (ADR-030). */
   host.dormantState = (id: number): PropState | null => {
