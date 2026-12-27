@@ -101,6 +101,19 @@ The stages below carry this out; B1 to B3 come before L2's sliders.
 - The meter, at the screen's foot on the right: fps, the worst game frame in the last second, bodies and how many are asleep, how many are moving, live words, and the elements we draw. fps and the worst frame turn amber under 50 fps.
 - World's Planes: what fell behind the page (the Back plane) is seen through holes, as in the game, or whole, to find it. More planes than the six of ADR-031 is the architect's to rule on.
 
+### A faster lab, the planes stack, the card that moves (owner, 2026-12-27)
+
+- "Something's slowing down": three costs, each measured with the CPU slowed 4× (24 fps to 40 fps in all).
+  - The trails and the hitboxes asked where the arena sits every frame, after the game had moved the page: a layout of the whole page each frame (14% of the time). It's measured once, and again when the window or the page's size changes.
+  - The pocket's glass measured its holes ten times a second, closed too, and wrote a new mask each time. Closed, it measures nothing; open, it writes the mask only when the holes move.
+  - The twinkling stars and the wind were in the sky's one drawing (9,760 px, 2,000 shapes), so each twinkle repainted it every frame. They're in a small drawing laid over the sky, on its own layer; only stars clear of the dunes twinkle.
+  - The glove named the part of Jay under it by painting him in code colours on his own canvas and reading it back from the graphics card, on every move (Chrome's `willReadFrequently` warning). It paints on a detached canvas read on the processor; his own is painted once a frame and never read.
+  - The grab cue's cost is the same on or off: it wasn't the cause.
+- The meter is at the top in the middle, brighter: at the foot the time bar covered it.
+- The glove's card moves (drag its title) and folds (− or ?). It holds the planes stack: the five planes nearest first, how many pieces are on each and how many move, an eye to hide or show a plane's drawings, and the plane of the piece under the glove outlined. Hiding changes only what's drawn.
+- A choice with worded options ("Through holes · Seen whole") takes a line of its own on the Settings sheet; beside its value it overlapped.
+- A hit's spark is larger and brighter: full for the first third of its 0.3 s, then fading as it grows (at 0.2 s, fading from the start, it couldn't be seen).
+
 ## Rules this keeps
 
 - The game reads only `.mw-parser-output`; the backdrop and the instruments sit outside it, and the instruments are appended after the game's layers so they stay on top.

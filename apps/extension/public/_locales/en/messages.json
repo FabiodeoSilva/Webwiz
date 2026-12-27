@@ -1156,5 +1156,17 @@
   "labMeter_asleep": {"message": "asleep"},
   "labMeter_moving": {"message": "moving"},
   "labMeter_words": {"message": "live words"},
-  "labMeter_drawn": {"message": "drawn"}
+  "labMeter_drawn": {"message": "drawn"},
+  "labGloveHintTitle": {"message": "Glove · ? folds"},
+  "labGloveHintFold": {"message": "Fold the glove's card"},
+  "labGloveHintOpen": {"message": "Open the glove's card"},
+  "labPlanesTitle": {"message": "Planes"},
+  "labPlane_fore": {"message": "Fore"},
+  "labPlane_near": {"message": "Near"},
+  "labPlane_play": {"message": "Play"},
+  "labPlane_far": {"message": "Far"},
+  "labPlane_back": {"message": "Back"},
+  "labPlaneMoving": {"message": "moving"},
+  "labPlaneHide": {"message": "Hide {plane}"},
+  "labPlaneShow": {"message": "Show {plane}"}
 }

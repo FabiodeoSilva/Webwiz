@@ -62,6 +62,7 @@ import {
   type Toast,
   type CueStyle,
   type CameraTuning,
+  type DrawPlane,
 } from "@webwiz/render";
 import { contextHint, controlsList, keysCardText, shortcutLine } from "./controls";
 import { GAME_ENDED_KEY, GAME_INSTANCE_KEY, type BagStatus, type GameInstance } from "./game-instance";
@@ -942,6 +943,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         timeScale: () => play.timeScale(),
         setCamera: (c: Partial<CameraTuning>) => play.setCamera(c),
         seeBehind: (on: boolean) => props.seeBehind(on),
+        showPlane: (plane: DrawPlane, on: boolean) => props.showPlane(plane, on),
         stepFrame: () => { play.stepFrame(); targeting.stepCue(1000 / 60); reactions.step(1000 / 60); },
         jayAngles: () => { const a = jay.look.angles(); return a && jay.frame ? { ...a, motion: jay.frame.motion } : null; },
         jayAt: (clientX: number, clientY: number) => {

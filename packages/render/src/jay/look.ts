@@ -326,8 +326,14 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
   canvas.style.width = `${f1(cssW)}px`;
   canvas.style.height = `${f1(cssH)}px`;
   canvas.style.transformOrigin = `${f1((JAY_ANCHOR.x - VIEW.x) * JAY_PX_PER_UNIT)}px 0px`;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("no 2D canvas for Jay");
+  const shown = canvas.getContext("2d");
+  if (!shown) throw new Error("no 2D canvas for Jay");
+  // What he is painted on: his canvas, or for a pick the pick canvas (partAt).
+  let ctx: CanvasRenderingContext2D = shown;
+  // The pick canvas: detached, read on the CPU. Picking on his own canvas read it back from the
+  // GPU on every move of the glove over him, three paints a move (owner, 2026-12-27: Chrome's
+  // "multiple readback operations using getImageData" warning, and a slow lab).
+  let pick: CanvasRenderingContext2D | null = null;
   box.appendChild(canvas);
 
   const byId = new Map<string, Art>();
@@ -769,12 +775,16 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
       const px = Math.min(canvas.width - 1, Math.floor(u * canvas.width));
       const py = Math.min(canvas.height - 1, Math.floor(v * canvas.height));
       const { pose, facing, motion, grip, kick } = lastDraw;
+      if (!pick) pick = doc.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      if (!pick) return null;
+      if (pick.canvas.width !== canvas.width || pick.canvas.height !== canvas.height) { pick.canvas.width = canvas.width; pick.canvas.height = canvas.height; }
       picking = true;
+      ctx = pick;
       let found: JayPart | null = null;
       try {
         paintFrame(pose, facing, motion, 0, grip, kick);
         // The nearest solid pixel within 2 px: an edge is a blend of two colours, or of one and nothing.
-        const data = ctx.getImageData(Math.max(0, px - 2), Math.max(0, py - 2), 5, 5).data;
+        const data = pick.getImageData(Math.max(0, px - 2), Math.max(0, py - 2), 5, 5).data;
         let best = Infinity;
         for (let i = 0; i < data.length; i += 4) {
           const red = data[i] ?? 0, alpha = data[i + 3] ?? 0;
@@ -785,7 +795,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
         }
       } finally {
         picking = false;
-        paintFrame(pose, facing, motion, 0, grip, kick);
+        ctx = shown;
       }
       if (!found) return null;
       // The parts it is in, from the art's nesting (a far part keeps its side).

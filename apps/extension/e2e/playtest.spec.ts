@@ -373,8 +373,20 @@ test("the lab's glove: time stops and steps, a held press flags the part of Jay 
     return null;
   });
   expect(head, "a point on his head").not.toBeNull();
+  // Naming the part under the glove reads pixels: never from his own canvas, read back from the GPU
+  // on every move (owner, 2026-12-27: Chrome's "willReadFrequently" warning, and a slow lab).
+  await page.evaluate(() => {
+    const reads: boolean[] = [];
+    (globalThis as unknown as { __reads: boolean[] }).__reads = reads;
+    const read = CanvasRenderingContext2D.prototype.getImageData;
+    CanvasRenderingContext2D.prototype.getImageData = function (this: CanvasRenderingContext2D, ...a: Parameters<typeof read>) { reads.push(this.canvas.isConnected); return read.apply(this, a); };
+  });
+  for (let i = 0; i < 12; i++) { await page.mouse.move(head!.x + (i % 3), head!.y + (i % 2)); await page.waitForTimeout(30); }
   await page.mouse.move(head!.x, head!.y);
   await expect(page.locator("#glove-read")).toContainText("Jay's");
+  const reads = await page.evaluate(() => (globalThis as unknown as { __reads: boolean[] }).__reads);
+  expect(reads.length, "the glove read what is under it").toBeGreaterThan(0);
+  expect(reads.filter((onPage) => onPage), "never read from a canvas on the page").toEqual([]);
   await expect(page.locator("#glove-read")).toContainText("head");
   await expect(page.locator("#glove-hint")).toContainText("Shift and hold: a yellow flag"); // what the glove does
   await expect(page.locator("#measure-read")).toBeHidden(); // the glove, not the measure

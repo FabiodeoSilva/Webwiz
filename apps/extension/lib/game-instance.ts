@@ -1,7 +1,7 @@
 import type { PageRef } from "@webwiz/protocol";
 import type { LevelInput, PlatformDensity } from "@webwiz/sim";
 import type { Tuning } from "@webwiz/content";
-import type { CameraTuning, CueStyle, JayPart, PauseView } from "@webwiz/render";
+import type { CameraTuning, CueStyle, DrawPlane, JayPart, PauseView } from "@webwiz/render";
 import type { PlayStatus } from "./play";
 
 // The running game registers itself under this key in the extension's isolated
@@ -50,6 +50,8 @@ export type GameInstance = {
   setCamera?(change: Partial<CameraTuning>): void;
   /** Shows the Back plane whole, not only through the page's holes (playtest builds: the lab's Look). */
   seeBehind?(on: boolean): void;
+  /** Hides or shows one plane's drawings (playtest builds: the lab's planes stack). */
+  showPlane?(plane: DrawPlane, on: boolean): void;
   /** While time is stopped, lives one step of the game (1/60 s) on the next frame. */
   stepFrame?(): void;
   /** The part of Jay drawn at a point (client px), deepest first, with his motion and how far into it; null where he isn't. */

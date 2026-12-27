@@ -11,6 +11,7 @@ import { mountArticle } from "../../lib/lab-article";
 import { renderMoon, renderSky } from "../../lib/lab-sky";
 import { createBoxes, type Box } from "../../lib/lab-boxes";
 import { createTrails, headingDeg } from "../../lib/lab-trails";
+import { mountPlanesStack } from "./planes-stack";
 import { createRoomScale } from "../../lib/lab-measure";
 import { createLabSettings, pxPerMetreFor } from "../../lib/lab-settings";
 import { ENTRIES, SHEET, settingDefs, shown, type Entry } from "../../lib/lab-catalogue";
@@ -107,11 +108,14 @@ const pageHeight = () => Math.max(roomHeight(), window.innerHeight);
 const drawSky = () => {
   if (!decor) return;
   decor.querySelector(":scope > svg.sky")?.remove();
+  decor.querySelector(":scope > svg.sky-live")?.remove();
   const width = CHAMBERS.length * ROOM.width + ROOM.tail - 200;
-  decor.prepend(renderSky(decor, { x: ROOM.x, width, floor: ROOM.floor, height: pageHeight(), pxPerMetre: pxPerMetre(), unit: unitM, sections: CHAMBERS.length }, 7, t));
+  const sky = renderSky(decor, { x: ROOM.x, width, floor: ROOM.floor, height: pageHeight(), pxPerMetre: pxPerMetre(), unit: unitM, sections: CHAMBERS.length }, 7, t);
+  decor.prepend(sky);
+  sky.after(decor.querySelector(":scope > svg.sky-live")!); // its moving layer, just over it
 };
 drawSky();
-if (decor) decor.querySelector(":scope > svg.sky")!.after(renderMoon(document));
+if (decor) decor.querySelector(":scope > svg.sky-live")!.after(renderMoon(document));
 const SVG = "http://www.w3.org/2000/svg";
 // The beacons (owner, 2026-12-27): a faint cream line at each section's start, rising from the
 // foot of the page (under the sand) into the night, with the section's number and name at its
@@ -152,12 +156,23 @@ if (decor) {
     name.append(num, document.createTextNode(t(c.title)));
     svg.append(line, name);
   }
-  decor.querySelector(":scope > svg.sky")!.after(svg);
+  decor.querySelector(":scope > svg.sky-live")!.after(svg);
 }
 
 // Hitboxes (draft 1): dashed, round each specimen until a piece comes off it, and round each
 // live piece, turned with it. Drawn in the night behind the walk, in document px.
-const origin = () => { const r = decor!.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY }; };
+// Where the arena sits on the page, measured once and again only when its layout can change:
+// measured every frame, by the trails and the hitboxes, it made the browser lay the page out
+// again each frame after the game moved it (owner, 2026-12-27: "something's slowing down";
+// 14% of a slowed lab's time).
+let originAt: { x: number; y: number } | null = null;
+const origin = () => {
+  if (!originAt) { const r = decor!.getBoundingClientRect(); originAt = { x: r.left + scrollX, y: r.top + scrollY }; }
+  return originAt;
+};
+const remeasure = () => { originAt = null; };
+window.addEventListener("resize", remeasure, { passive: true });
+if (decor) new ResizeObserver(remeasure).observe(document.body);
 const boxLayer = document.createElementNS(SVG, "svg");
 boxLayer.id = "hitboxes";
 boxLayer.setAttribute("class", "hitboxes");
@@ -536,12 +551,14 @@ const paint = (row: Row, c: Section, n: number) => {
 const CUT_PAD = 3, CUT_R = 4;
 const glassFront = pocket.querySelector<HTMLElement>(".front")!;
 let cutQueued = false;
+// Rewritten only when the cut changes: the checks redraw ten times a second, and each new mask
+// repainted the glass; closed, the pocket isn't measured at all (owner, 2026-12-27: a slow lab).
+let cutNow = "";
 const cutGlass = () => {
   cutQueued = false;
-  const g = glassFront.getBoundingClientRect();
-  if (pocket.dataset.state !== "open" || g.width < 1 || g.height < 1) {
-    pocket.style.removeProperty("--cut");
-    pocket.style.removeProperty("--rims");
+  const g = pocket.dataset.state === "open" ? glassFront.getBoundingClientRect() : null;
+  if (!g || g.width < 1 || g.height < 1) {
+    if (cutNow) { pocket.style.removeProperty("--cut"); pocket.style.removeProperty("--rims"); cutNow = ""; }
     return;
   }
   const W = Math.round(g.width), H = Math.round(g.height);
@@ -557,6 +574,9 @@ const cutGlass = () => {
   }
   const svg = (body: string) => `url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='${W}' height='${H}' viewBox='0 0 ${W} ${H}'>${body}</svg>") 0 0/100% 100% no-repeat`;
   const notch = `M${W / 2 - 29.5} 0a29.5 29.5 0 0 0 59 0z`;
+  const key = `${W}x${H}${holes.join("")}`;
+  if (key === cutNow) return;
+  cutNow = key;
   pocket.style.setProperty("--cut", svg(`<path fill-rule='evenodd' fill='%23000' d='M0 0H${W}V${H}H0z${notch}${holes.join("")}'/>`));
   // The cut edge: lit along the bottom, where the moon would catch it; dark along the top.
   pocket.style.setProperty("--rims", svg(`<defs><linearGradient id='e' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%23141c28' stop-opacity='.55'/><stop offset='1' stop-color='%23f2f8ff' stop-opacity='.8'/></linearGradient></defs>${rims.join("")}`));
@@ -721,10 +741,12 @@ const buildTray = () => {
         const options = "options" in def ? def.options : Array.from({ length: def.range.max - def.range.min + 1 }, (_, n) => String(def.range.min + n));
         const wrap = make("span", "steps");
         wrap.setAttribute("role", "radiogroup");
-        // Many options (the grab cue's eight) get a line of their own and wrap in the column.
-        if (options.length > 4) row.classList.add("long");
+        // Many options (the grab cue's eight), or worded ones ("Through holes"), get a line of their
+        // own and wrap in the column: side by side with the value they overlapped it (owner, 2026-12-27).
+        const names = options.map((o) => ("options" in def ? valueName(e.id, o) : o));
+        if (options.length > 4 || names.join("").length > 12) row.classList.add("long");
         r.steps = options.map((o) => {
-          const b = button("", "options" in def ? valueName(e.id, o) : o, () => { settings.set(e.id, o); writeUrl(); apply(e.id); drawTray(); });
+          const b = button("", names[options.indexOf(o)]!, () => { settings.set(e.id, o); writeUrl(); apply(e.id); drawTray(); });
           b.setAttribute("role", "radio");
           b.dataset.value = o;
           wrap.append(b);
@@ -831,6 +853,7 @@ const glove = reading ? null : mountGlove(get("ui"), {
   initial: params.get("flags") ?? "",
   jayHeightPx: () => Number(settings.value("height")) * pxPerMetre(),
 });
+const stack = reading ? null : mountPlanesStack(get("glove-hint"), { t, game, worn: () => glove?.worn() ?? false, hoverPlane: () => glove?.hoverPlane() ?? null });
 const summon = get<HTMLButtonElement>("summon");
 const begin = () => {
   if (game()) return;
@@ -910,6 +933,7 @@ const update = () => {
   if (now !== here) here = now;
   drawTag(s);
   drawMeter(s);
+  stack?.update(s.props.props);
   drawBoxes(boxes.draw(s.props.props.map((q) => ({ obj: String(q.obj), at: q.at, angle: q.angle, size: q.size }))));
   drawChecks();
   glove?.update();

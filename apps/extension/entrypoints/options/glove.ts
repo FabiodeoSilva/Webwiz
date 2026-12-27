@@ -79,11 +79,48 @@ export const mountGlove = (ui: HTMLElement, d: GloveDeps) => {
   hint.id = "glove-hint";
   hint.className = "glove-hint";
   hint.hidden = true;
+  // It moves and folds (owner, 2026-12-27: "covering the whole situation ... move it away or just
+  // close it"): dragged by its title, folded to the title alone with − or H.
+  const head = document.createElement("div");
+  head.className = "hint-head";
+  const title = document.createElement("span");
+  title.textContent = t("labGloveHintTitle");
+  const fold = document.createElement("button");
+  fold.type = "button";
+  fold.className = "hint-fold";
+  head.append(title, fold);
+  const body = document.createElement("div");
+  body.className = "hint-body";
   for (const k of ["labGloveHintFlag", "labGloveHintMeh", "labGloveHintPin", "labGloveHintGestures", "labGloveHintTime", "labGloveHintSoon"]) {
     const p = document.createElement("p");
     p.textContent = t(k);
-    hint.append(p);
+    body.append(p);
   }
+  hint.append(head, body); // the planes stack goes after them (planes-stack.ts), shown folded too
+  let folded = false;
+  const drawFold = () => {
+    hint.classList.toggle("folded", folded);
+    fold.textContent = folded ? "+" : "−";
+    fold.setAttribute("aria-label", t(folded ? "labGloveHintOpen" : "labGloveHintFold"));
+    fold.setAttribute("aria-expanded", String(!folded));
+  };
+  const toggleFold = () => { folded = !folded; drawFold(); };
+  drawFold();
+  fold.addEventListener("click", () => { toggleFold(); fold.blur(); });
+  head.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.target === fold) return;
+    e.preventDefault();
+    const r = hint.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+    head.setPointerCapture(e.pointerId);
+    const move = (m: PointerEvent) => {
+      hint.style.left = `${Math.max(0, Math.min(innerWidth - r.width, m.clientX - dx))}px`;
+      hint.style.top = `${Math.max(0, Math.min(innerHeight - 24, m.clientY - dy))}px`;
+      hint.style.bottom = "auto";
+    };
+    const up = () => { head.removeEventListener("pointermove", move); head.removeEventListener("pointerup", up); };
+    head.addEventListener("pointermove", move);
+    head.addEventListener("pointerup", up);
+  });
   // The hold ring: how long until a press becomes a flag.
   const ring = document.createElement("div");
   ring.id = "flag-hold";
@@ -442,6 +479,7 @@ export const mountGlove = (ui: HTMLElement, d: GloveDeps) => {
   window.addEventListener("keydown", (e) => {
     if (typing(e) || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === "KeyG") wear(!worn);
+    else if (e.key === "?" && worn) toggleFold();
     else if (e.code === "KeyZ") toggleTime();
     else if (e.code === "Period") step();
     else return;
@@ -452,6 +490,8 @@ export const mountGlove = (ui: HTMLElement, d: GloveDeps) => {
   draw();
   return {
     worn: () => worn,
+    /** The plane of the piece under the glove (the planes stack lights its row). */
+    hoverPlane: () => (worn && hover?.what.k === "prop" ? hover.what.plane : null),
     /** The bar and the hover keep up with the game (every tenth of a second). */
     update: () => { drawBar(); if (worn && hover && scaleNow() !== 0) draw(); },
     param: () => encodeFlags(flags),

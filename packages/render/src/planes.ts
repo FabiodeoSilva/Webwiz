@@ -18,6 +18,8 @@ export type PlaneStage = {
   setHoles(rects: readonly PageBox[]): void;
   /** Playtest builds (the lab): show Back whole, not only through holes, to see what fell behind the page. */
   seeBehind(on: boolean): void;
+  /** Playtest builds (the lab's planes stack): hides or shows one plane's drawings; the game is unchanged. */
+  showPlane(plane: DrawPlane, on: boolean): void;
   destroy(): void;
 };
 
@@ -44,6 +46,9 @@ export const createPlaneStage = (layer: DocumentLayer, look: PlaneLook): PlaneSt
   layer.root.insertBefore(back, layer.root.firstChild);
   let clip = NO_HOLES_CLIP;
   let behind = false;
+  const hidden = new Set<DrawPlane>();
+  const hideStyle = doc.createElement("style");
+  layer.root.appendChild(hideStyle);
   return {
     back,
     place(el, plane) {
@@ -59,6 +64,10 @@ export const createPlaneStage = (layer: DocumentLayer, look: PlaneLook): PlaneSt
       clip = next;
       if (!behind) back.style.clipPath = next;
     },
+    showPlane(plane, on) {
+      if (on) hidden.delete(plane); else hidden.add(plane);
+      hideStyle.textContent = [...hidden].map((p) => (p === "back" ? ".ww-back { visibility: hidden; }" : `.prop[data-plane="${p}"] { visibility: hidden; }`)).join("\n");
+    },
     seeBehind(on) {
       behind = on;
       back.style.clipPath = on ? "none" : clip;
@@ -66,6 +75,7 @@ export const createPlaneStage = (layer: DocumentLayer, look: PlaneLook): PlaneSt
     destroy() {
       back.remove();
       style.remove();
+      hideStyle.remove();
     },
   };
 };

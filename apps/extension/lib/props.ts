@@ -21,7 +21,7 @@
 import { graphemeStarts, previewAt, type Reading } from "@webwiz/adapters";
 import { ABILITIES, type GrabGranularity, type JayMatter, type PiecePhysics } from "@webwiz/content";
 import type { Item, ObjectId } from "@webwiz/protocol";
-import type { PageBox, PageLook, PropLook, DebrisViewport, StrainMark } from "@webwiz/render";
+import type { PageBox, PageLook, PropLook, DebrisViewport, StrainMark, DrawPlane } from "@webwiz/render";
 import { DEFAULT_DORMANCY, type Hit, type Hitter, type JayBody, type JayContact, type JayLoad, type Level, type Melee, type PropSurface, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
 import { healOnEpoch } from "./piece-heal";
 import { previewModules } from "./preview";
@@ -453,6 +453,8 @@ export const createProps = (o: PropsOptions) => {
     }),
     /** Playtest builds (the lab): Back seen whole, not only through holes. */
     seeBehind: (on: boolean) => host.planes.seeBehind(on),
+    /** Playtest builds (the lab's planes stack): one plane's drawings hidden or shown. */
+    showPlane: (plane: DrawPlane, on: boolean) => host.planes.showPlane(plane, on),
     dispose() {
       o.doc.removeEventListener("scroll", host.innerScroll, { capture: true });
       host.disposed = true;

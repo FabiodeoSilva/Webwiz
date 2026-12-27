@@ -18,7 +18,7 @@ import { DEFAULT_BINDINGS, DEFAULT_JAY_MATTER, type JayMatter } from "@webwiz/co
 import { createCommandLog } from "@webwiz/effects";
 import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
-import { CAMERA_TUNING, type CameraTuning, CLIMB_MS, type CombatFrame, climbOffset, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type Strain, type StrainMark, type WizardPose } from "@webwiz/render";
+import { CAMERA_TUNING, type CameraTuning, CLIMB_MS, type CombatFrame, climbOffset, IMPACT_SECONDS, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type Strain, type StrainMark, type WizardPose } from "@webwiz/render";
 import { sameLayout } from "./same-layout";
 import { FIXED_DT, createDropWatch, createLandingJudge, resetDrop, createMelee, cancelMelee, kickRecord, watchDrop, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, jayBodyOf, loadOf, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
 import { browserOrImeKey, createKeyInput, keyOrigin, nativeControl, nativeControlKey, typingEvent } from "./input";
@@ -439,7 +439,7 @@ export const startPlay = (o: PlayOptions) => {
       if (grabbed) o.props.press(world.wizard, { kind: "grab", at: o.targeting.grabPoint(), aim: o.aim() });
       o.reactions.queue(o.props.takeHits(), world.level);
       if (swarm && o.combat) {
-        if (impact) { impact.age += FIXED_DT; if (impact.age >= 0.20) impact = null; }
+        if (impact) { impact.age += FIXED_DT; if (impact.age >= IMPACT_SECONDS) impact = null; }
         const view = { x: viewport.scrollX, y: viewport.scrollY, w: viewport.width, h: viewport.height };
         const combat = stepCombat(world, swarm, melee, commands, beforeWizard, view, bugRng, FIXED_DT, o.props.hitters(), !o.links.kickBusy() && climb === null);
         if (melee.active?.tick === 1 || combat.impact) learned.add("kick");

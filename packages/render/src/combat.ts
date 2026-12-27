@@ -6,6 +6,8 @@
 import type { DocumentLayer } from "./document-layer.js";
 import type { ScreenLayer } from "./screen-layer.js";
 
+/** How long a hit's spark shows, in game seconds (the game ages it; Stop holds it). */
+export const IMPACT_SECONDS = 0.3;
 export type BugBox = { x: number; y: number; w: number; h: number; dir: -1 | 1; falling: boolean };
 /** A spider: its body, and for a hanging one its silk from (ax, ay) down `len`. */
 export type SpiderBox = { x: number; y: number; w: number; h: number; mode: "hang" | "wall" | "falling" | "crawl"; ax: number; ay: number; len: number };
@@ -26,8 +28,8 @@ const DOC_CSS = `
 .spider.falling { rotate: 180deg; }
 .silk { position: absolute; top: 0; left: 0; width: 1px; pointer-events: none; background: rgba(120, 120, 120, .8); }
 .spider[hidden], .silk[hidden] { display: none; }
-.melee-impact { position: absolute; top: 0; left: 0; width: 30px; height: 30px; margin: -15px; pointer-events: none; z-index: 3;
-  background: #ffcc32; filter: drop-shadow(0 0 2px #fff);
+.melee-impact { position: absolute; top: 0; left: 0; width: 44px; height: 44px; margin: -22px; pointer-events: none; z-index: 3;
+  background: radial-gradient(circle, #fff 0 18%, #ffe27a 34%, #ffb020 70%); filter: drop-shadow(0 0 3px #fff) drop-shadow(0 0 6px rgba(255, 190, 60, .8));
   clip-path: polygon(50% 0, 59% 32%, 85% 12%, 70% 43%, 100% 50%, 70% 59%, 85% 88%, 59% 69%, 50% 100%, 41% 69%, 15% 88%, 30% 59%, 0 50%, 30% 43%, 15% 12%, 41% 32%); }
 .melee-impact[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { .melee-impact { filter: none; } }
@@ -77,11 +79,13 @@ export const createCombatView = (layer: DocumentLayer, screen: ScreenLayer, maxB
       if (burst) {
         burst.hidden = !impact;
         if (impact) {
-          const t = Math.min(1, Math.max(0, impact.age / 0.20));
+          // Seen (owner, 2026-12-27: "so subtle that I cannot even see it"): full for the first
+          // third of its life, then fading as it grows.
+          const t = Math.min(1, Math.max(0, impact.age / IMPACT_SECONDS));
           // The grow goes inside the transform, after the move: as its own scale property it
           // would scale the move too, and the star would sweep across the page (owner, 2026-12-27).
-          burst.style.transform = `translate(${impact.x}px, ${impact.y}px) scale(${reduced ? 1 : 0.85 + 0.5 * t})`;
-          burst.style.opacity = String(1 - t);
+          burst.style.transform = `translate(${impact.x}px, ${impact.y}px) scale(${reduced ? 1 : 0.7 + 0.6 * t})`;
+          burst.style.opacity = String(t < 1 / 3 ? 1 : 1.5 * (1 - t));
         }
       }
       const list = bugs.slice(0, maxBugs);
