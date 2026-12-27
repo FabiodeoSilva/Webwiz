@@ -37,7 +37,13 @@
           <div id="boxes" class="steps" role="radiogroup"></div>
           <p class="row-label" id="quiet-label"></p>
           <div id="quiet" class="steps" role="radiogroup"></div>
+          <p class="row-label"><span id="height-label"></span><output id="height-out" for="height"></output></p>
+          <input id="height" class="slider" type="range" min="1.5" max="2.1" step="0.01">
         </div>
+      </section>
+      <section class="sec" data-sec="defaults">
+        <button type="button" class="sec-head" aria-expanded="false"><b id="sec-defaults"></b><span class="sum" id="sum-defaults"></span></button>
+        <div class="sec-body" id="defaults"></div>
       </section>
       <section class="sec" data-sec="read">
         <button type="button" class="sec-head" aria-expanded="false"><b id="sec-read"></b><span class="sum" id="sum-read"></span></button>

@@ -1,6 +1,6 @@
 import { browser } from "wxt/browser";
 import articleHtml from "virtual:lab-article";
-import { CUE_STYLES, JAY_M_PER_PX, type CueStyle } from "@webwiz/render";
+import { CUE_STYLES, JAY_HEIGHT_PX, type CueStyle } from "@webwiz/render";
 import { startGame } from "../../lib/game";
 import { GAME_INSTANCE_KEY, type GameInstance } from "../../lib/game-instance";
 import { createLabBridge } from "../../lib/lab-bridge";
@@ -9,6 +9,7 @@ import { mountArticle } from "../../lib/lab-article";
 import { renderSky } from "../../lib/lab-sky";
 import { createBoxes, type Box } from "../../lib/lab-boxes";
 import { createRoomScale } from "../../lib/lab-measure";
+import { JAY_HEIGHT_M, createLabSettings, pxPerMetreFor } from "../../lib/lab-settings";
 
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const t = (key: string) => browser.i18n.getMessage(key as never) || key;
@@ -26,15 +27,29 @@ const params = new URL(location.href).searchParams;
 const reading = params.has("article");
 const start: ChamberId = (CHAMBERS.find((c) => c.id === params.get("chamber")) ?? CHAMBERS[0]!).id;
 const hereIndex = CHAMBERS.findIndex((c) => c.id === start);
-// Quiet (owner, 2026-12-27, toward draft 1): the panel tucks away at the right edge and the room
-// list fades to the room you're in, until the mouse goes to them. On unless the URL says quiet=0.
-let quiet = params.get("quiet") !== "0";
-document.documentElement.classList.toggle("quiet", quiet);
+// The lab's settings (owner, 2026-12-27): each has the value that ships, the value in use, and the
+// default the owner proposes in the Defaults section; the URL carries what differs (`set=`, `defaults=`).
+const settings = createLabSettings([
+  { id: "cue", options: CUE_STYLES, shipped: CUE_STYLES[0]! },
+  { id: "boxes", options: ["on", "off"], shipped: "on" },
+  // Quiet (toward draft 1): the panel tucks away at the right edge and the room list fades to the
+  // room you're in, until the mouse goes to them.
+  { id: "quiet", options: ["on", "off"], shipped: "on" },
+  // Jay's height sets the scale of every measure: his drawing is this tall.
+  { id: "height", range: { min: 1.5, max: 2.1, step: 0.01 }, shipped: JAY_HEIGHT_M.toFixed(2) },
+], params);
+const pxPerMetre = () => pxPerMetreFor(JAY_HEIGHT_PX, Number(settings.value("height")));
+const writeSettings = () => {
+  const url = new URL(location.href);
+  for (const [k, v] of Object.entries(settings.params())) if (v) url.searchParams.set(k, v); else url.searchParams.delete(k);
+  history.replaceState(null, "", url.href);
+};
+document.documentElement.classList.toggle("quiet", settings.value("quiet") === "on");
 const here = CHAMBERS[hereIndex]!;
 
 document.title = t("labTitle");
 for (const [id, key] of [["lab-mark", "labMark"], ["article-link", "labArticleLink"], ["sec-look", "labSecLook"], ["sec-read", "labSecRead"],
-  ["cue-label", "playtestCue"], ["boxes-label", "labHitboxes"], ["quiet-label", "labQuiet"], ["checks-label", "labChecks"], ["yes", "labYes"], ["no", "labNo"], ["report", "labCopyReport"]] as const) get(id).textContent = t(key);
+  ["cue-label", "playtestCue"], ["boxes-label", "labHitboxes"], ["quiet-label", "labQuiet"], ["height-label", "labHeight"], ["sec-defaults", "labSecDefaults"], ["checks-label", "labChecks"], ["yes", "labYes"], ["no", "labNo"], ["report", "labCopyReport"]] as const) get(id).textContent = t(key);
 get("reset").textContent = `↺ ${t(reading ? "labResetArticle" : "labReset")}`;
 
 // The room: one per page (owner, 2026-12-27). The night behind it, outside what the game reads.
@@ -47,7 +62,6 @@ if (reading) {
   room.style.width = `${roomWidth()}px`;
   room.style.height = `${roomHeight()}px`;
   renderRoom(get("arena"), start, t);
-  renderSky(get("decor"), { x: ROOM.x, width: ROOM.width, floor: ROOM.floor, height: Math.max(roomHeight(), window.innerHeight), pxPerMetre: 1 / JAY_M_PER_PX, unit: t("labUnitMetre") }, hereIndex + 7, t);
   const label = get("here");
   label.append(make("i", undefined, roomNumber(hereIndex)), document.createTextNode(t(here.title)));
   // The hint, in the scene (draft 1): where the room is quiet, above its specimens.
@@ -57,7 +71,15 @@ if (reading) {
 }
 
 const set = (el: HTMLElement | undefined, v: string) => { if (el && el.textContent !== v) el.textContent = v; };
-const metres = (px: number) => (px * JAY_M_PER_PX).toFixed(2);
+const metres = (px: number) => (px / pxPerMetre()).toFixed(2);
+// The night and its ruler, drawn again when Jay's height (the scale) changes; always first, behind the rest.
+const drawSky = () => {
+  if (reading) return;
+  get("decor").querySelector(":scope > svg.sky")?.remove();
+  const sky = renderSky(get("decor"), { x: ROOM.x, width: ROOM.width, floor: ROOM.floor, height: Math.max(roomHeight(), window.innerHeight), pxPerMetre: pxPerMetre(), unit: t("labUnitMetre") }, hereIndex + 7, t);
+  get("decor").prepend(sky);
+};
+drawSky();
 
 // Hitboxes (draft 1): dashed, round each specimen until a piece comes off it, and round each
 // live piece, turned with it. Drawn in the night behind the room, in document px.
@@ -76,10 +98,10 @@ const specimenRects = reading ? [] : [...get("arena").querySelectorAll<HTMLEleme
     return { name: e.dataset.specimen!, x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height };
   });
 const boxes = createBoxes(specimenRects);
-let boxesOn = true;
+
 const drawBoxes = (list: Box[]) => {
   if (!decor) return;
-  boxLayer.style.display = boxesOn ? "" : "none";
+  boxLayer.style.display = settings.value("boxes") === "on" ? "" : "none";
   const o = origin();
   const rects = [...boxLayer.children];
   for (const [i, b] of list.entries()) {
@@ -96,21 +118,24 @@ const drawBoxes = (list: Box[]) => {
 };
 drawBoxes(boxes.draw([]));
 // The plinth's height, on the floor under it (draft 1: "plinth · 1.0 m").
-for (const e of reading ? [] : get("arena").querySelectorAll<HTMLElement>("[data-specimen=plinth]")) {
+const notes = (reading ? [] : [...get("arena").querySelectorAll<HTMLElement>("[data-specimen=plinth]")]).map((e) => {
   const r = e.getBoundingClientRect(), o = origin();
-  const note = make("p", "furniture-note", `${t("labPlinth")} · ${metres(r.height)} ${t("labUnitMetre")}`);
+  const note = make("p", "furniture-note");
   note.dataset.of = "plinth";
   note.style.left = `${r.left + scrollX - o.x}px`;
   note.style.top = `${r.bottom + scrollY - o.y + 30}px`;
   decor?.append(note);
-}
+  return { note, h: r.height };
+});
+const drawNotes = () => { for (const { note, h } of notes) set(note, `${t("labPlinth")} · ${metres(h)} ${t("labUnitMetre")}`); };
+drawNotes();
 
 // The grid as a measure (owner, 2026-12-27): the mouse over the room reads its place in metres
 // along the floor and up from it; a drag reads the distance, run and rise; Shift snaps to the
 // grid's 20 cm crossings. A press on the game's own layers (the reach ring) is the game's, not ours.
 const measureSvg = get("measure") as unknown as SVGSVGElement;
 const measureRead = get("measure-read");
-const scale = () => { const o = origin(); return createRoomScale({ left: o.x + ROOM.x, floor: o.y + ROOM.floor, pxPerMetre: 1 / JAY_M_PER_PX }); };
+const scale = () => { const o = origin(); return createRoomScale({ left: o.x + ROOM.x, floor: o.y + ROOM.floor, pxPerMetre: pxPerMetre() }); };
 type DocPoint = { x: number; y: number };
 let pointer: DocPoint | null = null, from: DocPoint | null = null, to: DocPoint | null = null, dragging = false;
 const inRoom = (e: PointerEvent) => !reading && e.target instanceof Element && !!e.target.closest("#mw-content-text");
@@ -199,7 +224,7 @@ const go = (to: { chamber: ChamberId } | { article: true }) => {
   const url = new URL(location.href);
   url.search = "chamber" in to ? `?chamber=${to.chamber}` : "?article=1";
   if (resultsParam()) url.searchParams.set("results", resultsParam());
-  if (!quiet) url.searchParams.set("quiet", "0");
+  for (const [k, v] of Object.entries(settings.params())) if (v) url.searchParams.set(k, v);
   location.assign(url.href);
 };
 get("article-link").addEventListener("click", (e) => { e.preventDefault(); go({ article: true }); });
@@ -293,7 +318,13 @@ report.addEventListener("click", () => {
     const v = results.get(`${c.id}.${n + 1}`);
     return `   ${v === "y" ? "✓" : v === "n" ? "✗" : "·"} ${t(k.key)}${v ? "" : ` (${t("labNotTried")})`}`;
   })]);
-  void navigator.clipboard.writeText([`${t("labTitle")} · ${build}`, ...lines].join("\n")).then(() => {
+  // The settings in use and the proposed defaults, so the builder can make them real.
+  const inUse = settings.defs.filter((d) => settings.value(d.id) !== d.shipped).map((d) => `   ${settingName(d.id)}: ${optionName(d.id, settings.value(d.id))}`);
+  const proposed = settings.changes().map((c) => `   ${settingName(c.id)}: ${optionName(c.id, c.from)} → ${optionName(c.id, c.to)}`);
+  const extra = [...(inUse.length ? [t("labReportSettings"), ...inUse] : []), ...(proposed.length ? [t("labReportDefaults"), ...proposed] : [])];
+  const text = [`${t("labTitle")} · ${build}`, ...lines, ...extra].join("\n");
+  report.dataset.text = text; // what was copied, for the end-to-end test
+  void navigator.clipboard.writeText(text).then(() => {
     report.textContent = t("labCopied");
     window.setTimeout(() => { report.textContent = t("labCopyReport"); }, 1500);
   });
@@ -308,57 +339,90 @@ for (const sec of document.querySelectorAll<HTMLElement>(".sec")) {
     head.setAttribute("aria-expanded", String(sec.classList.contains("open")));
   });
 }
-// The grab cue's look, as a row of steps.
-let cueNow: CueStyle = CUE_STYLES[0]!;
-const cueButtons = CUE_STYLES.map((s) => {
-  const b = make("button", undefined, t(`playtestCue_${s}`));
-  b.type = "button";
-  b.setAttribute("role", "radio");
-  b.addEventListener("click", () => { cueNow = s; game()?.setCueStyle?.(s); drawCue(); b.blur(); });
-  get("cue").append(b);
-  return b;
-});
-const drawCue = () => {
-  for (const [i, b] of cueButtons.entries()) b.setAttribute("aria-checked", String(CUE_STYLES[i] === cueNow));
-  const sum = get("sum-look");
-  const changed = [...(cueNow === CUE_STYLES[0] ? [] : [t(`playtestCue_${cueNow}`)]), ...(boxesOn ? [] : [`${t("labHitboxes")} ${t("labOff")}`])];
-  sum.textContent = changed.length ? changed.join(" · ") : t("labDefault");
-  sum.classList.toggle("def", !changed.length);
+// The settings, as rows of steps (no knobs): the cue's look, hitboxes, quiet; Jay's height on a slider.
+const settingName = (id: string) => t({ cue: "playtestCue", boxes: "labHitboxes", quiet: "labQuiet", height: "labHeight" }[id] ?? id);
+const optionName = (id: string, v: string) => id === "cue" ? t(`playtestCue_${v}`) : id === "height" ? `${v} ${t("labUnitMetre")}` : t(v === "on" ? "labOn" : "labOff");
+const apply = (id: string) => {
+  if (id === "cue") game()?.setCueStyle?.(settings.value("cue") as CueStyle);
+  if (id === "quiet") document.documentElement.classList.toggle("quiet", settings.value("quiet") === "on");
+  if (id === "boxes") boxLayer.style.display = settings.value("boxes") === "on" && !reading ? "" : "none";
+  if (id === "height") { drawSky(); drawNotes(); drawMeasure(); }
 };
-drawCue();
-// Hitboxes on or off: a row of two steps, like the cue's.
-const boxButtons = ([true, false] as const).map((on) => {
-  const b = make("button", undefined, t(on ? "labOn" : "labOff"));
-  b.type = "button";
-  b.setAttribute("role", "radio");
-  b.addEventListener("click", () => { boxesOn = on; drawBoxSwitch(); boxLayer.style.display = on && !reading ? "" : "none"; b.blur(); });
-  get("boxes").append(b);
-  return { b, on };
-});
-const drawBoxSwitch = () => {
-  for (const { b, on } of boxButtons) b.setAttribute("aria-checked", String(on === boxesOn));
-  drawCue();
+const stepRows: { id: string; v: string; b: HTMLButtonElement; proposal: boolean }[] = [];
+const steps = (host: HTMLElement, id: string, options: readonly string[], proposal: boolean) => {
+  for (const v of options) {
+    const b = make("button", undefined, optionName(id, v));
+    b.type = "button";
+    b.setAttribute("role", "radio");
+    b.dataset.value = v;
+    b.addEventListener("click", () => {
+      if (proposal) settings.propose(id, v); else { settings.set(id, v); apply(id); }
+      writeSettings();
+      drawSettings();
+      b.blur();
+    });
+    host.append(b);
+    stepRows.push({ id, v, b, proposal });
+  }
 };
-drawBoxSwitch();
-// Quiet on or off, kept in the URL so it lasts through a room change.
-const quietButtons = ([true, false] as const).map((on) => {
-  const b = make("button", undefined, t(on ? "labOn" : "labOff"));
-  b.type = "button";
-  b.setAttribute("role", "radio");
-  b.addEventListener("click", () => {
-    quiet = on;
-    document.documentElement.classList.toggle("quiet", on);
-    const url = new URL(location.href);
-    if (on) url.searchParams.delete("quiet"); else url.searchParams.set("quiet", "0");
-    history.replaceState(null, "", url.href);
-    drawQuiet();
-    b.blur();
-  });
-  get("quiet").append(b);
-  return { b, on };
+steps(get("cue"), "cue", CUE_STYLES, false);
+steps(get("boxes"), "boxes", ["on", "off"], false);
+steps(get("quiet"), "quiet", ["on", "off"], false);
+const height = get<HTMLInputElement>("height");
+height.value = settings.value("height");
+height.addEventListener("input", () => {
+  settings.set("height", Number(height.value).toFixed(2));
+  writeSettings();
+  apply("height");
+  drawSettings();
 });
-const drawQuiet = () => { for (const { b, on } of quietButtons) b.setAttribute("aria-checked", String(on === quiet)); };
-drawQuiet();
+// Let go of the slider and the keys are Jay's again, as after any step button.
+height.addEventListener("change", () => height.blur());
+// Defaults (owner, 2026-12-27): which value each setting starts with. A proposal changes nothing
+// now; the report carries it to the builder, who makes it the shipped default.
+const defaultsBody = get("defaults");
+for (const d of settings.defs) {
+  const row = make("div", "default-row");
+  row.dataset.setting = d.id;
+  const head = make("p", "row-label");
+  head.append(make("span", undefined, settingName(d.id)), make("small", "was"));
+  const host = make("div", "steps");
+  host.setAttribute("role", "radiogroup");
+  row.append(head, host);
+  defaultsBody.append(row);
+  if ("options" in d) steps(host, d.id, d.options, true);
+  else {
+    const use = make("button", "use-current");
+    use.type = "button";
+    use.addEventListener("click", () => { settings.propose(d.id, settings.value(d.id)); writeSettings(); drawSettings(); use.blur(); });
+    const back = make("button", "use-shipped", optionName(d.id, d.shipped));
+    back.type = "button";
+    back.addEventListener("click", () => { settings.propose(d.id, d.shipped); writeSettings(); drawSettings(); back.blur(); });
+    host.append(back, use);
+  }
+}
+const drawSettings = () => {
+  for (const r of stepRows) r.b.setAttribute("aria-checked", String((r.proposal ? settings.proposed(r.id) : settings.value(r.id)) === r.v));
+  set(get("height-out"), optionName("height", settings.value("height")));
+  for (const row of defaultsBody.querySelectorAll<HTMLElement>(".default-row")) {
+    const id = row.dataset.setting!, p = settings.proposed(id), shipped = settings.shipped(id);
+    row.classList.toggle("changed", p !== shipped);
+    set(row.querySelector<HTMLElement>(".was")!, p !== shipped ? tn("labDefaultWas", optionName(id, shipped)) : "");
+    const use = row.querySelector<HTMLButtonElement>(".use-current");
+    if (use) {
+      set(use, tn("labUseCurrent", optionName(id, settings.value(id))));
+      use.setAttribute("aria-checked", String(p === settings.value(id) && p !== shipped));
+      row.querySelector<HTMLButtonElement>(".use-shipped")!.setAttribute("aria-checked", String(p === shipped));
+    }
+  }
+  const changed = settings.defs.filter((d) => settings.value(d.id) !== d.shipped && d.id !== "quiet").map((d) => `${settingName(d.id)} ${optionName(d.id, settings.value(d.id))}`);
+  set(get("sum-look"), changed.length ? changed.join(" · ") : t("labDefault"));
+  get("sum-look").classList.toggle("def", !changed.length);
+  const n = settings.changes().length;
+  set(get("sum-defaults"), n ? tn("labDefaultsN", n) : t("labDefaultsNone"));
+  get("sum-defaults").classList.toggle("def", !n);
+};
+drawSettings();
 
 // Help: the keys, behind the "?".
 for (const [cap, key] of [["A D", "labKeyMove"], ["W", "labKeyJump"], ["S", "labKeyDrop"], ["X", "labKeyKick"], ["E", "labKeyGrab"],
@@ -414,7 +478,7 @@ const summon = get<HTMLButtonElement>("summon");
 const begin = () => {
   if (!game()) {
     startGame(window, createLabBridge(crypto.randomUUID()), { lab: true });
-    game()?.setCueStyle?.(cueNow);
+    game()?.setCueStyle?.(settings.value("cue") as CueStyle);
     // The game draws in layers at the top of the page; the instruments go after them, so they
     // stay on top of what is under them (debris, Jay, the game's corner labels).
     document.documentElement.append(get("ui"));

@@ -179,3 +179,14 @@ body.reading .lab-mark{color:#54595d}
 .measure-read span{font:400 10px ui-monospace,"SF Mono",Menlo,monospace;color:var(--dim)}
 .measure-read[hidden]{display:none}
 
+/* Jay's height on a slider; the Defaults section's rows, brass where a new default is proposed. */
+.row-label output{float:right;font:400 var(--t-small) ui-monospace,"SF Mono",Menlo,monospace;color:var(--bone)}
+.slider{width:100%;margin:2px 0 10px;accent-color:var(--brass)}
+.sec-body .steps+.row-label{margin-top:10px}
+.default-row{margin-bottom:10px}
+.default-row .row-label{display:flex;justify-content:space-between;gap:8px}
+.default-row .was{font:italic 400 10px var(--serif);color:var(--dim)}
+.default-row.changed .row-label span{color:var(--brass)}
+.steps button.use-current,.steps button.use-shipped{flex:1 0 auto}
+.steps button.use-current[aria-checked=true],.steps button.use-shipped[aria-checked=true]{color:#1d2530;background:linear-gradient(180deg,#fffdf8,#e7e1d6)}
+

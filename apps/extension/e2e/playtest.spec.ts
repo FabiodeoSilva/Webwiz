@@ -111,26 +111,53 @@ test("the private physics lab summons the real animated Jay and resets rooms", a
   await expect(page.locator("html")).not.toHaveClass(/quiet/);
   await page.mouse.move(700, 450);
   await expect.poll(panelX).toBeLessThan(1280 - 200);
-  expect(new URL(page.url()).searchParams.get("quiet")).toBe("0");
+  expect(new URL(page.url()).searchParams.get("set")).toBe("quiet:off");
   // The grid as a measure: hover reads metres along and up; Shift snaps to 20 cm; a drag is a tape.
   const room = (await page.locator("#decor").boundingBox())!;
   const left = room.x + 240, floor = room.y + 640; // ROOM.x and ROOM.floor
   const read = page.locator("#measure-read b");
   await page.mouse.move(left + 500, floor - 120);
-  await expect(read).toHaveText(/^\d\.\d\d m along · 2\.01 m up$/);
+  // Jay is 1.75 m (owner, 2026-12-27): his 220 px drawing sets the scale, about 126 px a metre.
+  await expect(read).toHaveText(/^\d\.\d\d m along · 0\.95 m up$/);
   await page.keyboard.down("Shift");
   await page.mouse.move(left + 503, floor - 118);
-  await expect(read).toHaveText(/^\d\.\d0 m along · 2\.00 m up$/);
+  await expect(read).toHaveText(/^\d\.\d0 m along · 1\.00 m up$/);
   await page.mouse.down();
-  await page.mouse.move(left + 563, floor - 155, { steps: 4 });
+  await page.mouse.move(left + 629, floor - 201, { steps: 4 });
   await page.mouse.up();
   await page.keyboard.up("Shift");
   // Snapped both ends: 1.00 m along and 0.60 m up, so the tape reads 1.17 m.
   await expect(read).toHaveText("1.17 m");
   await expect(page.locator("#measure-read span")).toHaveText(/^→ 1\.00 m · ↑ 0\.60 m · \d+ px$/);
   await expect(page.locator("#measure .tape")).toHaveCount(1);
-  await page.mouse.click(left + 563, floor - 155); // a click without a drag clears it
+  await page.mouse.click(left + 629, floor - 201); // a click without a drag clears it
   await expect(page.locator("#measure .tape")).toHaveCount(0);
+  // Jay's height on a slider: 2 m tall makes 220 px 2 m, so the same point reads higher in metres
+  // per px less; the plinth's note follows, and the URL carries it.
+  const plinth = page.locator(".furniture-note[data-of=plinth]");
+  const plinthAt175 = await plinth.textContent();
+  await page.locator("#height").fill("2");
+  await expect(page.locator("#height-out")).toHaveText("2.00 m");
+  await page.mouse.move(left + 500, floor - 121);
+  await expect(read).toHaveText(/^\d\.\d\d m along · 1\.10 m up$/);
+  await expect(plinth).not.toHaveText(plinthAt175!);
+  expect(new URL(page.url()).searchParams.get("set")).toContain("height:2.00");
+  // Defaults (owner, 2026-12-27): propose a new default; nothing changes now, the report carries it.
+  await page.locator(".sec[data-sec=defaults] .sec-head").click();
+  await expect(page.locator("#sum-defaults")).toHaveText("as shipped");
+  await page.locator(".default-row[data-setting=cue] button[data-value=fireflies]").click();
+  await page.locator(".default-row[data-setting=height] .use-current").click();
+  await expect(page.locator("#sum-defaults")).toHaveText("2 proposed");
+  await expect(page.locator(".default-row[data-setting=cue] .was")).toHaveText("ships as All in one");
+  await expect(page.locator("#cue button[aria-checked=true]")).toHaveText("All in one"); // in use: unchanged
+  expect(new URL(page.url()).searchParams.get("defaults")).toBe("cue:fireflies,height:2.00");
+  await page.locator("#report").dispatchEvent("click"); // the checks card is folded here; the text is what matters
+  const text = (await page.locator("#report").getAttribute("data-text"))!;
+  expect(text).toContain("Settings in use\n   Quiet: Off\n   Jay's height: 2.00 m");
+  expect(text).toContain("Proposed defaults\n   Grab cue: All in one → Fireflies\n   Jay's height: 1.75 m → 2.00 m");
+  await page.locator("#height").fill("1.75");
+  await expect(page.locator("#height-out")).toHaveText("1.75 m");
+  await expect(plinth).toHaveText(plinthAt175!);
   const before = (await status())!.wizard.x;
   await page.keyboard.down("d");
   await expect.poll(async () => (await status())?.wizard.x ?? before).toBeGreaterThan(before + 4);
@@ -149,7 +176,7 @@ test("the private physics lab summons the real animated Jay and resets rooms", a
   // One room per page: the rail's numerals change room (a reload); the heading names it.
   await page.locator("#rooms li").nth(10).locator("button").click();
   await expect(page).toHaveURL(/chamber=rules/);
-  await expect(page).toHaveURL(/quiet=0/);
+  await expect(page).toHaveURL(/set=quiet%3Aoff/);
   await expect(page.locator("html")).not.toHaveClass(/quiet/);
   await expect(page.locator("hr[data-specimen^=rule-]")).toHaveCount(4);
   await expect(page.locator("#here")).toHaveText("11Line strength");
