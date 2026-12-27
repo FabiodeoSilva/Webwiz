@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import { createLabBridge } from "../lib/lab-bridge";
-import { CHAMBERS, HALL, LAB_IMAGE_SRC, renderHall, roomAt, roomX } from "../lib/lab-chambers";
+import { ALL_CHAMBERS, CHAMBERS, LAB_IMAGE_SRC, ROOM, checksOf, renderRoom, roomNumber } from "../lib/lab-chambers";
+import messages from "../public/_locales/en/messages.json";
+import { renderSky } from "../lib/lab-sky";
 import type { Item } from "@webwiz/protocol";
 
 const NS = "11111111-1111-4111-8111-111111111111";
@@ -34,45 +36,62 @@ describe("private physics laboratory", () => {
     expect(await bridge.send(call("game.navigate"))).toMatchObject({ ok: false });
     expect(await bridge.send(call("store.op", { ns: NS, seq: 1, payload: { kind: "add", item: {} } }))).toMatchObject({ ok: false });
   });
-  it("authors one hall of eleven real DOM rooms, not simulated or scripted pieces", () => {
-    expect(new Set(CHAMBERS.map(c => c.id)).size).toBe(12);
-    for (const c of CHAMBERS) {
-      const arena = document.createElement("div"), decor = document.createElement("div");
-      renderHall(arena, decor, c.id, k => k);
-      // Jay starts in the room asked for: its sign is the first paragraph.
-      const spawn = arena.querySelector<HTMLElement>("p")!;
-      expect(spawn.dataset["specimen"]).toBe("spawn");
-      expect(spawn.dataset["room"]).toBe(c.id);
-      expect(arena.querySelectorAll("p[data-specimen=spawn]")).toHaveLength(1);
+  it("authors each room as real DOM, one per page, with its specimens inside its walls", () => {
+    expect(new Set(ALL_CHAMBERS.map(c => c.id)).size).toBe(13);
+    for (const c of ALL_CHAMBERS) {
+      const arena = document.createElement("div");
+      renderRoom(arena, c.id, (k: string) => k);
+      // No sign to start on (owner, 2026-12-27): Jay starts on the sand, at #lab-start outside the room.
+      expect(arena.querySelectorAll("[data-specimen=spawn]")).toHaveLength(0);
+      expect([...arena.querySelectorAll("p")].map(e => e.textContent)).not.toContain("labSpawn");
       expect(arena.querySelectorAll("script, button, form, iframe, a")).toHaveLength(0);
-      for (const room of [...CHAMBERS.map(r => r.id), "hall"]) {
-        const named = [...arena.querySelectorAll<HTMLElement>(`[data-room=${room}][data-specimen]:not([data-specimen=label])`)].map(e => e.dataset["specimen"]);
-        expect(named.length).toBeGreaterThan(0);
-        expect(new Set(named).size).toBe(named.length);
-      }
+      const named = [...arena.querySelectorAll<HTMLElement>(`[data-room=${c.id}][data-specimen]:not([data-specimen=label])`)].map(e => e.dataset["specimen"]);
+      expect(named.length).toBeGreaterThan(0); // every room has something to test
+      expect(new Set(named).size).toBe(named.length);
       for (const image of arena.querySelectorAll("img")) expect(image.src).toBe(LAB_IMAGE_SRC);
-      // The rooms' names are drawn outside the hall the game reads.
-      expect(decor.querySelectorAll(".bay")).toHaveLength(12);
-      expect(arena.querySelector(".bay")).toBeNull();
+      // Specimens stay between the room's walls.
+      for (const el of arena.querySelectorAll<HTMLElement>(`[data-room=${c.id}]`)) {
+        const x = parseFloat(el.style.left), w = parseFloat(el.style.width || "0");
+        expect(x).toBeGreaterThan(ROOM.x);
+        expect(x + w).toBeLessThan(ROOM.x + ROOM.width);
+      }
+      // The room's structure, the plinth and the steps are paint the game keeps whole (rounded, as on real pages).
+      const stone = [...arena.querySelectorAll<HTMLElement>("[data-room=room], [data-specimen^=step-], [data-specimen=plinth]")];
+      expect(stone.length).toBeGreaterThanOrEqual(3);
+      for (const el of stone) expect(el.style.borderRadius).not.toBe("");
     }
     const arena = document.createElement("div");
-    renderHall(arena, null, "open", k => k);
+    renderRoom(arena, "open", (k: string) => k);
     const shell = arena.querySelector<HTMLElement>("p[data-room=open][data-specimen=shell]")!;
     expect(shell.style.borderTop).toBe("0px");
     expect(shell.textContent).toBe("PIXEL");
     expect(shell.childNodes).toHaveLength(1);
-    // Every room keeps its specimens inside its walls.
-    for (const el of arena.querySelectorAll<HTMLElement>("[data-room]:not([data-room=hall])")) {
-      const i = CHAMBERS.findIndex(c => c.id === el.dataset["room"]);
-      const x = parseFloat(el.style.left), w = parseFloat(el.style.width || "0");
-      expect(x).toBeGreaterThan(roomX(i) + HALL.wall / 2);
-      expect(x + w).toBeLessThan(roomX(i + 1) - HALL.wall / 2);
+  });
+  it("gives every room two or three named checks, each with a hint, all in the locale file", () => {
+    const keys = messages as Record<string, { message: string }>;
+    for (const [i, c] of ALL_CHAMBERS.entries()) {
+      expect(c.checks).toBeGreaterThanOrEqual(2);
+      expect(c.checks).toBeLessThanOrEqual(3);
+      expect(keys[c.title]?.message).toBeTruthy();
+      for (const k of checksOf(c)) {
+        expect(keys[k.key]?.message, k.key).toBeTruthy();
+        expect(keys[k.hint]?.message, k.hint).toBeTruthy();
+      }
+      expect(roomNumber(i)).toMatch(/^\d\d$/);
     }
-    expect(roomAt(roomX(5) + 10)).toBe("rules");
-    // The hall itself, and each room's starting ledge, are paint the game keeps whole (rounded, as on real pages).
-    const hall = [...arena.querySelectorAll<HTMLElement>("[data-room=hall], [data-specimen=approach]")];
-    expect(hall.length).toBeGreaterThan(20);
-    for (const el of hall) expect(el.style.borderRadius).not.toBe("");
-
+    expect(CHAMBERS.length).toBeGreaterThan(0);
+  });
+  it("draws draft 1's night: two different named constellations and the glove on its hook, all from locale text", () => {
+    const host = document.createElement("div");
+    const t = (k: string) => (messages as Record<string, { message: string }>)[k]?.message ?? `missing:${k}`;
+    for (const seed of [7, 8, 9]) {
+      host.replaceChildren();
+      renderSky(host, { x: ROOM.x, width: ROOM.width, floor: ROOM.floor, height: 700, pxPerMetre: 60, unit: "m" }, seed, t);
+      const names = [...host.querySelectorAll(".constellation text")].map((e) => e.textContent);
+      expect(names).toHaveLength(2);
+      expect(new Set(names).size).toBe(2);
+      expect(host.querySelector(".glove-stand text")?.textContent).toBe(t("labGloveStand"));
+      expect(host.textContent).not.toContain("missing:");
+    }
   });
 });

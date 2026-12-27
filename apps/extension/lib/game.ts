@@ -114,7 +114,14 @@ const randomId = (): string => {
  * text and a box on screen, in document coordinates. Live pages start with an
  * empty, hidden <p class="mw-empty-elt">, so the first <p> won't do.
  */
-const spawnPoint = (doc: Document, win: Window): { x: number; y: number } => {
+const spawnPoint = (doc: Document, win: Window, lab: boolean): { x: number; y: number } => {
+  // The lab (playtest builds, its own page only) marks where he stands, on the sand, outside what
+  // the game reads: no sign to stand on, nothing aimed at before he moves (owner, 2026-12-27).
+  const mark = lab ? doc.getElementById("lab-start") : null;
+  if (mark) {
+    const r = mark.getBoundingClientRect();
+    return { x: Math.round(r.left + win.scrollX), y: Math.max(0, Math.round(r.bottom + win.scrollY - WIZARD_SIZE.h)) };
+  }
   const paragraphs = [...(contentRoot(doc)?.querySelectorAll("p") ?? [])];
   const first = paragraphs.find((p) => p.textContent?.trim() && p.getClientRects().length > 0) ?? doc.body;
   const rect = first.getBoundingClientRect();
@@ -306,7 +313,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     };
     wizard.el.classList.add("has-jay");
     disposables.add(() => jay.look.destroy());
-    const spawn = spawnPoint(doc, win);
+    const spawn = spawnPoint(doc, win, lab);
 
     // Keep the layer the size of the page (Section 5.5's rescan triggers): window
     // size and zoom, and the body changing size when sections collapse or images load.

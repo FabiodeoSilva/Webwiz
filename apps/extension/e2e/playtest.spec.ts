@@ -83,26 +83,127 @@ test("the private physics lab summons the real animated Jay and resets rooms", a
     [...(n.children ?? []), ...(n.shadowRoots ?? [])].some(hasJay);
   expect(hasJay(root)).toBe(true);
   await cdp.detach();
+  // He starts on the sand (owner, 2026-12-27), at the lab's mark: no sign to stand on.
+  await expect(page.locator("p", { hasText: /^START$/ })).toHaveCount(0);
+  const sand = await page.evaluate(() => { const r = document.getElementById("lab-start")!.getBoundingClientRect(); return { x: r.left + scrollX, y: r.bottom + scrollY }; });
+  await expect.poll(async () => { const w = (await status())!.wizard; return w.onGround && Math.abs(w.y + 44 - sand.y) < 3 && Math.abs(w.x - sand.x) < 3; }).toBe(true); // 44: his box (WIZARD_SIZE.h)
+  // Draft 1's notes in the scene: the check's hint, dashed hitboxes, the plinth's height, the night's names.
+  await expect(page.locator("#scene-hint")).toHaveText("Kick ash, lantern or constellation on the sand.");
+  await expect(page.locator("#scene-hint")).toBeVisible();
+  expect(await page.locator("#hitboxes rect").count()).toBeGreaterThanOrEqual(5);
+  await expect(page.locator(".furniture-note[data-of=plinth]")).toHaveText(/^plinth · \d\.\d\d m$/);
+  await expect(page.locator(".sky .constellation")).toHaveCount(2);
+  await expect(page.locator(".sky .glove-stand")).toHaveCount(1);
+  // Quiet (toward draft 1): the panel waits past the right edge and the room list keeps only this room, till the mouse goes to them.
+  await expect(page.locator("html")).toHaveClass(/quiet/);
+  const panelX = async () => (await page.locator("#panel").boundingBox())?.x ?? 0;
+  const otherRoom = () => page.locator("#rooms li:not(.here)").first().evaluate((e) => Number(getComputedStyle(e).opacity));
+  await page.mouse.move(700, 450);
+  await expect.poll(panelX).toBeGreaterThanOrEqual(1280);
+  await expect.poll(otherRoom).toBeLessThan(0.3);
+  await page.locator("#rooms").hover();
+  await expect.poll(otherRoom).toBe(1);
+  await page.locator("#panel-edge").hover();
+  await expect.poll(panelX).toBeLessThan(1280 - 200);
+  await page.locator("#boxes button", { hasText: "Off" }).click();
+  await expect(page.locator("#hitboxes")).toBeHidden();
+  await expect(page.locator("#sum-look")).toHaveText("Hitboxes Off");
+  await page.locator("#boxes button", { hasText: "On" }).click();
+  await expect(page.locator("#hitboxes")).toBeVisible();
+  // Quiet off: the panel stays out, and the choice lasts through a room change (the URL carries it).
+  await page.locator("#quiet button", { hasText: "Off" }).click();
+  await expect(page.locator("html")).not.toHaveClass(/quiet/);
+  await page.mouse.move(700, 450);
+  await expect.poll(panelX).toBeLessThan(1280 - 200);
+  expect(new URL(page.url()).searchParams.get("set")).toBe("quiet:off");
+  // The grid as a measure: hover reads metres along and up; Shift snaps to 20 cm; a drag is a tape.
+  const room = (await page.locator("#decor").boundingBox())!;
+  const left = room.x + 240, floor = room.y + 640; // ROOM.x and ROOM.floor
+  const read = page.locator("#measure-read b");
+  await page.mouse.move(left + 500, floor - 120);
+  // Jay is 1.75 m (owner, 2026-12-27): his 220 px drawing sets the scale, about 126 px a metre.
+  await expect(read).toHaveText(/^\d\.\d\d m along · 0\.95 m up$/);
+  await page.keyboard.down("Shift");
+  await page.mouse.move(left + 503, floor - 118);
+  await expect(read).toHaveText(/^\d\.\d0 m along · 1\.00 m up$/);
+  await page.mouse.down();
+  await page.mouse.move(left + 629, floor - 201, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  // Snapped both ends: 1.00 m along and 0.60 m up, so the tape reads 1.17 m.
+  await expect(read).toHaveText("1.17 m");
+  await expect(page.locator("#measure-read span")).toHaveText(/^→ 1\.00 m · ↑ 0\.60 m · \d+ px$/);
+  await expect(page.locator("#measure .tape")).toHaveCount(1);
+  await page.mouse.click(left + 629, floor - 201); // a click without a drag clears it
+  await expect(page.locator("#measure .tape")).toHaveCount(0);
+  // Jay's height on a slider: 2 m tall makes 220 px 2 m, so the same point reads higher in metres
+  // per px less; the plinth's note follows, and the URL carries it.
+  const plinth = page.locator(".furniture-note[data-of=plinth]");
+  const plinthAt175 = await plinth.textContent();
+  await page.locator("#height").fill("2");
+  await expect(page.locator("#height-out")).toHaveText("2.00 m");
+  await page.mouse.move(left + 500, floor - 121);
+  await expect(read).toHaveText(/^\d\.\d\d m along · 1\.10 m up$/);
+  await expect(plinth).not.toHaveText(plinthAt175!);
+  expect(new URL(page.url()).searchParams.get("set")).toContain("height:2.00");
+  // Defaults (owner, 2026-12-27): propose a new default; nothing changes now, the report carries it.
+  await page.locator(".sec[data-sec=defaults] .sec-head").click();
+  await expect(page.locator("#sum-defaults")).toHaveText("as shipped");
+  await page.locator(".default-row[data-setting=cue] button[data-value=fireflies]").click();
+  await page.locator(".default-row[data-setting=height] .use-current").click();
+  await expect(page.locator("#sum-defaults")).toHaveText("2 proposed");
+  await expect(page.locator(".default-row[data-setting=cue] .was")).toHaveText("ships as All in one");
+  await expect(page.locator("#cue button[aria-checked=true]")).toHaveText("All in one"); // in use: unchanged
+  expect(new URL(page.url()).searchParams.get("defaults")).toBe("cue:fireflies,height:2.00");
+  await page.locator("#report").dispatchEvent("click"); // the checks card is folded here; the text is what matters
+  const text = (await page.locator("#report").getAttribute("data-text"))!;
+  expect(text).toContain("Settings in use\n   Quiet: Off\n   Jay's height: 2.00 m");
+  expect(text).toContain("Proposed defaults\n   Grab cue: All in one → Fireflies\n   Jay's height: 1.75 m → 2.00 m");
+  await page.locator("#height").fill("1.75");
+  await expect(page.locator("#height-out")).toHaveText("1.75 m");
+  await expect(plinth).toHaveText(plinthAt175!);
   const before = (await status())!.wizard.x;
   await page.keyboard.down("d");
   await expect.poll(async () => (await status())?.wizard.x ?? before).toBeGreaterThan(before + 4);
   await page.keyboard.up("d");
+  // The tag: what he's aiming at, by name, with its size.
+  await expect.poll(async () => (await status())?.targeting.selected?.name ?? "", { timeout: 5000 }).not.toBe("");
+  const aimed = (await status())!.targeting.selected!.name;
+  await expect(page.locator("#tag")).toBeVisible();
+  await expect(page.locator("#tag-name")).toHaveText(aimed);
+  await expect(page.locator("#tag-stats")).toContainText(/\d\.\d\d × \d\.\d\d m/);
   await page.keyboard.press("x");
   await expect(page.locator("#lab-stats")).toContainText("Live");
-  await page.locator("#rooms li").nth(5).locator("button").click();
+  // A piece in the game's hands (here, the sign he grabs) has its own box, in brass, that follows it.
+  await page.keyboard.press("e");
+  await expect.poll(() => page.locator("#hitboxes rect.live").count(), { timeout: 5000 }).toBe(1);
+  // One room per page: the rail's numerals change room (a reload); the heading names it.
+  await page.locator("#rooms li").nth(10).locator("button").click();
   await expect(page).toHaveURL(/chamber=rules/);
+  await expect(page).toHaveURL(/set=quiet%3Aoff/);
+  await expect(page.locator("html")).not.toHaveClass(/quiet/);
   await expect(page.locator("hr[data-specimen^=rule-]")).toHaveCount(4);
-  await expect(page.locator("#rooms li.here")).toContainText(/Line strength/);
-  // The checklist: a verdict marks the room, and survives a room change (a reload).
-  await page.locator("#pass").click();
-  await expect(page.locator("#pass")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("#rooms li.here .mark")).toHaveText("✓");
-  await page.locator("#rooms li").nth(2).locator("button").click();
+  await expect(page.locator("#here")).toHaveText("11Line strength");
+  await expect(page.locator("#rooms li.here .name")).toHaveText("Line strength");
+  // The checks: the line shows the next one; a verdict moves it on and marks the room when all are judged.
+  await expect(page.locator("#checks-count")).toHaveText("1 / 2");
+  await expect(page.locator("#check-now")).toHaveText(/1, 2 and 4 px lines break/);
+  await page.locator("#yes").click();
+  await expect(page.locator("#checks-count")).toHaveText("2 / 2");
+  await expect(page.locator("#check-now")).toHaveText(/8 px bar holds/);
+  await page.locator("#yes").click();
+  await expect(page.locator("#rooms li.here .v")).toHaveClass(/pass/);
+  await expect(page.locator("#rooms li.here .v")).toHaveText("✓");
+  // Verdicts survive a room change, which reloads the page; nothing is saved anywhere.
+  await page.locator("#rooms li").nth(1).locator("button").click();
   await expect(page).toHaveURL(/chamber=text/);
-  await expect(page.locator("#rooms li").nth(5).locator(".mark")).toHaveText("✓");
-  await page.locator("#fail").click();
-  await expect(page.locator("#rooms li.here .mark")).toHaveText("✗");
-  await expect.poll(() => new URL(page.url()).searchParams.get("results")).toBe("rules:pass,text:fail");
+  await expect(page.locator("#rooms li").nth(10).locator(".v")).toHaveClass(/pass/);
+  // The whole list opens on ▴, and judging any check there works too.
+  await page.locator("#checks-more").click();
+  await expect(page.locator("#checks-all li")).toHaveCount(2);
+  await page.locator("#checks-all li").nth(1).locator(".pill.n").click();
+  await expect(page.locator("#rooms li.here .v")).toHaveClass(/fail/);
+  await expect.poll(() => new URL(page.url()).searchParams.get("results")).toBe("rules.1:y,rules.2:y,text.2:n");
   await expect.poll(async () => !!await status()).toBe(true);
   await page.locator("#summon").click();
   await expect.poll(status).toBeNull();

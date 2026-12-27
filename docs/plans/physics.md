@@ -540,8 +540,8 @@ C2 needs the large-page targets measured on the reference machine. The lane make
 
 - **Where:** every playtest ZIP, the player build (`p1`) included, carries the lab as the extension's options page. Release and e2e builds never do (`wxt.config.ts`).
 - **Opening it:** the toolbar button on any tab that isn't Wikipedia opens it (`openLab` in `lib/sw/listeners.ts`; no new listener or permission). The keyboard shortcut stays the game's.
-- **Rooms:** a `p1` build shows only the rooms whose matter is in it: letters and words, hinges, letting go, hard landings, debris stress, too heavy. A preview build shows all twelve (`chambersFor` in `lib/lab-chambers.ts`).
-- **Checklist:** each room has "Works" / "Doesn't work". The verdicts ride in the lab's own URL (`?results=`), so they survive a room change and nothing is saved (rule 6). "Copy report" puts the build and every room's verdict on the clipboard.
+- **Rooms:** a `p1` build shows only the rooms whose matter is in it: kicking words, kicking letters, hanging words, letting go, falling, lifting, tidy up. A preview build shows all thirteen (`chambersFor` in `lib/lab-chambers.ts`). Since the redesign (`docs/plans/lab.md`), each room is its own page.
+- **Checks:** each room has two or three named checks, each judged yes or no. The verdicts ride in the lab's own URL (`?results=words.1:y,…`), so they survive a room change and nothing is saved (rule 6). "Copy report" puts the build and every check's verdict on the clipboard.
 - **The release-marker gate** (`tools/gates/physics-preview.ts`) still passes: none of the moved code carries a preview marker.
 - **Tests in the player build:**
   - `e2e/strain.spec.ts` (new): on the Toaster fixture, a test-owned heading too heavy to lift strains while E is held, doesn't move, the strain is gone within 300 ms of letting go, and a dismiss restores the page byte for byte.

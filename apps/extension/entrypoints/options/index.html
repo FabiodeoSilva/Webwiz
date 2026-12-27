@@ -8,43 +8,71 @@
   <link rel="stylesheet" href="./lab.css">
 </head>
 <body>
-  <nav id="rail" class="rail" aria-labelledby="lab-title">
-    <header class="brand">
-      <span class="mark" aria-hidden="true"></span>
-      <div><h1 id="lab-title"></h1><p id="lab-subtitle"></p></div>
-    </header>
-
-    <section class="card" aria-live="polite">
-      <p class="eyebrow" id="here-eyebrow"></p>
-      <h2 id="here-title"></h2>
-      <dl class="steps">
-        <dt id="try-label"></dt><dd id="here-try"></dd>
-        <dt id="expect-label"></dt><dd id="here-expect"></dd>
-      </dl>
-      <div class="actions">
-        <button id="reset" type="button" class="quiet"></button>
-        <button id="summon" type="button" class="primary"></button>
+  <!-- The lab's instruments, on top of the game's layers: the rail, the room's heading, the panel, the checks. -->
+  <div id="ui" class="ui">
+    <nav id="rail" class="rail" aria-labelledby="lab-mark">
+      <p id="lab-mark" class="lab-mark"></p>
+      <ol id="rooms" class="rooms"></ol>
+      <a id="article-link" class="article-link" href="?article=1"></a>
+      <div class="acts">
+        <button id="reset" type="button" class="act"></button>
+        <button id="summon" type="button" class="act"></button>
+        <button id="help" type="button" class="act help" aria-expanded="false">?</button>
       </div>
-      <div class="actions verdict">
-        <button id="pass" type="button" class="quiet"></button>
-        <button id="fail" type="button" class="quiet"></button>
+      <p class="rooms-done" id="rooms-done"></p>
+    </nav>
+
+    <svg id="measure" class="measure" aria-hidden="true"></svg>
+    <p id="measure-read" class="measure-read" hidden><b></b><span></span></p>
+    <div id="tag" class="tag" hidden><b id="tag-name"></b><dl id="tag-stats"></dl></div>
+
+    <div id="panel-edge" class="panel-edge" aria-hidden="true"></div>
+    <aside id="panel" class="panel">
+      <section class="sec open" data-sec="look">
+        <button type="button" class="sec-head" aria-expanded="true"><b id="sec-look"></b><span class="sum" id="sum-look"></span></button>
+        <div class="sec-body">
+          <p class="row-label" id="cue-label"></p>
+          <div id="cue" class="steps" role="radiogroup"></div>
+          <p class="row-label" id="boxes-label"></p>
+          <div id="boxes" class="steps" role="radiogroup"></div>
+          <p class="row-label" id="quiet-label"></p>
+          <div id="quiet" class="steps" role="radiogroup"></div>
+          <p class="row-label"><span id="height-label"></span><output id="height-out" for="height"></output></p>
+          <input id="height" class="slider" type="range" min="1.5" max="2.1" step="0.01">
+        </div>
+      </section>
+      <section class="sec" data-sec="defaults">
+        <button type="button" class="sec-head" aria-expanded="false"><b id="sec-defaults"></b><span class="sum" id="sum-defaults"></span></button>
+        <div class="sec-body" id="defaults"></div>
+      </section>
+      <section class="sec" data-sec="read">
+        <button type="button" class="sec-head" aria-expanded="false"><b id="sec-read"></b><span class="sum" id="sum-read"></span></button>
+        <div class="sec-body">
+          <dl id="lab-stats" class="stats"></dl>
+        </div>
+      </section>
+    </aside>
+
+    <div id="checks" class="checks" aria-live="polite">
+      <div id="checks-list" class="checks-list" hidden>
+        <ol id="checks-all"></ol>
+        <p class="checks-foot"><span id="checks-progress"></span><button id="report" type="button" class="pill"></button></p>
       </div>
-    </section>
-    <button id="report" type="button" class="report"></button>
+      <div class="checkline">
+        <span class="here" id="here"></span>
+        <span class="n"><b id="checks-label"></b><em id="checks-count"></em></span>
+        <span id="checks-dots" class="dots"></span>
+        <p id="check-now"></p>
+        <span class="yn"><button id="yes" type="button" class="pill"></button><button id="no" type="button" class="pill"></button></span>
+        <button id="checks-more" type="button" class="more" aria-expanded="false">▴</button>
+      </div>
+    </div>
 
-    <ol id="rooms" class="rooms"></ol>
-    <a id="article-link" class="article-link" href="?article=1"></a>
+    <div id="keys-card" class="keys-card" hidden><ul id="keys" class="keys"></ul></div>
+  </div>
 
-    <footer class="foot">
-      <label class="field"><span id="cue-label"></span><select id="cue"></select></label>
-      <p class="readout"><span id="fps">–</span> <span id="fps-label"></span> <span class="sep">·</span> <span id="pieces">–</span> <span id="pieces-label"></span></p>
-      <p class="aim"><span id="target-label"></span> <strong id="target">–</strong></p>
-      <details class="more"><summary id="more-label"></summary><dl id="lab-stats" class="stats"></dl></details>
-      <ul id="keys" class="keys"></ul>
-    </footer>
-  </nav>
-  <main id="mw-content-text" class="hall">
-    <div id="decor" class="decor" aria-hidden="true"></div>
+  <main id="mw-content-text" class="room">
+    <div id="decor" class="decor" aria-hidden="true"><p id="scene-hint" class="scene-hint"></p></div>
     <article class="mw-parser-output" lang="en" dir="ltr">
       <div id="arena"></div>
     </article>
