@@ -5,8 +5,8 @@
 // one small canvas in our document layer (ADR-007's canvas tile): one element against the budget,
 // never page HTML. Joint angles come from the lab skeleton projected onto his profile (z forward, y up).
 import { JAY_HEIGHT_PX, JAY_M_PER_PX } from "./driver.js";
-import { heelLength } from "./walk.js";
-import { PORTAL_KICK } from "./motion.js";
+import { heelLength, walkLead } from "./walk.js";
+import { GAITS, PORTAL_KICK } from "./motion.js";
 import { clamp, type Pose, type Side } from "./skeleton.js";
 
 /** Where his feet are in the artboard (the middle of the box's bottom goes here). */
@@ -207,7 +207,7 @@ const soft = (a: number, knee: number, k: number): number => {
 
 /** Cloth swing by motion: amplitude, and cycles per second of its phase. */
 const CLOTH: Record<string, [number, number]> = {
-  idle: [0.25, 0.5], walk: [1, 1.25], carry: [1, 1.25], run: [1.2, 1.8], sprint: [1.3, 2.2], brake: [0.8, 1.2],
+  idle: [0.25, 0.5], walk: [0.58, 1.05], carry: [1, 1.25], run: [1.2, 1.8], sprint: [1.3, 2.2], brake: [0.8, 1.2],
   jump: [0.9, 1.2], double: [0.9, 1.2], walljump: [0.9, 1.4], wallslide: [0.6, 1.6], hang: [0.4, 0.7], climb: [0.6, 0.9],
   drop: [0.7, 1.2], crouch: [0.2, 0.5], crouchwalk: [0.8, 1.1], slide: [1, 1.8], throw: [0.7, 1.4], kick: [0.85, 1.8],
 };
@@ -560,10 +560,10 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
   // Legs: drawn fresh each frame from the IK joints, in his own paints.
   const topStyle: Style = { ...BASE, ...top.style };
   const legStyle = (over: Partial<Style>): Style => ({ ...topStyle, ...over });
-  const drawLeg = (near: boolean, hip: Pt, f: Measure["foot"]["l"], rf: Measure["foot"]["l"]) => {
+  const drawLeg = (near: boolean, hip: Pt, f: Measure["foot"]["l"], rf: Measure["foot"]["l"], walking: boolean) => {
     const fac = near ? 1 : 0.88;
     const shade = near ? 0 : 0.12;
-    const angle = (f.pitch - rf.pitch) * DEG;
+    const angle = (f.pitch - (walking ? 0.45 : rf.pitch)) * DEG;
     const flex = clamp(-(f.pitch - f.toe - (rf.pitch - rf.toe)) * DEG, -45, 15);
     const local = (p: Pt): Pt => {
       const wt = smooth((p[0] - 24) / 68);
@@ -573,7 +573,11 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
     for (const s of FOOT) for (const q of s.p) maxY = Math.max(maxY, local(q)[1]);
     const contact = jayFootContact(f.ballZ, f.low, JAY_ANCHOR.x - top.at[0]);
     const ankle: Pt = [contact[0] - local([54, 51])[0], contact[1] - maxY];
-    const knee = solveKnee(hip, ankle);
+    // Keep a soft bend at full extension. The slippers are much longer
+    // than the anatomical foot so the art ankle can exceed the old IK reach.
+    const span = Math.hypot(hip[0] - ankle[0], hip[1] - ankle[1]);
+    const reach = 0.5 * (271 + span + Math.hypot(271 - span, 10));
+    const knee = walking ? solveKnee(hip, ankle, reach * 0.425, reach * 0.575) : solveKnee(hip, ankle);
     const calfLen = Math.hypot(...sub2(ankle, knee));
     const topAt = mix2(knee, ankle, 1 - Math.min((near ? 62 : 55) / calfLen, 0.8));
     const [wH, wK, wS] = near ? [29, 26, 27] : [23, 21, 22];
@@ -676,6 +680,16 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
         const foot = m.foot[s];
         foot.low -= heelLength * Math.sin(Math.max(0, -foot.toe));
       }
+      if (motion === "walk") {
+        // Invert the ground-relative planting track. Use the flatter foot in
+        // double support so the toe roll does not advance the cloth clock.
+        const l = m.foot.l, rFoot = m.foot.r;
+        const left = l.low + 0.014 * Math.abs(l.pitch - 0.45) <= rFoot.low + 0.014 * Math.abs(rFoot.pitch - 0.45);
+        const support = left ? l : rFoot;
+        const gait = GAITS.walk;
+        const phase = gait.stance[left ? "l" : "r"][0] + (walkLead - support.ballZ) / gait.stride;
+        k = phase * 2 * Math.PI;
+      }
       const hipX = (m.pelvis[0] - r.pelvis[0]) * scale;
       const bob = -(m.pelvis[1] - r.pelvis[1]) * scale;
       const lean = soft(wrap(m.spine - r.spine) * DEG, 15, 0.4);
@@ -708,15 +722,18 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.setTransform(s, 0, 0, s, -VIEW.x * s, -VIEW.y * s);
       ctx.translate(top.at[0], top.at[1]);
-      drawLeg(false, [241 + hipX, 850 + bob], m.foot.r, r.foot.r);
-      drawLeg(true, [205 + hipX, 843 + bob], m.foot.l, r.foot.l);
+      const walking = motion === "walk";
+      drawLeg(false, [(walking ? 256 : 241) + hipX, 850 + bob], m.foot.r, r.foot.r, walking);
+      drawLeg(true, [(walking ? 232 : 205) + hipX, 843 + bob], m.foot.l, r.foot.l, walking);
       ctx.translate(hipX, bob);
       rotAbout(lean, 223, 843);
       const base: Pass = { warp: ident, shade: 0, style: topStyle };
       const armAngles = (side: Side): [number, number] => {
         const [up, el] = m.arm[side];
         const [rup, rel] = r.arm[side];
-        return [-wrap(up - rup) * DEG, -wrap(el - rel) * DEG];
+        // Arm angles are measured in world space. The robe parent has
+        // already rotated, so remove that rotation once for the sleeves.
+        return [-wrap(up - rup) * DEG - (walking ? lean : 0), -wrap(el - rel) * DEG];
       };
       // The far sleeve first, darker and behind the robe; then the rest in the art's order.
       const localGrip = grip ? around(

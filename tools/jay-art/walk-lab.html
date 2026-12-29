@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Jay / The walk lab</title>
+<title>Jay / Jay in motion</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f4f2ea;color:#142e36;font:15px system-ui;accent-color:#006856}
 main{width:min(1180px,96%);margin:26px auto}header,nav,section,footer,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -14,24 +14,24 @@ input{cursor:pointer}input[type=checkbox]{width:17px;height:17px}#phase{flex:1;m
 #controls{justify-content:space-between}#controls output{width:4.5em}footer{font-weight:400;letter-spacing:0;line-height:1.5;color:#496466}
 @media(max-width:720px){main{margin-top:12px}button,select{font-size:13px;padding:7px}section{gap:7px}#phase{order:5;flex-basis:100%}#controls label{width:100%}#controls input{flex:1}}
 </style></head><body><main>
-<header><div><small>WEBWIZ &nbsp; / &nbsp; MOTION STUDY 02</small><h1>The walk lab</h1></div>
+<header><div><small>WEBWIZ &nbsp; / &nbsp; MOTION STUDY 03</small><h1>Jay in motion</h1></div>
 <nav aria-label="Walk selection"><button data-style="neutral">Neutral</button><button data-style="curious">Curious</button><button data-style="confident">Confident</button><button data-style="playful">Playful</button></nav></header>
 <div class="row" style="margin-top:10px">
-<select id="layout" aria-label="Layout"><option value="pair">V1 versus V2</option><option value="all">All four walks</option><option value="solo">Solo</option></select>
-<select id="model" aria-label="Character"><option value="rig">Skeleton</option><option value="art">Dressed Jay</option></select>
-<select id="angle" aria-label="Camera"><option value="0">Profile</option><option value="0.785398">Three-quarter</option><option value="1.570796">Front</option></select>
+<select id="layout" aria-label="Layout"><option value="pair">Scholar versus new walk</option><option value="all">All four walks</option><option value="solo" selected>Follow Jay</option><option value="travel">Walk across</option></select>
+<select id="model" aria-label="Character"><option value="rig">Skeleton</option><option value="art" selected>Dressed Jay</option></select>
+<select id="angle" disabled aria-label="Camera"><option value="0">Profile</option><option value="0.785398">Three-quarter</option><option value="1.570796">Front</option></select>
 <button id="mirror" aria-pressed="false">Mirror</button>
 <label><input id="blind" type="checkbox">Hide names</label></div>
 <canvas width="1800" height="810" aria-label="Animated comparison of Jay's walks"></canvas>
 <section><button id="play">Pause</button><button id="prev" aria-label="Previous sample">−1</button><button id="next" aria-label="Next sample">+1</button>
 <input type="range" min="0" max="119" step="1" id="phase" value="0" aria-label="Walk cycle sample"><output id="frame"></output>
 <select id="rate" aria-label="Playback rate"><option value="0.125">⅛ speed</option><option value="0.25">¼ speed</option><option value="0.5">½ speed</option><option value="1" selected>Real time</option><option value="1.5">1.5×</option></select></section>
-<section id="controls"><label>Walk speed <input id="pace" type="range" min="0.65" max="2.15" step=".05" value="1.45"><output id="velocity"></output></label>
+<section id="controls"><label>Walk speed <input id="pace" type="range" min="0.65" max="2.15" step=".05" value="1.15"><output id="velocity"></output></label>
 <label>Personality <input id="amount" type="range" min="0" max="135" value="100"><output id="intensity"></output></label>
 <label><input id="onion" type="checkbox">Onion skin</label>
 <label><input id="paths" type="checkbox">Trails</label>
 <label><input id="com" type="checkbox">Mass center</label>
-<label><input id="feet" type="checkbox" checked>Contacts</label></section>
+<label><input id="feet" type="checkbox">Contacts</label></section>
 <footer><span id="note"></span><span>Space to play · Arrows to step · 120 samples per stride</span></footer>
 </main>
 <script type="module">
@@ -45,7 +45,8 @@ const rig = skeleton.makeRig(data), movement = motion.makeMovement(rig), walkPos
 const art = look.readJayArt(window,svg), rest = driver.jayRest(movement);
 const puppets = Array.from({length:4},()=>look.createJayLook(document.createElement("div"),art,rest));
 const buttons = document.querySelectorAll("[data-style]");
-let selected="curious", direction=1, phase=0, seconds=0, speed=1.45, lean=0;
+let selected="neutral", direction=1, phase=0, seconds=0, speed=1.15, lean=0;
+let travel=0;
 let dirty=true;
 document.addEventListener("input",()=>dirty=true);
 document.addEventListener("click",()=>dirty=true);
@@ -56,7 +57,7 @@ function select(style){
 }
 buttons.forEach(b=>b.onclick=()=>{select(b.dataset.style);if($("layout").value==="all")$("layout").value="solo"});
 function pause(value){playing=!value;$("play").textContent=playing?"Pause":"Play"}
-function seek(frame){dirty=true;pause(true);phase=skeleton.mod(frame,120)/120;seconds=phase*1.4/speed;lean=0}
+function seek(frame){dirty=true;pause(true);const before=phase;phase=skeleton.mod(frame,120)/120;if($("layout").value==="travel")travel+=1.4*(skeleton.mod(phase-before+.5)-.5);seconds=phase*1.4/speed;lean=0}
 $("prev").onclick=()=>seek(Math.round(phase*120)-1);
 $("next").onclick=()=>seek(Math.round(phase*120)+1);
 $("phase").oninput=()=>seek(+$("phase").value);
@@ -91,7 +92,10 @@ function center(p){
 }
 function panel(id,index,width,dt){
   const dressed=$("model").value==="art", angle=+$("angle").value;
-  const col=$("blind").checked?"#355978":colors[id], floor=383, scale=dressed?84:166, cx=width*(index+.5);
+  const crossing=$("layout").value==="travel";
+  const col=$("blind").checked?"#355978":colors[id], floor=383, scale=dressed?84:166;
+  const dx=crossing?direction*(skeleton.mod(travel*scale+330,1200)-600):0;
+  const cx=width*(index+.5)+dx;
   const point=([x,y,z])=>[direction*(z*Math.cos(angle)+x*Math.sin(angle))*scale,floor-y*scale];
   const sample=delta=>{
     const u=skeleton.mod(phase+delta);
@@ -101,13 +105,26 @@ function panel(id,index,width,dt){
   };
   const p=sample(0);
   c.save();c.translate(cx,0);
-  c.beginPath();c.rect(-width/2,0,width,450);c.clip();
-  text($("blind").checked?String.fromCharCode(65+index):names[id],0,33,20,col);
+  c.beginPath();c.rect(-width/2-dx,0,width,450);c.clip();
+  text($("blind").checked?String.fromCharCode(65+index):names[id],-dx,33,20,col);
   const limit=width/2-16;
+  c.save();c.translate(-dx,0);
+  c.fillStyle="#f2f1e9";c.fillRect(-limit,floor,limit*2,450-floor);
   path([[-limit,floor],[limit,floor]],1.5,"#9eb3af");
+  if(dressed){
+    for(let i=-6;i<=6;i++){
+      const x=(i-(crossing?0:phase)*direction)*1.4*scale;
+      path([[x,floor+1],[x*1.12,floor+68]],1.2,"#d8dfd9");
+    }
+    path([[-limit,floor+41],[limit,floor+41]],1,"#d8dfd9");
+  }
+  c.restore();
+  if(dressed){
+    c.fillStyle="rgba(35,51,55,.115)";c.beginPath();c.ellipse(0,floor,61,5,0,0,7);c.fill();
+  }
   for(let i=-32;i<34;i++){
     const x=(i/10-phase)*1.4*scale*direction*Math.cos(angle);
-    if(Math.abs(x)<limit&&angle<1.55)path([[x,floor+2],[x,floor+(i%5===0?12:7)]],1.2,"#aabbba");
+    if(!dressed&&Math.abs(x)<limit&&angle<1.55)path([[x,floor+2],[x,floor+(i%5===0?12:7)]],1.2,"#aabbba");
   }
   const skeletonDraw=(pose,ghost)=>{
     const pts=skeleton.JOINTS.map(n=>point(pose[n]));
@@ -163,7 +180,7 @@ function panel(id,index,width,dt){
     const color=planted?"#006451":"#738580";
     const x=point([b[0],0,b[2]-(heel ? walk.heelLength*Math.cos(f.heel) : 0)])[0];
     if(planted)path([[x-9,floor],[x+9,floor]],5,color);
-    text(s.toUpperCase()+"  "+(!planted?"swing":heel?"heel":f.t>.45?"toe":"flat"),s==="l"?-49:49,427,14,color);
+    text(s.toUpperCase()+"  "+(!planted?"swing":heel?"heel":f.t>.45?"toe":"flat"),(s==="l"?-49:49)-dx,427,14,color);
   }
   c.restore();
 }
@@ -186,6 +203,7 @@ function tick(now){
   speed+=dv;
   lean=dt?lean+(dv/dt*.044-lean)*(1-Math.exp(-dt/.12)):0;
   phase=skeleton.mod(phase+dt*speed/1.4);seconds+=dt;
+  if($("layout").value==="travel")travel+=dt*speed;else travel=0;
   paint(dt);requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);

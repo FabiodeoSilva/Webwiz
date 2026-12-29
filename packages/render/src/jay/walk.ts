@@ -1,7 +1,7 @@
 // Walking only. Author in metres around the moving ground origin. One phase unit
 // is two steps. The driver owns translation, facing, terrain and acceleration.
 import { GAITS, limb } from "./motion.js";
-import { add, clamp, len, lerp, mod, smooth, type Joint, type Pose, type Rig, type Side, type Vec3 } from "./skeleton.js";
+import { add, clamp, len, lerp, mod, smooth, sub, mul, mix, type Joint, type Pose, type Rig, type Side, type Vec3 } from "./skeleton.js";
 
 export type WalkStyle = "neutral" | "curious" | "confident" | "playful";
 export type WalkSettings = { style?: WalkStyle; intensity?: number };
@@ -11,7 +11,7 @@ const { cos, sin } = Math;
 const stride = GAITS.walk.stride;
 const support = 0.6;
 export const heelLength = 0.19;
-const lead = 0.446;
+export const walkLead = 0.446;
 
 // Ball contact follows heel contact. The virtual heel is 19 cm behind the ball.
 // The projected forefoot rises during heel strike and rolls off at toe release.
@@ -25,7 +25,7 @@ export const walkFoot = (phase: number, side: Side) => {
   // zero velocity of the world-space contact at either end.
   const flight = q + 0.065 * sin(Math.PI * q) ** 2;
   const travel = lerp(flight - sin(tau * flight) / tau, smooth(flight), 0.52);
-  const z = lead - stride * t + stride * travel - heelLength * (1 - cos(heel));
+  const z = walkLead - stride * t + stride * travel - heelLength * (1 - cos(heel));
   return { t, q, heel, z, planted: t <= support + 1e-9, heelOnly: t < 0.076 };
 };
 
@@ -48,6 +48,11 @@ const height = (phase: number, low: number, high: number, peak: number) => {
 export const makeWalk = (rig: Rig) => {
   const ref = rig.fk(rig.phasePose("walk", 0.1));
   const length = (a: Joint, b: Joint) => len(ref[a], ref[b]);
+  // Recover the source performance from the 39 unique samples, including
+  // the slight differences between the two sides. Smooth across the wrap.
+  const count = 39;
+  const clip = Array.from({ length: count }, (_, i) => rig.fk(rig.keyAt("walk", rig.duration("walk") * i / count)));
+  const sample = (i: number) => clip[mod(i, count)] as Pose;
   const links = sides.map(s => ({
     s, sign: s === "l" ? 1 : -1,
     hip: length("pelvis", `thigh_${s}`),
@@ -68,17 +73,29 @@ export const makeWalk = (rig: Rig) => {
     const glance = smooth((sin(seconds * 1.63) - 0.46) / 0.54);
     const sway = (0.036 + 0.016 * play + 0.01 * proud) * sin(a + 0.22);
     const twist = (0.14 + 0.062 * proud + 0.055 * play) * cos(a);
-    const low = 0.846 - 0.037 * curious + 0.012 * proud - 0.049 * play;
-    let y = height(u, low, 0.902 - 0.022 * curious + 0.013 * proud + 0.017 * play, 0.297 + 0.04 * play);
+    const low = 0.855 - 0.037 * curious + 0.012 * proud - 0.049 * play;
+    let y = height(u, low, 0.899 - 0.022 * curious + 0.013 * proud + 0.017 * play, 0.297 + 0.04 * play);
     y += 0.009 * play * lift;
+    const frame = mod(u + 0.048) * count;
+    const i = Math.floor(frame);
+    const t = frame - i;
+    const prev = sample(i - 1), from = sample(i), to = sample(i + 1), next = sample(i + 2);
+    // Uniform cubic B-spline. We interpolate local directions, then restore
+    // each segment length. The pelvis and foot contact tracks stay procedural.
+    const samplePoint = (n: Joint): Vec3 => {
+      const axis = (j: 0 | 1 | 2) => (prev[n][j] * (1 - t) ** 3 + from[n][j] * (4 - 6*t*t + 3*t**3)
+        + to[n][j] * (1 + 3*t + 3*t*t - 3*t**3) + next[n][j] * t**3) / 6;
+      return [axis(0), axis(1), axis(2)];
+    };
     const p = {} as Pose;
     const goals = links.map(({ s, sign, hip, leg, foot, toe }) => {
       const { t, q, heel, z } = walkFoot(phase, s);
-      const swing = sin(Math.PI * q) ** 2;
-      const raise = smooth((t - 0.335) / 0.255) * (1 - smooth(q / 0.85));
-      const pitch = 0.45 - heel + 0.91 * raise + 0.12 * swing;
+      // Fold the trailing leg early, then let the foot skim forward.
+      const swing = sin(Math.PI * (q + 0.102 * sin(Math.PI * q) ** 2)) ** 2;
+      const raise = smooth((t - 0.365) / 0.235) * (1 - smooth(q / 0.74));
+      const pitch = 0.45 - heel + 0.78 * raise + 0.17 * swing;
       const toePitch = heel - 0.33 * swing;
-      const h = heelLength * sin(heel) + swing * (0.078 + 0.02 * speed + 0.108 * play + 0.036 * curious - 0.022 * proud);
+      const h = heelLength * sin(heel) + swing * (0.107 + 0.021 * speed + 0.108 * play + 0.036 * curious - 0.022 * proud);
       const ball: Vec3 = [sign * (0.087 + proud * 0.026 + swing * play * 0.039), h, z];
       const ankle = add(ball, [0, foot * sin(pitch), -foot * cos(pitch)]);
       const roll = 0.054 * lift * sign;
@@ -134,6 +151,31 @@ export const makeWalk = (rig: Rig) => {
       bone(shoulder, elbow, Math.PI - upper, sign * (0.117 + 0.124 * proud + 0.17 * play));
       bone(elbow, wrist, Math.PI - fore, -sign * (0.09 + 0.12 * curious));
       bone(wrist, `middle_01_${s}`, Math.PI - fore + 0.11 + sign * 0.15 * sin(arc - 0.4), -sign * 0.08);
+    }
+    // Retain the distinct poses of the other settings. In the default walk
+    // the clip supplies the entire spine, shoulder and arm choreography.
+    const weight = 1 - clamp(curious + proud + play) * 0.78;
+    const retarget = (parent: Joint, child: Joint, pitch = 0) => {
+      const [x, y, z] = sub(samplePoint(child), samplePoint(parent));
+      const raw: Vec3 = [x, y * cos(pitch) - z * sin(pitch), z * cos(pitch) + y * sin(pitch)];
+      const v = mix(sub(authored[child], authored[parent]), raw, weight);
+      p[child] = add(p[parent], mul(v, length(parent, child) / Math.max(1e-8, Math.hypot(...v))));
+    };
+    const authored = { ...p };
+    const pitch = -0.046 + 0.048 * (speed - 1) + 0.013 * load;
+    retarget("pelvis", "spine_01", pitch);
+    retarget("spine_01", "spine_02", pitch);
+    retarget("spine_02", "spine_03", pitch);
+    retarget("spine_03", "neck_01", pitch);
+    retarget("neck_01", "Head", 0.012);
+    retarget("Head", "head_leaf", 0.012);
+    for (const { s, sign } of links) {
+      retarget("spine_03", `clavicle_${s}`);
+      retarget(`clavicle_${s}`, `upperarm_${s}`);
+      const accent = sign * (0.123 + 0.12 * (speed - 1)) * cos(a - 0.24);
+      retarget(`upperarm_${s}`, `lowerarm_${s}`, accent + 0.113);
+      retarget(`lowerarm_${s}`, `hand_${s}`, accent + 0.123 + sign * 0.052 * sin(a));
+      retarget(`hand_${s}`, `middle_01_${s}`, accent + sign * 0.08 * sin(a - 0.34));
     }
     return p;
   };

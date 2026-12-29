@@ -1,10 +1,12 @@
-# Jay’s walk lab · study 02
+# Jay’s walk lab · study 03
 
-Run `node tools/jay-art/walk-lab.mjs Jay-Walk-V2.html` at the repository root with Node 22.13 or newer. Omit the filename for the checks alone. Open the generated file locally in a modern browser. It includes the game modules, Jay's existing profile SVG and the rig data. The HTML in this directory is a build template.
+Run `node tools/jay-art/walk-lab.mjs Jay-Skin.html` at the repository root with Node 22.13 or newer. Omit the filename for the checks alone. Open the generated file locally in a modern browser. It includes the game modules, Jay's existing profile SVG and the rig data. The HTML in this directory is a build template.
 
 ## Review the movement
 
-Start with **All four walks** and **Hide names**. The figures then share one color. Watch them in profile for two strides and decide which one is looking for something. Try the same test with **Dressed Jay**. Switch to **V1 versus V2** for the original scholar alongside a chosen walk. The default comparison is Curious.
+The preview opens on **Dressed Jay** at 1.15 m/s. **Follow Jay** keeps him centered. Choose **Walk across** to see the slippers against a fixed floor. Use **Scholar versus new walk** to compare the original scholar with the selected style. For a silhouette check, choose **All four walks**, **Skeleton** and **Hide names**.
+
+The neutral walk now samples the shipped walk clip for the spine, neck, shoulders and arms. A periodic cubic spline interpolates the 39 unique samples. The other styles blend their acting poses with this base. The source directions are normalized to the original bone lengths. Hip height, leg placement and foot roll remain procedural. The profile artist's shorter legs use their own knee solve with a soft reach limit. The sleeve angles account for the robe's parent rotation.
 
 | Walk | Main acting choice | What to check |
 | --- | --- | --- |
@@ -13,7 +15,7 @@ Start with **All four walks** and **Hide names**. The figures then share one col
 | Confident | Open chest, lifted chin, wider stance and a long swing | Does the backward lean feel composed? |
 | Playful | Deeper compression, later peak, alternating lift and a higher free foot | Are the raised knees still legible under the robe? |
 
-Change **Walk speed** to ease into a new pace. **Playback rate** changes the review clock independently. The two step buttons advance one of 120 phase samples. The glance uses elapsed time in playback and a repeatable one-stride time when scrubbing. The costume has its own live cloth timing. Scrubbing poses the bones but does not rewind the cloth simulation.
+Change **Walk speed** to ease into a new pace. **Playback rate** changes the review clock independently. The two step buttons advance one of 120 phase samples. The glance uses elapsed time in playback and a repeatable one-stride time when scrubbing. The costume takes its phase from the supporting slipper. The cloth amplitude eases in during playback.
 
 The front and three-quarter views project the original 3D joint positions. The SVG costume is side-on. Overlays use skeleton coordinates, so hand and head traces need not coincide with the stylized artwork. The red marker estimates the mass center with fixed segment weights. It does not include clothing. The tiny green marks indicate support. The extra heel line is construction geometry derived from the foot, with no additional joint.
 
