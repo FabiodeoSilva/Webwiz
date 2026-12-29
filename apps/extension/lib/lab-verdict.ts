@@ -17,7 +17,9 @@ export type Rule =
   /** A count that must stay at zero (null until there's something to count: a landing, a drop's landing). */
   | { kind: "zero"; reading: "freed" | "landingFreed" | "dropFreed" }
   /** At least a value: a floor, or something that must have happened (none yet: no suggestion). */
-  | { kind: "atLeast"; reading: "fpsLow" | "unhooked" | "refused" | "freed"; value: number }
+  | { kind: "atLeast"; reading: "fpsLow" | "unhooked" | "refused" | "freed" | "firstTry"; value: number }
+  /** At most a value, measured (the cue's switches a second while he walks). */
+  | { kind: "under"; reading: "cueSwitchRate"; value: number }
   /** At most what the settings say (a hinge's stops); nothing turned yet: no suggestion. */
   | { kind: "atMost"; reading: "swing"; expect: ExpectId }
   /** It stays put while he pulls on it: none of `of` went farther than this, px. Nothing pulled yet: no suggestion. */
@@ -78,8 +80,13 @@ export const suggest = (rule: Rule, r: Readings, want: Record<ExpectId, number>)
     case "atLeast": {
       const n = rule.reading === "fpsLow" ? r.fpsLow : r[rule.reading];
       if (n === null) return NONE;
-      if (rule.reading !== "fpsLow" && n < rule.value) return NONE; // it hasn't happened yet
+      // A floor on a measure (a frame rate, a share of grabs) fails below it; a count below it hasn't happened yet.
+      if (rule.reading !== "fpsLow" && rule.reading !== "firstTry" && n < rule.value) return NONE;
       return { verdict: n >= rule.value ? "y" : "n", measured: n, expected: rule.value };
+    }
+    case "under": {
+      const n = r[rule.reading];
+      return n === null ? NONE : { verdict: n <= rule.value ? "y" : "n", measured: n, expected: rule.value };
     }
     case "atMost": {
       const expected = want[rule.expect], n = r[rule.reading];

@@ -17,8 +17,8 @@ test("the p1 playtest lab summons Jay, who walks, and shows only p1's sections",
   await expect.poll(async () => (await status())?.wizard.x ?? before).toBeGreaterThan(before + 4);
   await page.keyboard.up("d");
   // p1's nine sections on one walk (moving and walls first), none of the preview-only ones.
-  await expect(page.locator("#rooms li")).toHaveCount(11);
-  await expect(page.locator("#decor .beacon")).toHaveCount(11);
+  await expect(page.locator("#rooms li")).toHaveCount(12);
+  await expect(page.locator("#decor .beacon")).toHaveCount(12);
   await expect(page.locator("hr[data-specimen^=rule-]")).toHaveCount(0);
 });
 

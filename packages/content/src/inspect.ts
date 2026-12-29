@@ -40,3 +40,23 @@ export const INSPECT_CSS_PROPERTIES: readonly string[] = ["display", "font-famil
  */
 export const INSPECT_MESSAGE_PREFIX = "inspect_";
 export const INSPECT_FALLBACK_PREFIX = "inspectFallback_";
+
+// The grab cue's scoring (cue step 1, architect 2026-12-29): what the cue marks among the words in
+// reach. A candidate's cost is its distance, px, from his hands as they'll be CUE_LOOKAHEAD_S ahead,
+// plus a penalty behind his facing, less a bonus at hand height and for headings, links and images,
+// plus a penalty for short function words. Never under CUE_COST_FLOOR_PX, so "better by a share" means something.
+export const CUE_LOOKAHEAD_S = 0.1;
+export const CUE_BEHIND_PX = 24;
+export const CUE_HAND_HEIGHT_PX = 10;
+export const CUE_KIND_PX = 8;
+export const CUE_KINDS: readonly string[] = ["heading", "link", "image"];
+export const CUE_FUNCTION_PX = 12;
+export const CUE_COST_FLOOR_PX = 8;
+/** Stickiness: the cue keeps its target until a rival costs this share of it or less, once held CUE_HOLD_MS. */
+export const CUE_SWITCH_RATIO = 0.75;
+export const CUE_HOLD_MS = 200;
+/** Short function words (English, lower case): rarely what a player reaches for. */
+export const CUE_FUNCTION_WORDS: readonly string[] = [
+  "a", "an", "the", "of", "to", "in", "on", "at", "by", "for", "and", "or", "but", "nor", "as", "is", "it", "its",
+  "be", "was", "are", "were", "if", "so", "than", "that", "this", "with", "from", "into", "onto", "up", "out", "off", "no", "not",
+];

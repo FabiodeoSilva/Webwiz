@@ -226,6 +226,10 @@
     "message": "Paragraph",
     "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
   },
+  "kind_word": {
+    "message": "Word",
+    "description": "HUD: the kind of thing the grab cue marks, a word (cue step 1)."
+  },
   "kind_heading": {
     "message": "Heading",
     "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
@@ -822,6 +826,24 @@
   "labCheck_dormant_2_hint": {"message": "Walk slowly into the pile when you come back."},
   "labCheck_dormant_3": {"message": "Nothing is doubled or missing: the letters on the sand match the holes in the words"},
   "labCheck_dormant_3_hint": {"message": "Compare each word on the shelf with its pieces."},
+  "labCueTitle": {"message": "The grab cue"},
+  "labHyp_cue": {"message": "He grabs the word the player meant on the first try, nine times in ten."},
+  "labCheck_cue_1": {"message": "Walking under the words, the cue moves at most twice a second"},
+  "labCheck_cue_1_hint": {"message": "Walk along the paragraph, both ways, without stopping."},
+  "labCheck_cue_2": {"message": "E takes the word you meant on the first try (nine in ten)"},
+  "labCheck_cue_2_hint": {"message": "Pick a word, walk to it and press E. Put it back with R if it was the wrong one; a drop or another grab within 2 s counts as wrong."},
+  "labCheck_cue_3": {"message": "The cue shows while there is something to grab, and costs little"},
+  "labCheck_cue_3_hint": {"message": "Its share of the time on screen and its cost per draw are read as you play."},
+  "labCheck_cue_4": {"message": "The name above him is the word the cue marks"},
+  "labCheck_cue_4_hint": {"message": "Walk under the words and compare the name with the marked word."},
+  "labCueParagraph": {"message": "The map of the old sea is in a box by the door, and the key to it is on a shelf at the back of the hall, by a lamp."},
+  "labCueHeading": {"message": "Atlas"},
+  "labCueSwitches": {"message": "$1 a second ($2 in $3 s walked)"},
+  "labCueFirstTry": {"message": "$1% ($2 of $3 grabs)"},
+  "labRead_cueSwitchRate": {"message": "cue moves"},
+  "labRead_firstTry": {"message": "first-try grabs"},
+  "labRead_cueShare": {"message": "cue on screen"},
+  "labRead_cueMs": {"message": "cue cost per draw"},
   "labTextThrow": {"message": "Throw fragments here"},
   "labImageAlt": {"message": "Toast photograph — image test specimen"},
   "labMark": {"message": "The lab"},

@@ -13,12 +13,16 @@ import {
   INSPECT_MESSAGE_PREFIX,
   IMAGE_PREFERENCE_PX,
   MAX_TARGETS,
+  CUE_SWITCH_RATIO,
+  REACH_RING_PX,
   TARGET_KINDS,
   TARGET_REACH_PX,
   type GrabGranularity,
 } from "@webwiz/content";
 import { createHud, createOutline, jayBody, type CueStyle, type DocumentLayer, type InspectCard, type PageBox, type ScreenLayer } from "@webwiz/render";
 import type { Level, Wizard } from "@webwiz/sim";
+import type { Pick } from "./props";
+import { ahead, choose, cueCost, type Candidate, type Held, type Reach } from "./cue-score";
 
 /** Targets are looked for again when the wizard has moved this far, px, or this long has passed, ms. */
 const MOVE_PX = 4;
@@ -41,6 +45,12 @@ export type TargetingStatus = {
   outline: { box: PageBox; of: "word" | "character" | "element" } | null;
   /** The grab cue's look (the playtest picker sets it). */
   cue: CueStyle;
+  /** What the cue marks: the pick's identity (its element and characters, or a loose prop), its kind and text; null without one. */
+  pick: { key: string; kind: string; text: string | null } | null;
+  /** The HUD's name: what E takes. */
+  name: string | null;
+  /** The cue's own cost so far: script ms in its draws, and the draws (the lab's cue instrument). */
+  cueSpent: { ms: number; draws: number };
 };
 
 export type TargetingOptions = {
@@ -54,7 +64,7 @@ export type TargetingOptions = {
   t: (key: string) => string;
   now: () => number;
   /** What a grab at a document point would take (its box), or null; reads layout. */
-  preview(x: number, y: number, grain: GrabGranularity): PageBox | null;
+  preview(x: number, y: number, grain: GrabGranularity): Pick | null;
   /** The pointer, when it's in the reach ring (document px), or null. */
   pointerInRing(): Point | null;
 };
@@ -68,6 +78,13 @@ export const createTargeting = (o: TargetingOptions) => {
   const outline = createOutline(o.layer);
   const hud = createHud(o.screen);
   let outlined: TargetingStatus["outline"] = null;
+  let picked: Pick | null = null;
+  /** The cue's target while it holds one (cue step 1: stickiness), with the point E grabs at. */
+  let held: Held | null = null;
+  // The cue's target when it marks a whole element (no word found): the element, by a number.
+  const elementIds = new WeakMap<Element, number>();
+  let nextElementId = 1;
+  const elementId = (el: Element) => { let n = elementIds.get(el); if (n === undefined) { n = nextElementId++; elementIds.set(el, n); } return n; };
   /** Where E grabs: the point of the outlined word in the selected target, or null. */
   let grabPoint: Point | null = null;
   let pointerSeen: Point | null = null;
@@ -91,6 +108,12 @@ export const createTargeting = (o: TargetingOptions) => {
     return shown ? `${label}: ${shown}` : label;
   };
 
+  const nameOfPick = (p: Pick): string => {
+    const label = o.t(`kind_${p.kind.replace(/[^A-Za-z0-9]/g, "_")}`) || p.kind;
+    return `${label}: ${clip(p.text ?? "", NAME_CHARS)}`;
+  };
+  let hudName: string | null = null;
+
   const cardOf = (t: Target): InspectCard => {
     const key = t.profile.inspectKey.replace(/[^A-Za-z0-9]/g, "_");
     const line = o.t(INSPECT_MESSAGE_PREFIX + key) || o.t(INSPECT_FALLBACK_PREFIX + t.profile.material);
@@ -109,28 +132,58 @@ export const createTargeting = (o: TargetingOptions) => {
   });
 
   /** The word E would grab in the selected target, nearest the hands; the pointer's character wins while it's in the ring. */
-  const aimOutline = (w: Wizard, target: Target | undefined) => {
+  const aimOutline = (w: Wizard, target: Target | undefined, now: number) => {
     grabPoint = null;
+    picked = null;
     const pointer = o.pointerInRing();
     pointerSeen = pointer;
     if (pointer) {
       const box = o.preview(pointer.x, pointer.y, "character");
       if (box) {
+        // The pointer in the ring overrides at once; after it, the cue chooses afresh.
         outlined = { box, of: "character" };
+        picked = box;
+        held = null;
         return;
       }
     }
     if (!target) {
       outlined = null;
+      held = null;
       return;
     }
     const hands = { x: w.x + w.w / 2 + w.facing * (w.w / 2), y: w.y + w.h * 0.4 };
-    const at = nearestIn(target.box, hands);
-    const box = o.preview(at.x, at.y, "word");
-    if (box) {
-      grabPoint = at;
+    const reach: Reach = { hands, facing: w.facing, vx: w.vx, vy: w.vy };
+    const soon = ahead(reach);
+    // The candidates: the word at his coming hands in the selected element and, unless the player
+    // chose it with T, in the next element only when its box could compete (a hit test each).
+    const asCandidate = (t: Target): Candidate => ({ ...t.box, key: "", kind: t.profile.kind, text: null });
+    const ranked = chosen ? [target] : [...targets].sort((a, b) => cueCost(asCandidate(a), reach) - cueCost(asCandidate(b), reach));
+    const top = ranked[0]!, rival = ranked[1];
+    const elements = rival && cueCost(asCandidate(rival), reach) * CUE_SWITCH_RATIO <= cueCost(asCandidate(top), reach) ? [top, rival] : [top];
+    let best: { pick: Pick; at: Point } | null = null;
+    for (const el of elements) {
+      const at = nearestIn(el.box, soon);
+      const pick = o.preview(at.x, at.y, "word");
+      if (pick && (!best || cueCost(pick, reach) < cueCost(best.pick, reach))) best = { pick, at };
+    }
+    // The one it holds: still there (the same pick at its point) and in his reach ring.
+    const current = held ? { ...held, valid: false } : null;
+    if (current) {
+      const b = current.pick, dx = Math.max(b.x - hands.x, 0, hands.x - (b.x + b.w)), dy = Math.max(b.y - hands.y, 0, hands.y - (b.y + b.h));
+      current.valid = Math.hypot(dx, dy) <= REACH_RING_PX
+        && (best?.pick.key === b.key || o.preview(current.at.x, current.at.y, "word")?.key === b.key);
+    }
+    held = choose(current, best, reach, now);
+    const box = held ? (held.pick as Pick) : null;
+    if (box && held) {
+      grabPoint = held.at;
       outlined = { box, of: "word" };
-    } else outlined = { box: target.box, of: "element" };
+      picked = box;
+    } else {
+      outlined = { box: target.box, of: "element" };
+      picked = { ...target.box, key: `element:${elementId(target.el)}`, kind: target.profile.kind, text: null };
+    }
   };
 
 
@@ -189,12 +242,13 @@ export const createTargeting = (o: TargetingOptions) => {
       if (wantCycle) {
         wantCycle = false;
         aim = true;
+        held = null;
         if (targets.length > 0) {
           selected = targets[(selectedIndex() + 1) % targets.length]?.el ?? null;
           chosen = true;
         }
       }
-      if (aim) aimOutline(w, targets[selectedIndex()]); // hit tests only when something changed
+      if (aim) aimOutline(w, targets[selectedIndex()], now); // hit tests only when something changed
       const previousCard = card;
       const i = selectedIndex();
       const target = i >= 0 ? targets[i] : undefined;
@@ -212,7 +266,9 @@ export const createTargeting = (o: TargetingOptions) => {
           cardFor = target.el;
         }
       }
-      const name = target ? nameOf(target) : null;
+      // The name is what E takes: the cue's word, not its element (cue step 1).
+      const name = picked?.text ? nameOfPick(picked) : target ? nameOf(target) : null;
+      hudName = name;
       const box = outlined?.box ?? null;
       const nextCard = card;
       // No computed style or range reads after rendering the HUD/outline.
@@ -236,6 +292,9 @@ export const createTargeting = (o: TargetingOptions) => {
         notice: hud.noticeShown(),
         outline: outlined,
         cue: outline.style,
+        pick: picked ? { key: picked.key, kind: picked.kind, text: picked.text } : null,
+        name: hudName,
+        cueSpent: outline.spent(),
       };
     },
     /** A short message on the HUD (it owns the screen layer's HUD): a refused grab. */

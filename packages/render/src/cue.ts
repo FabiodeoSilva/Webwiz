@@ -141,6 +141,8 @@ export type Cue = {
   setRate(rate: number): void;
   /** Moves a stopped cue on by `ms` (the lab's one step). */
   step(ms: number): void;
+  /** Its own cost since it was made: script time in its draws, ms, and the draws (the lab's cue instrument). */
+  spent(): { ms: number; draws: number };
   readonly style: CueStyle;
   destroy(): void;
 };
@@ -392,7 +394,9 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
   /** The cue's clock is the page's less the time the game didn't live (the lab's slow motion and
    *  Stop), plus its single steps: at the game's own rate it is the page's clock exactly. */
   let rate = 1, lostMs = 0, stepMs = 0;
+  let spentMs = 0, draws = 0;
   const tick = (t: number) => {
+    const began = win.performance.now();
     raf = 0;
     if (!ctx) return;
     if (seen) gap += (t - seen - gap) * 0.2;
@@ -423,6 +427,8 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     ctx.globalAlpha = alpha;
     frame(clock, dt, b);
     ctx.globalAlpha = 1;
+    spentMs += win.performance.now() - began;
+    draws++;
     raf = win.requestAnimationFrame(tick);
   };
   const run = () => { if (!raf && ctx) raf = win.requestAnimationFrame(tick); };
@@ -456,6 +462,7 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       reset();
       if (box) run();
     },
+    spent: () => ({ ms: spentMs, draws }),
     get style() { return style; },
     destroy() {
       if (raf) win.cancelAnimationFrame(raf);
