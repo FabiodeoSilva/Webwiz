@@ -49,7 +49,28 @@ export const studies=[
  ['S-curve',{Pelvis:22,Lumbar:-31,Mid:-18,Chest:35,Neck:21,Head:-18,HipN:-22,HipF:-22,ElbowN:-18,ShoulderF:-53}],
  reuse(15,'Shallow crouch',{HipN:-33,KneeN:55,AnkleN:-22,HipF:-33,KneeF:55,AnkleF:-22,Lumbar:13}),
  reuse(5),reuse(5,'Full squat',{HipN:-96,KneeN:152,AnkleN:-56,HipF:-96,KneeF:152,AnkleF:-56,Mid:15,ElbowN:-8},{squash:.6}),
- reuse(6),reuse(7),reuse(9),reuse(10,'Forward extension',{HipF:-78}),['Backward extension',{HipF:57,KneeF:14,AnkleF:-21,Mid:23,ElbowN:-34,ShoulderN:-45,ShoulderF:55}],
+ reuse(6,'Seated',{ElbowN:-77,ShoulderN:-22},{seat:1}),reuse(7),reuse(9,'High knee',{FrontPanel:0,ShoulderN:26,ElbowN:-23}),reuse(10,'Forward extension',{HipF:-78}),['Backward extension',{HipF:57,KneeF:14,AnkleF:-21,Mid:23,ElbowN:-34,ShoulderN:-45,ShoulderF:55}],
  reuse(14,'Contact'),['Passing',v5[14][2]],['Running extension',{HipN:-61,KneeN:23,AnkleN:25,HipF:47,KneeF:29,AnkleF:-32,Mid:14,Head:-9,ShoulderN:59,ElbowN:-75,ShoulderF:-72,ElbowF:-58}],
- reuse(15,'Anticipation'),['Landing',v5[15][2]],reuse(16),reuse(17),reuse(18,'Ledge hang',{ShoulderN:-146,ShoulderF:-134,ElbowN:-5,ElbowF:-6})
+ reuse(15,'Anticipation'),['Landing',v5[15][2]],reuse(16,'Crawl',{}, {shoulder:0}),reuse(17),reuse(18,'Ledge hang',{ShoulderN:-146,ShoulderF:-134,ElbowN:-5,ElbowF:-6})
 ];
+// Coordinated profile acting directions, adjustable after applying a preset.
+export const expressions=[
+ ['Neutral',0,0,0,0,0,0,0,0,0,0,0],
+ ['Happy',-8,-5,29,2,0,1,7,4,1,1,5],
+ ['Confident',9,2,31,3,-2,.78,0,1,.3,-7,5],
+ ['Curious',-12,-6,0,5,-2,.2,4,1,.35,0,-3],
+ ['Suspicious',12,6,59,-5,1,-.36,0,0,0,7,-5],
+ ['Confused',-13,-4,20,-5,2,-.57,4,2,.3,-2,7],
+ ['Worried',-14,3,4,2,-4,-.8,3,2,.15,8,4],
+ ['Frightened',-6,-9,0,4,1,-.9,13,9,.1,10,10],
+ ['Angry',14,8,37,4,2,-1,6,4,.89,-10,-9],
+ ['Exhausted',-9,4,73,0,3,-.2,5,7,.3,10,11],
+ ['Determined',14,6,26,5,-2,-.4,0,-2,.4,-8,-5],
+ ['Surprised',0,-9,0,0,-1,0,14,10,.5,6,11],
+ ['Mischievous',13,3,50,-4,2,1,3,1,.9,-11,6]
+];
+export function express(p,i){
+ const [,Brow,brow,Lid,lookX,lookY,smile,gap,Jaw,cheek,Mustache,Goatee]=expressions[i];
+ Object.assign(p.angles,{Brow,Lid,Jaw,Mustache,Goatee});
+ Object.assign(p.options??={},{brow,lookX,lookY,smile,gap,cheek,expression:i});
+}
