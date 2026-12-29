@@ -130,5 +130,7 @@ export function diagnostic(r){
   const [a,b,c,d]=[...seg[i],...seg[j]].map(n=>r[n].at);
   if(cross(a,b,c)*cross(a,b,d)<0&&cross(c,d,a)*cross(c,d,b)<0)hits.push(seg[i][0]+' × '+seg[j][0]);
  }
- return {drift, hits, mass:mass(r)};
+ const length=(name,s)=>dist(r[byId[name+s].parent].at,r[name+s].at);
+ const diff=names=>Math.max(...names.map(n=>Math.abs(length(n,'N')-length(n,'F'))));
+ return {drift,hits,mass:mass(r),armDelta:diff(['Elbow','Wrist','Palm']),legDelta:diff(['Knee','Ankle','Ball','Toe'])};
 }

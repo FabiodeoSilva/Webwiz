@@ -61,6 +61,13 @@ export function deform(r,point){
    const lid=r.Lid;
    return add(lid.at,rotate([(v[0]-290),(v[1]-279)*Math.cos((lid.d-r.Head.d)*rad)],r.Head.d));
  }
+ if(point.arm&&v[1]<695){
+   const sh=r['Shoulder'+s],el=r['Elbow'+s],t=smooth(sh.d-el.d,35,85);
+   if(t>0){
+    const corrected=add(el.at,rotate([v[0]-byId['Elbow'+s].bind[0],(v[1]-626)*(.23+.77*smooth(v[1],520,695))],el.d));
+    return mix(deform(r,{...point,arm:false}),corrected,t);
+   }
+ }
  if(point.arm&&w.length===2&&w[0][0]==='Sleeve'+s){
    const a=r['Shoulder'+s],b=r['Elbow'+s],t=w[1][1];
    const elbow=byId['Elbow'+s].bind;
@@ -114,12 +121,20 @@ export function mount(root,svg,parsePath){
    const segments=refine(parsePath(e.getAttribute('d'))).map(seg=>({c:seg.c,points:seg.p.map(q=>bind(id,q,s))}));
    paths.push({e,id,s,segments});
  }
- const thighs={};
+ const thighs={},caps={},under={},upper={};
  for(const s of ['N','F']){
    const leg=s==='N'?near:far,base=leg.querySelector('path');
    const thigh=document.createElementNS(ns,'path');
    thigh.setAttribute('fill','url(#skin)');thigh.setAttribute('stroke-width','7.4');
-   leg.prepend(thigh);thighs[s]=thigh;
+   const outline=base.cloneNode(false);
+   outline.removeAttribute('id');outline.setAttribute('fill','none');
+   const cover=thigh.cloneNode(false);cover.setAttribute('stroke','none');
+   leg.prepend(thigh,outline,cover);
+   caps[s]=cover;under[s]=outline;base.setAttribute('stroke','none');
+   const sleeve=document.createElementNS(ns,'path');
+   sleeve.setAttribute('fill','url(#robe)');
+   (s==='N'?arm:rear).prepend(sleeve);
+   upper[s]=sleeve;thighs[s]=thigh;
    base.setAttribute('stroke-linejoin','round');
  }
  function apply(r){
@@ -135,10 +150,23 @@ export function mount(root,svg,parsePath){
   }
   for(const s of ['N','F']){
    const a=r['Hip'+s].at,b=r['Knee'+s].at;
-   const n=rotate([30,0],r['Hip'+s].d),m=rotate([30,0],r['Knee'+s].d);
+   const n=rotate([30,0],r['Hip'+s].d);
    const l=add(a,n),h=sub(a,n),k=add(b,n),v=sub(b,n);
-   thighs[s].setAttribute('d','M'+l+'L'+k+'A30 30 0 0 1 '+v+'L'+h+'Z');
+   const d='M'+l+'L'+k+'A30 30 0 0 1 '+v+'L'+h+'Z';
+   thighs[s].setAttribute('d',d);caps[s].setAttribute('d',d);
+   const base=(s==='N'?near:far).querySelector('[data-slot] path');
+   const xy=q=>transform(r,'Knee'+s,add(q,[s==='N'?0:44,0]));
+   const shin='M'+xy([175,955])+'A30 30 0 0 1 '+xy([235,955])+'L'+xy([231,1038])+'L'+xy([174,1037])+'Z';
+   base.setAttribute('d',shin);under[s].setAttribute('d',shin);
+   const sh=r['Shoulder'+s],el=r['Elbow'+s],t=smooth(sh.d-el.d,35,85);
+   const armPt=(x,y)=>add(sh.at,rotate([x,y],sh.d));
+   upper[s].setAttribute('d',t===0?'': 'M'+armPt(-44,12)+'C'+armPt(-40,-51)+' '+armPt(33,-47)+' '+armPt(44,8)+'L'+armPt(57,126*t)+'Q'+armPt(7,126*t+75)+' '+armPt(-57,126*t)+'Z');
   }
  }
- return {paths,audit,apply,g,thighs};
+ function floor(){
+   return Math.max(...Array.from(g.querySelectorAll('[data-slot*="foot-"][data-slot$="-base"] path,[data-slot^="hand-"] path:first-child,[data-slot^="leg-"][data-slot$="-skin"] path:first-child'),e=>{
+    const b=e.getBBox();return b.y+b.height;
+   }));
+ }
+ return {paths,audit,apply,g,thighs,floor};
 }
