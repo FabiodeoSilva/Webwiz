@@ -96,6 +96,8 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
   let lastAirJumps = Infinity;
   let airKind: "jump" | "double" | "walljump" = "jump";
   // Cross-fades (the lab's presenter).
+  // The last cross-faded pose, before the world passes: a cross-fade starts from it, so the head's
+  // turn, the lean and the steps are applied once a frame and never baked into the next blend.
   let last: Pose | null = null;
   let from: Pose | null = null;
   let elapsed = 0;
@@ -263,6 +265,7 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
       const duration = mode === "hang" || mode === "wallslide" ? 0.035 : landTime > 0 ? 0.045 : i.contact === "ground" ? 0.1 : 0.065;
       if (from && elapsed < duration) p = worldBlend(from, p, smooth(elapsed / duration));
       else from = null;
+      last = movement.copy(p);
       // Hanging or climbing, the lab grips where it always does; his drawn feet move so his hands meet the corner.
       const gripping = (p0.id === "hang" || p0.id === "climb") && i.ledge !== null;
       const mantle = i.climb === null ? 0 : smooth(i.climb);
@@ -342,7 +345,6 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
       const returning = Math.abs(want) < Math.abs(head);
       head += (want - head) * (1 - Math.exp(-dt / (returning ? HEAD_RETURN_TAU : HEAD_TAU)));
       tiltHead(p, head + (p0.id === "run" ? RUN_CHIN_DOWN * STRENGTH : 0));
-      last = p;
       p0 = { id: p0.id, u: p0.u };
       const posed = kick ? portalKickPose(p, kick.progress, {
         z: kick.dx * facing * JAY_M_PER_PX,

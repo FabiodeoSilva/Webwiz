@@ -240,6 +240,28 @@ describe("Jay in the world", () => {
     expect(deepest).toBeGreaterThan(0.1); // he does look down at it
     expect(most).toBeLessThan(0.025); // and never turns more than about 1.4° in a frame
   });
+
+  it("pushing props, his gait flickers between walk and run: his head's turn never adds up", () => {
+    // Owner, 2026-12-29: walking into text at head height while pushing props with his feet, his head
+    // tipped back and turned over. Each change of gait cross-faded from the last drawn pose, which
+    // already held the head's turn, so every flicker turned it again.
+    const rel = (f: { pose: Record<string, readonly number[]> }) => {
+      const P = f.pose;
+      const spine = Math.atan2(P.neck_01![2]! - P.pelvis![2]!, P.neck_01![1]! - P.pelvis![1]!);
+      return Math.atan2(P.head_leaf![2]! - P.neck_01![2]!, P.head_leaf![1]! - P.neck_01![1]!) - spine;
+    };
+    const steady = createJayDriver(movement, speeds);
+    const pushing = createJayDriver(movement, speeds);
+    const look = { dx: 60, dy: -150 }; // text just ahead at head height, outlined
+    let calm = 0;
+    let worst = 0;
+    for (let n = 0; n < 120; n++) {
+      calm = rel(steady.step({ ...still, vx: 260, look }, 1 / 60));
+      // His speed jitters across the walk/run line as each prop pushes back on his feet.
+      worst = Math.max(worst, Math.abs(rel(pushing.step({ ...still, vx: n % 6 < 3 ? 260 : 120, look }, 1 / 60))));
+    }
+    expect(worst).toBeLessThan(Math.abs(calm) + 0.35); // within about 20° of the steady turn, never past it
+  });
 });
 
 describe("Jay's paths", () => {
@@ -356,7 +378,7 @@ describe("Jay's look", () => {
     const text = (t: string) => { for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } };
     for (const c of calls) text(`${c.name}(${c.args.map((a) => (typeof a === "object" && a !== null ? "obj" : String(a))).join(",")})`);
     expect(calls.length).toBeGreaterThan(100_000);
-    expect(h.toString(16)).toBe("54bafeae");
+    expect(h.toString(16)).toBe("9eecdf64"); // 2026-12-29: cross-fades start before the world passes
     // About 0.5 s alone, but it hashes some 10 million characters: under Turborepo's parallel test
     // run it took 3 s locally and 5.07 s on CI's runner (nightly of 2026-12-25), past Vitest's 5 s default.
   }, 30_000);
