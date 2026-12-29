@@ -249,6 +249,24 @@ describe("every reading resets per room (owner, 2026-12-29: 30.55 m/s carried fr
   });
 });
 
+describe("09, the frame-rate profile (P2 exit 3): where the lowest frame rate's time went", () => {
+  const census = { awake: 24, asleep: 2, contacts: 101, touching: 50, joints: 1 };
+  it("the census at the lowest frame rate carries its time per frame, and rides in the URL", () => {
+    const r = createReadings();
+    r.push(frame(0, { fps: 55, census: { ...census, solver: 1, game: 2, lab: 1, interval: 18 }, props: [] }));
+    r.push(frame(0.5, { fps: 40, census: { ...census, solver: 4.4, game: 8.6, lab: 3.2, interval: 25 }, props: [] }));
+    r.push(frame(1, { fps: 50, census: { ...census, solver: 9, game: 12, lab: 1, interval: 20 }, props: [] }));
+    const v = r.value();
+    expect(v.worst).toMatchObject({ solver: 4.4, game: 8.6, lab: 3.2, interval: 25 });
+    expect(decodeReadings(encodeReadings(new Map([["stress", v]]))).get("stress")!.worst).toMatchObject({ solver: 4.4, game: 8.6, lab: 3.2, interval: 25, awake: 24 });
+  });
+  it("a census without times (the solver alone) still reads", () => {
+    const r = createReadings();
+    r.push(frame(0, { fps: 30, census, props: [] }));
+    expect(decodeReadings(encodeReadings(new Map([["stress", r.value()]]))).get("stress")!.worst).toEqual({ ...census, bodies: 0 });
+  });
+});
+
 describe("P2 exit 2: a piece's speed is its body's, not its centre's jump", () => {
   it("a word that sheds a letter moves its centre 40 px in a step: read from the body, it is still (planted: read from where it moved, 2,400 px/s)", () => {
     const shed = (speed?: number) => {

@@ -430,6 +430,12 @@ const readingText = (id: ReadingId, r: Readings, of: Group | null = null): strin
 /** Everything a section measured, its checks' readings or not: the report's stats line, when there is one. */
 const ALL_READINGS: ReadingId[] = ["topSpeed", "jump", "airJump", "fall", "landing", "pieceSpeed", "freed", "refused", "fpsLow",
   "crouchH", "wallSlide", "wallKick", "hang", "swing", "settle", "unhooked", "landingFreed", "dropFreed", "moved", "strained", "scripts"];
+/** Where the lowest frame rate's time went, per frame (P2 exit 3): the solver, the rest of the game, and the browser and the page. */
+const worstTime = (w: { solver?: number; game?: number; lab?: number; interval?: number }) => {
+  if (w.solver === undefined || w.game === undefined || w.lab === undefined || w.interval === undefined) return null;
+  const ms = (n: number) => n.toFixed(1);
+  return tn("labReportWorstTime", ms(w.interval), ms(w.solver), ms(Math.max(0, w.game - w.solver)), ms(w.lab), ms(Math.max(0, w.interval - w.game - w.lab)));
+};
 const readingParts = (r: Readings): string[] => {
   const parts = ALL_READINGS.flatMap((id) => {
     const v = readingText(id, r);
@@ -441,6 +447,7 @@ const readingParts = (r: Readings): string[] => {
   if (r.peakLive > 0) parts.push(tn("labReportLive", r.peakLive, MAX_LIVE));
   if (r.dormantN > 0) parts.push(tn("labReportDormant", r.dormantN, (r.dormantMean ?? 0).toFixed(1), (r.dormantMax ?? 0).toFixed(1)));
   if (r.worst) parts.push(tn("labReportWorst", r.fpsLow ?? 0, r.worst.bodies, r.worst.awake, r.worst.asleep, r.worst.touching, r.worst.contacts, r.worst.joints));
+  if (r.worst) { const w = worstTime(r.worst); if (w) parts.push(w); }
   return parts;
 };
 const measuredLine = (c: Section): string[] => {
@@ -839,6 +846,7 @@ report.addEventListener("click", () => {
     `   ${t("labReportPeak")}: ${all.bodies} ${t("labMeter_bodies")} · ${all.asleep} ${t("labMeter_asleep")} · ${tn("labReportLive", all.live, MAX_LIVE)}${all.live > MAX_LIVE ? ` ${t("labReportOverCap")}` : ""}`,
     ...(all.dormantN > 0 ? [`   ${tn("labReportDormant", all.dormantN, all.dormantMean.toFixed(1), all.dormantMax.toFixed(1))}`] : []),
     ...(all.worst ? [`   ${tn("labReportWorst", all.worst.fps, all.worst.bodies, all.worst.awake, all.worst.asleep, all.worst.touching, all.worst.contacts, all.worst.joints)}`] : []),
+    ...(all.worst && worstTime(all.worst) ? [`   ${worstTime(all.worst)}`] : []),
     `   ${t("labReportSinceOpen")}: ${peak.bodies} ${t("labMeter_bodies")} · ${peak.asleep} ${t("labMeter_asleep")} · ${peak.moving} ${t("labMeter_moving")} · ${peak.words} ${t("labMeter_words")} · ${peak.drawn} ${t("labMeter_drawn")}`,
     `   ${t("labReportScreen")}: ${innerWidth}×${innerHeight} @${devicePixelRatio}×`,
     ...(speedText ? [t("labReportSpeedTest"), ...speedText.split("\n").map((l) => `   ${l}`)] : []),
@@ -1176,12 +1184,28 @@ const drawMeter = (s: ReturnType<GameInstance["status"]> | null) => {
     part(s.layer.elements, "labMeter_drawn"),
   );
 };
+/** The frame-rate profile (P2 exit 3): over the fps meter's window, the time per frame, ms, in the
+ *  solver, in all the game's work, and in the lab's own instruments; the rest is the browser's (style, layout, paint). */
+let winSolver = 0, winGame = 0, winLab = 0, lastSolverMs: number | null = null;
+let profile: { solver: number; game: number; lab: number; interval: number } | null = null;
 const sample = (now: number) => {
+  const began = performance.now();
   frames++;
-  if (now - since >= 500) { fps = Math.round(frames * 1000 / (now - since)); frames = 0; since = now; }
   const current = game();
-  if (current && !reading) {
-    const s = current.status(), p = s.props.pieces;
+  const s = current && !reading ? current.status() : null;
+  if (s) {
+    const solverMs = s.props.census?.solverMs ?? 0;
+    winSolver += lastSolverMs === null ? 0 : Math.max(0, solverMs - lastSolverMs);
+    lastSolverMs = solverMs;
+    winGame += s.perf.lastFrameMs;
+  }
+  if (now - since >= 500) {
+    fps = Math.round(frames * 1000 / (now - since));
+    profile = { solver: winSolver / frames, game: winGame / frames, lab: winLab / frames, interval: (now - since) / frames };
+    frames = 0; since = now; winSolver = 0; winGame = 0; winLab = 0;
+  }
+  if (current && s) {
+    const p = s.props.pieces;
     const scale = current.timeScale?.() ?? 1;
     frameWindow = Math.max(frameWindow, s.perf.lastFrameMs);
     if (now - frameWindowSince >= 1000) { frameWorst = frameWindow; frameWindow = 0; frameWindowSince = now; }
@@ -1203,9 +1227,11 @@ const sample = (now: number) => {
         props: shown ? loose : [],
         freed: p.freed, refused: p.aborted + s.props.capacityRefusals, fps,
         straining: s.strain.length > 0, live: p.live, frameMs: s.perf.lastFrameMs,
+        ...(shown && s.props.census ? { census: { ...s.props.census, ...(profile ?? {}) } } : {}),
       });
     }
   }
+  winLab += performance.now() - began;
   raf = requestAnimationFrame(sample);
 };
 let raf = requestAnimationFrame(sample);
@@ -1235,5 +1261,5 @@ let urlTicks = 0, readsWritten = params.get("reads") ?? "";
 begin(); // opening the private lab is the explicit summon
 drawChecks();
 update();
-const timer = window.setInterval(update, 100); // the tag and the readings keep up
+const timer = window.setInterval(() => { const began = performance.now(); update(); winLab += performance.now() - began; }, 100); // the tag and the readings keep up
 window.addEventListener("pagehide", () => { window.clearInterval(timer); cancelAnimationFrame(raf); }, { once: true });

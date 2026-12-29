@@ -202,6 +202,20 @@ describe("B2: a hanging word sheds a letter (L3)", () => {
   });
 });
 
+describe("the frame profile's census", () => {
+  it("counts bodies awake and asleep, contacts and joints", () => {
+    const p = word();
+    const before = p.census();
+    expect(before.joints).toBe(0);
+    p.strike(fromRight(700, 1), open);
+    p.step(open);
+    const after = p.census();
+    expect(after.joints).toBe(1); // the hinge
+    expect(after.awake).toBeGreaterThanOrEqual(1); // the hanging word, swinging
+    expect(after.contacts).toBeGreaterThanOrEqual(after.touching);
+  });
+});
+
 describe("B2: the hinge's stops (owner, 2026-12-29: a hinge swung 367°)", () => {
   const LIMIT = (170 * Math.PI) / 180;
   /** Turned about its pivot to `angle`: the word's centre half its length from the pivot, along it. */

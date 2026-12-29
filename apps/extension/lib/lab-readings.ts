@@ -24,7 +24,8 @@ export type Sample = {
   /** The solver now (physics preview): bodies awake and asleep, contacts, touching contacts and joints. */
   census?: Census | null;
 };
-export type Census = { awake: number; asleep: number; contacts: number; touching: number; joints: number };
+/** The solver at one frame, and the time per frame around it, ms: in the solver's steps, in all the game's work (solver included), in the lab's own instruments, and from one frame to the next. */
+export type Census = { awake: number; asleep: number; contacts: number; touching: number; joints: number; solver?: number; game?: number; lab?: number; interval?: number };
 /**
  * One loose prop: where it is, and what the game says of it. `from`: the specimen it came from
  * (the lab works it out from where it was first seen, or passes it); `swing`: how far it has turned
@@ -400,20 +401,23 @@ const FIELDS = ["topSpeed", "jump", "jumps", "fall", "landing", "pieceSpeed", "f
   "latinN", "latinMin", "arabicN", "arabicMin", "cjkN", "cjkMin",
   // Readings part 4 (owner, 2026-12-29): an older URL without these still reads, with them unmeasured.
   "airJump", "airEarly", "pieceMass", "pieceStruck", "strained", "dropFreed", "dormantN", "dormantMean", "dormantMax",
-  "peakBodies", "peakAsleep", "peakLive", "frameMs", "worstBodies", "worstAwake", "worstAsleep", "worstContacts", "worstTouching", "worstJoints"] as const;
+  "peakBodies", "peakAsleep", "peakLive", "frameMs", "worstBodies", "worstAwake", "worstAsleep", "worstContacts", "worstTouching", "worstJoints",
+  // The frame-rate profile (P2 exit 3): where the worst frame's time went.
+  "worstSolver", "worstGame", "worstLab", "worstInterval"] as const;
 const NULLABLE = new Set<string>(["jump", "fall", "landing", "fpsLow", "crouchH", "wallKick", "hang", "settle", "landingFreed", "latinMin", "arabicMin", "cjkMin",
-  "airJump", "pieceMass", "pieceStruck", "dropFreed", "dormantMean", "dormantMax", "worstBodies", "worstAwake", "worstAsleep", "worstContacts", "worstTouching", "worstJoints"]);
+  "airJump", "pieceMass", "pieceStruck", "dropFreed", "dormantMean", "dormantMax", "worstBodies", "worstAwake", "worstAsleep", "worstContacts", "worstTouching", "worstJoints",
+  "worstSolver", "worstGame", "worstLab", "worstInterval"]);
 /** The fields an older URL had (part 3). */
 const FIELDS_V3 = 24;
 type Flat = Record<(typeof FIELDS)[number], number | null>;
-const WORST = /^worst(Bodies|Awake|Asleep|Contacts|Touching|Joints)$/;
+const WORST = /^worst(Bodies|Awake|Asleep|Contacts|Touching|Joints|Solver|Game|Lab|Interval)$/;
 const worstKey = (m: string) => (m[0]!.toLowerCase() + m.slice(1)) as keyof NonNullable<Readings["worst"]>;
 const flat = (r: Readings): Flat => {
   const out: Record<string, number | null> = {};
   for (const f of FIELDS) {
     const m = /^(latin|arabic|cjk)(N|Min)$/.exec(f), w = WORST.exec(f);
     out[f] = m ? (m[2] === "N" ? r.scripts[m[1] as "latin"].n : r.scripts[m[1] as "latin"].min)
-      : w ? (r.worst ? r.worst[worstKey(w[1]!)] : null)
+      : w ? (r.worst ? (r.worst[worstKey(w[1]!)] ?? null) : null)
       : (r[f as keyof Readings] as number | null);
   }
   return out as Flat;
@@ -428,7 +432,7 @@ const unflat = (x: Flat): Readings => {
     else if (m[2] === "N") (r.scripts as Readings["scripts"])[m[1] as "latin"].n = x[f] ?? 0;
     else (r.scripts as Readings["scripts"])[m[1] as "latin"].min = x[f];
   }
-  r.worst = Object.keys(worst).length === 6 ? worst : null;
+  r.worst = ["bodies", "awake", "asleep", "contacts", "touching", "joints"].every((k) => k in worst) ? worst : null;
   return r as unknown as Readings;
 };
 const measured = (r: Readings) => Object.entries(flat(r)).some(([f, n]) => n !== null && (NULLABLE.has(f) || n > 0));
