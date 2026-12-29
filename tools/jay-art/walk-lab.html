@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jay / The walk lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f2ea;color:#142e36;font:15px system-ui;accent-color:#006856}
+main{width:min(1180px,96%);margin:26px auto}header,nav,section,footer,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer{justify-content:space-between}h1{font:normal clamp(30px,4vw,46px) Georgia;margin:4px 0}
+small,output,footer{font:600 12px monospace;letter-spacing:.06em}small{color:#006856}
+button,select{font:inherit;font-weight:550;color:inherit;border:1px solid #b2bdb9;background:#fffef8;padding:9px 12px;border-radius:8px;cursor:pointer}
+button:hover,select:hover{border-color:#006856}button[aria-pressed=true],#play{background:#103b3c;color:white;border-color:#103b3c}
+nav{gap:6px}canvas{display:block;width:100%;border-radius:14px;margin:15px 0;background:#fffef9;border:1px solid #d4d8d0}
+section{padding:15px 0;border-top:1px solid #ccd3cd}label{display:inline-flex;align-items:center;gap:6px}
+input{cursor:pointer}input[type=checkbox]{width:17px;height:17px}#phase{flex:1;min-width:110px}#play{min-width:76px}
+#controls{justify-content:space-between}#controls output{width:4.5em}footer{font-weight:400;letter-spacing:0;line-height:1.5;color:#496466}
+@media(max-width:720px){main{margin-top:12px}button,select{font-size:13px;padding:7px}section{gap:7px}#phase{order:5;flex-basis:100%}#controls label{width:100%}#controls input{flex:1}}
+</style></head><body><main>
+<header><div><small>WEBWIZ &nbsp; / &nbsp; MOTION STUDY 02</small><h1>The walk lab</h1></div>
+<nav aria-label="Walk selection"><button data-style="neutral">Neutral</button><button data-style="curious">Curious</button><button data-style="confident">Confident</button><button data-style="playful">Playful</button></nav></header>
+<div class="row" style="margin-top:10px">
+<select id="layout" aria-label="Layout"><option value="pair">V1 versus V2</option><option value="all">All four walks</option><option value="solo">Solo</option></select>
+<select id="model" aria-label="Character"><option value="rig">Skeleton</option><option value="art">Dressed Jay</option></select>
+<select id="angle" aria-label="Camera"><option value="0">Profile</option><option value="0.785398">Three-quarter</option><option value="1.570796">Front</option></select>
+<button id="mirror" aria-pressed="false">Mirror</button>
+<label><input id="blind" type="checkbox">Hide names</label></div>
+<canvas width="1800" height="810" aria-label="Animated comparison of Jay's walks"></canvas>
+<section><button id="play">Pause</button><button id="prev" aria-label="Previous sample">−1</button><button id="next" aria-label="Next sample">+1</button>
+<input type="range" min="0" max="119" step="1" id="phase" value="0" aria-label="Walk cycle sample"><output id="frame"></output>
+<select id="rate" aria-label="Playback rate"><option value="0.125">⅛ speed</option><option value="0.25">¼ speed</option><option value="0.5">½ speed</option><option value="1" selected>Real time</option><option value="1.5">1.5×</option></select></section>
+<section id="controls"><label>Walk speed <input id="pace" type="range" min="0.65" max="2.15" step=".05" value="1.45"><output id="velocity"></output></label>
+<label>Personality <input id="amount" type="range" min="0" max="135" value="100"><output id="intensity"></output></label>
+<label><input id="onion" type="checkbox">Onion skin</label>
+<label><input id="paths" type="checkbox">Trails</label>
+<label><input id="com" type="checkbox">Mass center</label>
+<label><input id="feet" type="checkbox" checked>Contacts</label></section>
+<footer><span id="note"></span><span>Space to play · Arrows to step · 120 samples per stride</span></footer>
+</main>
+<script type="module">
+/*GAME*/
+const $ = id => document.getElementById(id);
+const canvas = document.querySelector("canvas"), c = canvas.getContext("2d");
+const styles = ["neutral","curious","confident","playful"];
+const names = {v1:"V1   /   Scholar",neutral:"Neutral",curious:"Curious",confident:"Confident",playful:"Playful"};
+const colors = {v1:"#68768d",neutral:"#355978",curious:"#087869",confident:"#a34523",playful:"#7842a3"};
+const rig = skeleton.makeRig(data), movement = motion.makeMovement(rig), walkPose = walk.makeWalk(rig);
+const art = look.readJayArt(window,svg), rest = driver.jayRest(movement);
+const puppets = Array.from({length:4},()=>look.createJayLook(document.createElement("div"),art,rest));
+const buttons = document.querySelectorAll("[data-style]");
+let selected="curious", direction=1, phase=0, seconds=0, speed=1.45, lean=0;
+let dirty=true;
+document.addEventListener("input",()=>dirty=true);
+document.addEventListener("click",()=>dirty=true);
+let playing=!matchMedia("(prefers-reduced-motion: reduce)").matches, last=0;
+function select(style){
+  selected=style;
+  buttons.forEach(b=>b.setAttribute("aria-pressed",String(style===b.dataset.style)));
+}
+buttons.forEach(b=>b.onclick=()=>{select(b.dataset.style);if($("layout").value==="all")$("layout").value="solo"});
+function pause(value){playing=!value;$("play").textContent=playing?"Pause":"Play"}
+function seek(frame){dirty=true;pause(true);phase=skeleton.mod(frame,120)/120;seconds=phase*1.4/speed;lean=0}
+$("prev").onclick=()=>seek(Math.round(phase*120)-1);
+$("next").onclick=()=>seek(Math.round(phase*120)+1);
+$("phase").oninput=()=>seek(+$("phase").value);
+$("play").onclick=()=>pause(playing);
+$("mirror").onclick=()=>{direction*=-1;$("mirror").setAttribute("aria-pressed",String(direction<0))};
+$("model").onchange=()=>{const dressed=$("model").value==="art";$("angle").disabled=dressed;if(dressed)$("angle").value="0"};
+window.addEventListener("keydown",e=>{
+  if(["BUTTON","INPUT","SELECT"].includes(e.target.tagName))return;
+  if(e.code==="Space"){e.preventDefault();pause(playing)}
+  if(e.key==="ArrowRight")$("next").click();
+  if(e.key==="ArrowLeft")$("prev").click();
+});
+select(selected);pause(!playing);
+function dot([x,y],r,color){c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,7);c.fill()}
+function path(list,w,color){
+  c.beginPath();c.strokeStyle=color;c.lineWidth=w;c.lineCap="round";c.lineJoin="round";
+  list.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.stroke();
+}
+function text(str,x,y,size,col,bold=600){
+  c.textAlign="center";c.fillStyle=col;c.font=bold+" "+size+"px system-ui, sans-serif";c.fillText(str,x,y);
+}
+// Approximate segment mass weights. Display in rig space, never used for gameplay.
+function center(p){
+  const v=[0,0,0];
+  const include=(a,b,w)=>v.forEach((_,i)=>v[i]+=w*(p[a][i]+p[b][i])/2);
+  include("pelvis","neck_01",.50);include("Head","head_leaf",.08);
+  for(const s of ["_l","_r"]){
+    include("thigh"+s,"calf"+s,.1);include("calf"+s,"foot"+s,.05);
+    include("foot"+s,"ball"+s,.01);include("upperarm"+s,"lowerarm"+s,.03);include("lowerarm"+s,"hand"+s,.02);
+  }
+  return v;
+}
+function panel(id,index,width,dt){
+  const dressed=$("model").value==="art", angle=+$("angle").value;
+  const col=$("blind").checked?"#355978":colors[id], floor=383, scale=dressed?84:166, cx=width*(index+.5);
+  const point=([x,y,z])=>[direction*(z*Math.cos(angle)+x*Math.sin(angle))*scale,floor-y*scale];
+  const sample=delta=>{
+    const u=skeleton.mod(phase+delta);
+    const p=id==="v1"?scholar(movement,motion,u):walkPose(u,{style:id,intensity:+$("amount").value/100},speed/1.45,seconds+delta*1.4/speed);
+    motion.leanUpper(p,lean);
+    return p;
+  };
+  const p=sample(0);
+  c.save();c.translate(cx,0);
+  c.beginPath();c.rect(-width/2,0,width,450);c.clip();
+  text($("blind").checked?String.fromCharCode(65+index):names[id],0,33,20,col);
+  const limit=width/2-16;
+  path([[-limit,floor],[limit,floor]],1.5,"#9eb3af");
+  for(let i=-32;i<34;i++){
+    const x=(i/10-phase)*1.4*scale*direction*Math.cos(angle);
+    if(Math.abs(x)<limit&&angle<1.55)path([[x,floor+2],[x,floor+(i%5===0?12:7)]],1.2,"#aabbba");
+  }
+  const skeletonDraw=(pose,ghost)=>{
+    const pts=skeleton.JOINTS.map(n=>point(pose[n]));
+    const ink="#18343c", far="#779398";
+    for(const group of ["r","body","l"]){
+      const hue=group==="r"?far:group==="l"?col:ink;
+      skeleton.JOINTS.forEach((n,i)=>{
+        if(i<2||(n.endsWith("_r")?"r":n.endsWith("_l")?"l":"body")!==group)return;
+        const a=pts[data.bones[i].parent],b=pts[i];
+        path([a,b],ghost?3:group==="body"?10:8,hue);
+        if(!ghost){dot(b,4.5,hue);dot(b,1.7,"#fffef9")}
+      });
+      if(group!=="body"&&id!=="v1"){
+        const b=pose["ball_"+group],h=walk.walkFoot(phase+ghost,group).heel;
+        const heel=point([b[0],b[1]-.19*Math.sin(h),b[2]-.19*Math.cos(h)]);
+        path([point(pose["foot_"+group]),heel,point(b)],ghost?2:4,hue);
+      }
+    }
+    const head=point(pose.Head),top=point(pose.head_leaf);
+    const mid=head.map((x,i)=>(x+top[i])/2);
+    dot(mid,21,ink);dot(mid,17,"#fffef9");
+    const tilt=Math.atan2(top[0]-head[0],head[1]-top[1]);
+    c.save();c.translate(...mid);c.rotate(tilt);
+    for(const eye of [-1,1])if(eye===1||angle>0.5)dot([direction*12*Math.cos(angle)+eye*6*Math.sin(angle),-2],2.6,col);
+    c.restore();
+  };
+  if($("onion").checked){
+    for(const d of [-.125,-.0625,.0625,.125]){
+      c.globalAlpha=Math.abs(d)>.1?.09:.2;skeletonDraw(sample(d),d);
+    }c.globalAlpha=1;
+  }
+  if(dressed){
+    const actor=puppets[index];
+    actor.draw(p,direction,"walk",dt);
+    c.save();c.scale(direction,1);
+    const h=scale*driver.JAY_M_PER_PX*1440*look.JAY_PX_PER_UNIT;
+    c.drawImage(actor.el,-h*620/1440,floor-h*1350/1440,h*1240/1440,h);c.restore();
+  }else skeletonDraw(p,0);
+  if($("paths").checked){
+    const past=Array.from({length:41},(_,i)=>sample((i-40)/80));
+    for(const [j,color] of [["hand_l","#e06a2b"],["ball_l","#176aaf"],["head_leaf","#935fbd"]]){
+      const line=past.map(q=>point(q[j]));path(line,2.5,color);dot(line[40],4,color);
+    }
+  }
+  if($("com").checked){
+    const v=point(center(p));c.setLineDash([4,4]);path([v,[v[0],floor]],2,"#b04525");c.setLineDash([]);
+    dot(v,9,"white");dot(v,6,"#c74422");dot([v[0],floor],4,"#c74422");
+  }
+  if($("feet").checked)for(const s of ["l","r"]){
+    const b=p["ball_"+s],f=walk.walkFoot(phase,s);
+    const planted=id==="v1"?b[1]<.001:f.planted;
+    const heel=id!=="v1"&&f.heelOnly;
+    const color=planted?"#006451":"#738580";
+    const x=point([b[0],0,b[2]-(heel ? walk.heelLength*Math.cos(f.heel) : 0)])[0];
+    if(planted)path([[x-9,floor],[x+9,floor]],5,color);
+    text(s.toUpperCase()+"  "+(!planted?"swing":heel?"heel":f.t>.45?"toe":"flat"),s==="l"?-49:49,427,14,color);
+  }
+  c.restore();
+}
+function paint(dt){
+  const ids=$("layout").value==="all"?styles:$("layout").value==="pair"?["v1",selected]:[selected];
+  c.setTransform(1.8,0,0,1.8,0,0);c.fillStyle="#fffef9";c.fillRect(0,0,1000,450);
+  ids.forEach((id,i)=>{if(i)path([[1000*i/ids.length,16],[1000*i/ids.length,432]],1,"#dbe1d9");panel(id,i,1000/ids.length,dt)});
+  $("phase").value=Math.floor(phase*120+1e-7);
+  $("frame").textContent=String(Math.floor(phase*120+1e-7)+1).padStart(3,"0")+" / 120";
+  $("velocity").textContent=speed.toFixed(2)+" m/s";$("intensity").textContent=$("amount").value+"%";
+  $("note").textContent=[$("model").value==="art"?"Profile art · overlays use rig coordinates":"28 joints", $("com").checked?"Estimated mass center":"", $("paths").checked?"Orange hand · blue foot · purple head":""].filter(Boolean).join("  /  ");
+}
+function tick(now){
+  const dt=playing&&last?Math.min(.08,(now-last)/1000)*Number($("rate").value):0;
+  last=now;
+  if(!playing&&!dirty){requestAnimationFrame(tick);return}
+  dirty=false;
+  const target=Number($("pace").value);
+  const dv=playing?Math.sign(target-speed)*Math.min(Math.abs(target-speed),dt*3):target-speed;
+  speed+=dv;
+  lean=dt?lean+(dv/dt*.044-lean)*(1-Math.exp(-dt/.12)):0;
+  phase=skeleton.mod(phase+dt*speed/1.4);seconds+=dt;
+  paint(dt);requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script></body></html>

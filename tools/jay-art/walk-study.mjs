@@ -10,10 +10,12 @@ const skeleton = uri(source("skeleton"));
 const motion = uri(source("motion").replace('"./skeleton.js"', JSON.stringify(skeleton)));
 const data = JSON.parse(read("../../apps/extension/assets/jay/clips.json"));
 const { makeRig, JOINTS, len } = await import(skeleton);
-const { makeMovement, GAITS } = await import(motion);
+import { scholar } from "./scholar.mjs";
+const api = await import(motion);
+const { makeMovement, GAITS } = api;
 const movement = makeMovement(makeRig(data));
 assert.deepEqual(data.joints, JOINTS);
-const walk = (u, value) => movement.contacts(movement.pose("walk", u, 0, value), "walk", u, { ground: true });
+const walk = (u, value) => value ? scholar(movement, api, u) : movement.contacts(movement.pose("walk", u, 0, value), "walk", u, { ground: true });
 const first = walk(0, 0.75);
 for (let i = 0; i <= 480; i++) {
   const u = i / 480;
@@ -41,7 +43,8 @@ for (let i = 0; i <= 480; i++) {
 console.log("481 walk samples passed");
 if (process.argv[2]) {
   writeFileSync(process.argv[2], read("walk-study.html")
+    .replace("/*SCHOLAR*/", () => read("scholar.mjs").replace("export const", "const"))
     .replace('"JAY_SKELETON"', JSON.stringify(skeleton))
-    .replace('"JAY_MOTION"', JSON.stringify(motion))
+    .replaceAll('"JAY_MOTION"', JSON.stringify(motion))
     .replace("/*CLIPS*/null", JSON.stringify(data)));
 }

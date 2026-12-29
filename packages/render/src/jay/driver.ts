@@ -2,6 +2,7 @@
 // it, the gait phase by distance travelled, and the lab's short cross-fades at changes (ported
 // from the movement lab 03.1's posePlan / desiredPose / presenter). Presentation memory only:
 // nothing here feeds back into the sim. Pure: time arrives as dt.
+import { heelLength, walkFoot, makeWalk, type WalkSettings } from "./walk.js";
 import { portalKickPose, footHeight, GAITS, isGait, leanUpper, shiftFoot, sinkBody, tiltHead, worldBlend, type MotionId, type Movement, type Surroundings } from "./motion.js";
 import { clamp, lerp, mod, smooth, JOINTS, type Pose, type Vec3 } from "./skeleton.js";
 
@@ -76,7 +77,8 @@ export type JayFrame = { pose: Pose; facing: -1 | 1; motion: MotionId | "kick"; 
 export const jayRest = (movement: Movement): Pose =>
   movement.contacts(movement.pose("idle", 0, 0, 0.75), "idle", 0, { ground: true, ledge: null, wallZ: null, floorBelow: null });
 
-export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => {
+export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds, walkSettings: WalkSettings = {}) => {
+  const walk = makeWalk(movement.rig);
   const STRENGTH = 0.75;
   let time = 0;
   let mode: MotionId = "idle";
@@ -232,7 +234,7 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
       let p0 = landTime > 0 && mode === "jump" && i.contact === "ground" ? { id: "jump" as MotionId, u: 0.79 + 0.21 * (1 - landTime / landDur) } : plan(i);
       let p: Pose;
       if (p0.id === "walk") {
-        const gaitPose = movement.pose("walk", p0.u, time, STRENGTH);
+        const gaitPose = walk(p0.u, walkSettings, v / GAITS.walk.speed, time);
         p = v < 0.65 ? worldBlend(movement.pose("idle", mod(time / 4.8), time, STRENGTH), gaitPose, smooth(v / 0.65)) : gaitPose;
       } else if (p0.id === "run" || p0.id === "sprint") {
         const rig = movement.rig;
@@ -280,7 +282,9 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
         wallZ: i.contact === "wall" ? (i.width === undefined ? 0.3 : (i.width / 2 + 2) * JAY_M_PER_PX) : null,
         floorBelow: below,
       };
-      p = movement.contacts(p, p0.id, p0.u, world);
+      // V2 already solved the heel and toe contacts. Running the legacy
+      // ball-only solver here would overwrite the new ankle trajectories.
+      if (p0.id !== "walk") p = movement.contacts(p, p0.id, p0.u, world);
       if (i.climb !== null && i.climb > 0.88) {
         p = worldBlend(p, movement.contacts(movement.pose("idle", 0, time, STRENGTH), "idle", 0, { ...world, ledge: null, ground: true }), smooth((i.climb - 0.88) / 0.12));
       }
@@ -295,7 +299,7 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
         // Each foot on what's under it: a step down past an edge or into a hole, up onto a tilted prop.
         const steps = (["l", "r"] as const).map((s) => {
           const g = floorAt(p[`ball_${s}`][2]);
-          const h = footHeight(p, s);
+          const h = footHeight(p, s) - (p0.id === "walk" ? heelLength * Math.sin(walkFoot(p0.u, s).heel) : 0);
           const to = g === null ? -STEP_DOWN : clamp(g, -STEP_DOWN, STEP_UP);
           const stance = 1 - smooth((h - 0.015) / 0.09);
           const target = to < 0 ? to * stance : Math.max(0, to - h);

@@ -5,6 +5,7 @@
 // one small canvas in our document layer (ADR-007's canvas tile): one element against the budget,
 // never page HTML. Joint angles come from the lab skeleton projected onto his profile (z forward, y up).
 import { JAY_HEIGHT_PX, JAY_M_PER_PX } from "./driver.js";
+import { heelLength } from "./walk.js";
 import { PORTAL_KICK } from "./motion.js";
 import { clamp, type Pose, type Side } from "./skeleton.js";
 
@@ -669,6 +670,12 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
       }
       rig.pin = facing > 0; // the star pin is on his hat's right side only
       const m = measure(pose);
+      // The slipper is drawn from its lowest point. During the V2 heel
+      // rocker the ball is above the floor while the heel is still down.
+      if (motion === "walk") for (const s of ["l", "r"] as const) {
+        const foot = m.foot[s];
+        foot.low -= heelLength * Math.sin(Math.max(0, -foot.toe));
+      }
       const hipX = (m.pelvis[0] - r.pelvis[0]) * scale;
       const bob = -(m.pelvis[1] - r.pelvis[1]) * scale;
       const lean = soft(wrap(m.spine - r.spine) * DEG, 15, 0.4);

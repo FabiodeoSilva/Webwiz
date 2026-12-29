@@ -20,6 +20,8 @@ input{flex:1;min-width:95px;accent-color:#b04a28}footer{margin-top:22px;border-t
 <footer><span>28 JOINTS &nbsp; / &nbsp; SIDE VIEW</span><span>QUATERNIUS × KINEMIQ &nbsp; · &nbsp; CC0</span></footer></main>
 <script type="module">
 import { makeRig, JOINTS } from "JAY_SKELETON";
+/*SCHOLAR*/
+import * as api from "JAY_MOTION";
 import { makeMovement, GAITS } from "JAY_MOTION";
 const data = /*CLIPS*/null;
 const rig = makeRig(data), motion = makeMovement(rig);
@@ -76,7 +78,7 @@ function frame(now){
   if(id==="walk"){
     line([420,30],[420,375],1,"#e5e3db");
     draw(210,pose(0),"Base gait","#274d64");
-    draw(630,pose(.75),"Scholar walk","#b44923");
+    draw(630,scholar(motion,api,u),"Scholar walk","#b44923");
   }else draw(420,pose(0),id==="run"?"Run reference":"Idle reference","#274d64");
   requestAnimationFrame(frame);
 }
