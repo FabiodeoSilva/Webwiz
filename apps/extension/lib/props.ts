@@ -178,7 +178,12 @@ export const createProps = (o: PropsOptions) => {
       }
       host.retireBefore(wizard);
       host.dormancyBefore(wizard);
-      if (host.props.size > 0 || (host.pieces !== null && host.pieces.count() > 0)) host.physics.step(host.gate());
+      if (host.props.size > 0 || (host.pieces !== null && host.pieces.count() > 0)) {
+        // The lab's frame profile (physics preview): how much of a frame the solver takes.
+        const t0 = __PHYSICS_PREVIEW__ ? performance.now() : 0;
+        host.physics.step(host.gate());
+        if (__PHYSICS_PREVIEW__) host.solverMs += performance.now() - t0;
+      }
       host.absorb();
       host.retireAfter(wizard);
       host.dormancyAfter(wizard);
@@ -427,6 +432,7 @@ export const createProps = (o: PropsOptions) => {
           look: p.piece ? (p.snapshot.kind === "image" ? "image" : "text") : p.view === null ? null : "imageSrc" in host.lookOf(p) ? "image" : "text",
         };
       }),
+      census: __PHYSICS_PREVIEW__ && host.physics ? { ...host.physics.census(), solverMs: host.solverMs } : null,
       releaseFailures: host.releaseFailures,
       capacityRefusals: host.capacityRefusals,
       containmentEnabled: __PHYSICS_PREVIEW__ && o.containmentFrames === true,

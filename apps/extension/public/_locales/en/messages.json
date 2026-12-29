@@ -1246,5 +1246,6 @@
   "labReportOverCap": {"message": "(over the cap)"},
   "labReportDormant": {"message": "$1 pieces went dormant, $2 s after coming loose on average, $3 s at most"},
   "labReportWorst": {"message": "at $1 fps: $2 bodies, $3 awake, $4 asleep, $5 of $6 contacts touching, $7 joints"},
+  "labReportWorstTime": {"message": "$1 ms a frame: $2 ms in the solver, $3 ms in the rest of the game, $4 ms in the lab's own instruments, $5 ms in the browser (style, layout, paint)"},
   "labReportSinceOpen": {"message": "meter since this page opened"}
 }

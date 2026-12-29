@@ -158,6 +158,21 @@ export const createPhysics = (opts: PhysicsOptions & { glove?: (host: Host) => G
     pieceCount: () => ({ atoms: host.attachedAtomCount(), attached: [...host.compounds.values()].filter((c) => !c.loose).length, loose: [...host.compounds.values()].filter((c) => c.loose).length + host.dormantCompounds().length }),
     /** What happened to the live words since the last call, in order (and forgets it). */
     takeEvents: (): PieceEvent[] => host.pieceEvents.splice(0),
+    /**
+     * One step's cost, counted (the lab's frame profile, owner 2026-12-29): the solver's bodies awake
+     * and asleep (statics apart), its contacts and how many of them touch, and its joints.
+     */
+    census: (): { awake: number; asleep: number; statics: number; contacts: number; touching: number; joints: number } => {
+      let awake = 0, asleep = 0, statics = 0, contacts = 0, touching = 0, joints = 0;
+      for (let b = host.world.getBodyList(); b; b = b.getNext()) {
+        if (b.isStatic()) statics++;
+        else if (b.isAwake()) awake++;
+        else asleep++;
+      }
+      for (let c = host.world.getContactList(); c; c = c.getNext()) { contacts++; if (c.isTouching()) touching++; }
+      for (let j = host.world.getJointList(); j; j = j.getNext()) joints++;
+      return { awake, asleep, statics, contacts, touching, joints };
+    },
     /** How many dynamic or carried bodies there are (props and loose pieces). */
     propCount: (): number => host.props.size,
     /** Every prop, in id order. */

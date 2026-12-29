@@ -658,7 +658,7 @@ test("the lab's glove as a hand (G2): a press takes what's loose, the drag carri
 });
 
 // Readings part 4 (owner, 2026-12-29): the instruments read their own targets, in the real lab.
-test("readings part 4: the fastest letter in 04; the cap in the stats", async ({ context, serviceWorker }, info) => {
+test("readings part 4: the fastest letter in 04; the solver and the frame's time at the lowest frame rate; the cap in the stats", async ({ context, serviceWorker }, info) => {
   test.setTimeout(90_000);
   const page = await context.newPage();
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -685,7 +685,7 @@ test("readings part 4: the fastest letter in 04; the cap in the stats", async ({
   info.annotations.push({ type: "04 check", description: fastest }, { type: "04 measured", description: measured });
   expect(measured).toMatch(/fastest piece \d+\.\d\d m\/s/);
 
-  // 09: break as much as he can for a while, then let it settle: the cap.
+  // 09: break as much as he can for a while, then let it settle: the profile at the lowest frame rate, the cap.
   await open("stress");
   for (let i = 0; i < 40; i++) {
     await page.keyboard.down(i % 16 < 8 ? "d" : "a"); await page.waitForTimeout(140); await page.keyboard.up(i % 16 < 8 ? "d" : "a");
@@ -700,4 +700,5 @@ test("readings part 4: the fastest letter in 04; the cap in the stats", async ({
   const s9 = /\n09 [^\n]*\n(?:[^\n]*\n)*? {3}measured: ([^\n]*)/.exec(text)?.[1] ?? "";
   info.annotations.push({ type: "09 loose after breaking", description: String(loose) }, { type: "09 measured", description: s9 }, { type: "stats", description: stats.split("\n").slice(0, 8).join(" | ") });
   expect(stats).toMatch(/most live words \d+ of 60/);
+  expect(s9).toMatch(/at \d+ fps: \d+ bodies, \d+ awake, \d+ asleep, \d+ of \d+ contacts touching, \d+ joints · [\d.]+ ms a frame: [\d.]+ ms in the solver, [\d.]+ ms in the rest of the game, [\d.]+ ms in the lab's own instruments, [\d.]+ ms in the browser/);
 });

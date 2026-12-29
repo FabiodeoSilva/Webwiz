@@ -201,3 +201,17 @@ describe("B2: a hanging word sheds a letter (L3)", () => {
     expect(Math.hypot(a.x - h!.x, a.y - (h!.y + 5))).toBeLessThan(3);
   });
 });
+
+describe("the frame profile's census", () => {
+  it("counts bodies awake and asleep, contacts and joints", () => {
+    const p = word();
+    const before = p.census();
+    expect(before.joints).toBe(0);
+    p.strike(fromRight(700, 1), open);
+    p.step(open);
+    const after = p.census();
+    expect(after.joints).toBe(1); // the hinge
+    expect(after.awake).toBeGreaterThanOrEqual(1); // the hanging word, swinging
+    expect(after.contacts).toBeGreaterThanOrEqual(after.touching);
+  });
+});
