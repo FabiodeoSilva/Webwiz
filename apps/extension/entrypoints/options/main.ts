@@ -1,12 +1,14 @@
 import { browser } from "wxt/browser";
 import articleHtml from "virtual:lab-article";
 import { JAY_HEIGHT_PX, type CameraTuning, type CueStyle } from "@webwiz/render";
-import { DEFAULT_TUNING, type PlatformDensity, type Tuning } from "@webwiz/content";
+import { DEFAULT_PIECE_PHYSICS, DEFAULT_TUNING, type PlatformDensity, type Tuning } from "@webwiz/content";
+/** The game's cap on live (attached) words: the stats say whether it held. */
+const MAX_LIVE = DEFAULT_PIECE_PHYSICS.maxPieces;
 import { startGame } from "../../lib/game";
 import { GAME_INSTANCE_KEY, type GameInstance } from "../../lib/game-instance";
 import { mountGlove } from "./glove";
 import { createLabBridge } from "../../lib/lab-bridge";
-import { suggest } from "../../lib/lab-verdict";
+import { groupOf, suggest, type Group } from "../../lib/lab-verdict";
 import { CHAMBERS, JAY_START, ROOM, checksOf, expected, expectedPx, hypothesisOf, renderWalk, roomHeight, roomNumber, sectionAt, sectionX, walkWidth, type ChamberId, type ReadingId } from "../../lib/lab-chambers";
 import { mountArticle } from "../../lib/lab-article";
 import { renderMoon, renderSky } from "../../lib/lab-sky";
@@ -17,7 +19,8 @@ import { runSpeedTest, speedReport, speedVerdict } from "./speed-test";
 import { createRoomScale } from "../../lib/lab-measure";
 import { createLabSettings, pxPerMetreFor } from "../../lib/lab-settings";
 import { ENTRIES, SHEET, settingDefs, shown, type Entry } from "../../lib/lab-catalogue";
-import { archive, createReadings, decodeEarlier, decodeReadings, decodeTries, encodeEarlier, encodeReadings, encodeTries, type Earlier, type Readings } from "../../lib/lab-readings";
+import { archive, createReadings, decodeEarlier, decodeReadings, decodeTargets, decodeTries, encodeEarlier, encodeReadings, encodeTargets, encodeTries, type Box as ReadingBox, type Earlier, type Readings } from "../../lib/lab-readings";
+import { wordsByScript } from "../../lib/script";
 
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const t = (key: string) => browser.i18n.getMessage(key as never) || key;
@@ -71,6 +74,7 @@ const writeUrl = () => {
   if (reads) url.searchParams.set("reads", reads); else url.searchParams.delete("reads");
   if (earlierParam()) url.searchParams.set("earlier", earlierParam()); else url.searchParams.delete("earlier");
   if (triesParam()) url.searchParams.set("tries", triesParam()); else url.searchParams.delete("tries");
+  if (targetsParam()) url.searchParams.set("targets", targetsParam()); else url.searchParams.delete("targets");
   history.replaceState(null, "", url.href);
 };
 document.documentElement.classList.toggle("quiet", settings.value("quiet") === "on");
@@ -340,8 +344,30 @@ const judgedIn = (c: Section) => checksOf(c).filter((_, i) => verdictOf(c, i) !=
 
 // The readings (owner, 2026-12-27: "the report writes itself"): each section keeps its own, from
 // what the game reports every frame while Jay is in it.
-const recorders = new Map<ChamberId, ReturnType<typeof createReadings>>(CHAMBERS.map((c) => [c.id, createReadings()]));
+// Each section knows its specimens' boxes (what a piece first seen inside one came from) and its
+// words per script before anything breaks (owner, 2026-12-29: each check reads its own target).
+const sectionOf = (id: ChamberId) => {
+  const els = reading ? [] : [...get("arena").querySelectorAll<HTMLElement>(`.specimen[data-specimen][data-room="${id}"]`)];
+  const boxes: Record<string, ReadingBox> = {};
+  for (const e of els) {
+    const r = e.getBoundingClientRect();
+    boxes[e.dataset.specimen!] = { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height };
+  }
+  const i = CHAMBERS.findIndex((c) => c.id === id);
+  // Its stretch of the walk, as sectionAt reads it: the first and last rooms run on to the page's ends.
+  const span = { left: i === 0 ? -Infinity : sectionX(i), right: i === CHAMBERS.length - 1 ? Infinity : sectionX(i + 1) };
+  return { boxes, span, words: wordsByScript(els.map((e) => e.textContent ?? ""), document.documentElement.lang) };
+};
+/** Where the lab first saw each prop, document x: the room it belongs to (owner, 2026-12-29: readings reset per room). */
+const origins = new Map<string, number>();
+const originOf = (obj: string, x: number) => { let o = origins.get(obj); if (o === undefined) { o = x; origins.set(obj, o); } return o; };
+const recorders = new Map<ChamberId, ReturnType<typeof createReadings>>(CHAMBERS.map((c) => [c.id, createReadings(sectionOf(c.id))]));
 for (const [id, r] of decodeReadings(params.get("reads") ?? "")) recorders.get(id as ChamberId)?.seed(r);
+// Each specimen's own readings ride beside them (`targets=`).
+for (const [id, targets] of decodeTargets(params.get("targets") ?? "")) {
+  const rec = recorders.get(id as ChamberId);
+  if (rec) rec.seed({ ...rec.value(), targets });
+}
 // The last five tries and the last jump's trace ride beside them (`tries=`), across a reset too.
 for (const [id, k] of decodeTries(params.get("tries") ?? "")) {
   const rec = recorders.get(id as ChamberId);
@@ -349,6 +375,7 @@ for (const [id, k] of decodeTries(params.get("tries") ?? "")) {
 }
 const readsParam = () => encodeReadings(new Map([...recorders].map(([id, r]) => [id, r.value()])));
 const triesParam = () => encodeTries(new Map([...recorders].map(([id, r]) => [id, r.value()])));
+const targetsParam = () => encodeTargets(new Map([...recorders].map(([id, r]) => [id, r.value()])));
 // What sections measured under other settings: kept as their own sets, in the URL too (`earlier=`).
 let earlier: Earlier[] = decodeEarlier(params.get("earlier") ?? "");
 const earlierParam = () => encodeEarlier(earlier);
@@ -356,13 +383,23 @@ const earlierParam = () => encodeEarlier(earlier);
 const STEP_S = 1 / 60;
 const readingsOf = (c: Section): Readings => recorders.get(c.id)!.value();
 const ms = (px: number) => `${metres(px)} ${t("labUnitSpeed")}`;
-const readingText = (id: ReadingId, r: Readings): string | null => {
+/** A blow, kg·px/s, in the lab's metre: kg·m/s (so blow ÷ mass reads as the speed beside it). */
+const blowText = (j: number) => `${(j / pxPerMetre()).toFixed(3)} ${t("labUnitImpulse")}`;
+/** What the fastest piece weighed and the blow that freed it (physics preview), after its speed. */
+const pieceText = (r: Readings) => {
+  const parts = [...(r.pieceMass !== null ? [`${r.pieceMass.toPrecision(2)} kg`] : []), ...(r.pieceStruck !== null ? [`${t("labReadStruck")} ${blowText(r.pieceStruck)}`] : [])];
+  return parts.length ? ` (${parts.join(", ")})` : "";
+};
+/** A check's reading; with `of`, of those specimens only (owner, 2026-12-29: its own target). */
+const readingText = (id: ReadingId, r: Readings, of: Group | null = null): string | null => {
+  const g = of ? groupOf(r, of) : null;
   switch (id) {
     case "topSpeed": return r.topSpeed > 0 ? ms(r.topSpeed) : null;
     case "jump": return r.jump === null ? null : `${metres(r.jump)} ${unitM}`;
+    case "airJump": return r.airJump === null ? (r.airEarly > 0 ? tn("labAirEarly", r.airEarly) : null) : `${metres(r.airJump)} ${unitM}${r.airEarly > 0 ? ` (${tn("labAirEarly", r.airEarly)})` : ""}`;
     case "fall": return r.fall === null ? null : `${metres(r.fall)} ${unitM}`;
     case "landing": return r.landing === null ? null : ms(r.landing);
-    case "pieceSpeed": return r.pieceSpeed > 0 ? ms(r.pieceSpeed) : null;
+    case "pieceSpeed": return g ? (g.speed > 0 ? ms(g.speed) : null) : r.pieceSpeed > 0 ? `${ms(r.pieceSpeed)}${pieceText(r)}` : null;
     case "freed": return String(r.freed);
     case "refused": return String(r.refused);
     case "fpsLow": return r.fpsLow === null ? null : `${r.fpsLow} fps`;
@@ -374,23 +411,36 @@ const readingText = (id: ReadingId, r: Readings): string | null => {
     case "settle": return r.settle === null ? null : `${r.settle.toFixed(1)} s`;
     case "unhooked": return String(r.unhooked);
     case "landingFreed": return r.landingFreed === null ? null : String(r.landingFreed);
-    case "moved": return `${metres(r.moved)} ${unitM}`;
+    case "dropFreed": return r.dropFreed === null ? null : `${r.dropFreed}${r.tries.drop.length > 1 ? ` (${t("labTries")} ${r.tries.drop.join(", ")})` : ""}`;
+    case "moved": return `${metres(g ? g.moved : r.moved)} ${unitM}`;
+    case "strained": return String(r.strained);
+    case "pieces": return g ? (g.touched || g.pieces > 0 ? String(g.pieces) : null) : null;
+    case "split": {
+      const sp = g?.split;
+      return sp ? tn("labSplitAt", Math.round(sp.at * 100), Math.round(Math.min(1, Math.max(0, sp.boot)) * 100)) : null;
+    }
     case "scripts": {
       const sc = r.scripts;
       if (sc.latin.n + sc.arabic.n + sc.cjk.n === 0) return null;
-      return (["latin", "arabic", "cjk"] as const).map((k) => `${t(`labScript_${k}`)} ${sc[k].n}${sc[k].min === null ? "" : ` (${tn("labScriptSmallest", sc[k].min)})`}`).join(", ");
+      const words = (k: "latin" | "arabic" | "cjk") => k !== "latin" && r.words ? `, ${tn("labScriptWords", r.words[k])}` : "";
+      return (["latin", "arabic", "cjk"] as const).map((k) => `${t(`labScript_${k}`)} ${sc[k].n}${sc[k].min === null ? "" : ` (${tn("labScriptSmallest", sc[k].min)}${words(k)})`}`).join(", ");
     }
   }
 };
 /** Everything a section measured, its checks' readings or not: the report's stats line, when there is one. */
-const ALL_READINGS: ReadingId[] = ["topSpeed", "jump", "fall", "landing", "pieceSpeed", "freed", "refused", "fpsLow",
-  "crouchH", "wallSlide", "wallKick", "hang", "swing", "settle", "unhooked", "landingFreed", "moved", "scripts"];
+const ALL_READINGS: ReadingId[] = ["topSpeed", "jump", "airJump", "fall", "landing", "pieceSpeed", "freed", "refused", "fpsLow",
+  "crouchH", "wallSlide", "wallKick", "hang", "swing", "settle", "unhooked", "landingFreed", "dropFreed", "moved", "strained", "scripts"];
 const readingParts = (r: Readings): string[] => {
   const parts = ALL_READINGS.flatMap((id) => {
     const v = readingText(id, r);
-    return v === null || (id === "freed" && r.freed === 0) || (id === "refused" && r.refused === 0) || (id === "unhooked" && r.unhooked === 0) || (id === "moved" && r.moved === 0) ? [] : [`${t(`labRead_${id}`)} ${v}`];
+    return v === null || (id === "freed" && r.freed === 0) || (id === "refused" && r.refused === 0) || (id === "unhooked" && r.unhooked === 0) || (id === "moved" && r.moved === 0) || (id === "strained" && r.strained === 0) ? [] : [`${t(`labRead_${id}`)} ${v}`];
   });
   if (r.jumps > 1) parts.push(tn("labReportJumps", r.jumps));
+  // The instruments behind the stats (owner, 2026-12-29: the same counters the rooms use).
+  if (r.peakBodies > 0) parts.push(`${t("labReportPeakBodies")} ${r.peakBodies} (${r.peakAsleep} ${t("labMeter_asleep")})`);
+  if (r.peakLive > 0) parts.push(tn("labReportLive", r.peakLive, MAX_LIVE));
+  if (r.dormantN > 0) parts.push(tn("labReportDormant", r.dormantN, (r.dormantMean ?? 0).toFixed(1), (r.dormantMax ?? 0).toFixed(1)));
+  if (r.worst) parts.push(tn("labReportWorst", r.fpsLow ?? 0, r.worst.bodies, r.worst.awake, r.worst.asleep, r.worst.touching, r.worst.contacts, r.worst.joints));
   return parts;
 };
 const measuredLine = (c: Section): string[] => {
@@ -404,9 +454,13 @@ const measuredLine = (c: Section): string[] => {
 const withText = (wth: readonly [string, string][]) => wth.length ? ` (${t("labReportWith")} ${wth.map(([id, v]) => `${settingName(id)} ${valueName(id, v)}`).join(", ")})` : "";
 const readingsLine = (c: Section, i: number) => {
   const k = checksOf(c)[i]!, r = readingsOf(c);
-  const parts = k.readings.map((id) => `${t(`labRead_${id}`)} ${readingText(id, r) ?? t("labNoReading")}`);
+  const label = (id: ReadingId) => `${t(`labRead_${id}`)}${k.of ? ` (${t(k.of.label)})` : ""}`;
+  const parts = k.readings.map((id) => `${label(id)} ${readingText(id, r, k.of) ?? t("labNoReading")}`);
+  // A comparison shows both sides.
+  if (k.rule?.kind === "less") parts.push(`${t("labRead_pieceSpeed")} (${t(k.rule.than.label)}) ${readingText("pieceSpeed", r, k.rule.than) ?? t("labNoReading")}`);
   // Every try, not only the last (part 3): one lucky jump doesn't hide four short ones.
   if (k.readings.includes("jump") && r.tries.jump.length > 1) parts.push(`${t("labTries")} ${r.tries.jump.map((n) => metres(n)).join(", ")} ${unitM}`);
+  if (k.readings.includes("airJump") && r.tries.airJump.length > 1) parts.push(`${t("labTries")} ${r.tries.airJump.map((n) => metres(n)).join(", ")} ${unitM}`);
   const s = suggestionText(c, i);
   return [...parts, ...(s ? [s] : [])].join(" · ");
 };
@@ -417,7 +471,9 @@ const suggestionOf = (c: Section, i: number) => {
 };
 const suggestionText = (c: Section, i: number): string | null => {
   const rule = checksOf(c)[i]!.rule, s = suggestionOf(c, i);
-  if (!rule || !s || s.verdict === null) return null;
+  if (!rule || !s) return null;
+  // A reading that can't decide says so (owner, 2026-12-29: never a pass on 0 or on two the same).
+  if (s.verdict === null) return s.inconclusive ? `${t("labSuggests")} ? (${t(s.inconclusive === "zero" ? "labInconclusiveZero" : "labInconclusiveSame")})` : null;
   const mark = s.verdict === "y" ? "✓" : "✗";
   let how = "";
   if (rule.kind === "near" && s.measured !== undefined && s.expected !== undefined && s.delta !== undefined) {
@@ -451,6 +507,7 @@ const go = (to: { chamber: ChamberId } | { article: true }) => {
   if (readsParam()) url.searchParams.set("reads", readsParam());
   if (earlierParam()) url.searchParams.set("earlier", earlierParam());
   if (triesParam()) url.searchParams.set("tries", triesParam());
+  if (targetsParam()) url.searchParams.set("targets", targetsParam());
   location.assign(url.href);
 };
 let here = startIndex;
@@ -605,15 +662,17 @@ const drawSheet = () => {
     }
   }
   // Every reading the section's checks take, live.
-  const ids = [...new Set(ks.flatMap((k) => k.readings))] as ReadingId[];
-  const shownIds: ReadingId[] = ids.length ? ids : ["topSpeed", "freed", "fpsLow"];
+  // Each reading once, of the specimens its check names (part 4): the paragraph's fastest piece isn't the lone words'.
+  const seen = new Map<string, { id: ReadingId; of: Group | null }>();
+  for (const k of ks) for (const id of k.readings) seen.set(`${id}|${k.of?.label ?? ""}`, { id, of: k.of });
+  const shown = seen.size ? [...seen.values()] : (["topSpeed", "freed", "fpsLow"] as const).map((id) => ({ id, of: null }));
   const dl = get("sheet-readings");
   const r = readingsOf(c);
   if (dl.dataset.section !== c.id) {
     dl.dataset.section = c.id;
-    dl.replaceChildren(...shownIds.flatMap((id) => [make("dt", undefined, t(`labRead_${id}`)), make("dd")]));
+    dl.replaceChildren(...shown.flatMap(({ id, of }) => [make("dt", undefined, `${t(`labRead_${id}`)}${of ? ` (${t(of.label)})` : ""}`), make("dd")]));
   }
-  for (const [n, id] of shownIds.entries()) set(dl.children[n * 2 + 1] as HTMLElement, readingText(id, r) ?? t("labNoReading"));
+  for (const [n, { id, of }] of shown.entries()) set(dl.children[n * 2 + 1] as HTMLElement, readingText(id, r, of) ?? t("labNoReading"));
   // The glove's flags in this section (owner, 2026-12-27), each with its note.
   // Red: a bug; yellow: not happy. Each with its scene, and × to take it away.
   const items = glove?.items(c.id) ?? [];
@@ -733,6 +792,19 @@ const judge = (c: Section, i: number, v: Verdict) => {
   drawChecks();
 };
 
+/** Every section's counters together: sums, peaks, the lowest frame rate and the solver then. */
+const statsOf = (rs: readonly Readings[]) => {
+  let worst: (NonNullable<Readings["worst"]> & { fps: number }) | null = null, fpsLow: number | null = null, dormantSum = 0;
+  for (const r of rs) if (r.fpsLow !== null && (fpsLow === null || r.fpsLow < fpsLow)) { fpsLow = r.fpsLow; worst = r.worst ? { ...r.worst, fps: r.fpsLow } : null; }
+  for (const r of rs) dormantSum += (r.dormantMean ?? 0) * r.dormantN;
+  const dormantN = rs.reduce((n, r) => n + r.dormantN, 0);
+  return {
+    freed: rs.reduce((n, r) => n + r.freed, 0), fpsLow, worst,
+    frameMs: Math.max(0, ...rs.map((r) => r.frameMs)),
+    bodies: Math.max(0, ...rs.map((r) => r.peakBodies)), asleep: Math.max(0, ...rs.map((r) => r.peakAsleep)), live: Math.max(0, ...rs.map((r) => r.peakLive)),
+    dormantN, dormantMean: dormantN ? dormantSum / dormantN : 0, dormantMax: Math.max(0, ...rs.map((r) => r.dormantMax ?? 0)),
+  };
+};
 // The report: every verdict with its readings, the settings in use and the proposed defaults.
 const report = get<HTMLButtonElement>("report");
 report.addEventListener("click", () => {
@@ -752,11 +824,18 @@ report.addEventListener("click", () => {
   const proposed = settings.changes().map((c) => `   ${settingName(c.id)}: ${valueName(c.id, c.from)} → ${valueName(c.id, c.to)}`);
   const extra = [...(inUse.length ? [t("labReportSettings"), ...inUse] : []), ...(proposed.length ? [t("labReportDefaults"), ...proposed] : [])];
   const flagCount = glove?.count() ?? 0;
+  const all = statsOf([...recorders.values()].map((r) => r.value()));
   const stats = [
     t("labReportStats"),
     `   ${tn("labReportFlagCount", flagCount)}`,
-    `   ${t("labRead_fpsLow")} ${peak.fpsLow ?? t("labNoReading")} · ${t("labMeter_frame")} ${peak.frame.toFixed(1)} ms`,
-    `   ${t("labReportPeak")}: ${peak.bodies} ${t("labMeter_bodies")} · ${peak.asleep} ${t("labMeter_asleep")} · ${peak.moving} ${t("labMeter_moving")} · ${peak.words} ${t("labMeter_words")} · ${peak.drawn} ${t("labMeter_drawn")}`,
+    // The same counters the sections use (owner, 2026-12-29: "0 bodies" beside 214 freed pieces):
+    // summed or the worst over every section, carried in the URL across a reset like them. The
+    // meter's own peaks, since this document opened, follow.
+    `   ${t("labRead_freed")} ${all.freed} · ${t("labRead_fpsLow")} ${all.fpsLow ?? t("labNoReading")} · ${t("labMeter_frame")} ${all.frameMs.toFixed(1)} ms`,
+    `   ${t("labReportPeak")}: ${all.bodies} ${t("labMeter_bodies")} · ${all.asleep} ${t("labMeter_asleep")} · ${tn("labReportLive", all.live, MAX_LIVE)}${all.live > MAX_LIVE ? ` ${t("labReportOverCap")}` : ""}`,
+    ...(all.dormantN > 0 ? [`   ${tn("labReportDormant", all.dormantN, all.dormantMean.toFixed(1), all.dormantMax.toFixed(1))}`] : []),
+    ...(all.worst ? [`   ${tn("labReportWorst", all.worst.fps, all.worst.bodies, all.worst.awake, all.worst.asleep, all.worst.touching, all.worst.contacts, all.worst.joints)}`] : []),
+    `   ${t("labReportSinceOpen")}: ${peak.bodies} ${t("labMeter_bodies")} · ${peak.asleep} ${t("labMeter_asleep")} · ${peak.moving} ${t("labMeter_moving")} · ${peak.words} ${t("labMeter_words")} · ${peak.drawn} ${t("labMeter_drawn")}`,
     `   ${t("labReportScreen")}: ${innerWidth}×${innerHeight} @${devicePixelRatio}×`,
     ...(speedText ? [t("labReportSpeedTest"), ...speedText.split("\n").map((l) => `   ${l}`)] : []),
   ];
@@ -1109,13 +1188,18 @@ const sample = (now: number) => {
     // Every step of the game since the last frame, timed by the game (slow motion reads true, and
     // stopped time adds nothing); the props ride on the step the frame shows.
     const rec = recorders.get(hereSection().id)!, steps = current.labTrace?.() ?? [];
-    const loose = s.props.props.flatMap((q) => q.at ? [{ obj: String(q.obj), x: q.at.x, y: q.at.y, angle: q.angle ?? 0, sleeping: q.sleeping, hinged: q.hinged, piece: q.atoms > 0, script: q.script, chars: q.chars }] : []);
-    for (const [n, j] of steps.entries()) rec.push({
-      t: j.step * STEP_S,
-      jay: { x: j.x, y: j.y, h: j.h, onGround: j.onGround, contact: j.contact },
-      props: n === steps.length - 1 ? loose : [],
-      freed: p.freed, refused: p.aborted + s.props.capacityRefusals, fps,
-    });
+    const loose = s.props.props.flatMap((q) => q.at ? [{ obj: String(q.obj), x: q.at.x, y: q.at.y, angle: q.angle ?? 0, sleeping: q.sleeping, dormant: q.dormant, hinged: q.hinged,
+      piece: q.atoms > 0, script: q.script, chars: q.chars, carried: q.phase === "carried", ox: originOf(String(q.obj), q.at.x) }] : []);
+    for (const [n, j] of steps.entries()) {
+      const shown = n === steps.length - 1;
+      rec.push({
+        t: j.step * STEP_S,
+        jay: { x: j.x, y: j.y, w: j.w, h: j.h, onGround: j.onGround, contact: j.contact },
+        props: shown ? loose : [],
+        freed: p.freed, refused: p.aborted + s.props.capacityRefusals, fps,
+        straining: s.strain.length > 0, live: p.live, frameMs: s.perf.lastFrameMs,
+      });
+    }
   }
   raf = requestAnimationFrame(sample);
 };
@@ -1140,7 +1224,7 @@ const update = () => {
   drawChecks();
   glove?.update();
   // What each section measured, into the URL about once a second: a reset or a reload keeps it.
-  if (++urlTicks % 10 === 0 && readsParam() + triesParam() !== readsWritten) { readsWritten = readsParam() + triesParam(); writeUrl(); }
+  if (++urlTicks % 10 === 0 && readsParam() + triesParam() + targetsParam() !== readsWritten) { readsWritten = readsParam() + triesParam() + targetsParam(); writeUrl(); }
 };
 let urlTicks = 0, readsWritten = params.get("reads") ?? "";
 begin(); // opening the private lab is the explicit summon

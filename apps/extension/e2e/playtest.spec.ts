@@ -209,8 +209,9 @@ test("the private physics lab: one walk of sections, checks on the sky, the glas
   expect(text).toContain("Settings in use\n");
   expect(text).toContain("\n   Height: 2.00 m (ships 1.75 m)\n");
   expect(text).toMatch(/\n {3}Quiet bench: Off \(ships On\)\n/);
-  // The stats: flags, the frame rate, the most at once, the window.
-  expect(text).toMatch(/\nStats\n {3}0 flags\n {3}lowest fps \d+ · worst frame \d+\.\d ms\n {3}most at once: \d+ bodies/);
+  // The stats: flags, then the sections' own counters (freed, frame rate, the most at once), then the meter since this page opened.
+  expect(text).toMatch(/\nStats\n {3}0 flags\n {3}pieces freed \d+ · lowest fps \d+ · worst frame \d+\.\d ms\n {3}most at once: \d+ bodies · \d+ asleep · most live words \d+ of 60/);
+  expect(text).toMatch(/\n {3}meter since this page opened: \d+ bodies/);
   expect(text).toContain("Proposed defaults\n   Height: 1.75 m → 2.00 m\n   Grab cue: All in one → Fireflies");
   // The verdict and its reading, side by side, both at the height in use (2 m: 110 px a metre).
   expect(text).toMatch(/✓ A held jump rises 1\.02 m — rise \d\.\d\d m · suggests [✓✗]/); // at 2.00 m: 1.07 m smooth, 1.02 m as stepped
@@ -549,6 +550,10 @@ test("B3: a heading too heavy to lift strains while E is held, doesn't move, and
   await expect.poll(async () => (await status())?.strain.length, { intervals: [20], timeout: 1000 }).toBe(0);
   expect(Date.now() - released).toBeLessThan(300 + 100); // + the poll's own round trip
   expect(await at()).toEqual(before);
+  // Readings part 4 (owner, 2026-12-29): the check reads STONE alone, once he has pulled on it.
+  await page.waitForTimeout(300);
+  await page.locator("#report").dispatchEvent("click");
+  expect(await page.locator("#report").getAttribute("data-text")).toMatch(/It doesn't move \(not tried\) — pulls \(STONE\) 1 · most moved \(STONE\) 0\.00 m · suggests ✓/);
 });
 
 test("the grab cue picker opens with a mouse click on the article, and the game leaves its keys alone", async ({ context, serviceWorker }) => {
@@ -650,4 +655,49 @@ test("the lab's glove as a hand (G2): a press takes what's loose, the drag carri
   // A quick tap on nothing loose takes nothing.
   await page.mouse.click(700, 120);
   expect(await held()).toBeNull();
+});
+
+// Readings part 4 (owner, 2026-12-29): the instruments read their own targets, in the real lab.
+test("readings part 4: the fastest letter in 04; the cap in the stats", async ({ context, serviceWorker }, info) => {
+  test.setTimeout(90_000);
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const status = () => page.evaluate(() => (globalThis as unknown as { __webwizGame?: import("../lib/game-instance").GameInstance }).__webwizGame?.status() ?? null);
+  const report = async () => { await page.locator("#report").dispatchEvent("click"); return (await page.locator("#report").getAttribute("data-text"))!; };
+  const host = new URL(serviceWorker.url()).host;
+  const open = async (chamber: string) => {
+    await page.goto(`chrome-extension://${host}/options.html?chamber=${chamber}`);
+    await expect.poll(async () => { const s = await status(); return !!s && s.scan.total > 0 && s.scan.scanned === s.scan.total; }, { timeout: 15_000 }).toBe(true);
+  };
+
+  let text = "";
+  // 04: kick along the row of letters: the fastest piece.
+  await open("text");
+  for (let i = 0; i < 24; i++) {
+    await page.keyboard.down("d"); await page.waitForTimeout(120); await page.keyboard.up("d");
+    await page.keyboard.press("x");
+    await page.waitForTimeout(250);
+  }
+  await page.waitForTimeout(1500);
+  text = await report();
+  const fastest = /The same kick sends a small letter faster[^\n]*/.exec(text)?.[0] ?? "";
+  const measured = /\n04 [^\n]*\n(?:[^\n]*\n)*? {3}measured: ([^\n]*)/.exec(text)?.[1] ?? "";
+  info.annotations.push({ type: "04 check", description: fastest }, { type: "04 measured", description: measured });
+  expect(measured).toMatch(/fastest piece \d+\.\d\d m\/s/);
+
+  // 09: break as much as he can for a while, then let it settle: the cap.
+  await open("stress");
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.down(i % 16 < 8 ? "d" : "a"); await page.waitForTimeout(140); await page.keyboard.up(i % 16 < 8 ? "d" : "a");
+    await page.keyboard.press("x");
+    if (i % 5 === 0) { await page.keyboard.press("w"); }
+    await page.waitForTimeout(120);
+  }
+  const loose = (await status())!.props.props.filter((q) => q.at).length;
+  await page.waitForTimeout(12_000);
+  text = await report();
+  const stats = text.slice(text.indexOf("\nStats\n"));
+  const s9 = /\n09 [^\n]*\n(?:[^\n]*\n)*? {3}measured: ([^\n]*)/.exec(text)?.[1] ?? "";
+  info.annotations.push({ type: "09 loose after breaking", description: String(loose) }, { type: "09 measured", description: s9 }, { type: "stats", description: stats.split("\n").slice(0, 8).join(" | ") });
+  expect(stats).toMatch(/most live words \d+ of 60/);
 });

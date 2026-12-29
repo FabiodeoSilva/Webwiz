@@ -5,17 +5,18 @@ import { suggest } from "../lib/lab-verdict";
 const R = (over: Partial<Readings>): Readings => ({ ...createReadings().value(), ...over });
 // What the settings say, px and px/s: run 404, sprint 584, a jump 120 px high, with the air jump 240.
 const want = { walk: 306, run: 404, ramp: 0.4, sprint: 584, jump: 120, jump2: 240 };
+const T = (over: Partial<Readings["tries"]>): Readings["tries"] => ({ jump: [], airJump: [], wallKick: [], hang: [], fall: [], drop: [], ...over });
 
 describe("the lab's suggested verdicts (part 3)", () => {
   it("a jump: the try closest to what the settings say, within 5%", () => {
-    expect(suggest({ kind: "near", reading: "jump", expect: "jump" }, R({ jump: 117, tries: { jump: [117], wallKick: [], hang: [], fall: [] } }), want))
+    expect(suggest({ kind: "near", reading: "jump", expect: "jump" }, R({ jump: 117, tries: T({ jump: [117] }) }), want))
       .toMatchObject({ verdict: "y", expected: 120, measured: 117 });
-    // The last jump was the double: the single one is still among the tries.
-    const both = R({ jump: 238, tries: { jump: [119, 238], wallKick: [], hang: [], fall: [] } });
+    // Part 4: a single jump and an air jump are read apart, each against its own rise.
+    const both = R({ jump: 119, airJump: 238, tries: T({ jump: [119], airJump: [238] }) });
     expect(suggest({ kind: "near", reading: "jump", expect: "jump" }, both, want)).toMatchObject({ verdict: "y", measured: 119 });
-    expect(suggest({ kind: "near", reading: "jump", expect: "jump2" }, both, want)).toMatchObject({ verdict: "y", measured: 238 });
+    expect(suggest({ kind: "near", reading: "airJump", expect: "jump2" }, both, want)).toMatchObject({ verdict: "y", measured: 238 });
     // 10% short: a fail, with how far off.
-    const short = suggest({ kind: "near", reading: "jump", expect: "jump" }, R({ jump: 108, tries: { jump: [108], wallKick: [], hang: [], fall: [] } }), want);
+    const short = suggest({ kind: "near", reading: "jump", expect: "jump" }, R({ jump: 108, tries: T({ jump: [108] }) }), want);
     expect(short).toMatchObject({ verdict: "n", expected: 120, measured: 108 });
     expect(short.delta).toBeCloseTo(-0.1, 5);
     // Nothing measured: nothing to suggest.
@@ -39,9 +40,6 @@ describe("the lab's suggested verdicts (part 3)", () => {
     expect(suggest({ kind: "atLeast", reading: "fpsLow", value: 50 }, R({ fpsLow: 55 }), want).verdict).toBe("y");
     expect(suggest({ kind: "atLeast", reading: "unhooked", value: 1 }, R({ unhooked: 0 }), want).verdict).toBeNull(); // not yet
     expect(suggest({ kind: "atLeast", reading: "unhooked", value: 1 }, R({ unhooked: 1 }), want).verdict).toBe("y");
-    expect(suggest({ kind: "still", within: 8 }, R({ moved: 3, fpsLow: 60 }), want).verdict).toBe("y");
-    expect(suggest({ kind: "still", within: 8 }, R({ moved: 30, fpsLow: 60 }), want).verdict).toBe("n");
-    expect(suggest({ kind: "still", within: 8 }, R({ moved: 0 }), want).verdict).toBeNull();
   });
 
   it("scripts: Latin breaks into single letters; Arabic and Japanese leave whole", () => {
@@ -50,9 +48,11 @@ describe("the lab's suggested verdicts (part 3)", () => {
     expect(suggest({ kind: "letters" }, sc([4, 1], [0, null], [0, null]), want).verdict).toBe("y");
     expect(suggest({ kind: "letters" }, sc([2, 5], [0, null], [0, null]), want).verdict).toBe("n");
     expect(suggest({ kind: "letters" }, sc([0, null], [0, null], [0, null]), want).verdict).toBeNull();
-    expect(suggest({ kind: "whole" }, sc([0, null], [1, 5], [1, 3]), want).verdict).toBe("y");
-    expect(suggest({ kind: "whole" }, sc([0, null], [2, 1], [1, 3]), want).verdict).toBe("n");
-    expect(suggest({ kind: "whole" }, sc([0, null], [1, 5], [0, null]), want).verdict).toBeNull(); // Japanese not kicked yet
+    // Part 4: pieces against the words before the kick (one Arabic word, one Japanese).
+    const words = { arabic: 1, cjk: 1 };
+    expect(suggest({ kind: "whole" }, { ...sc([0, null], [1, 7], [1, 3]), words }, want).verdict).toBe("y");
+    expect(suggest({ kind: "whole" }, { ...sc([0, null], [1, 7], [2, 2]), words }, want).verdict).toBe("n"); // 日本 and 語: two pieces of one word
+    expect(suggest({ kind: "whole" }, { ...sc([0, null], [1, 5], [0, null]), words }, want).verdict).toBeNull(); // Japanese not kicked yet
   });
 });
 
