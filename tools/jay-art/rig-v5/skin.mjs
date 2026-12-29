@@ -69,7 +69,7 @@ export function deform(r,point){
    }
  }
  if(point.arm&&w.length===2&&w[0][0]==='Sleeve'+s){
-   const a=r['Shoulder'+s],b=r['Elbow'+s],t=w[1][1];
+   const a=r['Sleeve'+s],b=r['Elbow'+s],t=w[1][1];
    const elbow=byId['Elbow'+s].bind;
    return add(b.at,rotate(sub(v,elbow),a.d+(b.d-a.d)*t));
  }
@@ -115,6 +115,10 @@ export function mount(root,svg,parsePath){
    return {i,slot:idOf(el),commands:segs.length,cubics:segs.filter(e=>e.c==='C').length,points:pts.length,segments:segs};
  });
  root.replaceChildren(defs,g);
+ // Round the hidden upper shin to meet the thigh at any bend. Keep the
+ // authored sock seam. Two cubic quarter circles share the knee centre.
+ for(const leg of [near,far])leg.querySelector('path').setAttribute('d',
+  'M175 955 C175 938.431 188.431 925 205 925 C221.569 925 235 938.431 235 955 L231 1038 L174 1037 Z');
  const paths=[];
  for(const e of root.querySelectorAll('path')){
    const id=idOf(e),s=e.closest('#arm-far,#leg-far,#sleeve-clip-far')?'F':'N';
@@ -155,11 +159,10 @@ export function mount(root,svg,parsePath){
    const d='M'+l+'L'+k+'A30 30 0 0 1 '+v+'L'+h+'Z';
    thighs[s].setAttribute('d',d);caps[s].setAttribute('d',d);
    const base=(s==='N'?near:far).querySelector('[data-slot] path');
-   const xy=q=>transform(r,'Knee'+s,add(q,[s==='N'?0:44,0]));
-   const shin='M'+xy([175,955])+'A30 30 0 0 1 '+xy([235,955])+'L'+xy([231,1038])+'L'+xy([174,1037])+'Z';
-   base.setAttribute('d',shin);under[s].setAttribute('d',shin);
+   under[s].setAttribute('d',base.getAttribute('d'));
    const sh=r['Shoulder'+s],el=r['Elbow'+s],t=smooth(sh.d-el.d,35,85);
    const armPt=(x,y)=>add(sh.at,rotate([x,y],sh.d));
+   upper[s].style.opacity=t;
    upper[s].setAttribute('d',t===0?'': 'M'+armPt(-44,12)+'C'+armPt(-40,-51)+' '+armPt(33,-47)+' '+armPt(44,8)+'L'+armPt(57,126*t)+'Q'+armPt(7,126*t+75)+' '+armPt(-57,126*t)+'Z');
   }
  }
@@ -169,4 +172,17 @@ export function mount(root,svg,parsePath){
    }));
  }
  return {paths,audit,apply,g,thighs,floor};
+}
+
+export function contours(root){
+ const res=[];
+ const cross=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+ for(const path of root.querySelectorAll('[data-slot$="-cloth"] path,[data-slot$="-base"] path,[data-slot="robe-body"] path,[data-slot^="hand-"] path:first-child')){
+  const n=Math.ceil(path.getTotalLength()/6),a=Array.from({length:n},(_,i)=>path.getPointAtLength(i*path.getTotalLength()/n));
+  for(let i=0;i<n;i++)for(let j=i+2;j<n;j++){
+   const p=a[i],q=a[(i+1)%n],r=a[j],s=a[(j+1)%n];
+   if(cross(p,q,r)*cross(p,q,s)<0&&cross(r,s,p)*cross(r,s,q)<0)res.push(path.parentNode.id);
+  }
+ }
+ return res;
 }

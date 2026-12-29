@@ -6,7 +6,7 @@ $('legacy').setAttribute('href',actor.el.toDataURL());
 $('original').setAttribute('href','data:image/svg+xml;charset=utf-8,'+encodeURIComponent(artwork));
 const old=skeleton.JOINTS.map((id,i)=>({id,parent:clips.bones[i].parent,at:[264+rest[id][2]/driver.JAY_M_PER_PX/unit,1170-rest[id][1]/driver.JAY_M_PER_PX/unit]}));
 const on=id=>$(id).checked, toggle=(key,name,state=false)=>'<label><input id="'+key+'" type="checkbox" '+(state?'checked':'')+'>'+name+'</label>';
-$('switches').innerHTML=[['rig','Fitted skeleton',true],['prior','28-joint reference'],['labels','Joint names'],['limits','Joint limits'],['dots','Vertices'],['curves','Bézier handles'],['weights','Selected weights'],['grid','Grid'],['baseline','Floor',true],['com','Mass estimate'],['ruler','Measure distance'],['shadow','Depth shading',true]].map(a=>toggle(...a)).join('');
+$('switches').innerHTML=[['rig','Fitted skeleton',true],['prior','28-joint reference'],['labels','Joint names'],['limits','Joint limits'],['dots','Vertices'],['curves','Bézier handles'],['weights','Selected weights'],['check','Outline crossings'],['grid','Grid'],['baseline','Floor',true],['com','Mass estimate'],['ruler','Measure distance'],['shadow','Depth shading',true]].map(a=>toggle(...a)).join('');
 const layers={'arm-far':'Far arm','leg-far':'Far leg','leg-near':'Near leg','robe-back':'Robe',neck:'Neck',collar:'Collar','arm-near':'Near arm',accessories:'Badge',head:'Head'};
 for(const [id,name] of Object.entries(layers)){
  $('isolate').add(new Option(name,id));$('layers').insertAdjacentHTML('beforeend',toggle('v'+id,name,true));
@@ -106,6 +106,10 @@ function render(){
  $('pivot').hidden=!selected.startsWith('Ankle');
  $('hint').textContent=on('weights')?'Red = full influence · blue = low · grey = unbound to selection.':mode==='ik'?'Drag wrist or ankle rings. Use slider for local rotation.':mode==='fk'?'Drag a joint around its parent or rotate the selection with the slider.':'Drag to pan. Scroll to zoom.';
  $('report').textContent='Length drift  '+stats.drift.toFixed(4)+' u\nFloor gap     '+(iso||view!==0?'—':fmt(ground-skin.floor())+' u')+'\nArm / leg Δ   '+fmt(stats.armDelta)+' / '+fmt(stats.legDelta)+' u\nCrossings     '+stats.hits.length+'\n'+stats.hits.join('\n');
+ if(on('check')){
+  const hits=contours(skin.g);
+  $('report').textContent+='\nOutline hits  '+hits.length+'\n'+hits.join('\n');
+ }
  $('caption').textContent=$('pose').selectedOptions[0].text+'   /   '+$('view').value;
  $('measure').textContent=joints.length+' controls   ·   '+skin.paths.length+' bound paths';
  for(const el of $('tree').querySelectorAll('button'))el.classList.toggle('on',el.dataset.id===selected);
@@ -180,5 +184,5 @@ $('load').onclick=()=>{try{restore(localStorage.jayRig5)}catch{msg('No local pos
 $('exporter').onclick=()=>{const a=document.createElement('a');a.href='data:application/json,'+encodeURIComponent(JSON.stringify(p,null,2));a.download='Jay-pose.json';a.click()};
 $('importer').onclick=()=>$('file').click();
 $('file').onchange=async()=>{try{restore(await $('file').files[0].text())}catch{msg('Invalid pose file')}$('file').value=''};
-window.studio={show,render,skin,old,rest,joints,frame,retarget,solve,diagnostic,get pose(){return p},get rig(){return r},movement};
+window.studio={show,render,skin,old,rest,joints,contours,frame,retarget,solve,diagnostic,get pose(){return p},get rig(){return r},movement};
 show(0);
