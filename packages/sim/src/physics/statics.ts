@@ -1,6 +1,9 @@
 // Statics (P2 A1): the page's geometry near the props (Level platforms, solids, walls),
 // rebuilt each step, and a prop caught on a line it crossed.
-import { Box, Edge } from "planck";
+import { Box, Edge, type Body } from "planck";
+
+/** How square to a push the stone must be to hold the body: within 60° of it. */
+const HELD_COS = 0.5;
 import type { Level } from "../level.js";
 import { FIXED_DT } from "../world.js";
 import { type Host, PREVIEW, ONE_WAY_TOLERANCE_PX, m, lerp, px, type Geometry, type PhysicsOptions, type Prop, type Pose } from "./host.js";
@@ -17,6 +20,43 @@ export const installStatics = (host: Host, _opts: PhysicsOptions): void => {
     wall(1, { x: W, y: 0 }, { x: W, y: H });
     wall(2, { x: 0, y: H }, { x: W, y: H });
     return body;
+  };
+  /**
+   * P2 exit 2 (owner, 2026-12-29: a letter at 30.55 m/s). The kick's boot is kinematic: it
+   * doesn't give. A body caught between it and stone (a wall, a solid, a line) can't give either,
+   * so the solver pushed it through the stone at the boot's speed; off the page it fell until
+   * Planck's per-step clamp (3,840 px/s). The boot's contact with a body is off while the body
+   * already touches stone ahead of the push (`push`, unit): the stone holds it.
+   */
+  host.heldByStone = (body: Body, push: { x: number; y: number }): boolean => {
+    for (let e = body.getContactList(); e; e = e.next ?? null) {
+      const c = e.contact;
+      if (!c.isTouching() || !c.isEnabled() || !e.other?.isStatic() || c.getManifold().pointCount === 0) continue;
+      const wm = c.getWorldManifold(null);
+      if (!wm) continue;
+      // The manifold's normal points from A to B: here, from the body into the stone.
+      const into = c.getFixtureA().getBody() === body ? wm.normal : { x: -wm.normal.x, y: -wm.normal.y };
+      if (push.x * into.x + push.y * into.y > HELD_COS) return true;
+    }
+    return false;
+  };
+  // What heldByStone can't see coming: a body not yet touching the stone, driven into it within
+  // one step (a thin page side is an edge, and once a centre is past an edge the edge pushes it
+  // on). Its centre crossed the page's side or bottom, or entered a solid: it goes back to where
+  // it started the step, its motion into the stone stopped there (into a solid: stopped).
+  host.keepOutOfStone = (prop: Prop): void => {
+    const from = host.posesAtStepStart.get(prop.id)?.now;
+    if (!from) return;
+    const c = prop.body.getPosition(), x = px(c.x), y = px(c.y);
+    const W = host.level.width, H = host.level.height;
+    const inSolid = (sx: number, sy: number) => host.level.solidsIn(sx, sy, sx, sy).some((s) => sx > s.x && sx < s.x + s.w && sy > s.y && sy < s.y + s.h);
+    const side = (x < 0 && from.x >= 0) || (x > W && from.x <= W);
+    const bottom = y > H && from.y <= H;
+    const solid = !side && !bottom && inSolid(x, y) && !inSolid(from.x, from.y);
+    if (!side && !bottom && !solid) return;
+    const v = prop.body.getLinearVelocity();
+    prop.body.setTransform({ x: m(from.x), y: m(from.y) }, from.angle);
+    prop.body.setLinearVelocity(solid ? { x: 0, y: 0 } : { x: side ? 0 : v.x, y: bottom ? 0 : v.y });
   };
   host.halfWidth = (angle: number, w: number, h: number) => (Math.abs(Math.cos(angle)) * w + Math.abs(Math.sin(angle)) * h) / 2;
   /** The first moment in [0, 1] of the move from `a` to `b` when the box overlaps x0..x1 (1 if never). */

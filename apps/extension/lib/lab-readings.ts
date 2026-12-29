@@ -34,7 +34,9 @@ export type Census = { awake: number; asleep: number; contacts: number; touching
 export type SampleProp = { obj: string; x: number; y: number; angle?: number; sleeping?: boolean; dormant?: boolean; hinged?: boolean; swing?: number | null;
   piece?: boolean; script?: Script; chars?: number; carried?: boolean; from?: string; mass?: number | null; struck?: number | null;
   /** Where the lab first saw it, in any room, document px (its own room is the one that holds this). */
-  ox?: number };
+  ox?: number;
+  /** Its body's speed, px/s, as the game reports it (absent: the lab reads it from where it moved). */
+  speed?: number };
 /** A specimen's place, document px: what a prop first seen inside it came from. */
 export type Box = { x: number; y: number; w: number; h: number };
 /** What a section is built of (the lab passes it): its specimens' boxes by name, and its words per script before anything breaks. */
@@ -342,9 +344,12 @@ export const createReadings = (section: Section = {}) => {
         v.dormantMean = dormantSum / v.dormantN;
         v.dormantMax = Math.max(v.dormantMax ?? 0, after);
       }
-      if (was && stepSpeed > 0 && stepSpeed < TELEPORT) {
-        if (stepSpeed > v.pieceSpeed) { v.pieceSpeed = stepSpeed; v.pieceMass = p.mass ?? null; v.pieceStruck = p.struck ?? null; }
-        if (from) target(from).speed = Math.max(target(from).speed, stepSpeed);
+      // Its speed is the body's own when the game gives it (P2 exit 2): a word that sheds a letter
+      // has its centre moved to what's left of it, which its position alone would read as speed.
+      const speed = p.speed ?? (was && stepSpeed < TELEPORT ? stepSpeed : 0);
+      if (speed > 0) {
+        if (speed > v.pieceSpeed) { v.pieceSpeed = speed; v.pieceMass = p.mass ?? null; v.pieceStruck = p.struck ?? null; }
+        if (from) target(from).speed = Math.max(target(from).speed, speed);
       }
       // Out of his hand, not thrown hard: a drop, followed to its landing.
       if (held.has(p.obj) && !p.carried) { endDrop(); drop = { obj: p.obj, t: s.t, y: p.y, yt: s.t, falling: false, before: s.freed, landed: null }; }

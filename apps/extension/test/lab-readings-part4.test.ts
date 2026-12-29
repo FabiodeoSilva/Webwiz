@@ -227,3 +227,16 @@ describe("every reading resets per room (owner, 2026-12-29: 30.55 m/s carried fr
     expect(r.value().pieceSpeed).toBeCloseTo(600, 0);
   });
 });
+
+describe("P2 exit 2: a piece's speed is its body's, not its centre's jump", () => {
+  it("a word that sheds a letter moves its centre 40 px in a step: read from the body, it is still (planted: read from where it moved, 2,400 px/s)", () => {
+    const shed = (speed?: number) => {
+      const r = createReadings();
+      r.push(frame(0, { props: [{ obj: "w", x: 100, y: 300, piece: true, ...(speed !== undefined ? { speed } : {}) }] }));
+      r.push(frame(1 / 60, { props: [{ obj: "w", x: 140, y: 300, piece: true, ...(speed !== undefined ? { speed } : {}) }] }));
+      return r.value().pieceSpeed;
+    };
+    expect(shed(12)).toBe(12);
+    expect(shed()).toBeCloseTo(2400, 0);
+  });
+});

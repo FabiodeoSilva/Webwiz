@@ -13,6 +13,18 @@ export const installBoot = (host: Host, opts: PhysicsOptions): void => {
   const isBoot = (f: Fixture) => host.boot !== null && f.getBody() === host.boot;
   host.isBootContact = (c: Contact): boolean => isBoot(c.getFixtureA()) || isBoot(c.getFixtureB());
 
+  /** The boot doesn't push a body through stone (P2 exit 2; statics.ts, heldByStone). */
+  host.bootPreSolve = (c: Contact): void => {
+    if (c.getManifold().pointCount === 0) return;
+    const wm = c.getWorldManifold(null);
+    if (!wm) return;
+    const bootIsA = isBoot(c.getFixtureA());
+    const body = (bootIsA ? c.getFixtureB() : c.getFixtureA()).getBody();
+    if (!body.isDynamic()) return;
+    // The manifold's normal points from A to B: the push, from the boot into the body.
+    if (host.heldByStone(body, bootIsA ? wm.normal : { x: -wm.normal.x, y: -wm.normal.y })) c.setEnabled(false);
+  };
+
   const drop = () => {
     if (host.boot) host.world.destroyBody(host.boot);
     host.boot = null;
