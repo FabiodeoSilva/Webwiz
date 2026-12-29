@@ -359,7 +359,22 @@ export const makeMovement = (rig: Rig) => {
       lean = 0.1 * Math.sin(t * 1.1) - 0.075;
       head = 0.21 * Math.sin(t * 1.25 + 0.4);
     }
-    if (id === "walk" || id === "carry") {
+    if (id === "walk") {
+      // The absorbed scholar. Load just after each plant, then float up into
+      // the next stride. Keep the gaze steadier than the shoulders.
+      const step = 2 * TAU * (u - GAITS.walk.stance.l[0]);
+      const load = Math.cos(step - 0.55);
+      lean = 0.045 + 0.065 * load + 0.018 * a;
+      head = -0.105 - 0.05 * Math.cos(step - 1.06) - 0.04 * a;
+      // Left hand holds a thought. The free arm swings from the shoulder,
+      // with the forearm catching up a fraction of a beat later.
+      const arc = TAU * (u - 0.1);
+      rotYZ(p, p.upperarm_l, ["lowerarm_l", "hand_l", "middle_01_l"], (0.19 - 0.15 * Math.cos(arc)) * strength);
+      rotYZ(p, p.lowerarm_l, ["hand_l", "middle_01_l"], (-1.44 + 0.13 * Math.cos(step - 1.35)) * strength);
+      rotYZ(p, p.upperarm_r, ["lowerarm_r", "hand_r", "middle_01_r"], (-0.27 * Math.cos(arc)) * strength);
+      rotYZ(p, p.lowerarm_r, ["hand_r", "middle_01_r"], (-0.12 * (1 + Math.cos(arc - 0.65))) * strength);
+    }
+    if (id === "carry") {
       lean = -0.035 + 0.045 * b;
       head = 0.015 + 0.095 * a;
     }
@@ -378,8 +393,8 @@ export const makeMovement = (rig: Rig) => {
     }
     rotYZ(p, p.pelvis, upperNames, lean * strength);
     rotYZ(p, p.neck_01, ["Head", "head_leaf"], head * strength);
-    if (id === "walk" || id === "run" || id === "sprint") {
-      const k = id === "walk" ? 0.14 : id === "run" ? 0.095 : 0.075;
+    if (id === "run" || id === "sprint") {
+      const k = id === "run" ? 0.095 : 0.075;
       rotYZ(p, p.upperarm_l, armNames("l").slice(1), k * (a + 0.45) * strength);
       rotYZ(p, p.lowerarm_r, armNames("r").slice(2), k * 0.8 * (-a - 0.35) * strength);
     }

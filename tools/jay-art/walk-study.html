@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jay • Walk study</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f2ea;color:#182e3b;font:16px system-ui}
+main{width:min(940px,94%);margin:5vh auto}header,nav,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between}small,footer,output{font:600 12px monospace;letter-spacing:.08em}
+h1{font:normal clamp(32px,6vw,55px) Georgia;margin:8px 0 18px}
+button,select{font:inherit;border:1px solid #b6baba;border-radius:8px;color:inherit;background:transparent;padding:9px 13px}
+button{cursor:pointer}#play{background:#182e3b;color:white;min-width:90px}
+canvas{display:block;width:100%;background:#fffef9;border-radius:14px;margin:12px 0 20px}
+input{flex:1;min-width:95px;accent-color:#b04a28}footer{margin-top:22px;border-top:1px solid #bbb;padding-top:16px;color:#425967;justify-content:space-between}
+</style>
+<main><header><div><small>WEBWIZ &nbsp; / &nbsp; JAY &nbsp; · &nbsp; STUDY 01</small><h1>The absorbed scholar</h1></div>
+<select id="mode" aria-label="Motion"><option value="walk">Walk · comparison</option><option value="idle">Idle · reference</option><option value="run">Run · reference</option></select></header>
+<canvas width="1680" height="810" aria-label="Jay's skeleton in profile"></canvas>
+<nav><button id="play">Pause</button><input aria-label="Phase" id="seek" type="range" min="0" max="1000" value="0"><output></output>
+<select id="speed" aria-label="Speed"><option value=".25">¼ speed</option><option value=".5">½ speed</option><option selected value="1">1× speed</option></select><button id="flip">Mirror</button></nav>
+<footer><span>28 JOINTS &nbsp; / &nbsp; SIDE VIEW</span><span>QUATERNIUS × KINEMIQ &nbsp; · &nbsp; CC0</span></footer></main>
+<script type="module">
+import { makeRig, JOINTS } from "JAY_SKELETON";
+import { makeMovement, GAITS } from "JAY_MOTION";
+const data = /*CLIPS*/null;
+const rig = makeRig(data), motion = makeMovement(rig);
+const el = s => document.querySelector(s);
+const ctx = el("canvas").getContext("2d");
+ctx.scale(2,2);
+const mode = el("#mode"), seek = el("#seek"), play = el("#play");
+let playing = !matchMedia("(prefers-reduced-motion: reduce)").matches, facing = 1, u = 0, last = 0;
+function setPlay(on){ playing = on; play.textContent = on ? "Pause" : "Play" }
+setPlay(playing);
+play.onclick = () => setPlay(!playing);
+el("#flip").onclick = () => facing *= -1;
+seek.oninput = () => { setPlay(false); u = Number(seek.value)/1000 };
+mode.onchange = () => { u = 0 };
+function line(a,b,w,color){
+  ctx.strokeStyle=color; ctx.lineWidth=w; ctx.lineCap="round";
+  ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke();
+}
+function dot(a,r,color){
+  ctx.fillStyle=color; ctx.beginPath(); ctx.arc(...a,r,0,2*Math.PI); ctx.fill();
+}
+function draw(x,p,label,accent){
+  ctx.save(); ctx.translate(x,0);
+  ctx.fillStyle=accent; ctx.font="bold 17px system-ui"; ctx.textAlign="center"; ctx.fillText(label,0,39);
+  const gait=GAITS[mode.value], stride=gait?.stride || 0;
+  line([-176,362],[176,362],1.5,"#9aabac");
+  for(let i=-20;i<=20;i++){
+    const dx=(i/10-u)*stride*156*facing;
+    if(stride && Math.abs(dx)<175)line([dx,364],[dx,370],1.5,"#9aabac");
+  }
+  const pt=([,y,z])=>[facing*z*156,358-y*156];
+  const points=JOINTS.map(n=>pt(p[n]));
+  for(const group of ["r","body","l"]){
+    const color=group==="r"?"#899eaa":group==="l"?accent:"#193348";
+    JOINTS.forEach((n,i)=>{
+      if((n.endsWith("_r")?"r":n.endsWith("_l")?"l":"body")!==group || i<2)return;
+      const a=points[data.bones[i].parent],b=points[i];
+      line(a,b,group==="body"?10:8,color);
+      dot(b,5,color); dot(b,2,"#fffef9");
+    });
+  }
+  const h=pt(p.Head), top=pt(p.head_leaf), mid=[(h[0]+top[0])/2,(h[1]+top[1])/2];
+  dot(mid,21,"#193348"); dot(mid,17,"#fffef9");
+  dot([mid[0]+facing*12,mid[1]-2],3,accent);
+  line(h,top,2,"#9aabac");
+  ctx.restore();
+}
+function frame(now){
+  const id=mode.value, gait=GAITS[id], duration=gait?gait.stride/gait.speed:rig.duration("idle");
+  if(playing)u=(u+Math.min(0.08,(now-last)/1000)*Number(el("#speed").value)/duration)%1;
+  last=now; seek.value=String(Math.round(u*1000)); el("output").textContent=(100*u).toFixed(1)+"%";
+  ctx.clearRect(0,0,840,405);
+  const pose=k=>motion.contacts(motion.pose(id,u,u*duration,k),id,u,{ground:true});
+  if(id==="walk"){
+    line([420,30],[420,375],1,"#e5e3db");
+    draw(210,pose(0),"Base gait","#274d64");
+    draw(630,pose(.75),"Scholar walk","#b44923");
+  }else draw(420,pose(0),id==="run"?"Run reference":"Idle reference","#274d64");
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script></html>
