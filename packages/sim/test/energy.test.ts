@@ -19,7 +19,7 @@ const open: FractureGate = { admissible: { has: () => true }, budget: { bodies: 
 const G = DEFAULT_TUNING.gravity;
 /** Slack per step, px/s: the solver's own give (position correction, friction at a contact). */
 const SLACK = 60;
-/** Jay's push, in multiples of his speed: he can wedge a letter into stone through a pile, and it squeezes out faster than he walks (2.6 × at worst over 100 seeds). Pending the architect's ruling. */
+/** Jay's push, in multiples of his speed: he can wedge a letter into stone through a pile, and it squeezes out faster than he walks (2.6 × at worst over 100 seeds). The owner's ruling on #270, 2026-12-29. */
 const WEDGE = 3;
 type Physics = ReturnType<typeof createPhysics>;
 
@@ -30,7 +30,8 @@ type Physics = ReturnType<typeof createPhysics>;
  * a landing: the strike's speedCapPx),
  * the kick's boot (the same kick bound, on its active steps), Jay's own body (WEDGE times his speed:
  * kinematic, he can wedge a letter into stone through a pile, and a wedge throws faster than its driver), another piece ((1+e) times the fastest piece's speed last step), and gravity over the height it fell. And it stays on the page.
- * (The architect's ruling on #270, 2026-12-29.)
+ * (The owner's ruling on #270, 2026-12-29: chain-aware bounds. Seed 55 is a known gap: a letter
+ * climbs out of a pile at 2.5 g with Jay barely moving.)
  */
 export type Strike = { kind: "kick"; along: number } | { kind: "landing" } | null;
 const watcher = (p: Physics, lv: Level, pieces: PiecePhysics) => {
