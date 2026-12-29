@@ -193,7 +193,7 @@ describe("B2: a hanging word sheds a letter (L3)", () => {
     }
     expect(split).toBe(true);
     const holder = p.compounds().loose.find((id) => p.atoms(id).some((a) => a.key === "a"))!;
-    expect(p.hinge(holder)).toEqual({ x: h!.x, y: h!.y, atom: "a", strength: h!.strength });
+    expect(p.hinge(holder)).toEqual({ x: h!.x, y: h!.y, atom: "a", strength: h!.strength, angle0: h!.angle0 });
     expect(hung(p).map((x) => x.id)).toEqual([holder]);
     // The pivot holds where it was: the part's letter a stays at it.
     for (let i = 0; i < 60; i++) p.step(open);
@@ -213,5 +213,80 @@ describe("the frame profile's census", () => {
     expect(after.joints).toBe(1); // the hinge
     expect(after.awake).toBeGreaterThanOrEqual(1); // the hanging word, swinging
     expect(after.contacts).toBeGreaterThanOrEqual(after.touching);
+  });
+});
+
+describe("B2: the hinge's stops (owner, 2026-12-29: a hinge swung 367°)", () => {
+  const LIMIT = (170 * Math.PI) / 180;
+  /** Turned about its pivot to `angle`: the word's centre half its length from the pivot, along it. */
+  const turn = (p: P, h: ReturnType<typeof hung>[number], angle: number) =>
+    p.placeProp(h.id, h.x + 30 * Math.cos(angle), h.y + 30 * Math.sin(angle), angle);
+  /** Let go past the stop above the line, where its own weight would take it round the pivot: the widest it turns, from where it first hung. */
+  const widest = (pieces: PiecePhysics) => {
+    const p = word(pieces);
+    p.strike(fromRight(700, 1), open);
+    const [h] = hung(p);
+    turn(p, h!, -(LIMIT - 0.05));
+    let most = 0;
+    for (let i = 0; i < 240; i++) {
+      p.step(open);
+      expect(p.hinge(h!.id)).not.toBeNull();
+      most = Math.max(most, Math.abs(p.prop(h!.id).angle - h!.angle0));
+    }
+    return { p, h: h!, most };
+  };
+
+  it("the hinge carries its limit and the angle it is measured from", () => {
+    const p = word({ ...HINGED, hingeLimit: LIMIT });
+    p.strike(fromRight(700, 1), open);
+    const [h] = hung(p);
+    expect(h).toMatchObject({ angle0: 0, limit: LIMIT });
+  });
+
+  it("with its stops, it never turns past them, however it swings", () => {
+    expect(widest({ ...HINGED, hingeLimit: LIMIT }).most).toBeLessThan(LIMIT + 0.05);
+  });
+
+  // A stop works the same at any angle. This word can't swing past about 155° (it meets the page),
+  // so the fast swing runs into the 135° stop the lab first caught overshooting.
+  const FAST = (3 * Math.PI) / 4;
+  it("a fast swing into a stop stops at it, not a step past it (at 135° the lab read 142°)", () => {
+    const p = word({ ...HINGED, maxSpinRadS: 8, hingeLimit: FAST });
+    p.strike(fromRight(700, 1), open);
+    const [h] = hung(p);
+    turn(p, h!, 0); // held out level, let go: it swings down through straight down and on into the far stop
+    let most = 0;
+    for (let i = 0; i < 240; i++) { p.step(open); if (!p.hinge(h!.id)) break; most = Math.max(most, Math.abs(p.prop(h!.id).angle - h!.angle0)); }
+    expect(most).toBeGreaterThan(FAST - 0.1); // it reached the stop
+    expect(most).toBeLessThan(FAST + 0.02); // and didn't pass it
+  });
+
+  it("planted: without them the same swing goes past the stop (what the lab caught)", () => {
+    expect(widest(HINGED).most).toBeGreaterThan(LIMIT + 0.3);
+  });
+
+  it("a repin after a split keeps the stops where the word first hung", () => {
+    const p = word({ ...HINGED, cohesionSpeed: 15, hingeLimit: LIMIT });
+    p.strike(fromRight(700, 1), open);
+    const [h] = hung(p);
+    // Hung straight down and still, as in the split above (its centre as far from the pivot as now).
+    const now = p.prop(h!.id), d = Math.hypot(now.x - h!.x, now.y - h!.y);
+    p.placeProp(h!.id, h!.x, h!.y + d, Math.PI / 2);
+    expect(p.hinge(h!.id)).not.toBeNull();
+    for (let i = 0; i < 30; i++) p.step(open);
+    p.takeEvents();
+    const crate = p.addProp({ kind: "crate", x: h!.x - 40, y: h!.y + 55, w: 20, h: 20 })!;
+    p.placeProp(crate, h!.x - 40, h!.y + 55);
+    p.throwProp(crate, 1400, 0);
+    let split = false;
+    for (let i = 0; i < 120 && !split; i++) { p.step(open); split = p.takeEvents().some((e) => e.kind === "split"); }
+    expect(split).toBe(true);
+    const holder = p.compounds().loose.find((id) => p.atoms(id).some((a) => a.key === "a"))!;
+    expect(p.hinge(holder)).toMatchObject({ angle0: h!.angle0, limit: LIMIT });
+  });
+
+  it("the shipped letters have stops", async () => {
+    const { LETTER_PIECE_PHYSICS } = await import("@webwiz/content");
+    expect(LETTER_PIECE_PHYSICS.hingeLimit).toBeCloseTo(LIMIT, 9);
   });
 });

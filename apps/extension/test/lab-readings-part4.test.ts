@@ -6,7 +6,7 @@ import { createReadings, decodeReadings, decodeTargets, encodeReadings, encodeTa
 import { suggest, type Group } from "../lib/lab-verdict";
 import { wordsByScript } from "../lib/script";
 
-const want = { walk: 306, run: 404, ramp: 0.4, sprint: 584, jump: 120, jump2: 240 };
+const want = { walk: 306, run: 404, ramp: 0.4, sprint: 584, jump: 120, jump2: 240, hingeLimit: (170 * Math.PI) / 180 };
 const frame = (t: number, extra: Partial<Sample> = {}): Sample =>
   ({ t, jay: { x: 0, y: 600, w: 24, h: 44, onGround: true }, props: [], freed: 0, refused: 0, fps: 60, ...extra });
 const STONE: Group = { label: "labTarget_stone", names: ["monument"] };
@@ -168,6 +168,27 @@ describe("07: the block he runs into stays whole", () => {
   });
 });
 
+describe("hinges: the widest turn from where it first hung, against the stops (±170°)", () => {
+  const hung = (turns: number[]) => {
+    const r = createReadings();
+    turns.forEach((swing, i) => r.push(frame(i / 10, { props: [{ obj: "w", x: 0, y: 0, hinged: true, swing, angle: swing + 1, sleeping: false }] })));
+    return r.value();
+  };
+  const rule = { kind: "atMost", reading: "swing", expect: "hingeLimit" } as const;
+  const deg = (n: number) => (n * Math.PI) / 180;
+  it("within its stops: a pass; past them (planted: 367°, and 172°): a fail", () => {
+    expect(suggest(rule, hung([0.5, 1.6, deg(170)]), want).verdict).toBe("y");
+    expect(suggest(rule, hung([1, 3, deg(367)]), want)).toMatchObject({ verdict: "n" });
+    expect(suggest(rule, hung([deg(172)]), want)).toMatchObject({ verdict: "n" });
+  });
+  it("reads the turn from where it hung, not its angle on the page", () => {
+    expect(hung([0.5]).swing).toBe(0.5);
+  });
+  it("nothing hung: no verdict", () => {
+    expect(suggest(rule, createReadings().value(), want).verdict).toBeNull();
+  });
+});
+
 describe("04, the stats and the profile", () => {
   it("the fastest piece carries its mass and the blow that freed it", () => {
     const r = createReadings();
@@ -243,5 +264,18 @@ describe("09, the frame-rate profile (P2 exit 3): where the lowest frame rate's 
     const r = createReadings();
     r.push(frame(0, { fps: 30, census, props: [] }));
     expect(decodeReadings(encodeReadings(new Map([["stress", r.value()]]))).get("stress")!.worst).toEqual({ ...census, bodies: 0 });
+  });
+});
+
+describe("P2 exit 2: a piece's speed is its body's, not its centre's jump", () => {
+  it("a word that sheds a letter moves its centre 40 px in a step: read from the body, it is still (planted: read from where it moved, 2,400 px/s)", () => {
+    const shed = (speed?: number) => {
+      const r = createReadings();
+      r.push(frame(0, { props: [{ obj: "w", x: 100, y: 300, piece: true, ...(speed !== undefined ? { speed } : {}) }] }));
+      r.push(frame(1 / 60, { props: [{ obj: "w", x: 140, y: 300, piece: true, ...(speed !== undefined ? { speed } : {}) }] }));
+      return r.value().pieceSpeed;
+    };
+    expect(shed(12)).toBe(12);
+    expect(shed()).toBeCloseTo(2400, 0);
   });
 });

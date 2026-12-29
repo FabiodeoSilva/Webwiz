@@ -1222,6 +1222,8 @@
   "labSpeedFine": {"message": "It runs at {fps} fps here: nothing to find. Run it where it feels slow."},
   "labSpeedSpread": {"message": "No one part costs much: {fps} fps as it is, {gain} fps more with nothing drawn. The cost is spread out."},
   "labSpeedPart": {"message": "The biggest cost: {part} gains {gain} fps (from {fps})."},
+  "labCheck_hinges_4": {"message": "It never turns more than $1° either way from where it first hung"},
+  "labCheck_hinges_4_hint": {"message": "Kick hanging words hard, again and again: the widest turn on a hinge is recorded."},
   "labRead_airJump": {"message": "rise with the air jump"},
   "labAirEarly": {"message": "$1 fired before the top, not read"},
   "labRead_dropFreed": {"message": "freed by its landing"},

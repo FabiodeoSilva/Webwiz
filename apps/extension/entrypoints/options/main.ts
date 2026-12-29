@@ -488,6 +488,10 @@ const suggestionText = (c: Section, i: number): string | null => {
     const pct = Math.round(s.delta * 100);
     how = ` (${tn("labSuggestOf", v(s.measured), v(s.expected))}, ${pct > 0 ? "+" : pct < 0 ? "−" : "±"}${Math.abs(pct)}%)`;
   }
+  if (rule.kind === "atMost" && s.measured !== undefined && s.expected !== undefined) {
+    const deg = (n: number) => `${Math.round((n * 180) / Math.PI)}°`;
+    how = ` (${tn("labSuggestOf", deg(s.measured), deg(s.expected))})`;
+  }
   return `${t("labSuggests")} ${mark}${how}`;
 };
 /** The last jump's trace: his height every 0.1 s, in metres. */
@@ -1213,7 +1217,8 @@ const sample = (now: number) => {
     // stopped time adds nothing); the props ride on the step the frame shows.
     const rec = recorders.get(hereSection().id)!, steps = current.labTrace?.() ?? [];
     const loose = s.props.props.flatMap((q) => q.at ? [{ obj: String(q.obj), x: q.at.x, y: q.at.y, angle: q.angle ?? 0, sleeping: q.sleeping, dormant: q.dormant, hinged: q.hinged,
-      piece: q.atoms > 0, script: q.script, chars: q.chars, carried: q.phase === "carried", ox: originOf(String(q.obj), q.at.x) }] : []);
+      swing: q.swing, piece: q.atoms > 0, script: q.script, chars: q.chars, carried: q.phase === "carried", ox: originOf(String(q.obj), q.at.x),
+      ...(q.v ? { speed: Math.hypot(q.v.x, q.v.y) } : {}) }] : []);
     for (const [n, j] of steps.entries()) {
       const shown = n === steps.length - 1;
       rec.push({

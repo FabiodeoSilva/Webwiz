@@ -5,12 +5,13 @@
 // creates bespoke colliders or scripts a fracture. What a room tests is drawn in bone ink and
 // can break; its furniture is rounded stone paint, which the game keeps whole.
 /** What a check reads (lib/lab-readings.ts), shown beside it and carried in the report. */
+import { LETTER_PIECE_PHYSICS } from "@webwiz/content";
 import type { Group, Rule } from "./lab-verdict";
 export type ReadingId = "topSpeed" | "jump" | "airJump" | "fall" | "landing" | "pieceSpeed" | "freed" | "refused" | "fpsLow"
   | "crouchH" | "wallSlide" | "wallKick" | "hang" | "swing" | "settle" | "unhooked" | "landingFreed" | "moved" | "scripts"
   | "dropFreed" | "strained" | "pieces" | "split";
 /** The values a check's own text quotes from the settings in use ($1, $2…): what the game should do. */
-export type ExpectId = "walk" | "run" | "ramp" | "sprint" | "jump" | "jump2";
+export type ExpectId = "walk" | "run" | "ramp" | "sprint" | "jump" | "jump2" | "hingeLimit";
 /** One check (owner, 2026-12-27: measured, with its pass mark): the readings it shows, the settings
  *  its text quotes, and `question` for what the owner describes rather than passes or fails. */
 /** `rule`: how the lab suggests a verdict from the reading (lib/lab-verdict.ts); the owner still judges.
@@ -41,7 +42,8 @@ export const ALL_CHAMBERS = [
     { readings:["split"], of:CONSTELLATION, rule:{ kind:"split", of:CONSTELLATION } }] },
   { id:"text", title:"labTextTitle", checks:[{ readings:["freed","scripts"], rule:{ kind:"letters" } }, { readings:["scripts"], rule:{ kind:"whole" } },
     { readings:["pieceSpeed"], of:LARGE_LETTERS, rule:{ kind:"less", of:LARGE_LETTERS, than:SMALL_LETTERS } }] },
-  { id:"hinges", title:"labHingesTitle", checks:[{ readings:["swing"] }, { readings:["settle"] }, { readings:["unhooked"], rule:{ kind:"atLeast", reading:"unhooked", value:1 } }] },
+  { id:"hinges", title:"labHingesTitle", checks:[{ readings:["swing"] }, { readings:["settle"] }, { readings:["unhooked"], rule:{ kind:"atLeast", reading:"unhooked", value:1 } },
+    { readings:["swing"], quotes:["hingeLimit"], rule:{ kind:"atMost", reading:"swing", expect:"hingeLimit" } }] },
   { id:"letgo", title:"labLetGoTitle", checks:[{}, { readings:["dropFreed"], rule:{ kind:"zero", reading:"dropFreed" } }] },
   { id:"impact", title:"labImpactTitle", checks:[{ readings:["fall","landing","landingFreed"], question:true }, { readings:["pieces"], of:BLOCK, rule:{ kind:"intact", of:BLOCK } }] },
   { id:"strain", title:"labStrainTitle", checks:[{}, { readings:["strained","moved"], of:STONE_TARGET, rule:{ kind:"still", of:STONE_TARGET, within:8 } }, {}] },
@@ -78,10 +80,12 @@ export const riseOf = (v: number, g: number, dt = 1 / 60) => {
   return dt * (n * v - (g * dt * n * (n + 1)) / 2);
 };
 type ExpectTuning = { walkSpeed: number; runSpeed: number; runRampTime: number; sprintSpeed: number; jumpSpeed: number; gravity: number; airJumps: number };
-/** The same, as numbers: px/s for speeds, px for rises, s for the ramp (the suggested verdicts compare readings with these). */
+/** How far a hinge lets a word turn either way, rad: the preview letters' stops (P2 B2). */
+export const HINGE_LIMIT = LETTER_PIECE_PHYSICS.hingeLimit ?? 0;
+/** The same, as numbers: px/s for speeds, px for rises, s for the ramp, rad for the hinge (the suggested verdicts compare readings with these). */
 export const expectedPx = (tuning: ExpectTuning): Record<ExpectId, number> => {
   const rise = riseOf(tuning.jumpSpeed, tuning.gravity);
-  return { walk: tuning.walkSpeed, run: tuning.runSpeed, ramp: tuning.runRampTime, sprint: tuning.sprintSpeed, jump: rise, jump2: rise * (1 + Math.min(1, tuning.airJumps)) };
+  return { walk: tuning.walkSpeed, run: tuning.runSpeed, ramp: tuning.runRampTime, sprint: tuning.sprintSpeed, jump: rise, jump2: rise * (1 + Math.min(1, tuning.airJumps)), hingeLimit: HINGE_LIMIT };
 };
 export const expected = (id: ExpectId, tuning: ExpectTuning, pxPerMetre: number): string => {
   const m = (px: number) => (px / pxPerMetre).toFixed(2);
@@ -94,6 +98,7 @@ export const expected = (id: ExpectId, tuning: ExpectTuning, pxPerMetre: number)
     case "jump": return m(rise);
     // Each air jump starts again from the top at full jump speed.
     case "jump2": return m(rise * (1 + Math.min(1, tuning.airJumps)));
+    case "hingeLimit": return String(Math.round((HINGE_LIMIT * 180) / Math.PI));
   }
 };
 /** The room's number in the list: 01, 02, … */

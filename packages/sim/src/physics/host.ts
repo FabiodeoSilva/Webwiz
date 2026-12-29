@@ -203,7 +203,8 @@ export type Atom = { key: string; lx: number; ly: number; hx: number; hy: number
 export type PendingHinge = { atom: string; side: -1 | 1; strength: number };
 export type Compound = { id: number; body: Body; atoms: Atom[]; loose: boolean; assembly: MatterAssembly; bonds: ResolvedBond[]; explicit: boolean; hinge?: PendingHinge };
 /** A loose compound hanging from the page by its last edge (B2): the joint, its static anchor, and what it holds. */
-export type Hinge = { joint: Joint; anchor: Body; atom: string; strength: number; x: number; y: number; rope?: number };
+/** `angle0`: the body's angle when it was first pinned, which a revolute hinge's limit (`limit`, rad either way) is measured from, across repins too. */
+export type Hinge = { joint: Joint; anchor: Body; atom: string; strength: number; x: number; y: number; rope?: number; angle0: number; limit?: number };
 /**
  * A run of neighbouring words on a line, attached to the page: one static compound
  * (centres and sizes, px; `attached[i]` false for a word whose attachment broke
@@ -316,6 +317,8 @@ export type Host = {
   repin: (h: Hinge, parts: readonly Compound[]) => void;
   /** After the solve: each hinge over its strength, or its word taken, lets go (hinges.ts). */
   checkHinges: () => void;
+  /** Before the step: a turn that would pass a hinge's stop is slowed to arrive at it (hinges.ts). */
+  stopHinges: () => void;
   splitLoose: (c: Compound, parts: readonly number[][]) => void;
   fractureLoose: () => void;
   atomsOf: (id: number) => AtomState[];
@@ -386,6 +389,12 @@ export type Host = {
   bootPose: BootPose | null;
   setKick: (w: Wizard, melee: Melee) => void;
   isBootContact: (c: Contact) => boolean;
+  /** The boot's contact before it is solved: off where the stone behind the body would have to give (P2 exit 2). */
+  bootPreSolve: (c: Contact) => void;
+  /** The body already touches stone ahead of this push (unit vector): the boot can't move it through (P2 exit 2). */
+  heldByStone: (body: Body, push: { x: number; y: number }) => boolean;
+  /** After a step: a prop whose centre went through the page's sides or bottom, or into a solid, is put back where it started the step (P2 exit 2). */
+  keepOutOfStone: (prop: Prop) => void;
   crossPlaneContacts: () => string[];
   jayPreSolve: (c: Contact) => void;
   jayContacts: () => JayContact[];
@@ -432,6 +441,7 @@ export const installHost = (host: Host, opts: PhysicsOptions): void => {
     host.gloveStep?.();
     host.bearOnPage();
     host.jayLoad = null;
+    host.stopHinges();
     host.world.step(FIXED_DT, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
     host.checkHinges();
     host.settlePlanes();
@@ -447,7 +457,7 @@ export const installHost = (host: Host, opts: PhysicsOptions): void => {
       }
     }
     for (const prop of host.props.values()) {
-      if (prop.mode !== "carried" && prop.body.isAwake()) host.catchOnLine(prop);
+      if (prop.mode !== "carried" && prop.body.isAwake()) { host.catchOnLine(prop); host.keepOutOfStone(prop); }
     }
     for (const prop of host.props.values()) {
       if (prop.mode === "carried") { prop.body.setLinearVelocity({ x: 0, y: 0 }); prop.body.setAngularVelocity(0); }
@@ -516,7 +526,7 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
   });
   host.world.on("pre-solve", (contact: Contact) => {
     if (host.isJayContact(contact)) return host.jayPreSolve(contact);
-    if (host.isBootContact(contact)) return; // the boot meets loose matter as a body (ADR-031, ruling 3)
+    if (host.isBootContact(contact)) return host.bootPreSolve(contact); // the boot meets loose matter as a body (ADR-031, ruling 3)
     let top = host.onTop.get(contact);
     if (top === undefined) {
       const now = host.propOnTop(contact);
