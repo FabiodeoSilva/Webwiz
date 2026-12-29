@@ -204,6 +204,15 @@ describe("04, the stats and the profile", () => {
     r.push(frame(0.1, { live: 61, frameMs: 30, fps: 55, census: { ...census, awake: 1 }, props: [] }));
     expect(r.value()).toMatchObject({ peakBodies: 3, peakAsleep: 2, peakLive: 61, frameMs: 30, fpsLow: 40, worst: { ...census, bodies: 3 } });
   });
+  it("the lowest frame rate before the solver reports (a room loading) takes the solver's first report (nightly 12-29)", () => {
+    const r = createReadings();
+    const census = { awake: 4, asleep: 1, contacts: 9, touching: 3, joints: 0 };
+    r.push(frame(0, { fps: 32, props: [] }));
+    expect(r.value().worst).toBeNull();
+    r.push(frame(0.1, { fps: 50, census, props: [{ obj: "a", x: 0, y: 0 }] }));
+    r.push(frame(0.2, { fps: 55, census: { ...census, awake: 9 }, props: [{ obj: "a", x: 0, y: 0 }] }));
+    expect(r.value()).toMatchObject({ fpsLow: 32, worst: { ...census, bodies: 1 } });
+  });
   it("times how long a loose piece takes to go dormant", () => {
     const r = createReadings();
     r.push(frame(0, { props: [{ obj: "a", x: 0, y: 0, piece: true }] }));

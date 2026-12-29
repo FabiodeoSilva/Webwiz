@@ -214,6 +214,10 @@ export const createReadings = (section: Section = {}) => {
     if (s.fps > 0 && (v.fpsLow === null || s.fps < v.fpsLow)) {
       v.fpsLow = s.fps;
       v.worst = seenCensus ? { ...seenCensus } : null;
+    } else if (v.worst === null && v.fpsLow !== null && s.census) {
+      // The lowest frame rate came before the solver had reported (a room's first frames, as it
+      // loads): the solver's first report stands for it, rather than none.
+      v.worst = { ...seenCensus! };
     }
     if (s.live !== undefined) v.peakLive = Math.max(v.peakLive, s.live);
     if (s.frameMs !== undefined) v.frameMs = Math.max(v.frameMs, s.frameMs);
