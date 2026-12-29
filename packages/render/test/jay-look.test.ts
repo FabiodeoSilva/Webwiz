@@ -220,6 +220,26 @@ describe("Jay in the world", () => {
     expect(tilt({ dx: 120, dy: -10 })).toBeGreaterThan(level + 0.01);
     expect(tilt({ dx: -120, dy: -260 })).toBeCloseTo(level, 6); // behind him: he doesn't turn
   });
+
+  it("walking over a prop he looks at, his head lets go of it gently: no snap back as it passes under him", () => {
+    // Owner, 2026-12-29: running over props on the floor, his head nodded down and snapped back at each.
+    // The look alone: the same steps with and without it, so the gait's own head motion cancels.
+    const angle = (f: { pose: Record<string, readonly number[]> }) => Math.atan2(f.pose.head_leaf![1]! - f.pose.Head![1]!, f.pose.head_leaf![2]! - f.pose.Head![2]!);
+    const seeing = createJayDriver(movement, speeds);
+    const blind = createJayDriver(movement, speeds);
+    let last: number | null = null;
+    let most = 0;
+    let deepest = 0;
+    for (let n = 0; n < 60; n++) {
+      const dx = 160 - n * (290 / 60); // a floor word ahead, passing under him at run speed
+      const turn = angle(seeing.step({ ...still, look: { dx, dy: -26 } }, 1 / 60)) - angle(blind.step(still, 1 / 60));
+      if (last !== null) most = Math.max(most, Math.abs(turn - last));
+      deepest = Math.max(deepest, Math.abs(turn));
+      last = turn;
+    }
+    expect(deepest).toBeGreaterThan(0.1); // he does look down at it
+    expect(most).toBeLessThan(0.025); // and never turns more than about 1.4° in a frame
+  });
 });
 
 describe("Jay's paths", () => {
