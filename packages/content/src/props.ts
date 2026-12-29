@@ -115,6 +115,11 @@ export type PiecePhysics = {
    * (m·g·d): its swing dies out and it comes to rest. 0 or absent: a frictionless pivot.
    */
   hingeFriction?: number;
+  /**
+   * B2: how far a hinge lets its word turn either way from where it first hung, rad (owner,
+   * 2026-12-29: a hinge swung 367°). Absent: a free pivot.
+   */
+  hingeLimit?: number;
   /** Optional readable spin ceiling for a letter-fracture playtest (rad/s). */
   maxSpinRadS?: number;
   /** Loose glyph bonds also yield to along-word load (impulse per kg, px/s). */
@@ -181,4 +186,7 @@ export const LETTER_PIECE_PHYSICS: PiecePhysics = {
   // B2 (the ruling on peeling): a word struck off the page hangs by its far end's edge.
   weldBreaksTo: "hinge",
   hingeFriction: 0.03,
+  // ±170° from where it first hung (architect, 2026-12-29): room to swing through hanging straight
+  // down and up the far side, and never round the pivot.
+  hingeLimit: (170 * Math.PI) / 180,
 };

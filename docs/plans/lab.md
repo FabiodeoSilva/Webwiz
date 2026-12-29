@@ -174,3 +174,38 @@ Every check that had no reading now has one. They're timed by the game's own ste
 | Kicking letters | Arabic and Japanese stay whole | pieces by writing: Latin, Arabic, Japanese, each with the smallest piece's letters |
 
 The game adds Jay's height and contact to its per-step trace (playtest only), and each prop's writing to its status (`lib/script.ts`, Unicode scripts).
+
+## Expected beside measured (part 3 of the readings plan)
+
+- **Suggested verdicts.** A check with a rule (`lib/lab-verdict.ts`, set in `lib/lab-chambers.ts`) shows what the lab suggests from its reading, next to the Pass and Fail buttons: `suggests ✓ (0.89 m of 0.89 m, ±0%)`. The owner still judges; a suggestion never sets a verdict.
+  - Rules: within 5% of what the settings say (speeds and jumps); a count that must stay at zero (pieces freed, broken by the landing); a floor (lowest fps 50); something that must happen (off the hinge, refused); it stays put (most moved within 8 px); Latin breaks into single letters; Arabic and Japanese leave whole.
+  - A top speed suggests nothing for the run if he went faster, toward the sprint.
+  - A jump is judged on the try closest to what the settings say, so the single and the air jump both find theirs.
+- **Every try.** The last five jumps, wall kicks, hangs and falls are kept (`tries=` in the URL, across a reset). The jump checks list them.
+- **A trace.** The last jump's height every 0.1 s is in the report, under the section's `measured:` line.
+- **The expected jump is the stepped one.** The lab used to quote v²/2g. The game steps at 60 a second, gravity first and then the move (sim `world.ts`, step 3), so a jump rises v·dt/2 less: about 4 cm at the shipped settings. The lab now quotes the stepped rise (`riseOf`, checked against a step-by-step loop). The owner's ✗ on "A held jump rises 0.94 m" (measured 0.89 m) was this: the game was right and the lab's number was wrong. The game itself is unchanged.
+
+## Each check reads its own target (part 4 of the readings plan, owner, 2026-12-29)
+
+The owner's review of readings3 (7014daf): fix the instruments before any physics tuning.
+
+- **Targets.** The lab passes each section's specimen boxes to its readings (`createReadings({ boxes, words })`). A prop belongs to the specimen its centre was first seen in (the smallest box that holds it), and each specimen keeps its own reading: farthest moved, fastest, bodies off it, touched by him, and where its first loose piece was against his boot (`targets=` in the URL, across a reset). A check names its specimens (`of` in `lib/lab-chambers.ts`), and the report labels its readings with them.
+
+| Section | Check | Now reads |
+|---|---|---|
+| Moving | a held jump | single jumps only |
+| Moving | the air jump | the air jump's flight, in all from the takeoff, only when fired at the top (rising or falling under 120 px/s when fired); one fired early is counted as such and not read |
+| Kicking words | lone word flies | fastest piece of the lone words |
+| Kicking words | paragraph word moves less | fastest piece of the paragraph against the lone words |
+| Kicking words | letters split near the boot | constellation's first loose piece, against his boot then, as shares of its width |
+| Kicking letters | Arabic and Japanese stay whole | pieces of each against its words before the kick (a word segmenter on the section's text, as the game splits words) |
+| Kicking letters | a small letter flies faster | fastest piece of the 40–76 px letters against the 10–20 px ones |
+| Hanging words | (new) no hinge past its stops | widest turn from where it first hung, against the stops |
+| Letting go | nothing breaks when it lands | pieces freed by a dropped prop's landing: from the step before it stopped falling to half a second after; each drop is a try |
+| Falling | the block stays whole | bodies off the block, once he has touched it |
+| Lifting | it doesn't move | STONE's own farthest move, once he has pulled on it (a strain) |
+
+- **No pass on nothing.** A comparison with a 0 on either side, or two readings within 1% of each other, suggests `? (can't tell: …)`, never ✓. So does a split read at the word's middle (the whole word came off) or with his boot at its middle. A check that needs something done first (a pull, a drop, a touch, a swing) suggests nothing until it's done.
+- **Stats from the sections' counters.** The report's Stats block sums or takes the worst of every section's readings, which ride in the URL across a reset: pieces freed, lowest fps, worst frame, most bodies at once and asleep, most live words against the cap (60), how long pieces took to go dormant, and the solver at the lowest frame rate (bodies, awake, asleep, touching contacts of all contacts, joints; physics preview). The meter's own peaks follow, labelled as since this page opened: they were the "0 bodies" beside 214 freed pieces, after a reset.
+- **The fastest piece's mass and blow** (physics preview): beside its speed, its mass (kg) and the blow of the strike that freed it, in kg·m/s at the lab's metre, so blow ÷ mass reads against the speed. A piece the solver launched (the boot's body, another piece) has no blow.
+- Older URLs (part 3's fields) still read, with the new readings unmeasured.

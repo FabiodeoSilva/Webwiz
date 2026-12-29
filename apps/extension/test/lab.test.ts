@@ -93,9 +93,10 @@ describe("private physics laboratory", () => {
     expect(expected("run", t, 100)).toBe("2.90");
     expect(expected("ramp", t, 100)).toBe("0.40");
     expect(expected("sprint", t, 100)).toBe("4.20");
-    expect(expected("jump", t, 100)).toBe("1.18"); // 720² / (2 · 2200) = 117.8 px
-    expect(expected("jump2", t, 100)).toBe("2.36");
-    expect(expected("jump2", { ...t, airJumps: 0 }, 100)).toBe("1.18");
+    // 720² / (2 · 2200) = 117.8 px smooth; stepped at 60 a second as the game does, 111.9 px.
+    expect(expected("jump", t, 100)).toBe("1.12");
+    expect(expected("jump2", t, 100)).toBe("2.24");
+    expect(expected("jump2", { ...t, airJumps: 0 }, 100)).toBe("1.12");
   });
   it("gives every section a hypothesis and two to five checks, each with its method, all in the locale file; quoted checks say $1", () => {
     const keys = messages as Record<string, { message: string }>;
