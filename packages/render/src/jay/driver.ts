@@ -2,7 +2,7 @@
 // it, the gait phase by distance travelled, and the lab's short cross-fades at changes (ported
 // from the movement lab 03.1's posePlan / desiredPose / presenter). Presentation memory only:
 // nothing here feeds back into the sim. Pure: time arrives as dt.
-import { heelLength, walkFoot, makeWalk, type WalkSettings } from "./walk.js";
+import { heelLength, walkStride, walkFoot, makeWalk, type WalkSettings } from "./walk.js";
 import { portalKickPose, footHeight, GAITS, isGait, leanUpper, shiftFoot, sinkBody, tiltHead, worldBlend, type MotionId, type Movement, type Surroundings } from "./motion.js";
 import { clamp, lerp, mod, smooth, JOINTS, type Pose, type Vec3 } from "./skeleton.js";
 
@@ -228,7 +228,7 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds, wal
       idleTime = mode === "idle" ? idleTime + dt : 0;
       const gait = isGait(mode) ? GAITS[mode] : GAITS.walk;
       // The gait phase by distance travelled, in drawn metres: his feet keep to the page.
-      if (i.contact === "ground") phase = mod(phase + (Math.abs(i.vx) * JAY_M_PER_PX * dt) / gait.stride);
+      if (i.contact === "ground") phase = mod(phase + (Math.abs(i.vx) * JAY_M_PER_PX * dt) / (mode === "walk" ? walkStride(walkSettings) : gait.stride));
 
       // The pose: a landing plays the jump's last keys; gaits blend by speed.
       let p0 = landTime > 0 && mode === "jump" && i.contact === "ground" ? { id: "jump" as MotionId, u: 0.79 + 0.21 * (1 - landTime / landDur) } : plan(i);
@@ -282,7 +282,7 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds, wal
         wallZ: i.contact === "wall" ? (i.width === undefined ? 0.3 : (i.width / 2 + 2) * JAY_M_PER_PX) : null,
         floorBelow: below,
       };
-      // V2 already solved the heel and toe contacts. Running the legacy
+      // V4 already solved the heel and toe contacts. Running the legacy
       // ball-only solver here would overwrite the new ankle trajectories.
       if (p0.id !== "walk") p = movement.contacts(p, p0.id, p0.u, world);
       if (i.climb !== null && i.climb > 0.88) {

@@ -5,8 +5,8 @@
 // one small canvas in our document layer (ADR-007's canvas tile): one element against the budget,
 // never page HTML. Joint angles come from the lab skeleton projected onto his profile (z forward, y up).
 import { JAY_HEIGHT_PX, JAY_M_PER_PX } from "./driver.js";
-import { heelLength, walkLead } from "./walk.js";
-import { GAITS, PORTAL_KICK } from "./motion.js";
+import { heelLength } from "./walk.js";
+import { PORTAL_KICK } from "./motion.js";
 import { clamp, type Pose, type Side } from "./skeleton.js";
 
 /** Where his feet are in the artboard (the middle of the box's bottom goes here). */
@@ -160,6 +160,15 @@ const solveKnee = (hip: Pt, ankle: Pt, l1 = 100, l2 = 175): Pt => {
 };
 
 // The slipper: its V4 silhouette in an ankle-centred frame, as cubics.
+const projectKnee = (hip: Pt, ankle: Pt, pose: Pose, side: Side): Pt => {
+  const a = pose[`thigh_${side}`], b = pose[`calf_${side}`], c = pose[`foot_${side}`];
+  const x = c[2] - a[2], y = a[1] - c[1], bx = b[2] - a[2], by = a[1] - b[1];
+  const d = Math.max(1e-8, x*x + y*y);
+  const along = (x*bx + y*by) / d, across = (y*bx - x*by) / d;
+  const axis = sub2(ankle, hip);
+  return add2(hip, [axis[0]*along + axis[1]*across, axis[1]*along - axis[0]*across]);
+};
+
 const FOOT = parsePath("M-29 0 C-33 19 -46 42 -42 58 Q-40 67 -20 68 C8 68 31 68 55 68 C78 68 113 69 133 64 Q140 61 139 56 C137 42 124 28 106 18 Q77 5 51 16 Q28 10 26 0");
 const FOOT_SHINE = parsePath("M-26 18 Q-24 32 -34 52 Q-35 61 -21 63 L88 64 Q26 68 -21 66 Q-36 65 -37 58 Q-39 41 -26 18Z M76 19 Q113 20 127 43 Q108 28 76 26Z");
 const FOOT_LINE = parsePath("M26 1 Q36 11 51 16");
@@ -315,7 +324,70 @@ const rgba = (c: string, opacity: number, shade: number): string => {
 };
 
 /** Builds Jay on one canvas inside `box`: his rig painted live each frame. */
-export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLook => {
+export type FollowSettings = {
+  strength?: number; hat?: boolean; tip?: boolean; hair?: boolean; hem?: boolean;
+  cuffs?: boolean; wrists?: boolean; badge?: boolean; eyes?: boolean;
+};
+
+// Bounded damped followers in presentation space. The drag term is driven by
+// the velocity of the attachment, not an oscillator on an independent clock.
+const follower = (frequency: number, damping: number) => {
+  let value = 0, velocity = 0;
+  return (goal: number, dt: number, reset: boolean) => {
+    if (reset) { value = goal; velocity = 0; }
+    for (let t = Math.min(dt, .1); t > 1e-8; t -= 1/180) {
+      const h = Math.min(t, 1/180);
+      velocity += ((goal-value)*frequency*frequency - 2*damping*frequency*velocity)*h;
+      value += velocity*h;
+    }
+    return value;
+  };
+};
+const makeFollow = (settings: FollowSettings) => {
+  const tip = follower(15,.53), brim = follower(22,.68), hair = follower(24,.65);
+  const hem = follower(15,.74), lift = follower(19,.59), badge = follower(15,.58);
+  const near = follower(17,.6), far = follower(17,.6);
+  const handL = follower(24,.68), handR = follower(24,.68);
+  const state = { active:false, tip:0, brim:0, hair:0, hem:0, lift:0, badge:0,
+    near:0, far:0, handL:0, handR:0, blink:0, gaze:0 };
+  let facing = 0, clock = 0, prevY = 0, prevAngle = 0, prevL = 0, prevR = 0;
+  const update = (m: Measure, dt: number, dir: number, walking: boolean) => {
+    if (!walking) { state.active = false; return; }
+    const reset = !state.active;
+    const turn = !reset && facing !== dir ? 1 : 0;
+    state.active = true;
+    facing = dir;
+    clock = (clock + dt) % 6.65;
+    const gain = settings.strength ?? 1;
+    const rate = reset || dt <= 0 ? 0 : 1/dt;
+    const down = clamp((prevY-m.pelvis[1])*rate,-.7,.7);
+    const pitch = clamp((m.spine-prevAngle)*rate,-2,2) + turn * 2;
+    const left = clamp((m.arm.l[0]-prevL)*rate,-5,5);
+    const right = clamp((m.arm.r[0]-prevR)*rate,-5,5);
+    const separation = m.foot.l.ballZ-m.foot.r.ballZ;
+    const pressure = Math.max(m.foot.l.low,m.foot.r.low);
+    const enable = (on?: boolean) => on === false ? 0 : gain;
+    state.brim = enable(settings.hat)*brim(-1.4*pitch + 3*down,dt,reset);
+    state.tip = enable(settings.tip)*tip(-20*pitch + 22*down - 12*separation,dt,reset);
+    state.hair = enable(settings.hair)*hair(-7*pitch + 17*down,dt,reset);
+    state.hem = enable(settings.hem)*hem(-10 - 20*pitch + 16*separation,dt,reset);
+    state.lift = enable(settings.hem)*lift(126*pressure - 17*down,dt,reset);
+    state.badge = enable(settings.badge)*badge(5*pitch + 9*separation - 3*down,dt,reset);
+    state.near = enable(settings.cuffs)*near(-6*left,dt,reset);
+    state.far = enable(settings.cuffs)*far(-6*right,dt,reset);
+    state.handL = enable(settings.wrists)*handL(3*left,dt,reset);
+    state.handR = enable(settings.wrists)*handR(3*right,dt,reset);
+    const blink = (at: number) => smooth((clock-at)/.055) * (1-smooth((clock-at-.068)/.09));
+    state.blink = settings.eyes === false ? 0 : blink(1.13)+blink(4.97);
+    state.gaze = settings.eyes === false ? 0 : smooth((clock-1.22)/.09)*(1-smooth((clock-2.19)/.16));
+    prevL=m.arm.l[0]; prevR=m.arm.r[0]; prevY=m.pelvis[1]; prevAngle=m.spine;
+  };
+  return { state, update };
+};
+
+export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, settings: FollowSettings = {}): JayLook => {
+  const follow = makeFollow(settings);
+  const fx = follow.state;
   const doc = box.ownerDocument;
   const win = doc.defaultView;
   if (!win) throw new Error("Jay's box is not in a window");
@@ -508,6 +580,16 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
       case "head":
         rotAbout(rig.head, 222, 377);
         return pass;
+      case "slot-hair":
+        if (fx.active) rotAbout(fx.hair * .24, 222, 292);
+        return pass;
+      case "slot-eye":
+        if (fx.active) {
+          ctx.translate(290 + fx.gaze*2.2, 279 + fx.gaze*3.1);
+          ctx.scale(1 + .35*fx.blink, 1 - .94*fx.blink);
+          ctx.translate(-290,-279);
+        }
+        return pass;
       case "hat-group":
         rotAbout(rig.hat, 198, 230);
         return pass;
@@ -560,7 +642,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
   // Legs: drawn fresh each frame from the IK joints, in his own paints.
   const topStyle: Style = { ...BASE, ...top.style };
   const legStyle = (over: Partial<Style>): Style => ({ ...topStyle, ...over });
-  const drawLeg = (near: boolean, hip: Pt, f: Measure["foot"]["l"], rf: Measure["foot"]["l"], walking: boolean) => {
+  const drawLeg = (near: boolean, hip: Pt, f: Measure["foot"]["l"], rf: Measure["foot"]["l"], walking: boolean, pose: Pose) => {
     const fac = near ? 1 : 0.88;
     const shade = near ? 0 : 0.12;
     const angle = (f.pitch - (walking ? 0.45 : rf.pitch)) * DEG;
@@ -572,12 +654,11 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
     let maxY = -Infinity;
     for (const s of FOOT) for (const q of s.p) maxY = Math.max(maxY, local(q)[1]);
     const contact = jayFootContact(f.ballZ, f.low, JAY_ANCHOR.x - top.at[0]);
-    const ankle: Pt = [contact[0] - local([54, 51])[0], contact[1] - maxY];
-    // Keep a soft bend at full extension. The slippers are much longer
-    // than the anatomical foot so the art ankle can exceed the old IK reach.
-    const span = Math.hypot(hip[0] - ankle[0], hip[1] - ankle[1]);
-    const reach = 0.5 * (271 + span + Math.hypot(271 - span, 10));
-    const knee = walking ? solveKnee(hip, ankle, reach * 0.425, reach * 0.575) : solveKnee(hip, ankle);
+    const ankle: Pt = [contact[0] - local([54, walking ? 68 : 51])[0], contact[1] - maxY];
+    // Retain the projected knee's longitudinal and lateral position in
+    // the hip-to-ankle frame. The shoe has a different pivot from the rig.
+    const legSide = near ? "l" : "r";
+    const knee = walking ? projectKnee(hip, ankle, pose, legSide) : solveKnee(hip, ankle);
     const calfLen = Math.hypot(...sub2(ankle, knee));
     const topAt = mix2(knee, ankle, 1 - Math.min((near ? 62 : 55) / calfLen, 0.8));
     const [wH, wK, wS] = near ? [29, 26, 27] : [23, 21, 22];
@@ -640,6 +721,10 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
       const q = smooth((p[1] - 548) / 222);
       const edge = clamp((p[0] - 205) / 105, -1, 1);
       const a = around(p, pivot, elbow * smooth((p[1] - 555) / 155));
+      if (fx.active) {
+        const drag = extra[0] ? fx.far : fx.near;
+        return [a[0]+q*q*drag, a[1]-q*q*(Math.abs(drag)*.53+edge*drag*.43)];
+      }
       const dx = 22 * q * q * lag + 11 * q * q * amp * Math.sin(k - 1.6 * q + edge * 1.3);
       const dy = q * q * (17 * cuff * edge - 13 * amp + 17 * amp * Math.sin(k - 1.1 + edge * 2.3));
       return [a[0] + dx, a[1] + dy];
@@ -647,7 +732,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
     const delta = target ? mul2(sub2(around(sub2(target, extra), [205, 497], -shoulder), natural([231, 760])), weight) : [0, 0] as Pt;
     const bend = (p: Pt): Pt => add2(natural(p), mul2(delta, smooth((p[1] - 548) / (760 - 548))));
     rig.bend = bend;
-    rig.hand = { at: bend([231, 760]), deg: elbow };
+    rig.hand = { at: bend([231, 760]), deg: elbow + (fx.active ? (extra[0] ? fx.handR : fx.handL) : 0) };
     rig.sleeve = { shoulder, elbow, k, extra };
   };
 
@@ -680,16 +765,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
         const foot = m.foot[s];
         foot.low -= heelLength * Math.sin(Math.max(0, -foot.toe));
       }
-      if (motion === "walk") {
-        // Invert the ground-relative planting track. Use the flatter foot in
-        // double support so the toe roll does not advance the cloth clock.
-        const l = m.foot.l, rFoot = m.foot.r;
-        const left = l.low + 0.014 * Math.abs(l.pitch - 0.45) <= rFoot.low + 0.014 * Math.abs(rFoot.pitch - 0.45);
-        const support = left ? l : rFoot;
-        const gait = GAITS.walk;
-        const phase = gait.stance[left ? "l" : "r"][0] + (walkLead - support.ballZ) / gait.stride;
-        k = phase * 2 * Math.PI;
-      }
+      if (!picking && (dt > 0 || !fx.active || motion !== "walk")) follow.update(m,dt,facing,motion==="walk");
       const hipX = (m.pelvis[0] - r.pelvis[0]) * scale;
       const bob = -(m.pelvis[1] - r.pelvis[1]) * scale;
       const lean = soft(wrap(m.spine - r.spine) * DEG, 15, 0.4);
@@ -698,6 +774,10 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
         const edge = clamp((p[0] - 222) / 142, -1, 1);
         const front = Math.max(0, edge);
         const back = Math.max(0, -edge);
+        if (fx.active) {
+          const sway = fx.hem*q*q;
+          return [p[0]+sway,p[1]-q*q*(fx.lift*(.69+.31*front)+sway*.25*edge)];
+        }
         const liftFront = amp * (23 + 30 * Math.sin(k - 1) + 12 * Math.sin(2 * k - 0.35));
         const liftBack = amp * (21 - 30 * Math.sin(k - 1.6) + 12 * Math.sin(2 * k - 1.4));
         const sway = amp * (-12 + 32 * Math.sin(k - 1.15 * q) + 9 * Math.sin(2 * k - 1.5 * q));
@@ -708,14 +788,14 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
       };
       rig.head = wrap(m.head - r.head) * DEG;
       drawn = { head: rig.head, lean };
-      rig.hat = 1.3 * amp * Math.sin(2 * k - 1.02);
-      const hx = amp * (14 * Math.sin(2 * k - 1.26) + 8 * Math.sin(k - 0.7));
-      const hy = amp * (2 + 3 * Math.cos(2 * k - 1.08));
+      rig.hat = fx.active ? fx.brim : 1.3 * amp * Math.sin(2 * k - 1.02);
+      const hx = fx.active ? fx.tip : amp * (14 * Math.sin(2 * k - 1.26) + 8 * Math.sin(k - 0.7));
+      const hy = fx.active ? -.52 * fx.tip : amp * (2 + 3 * Math.cos(2 * k - 1.08));
       rig.tip = (p: Pt): Pt => {
         const q = smooth((155 - p[1]) / 125);
         return [p[0] + hx * q, p[1] + hy * q];
       };
-      rig.badge = -6 * amp * Math.sin(k - 0.6);
+      rig.badge = fx.active ? fx.badge : -6 * amp * Math.sin(k - 0.6);
 
       const s = canvas.width / VIEW.w;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -723,8 +803,8 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose): JayLoo
       ctx.setTransform(s, 0, 0, s, -VIEW.x * s, -VIEW.y * s);
       ctx.translate(top.at[0], top.at[1]);
       const walking = motion === "walk";
-      drawLeg(false, [(walking ? 256 : 241) + hipX, 850 + bob], m.foot.r, r.foot.r, walking);
-      drawLeg(true, [(walking ? 232 : 205) + hipX, 843 + bob], m.foot.l, r.foot.l, walking);
+      drawLeg(false, [(walking ? 256 : 241) + hipX, 850 + bob], m.foot.r, r.foot.r, walking, pose);
+      drawLeg(true, [(walking ? 232 : 205) + hipX, 843 + bob], m.foot.l, r.foot.l, walking, pose);
       ctx.translate(hipX, bob);
       rotAbout(lean, 223, 843);
       const base: Pass = { warp: ident, shade: 0, style: topStyle };
