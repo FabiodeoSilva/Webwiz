@@ -8,3 +8,18 @@ export const scriptOf = (text: string): "latin" | "arabic" | "cjk" | "other" => 
   }
   return "other";
 };
+
+/**
+ * How many Arabic and Japanese words there are in these texts, as the game splits them (a word
+ * segmenter): what a "stays whole" check compares its pieces with (owner, 2026-12-29).
+ */
+export const wordsByScript = (texts: readonly string[], lang?: string): { arabic: number; cjk: number } => {
+  const out = { arabic: 0, cjk: 0 };
+  const seg = new Intl.Segmenter(lang, { granularity: "word" });
+  for (const text of texts) for (const w of seg.segment(text)) {
+    if (!w.isWordLike) continue;
+    const s = scriptOf(w.segment);
+    if (s === "arabic" || s === "cjk") out[s]++;
+  }
+  return out;
+};

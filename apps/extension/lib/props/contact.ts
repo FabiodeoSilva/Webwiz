@@ -19,6 +19,11 @@ export const installContact = (host: Host, _o: PropsOptions): void => {
     }
     // A solver release is provisional until the source and views publish.
     if (result.hit==="piece" && result.loose!==null && ![...host.props.values()].some(p=>p.body===result.loose)) return {...result,loose:null};
+    // The lab's 04 reading (owner, 2026-12-29): the blow that freed it, beside its mass and speed.
+    if (__PHYSICS_PREVIEW__ && result.hit === "piece" && result.loose !== null) {
+      host.struck.set(result.loose, Math.hypot(result.impulse.x, result.impulse.y));
+      if (host.struck.size > 256) host.struck.delete(host.struck.keys().next().value!);
+    }
     return result;
   };
   /** Where thrown props met the page since the last call (ADR-021, decision 2). */

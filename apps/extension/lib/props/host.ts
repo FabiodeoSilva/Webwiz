@@ -195,7 +195,18 @@ export type PropsStatus = {
     item: string;
     /** How it draws: its picture, or text (an image saved without one draws its file name). */
     look: "image" | "text" | null;
+    /**
+     * The lab's instruments (physics preview only; null in a p1 build): hung, how far it has turned
+     * from where it first hung and how far its hinge lets it (rad); its mass, kg; and the blow of the
+     * strike that freed it, kg·px/s (the impulse along the contact, owner 2026-12-29).
+     */
+    swing: number | null;
+    hingeLimit: number | null;
+    mass: number | null;
+    struck: number | null;
   }[];
+  /** The lab's frame profile (physics preview only; null in a p1 build): the solver's bodies awake and asleep, its contacts and joints. */
+  census: { awake: number; asleep: number; statics: number; contacts: number; touching: number; joints: number } | null;
   /** Most recent grab requests; counts include evicted diagnostics. */
   grabs: GrabRecord[];
   releaseFailures: number;
@@ -392,6 +403,8 @@ export type Host = {
   heldItem: () => Item | null;
   releaseFailures: number;
   capacityRefusals: number;
+  /** The lab (physics preview): the blow, kg·px/s, of the strike that freed each loose body, by body id. */
+  struck: Map<number, number>;
   releaseGrant: ({ obj, ownership }: Pick<GrabGranted, "obj" | "ownership">) => Promise<void>;
   request: (prop: Prop, first: boolean) => void;
   lookOf: (prop: Prop) => PropLook;
@@ -634,6 +647,7 @@ export const createHost = (o: PropsOptions): Host => {
 
   host.releaseFailures = 0;
   host.capacityRefusals = 0;
+  host.struck = new Map();
 
   host.carryDrift = null;
 

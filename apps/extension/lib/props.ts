@@ -399,7 +399,16 @@ export const createProps = (o: PropsOptions) => {
       }
       return out;
     },
-    status: (): PropsStatus => ({
+    status: (): PropsStatus => {
+      /** The lab's instruments for one body (physics preview only): its swing on its hinge, its mass, and the blow that freed it. */
+      const labInstruments = (body: number | null, s: { angle: number } | null) => {
+        if (!__PHYSICS_PREVIEW__ || !host.physics || body === null || !s) return { swing: null, hingeLimit: null, mass: null, struck: null };
+        const h = host.physics.hinge(body);
+        let mass: number | null = null;
+        try { mass = host.physics.mass(body); } catch { mass = null; }
+        return { swing: h ? s.angle - h.angle0 : null, hingeLimit: h?.limit ?? null, mass, struck: host.struck.get(body) ?? null };
+      };
+      return {
       dormancy: host.physics ? (() => { const d = host.physics.dormant(); return { bodies: host.physics.propCount(), dormant: d.reduce((n, i) => n + i.compounds.length, 0), dormantAtoms: host.physics.dormantAtoms(), islands: d.length }; })() : { bodies: 0, dormant: 0, dormantAtoms: 0, islands: 0 },
       props: [...host.props.values()].map((p) => {
         const s = host.physics && p.body !== null ? host.physics.prop(p.body) : null;
@@ -425,8 +434,10 @@ export const createProps = (o: PropsOptions) => {
           home: p.target !== null,
           item: p.item.id,
           look: p.piece ? (p.snapshot.kind === "image" ? "image" : "text") : p.view === null ? null : "imageSrc" in host.lookOf(p) ? "image" : "text",
+          ...labInstruments(p.body, s),
         };
       }),
+      census: __PHYSICS_PREVIEW__ && host.physics ? host.physics.census() : null,
       releaseFailures: host.releaseFailures,
       capacityRefusals: host.capacityRefusals,
       containmentEnabled: __PHYSICS_PREVIEW__ && o.containmentFrames === true,
@@ -456,7 +467,8 @@ export const createProps = (o: PropsOptions) => {
       },
       pieces: host.pieces?.status() ?? { live: 0, loose: 0, freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, aborted: 0, epoch: 0, reads: 0, lastReadMs: 0 },
       transactions: { ...host.txCounts },
-    }),
+      };
+    },
     /** Playtest builds (the lab): Back seen whole, not only through holes. */
     seeBehind: (on: boolean) => host.planes.seeBehind(on),
     /** Playtest builds (the lab's planes stack): one plane's drawings hidden or shown. */

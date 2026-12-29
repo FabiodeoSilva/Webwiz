@@ -5,15 +5,26 @@
 // creates bespoke colliders or scripts a fracture. What a room tests is drawn in bone ink and
 // can break; its furniture is rounded stone paint, which the game keeps whole.
 /** What a check reads (lib/lab-readings.ts), shown beside it and carried in the report. */
-import type { Rule } from "./lab-verdict";
-export type ReadingId = "topSpeed" | "jump" | "fall" | "landing" | "pieceSpeed" | "freed" | "refused" | "fpsLow"
-  | "crouchH" | "wallSlide" | "wallKick" | "hang" | "swing" | "settle" | "unhooked" | "landingFreed" | "moved" | "scripts";
+import { LETTER_PIECE_PHYSICS } from "@webwiz/content";
+import type { Group, Rule } from "./lab-verdict";
+export type ReadingId = "topSpeed" | "jump" | "airJump" | "fall" | "landing" | "pieceSpeed" | "freed" | "refused" | "fpsLow"
+  | "crouchH" | "wallSlide" | "wallKick" | "hang" | "swing" | "settle" | "unhooked" | "landingFreed" | "moved" | "scripts"
+  | "dropFreed" | "strained" | "pieces" | "split";
 /** The values a check's own text quotes from the settings in use ($1, $2…): what the game should do. */
-export type ExpectId = "walk" | "run" | "ramp" | "sprint" | "jump" | "jump2";
+export type ExpectId = "walk" | "run" | "ramp" | "sprint" | "jump" | "jump2" | "hingeLimit";
 /** One check (owner, 2026-12-27: measured, with its pass mark): the readings it shows, the settings
  *  its text quotes, and `question` for what the owner describes rather than passes or fails. */
-/** `rule`: how the lab suggests a verdict from the reading (lib/lab-verdict.ts); the owner still judges. */
-type Check = { readings?: readonly ReadingId[]; quotes?: readonly ExpectId[]; question?: true; rule?: Rule };
+/** `rule`: how the lab suggests a verdict from the reading (lib/lab-verdict.ts); the owner still judges.
+ *  `of`: the specimens its readings are of (owner, 2026-12-29: its own target, not the room's totals). */
+type Check = { readings?: readonly ReadingId[]; quotes?: readonly ExpectId[]; question?: true; rule?: Rule; of?: Group };
+/** The specimens checks read, by their names in `specimens` below. */
+const LONE: Group = { label: "labTarget_lone", names: ["lone-a", "lone-b", "lone-c"] };
+const PARAGRAPH: Group = { label: "labTarget_paragraph", names: ["paragraph"] };
+const CONSTELLATION: Group = { label: "labTarget_constellation", names: ["lone-c"] };
+const SMALL_LETTERS: Group = { label: "labTarget_smallLetters", names: ["letter-10", "letter-14", "letter-20"] };
+const LARGE_LETTERS: Group = { label: "labTarget_largeLetters", names: ["letter-40", "letter-56", "letter-76"] };
+const BLOCK: Group = { label: "labTarget_block", names: ["wall"] };
+const STONE_TARGET: Group = { label: "labTarget_stone", names: ["monument"] };
 /** A section: its title and checks; `preview` marks those whose matter is still preview-only (docs/plans/physics.md). */
 type Room = { id: string; title: string; checks: readonly Check[]; preview?: true };
 /** Every section, in the walk's order, from the start toward the horizon. */
@@ -22,15 +33,20 @@ export const ALL_CHAMBERS = [
     { readings:["topSpeed"], quotes:["walk","run","ramp"], rule:{ kind:"near", reading:"topSpeed", expect:"run", unless:"sprint" } },
     { readings:["topSpeed"], quotes:["sprint"], rule:{ kind:"near", reading:"topSpeed", expect:"sprint" } },
     { readings:["jump"], quotes:["jump"], rule:{ kind:"near", reading:"jump", expect:"jump" } },
-    { readings:["jump"], quotes:["jump2"], rule:{ kind:"near", reading:"jump", expect:"jump2" } },
+    { readings:["airJump"], quotes:["jump2"], rule:{ kind:"near", reading:"airJump", expect:"jump2" } },
     { readings:["crouchH"] }] },
   { id:"walls", title:"labWallsTitle", checks:[{ readings:["wallSlide"] }, { readings:["wallKick"] }, { readings:["hang"] }] },
-  { id:"words", title:"labWordsTitle", checks:[{ readings:["pieceSpeed"] }, { readings:["pieceSpeed"] }, { readings:["freed"] }] },
-  { id:"text", title:"labTextTitle", checks:[{ readings:["freed","scripts"], rule:{ kind:"letters" } }, { readings:["scripts"], rule:{ kind:"whole" } }, { readings:["pieceSpeed"] }] },
-  { id:"hinges", title:"labHingesTitle", checks:[{ readings:["swing"] }, { readings:["settle"] }, { readings:["unhooked"], rule:{ kind:"atLeast", reading:"unhooked", value:1 } }] },
-  { id:"letgo", title:"labLetGoTitle", checks:[{}, { readings:["freed"], rule:{ kind:"zero", reading:"freed" } }] },
-  { id:"impact", title:"labImpactTitle", checks:[{ readings:["fall","landing","landingFreed"], question:true }, { readings:["landingFreed"], rule:{ kind:"zero", reading:"landingFreed" } }] },
-  { id:"strain", title:"labStrainTitle", checks:[{}, { readings:["moved"], rule:{ kind:"still", within:8 } }, {}] },
+  { id:"words", title:"labWordsTitle", checks:[
+    { readings:["pieceSpeed"], of:LONE },
+    { readings:["pieceSpeed"], of:PARAGRAPH, rule:{ kind:"less", of:PARAGRAPH, than:LONE } },
+    { readings:["split"], of:CONSTELLATION, rule:{ kind:"split", of:CONSTELLATION } }] },
+  { id:"text", title:"labTextTitle", checks:[{ readings:["freed","scripts"], rule:{ kind:"letters" } }, { readings:["scripts"], rule:{ kind:"whole" } },
+    { readings:["pieceSpeed"], of:LARGE_LETTERS, rule:{ kind:"less", of:LARGE_LETTERS, than:SMALL_LETTERS } }] },
+  { id:"hinges", title:"labHingesTitle", checks:[{ readings:["swing"] }, { readings:["settle"] }, { readings:["unhooked"], rule:{ kind:"atLeast", reading:"unhooked", value:1 } },
+    { readings:["swing"], quotes:["hingeLimit"], rule:{ kind:"atMost", reading:"swing", expect:"hingeLimit" } }] },
+  { id:"letgo", title:"labLetGoTitle", checks:[{}, { readings:["dropFreed"], rule:{ kind:"zero", reading:"dropFreed" } }] },
+  { id:"impact", title:"labImpactTitle", checks:[{ readings:["fall","landing","landingFreed"], question:true }, { readings:["pieces"], of:BLOCK, rule:{ kind:"intact", of:BLOCK } }] },
+  { id:"strain", title:"labStrainTitle", checks:[{}, { readings:["strained","moved"], of:STONE_TARGET, rule:{ kind:"still", of:STONE_TARGET, within:8 } }, {}] },
   { id:"stress", title:"labStressTitle", checks:[{ readings:["fpsLow"], rule:{ kind:"atLeast", reading:"fpsLow", value:50 } }, {}] },
   { id:"images", title:"labImagesTitle", checks:[{ readings:["pieceSpeed"] }, { readings:["refused"], rule:{ kind:"atLeast", reading:"refused", value:1 } }], preview: true },
   { id:"open", title:"labOpenTitle", checks:[{ readings:["freed"] }, {}], preview: true },
@@ -47,7 +63,7 @@ export const CHAMBERS = chambersFor(__PHYSICS_PREVIEW__);
 /** A section's checks: the check and how to run it (locale keys), and what it reads, quotes and is. */
 export const checksOf = (c: Chamber) => c.checks.map((k: Check, i) => ({
   key: `labCheck_${c.id}_${i + 1}`, hint: `labCheck_${c.id}_${i + 1}_hint`,
-  readings: k.readings ?? [], quotes: k.quotes ?? [], question: k.question === true, rule: k.rule ?? null,
+  readings: k.readings ?? [], quotes: k.quotes ?? [], question: k.question === true, rule: k.rule ?? null, of: k.of ?? null,
 }));
 /** A section's hypothesis (locale key). */
 export const hypothesisOf = (c: Chamber) => `labHyp_${c.id}`;
@@ -64,10 +80,12 @@ export const riseOf = (v: number, g: number, dt = 1 / 60) => {
   return dt * (n * v - (g * dt * n * (n + 1)) / 2);
 };
 type ExpectTuning = { walkSpeed: number; runSpeed: number; runRampTime: number; sprintSpeed: number; jumpSpeed: number; gravity: number; airJumps: number };
-/** The same, as numbers: px/s for speeds, px for rises, s for the ramp (the suggested verdicts compare readings with these). */
+/** How far a hinge lets a word turn either way, rad: the preview letters' stops (P2 B2). */
+export const HINGE_LIMIT = LETTER_PIECE_PHYSICS.hingeLimit ?? 0;
+/** The same, as numbers: px/s for speeds, px for rises, s for the ramp, rad for the hinge (the suggested verdicts compare readings with these). */
 export const expectedPx = (tuning: ExpectTuning): Record<ExpectId, number> => {
   const rise = riseOf(tuning.jumpSpeed, tuning.gravity);
-  return { walk: tuning.walkSpeed, run: tuning.runSpeed, ramp: tuning.runRampTime, sprint: tuning.sprintSpeed, jump: rise, jump2: rise * (1 + Math.min(1, tuning.airJumps)) };
+  return { walk: tuning.walkSpeed, run: tuning.runSpeed, ramp: tuning.runRampTime, sprint: tuning.sprintSpeed, jump: rise, jump2: rise * (1 + Math.min(1, tuning.airJumps)), hingeLimit: HINGE_LIMIT };
 };
 export const expected = (id: ExpectId, tuning: ExpectTuning, pxPerMetre: number): string => {
   const m = (px: number) => (px / pxPerMetre).toFixed(2);
@@ -80,6 +98,7 @@ export const expected = (id: ExpectId, tuning: ExpectTuning, pxPerMetre: number)
     case "jump": return m(rise);
     // Each air jump starts again from the top at full jump speed.
     case "jump2": return m(rise * (1 + Math.min(1, tuning.airJumps)));
+    case "hingeLimit": return String(Math.round((HINGE_LIMIT * 180) / Math.PI));
   }
 };
 /** The room's number in the list: 01, 02, … */
