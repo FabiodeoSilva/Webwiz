@@ -38,7 +38,7 @@ describe("private physics laboratory", () => {
     expect(await bridge.send(call("store.op", { ns: NS, seq: 1, payload: { kind: "add", item: {} } }))).toMatchObject({ ok: false });
   });
   it("authors the whole walk as real DOM: each section's specimens inside its own stretch, one floor under all, no walls", () => {
-    expect(new Set(ALL_CHAMBERS.map(c => c.id)).size).toBe(15);
+    expect(new Set(ALL_CHAMBERS.map(c => c.id)).size).toBe(17);
     const arena = document.createElement("div");
     renderWalk(arena, ALL_CHAMBERS, (k: string) => k);
     expect(arena.querySelectorAll("script, button, form, iframe, a")).toHaveLength(0);
