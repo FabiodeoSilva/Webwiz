@@ -9,14 +9,16 @@ import { type Host, type Prop, GROUP_JAY, GROUP_PROP, m, px, type PhysicsOptions
 /** A body comes at him only faster than this, px/s: a resting one reads ±1e-9 from the solver. */
 const COMING_PX_S = 1;
 /**
- * His body's speed below this is rest, px/s: Planck's linear sleep tolerance (0.01 m/s). The
- * controller can report a hair of speed while he stands still on a prop; given to his body, the
- * solver moved it, setJay teleported it back, and Planck wakes what it teleports and what
- * touches it, so a piece leaning on him never slept (the B4 settle flake).
+ * His body's speed below this is rest, px/s. The controller can report a hair of speed while he
+ * stands still on a prop; given to his body, the solver moved it, setJay teleported it back, and
+ * Planck wakes what it teleports and what touches it, so a piece leaning on him never slept (the
+ * B4 settle flake). It was Planck's linear sleep tolerance (0.01 m/s, 0.32 px/s), but standing on
+ * a letter he rides it at about 0.35 px/s, and the two rock each other awake for good: 1 px/s is
+ * still far below anything the eye sees (P2 exit, the pieces.spec.ts:144 flake).
  */
-const REST_PX_S = px(0.01);
-/** Positions closer than this are the same place for his body, m (1e-6 px). */
-const SAME_M = m(1e-6);
+const REST_PX_S = 1;
+/** Positions closer than this are the same place for his body, m (0.05 px: what a ride at REST_PX_S moves in 3 steps). */
+const SAME_M = m(0.05);
 /** A body overlaps his box by more than this both ways to be inside him, m (touching is not inside). */
 
 /**

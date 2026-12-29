@@ -334,6 +334,15 @@ export const installDormancy = (host: Host): void => {
   host.restIslands = (): void => {
     warming.clear(); // only the first solve after a wake
     rebullet();
+    // A slow body needs no continuous collision, and a bullet at rest pressed into what it
+    // touches gets a time-of-impact event every step, which wakes it in Planck (setAwake resets
+    // its sleep timer): it never sleeps. Off below hitSpeedMin; rebullet() puts it back once fast.
+    for (const prop of host.props.values()) {
+      const b = prop.body;
+      if (prop.mode === "carried" || !b.isDynamic() || !b.isBullet() || unbulleted.has(b)) continue;
+      const v = b.getLinearVelocity();
+      if (Math.hypot(px(v.x), px(v.y)) <= host.physics.hitSpeedMin) { b.setBullet(false); unbulleted.add(b); }
+    }
     const o = host.dormancy;
     for (const prop of host.props.values()) {
       if (prop.body.isAwake() || prop.mode === "carried") host.sleepSince.delete(prop.id);
