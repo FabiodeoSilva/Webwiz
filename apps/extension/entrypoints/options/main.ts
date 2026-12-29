@@ -353,8 +353,14 @@ const sectionOf = (id: ChamberId) => {
     const r = e.getBoundingClientRect();
     boxes[e.dataset.specimen!] = { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height };
   }
-  return { boxes, words: wordsByScript(els.map((e) => e.textContent ?? ""), document.documentElement.lang) };
+  const i = CHAMBERS.findIndex((c) => c.id === id);
+  // Its stretch of the walk, as sectionAt reads it: the first and last rooms run on to the page's ends.
+  const span = { left: i === 0 ? -Infinity : sectionX(i), right: i === CHAMBERS.length - 1 ? Infinity : sectionX(i + 1) };
+  return { boxes, span, words: wordsByScript(els.map((e) => e.textContent ?? ""), document.documentElement.lang) };
 };
+/** Where the lab first saw each prop, document x: the room it belongs to (owner, 2026-12-29: readings reset per room). */
+const origins = new Map<string, number>();
+const originOf = (obj: string, x: number) => { let o = origins.get(obj); if (o === undefined) { o = x; origins.set(obj, o); } return o; };
 const recorders = new Map<ChamberId, ReturnType<typeof createReadings>>(CHAMBERS.map((c) => [c.id, createReadings(sectionOf(c.id))]));
 for (const [id, r] of decodeReadings(params.get("reads") ?? "")) recorders.get(id as ChamberId)?.seed(r);
 // Each specimen's own readings ride beside them (`targets=`).
@@ -474,10 +480,6 @@ const suggestionText = (c: Section, i: number): string | null => {
     const v = rule.reading === "jump" ? (n: number) => `${metres(n)} ${unitM}` : ms;
     const pct = Math.round(s.delta * 100);
     how = ` (${tn("labSuggestOf", v(s.measured), v(s.expected))}, ${pct > 0 ? "+" : pct < 0 ? "−" : "±"}${Math.abs(pct)}%)`;
-  }
-  if (rule.kind === "atMost" && s.measured !== undefined && s.expected !== undefined) {
-    const deg = (n: number) => `${Math.round((n * 180) / Math.PI)}°`;
-    how = ` (${tn("labSuggestOf", deg(s.measured), deg(s.expected))})`;
   }
   return `${t("labSuggests")} ${mark}${how}`;
 };
@@ -1187,7 +1189,7 @@ const sample = (now: number) => {
     // stopped time adds nothing); the props ride on the step the frame shows.
     const rec = recorders.get(hereSection().id)!, steps = current.labTrace?.() ?? [];
     const loose = s.props.props.flatMap((q) => q.at ? [{ obj: String(q.obj), x: q.at.x, y: q.at.y, angle: q.angle ?? 0, sleeping: q.sleeping, dormant: q.dormant, hinged: q.hinged,
-      swing: q.swing, piece: q.atoms > 0, script: q.script, chars: q.chars, carried: q.phase === "carried", mass: q.mass, struck: q.struck }] : []);
+      piece: q.atoms > 0, script: q.script, chars: q.chars, carried: q.phase === "carried", ox: originOf(String(q.obj), q.at.x) }] : []);
     for (const [n, j] of steps.entries()) {
       const shown = n === steps.length - 1;
       rec.push({
@@ -1196,7 +1198,6 @@ const sample = (now: number) => {
         props: shown ? loose : [],
         freed: p.freed, refused: p.aborted + s.props.capacityRefusals, fps,
         straining: s.strain.length > 0, live: p.live, frameMs: s.perf.lastFrameMs,
-        ...(shown ? { census: s.props.census } : {}),
       });
     }
   }

@@ -18,8 +18,6 @@ export type Rule =
   | { kind: "zero"; reading: "freed" | "landingFreed" | "dropFreed" }
   /** At least a value: a floor, or something that must have happened (none yet: no suggestion). */
   | { kind: "atLeast"; reading: "fpsLow" | "unhooked" | "refused" | "freed"; value: number }
-  /** At most what the settings say (a hinge's stops); nothing turned yet: no suggestion. */
-  | { kind: "atMost"; reading: "swing"; expect: ExpectId }
   /** It stays put while he pulls on it: none of `of` went farther than this, px. Nothing pulled yet: no suggestion. */
   | { kind: "still"; of: Group; within: number }
   /** The fastest piece of `of` is slower than the fastest of `than`. */
@@ -80,13 +78,6 @@ export const suggest = (rule: Rule, r: Readings, want: Record<ExpectId, number>)
       if (n === null) return NONE;
       if (rule.reading !== "fpsLow" && n < rule.value) return NONE; // it hasn't happened yet
       return { verdict: n >= rule.value ? "y" : "n", measured: n, expected: rule.value };
-    }
-    case "atMost": {
-      const expected = want[rule.expect], n = r[rule.reading];
-      if (!(expected > 0)) return NONE;
-      if (!(n > 0)) return r.unhooked > 0 || r.settle !== null ? CANT("zero", { measured: 0, expected }) : NONE;
-      // A hundredth of a radian of slack: the solver's own give at a stop.
-      return { verdict: n <= expected + 0.01 ? "y" : "n", measured: n, expected };
     }
     case "still": {
       if (r.strained === 0) return NONE; // he hasn't pulled on it yet: a 0 here would be no test at all

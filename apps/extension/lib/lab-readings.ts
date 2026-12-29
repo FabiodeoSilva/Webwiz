@@ -32,11 +32,16 @@ export type Census = { awake: number; asleep: number; contacts: number; touching
  * it, kg·px/s (physics preview).
  */
 export type SampleProp = { obj: string; x: number; y: number; angle?: number; sleeping?: boolean; dormant?: boolean; hinged?: boolean; swing?: number | null;
-  piece?: boolean; script?: Script; chars?: number; carried?: boolean; from?: string; mass?: number | null; struck?: number | null };
+  piece?: boolean; script?: Script; chars?: number; carried?: boolean; from?: string; mass?: number | null; struck?: number | null;
+  /** Where the lab first saw it, in any room, document px (its own room is the one that holds this). */
+  ox?: number };
 /** A specimen's place, document px: what a prop first seen inside it came from. */
 export type Box = { x: number; y: number; w: number; h: number };
 /** What a section is built of (the lab passes it): its specimens' boxes by name, and its words per script before anything breaks. */
-export type Section = { boxes?: Readonly<Record<string, Box>>; words?: { arabic: number; cjk: number } };
+export type Section = { boxes?: Readonly<Record<string, Box>>; words?: { arabic: number; cjk: number };
+  /** Its stretch of the walk, document px (owner, 2026-12-29: every reading resets per room): a prop
+   *  the lab first saw outside it, such as a letter still flying from the room before, reads nothing here. */
+  span?: { left: number; right: number } };
 /** What one specimen did (owner, 2026-12-29: "each check must read its own target, not room-wide totals"). */
 export type Target = {
   /** The farthest anything of it moved from where it was first seen, px; its fastest, px/s; how many bodies came off it. */
@@ -164,6 +169,7 @@ export const createReadings = (section: Section = {}) => {
   const firstSeen = new Map<string, { x: number; y: number }>();
   const fromOf = new Map<string, string | null>(); // the specimen each prop came from
   const wentHome = new Set<string>(); // jumped in place: no longer a distance
+  const foreign = new Set<string>(); // came from another room: not this room's reading
   const swinging = new Map<string, number>(); // a hinged piece's first move, s
   const wasHinged = new Set<string>();
   const counted = new Set<string>(); // pieces counted by script
@@ -290,7 +296,13 @@ export const createReadings = (section: Section = {}) => {
       v.peakAsleep = Math.max(v.peakAsleep, asleep);
     }
     for (const p of s.props) {
-      if (!fromOf.has(p.obj)) fromOf.set(p.obj, p.from ?? specimenAt(p.x, p.y));
+      if (foreign.has(p.obj)) continue;
+      if (!fromOf.has(p.obj)) {
+        const ox = p.ox ?? p.x, span = section.span;
+        // In his hand, it is his wherever it came from (a drop reads where he lets go).
+        if (span && !p.carried && (ox < span.left || ox >= span.right)) { foreign.add(p.obj); continue; }
+        fromOf.set(p.obj, p.from ?? specimenAt(p.x, p.y));
+      }
       const from = fromOf.get(p.obj) ?? null;
       const first = firstSeen.get(p.obj);
       const was = pieces.get(p.obj);
@@ -369,7 +381,7 @@ export const createReadings = (section: Section = {}) => {
       history = [];
       air = null;
       pieces.clear();
-      firstSeen.clear(); fromOf.clear(); wentHome.clear(); swinging.clear(); wasHinged.clear(); counted.clear(); looseSince.clear(); held.clear();
+      firstSeen.clear(); fromOf.clear(); foreign.clear(); wentHome.clear(); swinging.clear(); wasHinged.clear(); counted.clear(); looseSince.clear(); held.clear();
       kick = null; hangFrom = null; landed = null; drop = null; dormantSum = 0; wasStraining = false; seenCensus = null;
     },
   };

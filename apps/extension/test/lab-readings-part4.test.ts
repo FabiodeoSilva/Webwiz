@@ -6,7 +6,7 @@ import { createReadings, decodeReadings, decodeTargets, encodeReadings, encodeTa
 import { suggest, type Group } from "../lib/lab-verdict";
 import { wordsByScript } from "../lib/script";
 
-const want = { walk: 306, run: 404, ramp: 0.4, sprint: 584, jump: 120, jump2: 240, hingeLimit: (3 * Math.PI) / 4 };
+const want = { walk: 306, run: 404, ramp: 0.4, sprint: 584, jump: 120, jump2: 240 };
 const frame = (t: number, extra: Partial<Sample> = {}): Sample =>
   ({ t, jay: { x: 0, y: 600, w: 24, h: 44, onGround: true }, props: [], freed: 0, refused: 0, fps: 60, ...extra });
 const STONE: Group = { label: "labTarget_stone", names: ["monument"] };
@@ -168,25 +168,6 @@ describe("07: the block he runs into stays whole", () => {
   });
 });
 
-describe("hinges: the widest turn from where it first hung, against the stops", () => {
-  const hung = (turns: number[]) => {
-    const r = createReadings();
-    turns.forEach((swing, i) => r.push(frame(i / 10, { props: [{ obj: "w", x: 0, y: 0, hinged: true, swing, angle: swing + 1, sleeping: false }] })));
-    return r.value();
-  };
-  const rule = { kind: "atMost", reading: "swing", expect: "hingeLimit" } as const;
-  it("within its stops: a pass; past them (planted: 367°): a fail", () => {
-    expect(suggest(rule, hung([0.5, 1.6, 2.2]), want).verdict).toBe("y");
-    expect(suggest(rule, hung([1, 3, 367 * Math.PI / 180]), want)).toMatchObject({ verdict: "n" });
-  });
-  it("reads the turn from where it hung, not its angle on the page", () => {
-    expect(hung([0.5]).swing).toBe(0.5);
-  });
-  it("nothing hung: no verdict", () => {
-    expect(suggest(rule, createReadings().value(), want).verdict).toBeNull();
-  });
-});
-
 describe("04, the stats and the profile", () => {
   it("the fastest piece carries its mass and the blow that freed it", () => {
     const r = createReadings();
@@ -222,5 +203,27 @@ describe("04, the stats and the profile", () => {
     const old = `moves:${["400", "118", "2", "118", "2280", "0", "0", "0", "60", "", "0", "", "", "0", "", "0", "", "0", "0", "", "0", "", "0", ""].join("_")}`;
     expect(old.split(":")[1]!.split("_")).toHaveLength(24);
     expect(decodeReadings(old).get("moves")).toMatchObject({ topSpeed: 400, jump: 118, airJump: null, peakLive: 0, worst: null });
+  });
+});
+
+describe("every reading resets per room (owner, 2026-12-29: 30.55 m/s carried from 04 into 05–07)", () => {
+  const room05: Section = { span: { left: 4240, right: 5240 } };
+  /** A letter moving 600 px/s, first seen at `ox` by the lab (in any room), now at `x`. */
+  const fly = (ox: number, x: number, carried = false) => {
+    const r = createReadings(room05);
+    for (let i = 0; i < 5; i++) r.push(frame(i / 60, { props: [{ obj: "a", x: x + i * 10, y: 300, ox, piece: true, carried }] }));
+    return r.value();
+  };
+  it("a letter still flying from 04 reads nothing in 05 (planted: the same letter from 05 reads)", () => {
+    expect(fly(3600, 4300)).toMatchObject({ pieceSpeed: 0, moved: 0 });
+    expect(fly(4300, 4300).pieceSpeed).toBeCloseTo(600, 0);
+  });
+  it("what he carries in is his: its drop reads where he lets go", () => {
+    expect(fly(3600, 4300, true).moved).toBeGreaterThan(0);
+  });
+  it("a room with no stretch (the old recorder) reads everything", () => {
+    const r = createReadings();
+    for (let i = 0; i < 5; i++) r.push(frame(i / 60, { props: [{ obj: "a", x: 4300 + i * 10, y: 300, ox: 0 }] }));
+    expect(r.value().pieceSpeed).toBeCloseTo(600, 0);
   });
 });

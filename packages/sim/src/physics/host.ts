@@ -203,8 +203,7 @@ export type Atom = { key: string; lx: number; ly: number; hx: number; hy: number
 export type PendingHinge = { atom: string; side: -1 | 1; strength: number };
 export type Compound = { id: number; body: Body; atoms: Atom[]; loose: boolean; assembly: MatterAssembly; bonds: ResolvedBond[]; explicit: boolean; hinge?: PendingHinge };
 /** A loose compound hanging from the page by its last edge (B2): the joint, its static anchor, and what it holds. */
-/** `angle0`: the body's angle when it was first pinned, which a revolute hinge's limit (`limit`, rad either way) is measured from, across repins too. */
-export type Hinge = { joint: Joint; anchor: Body; atom: string; strength: number; x: number; y: number; rope?: number; angle0: number; limit?: number };
+export type Hinge = { joint: Joint; anchor: Body; atom: string; strength: number; x: number; y: number; rope?: number };
 /**
  * A run of neighbouring words on a line, attached to the page: one static compound
  * (centres and sizes, px; `attached[i]` false for a word whose attachment broke
@@ -317,8 +316,6 @@ export type Host = {
   repin: (h: Hinge, parts: readonly Compound[]) => void;
   /** After the solve: each hinge over its strength, or its word taken, lets go (hinges.ts). */
   checkHinges: () => void;
-  /** Before the step: a turn that would pass a hinge's stop is slowed to arrive at it (hinges.ts). */
-  stopHinges: () => void;
   splitLoose: (c: Compound, parts: readonly number[][]) => void;
   fractureLoose: () => void;
   atomsOf: (id: number) => AtomState[];
@@ -435,7 +432,6 @@ export const installHost = (host: Host, opts: PhysicsOptions): void => {
     host.gloveStep?.();
     host.bearOnPage();
     host.jayLoad = null;
-    host.stopHinges();
     host.world.step(FIXED_DT, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
     host.checkHinges();
     host.settlePlanes();

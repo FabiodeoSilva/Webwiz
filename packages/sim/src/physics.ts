@@ -133,10 +133,9 @@ export const createPhysics = (opts: PhysicsOptions & { glove?: (host: Host) => G
       return null;
     },
     /** A loose compound's hinge to the page (B2): its pivot (document px), the atom it holds by, and its strength (kg·px/s). */
-    /** `angle0`: the body's angle when it was first pinned; `limit`: how far either way of it the hinge lets it turn, rad (none: free). */
-    hinge: (id: number): { x: number; y: number; atom: string; strength: number; rope?: number; angle0: number; limit?: number } | null => {
+    hinge: (id: number): { x: number; y: number; atom: string; strength: number; rope?: number } | null => {
       const h = host.hinges.get(id);
-      return h ? { x: h.x, y: h.y, atom: h.atom, strength: h.strength, angle0: h.angle0, ...(h.rope !== undefined ? { rope: h.rope } : {}), ...(h.limit !== undefined ? { limit: h.limit } : {}) } : null;
+      return h ? { x: h.x, y: h.y, atom: h.atom, strength: h.strength, ...(h.rope !== undefined ? { rope: h.rope } : {}) } : null;
     },
     /** Stable-key connections still present in a compound (debug/tests). */
     bonds: (id: number): {a:string;b:string}[] => (host.compounds.get(id)?.bonds ?? []).map(({a,b})=>({a,b})),
@@ -159,21 +158,6 @@ export const createPhysics = (opts: PhysicsOptions & { glove?: (host: Host) => G
     pieceCount: () => ({ atoms: host.attachedAtomCount(), attached: [...host.compounds.values()].filter((c) => !c.loose).length, loose: [...host.compounds.values()].filter((c) => c.loose).length + host.dormantCompounds().length }),
     /** What happened to the live words since the last call, in order (and forgets it). */
     takeEvents: (): PieceEvent[] => host.pieceEvents.splice(0),
-    /**
-     * One step's cost, counted (the lab's frame profile, owner 2026-12-29): the solver's bodies awake
-     * and asleep (statics apart), its contacts and how many of them touch, and its joints.
-     */
-    census: (): { awake: number; asleep: number; statics: number; contacts: number; touching: number; joints: number } => {
-      let awake = 0, asleep = 0, statics = 0, contacts = 0, touching = 0, joints = 0;
-      for (let b = host.world.getBodyList(); b; b = b.getNext()) {
-        if (b.isStatic()) statics++;
-        else if (b.isAwake()) awake++;
-        else asleep++;
-      }
-      for (let c = host.world.getContactList(); c; c = c.getNext()) { contacts++; if (c.isTouching()) touching++; }
-      for (let j = host.world.getJointList(); j; j = j.getNext()) joints++;
-      return { awake, asleep, statics, contacts, touching, joints };
-    },
     /** How many dynamic or carried bodies there are (props and loose pieces). */
     propCount: (): number => host.props.size,
     /** Every prop, in id order. */
