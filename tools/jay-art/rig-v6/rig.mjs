@@ -152,3 +152,40 @@ export function diagnostic(r){
  const diff=names=>Math.max(...names.map(n=>Math.abs(length(n,'N')-length(n,'F'))));
  return {drift,hits,mass:mass(r),armDelta:diff(['Elbow','Wrist','Palm']),legDelta:diff(['Knee','Ankle','Ball','Toe'])};
 }
+// Pins store end position and global orientation. An unreachable target stays visible.
+export function constrain(p){
+ let worst=0;
+ for(const id of ends){
+  const pin=p.pins?.[id];if(!pin)continue;
+  const res=ik(p,id,pin.at),parent=byId[id].parent;
+  setAngle(p,id,pin.d-solve(p)[parent].d);
+  const pose=solve(p);
+  worst=Math.max(worst,res,dist(transform(pose,id,add(byId[id].bind,[0,68])),add(pin.at,rotate([0,68],pin.d))));
+ }
+ return worst;
+}
+// Fixed-step response sampled at a chosen time, with no previous-frame state.
+export function follow(p){
+ const o=p.options||{},k=o.stiffness??16,d=o.damping??6;
+ if(!o.secondary)return p;
+ let x=0,v=0;
+ for(let i=0;i<Math.round((o.time??.35)*120);i++){
+  v+=(k*(1-x)-d*v)/120;x+=v/120;
+ }
+ const q={...p,angles:{...p.angles}},r=solve(p);
+ for(const [id,w] of Object.entries({Tip:.35,Crown:.12,Brim:.06,Hair:.16,Collar:.07,Cord:.76,Badge:.22,Mustache:.12,Goatee:.29,BackHem:.17,FrontHem:.2,CuffN:.1,CuffF:.1})){
+  setAngle(q,id,(p.angles[id]||0)-Math.sin(r[id].d*rad)*w*57*x*(o.gravity??1));
+ }
+ return q;
+}
+// Match sole heights without changing either shoe's orientation.
+export function plantPair(p){
+ const r=solve(p);
+ const y=Math.min(r.AnkleN.at[1],r.AnkleF.at[1]);
+ for(const id of ['AnkleN','AnkleF']){
+  const a=r[id];
+  if(a.at[1]-y>.001){
+   ik(p,id,[a.at[0],y]);setAngle(p,id,a.d-solve(p)[byId[id].parent].d);
+  }
+ }
+}

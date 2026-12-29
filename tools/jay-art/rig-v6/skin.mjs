@@ -62,6 +62,7 @@ export function deform(r,point){
  if(id.includes('robe-')||id.includes('coat-clip'))return clothPoint(r,point.v,pos);
  if(id.includes('hat-star'))return add(transform(r,'Crown',[252,129]),rotate(sub(pos,transform(r,'Crown',[252,129])),opt.star||0));
  if(id==='slot-eye')return add(pos,rotate([opt.lookX||0,opt.lookY||0],r.Head.d));
+ if(id==='slot-mustache'&&opt.smile)return add(pos,rotate([0,-6*Math.max(0,opt.smile)],r.Head.d));
  if(id==='slot-eyebrow')return add(pos,rotate([0,opt.brow||0],r.Head.d));
  if(id==='slot-face-skin'&&opt.cheek)return add(pos,rotate([opt.cheek*5*smooth(y,295,340),0],r.Head.d));
  if(/foot-|sock-/.test(id)){
@@ -82,7 +83,9 @@ export function deform(r,point){
   const amount=Math.sin(clamp((y-510)/203,0,1)*Math.PI);
   const drape=(opt.drape??1)*smooth(y,600,800)*Math.abs(Math.sin(b.d*rad));
   const open=(opt.open??0)*smooth(y,675,761);
-  return add(add(pos,rotate([(q-211)*(.1*open-.085*fold*amount),-8*amount*fold],b.d)),[0,drape*13]);
+  const out=add(add(pos,rotate([(q-211)*(.1*open-.085*fold*amount),-8*amount*fold],b.d)),[0,drape*13]);
+  if(out[1]>ground-23)out[1]=ground-23+22*Math.tanh((out[1]-ground+23)/22);
+  return out;
  }
  return pos;
 }
@@ -168,7 +171,7 @@ export function mount(root,svg,parsePath){
  for(const e of root.querySelectorAll('path')){
    const id=idOf(e),s=e.closest('#arm-far,#leg-far,#sleeve-clip-far')?'F':'N';
    const segments=refine(parsePath(e.getAttribute('d'))).map(seg=>({c:seg.c,points:seg.p.map(q=>bind(id,q,s))}));
-   paths.push({e,id,s,segments});
+   e.boundCurves=segments;paths.push({e,id,s,segments});
  }
  const thighs={},caps={},under={},upper={};
  for(const s of ['N','F']){
@@ -214,7 +217,8 @@ export function mount(root,svg,parsePath){
   const jaw=(x,y)=>transform(r,'Jaw',[x,y]);
   lip.setAttribute('stroke',sm||gap?'#5d2230':'#c57745');
   lip.setAttribute('fill',gap?'#8b3138':'none');
-  if(sm||gap)lip.setAttribute('d','M'+jaw(285,353-5*sm)+' Q'+jaw(298,354+8*sm)+' '+jaw(312,350-3*sm)+(gap?' Q'+jaw(301,356+gap*1.6)+' '+jaw(285,353-5*sm)+'Z':''));
+  if(sm||gap)lip.setAttribute('d','M'+jaw(281,352-9*sm)+' Q'+jaw(298,349+13*sm)+' '+jaw(312,350-3*sm)+(gap?' Q'+jaw(299,352+10*sm+gap*1.7)+' '+jaw(281,352-9*sm)+'Z':''));
+  if(gap>12&&Math.abs(sm)<.2)lip.setAttribute('d','M'+jaw(299,346)+'c-12 1 -12 21 0 21c13 0 13 -21 0 -21Z');
   cheeks.setAttribute('opacity',Math.max(0,f.cheek||0)*.35);
   cheeks.setAttribute('d','M'+jaw(243,322)+'q9 -10 27 0q-9 11 -27 0');
   for(const s of ['N','F']){
@@ -227,8 +231,8 @@ export function mount(root,svg,parsePath){
    under[s].setAttribute('d',base.getAttribute('d'));
    const sh=r['Shoulder'+s],el=r['Elbow'+s],t=smooth(sh.d-el.d,40,78)*(r.opts.correct??1);
    const armPt=(x,y)=>add(sh.at,rotate([x,y],sh.d));
-   upper[s].style.opacity=t;
-   upper[s].setAttribute('d',t===0?'': 'M'+armPt(-44,12)+'C'+armPt(-40,-51)+' '+armPt(33,-47)+' '+armPt(44,8)+'L'+armPt(54,126)+'Q'+armPt(7,216)+' '+armPt(-57,126)+'Z');
+   upper[s].style.opacity=smooth(sh.d-el.d,14,38)*(r.opts.correct??1);
+   upper[s].setAttribute('d',sh.d-el.d<=14?'': 'M'+armPt(-44,12)+'C'+armPt(-40,-51)+' '+armPt(33,-47)+' '+armPt(44,8)+'L'+armPt(54,126)+'Q'+armPt(7,216)+' '+armPt(-57,126)+'Z');
   }
  }
  function floor(){
@@ -243,7 +247,20 @@ export function contours(root){
  const res=[];
  const cross=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
  for(const path of root.querySelectorAll('[data-slot$="-cloth"] path,[data-slot$="-base"] path,[data-slot="robe-body"] path,[data-slot^="hand-"] path:first-child')){
-  const n=Math.ceil(path.getTotalLength()/6),a=Array.from({length:n},(_,i)=>path.getPointAtLength(i*path.getTotalLength()/n));
+  const a=[];let last;
+  for(const seg of path.boundCurves||[]){
+   const pts=seg.points.map(t=>t.xy);if(!pts.length)continue;
+   if(pts.length===3){
+    const [b,c,d]=pts,n=Math.max(3,Math.ceil((dist(last,b)+dist(b,c)+dist(c,d))/6));
+    for(let i=1;i<n;i++){
+     const t=i/n,u=1-t;
+     const f=k=>last[k]*u*u*u+3*b[k]*u*u*t+3*c[k]*u*t*t+d[k]*t*t*t;
+     a.push({x:f(0),y:f(1)});
+    }
+   }
+   last=pts.at(-1);a.push({x:last[0],y:last[1]});
+  }
+  const n=a.length;
   for(let i=0;i<n;i++)for(let j=i+2;j<n;j++){
    const p=a[i],q=a[(i+1)%n],r=a[j],s=a[(j+1)%n];
    if(cross(p,q,r)*cross(p,q,s)<0&&cross(r,s,p)*cross(r,s,q)<0)res.push(path.parentNode.id);

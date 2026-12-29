@@ -39,7 +39,7 @@ export const studies=[
  reuse(1,'Horizontal arms',{ShoulderF:-93,ElbowN:-3}),reuse(2,'Overhead',{ShoulderN:-150,ShoulderF:-141,ElbowN:-6,Head:-18}),
  ['Folded arms',{ShoulderN:-42,ElbowN:-136,ShoulderF:-65,ElbowF:-148,Head:-7,WristN:-28}],
  reuse(3,'Elbow flexion',{ElbowN:-153,ShoulderN:15}),reuse(4),['Backward reach',{ShoulderN:73,ShoulderF:-33,ElbowF:-22,Chest:-9,Head:12}],
- reuse(11,'Reach down',{HipN:-56,KneeN:89,AnkleN:-33,HipF:-49,KneeF:87,AnkleF:-38,ShoulderN:-75,ElbowN:-3}),
+ reuse(11,'Reach down',{HipN:-93,KneeN:130,AnkleN:-37,HipF:-93,KneeF:130,AnkleF:-37,ShoulderN:-75,ElbowN:-3,ShoulderF:-95}),
  ['Hands on hips',{ShoulderN:49,ElbowN:-101,WristN:32,ShoulderF:41,ElbowF:-88,Head:-9}],
  ['Shrug',{ShoulderN:-10,ElbowN:-86,ShoulderF:-35,ElbowF:-91,Head:9},{shrugN:34,shrugF:27}],
  ['Shoulder elevation',{ShoulderN:-174,ShoulderF:-126,Neck:-17,ElbowF:-19},{shrugN:16}],
@@ -50,7 +50,7 @@ export const studies=[
  reuse(15,'Shallow crouch',{HipN:-33,KneeN:55,AnkleN:-22,HipF:-33,KneeF:55,AnkleF:-22,Lumbar:13}),
  reuse(5),reuse(5,'Full squat',{HipN:-96,KneeN:152,AnkleN:-56,HipF:-96,KneeF:152,AnkleF:-56,Mid:15,ElbowN:-8},{squash:.6}),
  reuse(6,'Seated',{ElbowN:-77,ShoulderN:-22},{seat:1}),reuse(7),reuse(9,'High knee',{FrontPanel:0,ShoulderN:26,ElbowN:-23}),reuse(10,'Forward extension',{HipF:-78}),['Backward extension',{HipF:57,KneeF:14,AnkleF:-21,Mid:23,ElbowN:-34,ShoulderN:-45,ShoulderF:55}],
- reuse(14,'Contact'),['Passing',v5[14][2]],['Running extension',{HipN:-61,KneeN:23,AnkleN:25,HipF:47,KneeF:29,AnkleF:-32,Mid:14,Head:-9,ShoulderN:59,ElbowN:-75,ShoulderF:-72,ElbowF:-58}],
+ reuse(14,'Contact'),['Passing',{...v5[14][2],KneeF:85,AnkleF:-24}],['Running extension',{HipN:-61,KneeN:23,AnkleN:25,HipF:47,KneeF:29,AnkleF:-32,Mid:14,Head:-9,ShoulderN:59,ElbowN:-75,ShoulderF:-72,ElbowF:-58}],
  reuse(15,'Anticipation'),['Landing',v5[15][2]],reuse(16,'Crawl',{}, {shoulder:0}),reuse(17),reuse(18,'Ledge hang',{ShoulderN:-146,ShoulderF:-134,ElbowN:-5,ElbowF:-6})
 ];
 // Coordinated profile acting directions, adjustable after applying a preset.
