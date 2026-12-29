@@ -389,6 +389,12 @@ export type Host = {
   bootPose: BootPose | null;
   setKick: (w: Wizard, melee: Melee) => void;
   isBootContact: (c: Contact) => boolean;
+  /** The boot's contact before it is solved: off where the stone behind the body would have to give (P2 exit 2). */
+  bootPreSolve: (c: Contact) => void;
+  /** The body already touches stone ahead of this push (unit vector): the boot can't move it through (P2 exit 2). */
+  heldByStone: (body: Body, push: { x: number; y: number }) => boolean;
+  /** After a step: a prop whose centre went through the page's sides or bottom, or into a solid, is put back where it started the step (P2 exit 2). */
+  keepOutOfStone: (prop: Prop) => void;
   crossPlaneContacts: () => string[];
   jayPreSolve: (c: Contact) => void;
   jayContacts: () => JayContact[];
@@ -451,7 +457,7 @@ export const installHost = (host: Host, opts: PhysicsOptions): void => {
       }
     }
     for (const prop of host.props.values()) {
-      if (prop.mode !== "carried" && prop.body.isAwake()) host.catchOnLine(prop);
+      if (prop.mode !== "carried" && prop.body.isAwake()) { host.catchOnLine(prop); host.keepOutOfStone(prop); }
     }
     for (const prop of host.props.values()) {
       if (prop.mode === "carried") { prop.body.setLinearVelocity({ x: 0, y: 0 }); prop.body.setAngularVelocity(0); }
@@ -520,7 +526,7 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
   });
   host.world.on("pre-solve", (contact: Contact) => {
     if (host.isJayContact(contact)) return host.jayPreSolve(contact);
-    if (host.isBootContact(contact)) return; // the boot meets loose matter as a body (ADR-031, ruling 3)
+    if (host.isBootContact(contact)) return host.bootPreSolve(contact); // the boot meets loose matter as a body (ADR-031, ruling 3)
     let top = host.onTop.get(contact);
     if (top === undefined) {
       const now = host.propOnTop(contact);

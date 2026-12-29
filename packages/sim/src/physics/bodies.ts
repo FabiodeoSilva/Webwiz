@@ -213,6 +213,19 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
     }
     return lightest;
   };
+  /** Something other than him or his boot touches the body from below: the floor, a line, a body under it. */
+  const heldFromBelow = (body: Body): boolean => {
+    for (let e = body.getContactList(); e; e = e.next ?? null) {
+      const c = e.contact;
+      if (!c.isTouching() || !c.isEnabled() || e.other === host.jay || e.other === host.boot || c.getManifold().pointCount === 0) continue;
+      const wm = c.getWorldManifold(null);
+      if (!wm) continue;
+      // The manifold's normal points from A to B: here, from the body into what it touches.
+      const into = c.getFixtureA().getBody() === body ? wm.normal : { x: -wm.normal.x, y: -wm.normal.y };
+      if (into.y >= SUPPORT_NORMAL) return true;
+    }
+    return false;
+  };
   /** The same weight on the same prop at the same points (within half a px) as last step. */
   const sameLoad = (a: JayLoad | null, b: JayLoad): boolean => {
     if (!a || !("id" in a) || !("id" in b) || a.id !== b.id || a.massKg !== b.massKg || a.points.length !== b.points.length) return false;
@@ -225,6 +238,11 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
     const prop = load && "id" in load ? host.props.get(load.id) : undefined;
     if (!load || !("id" in load)) return;
     if (!prop || prop.mode === "carried" || !prop.body.isDynamic() || load.points.length === 0) return;
+    // P2 exit 2 (owner, 2026-12-29: letters at 23.87 and 30.55 m/s): his weight presses a body only
+    // while something holds it up. A letter falling with him under his feet was pushed down by ten
+    // times its own weight, eleven g in all, and reached Planck's per-step clamp; falling together,
+    // nothing presses.
+    if (!heldFromBelow(prop.body)) return;
     // The solver stays stable only within a mass ratio: on a body much lighter than him his
     // weight is that body's LOAD_RATIO times its own, and a 70 kg wizard on a 0.5 kg word
     // doesn't shove the stack under it apart.
