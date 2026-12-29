@@ -15,16 +15,23 @@ export const PAGE = "page";
 
 export const installHinges = (host: Host): void => {
   /** Join a loose compound to the page at (x, y), document px, by its atom `atom`. */
-  const pin = (c: Compound, atom: string, strength: number, x: number, y: number): void => {
+  const pin = (c: Compound, atom: string, strength: number, x: number, y: number, angle0 = c.body.getAngle()): void => {
     // Friction at the pivot: a motor held at rest, its torque a share of the body's own weight about it.
     const friction = host.pieceTuning().hingeFriction ?? 0;
+    // Its swing stops this far either way from where it first hung (owner, 2026-12-29: one swung 367°);
+    // measured from the angle it was first pinned at, so a repin after a split keeps the same stops.
+    const limit = host.pieceTuning().hingeLimit;
+    const limited = limit !== undefined && limit > 0;
     const centre = c.body.getWorldCenter(), g = host.world.getGravity();
     const torque = friction * c.body.getMass() * Math.hypot(g.x, g.y) * Math.hypot(centre.x - m(x), centre.y - m(y));
     const anchor = host.world.createBody({ type: "static", position: { x: m(x), y: m(y) } });
-    const joint = host.world.createJoint(new RevoluteJoint({ collideConnected: false,
-      ...(torque > 0 ? { enableMotor: true, motorSpeed: 0, maxMotorTorque: torque } : {}) }, anchor, c.body, { x: m(x), y: m(y) }));
+    const at = { x: m(x), y: m(y) };
+    const joint = host.world.createJoint(new RevoluteJoint({ bodyA: anchor, bodyB: c.body, localAnchorA: anchor.getLocalPoint(at), localAnchorB: c.body.getLocalPoint(at),
+      collideConnected: false, referenceAngle: angle0,
+      ...(limited ? { enableLimit: true, lowerAngle: -limit, upperAngle: limit } : {}),
+      ...(torque > 0 ? { enableMotor: true, motorSpeed: 0, maxMotorTorque: torque } : {}) }));
     if (!joint) { host.world.destroyBody(anchor); return; }
-    host.hinges.set(c.id, { joint, anchor, atom, strength, x, y });
+    host.hinges.set(c.id, { joint, anchor, atom, strength, x, y, angle0, ...(limited ? { limit } : {}) });
   };
   /** B2 rope (authored only): join a loose compound by its atom `atom`'s centre to the page at (x, y), at most `length` px apart. */
   const tie = (c: Compound, atom: string, strength: number, x: number, y: number, length: number): void => {
@@ -34,7 +41,7 @@ export const installHinges = (host: Host): void => {
     const joint = host.world.createJoint(new RopeJoint({ bodyA: anchor, bodyB: c.body, collideConnected: false, maxLength: m(Math.max(0.01, length)),
       localAnchorA: { x: 0, y: 0 }, localAnchorB: { x: m(a.lx), y: m(a.ly) } }));
     if (!joint) { host.world.destroyBody(anchor); return; }
-    host.hinges.set(c.id, { joint, anchor, atom, strength, x, y, rope: length });
+    host.hinges.set(c.id, { joint, anchor, atom, strength, x, y, rope: length, angle0: c.body.getAngle() });
   };
   host.hang = (c: Compound): void => {
     const r = c.assembly.rope, held = r && c.atoms.find((q) => q.key === r.atom);
@@ -76,7 +83,30 @@ export const installHinges = (host: Host): void => {
   host.repin = (h: Hinge, parts: readonly Compound[]): void => {
     const c = parts.find((q) => q.atoms.some((a) => a.key === h.atom));
     if (c && h.rope !== undefined) tie(c, h.atom, h.strength, h.x, h.y, h.rope);
-    else if (c) pin(c, h.atom, h.strength, h.x, h.y);
+    else if (c) pin(c, h.atom, h.strength, h.x, h.y, h.angle0);
+  };
+  /**
+   * Before the step: a hinge's stop, speculative (as Box2D 2.4 does it). Planck's limit acts only
+   * once the stop is reached, so a fast swing went a step past it, up to 8° at the letters' spin
+   * cap, before it was pulled back (the lab read 142° against 135°). A turn that would pass the
+   * stop this step is slowed to arrive at it; the rest of the swing goes, as a stop takes it.
+   */
+  host.stopHinges = (): void => {
+    for (const [id, h] of host.hinges) {
+      if (h.limit === undefined) continue;
+      const body = host.compounds.get(id)?.body;
+      if (!body) continue;
+      const turned = body.getAngle() - h.angle0, spin = body.getAngularVelocity();
+      const next = turned + spin * FIXED_DT;
+      const to = spin > 0 && next > h.limit ? Math.max(0, (h.limit - turned) / FIXED_DT)
+        : spin < 0 && next < -h.limit ? Math.min(0, (-h.limit - turned) / FIXED_DT) : null;
+      if (to === null) continue;
+      // About the pivot: the centre's speed goes with the turn (ω × r), or the pin gives the turn back.
+      const c = body.getWorldCenter(), v = body.getLinearVelocity(), dw = to - spin;
+      const rx = c.x - m(h.x), ry = c.y - m(h.y);
+      body.setLinearVelocity({ x: v.x - dw * ry, y: v.y + dw * rx });
+      body.setAngularVelocity(to);
+    }
   };
   host.checkHinges = (): void => {
     for (const [id, h] of [...host.hinges]) {

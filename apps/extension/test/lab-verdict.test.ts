@@ -4,7 +4,7 @@ import { suggest } from "../lib/lab-verdict";
 
 const R = (over: Partial<Readings>): Readings => ({ ...createReadings().value(), ...over });
 // What the settings say, px and px/s: run 404, sprint 584, a jump 120 px high, with the air jump 240.
-const want = { walk: 306, run: 404, ramp: 0.4, sprint: 584, jump: 120, jump2: 240 };
+const want = { walk: 306, run: 404, ramp: 0.4, sprint: 584, jump: 120, jump2: 240, hingeLimit: (170 * Math.PI) / 180 };
 const T = (over: Partial<Readings["tries"]>): Readings["tries"] => ({ jump: [], airJump: [], wallKick: [], hang: [], fall: [], drop: [], ...over });
 
 describe("the lab's suggested verdicts (part 3)", () => {

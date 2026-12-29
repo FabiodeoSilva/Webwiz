@@ -6,7 +6,7 @@ import { createReadings, decodeReadings, decodeTargets, encodeReadings, encodeTa
 import { suggest, type Group } from "../lib/lab-verdict";
 import { wordsByScript } from "../lib/script";
 
-const want = { walk: 306, run: 404, ramp: 0.4, sprint: 584, jump: 120, jump2: 240 };
+const want = { walk: 306, run: 404, ramp: 0.4, sprint: 584, jump: 120, jump2: 240, hingeLimit: (170 * Math.PI) / 180 };
 const frame = (t: number, extra: Partial<Sample> = {}): Sample =>
   ({ t, jay: { x: 0, y: 600, w: 24, h: 44, onGround: true }, props: [], freed: 0, refused: 0, fps: 60, ...extra });
 const STONE: Group = { label: "labTarget_stone", names: ["monument"] };
@@ -165,6 +165,27 @@ describe("07: the block he runs into stays whole", () => {
     expect(suggest({ kind: "intact", of: B }, run(0), want).verdict).toBe("y");
     expect(suggest({ kind: "intact", of: B }, run(1), want).verdict).toBe("n");
     expect(suggest({ kind: "intact", of: B }, createReadings().value(), want).verdict).toBeNull();
+  });
+});
+
+describe("hinges: the widest turn from where it first hung, against the stops (±170°)", () => {
+  const hung = (turns: number[]) => {
+    const r = createReadings();
+    turns.forEach((swing, i) => r.push(frame(i / 10, { props: [{ obj: "w", x: 0, y: 0, hinged: true, swing, angle: swing + 1, sleeping: false }] })));
+    return r.value();
+  };
+  const rule = { kind: "atMost", reading: "swing", expect: "hingeLimit" } as const;
+  const deg = (n: number) => (n * Math.PI) / 180;
+  it("within its stops: a pass; past them (planted: 367°, and 172°): a fail", () => {
+    expect(suggest(rule, hung([0.5, 1.6, deg(170)]), want).verdict).toBe("y");
+    expect(suggest(rule, hung([1, 3, deg(367)]), want)).toMatchObject({ verdict: "n" });
+    expect(suggest(rule, hung([deg(172)]), want)).toMatchObject({ verdict: "n" });
+  });
+  it("reads the turn from where it hung, not its angle on the page", () => {
+    expect(hung([0.5]).swing).toBe(0.5);
+  });
+  it("nothing hung: no verdict", () => {
+    expect(suggest(rule, createReadings().value(), want).verdict).toBeNull();
   });
 });
 
