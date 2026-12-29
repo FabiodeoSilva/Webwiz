@@ -158,6 +158,10 @@ importers:
       planck:
         specifier: 1.5.1
         version: 1.5.1(stage-js@1.0.2)
+    devDependencies:
+      '@webwiz/test-fixtures':
+        specifier: workspace:*
+        version: link:../test-fixtures
 
   packages/test-fixtures:
     devDependencies:

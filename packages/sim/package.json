@@ -14,5 +14,8 @@
     "@webwiz/content": "workspace:*",
     "@webwiz/protocol": "workspace:*",
     "planck": "1.5.1"
+  },
+  "devDependencies": {
+    "@webwiz/test-fixtures": "workspace:*"
   }
 }
