@@ -399,7 +399,13 @@ export const createProps = (o: PropsOptions) => {
       }
       return out;
     },
-    status: (): PropsStatus => ({
+    status: (): PropsStatus => {
+      /** The lab's hinge instrument (physics preview only): how far a hung body has turned from where it first hung, and its stops. */
+      const hung = (body: number | null, s: { angle: number } | null) => {
+        const h = __PHYSICS_PREVIEW__ && host.physics && body !== null && s ? host.physics.hinge(body) : null;
+        return { swing: h && s ? s.angle - h.angle0 : null, hingeLimit: h?.limit ?? null };
+      };
+      return {
       dormancy: host.physics ? (() => { const d = host.physics.dormant(); return { bodies: host.physics.propCount(), dormant: d.reduce((n, i) => n + i.compounds.length, 0), dormantAtoms: host.physics.dormantAtoms(), islands: d.length }; })() : { bodies: 0, dormant: 0, dormantAtoms: 0, islands: 0 },
       props: [...host.props.values()].map((p) => {
         const s = host.physics && p.body !== null ? host.physics.prop(p.body) : null;
@@ -425,6 +431,7 @@ export const createProps = (o: PropsOptions) => {
           home: p.target !== null,
           item: p.item.id,
           look: p.piece ? (p.snapshot.kind === "image" ? "image" : "text") : p.view === null ? null : "imageSrc" in host.lookOf(p) ? "image" : "text",
+          ...hung(p.body, s),
         };
       }),
       releaseFailures: host.releaseFailures,
@@ -456,7 +463,8 @@ export const createProps = (o: PropsOptions) => {
       },
       pieces: host.pieces?.status() ?? { live: 0, loose: 0, freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, aborted: 0, epoch: 0, reads: 0, lastReadMs: 0 },
       transactions: { ...host.txCounts },
-    }),
+      };
+    },
     /** Playtest builds (the lab): Back seen whole, not only through holes. */
     seeBehind: (on: boolean) => host.planes.seeBehind(on),
     /** Playtest builds (the lab's planes stack): one plane's drawings hidden or shown. */

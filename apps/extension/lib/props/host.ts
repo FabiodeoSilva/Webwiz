@@ -195,6 +195,9 @@ export type PropsStatus = {
     item: string;
     /** How it draws: its picture, or text (an image saved without one draws its file name). */
     look: "image" | "text" | null;
+    /** The lab's hinge instrument (physics preview only; null in a p1 build): how far it has turned from where it first hung, and how far its hinge lets it, rad. */
+    swing: number | null;
+    hingeLimit: number | null;
   }[];
   /** Most recent grab requests; counts include evicted diagnostics. */
   grabs: GrabRecord[];
