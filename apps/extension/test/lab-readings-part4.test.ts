@@ -204,6 +204,15 @@ describe("04, the stats and the profile", () => {
     r.push(frame(0.1, { live: 61, frameMs: 30, fps: 55, census: { ...census, awake: 1 }, props: [] }));
     expect(r.value()).toMatchObject({ peakBodies: 3, peakAsleep: 2, peakLive: 61, frameMs: 30, fpsLow: 40, worst: { ...census, bodies: 3 } });
   });
+  it("the lowest frame rate before the solver reports (a room loading) takes the solver's first report (nightly 12-29)", () => {
+    const r = createReadings();
+    const census = { awake: 4, asleep: 1, contacts: 9, touching: 3, joints: 0 };
+    r.push(frame(0, { fps: 32, props: [] }));
+    expect(r.value().worst).toBeNull();
+    r.push(frame(0.1, { fps: 50, census, props: [{ obj: "a", x: 0, y: 0 }] }));
+    r.push(frame(0.2, { fps: 55, census: { ...census, awake: 9 }, props: [{ obj: "a", x: 0, y: 0 }] }));
+    expect(r.value()).toMatchObject({ fpsLow: 32, worst: { ...census, bodies: 1 } });
+  });
   it("times how long a loose piece takes to go dormant", () => {
     const r = createReadings();
     r.push(frame(0, { props: [{ obj: "a", x: 0, y: 0, piece: true }] }));
@@ -246,5 +255,36 @@ describe("every reading resets per room (owner, 2026-12-29: 30.55 m/s carried fr
     const r = createReadings();
     for (let i = 0; i < 5; i++) r.push(frame(i / 60, { props: [{ obj: "a", x: 4300 + i * 10, y: 300, ox: 0 }] }));
     expect(r.value().pieceSpeed).toBeCloseTo(600, 0);
+  });
+});
+
+describe("09, the frame-rate profile (P2 exit 3): where the lowest frame rate's time went", () => {
+  const census = { awake: 24, asleep: 2, contacts: 101, touching: 50, joints: 1 };
+  it("the census at the lowest frame rate carries its time per frame, and rides in the URL", () => {
+    const r = createReadings();
+    r.push(frame(0, { fps: 55, census: { ...census, solver: 1, game: 2, lab: 1, interval: 18 }, props: [] }));
+    r.push(frame(0.5, { fps: 40, census: { ...census, solver: 4.4, game: 8.6, lab: 3.2, interval: 25 }, props: [] }));
+    r.push(frame(1, { fps: 50, census: { ...census, solver: 9, game: 12, lab: 1, interval: 20 }, props: [] }));
+    const v = r.value();
+    expect(v.worst).toMatchObject({ solver: 4.4, game: 8.6, lab: 3.2, interval: 25 });
+    expect(decodeReadings(encodeReadings(new Map([["stress", v]]))).get("stress")!.worst).toMatchObject({ solver: 4.4, game: 8.6, lab: 3.2, interval: 25, awake: 24 });
+  });
+  it("a census without times (the solver alone) still reads", () => {
+    const r = createReadings();
+    r.push(frame(0, { fps: 30, census, props: [] }));
+    expect(decodeReadings(encodeReadings(new Map([["stress", r.value()]]))).get("stress")!.worst).toEqual({ ...census, bodies: 0 });
+  });
+});
+
+describe("P2 exit 2: a piece's speed is its body's, not its centre's jump", () => {
+  it("a word that sheds a letter moves its centre 40 px in a step: read from the body, it is still (planted: read from where it moved, 2,400 px/s)", () => {
+    const shed = (speed?: number) => {
+      const r = createReadings();
+      r.push(frame(0, { props: [{ obj: "w", x: 100, y: 300, piece: true, ...(speed !== undefined ? { speed } : {}) }] }));
+      r.push(frame(1 / 60, { props: [{ obj: "w", x: 140, y: 300, piece: true, ...(speed !== undefined ? { speed } : {}) }] }));
+      return r.value().pieceSpeed;
+    };
+    expect(shed(12)).toBe(12);
+    expect(shed()).toBeCloseTo(2400, 0);
   });
 });

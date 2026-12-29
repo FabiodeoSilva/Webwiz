@@ -64,6 +64,13 @@ const LAND_SINK = 3.6;
 /** Smoothing times, s: acceleration as felt, and the head's turn. */
 const ACCEL_TAU = 0.12;
 const HEAD_TAU = 0.12;
+/** The head's return to level is slower than its turn, so passing what he looked at never snaps it, s. */
+const HEAD_RETURN_TAU = 0.3;
+/** How far ahead what he looks at must be: from nothing at the near distance to his full turn at the far one, m. */
+const LOOK_NEAR = 0.15;
+const LOOK_FAR = 0.45;
+/** The run's clip carries his chin up (-0.08 rad at full strength); in game half of it is let down (owner, 2026-12-29). */
+const RUN_CHIN_DOWN = 0.04;
 
 /**
  * A posed frame; `offset` moves his drawn feet off the box's (px, screen axes): hanging, his hands
@@ -89,6 +96,8 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
   let lastAirJumps = Infinity;
   let airKind: "jump" | "double" | "walljump" = "jump";
   // Cross-fades (the lab's presenter).
+  // The last cross-faded pose, before the world passes: a cross-fade starts from it, so the head's
+  // turn, the lean and the steps are applied once a frame and never baked into the next blend.
   let last: Pose | null = null;
   let from: Pose | null = null;
   let elapsed = 0;
@@ -256,6 +265,7 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
       const duration = mode === "hang" || mode === "wallslide" ? 0.035 : landTime > 0 ? 0.045 : i.contact === "ground" ? 0.1 : 0.065;
       if (from && elapsed < duration) p = worldBlend(from, p, smooth(elapsed / duration));
       else from = null;
+      last = movement.copy(p);
       // Hanging or climbing, the lab grips where it always does; his drawn feet move so his hands meet the corner.
       const gripping = (p0.id === "hang" || p0.id === "climb") && i.ledge !== null;
       const mantle = i.climb === null ? 0 : smooth(i.climb);
@@ -328,11 +338,13 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
         const neck = p.neck_01;
         const dz = i.look.dx * facing * JAY_M_PER_PX - neck[2];
         const dy = -i.look.dy * JAY_M_PER_PX - neck[1];
-        if (dz > 0.15) want = clamp(-0.55 * Math.atan2(dy, dz), -0.4, 0.35);
+        // A weight, not a switch: walking over a row of props, each one fades out as he reaches it.
+        const k = smooth((dz - LOOK_NEAR) / (LOOK_FAR - LOOK_NEAR));
+        if (k > 0) want = k * clamp(-0.55 * Math.atan2(dy, Math.max(dz, LOOK_NEAR)), -0.4, 0.35);
       }
-      head += (want - head) * (1 - Math.exp(-dt / HEAD_TAU));
-      tiltHead(p, head);
-      last = p;
+      const returning = Math.abs(want) < Math.abs(head);
+      head += (want - head) * (1 - Math.exp(-dt / (returning ? HEAD_RETURN_TAU : HEAD_TAU)));
+      tiltHead(p, head + (p0.id === "run" ? RUN_CHIN_DOWN * STRENGTH : 0));
       p0 = { id: p0.id, u: p0.u };
       const posed = kick ? portalKickPose(p, kick.progress, {
         z: kick.dx * facing * JAY_M_PER_PX,

@@ -24,7 +24,8 @@ export type Sample = {
   /** The solver now (physics preview): bodies awake and asleep, contacts, touching contacts and joints. */
   census?: Census | null;
 };
-export type Census = { awake: number; asleep: number; contacts: number; touching: number; joints: number };
+/** The solver at one frame, and the time per frame around it, ms: in the solver's steps, in all the game's work (solver included), in the lab's own instruments, and from one frame to the next. */
+export type Census = { awake: number; asleep: number; contacts: number; touching: number; joints: number; solver?: number; game?: number; lab?: number; interval?: number };
 /**
  * One loose prop: where it is, and what the game says of it. `from`: the specimen it came from
  * (the lab works it out from where it was first seen, or passes it); `swing`: how far it has turned
@@ -34,7 +35,9 @@ export type Census = { awake: number; asleep: number; contacts: number; touching
 export type SampleProp = { obj: string; x: number; y: number; angle?: number; sleeping?: boolean; dormant?: boolean; hinged?: boolean; swing?: number | null;
   piece?: boolean; script?: Script; chars?: number; carried?: boolean; from?: string; mass?: number | null; struck?: number | null;
   /** Where the lab first saw it, in any room, document px (its own room is the one that holds this). */
-  ox?: number };
+  ox?: number;
+  /** Its body's speed, px/s, as the game reports it (absent: the lab reads it from where it moved). */
+  speed?: number };
 /** A specimen's place, document px: what a prop first seen inside it came from. */
 export type Box = { x: number; y: number; w: number; h: number };
 /** What a section is built of (the lab passes it): its specimens' boxes by name, and its words per script before anything breaks. */
@@ -211,6 +214,10 @@ export const createReadings = (section: Section = {}) => {
     if (s.fps > 0 && (v.fpsLow === null || s.fps < v.fpsLow)) {
       v.fpsLow = s.fps;
       v.worst = seenCensus ? { ...seenCensus } : null;
+    } else if (v.worst === null && v.fpsLow !== null && s.census) {
+      // The lowest frame rate came before the solver had reported (a room's first frames, as it
+      // loads): the solver's first report stands for it, rather than none.
+      v.worst = { ...seenCensus! };
     }
     if (s.live !== undefined) v.peakLive = Math.max(v.peakLive, s.live);
     if (s.frameMs !== undefined) v.frameMs = Math.max(v.frameMs, s.frameMs);
@@ -342,9 +349,12 @@ export const createReadings = (section: Section = {}) => {
         v.dormantMean = dormantSum / v.dormantN;
         v.dormantMax = Math.max(v.dormantMax ?? 0, after);
       }
-      if (was && stepSpeed > 0 && stepSpeed < TELEPORT) {
-        if (stepSpeed > v.pieceSpeed) { v.pieceSpeed = stepSpeed; v.pieceMass = p.mass ?? null; v.pieceStruck = p.struck ?? null; }
-        if (from) target(from).speed = Math.max(target(from).speed, stepSpeed);
+      // Its speed is the body's own when the game gives it (P2 exit 2): a word that sheds a letter
+      // has its centre moved to what's left of it, which its position alone would read as speed.
+      const speed = p.speed ?? (was && stepSpeed < TELEPORT ? stepSpeed : 0);
+      if (speed > 0) {
+        if (speed > v.pieceSpeed) { v.pieceSpeed = speed; v.pieceMass = p.mass ?? null; v.pieceStruck = p.struck ?? null; }
+        if (from) target(from).speed = Math.max(target(from).speed, speed);
       }
       // Out of his hand, not thrown hard: a drop, followed to its landing.
       if (held.has(p.obj) && !p.carried) { endDrop(); drop = { obj: p.obj, t: s.t, y: p.y, yt: s.t, falling: false, before: s.freed, landed: null }; }
@@ -395,20 +405,23 @@ const FIELDS = ["topSpeed", "jump", "jumps", "fall", "landing", "pieceSpeed", "f
   "latinN", "latinMin", "arabicN", "arabicMin", "cjkN", "cjkMin",
   // Readings part 4 (owner, 2026-12-29): an older URL without these still reads, with them unmeasured.
   "airJump", "airEarly", "pieceMass", "pieceStruck", "strained", "dropFreed", "dormantN", "dormantMean", "dormantMax",
-  "peakBodies", "peakAsleep", "peakLive", "frameMs", "worstBodies", "worstAwake", "worstAsleep", "worstContacts", "worstTouching", "worstJoints"] as const;
+  "peakBodies", "peakAsleep", "peakLive", "frameMs", "worstBodies", "worstAwake", "worstAsleep", "worstContacts", "worstTouching", "worstJoints",
+  // The frame-rate profile (P2 exit 3): where the worst frame's time went.
+  "worstSolver", "worstGame", "worstLab", "worstInterval"] as const;
 const NULLABLE = new Set<string>(["jump", "fall", "landing", "fpsLow", "crouchH", "wallKick", "hang", "settle", "landingFreed", "latinMin", "arabicMin", "cjkMin",
-  "airJump", "pieceMass", "pieceStruck", "dropFreed", "dormantMean", "dormantMax", "worstBodies", "worstAwake", "worstAsleep", "worstContacts", "worstTouching", "worstJoints"]);
+  "airJump", "pieceMass", "pieceStruck", "dropFreed", "dormantMean", "dormantMax", "worstBodies", "worstAwake", "worstAsleep", "worstContacts", "worstTouching", "worstJoints",
+  "worstSolver", "worstGame", "worstLab", "worstInterval"]);
 /** The fields an older URL had (part 3). */
 const FIELDS_V3 = 24;
 type Flat = Record<(typeof FIELDS)[number], number | null>;
-const WORST = /^worst(Bodies|Awake|Asleep|Contacts|Touching|Joints)$/;
+const WORST = /^worst(Bodies|Awake|Asleep|Contacts|Touching|Joints|Solver|Game|Lab|Interval)$/;
 const worstKey = (m: string) => (m[0]!.toLowerCase() + m.slice(1)) as keyof NonNullable<Readings["worst"]>;
 const flat = (r: Readings): Flat => {
   const out: Record<string, number | null> = {};
   for (const f of FIELDS) {
     const m = /^(latin|arabic|cjk)(N|Min)$/.exec(f), w = WORST.exec(f);
     out[f] = m ? (m[2] === "N" ? r.scripts[m[1] as "latin"].n : r.scripts[m[1] as "latin"].min)
-      : w ? (r.worst ? r.worst[worstKey(w[1]!)] : null)
+      : w ? (r.worst ? (r.worst[worstKey(w[1]!)] ?? null) : null)
       : (r[f as keyof Readings] as number | null);
   }
   return out as Flat;
@@ -423,7 +436,7 @@ const unflat = (x: Flat): Readings => {
     else if (m[2] === "N") (r.scripts as Readings["scripts"])[m[1] as "latin"].n = x[f] ?? 0;
     else (r.scripts as Readings["scripts"])[m[1] as "latin"].min = x[f];
   }
-  r.worst = Object.keys(worst).length === 6 ? worst : null;
+  r.worst = ["bodies", "awake", "asleep", "contacts", "touching", "joints"].every((k) => k in worst) ? worst : null;
   return r as unknown as Readings;
 };
 const measured = (r: Readings) => Object.entries(flat(r)).some(([f, n]) => n !== null && (NULLABLE.has(f) || n > 0));

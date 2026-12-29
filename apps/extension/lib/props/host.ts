@@ -199,6 +199,11 @@ export type PropsStatus = {
     swing: number | null;
     hingeLimit: number | null;
   }[];
+  /**
+   * The lab's frame profile (physics preview only; null in a p1 build): the solver's bodies awake and
+   * asleep, its contacts and joints, and the time spent in its steps since the page opened, ms.
+   */
+  census: { awake: number; asleep: number; statics: number; contacts: number; touching: number; joints: number; solverMs: number } | null;
   /** Most recent grab requests; counts include evicted diagnostics. */
   grabs: GrabRecord[];
   releaseFailures: number;
@@ -395,6 +400,8 @@ export type Host = {
   heldItem: () => Item | null;
   releaseFailures: number;
   capacityRefusals: number;
+  /** The lab (physics preview): time spent in the solver's steps since the page opened, ms. */
+  solverMs: number;
   releaseGrant: ({ obj, ownership }: Pick<GrabGranted, "obj" | "ownership">) => Promise<void>;
   request: (prop: Prop, first: boolean) => void;
   lookOf: (prop: Prop) => PropLook;
@@ -637,6 +644,7 @@ export const createHost = (o: PropsOptions): Host => {
 
   host.releaseFailures = 0;
   host.capacityRefusals = 0;
+  host.solverMs = 0;
 
   host.carryDrift = null;
 

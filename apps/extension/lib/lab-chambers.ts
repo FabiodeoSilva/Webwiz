@@ -48,6 +48,9 @@ export const ALL_CHAMBERS = [
   { id:"impact", title:"labImpactTitle", checks:[{ readings:["fall","landing","landingFreed"], question:true }, { readings:["pieces"], of:BLOCK, rule:{ kind:"intact", of:BLOCK } }] },
   { id:"strain", title:"labStrainTitle", checks:[{}, { readings:["strained","moved"], of:STONE_TARGET, rule:{ kind:"still", of:STONE_TARGET, within:8 } }, {}] },
   { id:"stress", title:"labStressTitle", checks:[{ readings:["fpsLow"], rule:{ kind:"atLeast", reading:"fpsLow", value:50 } }, {}] },
+  // P2's exit (owner, 2026-12-29): the script list and the whole-word rules, then dormancy (ADR-030).
+  { id:"scripts", title:"labScriptsTitle", checks:[{}, {}, {}, {}] },
+  { id:"dormant", title:"labDormantTitle", checks:[{}, {}, {}] },
   { id:"images", title:"labImagesTitle", checks:[{ readings:["pieceSpeed"] }, { readings:["refused"], rule:{ kind:"atLeast", reading:"refused", value:1 } }], preview: true },
   { id:"open", title:"labOpenTitle", checks:[{ readings:["freed"] }, {}], preview: true },
   { id:"closed", title:"labClosedTitle", checks:[{}, {}], preview: true },
@@ -240,6 +243,30 @@ const specimens = (id:ChamberId,t:Translate):Spec[] => {
     case "strain": return [
       // Over his 96 kg limit at heading density: about 100,000 px².
       {tag:"h2",text:"STONE",at:[320,440],style:{fontSize:"150px",fontWeight:"800",lineHeight:"1.1",fontFamily:"Georgia, serif",letterSpacing:"0.02em",margin:"0",padding:"0",border:"0"},name:"monument"},
+    ];
+    case "scripts": return [
+      // Break into letters (the plan's script list): Greek, Cyrillic, Hebrew, Armenian, Georgian, Korean.
+      p("ΒΙΒΛΙΟ",120,600,{fontSize:"30px"},"greek"),
+      p("КНИГА",270,600,{fontSize:"30px"},"cyrillic"),
+      p("ספר",410,600,{fontSize:"30px"},"hebrew"),
+      p("ԳԻՐՔ",490,600,{fontSize:"30px"},"armenian"),
+      p("წიგნი",610,600,{fontSize:"30px"},"georgian"),
+      p("도서관",750,600,{fontSize:"30px"},"korean"),
+      // Up on the shelf: Hindi breaks only between its joined clusters; Thai and Tamil stay whole.
+      shelfAt(110,470,800,"scripts-shelf"),
+      p("पुस्तक",130,430,{fontSize:"30px"},"hindi"),
+      p("หนังสือ",300,430,{fontSize:"30px"},"thai"),
+      p("நூலகம்",470,430,{fontSize:"30px"},"tamil"),
+      // Words that stay whole whatever their script: a ligature, two directions, a turned word.
+      p("office",640,430,{fontSize:"30px",fontFamily:"Georgia, serif"},"ligature"),
+      p("ספרbook",760,430,{fontSize:"26px"},"bidi"),
+      p("turned",380,300,{fontSize:"30px",transform:"rotate(-12deg)"},"turned"),
+    ];
+    case "dormant": return [
+      // A pile to leave behind: words on a low shelf, kicked down onto the sand, then left two sections away.
+      shelfAt(200,560,560,"pile-shelf"),
+      ...Array.from({length:4},(_,i)=>p(["lantern","ember","quill","ink"][i]!,215+i*135,524,{fontSize:"28px",fontFamily:"Georgia, serif"},`pile-${i}`)),
+      p("The library keeps every letter where it fell, asleep, until someone comes back for it.",230,400,{width:"500px",fontSize:"20px",lineHeight:"1.5"},"pile-paragraph"),
     ];
     case "stress": return [
       ...Array.from({length:7},(_,i)=>p("Pixels words letters fragments",300+(i%2)*85,260+i*55,{fontSize:`${18+(i%3)*3}px`},`stress-${i}`)),
