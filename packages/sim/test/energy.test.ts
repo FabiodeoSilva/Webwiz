@@ -108,7 +108,7 @@ describe("P2 exit 2: no piece gains speed from nowhere, and none leaves the page
   // at the boot's speed (984 and 1,189 px/s in one step), then down past the page's bottom.
   for (const seed of [2, 5, 22, 23]) it(`the 04 kick, walking into the page's side (seed ${seed})`, () => {
     expect(kickRun(seed)).toEqual([]);
-  });
+  }, 30_000); // 1,200 steps with Jay in the solver: about 1–3 s alone, past 5 s under turbo's parallel load
 
   it("a letter falling with him under his feet falls at g, not pressed by his weight (it was 11 g)", () => {
     const lv = level({ width: 1000, height: 3000, contentEmPx: 14, platforms: [{ x0: 0, x1: 1000, y: 2900, blockId: 0, charStart: 0, charEnd: 6, kind: "line" }] });
