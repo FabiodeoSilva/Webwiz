@@ -354,3 +354,27 @@ describe("a solid's source element (B2-05: a ledge is its element, not its coord
     expect(after.get(1000)).not.toBe(new Map(first as [number, number][]).get(1000));
   });
 });
+
+describe("a full scan prunes dead source references (R4, finding 9)", () => {
+  it("control: a scan with every element in place keeps every reference; a scan after one left drops it, once the scan is done", async () => {
+    const { resetSources, sourceCount, sourceOf } = await import("../src/index.js");
+    resetSources();
+    const { win, doc, root } = page(4);
+    const clock = { t: 0 };
+    const scanner = createScanner({ doc, win, root, density: "A", now: () => clock.t, layout: fakeLayout(clock, () => 0.03) });
+    while (!scanner.step(2)) clock.t += 16;
+    const paragraphs = [...root.querySelectorAll("p")];
+    for (const p of paragraphs) sourceOf(p); // as the level's solids and lines do
+    const kept = sourceCount();
+    expect(kept).toBeGreaterThanOrEqual(paragraphs.length);
+    scanner.rescan();
+    while (!scanner.step(2)) clock.t += 16;
+    expect(sourceCount()).toBe(kept);
+    // One paragraph leaves the page; the next full scan drops its reference, when it finishes.
+    paragraphs[0]!.remove();
+    scanner.rescan();
+    expect(sourceCount()).toBe(kept);
+    while (!scanner.step(2)) clock.t += 16;
+    expect(sourceCount()).toBe(kept - 1);
+  });
+});

@@ -48,6 +48,8 @@ export type Notice = (typeof NOTICES)[number];
 export type NoticeShown = { show: boolean };
 /** Consent as the game sees it (M1 PR I): both switches off until the player turns them on; `asked` once the card was answered. */
 export type ConsentState = { telemetry: boolean; crashReports: boolean; asked: boolean };
+/** What consent.set carries (R3): the switches that changed, at least one. */
+export type ConsentChange = { telemetry?: boolean; crashReports?: boolean };
 
 /** Reply to ghost.list (S12): this page's runs, newest first. */
 export type GhostRuns = { runs: GhostRun[] };
