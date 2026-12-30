@@ -47,6 +47,17 @@ const RESCAN_DEBOUNCE_MS = 150;
 const MIN_RESTART_GAP_MS = 500;
 /** B3: a refused lift strains at least this long, so a click shows it too. */
 const STRAIN_LIFT_MS = 200;
+/**
+ * He pushes a body when, on the ground, he faces one beside him and walks into it or strains
+ * against it. The solver touches it only in the steps he moves, so a push outlasts a gap this long.
+ */
+const PUSH_GRACE_STEPS = 6;
+export const pushingNow = (world: World): boolean => {
+  const w = world.wizard;
+  if (w.contact.kind !== "ground") return false;
+  const into = world.straining.length > 0 || w.vx * w.facing > 0;
+  return into && world.contacts.some((c) => c.state !== "held" && Math.abs(c.normal.x) >= Math.abs(c.normal.y) && w.facing * -c.normal.x > 0);
+};
 /** A scroll this soon after the player's own scroll input (wheel, touch, keys, scrollbar) is theirs. */
 const USER_SCROLL_MS = 1000;
 /** Keys that scroll the page and that the game doesn't bind. */
@@ -280,6 +291,7 @@ export const startPlay = (o: PlayOptions) => {
   const learned = new Set<string>();
   let lastContext: ContextHint | null | undefined;
   let impact: { x: number; y: number; age: number } | null = null;
+  let pushLeft = 0;
   const bugRng = seededRng(0x5eed);
   let buggedOuts = 0;
   const swapIn = (level: Level, complete: boolean) => {
@@ -435,6 +447,7 @@ export const startPlay = (o: PlayOptions) => {
       const hung = before.kind === "ledge";
       if (before.kind === "ledge") hangCorner = { x: before.corner.x, y: before.corner.y, side: before.side };
       step(world, commands, FIXED_DT); // knock events: the reactions hook up in a later step
+      pushLeft = pushingNow(world) ? PUSH_GRACE_STEPS : Math.max(0, pushLeft - 1);
       if (o.strain) showStrain(o.strain);
       watchDrop(dropWatch, world.wizard);
       const pieceTuning = o.props.pieceTuning();
@@ -508,6 +521,7 @@ export const startPlay = (o: PlayOptions) => {
       posture: w.posture,
       locomotion: w.locomotion,
       carrying: w.hands === "carrying",
+      pushing: pushLeft > 0,
       airJumpsLeft: w.airJumpsLeft,
       dropping: w.droppingThrough !== null || w.droppingProp !== null,
       climb: climb ? Math.min(1, Math.max(0, (now - climb.start) / CLIMB_MS)) : null,
