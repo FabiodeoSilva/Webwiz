@@ -17,7 +17,7 @@ import {
   TARGET_REACH_PX,
   type GrabGranularity,
 } from "@webwiz/content";
-import { createHud, createOutline, jayBody, type CueStyle, type DocumentLayer, type InspectCard, type PageBox, type ScreenLayer } from "@webwiz/render";
+import { createHud, createOutline, jayBody, type CueStyle, type DocumentLayer, type InspectCard, type OutlineBox, type PageBox, type ScreenLayer } from "@webwiz/render";
 import type { Level, Wizard } from "@webwiz/sim";
 
 /** Targets are looked for again when the wizard has moved this far, px, or this long has passed, ms. */
@@ -38,7 +38,7 @@ export type TargetingStatus = {
   /** The short message on screen now (a refused grab), or null. */
   notice: string | null;
   /** What the one outline marks: what E grabs ("word"), the character under the pointer, or the selected element when nothing in it can be grabbed. */
-  outline: { box: PageBox; of: "word" | "character" | "element" } | null;
+  outline: { box: OutlineBox; of: "word" | "character" | "element" } | null;
   /** The grab cue's look (the playtest picker sets it). */
   cue: CueStyle;
 };
@@ -54,7 +54,7 @@ export type TargetingOptions = {
   t: (key: string) => string;
   now: () => number;
   /** What a grab at a document point would take (its box), or null; reads layout. */
-  preview(x: number, y: number, grain: GrabGranularity): PageBox | null;
+  preview(x: number, y: number, grain: GrabGranularity): OutlineBox | null;
   /** The pointer, when it's in the reach ring (document px), or null. */
   pointerInRing(): Point | null;
 };
