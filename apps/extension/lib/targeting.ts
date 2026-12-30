@@ -20,6 +20,8 @@ import {
 import { createHud, createOutline, jayBody, type CueStyle, type DocumentLayer, type InspectCard, type OutlineBox, type PageBox, type ScreenLayer } from "@webwiz/render";
 import type { Level, Wizard } from "@webwiz/sim";
 
+/** Looking for a word to grab in the selected target: grid spacing (about a word, about a line), px, and points tried at most. */
+const GRID_X_PX = 24, GRID_Y_PX = 14, GRID_TRIES = 16;
 /** Targets are looked for again when the wizard has moved this far, px, or this long has passed, ms. */
 const MOVE_PX = 4;
 const REFRESH_MS = 250;
@@ -37,8 +39,8 @@ export type TargetingStatus = {
   announced: string;
   /** The short message on screen now (a refused grab), or null. */
   notice: string | null;
-  /** What the one outline marks: what E grabs ("word"), the character under the pointer, or the selected element when nothing in it can be grabbed. */
-  outline: { box: OutlineBox; of: "word" | "character" | "element" } | null;
+  /** What the one outline marks: what E grabs ("word"), or the character under the pointer; none when nothing in the selected target can be grabbed. */
+  outline: { box: OutlineBox; of: "word" | "character" } | null;
   /** The grab cue's look (the playtest picker sets it). */
   cue: CueStyle;
 };
@@ -125,12 +127,27 @@ export const createTargeting = (o: TargetingOptions) => {
       return;
     }
     const hands = { x: w.x + w.w / 2 + w.facing * (w.w / 2), y: w.y + w.h * 0.4 };
-    const at = nearestIn(target.box, hands);
-    const box = o.preview(at.x, at.y, "word");
-    if (box) {
-      grabPoint = at;
-      outlined = { box, of: "word" };
-    } else outlined = { box: target.box, of: "element" };
+    // The word nearest the hands that can still be grabbed: first the target's point nearest them, then (between
+    // words, in its padding, or on a word already taken) the nearest of a grid of points over it, a few tried at most.
+    // Nothing left in it to grab (a hole, an empty strip, an image not loaded): no outline, rather than circling an
+    // empty box (owner, 2026-12-30: "it sometimes circles around empty space, the place where words were").
+    for (const at of [nearestIn(target.box, hands), ...gridIn(target.box, hands)]) {
+      const box = o.preview(at.x, at.y, "word");
+      if (box) {
+        grabPoint = at;
+        outlined = { box, of: "word" };
+        return;
+      }
+    }
+    outlined = null;
+  };
+  /** Points over a box, a line and about a word apart, nearest `p` first: the few nearest only (each is a hit test). */
+  const gridIn = (b: PageBox, p: Point): Point[] => {
+    const pts: Point[] = [];
+    const nx = Math.max(1, Math.min(40, Math.round(b.w / GRID_X_PX))), ny = Math.max(1, Math.min(40, Math.round(b.h / GRID_Y_PX)));
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) pts.push({ x: b.x + b.w * (i + 0.5) / nx, y: b.y + b.h * (j + 0.5) / ny });
+    const d = (a: Point) => Math.hypot(a.x - p.x, a.y - p.y);
+    return pts.filter((a) => d(a) <= TARGET_REACH_PX + GRID_X_PX).sort((a, c) => d(a) - d(c)).slice(0, GRID_TRIES); // in reach only
   };
 
 
