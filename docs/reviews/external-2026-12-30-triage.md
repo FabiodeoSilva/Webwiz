@@ -14,6 +14,14 @@ The review is `external-2026-12-30.md`, by an outside reviewer at `a3d7bd2`. I c
 | 8 | Confirmed (`endGameNow` and the summon await `telemetry.flush()` inside the queue; the fetch has no deadline) | Medium, **before any endpoint** | Delivery leaves the queue: the queued task stores the batch, and a separate sender delivers it with a 5 s `AbortSignal` deadline and bounded retry. It re-checks consent before each send, and keeps unsent samples. |
 | 9 | Confirmed as bookkeeping (`sourceEls` keeps dead ids until looked up) | Low | No measurement needed: prune dead refs at each full scan, and reset both maps at teardown. |
 
+**Follow-up from the reviewer (12-30):** finding 1 was reproduced in an isolated Node test, not in Chrome. R1 therefore adds a browser regression test, which must fail on the current code before the fix:
+- the real extension;
+- one inventory write forced to fail through a test-only fault hook, compiled only into e2e builds and checked absent from release `game.js` and the worker, like the preview markers;
+- a later valid operation succeeds without a reload;
+- after a reload, the Store holds exactly what was confirmed.
+
+The reviewer's next pass is an adversarial physics audit; its brief is in the PR thread.
+
 **Accepted from the improvement plan:** a README with setup, entry points, the test commands, and how to trace a summon. Also the ordering tests: deferred promises, no sleeps, and a passing control for each failure.
 
 **Not now:** splitting `game.ts` and `play.ts`. The reviewer agrees that file length alone is weak evidence. Lifecycle and consent code may move out of `game.ts` only as part of fixes 4 and 5, where tests cover it.
