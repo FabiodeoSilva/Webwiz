@@ -168,10 +168,11 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     await inventory.returnResting(); // the wizard left: what rested on the page is back in the bag (M2 S3)
     await removeRelay(api.scripting);
     if (res.previous !== null) {
-      // A game ended: its length, and a batch (M1 PR I).
+      // A game ended: its length, and a batch (M1 PR I). Stored here; delivered
+      // outside the queue, so a slow endpoint never holds up the next step (R3).
       const seconds = Math.min(MAX_SESSION_S, Math.max(0, Math.floor((now() - res.previous.startedAt) / 1000)));
       await telemetry.count({ metric: "session_length_s", value: seconds });
-      await telemetry.flush();
+      void telemetry.flush();
     }
     return true;
   };
@@ -244,11 +245,10 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
       await queue(() => store.write((current) => (current?.documentId === documentId && current.state === "starting" ? null : UNCHANGED)));
       if (started === "gone") return "unavailable";
     } else if (committed === "new") {
-      // A summon that starts a game: what waited goes first.
-      await queue(async () => {
-        await telemetry.flush();
-        await telemetry.count({ metric: "summons", value: 1 });
-      });
+      // A summon that starts a game: counted, then a batch with what waited,
+      // delivered outside the queue (R3).
+      await queue(() => telemetry.count({ metric: "summons", value: 1 }));
+      void telemetry.flush();
     }
     // The summon page loaded before any relay registration, so it gets the relay
     // now, right behind game.js: without it, coming back to this page from the
@@ -499,6 +499,8 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     shortcut,
     stats,
     setConsent: telemetry.setConsent,
+    consent: telemetry.state,
+    telemetryIdle: telemetry.idle,
     /** A sample from the game: only frame buckets come from there (the worker counts the rest). */
     gameSample: telemetry.count,
     crash: telemetry.crash,

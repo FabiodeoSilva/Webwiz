@@ -42,7 +42,9 @@ export const createLabBridge = (ns: string): Bridge => {
         case "notice.once": return ok({ show: false });
         case "ghost.list": return ok({ runs: [] });
         // The lab never records or transmits consent, metrics, crashes or runs.
-        case "consent.set": case "telemetry.count": case "crash.report": case "ghost.save": return ok(null);
+        // Consent reads as both switches off, whatever the lab asks (R3: the game shows the reply).
+        case "consent.set": case "consent.get": return ok({ telemetry: false, crashReports: false, asked: true });
+        case "telemetry.count": case "crash.report": case "ghost.save": return ok(null);
         case "inventory.get": return ok({ rev: record.rev, items: structuredClone(record.items) });
         case "store.op": {
           if (!active || !isNamespace(raw.ns) || !integer(raw.seq) || raw.seq < 1 || !payload(raw.payload)) return invalid;

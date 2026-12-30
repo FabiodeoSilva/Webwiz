@@ -135,9 +135,13 @@ test("with consent: closed-list samples and a scrubbed crash report reach the si
 test("turning stats off in the pause menu's Privacy stops them", async ({ context, serviceWorker }) => {
   const page = await context.newPage();
   await page.goto(KETTLE);
-  await serviceWorker.evaluate(() => (globalThis as unknown as { __webwizE2E: { setConsent(a: boolean, b: boolean): Promise<void> } }).__webwizE2E.setConsent(true, false));
+  await serviceWorker.evaluate(() => (globalThis as unknown as { __webwizE2E: { setConsent(change: { telemetry: boolean; crashReports: boolean }): Promise<unknown> } }).__webwizE2E.setConsent({ telemetry: true, crashReports: false }));
   await toggleGame(serviceWorker, KETTLE);
   await expect.poll(async () => (await gameStatus(serviceWorker, KETTLE))?.playing).toBe(true);
+  // The summon's batch, sent with consent on (R3: delivered at once, outside the queue).
+  const ref = (await gameStatus(serviceWorker, KETTLE))!.page!;
+  await expect.poll(() => batches(ref).flatMap((b) => b.samples), { timeout: 10_000 }).toEqual([{ metric: "summons", value: 1 }]);
+  posts.length = 0;
   await page.keyboard.press("Escape");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
@@ -148,7 +152,8 @@ test("turning stats off in the pause menu's Privacy stops them", async ({ contex
   await page.keyboard.press("Space"); // off
   await page.keyboard.press("Escape");
   await expect.poll(() => serviceWorker.evaluate(() => (globalThis as unknown as { chrome: { storage: { local: { get(k: string): Promise<unknown> } } } }).chrome.storage.local.get("consent"))).toMatchObject({ consent: { consent: { telemetry: false, crashReports: false } } });
+  expect((await gameStatus(serviceWorker, KETTLE))!.privacy).toEqual({ shown: { telemetry: false, crashReports: false }, sharesStats: false });
   await toggleGame(serviceWorker, KETTLE);
   await page.waitForTimeout(500);
-  expect(posts).toEqual([]); // the summon counted before it went off was dropped with it
+  expect(posts).toEqual([]); // nothing after it went off: no session length
 });

@@ -557,22 +557,44 @@ describe("stats the worker counts itself (M1 PR I)", () => {
     return { ...s, posts };
   };
 
+  it("an endpoint that never answers holds up nothing: the game ends, and the next summon starts (R3, finding 8)", async () => {
+    let asked = 0;
+    const s = setup({
+      endpoint: "http://127.0.0.1:9/telemetry",
+      fetch: () => {
+        asked++;
+        return new Promise<{ ok: boolean }>(() => undefined); // never answers, never aborts (the deadline is the real one)
+      },
+    });
+    s.b.openTab(1);
+    await s.c.setConsent({ telemetry: true, crashReports: false });
+    await s.summon(1, page(7));
+    expect(asked).toBe(1); // the summon's batch is on its way, and stays there
+    expect(await s.c.endGame(1)).toBe(true);
+    s.b.openTab(2);
+    expect(await s.summon(2, page(8))).toMatchObject({ ns: expect.any(String) });
+    expect(await s.c.endGame(2)).toBe(true);
+  });
+
   it("a summon, an item carried to another page and the session's length, in one batch when the game ends", async () => {
     const { b, c, posts, tick, from, summon, travel, held } = withSink();
     b.openTab(1);
-    await c.setConsent(true, false);
+    await c.setConsent({ telemetry: true, crashReports: false });
     await summon(1, page(7));
+    // The summon's batch goes outside the queue (R3), with its own count in it.
+    await c.telemetryIdle();
+    expect(posts).toEqual([{ v: 1, samples: [{ metric: "summons", value: 1 }], crashes: [] }]);
     await held(from(1), item("it-1"));
     await travel(1, page(7)); // a reload: not carried anywhere
     await c.linkUsed(from(1), "Kettle", item("it-1"));
     await travel(1, page(8));
     tick(90_500);
     await c.endGame(1);
-    expect(posts).toEqual([
+    await c.telemetryIdle();
+    expect(posts.slice(1)).toEqual([
       {
         v: 1,
         samples: [
-          { metric: "summons", value: 1 },
           { metric: "items_carried", value: 1 },
           { metric: "session_length_s", value: 90 },
         ],

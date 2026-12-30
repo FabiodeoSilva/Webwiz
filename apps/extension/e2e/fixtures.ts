@@ -277,7 +277,7 @@ export const reloadExtension = async (context: BrowserContext): Promise<Worker> 
 export const workerOf = async (context: BrowserContext, consentAnswered: boolean): Promise<Worker> => {
   const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
   if (consentAnswered) {
-    await sw.evaluate(() => (globalThis as unknown as { __webwizE2E: { setConsent(t: boolean, c: boolean): Promise<void> } }).__webwizE2E.setConsent(false, false));
+    await sw.evaluate(() => (globalThis as unknown as { __webwizE2E: { setConsent(change: { telemetry: boolean; crashReports: boolean }): Promise<unknown> } }).__webwizE2E.setConsent({ telemetry: false, crashReports: false }));
   }
   return sw;
 };
