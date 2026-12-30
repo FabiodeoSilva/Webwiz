@@ -367,6 +367,10 @@ export type Host = {
   dormantInfo: () => DormantInfo[];
   dormantCompound: (id: number) => { compound: Compound; pose: Pose } | undefined;
   dormantCompounds: () => { compound: Compound; pose: Pose }[];
+  /** ADR-030 (amended 2026-12-29): a dormant hanging word's hinge, from its island's record, as `hinges` holds an awake one's (no joint). */
+  dormantHinge: (id: number) => Omit<Hinge, "joint" | "anchor"> | undefined;
+  /** Waking (dormancy.ts): its hinge re-made from the record, at its pivot, angle0, stops and strength (hinges.ts). */
+  rehang: (c: Compound, h: Omit<Hinge, "joint" | "anchor">) => void;
   dormantProp: (id: number) => { prop: Omit<Prop, "body">; pose: Pose } | undefined;
   dormantBounds: (c: Compound) => { x: number; y: number; w: number; h: number };
   dormantState: (id: number) => PropState | null;

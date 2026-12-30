@@ -410,6 +410,8 @@ const readingText = (id: ReadingId, r: Readings, of: Group | null = null): strin
     case "swing": return r.swing > 0 ? `${Math.round((r.swing * 180) / Math.PI)}°` : null;
     case "settle": return r.settle === null ? null : `${r.settle.toFixed(1)} s`;
     case "unhooked": return String(r.unhooked);
+    case "hangDormant": return r.hangBodiesAfter === null ? null : tn("labHangBodies", r.hangBodiesBefore ?? "?", r.hangBodiesAfter);
+    case "hangWake": return r.hangAngle === null ? null : tn("labHangWake", r.hangPivot === null ? "?" : r.hangPivot.toFixed(1), ((r.hangAngle * 180) / Math.PI).toFixed(1));
     case "landingFreed": return r.landingFreed === null ? null : String(r.landingFreed);
     case "dropFreed": return r.dropFreed === null ? null : `${r.dropFreed}${r.tries.drop.length > 1 ? ` (${t("labTries")} ${r.tries.drop.join(", ")})` : ""}`;
     case "moved": return `${metres(g ? g.moved : r.moved)} ${unitM}`;
@@ -429,7 +431,7 @@ const readingText = (id: ReadingId, r: Readings, of: Group | null = null): strin
 };
 /** Everything a section measured, its checks' readings or not: the report's stats line, when there is one. */
 const ALL_READINGS: ReadingId[] = ["topSpeed", "jump", "airJump", "fall", "landing", "pieceSpeed", "freed", "refused", "fpsLow",
-  "crouchH", "wallSlide", "wallKick", "hang", "swing", "settle", "unhooked", "landingFreed", "dropFreed", "moved", "strained", "scripts"];
+  "crouchH", "wallSlide", "wallKick", "hang", "swing", "settle", "unhooked", "hangDormant", "hangWake", "landingFreed", "dropFreed", "moved", "strained", "scripts"];
 /** Where the lowest frame rate's time went, per frame (P2 exit 3): the solver, the rest of the game, and the browser and the page. */
 const worstTime = (w: { solver?: number; game?: number; lab?: number; interval?: number }) => {
   if (w.solver === undefined || w.game === undefined || w.lab === undefined || w.interval === undefined) return null;
@@ -1217,7 +1219,7 @@ const sample = (now: number) => {
     // stopped time adds nothing); the props ride on the step the frame shows.
     const rec = recorders.get(hereSection().id)!, steps = current.labTrace?.() ?? [];
     const loose = s.props.props.flatMap((q) => q.at ? [{ obj: String(q.obj), x: q.at.x, y: q.at.y, angle: q.angle ?? 0, sleeping: q.sleeping, dormant: q.dormant, hinged: q.hinged,
-      swing: q.swing, piece: q.atoms > 0, script: q.script, chars: q.chars, carried: q.phase === "carried", ox: originOf(String(q.obj), q.at.x),
+      swing: q.swing, pivot: q.pivot, piece: q.atoms > 0, script: q.script, chars: q.chars, carried: q.phase === "carried", ox: originOf(String(q.obj), q.at.x),
       ...(q.v ? { speed: Math.hypot(q.v.x, q.v.y) } : {}) }] : []);
     for (const [n, j] of steps.entries()) {
       const shown = n === steps.length - 1;
@@ -1227,6 +1229,7 @@ const sample = (now: number) => {
         props: shown ? loose : [],
         freed: p.freed, refused: p.aborted + s.props.capacityRefusals, fps,
         straining: s.strain.length > 0, live: p.live, frameMs: s.perf.lastFrameMs,
+        ...(shown ? { bodies: s.props.dormancy.bodies } : {}),
         ...(shown && s.props.census ? { census: { ...s.props.census, ...(profile ?? {}) } } : {}),
       });
     }
