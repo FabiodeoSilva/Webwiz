@@ -60,6 +60,21 @@ v_push = v_walk × min(1, pushMassKg / M)
 
 If `M` is more than `strainFactor × pushMassKg`, the body doesn't move. Jay stops, and the contact raises a `strain` event, which P2 uses for flexing and cracking feedback.
 
+*Amended (architect, 2026-12-29, owner playtest 12-30):*
+
+- **`M` is the pushed chain, not the touched body.** The chain starts with the body Jay touches. It adds every awake body that a chain member presses on in the push direction: a contact whose normal is within 45° of that direction (|n.x| ≥ |n.y|, same sign). It also adds every body resting on a chain member, since those ride along. The walk follows the report's matter-key order, so it stays deterministic.
+- **Blocked chains.** If the chain reaches static matter (attached words, solids, the page's walls), a held body, or more than 32 bodies, `M` is infinite: Jay stops and the contact strains. A pushed row can't be crushed against a wall.
+- **Dormant islands** in the chain count with their recorded mass and wake (ADR-030, decision 6).
+- **Push persistence.** Once capped, the cap holds for `pushGraceSteps` (6, data in `packages/content`) while Jay keeps walking the same way. It ends early on a turn, a stop, a jump, leaving the ground, or when the gap to the pushed body grows past 4 px (it was kicked or fell away).
+- **Gait:** Jay's gait reads a smoothed speed. This is presentation only.
+- **Tests:**
+  - T3b: a row of light props heavier than 96 kg in total strains.
+  - T3c: a row against a wall: Jay stops, strain, and no body goes past the penetration bound.
+  - T4b: two light props in a row, 2 × `pushMassKg` in total, move at half speed.
+  - T4c: against a 64 kg prop, Jay's vx stays within ±5% of `v_push` after the first contact.
+  - T4d: a prop with a word on top moves slower than the prop alone.
+  - Planted: `M` from the touched body only fails T4b, T3b and T4d; no persistence fails T4c.
+
 **7. Being pushed.** A dynamic body striking Jay with normal impulse `J` gives him `Δv = J / jayMassKg`, added to the controller's external velocity, which decays through the controller's own friction. Above `hitImpulse`, it raises the M3 hit reaction (knockback). The legacy centre push is removed. Jay landing on a prop now gives the prop his weight (point 5) instead of a speed share.
 
 **8. Attached matter.** Attached words stay sensors for props, as in today's L4 path. Jay's contact with attached matter goes through point 5, so his weight loads ledges. After this ADR is built, no path applies a hand-written impulse to Jay or to a prop.
