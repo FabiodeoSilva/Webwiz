@@ -9,7 +9,7 @@ import { LETTER_PIECE_PHYSICS } from "@webwiz/content";
 import type { Group, Rule } from "./lab-verdict";
 export type ReadingId = "topSpeed" | "jump" | "airJump" | "fall" | "landing" | "pieceSpeed" | "freed" | "refused" | "fpsLow"
   | "crouchH" | "wallSlide" | "wallKick" | "hang" | "swing" | "settle" | "unhooked" | "landingFreed" | "moved" | "scripts"
-  | "dropFreed" | "strained" | "pieces" | "split";
+  | "dropFreed" | "strained" | "pieces" | "split" | "cueSwitchRate" | "firstTry" | "cueShare" | "cueMs";
 /** The values a check's own text quotes from the settings in use ($1, $2…): what the game should do. */
 export type ExpectId = "walk" | "run" | "ramp" | "sprint" | "jump" | "jump2" | "hingeLimit";
 /** One check (owner, 2026-12-27: measured, with its pass mark): the readings it shows, the settings
@@ -51,6 +51,12 @@ export const ALL_CHAMBERS = [
   // P2's exit (owner, 2026-12-29): the script list and the whole-word rules, then dormancy (ADR-030).
   { id:"scripts", title:"labScriptsTitle", checks:[{}, {}, {}, {}] },
   { id:"dormant", title:"labDormantTitle", checks:[{}, {}, {}] },
+  // The grab cue, step 1 (architect, 2026-12-29): measured before its scoring changes.
+  { id:"cue", title:"labCueTitle", checks:[
+    { readings:["cueSwitchRate"], rule:{ kind:"under", reading:"cueSwitchRate", value:2 } },
+    { readings:["firstTry"], rule:{ kind:"atLeast", reading:"firstTry", value:90 } },
+    { readings:["cueShare", "cueMs"] },
+    { question:true }] },
   { id:"images", title:"labImagesTitle", checks:[{ readings:["pieceSpeed"] }, { readings:["refused"], rule:{ kind:"atLeast", reading:"refused", value:1 } }], preview: true },
   { id:"open", title:"labOpenTitle", checks:[{ readings:["freed"] }, {}], preview: true },
   { id:"closed", title:"labClosedTitle", checks:[{}, {}], preview: true },
@@ -267,6 +273,13 @@ const specimens = (id:ChamberId,t:Translate):Spec[] => {
       shelfAt(200,560,560,"pile-shelf"),
       ...Array.from({length:4},(_,i)=>p(["lantern","ember","quill","ink"][i]!,215+i*135,524,{fontSize:"28px",fontFamily:"Georgia, serif"},`pile-${i}`)),
       p("The library keeps every letter where it fell, asleep, until someone comes back for it.",230,400,{width:"500px",fontSize:"20px",lineHeight:"1.5"},"pile-paragraph"),
+    ];
+    case "cue": return [
+      // Over his walk on the sand, in reach and clear of his head (his box is 44 px): a paragraph
+      // with its short function words, a heading and an image, as a real page puts them.
+      p(t("labCueParagraph"),60,480,{width:"560px",fontSize:"20px",lineHeight:"1.6",fontFamily:"Georgia, serif"},"cue-paragraph"),
+      {tag:"h2",text:t("labCueHeading"),at:[660,522],style:{fontSize:"30px",fontWeight:"700",lineHeight:"1.2",fontFamily:"Georgia, serif",margin:"0",padding:"0",border:"0"},name:"cue-heading"},
+      img(820,500,96,72,"cue-image"),
     ];
     case "stress": return [
       ...Array.from({length:7},(_,i)=>p("Pixels words letters fragments",300+(i%2)*85,260+i*55,{fontSize:`${18+(i%3)*3}px`},`stress-${i}`)),

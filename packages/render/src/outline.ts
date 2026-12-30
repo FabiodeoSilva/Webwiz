@@ -15,6 +15,8 @@ export type Outline = {
   /** The game's time rate and one step (playtest builds: the lab). */
   setRate(rate: number): void;
   step(ms: number): void;
+  /** The cue's own cost so far (the lab's instrument). */
+  spent(): { ms: number; draws: number };
   readonly style: CueStyle;
   destroy(): void;
 };
@@ -26,6 +28,7 @@ export const createOutline = (layer: DocumentLayer, style?: CueStyle): Outline =
     setStyle: (s) => cue.setStyle(s),
     setRate: (r) => cue.setRate(r),
     step: (ms) => cue.step(ms),
+    spent: () => cue.spent(),
     get style() { return cue.style; },
     destroy: () => cue.destroy(),
   };

@@ -12,7 +12,7 @@ vi.mock("@webwiz/adapters", async (importOriginal) => {
     ...real,
     previewAt: (_r: unknown, _c: unknown, _root: unknown, at: { x: number; y: number }) => {
       calls.push(at);
-      return { kind: "word", box: { x: at.x - 5, y: at.y - 5, w: 10, h: 10 } };
+      return { kind: "word", el: document.body, text: "word", box: { x: at.x - 5, y: at.y - 5, w: 10, h: 10 } };
     },
   };
 });

@@ -23,6 +23,8 @@ export type Sample = {
   frameMs?: number;
   /** The solver now (physics preview): bodies awake and asleep, contacts, touching contacts and joints. */
   census?: Census | null;
+  /** The grab cue (cue step 1), on the frame's last step: what it marks (null: nothing), and its own cost so far (ms, draws). */
+  cue?: { key: string | null; ms: number; draws: number };
 };
 /** The solver at one frame, and the time per frame around it, ms: in the solver's steps, in all the game's work (solver included), in the lab's own instruments, and from one frame to the next. */
 export type Census = { awake: number; asleep: number; contacts: number; touching: number; joints: number; solver?: number; game?: number; lab?: number; interval?: number };
@@ -125,6 +127,17 @@ export type Readings = {
   tries: Tries;
   /** The last jump, every 0.1 s: his height above where he left the ground, px (a small trace of it). */
   jumpTrace: number[];
+  /** The cue (cue step 1): times it moved to another target while he walked, the seconds he walked, and the rate (null: under a second walked). */
+  cueSwitches: number;
+  walkS: number;
+  cueSwitchRate: number | null;
+  /** Its share of the time on screen, %, and its own script time per draw, ms (null: not seen yet). */
+  cueShare: number | null;
+  cueMs: number | null;
+  /** Grabs, and the wrong ones: followed within 2 s by a drop or another grab; first-try grabs, % (null: none yet). */
+  grabs: number;
+  wrongGrabs: number;
+  firstTry: number | null;
 };
 export const TRY_KINDS = ["jump", "airJump", "wallKick", "hang", "fall", "drop"] as const;
 export type Tries = Record<(typeof TRY_KINDS)[number], number[]>;
@@ -155,6 +168,10 @@ const DROP_S = 3;
 const FALLING = 30, LANDED = 5;
 /** He touches a specimen within this many px of its box. */
 const TOUCH_PX = 2;
+/** The cue: walking is on the ground faster than this, px/s; a target seen within this long is the one it moved from, s. */
+const WALKING = 40, CUE_GAP_S = 0.25;
+/** A grab dropped or followed by another grab within this long was the wrong one, s; out of his hand faster than THROWN px/s is a throw, not a drop. */
+const WRONG_S = 2, THROWN = 150;
 /** The jump trace: a point every 0.1 s, at most 40 of them (4 s in the air). */
 const TRACE_S = 0.1, TRACE_MAX = 40;
 const noScripts = (): Readings["scripts"] => ({ latin: { n: 0, min: null }, arabic: { n: 0, min: null }, cjk: { n: 0, min: null } });
@@ -185,11 +202,16 @@ export const createReadings = (section: Section = {}) => {
   let kick: { takeoff: number; top: number } | null = null;
   let hangFrom: number | null = null, hangLast = 0;
   let landed: { t: number; freed: number } | null = null;
+  let cueAt: number | null = null, cueKey: string | null = null, cueSeen = 0, cueTime = 0, cueOn = 0;
+  let cueBase: { ms: number; draws: number } | null = null;
+  let holding: { obj: string; t: number } | null = null;
+  let lastGrab: { t: number; wrong: boolean } | null = null;
   let v: Readings;
   const blank = (): Readings => ({ speed: 0, topSpeed: 0, jump: null, jumps: 0, airJump: null, airEarly: 0, fall: null, landing: null, pieceSpeed: 0, pieceMass: null, pieceStruck: null,
     freed: 0, refused: 0, fpsLow: null, crouchH: null, wallSlide: 0, wallKick: null, hang: null, swing: 0, settle: null, unhooked: 0, landingFreed: null, moved: 0,
     strained: 0, dropFreed: null, dormantN: 0, dormantMean: null, dormantMax: null, peakBodies: 0, peakAsleep: 0, peakLive: 0, frameMs: 0, worst: null,
-    targets: {}, words: section.words ? { ...section.words } : null, scripts: noScripts(), tries: noTries(), jumpTrace: [] });
+    targets: {}, words: section.words ? { ...section.words } : null, scripts: noScripts(), tries: noTries(), jumpTrace: [],
+    cueSwitches: 0, walkS: 0, cueSwitchRate: null, cueShare: null, cueMs: null, grabs: 0, wrongGrabs: 0, firstTry: null });
   const tried = (kind: keyof Tries, n: number) => { const list = v.tries[kind]; list.push(n); if (list.length > TRIES_KEPT) list.shift(); };
   const target = (name: string): Target => (v.targets[name] ??= noTarget());
   /** The specimen a point is in: the smallest box that holds it. */
@@ -367,7 +389,43 @@ export const createReadings = (section: Section = {}) => {
       pieces.set(p.obj, { t: s.t, x: p.x, y: p.y });
     }
     if (s.props.length) { held.clear(); for (const p of s.props) if (p.carried) held.add(p.obj); }
+    if (s.cue) cueRead(s);
     last = s;
+  };
+
+  /** The cue's instruments, once a frame (the step it shows). */
+  const cueRead = (s: Sample) => {
+    const c = s.cue!;
+    const dt = cueAt === null ? 0 : Math.max(0, Math.min(0.1, s.t - cueAt));
+    cueAt = s.t;
+    const walking = !!s.jay?.onGround && v.speed > WALKING;
+    cueTime += dt;
+    if (c.key !== null) cueOn += dt;
+    if (walking) v.walkS += dt;
+    if (c.key !== null) {
+      // A move from one target to another (a gap of no target shorter than CUE_GAP_S is still a move).
+      if (walking && cueKey !== null && c.key !== cueKey && s.t - cueSeen <= CUE_GAP_S) v.cueSwitches++;
+      cueKey = c.key;
+      cueSeen = s.t;
+    }
+    v.cueSwitchRate = v.walkS >= 1 ? v.cueSwitches / v.walkS : null;
+    v.cueShare = cueTime > 0 ? (100 * cueOn) / cueTime : null;
+    cueBase ??= { ms: c.ms, draws: c.draws };
+    if (c.draws > cueBase.draws) v.cueMs = (c.ms - cueBase.ms) / (c.draws - cueBase.draws);
+    // Grabs: what he holds, frame to frame. A prop gone from the list while held was put in the bag: neither.
+    const inHand = s.props.find((p) => p.carried) ?? null;
+    if (holding && (!inHand || inHand.obj !== holding.obj)) {
+      const out = s.props.find((p) => p.obj === holding!.obj);
+      if (out && (out.speed ?? 0) < THROWN && s.t - holding.t <= WRONG_S && lastGrab && !lastGrab.wrong) { lastGrab.wrong = true; v.wrongGrabs++; }
+      holding = null;
+    }
+    if (inHand && !holding) {
+      if (lastGrab && !lastGrab.wrong && s.t - lastGrab.t <= WRONG_S) { lastGrab.wrong = true; v.wrongGrabs++; }
+      holding = { obj: inHand.obj, t: s.t };
+      lastGrab = { t: s.t, wrong: false };
+      v.grabs++;
+    }
+    v.firstTry = v.grabs > 0 ? (100 * (v.grabs - v.wrongGrabs)) / v.grabs : null;
   };
 
   return {
@@ -393,6 +451,7 @@ export const createReadings = (section: Section = {}) => {
       pieces.clear();
       firstSeen.clear(); fromOf.clear(); foreign.clear(); wentHome.clear(); swinging.clear(); wasHinged.clear(); counted.clear(); looseSince.clear(); held.clear();
       kick = null; hangFrom = null; landed = null; drop = null; dormantSum = 0; wasStraining = false; seenCensus = null;
+      cueAt = null; cueKey = null; cueSeen = 0; cueTime = 0; cueOn = 0; cueBase = null; holding = null; lastGrab = null;
     },
   };
 };
@@ -407,12 +466,14 @@ const FIELDS = ["topSpeed", "jump", "jumps", "fall", "landing", "pieceSpeed", "f
   "airJump", "airEarly", "pieceMass", "pieceStruck", "strained", "dropFreed", "dormantN", "dormantMean", "dormantMax",
   "peakBodies", "peakAsleep", "peakLive", "frameMs", "worstBodies", "worstAwake", "worstAsleep", "worstContacts", "worstTouching", "worstJoints",
   // The frame-rate profile (P2 exit 3): where the worst frame's time went.
-  "worstSolver", "worstGame", "worstLab", "worstInterval"] as const;
+  "worstSolver", "worstGame", "worstLab", "worstInterval",
+  // The cue (cue step 1).
+  "cueSwitches", "walkS", "cueSwitchRate", "cueShare", "cueMs", "grabs", "wrongGrabs", "firstTry"] as const;
 const NULLABLE = new Set<string>(["jump", "fall", "landing", "fpsLow", "crouchH", "wallKick", "hang", "settle", "landingFreed", "latinMin", "arabicMin", "cjkMin",
   "airJump", "pieceMass", "pieceStruck", "dropFreed", "dormantMean", "dormantMax", "worstBodies", "worstAwake", "worstAsleep", "worstContacts", "worstTouching", "worstJoints",
-  "worstSolver", "worstGame", "worstLab", "worstInterval"]);
-/** The fields an older URL had (part 3). */
-const FIELDS_V3 = 24;
+  "worstSolver", "worstGame", "worstLab", "worstInterval", "cueSwitchRate", "cueShare", "cueMs", "firstTry"]);
+/** The fields an older URL had (part 3; part 4, before the cue). */
+const FIELDS_V3 = 24, FIELDS_V4 = 47;
 type Flat = Record<(typeof FIELDS)[number], number | null>;
 const WORST = /^worst(Bodies|Awake|Asleep|Contacts|Touching|Joints|Solver|Game|Lab|Interval)$/;
 const worstKey = (m: string) => (m[0]!.toLowerCase() + m.slice(1)) as keyof NonNullable<Readings["worst"]>;
@@ -454,7 +515,7 @@ export const decodeReadings = (text: string): Map<string, Readings> => {
     const [id, body] = part.split(":");
     if (!id || !SECTION_ID.test(id) || body === undefined) continue;
     const xs = body.split("_");
-    if (xs.length !== FIELDS.length && xs.length !== FIELDS_V3) continue;
+    if (xs.length !== FIELDS.length && xs.length !== FIELDS_V3 && xs.length !== FIELDS_V4) continue;
     const r: Record<string, number | null> = {};
     let ok = true;
     for (const [i, f] of FIELDS.entries()) {

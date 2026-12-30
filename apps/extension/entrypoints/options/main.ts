@@ -419,6 +419,10 @@ const readingText = (id: ReadingId, r: Readings, of: Group | null = null): strin
       const sp = g?.split;
       return sp ? tn("labSplitAt", Math.round(sp.at * 100), Math.round(Math.min(1, Math.max(0, sp.boot)) * 100)) : null;
     }
+    case "cueSwitchRate": return r.cueSwitchRate === null ? null : tn("labCueSwitches", r.cueSwitchRate.toFixed(2), r.cueSwitches, r.walkS.toFixed(1));
+    case "firstTry": return r.firstTry === null ? null : tn("labCueFirstTry", Math.round(r.firstTry), r.grabs - r.wrongGrabs, r.grabs);
+    case "cueShare": return r.cueShare === null ? null : `${Math.round(r.cueShare)}%`;
+    case "cueMs": return r.cueMs === null ? null : `${r.cueMs.toFixed(2)} ms`;
     case "scripts": {
       const sc = r.scripts;
       if (sc.latin.n + sc.arabic.n + sc.cjk.n === 0) return null;
@@ -429,7 +433,8 @@ const readingText = (id: ReadingId, r: Readings, of: Group | null = null): strin
 };
 /** Everything a section measured, its checks' readings or not: the report's stats line, when there is one. */
 const ALL_READINGS: ReadingId[] = ["topSpeed", "jump", "airJump", "fall", "landing", "pieceSpeed", "freed", "refused", "fpsLow",
-  "crouchH", "wallSlide", "wallKick", "hang", "swing", "settle", "unhooked", "landingFreed", "dropFreed", "moved", "strained", "scripts"];
+  "crouchH", "wallSlide", "wallKick", "hang", "swing", "settle", "unhooked", "landingFreed", "dropFreed", "moved", "strained", "scripts",
+  "cueSwitchRate", "firstTry", "cueShare", "cueMs"];
 /** Where the lowest frame rate's time went, per frame (P2 exit 3): the solver, the rest of the game, and the browser and the page. */
 const worstTime = (w: { solver?: number; game?: number; lab?: number; interval?: number }) => {
   if (w.solver === undefined || w.game === undefined || w.lab === undefined || w.interval === undefined) return null;
@@ -1228,6 +1233,7 @@ const sample = (now: number) => {
         freed: p.freed, refused: p.aborted + s.props.capacityRefusals, fps,
         straining: s.strain.length > 0, live: p.live, frameMs: s.perf.lastFrameMs,
         ...(shown && s.props.census ? { census: { ...s.props.census, ...(profile ?? {}) } } : {}),
+        ...(shown ? { cue: { key: s.targeting.pick?.key ?? null, ms: s.targeting.cueSpent.ms, draws: s.targeting.cueSpent.draws } } : {}),
       });
     }
   }

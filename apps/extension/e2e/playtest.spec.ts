@@ -107,7 +107,7 @@ test("the private physics lab: one walk of sections, checks on the sky, the glas
   // One walk (owner, 2026-12-27): every section side by side, a faint beacon at each start rising
   // from below the sand, no walls; each section's checks written on its own sky.
   const sections = await page.locator("#rooms li").count();
-  expect(sections).toBe(17);
+  expect(sections).toBe(18);
   // Decor on the Back plane, with the sky (ADR-031): behind the page, so never a wall in his way.
   await expect(page.locator("#decor .beacon")).toHaveCount(sections);
   await expect(page.locator(".skylist")).toHaveCount(sections);
@@ -324,7 +324,7 @@ test("the private physics lab: one walk of sections, checks on the sky, the glas
   await page.keyboard.up("a");
   await expect(page.locator("#rooms li.here .name")).toHaveText("Walls and ledges");
   // Preview's sections are on the walk too: the rules section's four lines.
-  await page.locator("#rooms li").nth(14).locator("button").click();
+  await page.locator("#rooms li").nth(15).locator("button").click();
   await expect(page).toHaveURL(/chamber=rules/);
   await expect(page.locator("hr[data-specimen^=rule-]")).toHaveCount(4);
   await expect(page.locator("#rooms li").nth(2).locator(".v")).toHaveClass(/fail/);

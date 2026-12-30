@@ -23,6 +23,8 @@ import { graphemeStarts, previewAt, type Reading } from "@webwiz/adapters";
 import { ABILITIES, type GrabGranularity, type JayMatter, type PiecePhysics } from "@webwiz/content";
 import type { Item, ObjectId } from "@webwiz/protocol";
 import type { PageBox, PageLook, PropLook, DebrisViewport, StrainMark, DrawPlane } from "@webwiz/render";
+/** What a grab at a point would take: its box, and what it is (the cue's target, and the HUD's name for it). */
+export type Pick = PageBox & { key: string; kind: string; text: string | null };
 import { DEFAULT_DORMANCY, type Hit, type Hitter, type JayBody, type JayContact, type JayLoad, type Level, type Melee, type PropSurface, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
 import { healOnEpoch } from "./piece-heal";
 import { previewModules } from "./preview";
@@ -49,7 +51,16 @@ export const createProps = (o: PropsOptions) => {
   const gloveHand = import.meta.env.MODE === "playtest" && o.gloveRoom ? installGloveHand(host, o, o.gloveRoom) : null;
   /** Counts layout changes (a new level, a page change that can move words, a text change): see `preview`. */
   let layoutEpoch = 0;
-  let previewMemo: { key: string; reading: Reading; box: PageBox | null } | null = null;
+  // A few points' answers (the cue asks at its candidates' points and its held one's): cleared when
+  // the reading changes, kept small.
+  const previewMemo = new Map<string, Pick | null>();
+  let previewReading: Reading | null = null;
+  const PREVIEW_MEMO_MAX = 16;
+  // Each page element a pick came from, by a number: a pick's identity (the cue's target) is its
+  // element and its characters, so the same word stays the same pick wherever the point lands in it.
+  const pickIds = new WeakMap<Element, number>();
+  let nextPickId = 1;
+  const pickId = (el: Element) => { let n = pickIds.get(el); if (n === undefined) { n = nextPickId++; pickIds.set(el, n); } return n; };
   return {
     /** End-to-end builds only: puts a loose prop at a document point, at rest's start (falling from there). */
     placePropAt(obj: ObjectId, x: number, y: number): boolean {
@@ -368,12 +379,12 @@ export const createProps = (o: PropsOptions) => {
      * What a grab at a document point would take, without taking it: its box, for the
      * outline (ADR-024, decision 2). Reads layout: in the task after the frame only.
      */
-    preview(x: number, y: number, grain: GrabGranularity): PageBox | null {
+    preview(x: number, y: number, grain: GrabGranularity): Pick | null {
       if (host.disposed || !ABILITIES.wizard.grabs.includes(grain)) return null;
       const again = host.restingAt(x, y);
       if (again && host.physics && again.body !== null) {
         const s = host.physics.prop(again.body);
-        return { x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h };
+        return { x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h, key: `prop:${again.obj}`, kind: again.snapshot.kind, text: again.snapshot.text ?? null };
       }
       // The hit element's block first, then remembered block boxes (ruling 4 on #203): the same box as a grab's full search.
       // The page's answer is kept while nothing it reads can have changed: the same point, the same
@@ -381,10 +392,14 @@ export const createProps = (o: PropsOptions) => {
       // again 4 times a second, and each search is page hit tests (about 4 ms; 16 ms on a slow CPU).
       const r = host.read();
       const key = `${x}|${y}|${grain}|${host.holes.revision()}|${layoutEpoch}`;
-      if (previewMemo && previewMemo.key === key && previewMemo.reading === r) return previewMemo.box;
+      if (previewReading !== r) { previewMemo.clear(); previewReading = r; }
+      if (previewMemo.has(key)) return previewMemo.get(key)!;
       const target = previewAt(r, host.classifier, o.root, { x, y }, grain, host.extentsOf(r)) ?? (o.doc.body ? previewAt(host.readRest(), host.classifier, o.doc.body, { x, y }, grain, host.extentsOf(host.readRest())) : null);
-      const box = target && !host.taken(target.box) ? target.box : null;
-      previewMemo = { key, reading: r, box };
+      const box: Pick | null = target && !host.taken(target.box)
+        ? { ...target.box, key: `page:${pickId(target.el)}:${target.word ? `${target.word.start}-${target.word.end}` : "all"}`, kind: target.kind, text: target.text }
+        : null;
+      if (previewMemo.size >= PREVIEW_MEMO_MAX) previewMemo.clear();
+      previewMemo.set(key, box);
       return box;
     },
     /** Link props in the simulation whose box meets `box` (grown by `slack` px): touched by the wizard, or clicked (`withHeld`). */
