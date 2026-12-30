@@ -703,8 +703,11 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
   type REddy = { x: number; y: number; age: number; life: number; spin: number; R: number };
   let reddies: REddy[] = [], reddyDue = 0;
   const rpuffSprites: HTMLCanvasElement[] = [];
-  const rsprite = (i: number): HTMLCanvasElement | null => {
-    if (rpuffSprites[i]) return rpuffSprites[i]!;
+  /** A puff sprite: i picks its shape (0..3), tone its colour (0 grey, 1 near white, 2 a darker grey). */
+  const rsprite = (i: number, tone = 0): HTMLCanvasElement | null => {
+    const key = (i % 4) + 4 * tone;
+    if (rpuffSprites[key]) return rpuffSprites[key]!;
+    i %= 4;
     const cv = doc.createElement("canvas"), c = cv.getContext("2d"), S = 64;
     if (!c) return null;
     cv.width = S; cv.height = S;
@@ -716,8 +719,8 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
     }
     // Tinted once: a warm grey that reads on a white page and on a dark one.
-    c.globalCompositeOperation = "source-in"; c.fillStyle = "rgb(128,130,136)"; c.fillRect(0, 0, S, S);
-    rpuffSprites[i] = cv;
+    c.globalCompositeOperation = "source-in"; c.fillStyle = tone === 1 ? "rgb(246,247,249)" : tone === 2 ? "rgb(92,95,102)" : "rgb(128,130,136)"; c.fillRect(0, 0, S, S);
+    rpuffSprites[key] = cv;
     return cv;
   };
   const drawRealSmoke = (t: number, dt: number, b: CueBox, sz: number, quiet: boolean) => {
@@ -729,12 +732,14 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       for (let i = 0; i < 10; i++) rpuffs.push({ x: b.x + b.w * hash(i), y: b.y + b.h * (0.2 + 0.6 * hash(i + 3)) - 6 * sz * hash(i + 5), vx: 0, vy: 0, age: 900, life: 2600, r0: (6 + 5 * hash(i + 7)) * g, rot: hash(i + 9) * 6.28, vr: 0, sp: i % 4, ph: 0 });
     } else {
       // Born along the word, more for a wide one.
-      const rate = Math.min(0.06, 0.012 + b.w / 12000);
+      const rate = Math.min(0.06, 0.012 + b.w / 12000) * (hop && t < hop.start + hop.dur ? 2.5 : 1);
       rpuffDue += dt * rate;
       while (rpuffDue >= 1 && rpuffs.length < 110) {
         rpuffDue -= 1; rseq++;
-        const u = hash(rseq * 3);
-        rpuffs.push({ x: b.x + b.w * u, y: b.y + b.h * (0.45 + 0.55 * hash(rseq * 3 + 1)), vx: (hash(rseq * 5) - 0.5) * 0.3, vy: -0.2 - 0.3 * hash(rseq * 7), age: 0, life: 1800 + 1600 * hash(rseq * 11), r0: (4 + 4 * hash(rseq * 13)) * g, rot: hash(rseq * 17) * 6.28, vr: (hash(rseq * 19) - 0.5) * 0.0016, sp: rseq % 4, ph: hash(rseq * 23) * 100 });
+        const u = hash(rseq * 3), v = 0.45 + 0.55 * hash(rseq * 3 + 1);
+        // Moving to a new target (owner, 2026-12-30: "no transition"), it is born along the way there.
+        const [ox, oy] = along(t - rpuffDue * 16, b, (bx) => [bx.x + bx.w * u, bx.y + bx.h * v]);
+        rpuffs.push({ x: ox, y: oy, vx: (hash(rseq * 5) - 0.5) * 0.3, vy: -0.2 - 0.3 * hash(rseq * 7), age: 0, life: 1800 + 1600 * hash(rseq * 11), r0: (4 + 4 * hash(rseq * 13)) * g, rot: hash(rseq * 17) * 6.28, vr: (hash(rseq * 19) - 0.5) * 0.0016, sp: rseq % 4, ph: hash(rseq * 23) * 100 });
       }
       if (rpuffDue > 1) rpuffDue = 1;
       reddyDue += dt * 0.0011;
@@ -771,10 +776,14 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       const a = p.age / p.life, r = p.r0 * (1 + 3.6 * Math.sqrt(a));
       // Dense as it comes off the word, thinning as it spreads.
       const dens = Math.min(1, a * 12) * Math.pow(1 - a, 1.6) * (quiet ? 0.7 : 1);
-      const img = rsprite(p.sp);
-      if (!img || dens < 0.01) continue;
-      ctx.globalAlpha = A0 * 0.34 * dens;
-      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.drawImage(img, -r * 1.6, -r * 1.6, r * 3.2, r * 3.2); ctx.restore();
+      // Volume (owner, 2026-12-30: "fluffy ... volume"): a darker underside, the body, and a lit top.
+      const img = rsprite(p.sp), dark = rsprite(p.sp, 2), lit = rsprite(p.sp, 1);
+      if (!img || !dark || !lit || dens < 0.01) continue;
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+      ctx.globalAlpha = A0 * 0.2 * dens; ctx.drawImage(dark, -r * 1.45, -r * 1.3, r * 3.1, r * 3.1);
+      ctx.globalAlpha = A0 * 0.36 * dens; ctx.drawImage(img, -r * 1.6, -r * 1.6, r * 3.2, r * 3.2);
+      ctx.globalAlpha = A0 * 0.4 * dens; ctx.drawImage(lit, -r * 1.55, -r * 1.75, r * 2.7, r * 2.7);
+      ctx.restore();
     }
     rpuffs.length = n;
     ctx.globalAlpha = A0;
@@ -799,9 +808,12 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     const at = (bx: CueBox, tt: number) => wispAt(tt, bx, sizeOf(bx)), W = (tt: number) => quiet ? at(b, tt) : along(tt, b, at);
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, stamp = 0, px = 0, py = 0;
     const puff = (x: number, y: number, r: number, a: number) => {
-      const img = rsprite(stamp++ % 4);
-      if (!img) return;
+      const sp = stamp++ % 4, img = rsprite(sp), dark = rsprite(sp, 2), lit = rsprite(sp, 1);
+      if (!img || !dark || !lit) return;
+      // Volume: a darker underside, the body, a lit top.
+      ctx.globalAlpha = A0 * a * 0.6; ctx.drawImage(dark, x - r * 1.45, y - r * 1.3, r * 3.1, r * 3.1);
       ctx.globalAlpha = A0 * a; ctx.drawImage(img, x - r * 1.6, y - r * 1.6, r * 3.2, r * 3.2);
+      ctx.globalAlpha = A0 * a * 1.2; ctx.drawImage(lit, x - r * 1.55, y - r * 1.75, r * 2.7, r * 2.7);
       x0 = Math.min(x0, x - r * 1.6); y0 = Math.min(y0, y - r * 1.6); x1 = Math.max(x1, x + r * 1.6); y1 = Math.max(y1, y + r * 1.6);
     };
     for (let k = 0; k <= N; k++) {
@@ -814,10 +826,10 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       const x = hx + fx / fl * run - fy / fl * curl + Math.cos(th) * vr, y = hy + fy / fl * run * 0.6 + fx / fl * curl + Math.sin(th) * vr;
       // Fluffy, not sleek (owner, 2026-12-30): the trail swells and pinches into billows as it goes.
       const bil = 0.6 + 0.8 * (0.5 + 0.5 * Math.sin(k * 0.8 - now * 0.003)) * (0.5 + 0.5 * Math.sin(k * 0.31 + now * 0.0011 + 1));
-      const r = (4 + 11 * u) * g * bil, al = Math.min(1, u * 12) * (1 - u) ** 1.2;
+      const r = (5 + 13 * u) * g * bil, al = Math.min(1, u * 12) * (1 - u) ** 1.2;
       if (k > 0 && al > 0.01) {
         const L = Math.hypot(x - px, y - py), n = Math.max(1, Math.ceil(L / (r * 0.35)));
-        for (let i = 1; i <= n; i++) { const e = i / n; puff(px + (x - px) * e, py + (y - py) * e, r, al * 0.2); }
+        for (let i = 1; i <= n; i++) { const e = i / n; puff(px + (x - px) * e, py + (y - py) * e, r, al * 0.26); }
         // Billows bulging off its sides.
         if (k % 3 === 0) { const sd = (hash(k * 7) - 0.5) * 2, ox = -fy / fl * r * 0.8 * sd, oy = fx / fl * r * 0.8 * sd; puff(x + ox, y + oy, r * (0.6 + 0.4 * hash(k * 3)), al * 0.3); }
       }
@@ -849,58 +861,76 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     const off = (Math.sin(t * 0.0031 + j * 2) * 4 + Math.sin(t * 0.0073 + j) * 1.5) * sz * wob;
     return [rx + dx / d * off, ry + dy / d * off * 0.7];
   };
-  /** The ribbon's trail: where its head was over the last n steps. */
-  const ribbonPts = (t: number, b: CueBox, j: number, n: number, step: number, speed = 0.13, wob = 1, quiet = false) => {
-    const out: [number, number][] = [], at = (bx: CueBox, tt: number) => { const z = sizeOf(bx); return loopAt(tt, ring(bx, 7 + 3 * z, z), z, j, speed, wob); };
-    for (let k = 0; k <= n; k++) out.push(quiet ? at(b, t - k * step) : along(t - k * step, b, at));
-    return out;
-  };
   const grow = (e: Extent | null, x: number, y: number, r: number): Extent => e
     ? { x0: Math.min(e.x0, x - r), y0: Math.min(e.y0, y - r), x1: Math.max(e.x1, x + r), y1: Math.max(e.y1, y + r) }
     : { x0: x - r, y0: y - r, x1: x + r, y1: y + r };
   /**
-   * Beam: a ribbon of pure light, a spell's green, running round the target: a white-hot core in a
-   * thin deep-green edge (so it reads on a white page), a brighter green round it and a wide soft
-   * aura; it crackles, tapers to its tail, and its head flashes now and then.
+   * Beam, an area of light (owner, 2026-12-30: "instead of aura ... a green area ... it does not feel
+   * like light ... it feels like a ribbon"): the target lit in a spell's green, as by a light shone
+   * on it: a soft glow filling it, brightest in the middle, with a thin deep-green edge so it reads on
+   * white; a band of brighter light sweeping across it now and then; soft rays fanning out from it,
+   * turning slowly; and motes of light drifting up through it. To a new target the light flies, a
+   * streak of it left behind.
    */
-  const drawBeam = (t: number, b: CueBox, sz: number, quiet: boolean): Extent | null => {
-    if (!ctx) return null;
-    const g = Math.sqrt(sz), A0 = ctx.globalAlpha, now = quiet ? 0 : t, n = 44, pts = ribbonPts(now, b, 0, n, 16, 0.13, 0.3, quiet);
-    // The crackle: each point jumps a little sideways, a new jump every 50 ms.
-    const tick = Math.floor(now / 50);
-    const P = pts.map(([x, y], k) => { const j = quiet ? 0 : (hash(tick * 7 + k) - 0.5) * 1.6 * g * Math.min(1, k / 4); return [x + j, y - j * 0.6] as const; });
-    let ext: Extent | null = null;
-    ctx.lineCap = "round"; ctx.lineJoin = "round";
-    // Thicker and more intense (owner, 2026-12-30): a wide aura, a bright green body, a deep-green
-    // edge that makes it read on white, and a white-hot core.
-    const layers: readonly [string, number, number][] = [["rgb(60,230,120)", 24, 0.1], ["rgb(40,215,100)", 11, 0.32], ["rgb(8,110,50)", 5.2, 0.9], ["rgb(130,255,170)", 3.4, 1], ["rgb(250,255,250)", 2, 1]];
-    // A faint green aura round the target itself.
-    if (!hop || now > hop.start + hop.dur) {
-      const r0 = ring(b, 5 + 2 * sz, sz);
-      ctx.strokeStyle = "rgb(60,220,110)";
-      for (const [w, a] of [[16, 0.07], [7, 0.1]] as const) { ctx.globalAlpha = A0 * a; ctx.lineWidth = w * g; ctx.beginPath(); ctx.roundRect(r0.L, r0.T, r0.R - r0.L, r0.B - r0.T, r0.rad); ctx.stroke(); }
-    }
-    for (const [c, w, a] of layers) {
-      ctx.strokeStyle = c;
-      for (let k = 1; k <= n; k++) {
-        const u = k / n, tap = (1 - u) ** 0.8;
-        ctx.globalAlpha = A0 * a * tap; ctx.lineWidth = w * g * (0.35 + 0.65 * tap);
-        ctx.beginPath(); ctx.moveTo(P[k - 1]![0], P[k - 1]![1]); ctx.lineTo(P[k]![0], P[k]![1]); ctx.stroke();
+  const lightArea = (bx: CueBox, sz: number, now: number, a: number, rays: boolean) => {
+    if (!ctx || a < 0.01) return;
+    const g = Math.sqrt(sz), r0 = ring(bx, 5 + 2 * sz, sz), cx = (r0.L + r0.R) / 2, cy = (r0.T + r0.B) / 2, w = r0.R - r0.L, h = r0.B - r0.T;
+    const pulse = 0.88 + 0.12 * Math.sin(now * 0.004);
+    if (rays) {
+      // The rays: soft wedges of light fanning out round it.
+      const R = Math.max(w, h) / 2 + 26 * g;
+      for (let i = 0; i < 12; i++) {
+        const ang = i * Math.PI / 6 + now * 0.00025 + Math.sin(now * 0.0011 + i) * 0.08, sp = 0.07 + 0.05 * hash(i * 5), len = R * (0.75 + 0.35 * Math.sin(now * 0.0017 + i * 1.7));
+        const gr = ctx.createRadialGradient(cx, cy, 0, cx, cy, len);
+        gr.addColorStop(0, "rgba(80,235,140,0.32)"); gr.addColorStop(0.5, "rgba(80,235,140,0.12)"); gr.addColorStop(1, "rgba(80,235,140,0)");
+        ctx.globalAlpha = a * pulse; ctx.fillStyle = gr;
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(ang - sp) * len * (w / Math.max(w, h)), cy + Math.sin(ang - sp) * len * (h / Math.max(w, h)) * 1.4);
+        ctx.lineTo(cx + Math.cos(ang + sp) * len * (w / Math.max(w, h)), cy + Math.sin(ang + sp) * len * (h / Math.max(w, h)) * 1.4); ctx.fill();
       }
     }
-    for (const [x, y] of P) ext = grow(ext, x, y, 16 * g);
-    ext = grow(ext, b.x + b.w / 2, b.y + b.h / 2, Math.max(b.w, b.h) / 2 + 30 * g);
-    // The head flashes now and then: a burst of light and a few sparks thrown off.
-    const fl = quiet ? 0 : Math.max(0, Math.sin(now * 0.0021)) ** 16, [hx, hy] = P[0]!;
-    if (fl > 0.02) {
-      const r = (6 + 16 * fl) * g, gr = ctx.createRadialGradient(hx, hy, 0, hx, hy, r);
-      gr.addColorStop(0, "rgba(245,255,245,0.95)"); gr.addColorStop(0.3, "rgba(60,230,120,0.5)"); gr.addColorStop(1, "rgba(60,230,120,0)");
-      ctx.globalAlpha = A0 * fl; ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(hx, hy, r, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = "rgb(20,150,70)"; ctx.lineWidth = 0.9 * g; ctx.beginPath();
-      for (let i = 0; i < 6; i++) { const a = hash(tick + i * 5) * 6.283, l = (5 + 9 * hash(tick * 3 + i)) * g * fl; ctx.moveTo(hx + Math.cos(a) * 3 * g, hy + Math.sin(a) * 3 * g); ctx.lineTo(hx + Math.cos(a) * l, hy + Math.sin(a) * l); }
-      ctx.stroke();
-      ext = grow(ext, hx, hy, r);
+    // The lit area: a glow filling the target, brightest in its middle.
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect(r0.L, r0.T, w, h, r0.rad); ctx.clip();
+    ctx.translate(cx, cy); ctx.scale(w / 2, h / 2);
+    const fill = ctx.createRadialGradient(0, 0, 0, 0, 0, 1.15);
+    fill.addColorStop(0, "rgba(170,255,200,0.55)"); fill.addColorStop(0.55, "rgba(70,225,130,0.34)"); fill.addColorStop(1, "rgba(30,190,95,0.22)");
+    ctx.globalAlpha = a * pulse; ctx.fillStyle = fill; ctx.fillRect(-1.2, -1.2, 2.4, 2.4);
+    ctx.restore();
+    // A band of brighter light sweeping across it now and then.
+    const sw = ((now * 0.00055) % 2.2) - 0.6;
+    if (sw > -0.4 && sw < 1.4) {
+      ctx.save(); ctx.beginPath(); ctx.roundRect(r0.L, r0.T, w, h, r0.rad); ctx.clip();
+      const x = r0.L + sw * w, band = ctx.createLinearGradient(x - 24 * g, 0, x + 24 * g, 0);
+      band.addColorStop(0, "rgba(220,255,230,0)"); band.addColorStop(0.5, "rgba(220,255,230,0.5)"); band.addColorStop(1, "rgba(220,255,230,0)");
+      ctx.globalAlpha = a; ctx.fillStyle = band; ctx.fillRect(x - 24 * g, r0.T, 48 * g, h);
+      ctx.restore();
     }
+    // The edge: a thin deep green, so it reads on white, in a soft green glow.
+    ctx.strokeStyle = "rgb(60,220,110)"; ctx.lineWidth = 6 * g; ctx.globalAlpha = a * 0.18;
+    ctx.beginPath(); ctx.roundRect(r0.L, r0.T, w, h, r0.rad); ctx.stroke();
+    ctx.strokeStyle = "rgb(10,120,55)"; ctx.lineWidth = 1.1 * g; ctx.globalAlpha = a * 0.7; ctx.stroke();
+    // Motes of light drifting up through it.
+    for (let i = 0; i < Math.min(18, 5 + (w * h) / 900); i++) {
+      const life = 1600, ph = hash(i * 7) * life, age = ((now + ph) % life) / life, cyc = Math.floor((now + ph) / life);
+      const mx = r0.L + w * hash(cyc * 11 + i), my = r0.B - h * age - 4 * g * age;
+      ctx.globalAlpha = a * Math.sin(Math.PI * age) * 0.9; ctx.fillStyle = "rgb(235,255,240)";
+      ctx.beginPath(); ctx.arc(mx, my, (0.8 + 0.8 * hash(i * 3)) * g, 0, Math.PI * 2); ctx.fill();
+    }
+  };
+  const drawBeam = (t: number, b: CueBox, sz: number, quiet: boolean): Extent | null => {
+    if (!ctx) return null;
+    const A0 = ctx.globalAlpha, now = quiet ? 0 : t, g = Math.sqrt(sz);
+    let ext: Extent | null = null;
+    const add = (bx: CueBox) => { ext = grow(ext, bx.x + bx.w / 2, bx.y + bx.h / 2, Math.max(bx.w, bx.h) / 2 + 40 * g); };
+    if (!quiet && hop && now < hop.start + hop.dur) {
+      // In flight: the light and a streak of it behind, along an arc.
+      for (let k = 5; k >= 0; k--) {
+        const tt = now - k * 45, e = smooth5(Math.max(0, Math.min(1, (tt - hop.start) / hop.dur))), bx = lerpBox(hop.from, b, e), lift = Math.sin(Math.PI * e) * hop.arc;
+        const at = { x: bx.x, y: bx.y - lift, w: bx.w, h: bx.h };
+        lightArea(at, sizeOf(at), now, A0 * (k ? 0.22 * (1 - k / 6) : 1), k === 0);
+        add(at);
+      }
+    } else { lightArea(b, sz, now, A0, true); add(b); }
     ctx.globalAlpha = A0;
     return ext;
   };
@@ -942,9 +972,12 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       const fast = 1 + Math.min(2.2, Math.hypot(bx - qx, by - qy) / 16 * 2.2);
       const jx = (sd - 0.5) * 7 * g, jy = (hash(cyc * 17 + e) - 0.5) * 3 * g;
       // The way up sways and gusts over time, and the tip whips round more than the root.
-      const lean = Math.sin(born * 0.0017) * 0.35 + Math.sin(now * 0.0043 + 1) * 0.22 + Math.sin(now * 0.011 + e * 0.05) * 0.12 * age;
-      const rise = (age ** 1.2) * H * (0.6 + 0.6 * hash(e * 11)), whip = Math.sin(now * 0.008 - age * 5) * 5 * g * age * age;
-      const x = bx + jx + Math.sin(lean) * rise + whip, y = by + jy - Math.cos(lean) * rise;
+      // Blown sideways and diagonally (owner, 2026-12-30: "fire going sideways ... diagonally. Kind of
+      // like smoke"): the wind turns slowly from one side to the other, so the flame streams left,
+      // right, slants, and only now and then stands up; and it curls as it goes, as smoke does.
+      const lean = 1.2 * Math.sin(now * 0.00035 + 0.5) + 0.3 * Math.sin(now * 0.0013) + Math.sin(now * 0.011 + e * 0.05) * 0.12 * age;
+      const rise = (age ** 1.15) * H * (0.6 + 0.6 * hash(e * 11)), curl = Math.sin(age * 6 - now * 0.006 + born * 0.002) * 5 * g * age;
+      const x = bx + jx + Math.sin(lean) * rise + Math.cos(lean) * curl, y = by + jy - Math.cos(lean) * rise + Math.sin(lean) * curl - age * 6 * g;
       const r = (5 + 4 * hash(e * 5)) * g * (0.45 + 1.1 * Math.sin(Math.PI * Math.min(1, age * 1.25)) ** 0.7);
       order.push({ x, y, r: r * fast, age });
     }
@@ -980,34 +1013,56 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
   };
   const drawBolt = (t: number, b: CueBox, sz: number, quiet: boolean): Extent | null => {
     if (!ctx) return null;
-    const g = Math.sqrt(sz), A0 = ctx.globalAlpha, now = quiet ? 0 : t, tick = Math.floor(now / 70), g0 = ring(b, 6 + 3 * sz, sz);
+    // More magical (owner, 2026-12-30: "we can control this electricity better ... more magical,
+    // more whimsical"): three orbs of charge float round the target, and the current lives between
+    // them: tendrils that reach from orb to orb and now and then down into the word, crawling and
+    // re-forking; sparks flicked off the orbs; and every few seconds a surge, when the orbs swell,
+    // flash and throw out a ring of arcs. To a new target the orbs fly across, still joined.
+    const g = Math.sqrt(sz), A0 = ctx.globalAlpha, now = quiet ? 0 : t, tick = Math.floor(now / 45);
+    const orbAt = (j: number) => (bx: CueBox, tt: number): [number, number] => {
+      const z = sizeOf(bx), cx = bx.x + bx.w / 2, cy = bx.y + bx.h / 2, rx = bx.w / 2 + 14 * z, ry = bx.h / 2 + 11 * z, a = tt * 0.0011 + j * 2.094;
+      return [cx + Math.cos(a) * rx + Math.sin(tt * 0.0023 + j) * 3 * z, cy + Math.sin(a) * ry + Math.cos(tt * 0.0031 + j * 2) * 3 * z];
+    };
+    const orbs = [0, 1, 2].map((j) => (quiet ? orbAt(j)(b, 0) : along(now, b, orbAt(j))));
+    const surge = quiet ? 0 : Math.max(0, Math.sin(now * 0.0019)) ** 24;
     const paths: [number, number][][] = [];
-    const flying = !quiet && hop && now < hop.start + hop.dur;
-    if (flying && hop) {
-      // The strike: from the old target to where the bolt has got to.
-      const e = smooth5((now - hop.start) / hop.dur), f = hop.from, sx = f.x + f.w / 2, sy = f.y + f.h / 2;
-      const ex = sx + (b.x + b.w / 2 - sx) * Math.min(1, e * 1.6), ey = sy + (b.y + b.h / 2 - sy) * Math.min(1, e * 1.6);
-      paths.push(jag(sx, sy, ex, ey, tick, 0.2, []));
+    for (let j = 0; j < 3; j++) {
+      const [ax, ay] = orbs[j]!, [cx, cy] = orbs[(j + 1) % 3]!;
+      if (hash(tick * 5 + j) > 0.25 || surge > 0.2) paths.push(jag(ax, ay, cx, cy, tick * 7 + j, 0.14, []));
+      // A tendril down into the word, now and then.
+      if (hash(tick * 3 + j * 11) < 0.35) {
+        const tx = b.x + b.w * hash(tick * 13 + j), ty = b.y + b.h * hash(tick * 17 + j);
+        paths.push(jag(ax, ay, tx, ty, tick * 19 + j, 0.18, []));
+      }
     }
-    // Arcs round the target: two to four, each leaping between two points of its rim.
-    const n = 2 + (tick % 3);
-    for (let i = 0; i < n; i++) {
-      if (hash(tick * 5 + i) < 0.18) continue; // now and then one blinks out
-      const u0 = hash(tick * 11 + i * 3), u1 = (u0 + 0.12 + 0.3 * hash(tick * 13 + i)) % 1;
-      const [ax, ay] = rimAt(g0.L, g0.R, g0.T, g0.B, g0.rad, u0), [cx, cy] = rimAt(g0.L, g0.R, g0.T, g0.B, g0.rad, u1);
-      const p = jag(ax, ay, cx, cy, tick * 7 + i, 0.22, []);
-      paths.push(p);
-      // A fork off its middle.
-      if (hash(tick * 17 + i) < 0.6) { const m = p[(p.length / 2) | 0]!, a = hash(tick * 19 + i) * 6.283, l = (8 + 10 * hash(tick + i)) * g; paths.push(jag(m[0], m[1], m[0] + Math.cos(a) * l, m[1] + Math.sin(a) * l, tick * 23 + i, 0.3, [])); }
+    // The surge: a ring of short arcs thrown out from each orb.
+    if (surge > 0.05) for (const [ox, oy] of orbs) for (let i = 0; i < 5; i++) {
+      const a = i * 1.257 + hash(tick + i) * 0.6, l = (8 + 14 * surge) * g;
+      paths.push(jag(ox, oy, ox + Math.cos(a) * l, oy + Math.sin(a) * l, tick * 29 + i, 0.3, []));
     }
-    let ext: Extent | null = grow(null, b.x + b.w / 2, b.y + b.h / 2, Math.max(b.w, b.h) / 2 + 24 * g);
+    let ext: Extent | null = grow(null, b.x + b.w / 2, b.y + b.h / 2, Math.max(b.w, b.h) / 2 + 30 * g);
     ctx.lineCap = "round"; ctx.lineJoin = "round";
-    const fl = 0.75 + 0.25 * hash(tick * 3);
-    for (const [c, w, a] of [["rgb(90,170,255)", 12, 0.12], ["rgb(120,190,255)", 4.5, 0.45], ["rgb(15,60,160)", 2.6, 0.9], ["rgb(250,252,255)", 1.3, 1]] as const) {
+    const fl = 0.7 + 0.3 * hash(tick * 3);
+    for (const [c, w, a] of [["rgb(90,170,255)", 10, 0.12], ["rgb(130,200,255)", 3.6, 0.5], ["rgb(15,60,160)", 2, 0.85], ["rgb(250,252,255)", 1, 1]] as const) {
       ctx.strokeStyle = c; ctx.lineWidth = w * g; ctx.globalAlpha = A0 * a * fl;
       for (const p of paths) { ctx.beginPath(); p.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke(); }
     }
     for (const p of paths) for (const [x, y] of p) ext = grow(ext, x, y, 8 * g);
+    // The orbs: a glow, a deep-blue rim, a white heart; swelling in a surge.
+    for (const [j, [ox, oy]] of orbs.entries()) {
+      const r = (3.2 + 0.6 * Math.sin(now * 0.009 + j * 2) + 3 * surge) * g, gr = ctx.createRadialGradient(ox, oy, 0, ox, oy, r * 3);
+      gr.addColorStop(0, "rgba(200,235,255,0.9)"); gr.addColorStop(0.35, "rgba(90,170,255,0.45)"); gr.addColorStop(1, "rgba(90,170,255,0)");
+      ctx.globalAlpha = A0; ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(ox, oy, r * 3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "rgb(15,60,160)"; ctx.beginPath(); ctx.arc(ox, oy, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "rgb(250,252,255)"; ctx.beginPath(); ctx.arc(ox, oy, r * 0.72, 0, Math.PI * 2); ctx.fill();
+      // Sparks flicked off it.
+      if (!quiet) for (let i = 0; i < 4; i++) {
+        const life = 380, ph = hash(j * 7 + i) * life, age = ((now + ph) % life) / life, cyc = Math.floor((now + ph) / life), a = hash(cyc * 31 + j * 5 + i) * 6.283, d = (4 + 16 * age) * g;
+        ctx.globalAlpha = A0 * (1 - age); ctx.fillStyle = "rgb(140,205,255)";
+        ctx.beginPath(); ctx.arc(ox + Math.cos(a) * d, oy + Math.sin(a) * d + age * age * 6 * g, (1.1 - 0.7 * age) * g, 0, Math.PI * 2); ctx.fill();
+      }
+      ext = grow(ext, ox, oy, r * 3 + 22 * g);
+    }
     ctx.globalAlpha = A0;
     return ext;
   };
@@ -1420,7 +1475,7 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
         if (!same(next, last)) {
           changedAt = win.performance.now() - lostMs; settledAt = Infinity; spawn = 0;
           // The liquid flies from where it is (mid-flight: from where it has got to) to the new box.
-          if ((style === "magic" || style === "beam" || style === "blaze" || style === "bolt") && placed && last && alpha > 0.1) {
+          if ((style === "magic" || style === "smoke" || style === "beam" || style === "blaze" || style === "bolt") && placed && last && alpha > 0.1) {
             const D = Math.hypot(next.x + next.w / 2 - last.x - last.w / 2, next.y + next.h / 2 - last.y - last.h / 2);
             flightSide = -flightSide;
             hop = { from: last, start: changedAt, dur: Math.min(1100, 450 + D * 0.7), arc: flightSide * Math.min(50, D * 0.15) };
