@@ -1,15 +1,15 @@
 // The grab cue (extension doc, Section 5.11; ADR-024, decision 2): what a grab would take,
-// drawn as one canvas in the document layer, so it scrolls with the page. Fifteen looks the
+// drawn as one canvas in the document layer, so it scrolls with the page. Seventeen looks the
 // owner chose between after playtesting B2 (the boxed outline was jarring; the studies
 // are in the P2 record): an iridescent liquid round the word, a neon slime, a soap bubble,
-// clouds, smoke, magic smoke, confetti on the wind, carnival confetti (party), gems, fireflies, glints, fireflies that pool into the liquid, iridescent fire, a leaking
+// clouds, smoke, magic smoke, a beam of light, a ribbon of fire, confetti on the wind, carnival confetti (party), gems, fireflies, glints, fireflies that pool into the liquid, iridescent fire, a leaking
 // drip, and all three iridescent ones on one shared rim. It draws only while there is a target
 // (and for its short fade after); otherwise no frame runs. With reduced motion every look holds
 // still. Nothing is read from the page: the box comes in, pixels go out. Only the bubble and the
 // clouds lie over the word itself (owner, 2026-12-30), as a film or a mist it reads through.
 
 export type CueBox = { x: number; y: number; w: number; h: number };
-export const CUE_STYLES = ["liquid", "all", "fireflies", "glints", "pool", "fire", "drip", "bubble", "clouds", "confetti", "gems", "party", "smoke", "slime", "magic"] as const;
+export const CUE_STYLES = ["liquid", "all", "fireflies", "glints", "pool", "fire", "drip", "bubble", "clouds", "confetti", "gems", "party", "smoke", "slime", "magic", "beam", "blaze"] as const;
 export type CueStyle = typeof CUE_STYLES[number];
 
 type Rgb = readonly [number, number, number];
@@ -585,7 +585,13 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       if (!tr) { tr = []; trails.set(p, tr); }
       if (!quiet) { tr.unshift({ x: p.x, y: p.y }); if (tr.length > 7) tr.pop(); } else tr.length = 0;
       const cyc = ((t * (0.8 + (i % 4) * 0.13) + i * 1361) % 4300) / 4300, flare = quiet ? 0.3 : Math.exp(-(((cyc - 0.5) / 0.07) ** 2));
-      const [cr, cg, cb] = film(i * 0.137 + t * 0.00008), col = `rgb(${cr | 0},${cg | 0},${cb | 0})`;
+      // One colour (owner, 2026-12-30: "should not be different colors ... elegant ... light with
+      // aura"): a warm gold light, with a soft aura round it so it reads on a white page.
+      const col = "rgb(236,178,64)";
+      const aura = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, (7 + 9 * flare) * grow);
+      aura.addColorStop(0, `rgba(255,196,90,${0.55 + 0.35 * flare})`); aura.addColorStop(0.45, "rgba(250,176,60,0.22)"); aura.addColorStop(1, "rgba(250,176,60,0)");
+      ctx.globalAlpha = A; ctx.fillStyle = aura;
+      ctx.beginPath(); ctx.arc(p.x, p.y, (7 + 9 * flare) * grow, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = col;
       // The trail: diamonds that shrink and fade behind it.
       for (let k = 2; k < tr.length; k += 2) {
@@ -603,7 +609,14 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       ctx.globalAlpha = A * (0.5 + 0.4 * flare);
       star(p.x, p.y, rot + Math.PI / 4, short * 0.75, short * 0.75);
       // A white heart when it flares, ringed in its colour so it still reads on white.
-      if (flare > 0.25) { ctx.globalAlpha = A * flare; ctx.fillStyle = "#fff"; star(p.x, p.y, rot, base * 0.45, base * 0.3); }
+      // A white-hot heart, and when it flares a flash: thin rays thrown out round it.
+      ctx.globalAlpha = A * (0.6 + 0.4 * flare); ctx.fillStyle = "#fffaf0"; star(p.x, p.y, rot, base * (0.35 + 0.25 * flare), base * (0.25 + 0.2 * flare));
+      if (flare > 0.3) {
+        ctx.globalAlpha = A * flare * 0.8; ctx.strokeStyle = "rgb(240,170,50)"; ctx.lineWidth = 0.8 * grow; ctx.lineCap = "round";
+        ctx.beginPath();
+        for (let r = 0; r < 8; r++) { const a = rot + r * Math.PI / 4 + Math.PI / 8, r0 = base * 0.9, r1 = base * (1.2 + 1.6 * flare) * (r % 2 ? 0.6 : 1); ctx.moveTo(p.x + Math.cos(a) * r0, p.y + Math.sin(a) * r0); ctx.lineTo(p.x + Math.cos(a) * r1, p.y + Math.sin(a) * r1); }
+        ctx.stroke();
+      }
     }
     ctx.globalAlpha = A0;
   };
@@ -804,6 +817,103 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     }
     ctx.globalAlpha = A0;
     return x0 < x1 ? { x0, y0, x1, y1 } : null;
+  };
+
+  // ---------- Ribbons of light and of fire (owner, 2026-12-30: "a ribbon ... but it's like pure light";
+  // "a ribbon family kind of fire") ----------
+  /** Where a ribbon's head is at time t: running round the target's rim at an even pace, swaying in and out. */
+  const loopAt = (t: number, g0: ReturnType<typeof ring>, sz: number, j: number): [number, number] => {
+    const cx = (g0.L + g0.R) / 2, cy = (g0.T + g0.B) / 2, u = ((t * 0.13 * Math.sqrt(sz) / g0.per + j * 0.5) % 1 + 1) % 1;
+    const [rx, ry] = rimAt(g0.L, g0.R, g0.T, g0.B, g0.rad, u), dx = rx - cx, dy = ry - cy, d = Math.hypot(dx, dy) || 1;
+    const off = (Math.sin(t * 0.0031 + j * 2) * 4 + Math.sin(t * 0.0073 + j) * 1.5) * sz;
+    return [rx + dx / d * off, ry + dy / d * off * 0.7];
+  };
+  /** The ribbon's trail: where its head was over the last n steps. */
+  const ribbonPts = (t: number, b: CueBox, sz: number, j: number, n: number, step: number) => {
+    const g0 = ring(b, 7 + 3 * sz, sz), out: [number, number][] = [];
+    for (let k = 0; k <= n; k++) out.push(loopAt(t - k * step, g0, sz, j));
+    return out;
+  };
+  const grow = (e: Extent | null, x: number, y: number, r: number): Extent => e
+    ? { x0: Math.min(e.x0, x - r), y0: Math.min(e.y0, y - r), x1: Math.max(e.x1, x + r), y1: Math.max(e.y1, y + r) }
+    : { x0: x - r, y0: y - r, x1: x + r, y1: y + r };
+  /**
+   * Beam: a ribbon of pure light, a spell's green, running round the target: a white-hot core in a
+   * thin deep-green edge (so it reads on a white page), a brighter green round it and a wide soft
+   * aura; it crackles, tapers to its tail, and its head flashes now and then.
+   */
+  const drawBeam = (t: number, b: CueBox, sz: number, quiet: boolean): Extent | null => {
+    if (!ctx) return null;
+    const g = Math.sqrt(sz), A0 = ctx.globalAlpha, now = quiet ? 0 : t, n = 44, pts = ribbonPts(now, b, sz, 0, n, 16);
+    // The crackle: each point jumps a little sideways, a new jump every 50 ms.
+    const tick = Math.floor(now / 50);
+    const P = pts.map(([x, y], k) => { const j = quiet ? 0 : (hash(tick * 7 + k) - 0.5) * 2.4 * g * Math.min(1, k / 4); return [x + j, y - j * 0.6] as const; });
+    let ext: Extent | null = null;
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    const layers: readonly [string, number, number][] = [["rgb(60,230,120)", 11, 0.09], ["rgb(40,210,100)", 5.5, 0.28], ["rgb(10,120,55)", 2.6, 0.85], ["rgb(240,255,240)", 1.5, 1]];
+    for (const [c, w, a] of layers) {
+      ctx.strokeStyle = c;
+      for (let k = 1; k <= n; k++) {
+        const u = k / n, tap = (1 - u) ** 0.8;
+        ctx.globalAlpha = A0 * a * tap; ctx.lineWidth = w * g * (0.35 + 0.65 * tap);
+        ctx.beginPath(); ctx.moveTo(P[k - 1]![0], P[k - 1]![1]); ctx.lineTo(P[k]![0], P[k]![1]); ctx.stroke();
+      }
+    }
+    for (const [x, y] of P) ext = grow(ext, x, y, 12 * g);
+    // The head flashes now and then: a burst of light and a few sparks thrown off.
+    const fl = quiet ? 0 : Math.max(0, Math.sin(now * 0.0021)) ** 16, [hx, hy] = P[0]!;
+    if (fl > 0.02) {
+      const r = (6 + 16 * fl) * g, gr = ctx.createRadialGradient(hx, hy, 0, hx, hy, r);
+      gr.addColorStop(0, "rgba(245,255,245,0.95)"); gr.addColorStop(0.3, "rgba(60,230,120,0.5)"); gr.addColorStop(1, "rgba(60,230,120,0)");
+      ctx.globalAlpha = A0 * fl; ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(hx, hy, r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "rgb(20,150,70)"; ctx.lineWidth = 0.9 * g; ctx.beginPath();
+      for (let i = 0; i < 6; i++) { const a = hash(tick + i * 5) * 6.283, l = (5 + 9 * hash(tick * 3 + i)) * g * fl; ctx.moveTo(hx + Math.cos(a) * 3 * g, hy + Math.sin(a) * 3 * g); ctx.lineTo(hx + Math.cos(a) * l, hy + Math.sin(a) * l); }
+      ctx.stroke();
+      ext = grow(ext, hx, hy, r);
+    }
+    ctx.globalAlpha = A0;
+    return ext;
+  };
+  /**
+   * Blaze: a ribbon of fire running round the target; flames lick up off it, tallest at its head
+   * and dying down toward its tail, each an orange-red tongue round a yellow one round a white-hot
+   * one, flickering; and embers rise off it and fade.
+   */
+  const drawBlaze = (t: number, b: CueBox, sz: number, quiet: boolean): Extent | null => {
+    if (!ctx) return null;
+    const g = Math.sqrt(sz), A0 = ctx.globalAlpha, now = quiet ? 0 : t, n = 34, pts = ribbonPts(now, b, sz, 0, n, 22);
+    let ext: Extent | null = null;
+    // The ribbon itself, a glowing band of embers.
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    for (const [c, w, a] of [["rgb(230,80,20)", 4.5, 0.5], ["rgb(255,190,60)", 2, 0.9]] as const) {
+      ctx.strokeStyle = c;
+      for (let k = 1; k <= n; k++) { const tap = (1 - k / n) ** 0.7; ctx.globalAlpha = A0 * a * tap; ctx.lineWidth = w * g * (0.4 + 0.6 * tap); ctx.beginPath(); ctx.moveTo(pts[k - 1]![0], pts[k - 1]![1]); ctx.lineTo(pts[k]![0], pts[k]![1]); ctx.stroke(); }
+    }
+    const tongue = (x: number, y: number, w: number, h: number, sway: number, c: string, a: number) => {
+      ctx.globalAlpha = a; ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(x - w, y);
+      ctx.bezierCurveTo(x - w, y - h * 0.45, x + sway * 0.5 - w * 0.3, y - h * 0.7, x + sway, y - h);
+      ctx.bezierCurveTo(x + sway * 0.5 + w * 0.3, y - h * 0.7, x + w, y - h * 0.45, x + w, y);
+      ctx.arc(x, y, w, 0, Math.PI); ctx.fill();
+    };
+    // Flames, every other trail point, back to front so the head's are on top.
+    for (let k = n - 1; k >= 0; k -= 2) {
+      const [x, y] = pts[k]!, u = k / n, life = (1 - u) ** 1.2, fk = quiet ? 0.7 : 0.6 + 0.4 * Math.sin(now * 0.017 + k * 1.9) * Math.sin(now * 0.011 + k);
+      const h = (7 + 9 * life) * g * fk * life + 2 * g, w = (2.2 + 1.6 * life) * g, sway = (quiet ? 0 : Math.sin(now * 0.006 + k * 0.8)) * 2.5 * g;
+      tongue(x, y, w, h, sway, "rgb(225,70,20)", A0 * 0.85 * life);
+      tongue(x, y, w * 0.68, h * 0.72, sway * 0.8, "rgb(255,170,40)", A0 * 0.95 * life);
+      tongue(x, y, w * 0.35, h * 0.4, sway * 0.5, "rgb(255,245,200)", A0 * life);
+      ext = grow(ext, x, y - h / 2, h / 2 + w + 2);
+    }
+    // Embers: each born at a trail point, rising and fading over 900 ms; worked out from the time.
+    if (!quiet) for (let e = 0; e < 10; e++) {
+      const per = 900, ph = e * 91, born = Math.floor((now + ph) / per), age = ((now + ph) % per) / per, k = Math.floor(hash(born * 13 + e) * n * 0.6);
+      const [x, y] = pts[k]!, ex = x + (hash(born + e * 3) - 0.5) * 12 * g + Math.sin(age * 9 + e) * 2 * g, ey = y - age * 30 * g;
+      ctx.globalAlpha = A0 * (1 - age) * 0.9; ctx.fillStyle = age < 0.4 ? "rgb(255,210,90)" : "rgb(235,100,30)";
+      ctx.beginPath(); ctx.arc(ex, ey, (1.3 - age) * g, 0, Math.PI * 2); ctx.fill();
+      ext = grow(ext, ex, ey, 3 * g);
+    }
+    ctx.globalAlpha = A0;
+    return ext;
   };
 
   // ---------- Confetti on the wind (owner, 2026-12-30: "not so colorful ... not explosions ... float like the wind ... leaves too") ----------
@@ -1077,6 +1187,12 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       case "magic":
         extent = drawSmoke(t, b, sz, quiet);
         break;
+      case "beam":
+        extent = drawBeam(t, b, sz, quiet);
+        break;
+      case "blaze":
+        extent = drawBlaze(t, b, sz, quiet);
+        break;
       case "party":
         fliesStep(t, b, quiet, 1.5); drawParty(t, dt, b, sz, quiet);
         break;
@@ -1084,7 +1200,8 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
         fliesStep(t, b, quiet, 2.4); drawGems(t, b, flies, sz, quiet);
         break;
       case "glints": {
-        fliesStep(t, b, quiet, 1.6);
+        // More of them, closer together (owner: "way too far in between. It's not enough").
+        fliesStep(t, b, quiet, 2.6);
         drawGlints(t, b, flies, sz, quiet);
         break;
       }
