@@ -21,6 +21,7 @@ const STRINGS: PauseMenuStrings = {
   claimIntro: "Your wizard is in another tab. Bring him here?",
   claimYes: "Bring him here",
   claimNo: "Leave him",
+  build: "0.4.0 · p1 · 29f1a9c",
   bindings: [
     ["Move left", "← / A"],
     ["Pause", "Esc"],
@@ -57,6 +58,15 @@ describe("pause menu (M1 PR F; ADR-021, decision 6)", () => {
     expect(panel.getAttribute("role")).toBe("dialog");
     expect(panel.getAttribute("aria-modal")).toBe("true");
     expect(panel.querySelector(`#${panel.getAttribute("aria-labelledby")}`)?.textContent).toBe("Paused");
+  });
+
+  it("shows the build's stamp at the foot, in every view (owner, 12-30)", () => {
+    const { menu, panel } = setup();
+    const stamp = () => [...panel.querySelectorAll("p")].filter((p) => !p.closest("[hidden]")).map((p) => p.textContent);
+    menu.open();
+    expect(stamp()).toContain("0.4.0 · p1 · 29f1a9c");
+    menu.openConsent();
+    expect(stamp()).toContain("0.4.0 · p1 · 29f1a9c");
   });
 
   it("offers Resume, Controls, Privacy, Race your echo, Bring the camera back and Dismiss, and moves focus to Resume", () => {

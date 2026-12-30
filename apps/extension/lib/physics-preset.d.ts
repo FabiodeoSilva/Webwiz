@@ -9,3 +9,6 @@ declare const __PHYSICS_PREVIEW__: boolean;
  * raises the body limit and the pooled-hole budget to fit it. 0 in every other build.
  */
 declare const __BENCH_CAPACITY__: number;
+
+/** The commit the build came from (wxt.config.ts): seven hex digits ("+" after them for uncommitted changes), or "unknown". */
+declare const __BUILD_COMMIT__: string;

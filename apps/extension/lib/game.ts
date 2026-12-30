@@ -81,6 +81,7 @@ import { mountPlaytestTools } from "./playtest";
 import { TOAST_MS } from "./timings";
 import jayClips from "../assets/jay/clips.json";
 import jaySvg from "../assets/jay/jay-profile.svg?raw";
+import { buildStampParts } from "./build-stamp";
 
 export type StartResult = "started" | "already-running" | "ineligible" | "closed" | "no-identity" | "orphaned";
 
@@ -156,6 +157,16 @@ type I18n = { getMessage(key: string, substitutions?: string | string[]): string
 const chromeI18n = (): I18n | undefined => (globalThis as unknown as { chrome?: { i18n?: I18n } }).chrome?.i18n;
 /** A locale string; its key if there's none (tests without the extension). */
 /** A locale text, or its key when there's none, or when the extension is gone (getMessage then throws, M2 N2). */
+/** The build's stamp in the locale's words (lib/build-stamp.ts). */
+const buildStamp = (): string => {
+  const runtime = (globalThis as unknown as { chrome?: { runtime?: { getManifest?: () => { version: string } } } }).chrome?.runtime;
+  const parts = buildStampParts(runtime?.getManifest?.().version ?? "0");
+  try {
+    return chromeI18n()?.getMessage("buildStamp", parts) || parts.join(" · ");
+  } catch {
+    return parts.join(" · ");
+  }
+};
 const message = (key: string, substitution?: string): string => {
   try {
     return chromeI18n()?.getMessage(key, substitution) || key;
@@ -694,6 +705,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         claimIntro: message("claimIntro"),
         claimYes: message("claimYes"),
         claimNo: message("claimNo"),
+        build: buildStamp(),
         bindings: controlsList(DEFAULT_BINDINGS, message),
       },
       {

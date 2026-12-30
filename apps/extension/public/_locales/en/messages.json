@@ -326,6 +326,15 @@
     "message": "Notice",
     "description": "HUD: the kind of target the wizard has selected (ADR-021, decision 3)."
   },
+  "buildStamp": {
+    "message": "$VERSION$ · $PRESET$ · $COMMIT$",
+    "description": "The build: version, physics preset and commit, at the foot of the pause menu and in the lab's header (owner, 12-30).",
+    "placeholders": {
+      "version": { "content": "$1" },
+      "preset": { "content": "$2" },
+      "commit": { "content": "$3" }
+    }
+  },
   "pauseTitle": {
     "message": "Paused",
     "description": "Pause menu (M1 PR F)."
