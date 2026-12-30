@@ -237,7 +237,7 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
    * The liquid's flight to a new target (v2, owner 2026-12-30: "too jarring how the bubbles jump
    * ... there's no elegance"): from the box it was on, over `dur` ms, eased in and out.
    */
-  let flight: { from: CueBox; to: CueBox; start: number; dur: number; arc: number; spin: number } | null = null, flightSide = 1;
+  let flight: { from: CueBox; to: CueBox; start: number; dur: number; arc: number; spin: number } | null = null, flightSide = 1, landedAt = -Infinity;
   /** Where the field was last drawn, so the canvas keeps all of it (a letter's liquid reaches past its box). */
   let extent: Extent | null = null;
   const reset = () => { drift = []; trailOf = []; puffs = []; puffDue = 0; rpuffs = []; rpuffDue = 0; reddies = []; reddyDue = 0; bits = []; popFor = null; nextRain = 0; trails.clear(); placed = false; rim = []; sparks = []; drops = []; blobs = []; flies = []; pool = 0; settledAt = Infinity; flight = null; extent = null; };
@@ -264,6 +264,13 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     const sz = sizeOf(b), R = 3.9 * sz * size, g = ring(b, 4 + 2 * sz, sz), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
     ensureBlobs(Math.max(18, Math.min(120, Math.round(g.per / (R * 1.25)))), cx, cy);
     if (flight && !quiet && flyParts(t, R, size, out)) return;
+    // No empty space (owner, 2026-12-30): droplets fill the target's inside too, so a big target is
+    // covered whole, not ringed; after a flight they swell in over 0.4 s.
+    const fill = quiet ? 1 : smooth5((t - landedAt) / 400), step = R * 1.5;
+    if (fill > 0.02) for (let y = g.T + step * 0.6; y < g.B - step * 0.4; y += step) for (let x = g.L + step * 0.6; x < g.R - step * 0.4; x += step) {
+      const ph = x * 0.37 + y * 0.91, w = quiet ? 0 : Math.sin(t * 0.0012 + ph) * 0.12;
+      out.push(part(x + (quiet ? 0 : Math.sin(t * 0.0009 + ph) * 1.5 * sz), y + (quiet ? 0 : Math.cos(t * 0.0011 + ph) * 1.2 * sz), R * (1.05 + w) * fill, pool || 1));
+    }
     for (const p of blobs) {
       const drift = quiet ? 0 : (Math.sin(t * 0.00031 + p.ph) * 0.35 + t * 0.00009) / (Math.PI * 2);
       const wob = quiet ? 0 : (Math.sin(t * 0.0011 + p.ph) * 1.8 + Math.sin(t * 0.0023 + p.ph * 2) * 0.9) * sz;
@@ -298,7 +305,7 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     const D = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / D, uy = (by - ay) / D;
     // Each droplet keeps its own pace (0.8–1.2 of the flight), so the flight ends with the slowest.
     if (s >= 1.2) {
-      flight = null;
+      flight = null; landedAt = t;
       // They land with a little wobble rather than stopping dead: a small push along the way.
       if (!floaty) for (const [i, p] of blobs.entries()) { const k = (0.4 + ((i * 0.37) % 1)) * Math.min(2.2, D / 160) * sb; p.vx = ux * k; p.vy = uy * k; }
       return false;
