@@ -56,7 +56,8 @@
   "playtestCue_slime": { "message": "Slime" },
   "playtestCue_magic": { "message": "Magic smoke" },
   "playtestCue_beam": { "message": "Beam of light" },
-  "playtestCue_blaze": { "message": "Ribbon of fire" },
+  "playtestCue_blaze": { "message": "Torch" },
+  "playtestCue_bolt": { "message": "Electricity" },
   "tuningTitle": {
     "message": "Tuning (S1 playtest)",
     "description": "S1 playtest build only: the tuning panel."
