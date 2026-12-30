@@ -5,8 +5,9 @@
 //
 // The run's size is counted as it grows, exactly as ghostBytes measures it, and
 // recording stops at the 64 KB cap: a replay keeps its start rather than its end.
-// A tick with no position (the wizard off every block) repeats the last one, so a
-// frame's index stays its time. The run starts at the first position.
+// A tick with no position (the wizard off every block), or one missed in a stall,
+// repeats the last one, so a frame's index stays its time and nothing is backdated.
+// The run starts at the first position.
 import {
   blockOfPos,
   createBlockTable,
@@ -103,14 +104,21 @@ export const createGhostRecorder = (o: GhostRecorderOptions) => {
     due(t: number): boolean {
       return !full && (start === null || t - start >= frames.length * GHOST_FRAME_MS);
     },
-    /** The wizard's position at `t`, or null when it hangs on no block: fills every tick up to `t`. */
+    /**
+     * The wizard's position at `t`, or null when it hangs on no block: fills every tick up to `t`.
+     * Ticks missed in a stall hold the last observed position (sample-and-hold, R5); only the
+     * last tick, the one `t` falls in, takes `pos`, so a ghost never arrives before he did.
+     */
     position(t: number, pos: GhostPos | null): void {
       if (full) return;
       if (start === null) {
         if (!pos || !wireOf(pos)) return;
         start = t;
       }
-      while (!full && t - start >= frames.length * GHOST_FRAME_MS) if (!pushFrame(pos)) break;
+      while (!full && t - start >= frames.length * GHOST_FRAME_MS) {
+        const seenNow = t - start < (frames.length + 1) * GHOST_FRAME_MS;
+        if (!pushFrame(seenNow ? pos : null)) break;
+      }
     },
     /** A confirmed room message at `t` (same clock); before the first position it's dropped. */
     event(t: number, body: EventBody): void {

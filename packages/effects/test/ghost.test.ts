@@ -33,6 +33,22 @@ describe("the ghost recorder", () => {
     expect(r.run()!.blocks.map((b) => ("fp" in b ? b.fp : b.el))).toEqual([1, 2]);
   });
 
+  it("holds the last observed position over missed ticks: a stall never backdates the next one (R5, the reviewer's GHOST_GAP)", () => {
+    const r = recorder();
+    r.position(0, on(1, 0));
+    r.position(400, on(1, 40)); // the frames at 100, 200 and 300 ms were missed
+    const offsets = ghostPositions(r.run()!).map((p) => (p.mode === "ground" && p.at.kind === "text" ? p.at.offset : -1));
+    expect(offsets).toEqual([0, 0, 0, 0, 40]);
+  });
+
+  it("puts a recovered position only in the tick it was seen in, however long the stall", () => {
+    const r = recorder();
+    r.position(0, on(1, 0));
+    r.position(1050, on(1, 9)); // ticks 1..10: only tick 10 (1000 ms) is at or before 1050
+    const offsets = ghostPositions(r.run()!).map((p) => (p.mode === "ground" && p.at.kind === "text" ? p.at.offset : -1));
+    expect(offsets).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9]);
+  });
+
   it("keeps room messages, timed from the start and sorted (a throw is known only when it lands)", () => {
     const r = recorder();
     r.event(10, { kind: "heal", heal: { obj: "l:p0" } }); // before the start: dropped

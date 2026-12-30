@@ -730,6 +730,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         consentTitle: message("consentTitle"),
         consentIntro: message("consentIntro"),
         consentContinue: message("consentContinue"),
+        consentUnsaved: message("consentUnsaved"),
+        consentRetry: message("consentRetry"),
         claimTitle: message("claimTitle"),
         claimIntro: message("claimIntro"),
         claimYes: message("claimYes"),
@@ -750,6 +752,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         dismiss: () => end(),
         consentChanged: (change) => consent?.change(change),
         consentAnswered: (telemetry, crashReports) => consent?.change({ telemetry, crashReports }),
+        consentRetry: () => consent?.retry(),
         claimAnswered: (bring) => answerClaim(bring),
         // Read each time: the player may have changed it at chrome://extensions/shortcuts meanwhile.
         controlsOpened: () => {
@@ -766,7 +769,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       },
     );
     disposables.add(() => menu.destroy());
-    const consentNow = createConsentClient({ ask, show: (s) => menu.setConsent(s), lab });
+    const consentNow = createConsentClient({ ask, show: (s, unsaved) => menu.setConsent(s, unsaved), lab });
     consent = consentNow;
     disposables.add(() => consentNow.dispose());
     menuClosed = () => menu.view() === null;

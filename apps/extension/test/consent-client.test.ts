@@ -27,16 +27,20 @@ const state = (telemetry: boolean, crashReports: boolean): ConsentState => ({ te
 const setup = (lab = false) => {
   const asked: { request: Record<string, unknown>; reply: ReturnType<typeof deferred<unknown>> }[] = [];
   const shown: { telemetry: boolean; crashReports: boolean }[] = [];
+  const unsaved: boolean[] = [];
   const client = createConsentClient({
     ask: (request) => {
       const reply = deferred<unknown>();
       asked.push({ request: request as Record<string, unknown>, reply });
       return reply.promise;
     },
-    show: (s) => shown.push({ telemetry: s.telemetry, crashReports: s.crashReports }),
+    show: (s, notSaved) => {
+      shown.push({ telemetry: s.telemetry, crashReports: s.crashReports });
+      unsaved.push(notSaved);
+    },
     lab,
   });
-  return { client, asked, shown };
+  return { client, asked, shown, unsaved };
 };
 
 describe("the menu shows the worker's consent", () => {
@@ -148,5 +152,103 @@ describe("after teardown", () => {
     asked[0]!.reply.resolve(ok(state(true, false)));
     await settle();
     expect(shown).toHaveLength(1);
+  });
+});
+
+// R5 (follow-up review 2026-12-30, finding 1): consent fails closed. An opt-out sets a
+// latch at once; only the worker's acknowledgment of a later opt-in clears it.
+describe("an opt-out fails closed", () => {
+  const optedOut = async (replies: unknown[]) => {
+    const t = setup();
+    t.client.adopt(state(true, false));
+    t.client.change({ telemetry: false });
+    for (const [i, r] of replies.entries()) {
+      t.asked[i]!.reply.resolve(r);
+      await settle();
+    }
+    return t;
+  };
+
+  it("the reviewer's OPT_OUT: a write and a read with no answer never resume stats", async () => {
+    const t = await optedOut([null, null]);
+    expect(t.client.sharesStats()).toBe(false);
+  });
+
+  it("the menu shows the switch off and 'not saved yet' until the worker has it off", async () => {
+    const t = await optedOut([null, ok(state(true, false))]); // the worker still has stats on
+    expect(t.shown.at(-1)).toEqual({ telemetry: false, crashReports: false });
+    expect(t.unsaved.at(-1)).toBe(true);
+    expect(t.client.sharesStats()).toBe(false);
+  });
+
+  it("no resume or arrival with stats on clears it", async () => {
+    const t = await optedOut([null, null]);
+    t.client.adopt(state(true, true)); // game.resume, the worker never saved the opt-out
+    expect(t.client.sharesStats()).toBe(false);
+    expect(t.shown.at(-1)).toEqual({ telemetry: false, crashReports: true });
+    expect(t.unsaved.at(-1)).toBe(true);
+  });
+
+  it("retry sends the opt-out again; once saved, 'not saved yet' goes", async () => {
+    const t = await optedOut([null, null]);
+    t.client.retry();
+    expect(t.asked[2]!.request).toEqual({ v: 1, t: "consent.set", telemetry: false });
+    t.asked[2]!.reply.resolve(ok(state(false, false)));
+    await settle();
+    expect(t.shown.at(-1)).toEqual({ telemetry: false, crashReports: false });
+    expect(t.unsaved.at(-1)).toBe(false);
+    expect(t.client.sharesStats()).toBe(false);
+  });
+
+  it("control: a saved opt-out shows no 'not saved yet'", async () => {
+    const t = await optedOut([ok(state(false, false))]);
+    expect(t.unsaved.at(-1)).toBe(false);
+  });
+
+  it("only the worker's acknowledgment of a later opt-in clears it", async () => {
+    const t = await optedOut([null, null]);
+    t.client.change({ telemetry: true });
+    expect(t.client.sharesStats()).toBe(false);
+    t.asked[2]!.reply.resolve(ok(state(true, false)));
+    await settle();
+    expect(t.client.sharesStats()).toBe(true);
+    expect(t.unsaved.at(-1)).toBe(false);
+  });
+
+  it("an opt-in acknowledged after a newer opt-out doesn't clear it", async () => {
+    const t = setup();
+    t.client.adopt(state(false, false));
+    t.client.change({ telemetry: true });
+    t.client.change({ telemetry: false });
+    t.asked[0]!.reply.resolve(ok(state(true, false))); // the older opt-in lands first
+    await settle();
+    t.asked[1]!.reply.resolve(null); // the opt-out isn't confirmed
+    await settle();
+    t.asked[2]!.reply.resolve(ok(state(true, false))); // and the worker still has stats on
+    await settle();
+    expect(t.client.sharesStats()).toBe(false);
+    expect(t.unsaved.at(-1)).toBe(true);
+  });
+
+  it("an opt-in the worker answers with no consent, or with stats off, doesn't clear it", async () => {
+    const t = await optedOut([null, null]);
+    t.client.change({ telemetry: true });
+    t.asked[2]!.reply.resolve({ ok: false, error: "internal" });
+    await settle();
+    t.asked[3]!.reply.resolve(ok(state(true, false))); // the re-read: not an acknowledgment
+    await settle();
+    expect(t.client.sharesStats()).toBe(false);
+  });
+
+  it("a disposed client sends nothing: no re-read, no retry, no change", async () => {
+    const t = setup();
+    t.client.adopt(state(true, false));
+    t.client.change({ telemetry: false });
+    t.client.dispose();
+    t.asked[0]!.reply.resolve(null);
+    await settle();
+    t.client.retry();
+    t.client.change({ telemetry: true });
+    expect(t.asked).toHaveLength(1);
   });
 });
