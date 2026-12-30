@@ -157,6 +157,15 @@ describe("under load the cue draws only now and then, and still moves", () => {
   });
 });
 
+describe("the default look", () => {
+  it("is the iridescent liquid (owner, 2026-12-30), first in the list, so the lab ships it too", () => {
+    const root = { ownerDocument: { createElement: () => recordingCanvas(hasher(), "c", () => {}) }, appendChild: () => {} } as unknown as Node & ParentNode;
+    const win = { requestAnimationFrame: () => 1, cancelAnimationFrame: () => {}, performance: { now: () => 0 }, devicePixelRatio: 1, matchMedia: () => ({ matches: false }) };
+    expect(createCue(root, { win: win as unknown as Window }).style).toBe("liquid");
+    expect(CUE_STYLES[0]).toBe("liquid");
+  });
+});
+
 describe("the film colour", () => {
   it("is the same as ((h % 1) + 1) % 1 into the five colours, for every finite h", () => {
     const FILM = [[255, 110, 180], [150, 120, 255], [80, 180, 255], [80, 220, 160], [255, 190, 60]] as const;

@@ -563,7 +563,7 @@ test("the grab cue picker opens with a mouse click on the article, and the game 
   await page.goto(TOASTER);
   await toggleGame(serviceWorker, TOASTER);
   const cue = async () => ((await gameStatus(serviceWorker, TOASTER)) as unknown as Status | null)?.targeting.cue ?? null;
-  await expect.poll(cue).toBe("all");
+  await expect.poll(cue).toBe("liquid");
   // The picker's label, top left under the frame meter (left 8, top 32). The screen layer
   // passes the mouse through to the page, so a click there reaches the picker only if it
   // takes pointer events back (owner, 2026-12-26: "the drop down does not work").
