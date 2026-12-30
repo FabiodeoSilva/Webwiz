@@ -72,13 +72,13 @@ type Box = { x: number; y: number; w: number; h: number };
  * `shows` scripts it instead (frame → box, or null to let go), and `hashFrom` hashes only
  * from that frame on.
  */
-const run = (style: CueStyle, box: Box, gaps = every(16.7), moveAt = 45, reduced = false, shows?: Map<number, Box | null>, hashFrom = 0) => {
+const run = (style: CueStyle, box: Box, gaps = every(16.7), moveAt = 45, reduced = false, shows?: Map<number, Box | null>, hashFrom = 0, page?: string) => {
   const log = hasher();
   let draws = 0;
   const drawnAt: number[] = [];
   let canvases = 0;
   let frameNo = 0;
-  const doc = { createElement: () => recordingCanvas(log, `c${canvases++}`, () => { draws++; drawnAt.push(frameNo); }) };
+  const doc = { createElement: () => recordingCanvas(log, `c${canvases++}`, () => { draws++; drawnAt.push(frameNo); }), body: page ? {} : undefined };
   let pending: ((t: number) => void) | null = null;
   let now = 1000;
   const win = {
@@ -87,6 +87,7 @@ const run = (style: CueStyle, box: Box, gaps = every(16.7), moveAt = 45, reduced
     performance: { now: () => now },
     devicePixelRatio: 2,
     matchMedia: () => ({ matches: reduced }),
+    ...(page ? { getComputedStyle: () => ({ backgroundColor: page, colorScheme: "normal" }) } : {}),
   };
   const root = { ownerDocument: doc, appendChild: () => {} } as unknown as Node & ParentNode;
   vi.spyOn(Math, "random").mockImplementation(seeded(7));
@@ -113,8 +114,8 @@ describe("the grab cue's look is pinned", () => {
   const heading = { x: 100, y: 120, w: 260, h: 40 };
   const expected: Record<string, Record<CueStyle, string>> = {
     // Liquid v2 (2026-12-30) moved every field look: the field's margin now covers its whole surface.
-    word: { all: "e72bad87", liquid: "36d7e3c0", fireflies: "14aa2013", glints: "fd6d6c43", pool: "b52702a9", fire: "9e7d0a2e", drip: "e44b4cdc", bubble: "1fff63b5", clouds: "d6222bd3", confetti: "78eda588", gems: "03dc8f62", party: "9a7550c2", smoke: "a89690e4", slime: "e60e357c", magic: "caee36f5", beam: "da72455a", blaze: "d79a99a8", bolt: "8046a2a1" },
-    heading: { all: "637b846b", liquid: "37e9f3f2", fireflies: "cfb1ff37", glints: "726998d8", pool: "8a8fdfd9", fire: "22e16bf0", drip: "98ca8a41", bubble: "2481ff4b", clouds: "c851dd4f", confetti: "d9d19443", gems: "4e4f9be0", party: "2f5ecc39", smoke: "dac985b9", slime: "7304a5a0", magic: "870c03d0", beam: "8a796205", blaze: "28825cf3", bolt: "389b1f18" },
+    word: { all: "e72bad87", liquid: "36d7e3c0", fireflies: "76f4a7a5", glints: "398e2649", pool: "429db8d8", fire: "9e7d0a2e", drip: "e44b4cdc", bubble: "1fff63b5", clouds: "d6222bd3", confetti: "78eda588", gems: "03dc8f62", party: "9a7550c2", smoke: "a89690e4", slime: "e60e357c", magic: "caee36f5", beam: "587a73e2", blaze: "d79a99a8", bolt: "8bf868b6" },
+    heading: { all: "637b846b", liquid: "37e9f3f2", fireflies: "a29400ef", glints: "debd5025", pool: "833b2d9a", fire: "22e16bf0", drip: "98ca8a41", bubble: "2481ff4b", clouds: "c851dd4f", confetti: "d9d19443", gems: "4e4f9be0", party: "2f5ecc39", smoke: "dac985b9", slime: "7304a5a0", magic: "870c03d0", beam: "3cb2a164", blaze: "28825cf3", bolt: "c35a6261" },
   };
   for (const [name, box] of [["word", word], ["heading", heading]] as const) {
     for (const style of CUE_STYLES) {
@@ -275,6 +276,17 @@ describe("liquid v2 (owner, 2026-12-30)", () => {
     // The liquid's droplets spread over 330 px on this flight; the bubble stays about its own size.
     expect(widest).toBeGreaterThan(0);
     expect(widest).toBeLessThan(to.w + 200);
+  });
+
+  it("on a dark page the light looks drop their halos and deeper colours (owner, 2026-12-30)", () => {
+    const word = { x: 200, y: 300, w: 60, h: 18 };
+    for (const style of ["glints", "bolt", "beam"] as const) {
+      const white = run(style, word, every(16.7), 45, false, undefined, 0, "rgb(255, 255, 255)").hash;
+      const dark = run(style, word, every(16.7), 45, false, undefined, 0, "rgb(16, 20, 28)").hash;
+      // A white page is drawn as no page read at all; a dark one is drawn differently.
+      expect(white).toBe(run(style, word).hash);
+      expect(dark).not.toBe(white);
+    }
   });
 
   it("every blob look lies in front of the word (owner, 2026-12-30: \"the cue should be in the front\")", () => {

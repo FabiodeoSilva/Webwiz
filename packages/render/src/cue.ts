@@ -193,6 +193,33 @@ const lerpBox = (a: CueBox, b: CueBox, e: number): CueBox => ({ x: a.x + (b.x - 
 export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win?: Window } = {}): Cue => {
   const doc = root.ownerDocument ?? (root as unknown as Document);
   const win = opts.win ?? doc.defaultView!;
+  /**
+   * Light page or dark (owner, 2026-12-30: light looks "work really well with dark background ...
+   * how can we make it work" on a light one). Nothing is brighter than white, so on a light page the
+   * light looks lay a faint dark halo behind each glow, which makes it read as bright by contrast,
+   * and use deeper colours; on a dark page they keep their full glow. Read from the page's
+   * background (read only), again whenever the target changes, since a page can switch theme.
+   */
+  let lightPage = true;
+  const readPage = () => {
+    if (typeof win.getComputedStyle !== "function") return;
+    for (const node of [doc.body, doc.documentElement]) {
+      if (!node) continue;
+      const cs = win.getComputedStyle(node), m = /rgba?\(([^)]*)\)/.exec(cs.backgroundColor);
+      const v = m ? m[1]!.split(/[\s,/]+/).filter(Boolean).map(Number) : [];
+      if (v.length >= 3 && (v.length < 4 || v[3]! > 0.5)) { lightPage = (0.2126 * v[0]! + 0.7152 * v[1]! + 0.0722 * v[2]!) / 255 > 0.5; return; }
+      if (/\bdark\b/.test(cs.colorScheme) && !/\blight\b/.test(cs.colorScheme)) { lightPage = false; return; }
+    }
+    lightPage = true;
+  };
+  readPage();
+  /** On a light page: a faint dark halo behind a glow at (x, y), radius r. */
+  const shade = (x: number, y: number, r: number, a: number) => {
+    if (!ctx || !lightPage || a < 0.01) return;
+    const gr = ctx.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, "rgba(20,26,38,0.16)"); gr.addColorStop(0.55, "rgba(20,26,38,0.07)"); gr.addColorStop(1, "rgba(20,26,38,0)");
+    ctx.globalAlpha = a; ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  };
   const el = doc.createElement("canvas");
   el.className = "cue";
   el.setAttribute("aria-hidden", "true");
@@ -547,10 +574,12 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     for (const [i, p] of list.entries()) {
       const cyc = ((t + i * 977) % 5200) / 5200, pulse = 0.35 + 0.65 * Math.exp(-(((cyc - 0.5) / 0.09) ** 2));
       const k = a * pulse, r = (10 + pulse * 5) * grow;
-      const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
-      g.addColorStop(0, `rgba(255,190,55,${0.9 * k})`);
-      g.addColorStop(0.3, `rgba(255,190,55,${0.4 * k})`);
-      g.addColorStop(1, "rgba(255,190,55,0)");
+      shade(p.x, p.y, r * 1.2, k);
+      const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r), c = lightPage ? "240,160,30" : "255,190,55";
+      g.addColorStop(0, `rgba(${c},${0.9 * k})`);
+      g.addColorStop(0.3, `rgba(${c},${0.4 * k})`);
+      g.addColorStop(1, `rgba(${c},0)`);
+      ctx.globalAlpha = 1;
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = `rgba(190,140,20,${0.9 * k})`; ctx.beginPath(); ctx.arc(p.x, p.y, 1.6 * grow, 0, Math.PI * 2); ctx.fill();
     }
@@ -590,9 +619,10 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       const cyc = ((t * (0.8 + (i % 4) * 0.13) + i * 1361) % 4300) / 4300, flare = quiet ? 0.3 : Math.exp(-(((cyc - 0.5) / 0.07) ** 2));
       // One colour (owner, 2026-12-30: "should not be different colors ... elegant ... light with
       // aura"): a warm gold light, with a soft aura round it so it reads on a white page.
-      const col = "rgb(236,178,64)";
+      const col = lightPage ? "rgb(212,146,34)" : "rgb(236,178,64)", ac = lightPage ? "240,160,40" : "255,196,90";
+      shade(p.x, p.y, (9 + 9 * flare) * grow, A);
       const aura = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, (7 + 9 * flare) * grow);
-      aura.addColorStop(0, `rgba(255,196,90,${0.55 + 0.35 * flare})`); aura.addColorStop(0.45, "rgba(250,176,60,0.22)"); aura.addColorStop(1, "rgba(250,176,60,0)");
+      aura.addColorStop(0, `rgba(${ac},${0.55 + 0.35 * flare})`); aura.addColorStop(0.45, `rgba(${ac},0.22)`); aura.addColorStop(1, `rgba(${ac},0)`);
       ctx.globalAlpha = A; ctx.fillStyle = aura;
       ctx.beginPath(); ctx.arc(p.x, p.y, (7 + 9 * flare) * grow, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = col;
@@ -882,18 +912,22 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       for (let i = 0; i < 12; i++) {
         const ang = i * Math.PI / 6 + now * 0.00025 + Math.sin(now * 0.0011 + i) * 0.08, sp = 0.07 + 0.05 * hash(i * 5), len = R * (0.75 + 0.35 * Math.sin(now * 0.0017 + i * 1.7));
         const gr = ctx.createRadialGradient(cx, cy, 0, cx, cy, len);
-        gr.addColorStop(0, "rgba(80,235,140,0.32)"); gr.addColorStop(0.5, "rgba(80,235,140,0.12)"); gr.addColorStop(1, "rgba(80,235,140,0)");
+        const rc = lightPage ? "40,200,105" : "80,235,140";
+        gr.addColorStop(0, `rgba(${rc},0.32)`); gr.addColorStop(0.5, `rgba(${rc},0.12)`); gr.addColorStop(1, `rgba(${rc},0)`);
         ctx.globalAlpha = a * pulse; ctx.fillStyle = gr;
         ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(ang - sp) * len * (w / Math.max(w, h)), cy + Math.sin(ang - sp) * len * (h / Math.max(w, h)) * 1.4);
         ctx.lineTo(cx + Math.cos(ang + sp) * len * (w / Math.max(w, h)), cy + Math.sin(ang + sp) * len * (h / Math.max(w, h)) * 1.4); ctx.fill();
       }
     }
+    // On a light page, a faint dark halo round it, so the light reads as light.
+    if (lightPage) { ctx.strokeStyle = "rgb(15,35,22)"; ctx.lineWidth = 16 * g; ctx.globalAlpha = a * 0.045; ctx.beginPath(); ctx.roundRect(r0.L, r0.T, w, h, r0.rad); ctx.stroke(); }
     // The lit area: a glow filling the target, brightest in its middle.
     ctx.save();
     ctx.beginPath(); ctx.roundRect(r0.L, r0.T, w, h, r0.rad); ctx.clip();
     ctx.translate(cx, cy); ctx.scale(w / 2, h / 2);
     const fill = ctx.createRadialGradient(0, 0, 0, 0, 0, 1.15);
-    fill.addColorStop(0, "rgba(170,255,200,0.55)"); fill.addColorStop(0.55, "rgba(70,225,130,0.34)"); fill.addColorStop(1, "rgba(30,190,95,0.22)");
+    if (lightPage) { fill.addColorStop(0, "rgba(120,240,165,0.6)"); fill.addColorStop(0.55, "rgba(40,200,105,0.4)"); fill.addColorStop(1, "rgba(20,165,80,0.32)"); }
+    else { fill.addColorStop(0, "rgba(170,255,200,0.55)"); fill.addColorStop(0.55, "rgba(70,225,130,0.34)"); fill.addColorStop(1, "rgba(30,190,95,0.22)"); }
     ctx.globalAlpha = a * pulse; ctx.fillStyle = fill; ctx.fillRect(-1.2, -1.2, 2.4, 2.4);
     ctx.restore();
     // A band of brighter light sweeping across it now and then.
@@ -908,7 +942,7 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     // The edge: a thin deep green, so it reads on white, in a soft green glow.
     ctx.strokeStyle = "rgb(60,220,110)"; ctx.lineWidth = 6 * g; ctx.globalAlpha = a * 0.18;
     ctx.beginPath(); ctx.roundRect(r0.L, r0.T, w, h, r0.rad); ctx.stroke();
-    ctx.strokeStyle = "rgb(10,120,55)"; ctx.lineWidth = 1.1 * g; ctx.globalAlpha = a * 0.7; ctx.stroke();
+    ctx.strokeStyle = lightPage ? "rgb(10,120,55)" : "rgb(150,255,190)"; ctx.lineWidth = 1.1 * g; ctx.globalAlpha = a * (lightPage ? 0.7 : 0.5); ctx.stroke();
     // Motes of light drifting up through it.
     for (let i = 0; i < Math.min(18, 5 + (w * h) / 900); i++) {
       const life = 1600, ph = hash(i * 7) * life, age = ((now + ph) % life) / life, cyc = Math.floor((now + ph) / life);
@@ -1043,7 +1077,11 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     let ext: Extent | null = grow(null, b.x + b.w / 2, b.y + b.h / 2, Math.max(b.w, b.h) / 2 + 30 * g);
     ctx.lineCap = "round"; ctx.lineJoin = "round";
     const fl = 0.7 + 0.3 * hash(tick * 3);
-    for (const [c, w, a] of [["rgb(90,170,255)", 10, 0.12], ["rgb(130,200,255)", 3.6, 0.5], ["rgb(15,60,160)", 2, 0.85], ["rgb(250,252,255)", 1, 1]] as const) {
+    // On a light page: a faint dark band under the current and deeper blues.
+    const layers: readonly (readonly [string, number, number])[] = lightPage
+      ? [["rgb(10,20,45)", 16, 0.07], ["rgb(40,115,235)", 10, 0.18], ["rgb(60,140,245)", 3.6, 0.6], ["rgb(10,45,140)", 2, 0.9], ["rgb(250,252,255)", 1, 1]]
+      : [["rgb(90,170,255)", 10, 0.12], ["rgb(130,200,255)", 3.6, 0.5], ["rgb(15,60,160)", 2, 0.85], ["rgb(250,252,255)", 1, 1]];
+    for (const [c, w, a] of layers) {
       ctx.strokeStyle = c; ctx.lineWidth = w * g; ctx.globalAlpha = A0 * a * fl;
       for (const p of paths) { ctx.beginPath(); p.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke(); }
     }
@@ -1051,7 +1089,9 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     // The orbs: a glow, a deep-blue rim, a white heart; swelling in a surge.
     for (const [j, [ox, oy]] of orbs.entries()) {
       const r = (3.2 + 0.6 * Math.sin(now * 0.009 + j * 2) + 3 * surge) * g, gr = ctx.createRadialGradient(ox, oy, 0, ox, oy, r * 3);
-      gr.addColorStop(0, "rgba(200,235,255,0.9)"); gr.addColorStop(0.35, "rgba(90,170,255,0.45)"); gr.addColorStop(1, "rgba(90,170,255,0)");
+      shade(ox, oy, r * 3.6, A0);
+      const oc = lightPage ? "50,125,240" : "90,170,255";
+      gr.addColorStop(0, "rgba(200,235,255,0.9)"); gr.addColorStop(0.35, `rgba(${oc},0.5)`); gr.addColorStop(1, `rgba(${oc},0)`);
       ctx.globalAlpha = A0; ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(ox, oy, r * 3, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = "rgb(15,60,160)"; ctx.beginPath(); ctx.arc(ox, oy, r, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = "rgb(250,252,255)"; ctx.beginPath(); ctx.arc(ox, oy, r * 0.72, 0, Math.PI * 2); ctx.fill();
@@ -1473,7 +1513,7 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       if (same(next, box) || (!next && !box)) return;
       if (next) {
         if (!same(next, last)) {
-          changedAt = win.performance.now() - lostMs; settledAt = Infinity; spawn = 0;
+          changedAt = win.performance.now() - lostMs; settledAt = Infinity; spawn = 0; readPage();
           // The liquid flies from where it is (mid-flight: from where it has got to) to the new box.
           if ((style === "magic" || style === "smoke" || style === "beam" || style === "blaze" || style === "bolt") && placed && last && alpha > 0.1) {
             const D = Math.hypot(next.x + next.w / 2 - last.x - last.w / 2, next.y + next.h / 2 - last.y - last.h / 2);
