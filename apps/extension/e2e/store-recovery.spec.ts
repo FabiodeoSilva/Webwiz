@@ -69,3 +69,29 @@ test("three failed writes: the game gives up on that operation, renews its claim
   await expect.poll(async () => (await workerState(serviceWorker)).held, { timeout: 10_000 }).not.toBeNull();
   expect(await triedWrites(serviceWorker)).toBe(4);
 });
+
+// The reviewer's case (triage follow-up, 12-30): one write fails, once. The game asks
+// the same operation again, which saves; a later operation saves too, with no reload;
+// and after a reload the Store holds exactly what was confirmed. Before R1 the failed
+// operation settled as expired and every later one was refused as a gap: this test
+// failed there.
+test("one failed write is asked again: it saves, a later stow saves, and a reload finds exactly that", async ({ context, serviceWorker }) => {
+  const page = await start(context, serviceWorker);
+  const ns = await nsOf(serviceWorker);
+  await failInventoryWrites(serviceWorker, 1);
+  expect(await gameCall(serviceWorker, TOASTER, "grabAt", await headingPoint(page))).not.toBeNull();
+  await expect.poll(async () => (await workerState(serviceWorker)).held, { timeout: 10_000 }).not.toBeNull();
+  const held = (await workerState(serviceWorker)).held!;
+  expect(await triedWrites(serviceWorker)).toBe(2); // the failure, then the same operation again
+  expect(await nsOf(serviceWorker)).toBe(ns); // no recovery was needed
+  // A later operation: I stows the held item in the bag.
+  await page.keyboard.press("KeyI");
+  await expect.poll(async () => (await workerState(serviceWorker)).inventory.items.map((i) => [i.id, i.held === true]), { timeout: 10_000 }).toEqual([[held.id, false]]);
+  // Reload, summon: the Store is what was confirmed, nothing more.
+  await page.reload();
+  await toggleGame(serviceWorker, TOASTER);
+  await expect.poll(async () => (await gameStatus(serviceWorker, TOASTER))?.wizard.ground, { timeout: 15_000 }).toBe("platform");
+  const after = await workerState(serviceWorker);
+  expect(after.inventory.items.map((i) => [i.id, i.held === true])).toEqual([[held.id, false]]);
+  expect(after.held).toBeNull();
+});
