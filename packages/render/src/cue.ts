@@ -8,7 +8,7 @@
 // from the page: the box comes in, pixels go out, never over the word itself.
 
 export type CueBox = { x: number; y: number; w: number; h: number };
-export const CUE_STYLES = ["all", "liquid", "fireflies", "pool", "fire", "drip"] as const;
+export const CUE_STYLES = ["liquid", "all", "fireflies", "pool", "fire", "drip"] as const;
 export type CueStyle = typeof CUE_STYLES[number];
 
 type Rgb = readonly [number, number, number];
@@ -156,7 +156,7 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
   const ctx = el.getContext("2d");
   const field = createField(doc);
   const still = () => win.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-  let style: CueStyle = opts.style ?? "all";
+  let style: CueStyle = opts.style ?? "liquid";
   let box: CueBox | null = null, last: CueBox | null = null, changedAt = 0;
   let raf = 0, prev = 0, alpha = 0;
   /** The page's frame gap, smoothed; whether it is loaded; frames since the last draw; a change to draw. */

@@ -1,7 +1,7 @@
 // The outline (extension doc, Section 5.11; ADR-024, decision 2): one clear cue over what
 // a grab would take, in the document layer, so it scrolls with the page. One element (a
 // canvas, `cue.ts`), made once. Its look is one of the owner's six (the boxed outline was
-// jarring after playtesting B2); "all" by default, and playtest builds can switch it.
+// jarring after playtesting B2); the iridescent liquid by default (owner, 2026-12-30), and playtest builds can switch it.
 import { createCue, type CueStyle } from "./cue.js";
 import type { DocumentLayer } from "./document-layer.js";
 
