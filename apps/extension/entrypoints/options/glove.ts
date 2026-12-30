@@ -91,7 +91,7 @@ export const mountGlove = (ui: HTMLElement, d: GloveDeps) => {
   head.append(title, fold);
   const body = document.createElement("div");
   body.className = "hint-body";
-  for (const k of ["labGloveHintGrab", "labGloveHintFlag", "labGloveHintMeh", "labGloveHintPin", "labGloveHintGestures", "labGloveHintTime", "labGloveHintSoon"]) {
+  for (const k of ["labGloveHintGrab", "labGloveHintFlag", "labGloveHintMeh", "labGloveHintPin", "labGloveHintGestures", "labGloveHintTime", "labGloveHintCut"]) {
     const p = document.createElement("p");
     p.textContent = t(k);
     body.append(p);
@@ -460,13 +460,18 @@ export const mountGlove = (ui: HTMLElement, d: GloveDeps) => {
     }
     if (carried) return; // a carry, not a gesture
     const g = readGesture(points);
-    if (!g) return;
-    if (g.kind === "circle") { plant(g.centre.x, g.centre.y, e.shiftKey ? "meh" : "bug"); return; }
-    if (g.dir === "right" && scaleNow() === 0) { step(); say(t("labGestureStep"), e.clientX, e.clientY); return; }
-    if (g.dir === "left" || g.dir === "right") {
+    if (g?.kind === "circle") { plant(g.centre.x, g.centre.y, e.shiftKey ? "meh" : "bug"); return; }
+    if (g?.kind === "swipe" && g.dir === "right" && scaleNow() === 0) { step(); say(t("labGestureStep"), e.clientX, e.clientY); return; }
+    if (g?.kind === "swipe" && (g.dir === "left" || g.dir === "right")) {
       setScale(nextScale(SCALES, scaleNow(), g.dir));
       say(scaleNow() === 0 ? t("labGestureStopped") : `${SCALE_TEXT[scaleNow()] ?? scaleNow()} ×`, e.clientX, e.clientY);
+      return;
     }
+    // Any other stroke is a cut (G3): a blade across the text it crosses. A level swipe never
+    // crosses a bond (they run along the line), so time's swipes and cuts don't meet.
+    const cut = d.game()?.gloveCut?.(points.map((q) => ({ x: q.x + scrollX, y: q.y + scrollY })));
+    if (cut?.refused) say(t("labGestureCutRefused"), e.clientX, e.clientY);
+    else if (cut && cut.cut > 0) say(t("labGestureCut"), e.clientX, e.clientY);
   };
   window.addEventListener("pointerup", (e) => { document.documentElement.classList.remove("glove-pressing"); finishStroke(e); }, { capture: true });
   window.addEventListener("pointercancel", () => {

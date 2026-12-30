@@ -952,6 +952,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         gloveTake: (x: number, y: number) => props.glove?.take(x, y) ?? "none",
         gloveTo: (x: number, y: number) => props.glove?.to(x, y),
         gloveLetGo: () => props.glove?.letGo(),
+        gloveCut: (path: readonly { x: number; y: number }[]) => props.glove?.cut(path) ?? { cut: 0, refused: false },
         gloveHeld: () => props.glove?.held() ?? null,
         stepFrame: () => { play.stepFrame(); targeting.stepCue(1000 / 60); reactions.step(1000 / 60); },
         jayAngles: () => { const a = jay.look.angles(); return a && jay.frame ? { ...a, motion: jay.frame.motion } : null; },

@@ -21,6 +21,20 @@ export type GloveTake = "held" | "asking" | "refused" | "none";
 export const installGloveHand = (host: Host, o: PropsOptions, room: RoomAuthority) => {
   let held: Prop | null = null;
   let asking: Prop | null = null;
+  /** Pulling on attached text (G3, a peel) until it comes off; then it's held like a piece. */
+  let tugging = false;
+  /** Once a tug has peeled its text, the glove holds that body: take it as the held piece. */
+  const peeled = () => {
+    if (!tugging) return;
+    const id = host.physics?.glove?.held() ?? null;
+    if (id === null) return;
+    const p = [...host.props.values()].find((q) => q.body === id);
+    if (!p) return; // its piece arrives with the step's events
+    tugging = false;
+    held = p;
+    p.gloved = true;
+    p.phase = "flying";
+  };
   const at = (x: number, y: number): Prop | undefined => {
     const near = new Set(host.geometry.bodiesIn({ x: x - 2, y: y - 2, w: 4, h: 4 }));
     for (const p of host.props.values()) {
@@ -41,9 +55,13 @@ export const installGloveHand = (host: Host, o: PropsOptions, room: RoomAuthorit
   return {
     /** Take what's at a document point: held now (a piece), asked of the room (a prop), refused, or nothing there. */
     take: (x: number, y: number): GloveTake => {
-      if (held || asking || !host.physics?.glove) return "none";
+      if (held || asking || tugging || !host.physics?.glove) return "none";
       const p = at(x, y);
-      if (!p) return "none";
+      if (!p) {
+        // Attached text (G3): the glove pulls on it, and peels it off once the pull beats what holds it.
+        if (host.physics.glove.tug(x, y, gloveForceN(o.gravityPx))) { tugging = true; return "held"; }
+        return "none";
+      }
       if (p.piece) return grip(p, x, y) ? "held" : "none";
       asking = p;
       void room.grab({ obj: p.obj, t: Math.max(0, o.now()) }).then((res) => {
@@ -57,10 +75,19 @@ export const installGloveHand = (host: Host, o: PropsOptions, room: RoomAuthorit
       return "asking";
     },
     /** Where the glove pulls to (document px): the joint takes it at the next step. */
-    to: (x: number, y: number) => { if (held) host.physics?.glove?.target(x, y); },
+    to: (x: number, y: number) => { peeled(); if (held || tugging) host.physics?.glove?.target(x, y); },
+    /**
+     * A cut (G3): the stroke, document px, is a blade load on every bond of text it crosses. The
+     * halves of a word on the page stay on it; a loose piece splits. Refused when it would free
+     * more than there's room for.
+     */
+    cut: (path: readonly { x: number; y: number }[]): { cut: number; refused: boolean } =>
+      host.physics?.glove?.cut(path, host.gate()) ?? { cut: 0, refused: false },
     /** Let go: a piece at once; a prop once the room has its throw. */
     letGo: () => {
       asking = null;
+      peeled();
+      if (tugging) { tugging = false; host.physics?.glove?.release(); return; } // never came off
       const p = held;
       if (!p || !host.physics?.glove) return;
       held = null;
@@ -79,6 +106,6 @@ export const installGloveHand = (host: Host, o: PropsOptions, room: RoomAuthorit
       void room.throw(msg).then(done, done);
     },
     /** What the glove holds: its object, or null. */
-    held: () => (held && host.live(held) ? held.obj : null),
+    held: () => { peeled(); return held && host.live(held) ? held.obj : null; },
   };
 };

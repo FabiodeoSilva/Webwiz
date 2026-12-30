@@ -657,6 +657,66 @@ test("the lab's glove as a hand (G2): a press takes what's loose, the drag carri
   expect(await held()).toBeNull();
 });
 
+test("the lab's glove cuts (G3): a stroke across a word cuts it where it crosses, its halves stay on the page, and a hard pull peels one off", async ({ context, serviceWorker }) => {
+  test.setTimeout(90_000);
+  type G = import("../lib/game-instance").GameInstance;
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const status = () => page.evaluate(() => (globalThis as unknown as { __webwizGame?: G }).__webwizGame?.status() ?? null);
+  const held = () => page.evaluate(() => (globalThis as unknown as { __webwizGame?: G }).__webwizGame?.gloveHeld?.() ?? null);
+  await page.goto(`chrome-extension://${new URL(serviceWorker.url()).host}/options.html?chamber=words`);
+  await expect.poll(async () => { const s = await status(); return !!s && s.scan.total > 0 && s.scan.scanned === s.scan.total && s.props.pieces.live > 0; }, { timeout: 15_000 }).toBe(true);
+  // The camera eases in at the start: wait until the page stops scrolling, then read in page px.
+  let lastScroll = -1;
+  await expect.poll(async () => { const x = await page.evaluate(() => scrollX); const still = x === lastScroll; lastScroll = x; return still; }, { timeout: 10_000, intervals: [250] }).toBe(true);
+  // The word he starts beside in the Words room (three letters, one compound, two bonds): its letters' boxes, page px.
+  const w = (await status())!.wizard;
+  const word = await page.evaluate(({ x, y }) => {
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let best: { d: number; chars: { l: number; r: number; t: number; b: number }[] } | null = null;
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const text = n.textContent ?? "";
+      for (const m of text.matchAll(/[A-Za-z]{3,}/g)) {
+        const chars = [...m[0]].map((_, i) => { const r = document.createRange(); r.setStart(n, m.index! + i); r.setEnd(n, m.index! + i + 1); const b = r.getBoundingClientRect(); return { l: b.left + scrollX, r: b.right + scrollX, t: b.top + scrollY, b: b.bottom + scrollY }; });
+        const c = chars[0]!;
+        if (c.r - c.l < 3 || c.t < scrollY || c.b > scrollY + innerHeight) continue;
+        // In the live zone round his centre (zoneHalfW 260, zoneHalfH 120).
+        const last = chars[chars.length - 1]!;
+        const dx = (c.l + last.r) / 2 - (x + 27), dy = (c.t + c.b) / 2 - (y + 22);
+        const d = Math.hypot(dx, dy);
+        if (Math.abs(dx) < 240 && Math.abs(dy) < 110 && (!best || d < best.d)) best = { d, chars };
+      }
+    }
+    return best?.chars ?? null;
+  }, { x: w.x, y: w.y });
+  expect(word, "a word near him").not.toBeNull();
+  const [c0, c1] = word!;
+  await page.keyboard.press("g"); // the glove on
+  const scroll = await page.evaluate(() => ({ x: scrollX, y: scrollY }));
+  const view = (x: number, y: number) => ({ x: x - scroll.x, y: y - scroll.y });
+  const cut0 = (await status())!.props.pieces.cut;
+  // A stroke down between its first and second letters, from above the line (off the text: a press on text tugs it).
+  const gap = (c0!.r + c1!.l) / 2;
+  const top = view(gap, c0!.t - 24);
+  await page.mouse.move(top.x, top.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) await page.mouse.move(top.x + i * 0.5, top.y + i * ((c0!.b - c0!.t + 40) / 8));
+  await page.mouse.up();
+  await expect.poll(async () => (await status())!.props.pieces.cut, { timeout: 3000 }).toBeGreaterThan(cut0);
+  // Its halves stay on the page (L3): the glove holds nothing.
+  expect(await held()).toBeNull();
+  // A press on the first letter, now a half of its own, and a hard pull up: it peels off, and the glove holds it.
+  const freed0 = (await status())!.props.pieces.freed;
+  const from = view((c0!.l + c0!.r) / 2, (c0!.t + c0!.b) / 2);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) await page.mouse.move(from.x, from.y - i * 25);
+  await expect.poll(held, { timeout: 4000 }).not.toBeNull();
+  expect((await status())!.props.pieces.freed).toBeGreaterThan(freed0);
+  await page.mouse.up();
+  await expect.poll(held, { timeout: 3000 }).toBeNull();
+});
+
 // Readings part 4 (owner, 2026-12-29): the instruments read their own targets, in the real lab.
 test("readings part 4: the fastest letter in 04; the solver and the frame's time at the lowest frame rate; the cap in the stats", async ({ context, serviceWorker }, info) => {
   test.setTimeout(90_000);
