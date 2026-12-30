@@ -875,42 +875,52 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     return ext;
   };
   /**
-   * Blaze: a ribbon of fire running round the target; flames lick up off it, tallest at its head
-   * and dying down toward its tail, each an orange-red tongue round a yellow one round a white-hot
-   * one, flickering; and embers rise off it and fade.
+   * Blaze (owner, 2026-12-30: the first try "does not look real ... I don't want fires to look like
+   * sprites"): real-looking fire left along the ribbon's path. Flame is many soft glows, each born
+   * where the ribbon's head was, rising in a wavering column, shrinking, and cooling as it goes:
+   * white-yellow, then yellow, orange, red, and gone. Young glows are drawn last, so the hot core
+   * sits on top of the cooler licks. Each glow's life is worked out from the time alone (no state).
    */
+  const FIRE: readonly Rgb[] = [[255, 244, 200], [255, 200, 70], [250, 130, 30], [215, 60, 20], [150, 30, 15]];
+  const fireSprites: (HTMLCanvasElement | null)[] = [];
+  const fireSprite = (i: number): HTMLCanvasElement | null => {
+    if (fireSprites[i] !== undefined) return fireSprites[i]!;
+    const cv = doc.createElement("canvas"), c = cv.getContext("2d"), S = 32, [r, g, b] = FIRE[i]!;
+    if (!c) return (fireSprites[i] = null);
+    cv.width = S; cv.height = S;
+    const gr = c.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+    gr.addColorStop(0, `rgba(${r},${g},${b},1)`); gr.addColorStop(0.4, `rgba(${r},${g},${b},0.55)`); gr.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    c.fillStyle = gr; c.fillRect(0, 0, S, S);
+    return (fireSprites[i] = cv);
+  };
   const drawBlaze = (t: number, b: CueBox, sz: number, quiet: boolean): Extent | null => {
     if (!ctx) return null;
-    const g = Math.sqrt(sz), A0 = ctx.globalAlpha, now = quiet ? 0 : t, n = 34, pts = ribbonPts(now, b, sz, 0, n, 22);
+    const g = Math.sqrt(sz), A0 = ctx.globalAlpha, now = quiet ? 0 : t, g0 = ring(b, 7 + 3 * sz, sz);
+    const M = Math.round(Math.min(320, 150 + g0.per / 3)), LIFE = 700, H = 40 * g;
     let ext: Extent | null = null;
-    // The ribbon itself, a glowing band of embers.
-    ctx.lineCap = "round"; ctx.lineJoin = "round";
-    for (const [c, w, a] of [["rgb(230,80,20)", 4.5, 0.5], ["rgb(255,190,60)", 2, 0.9]] as const) {
-      ctx.strokeStyle = c;
-      for (let k = 1; k <= n; k++) { const tap = (1 - k / n) ** 0.7; ctx.globalAlpha = A0 * a * tap; ctx.lineWidth = w * g * (0.4 + 0.6 * tap); ctx.beginPath(); ctx.moveTo(pts[k - 1]![0], pts[k - 1]![1]); ctx.lineTo(pts[k]![0], pts[k]![1]); ctx.stroke(); }
+    // Oldest first, so the young, hot glows are on top.
+    const order: { x: number; y: number; r: number; age: number }[] = [];
+    for (let e = 0; e < M; e++) {
+      const life = LIFE * (0.7 + 0.6 * hash(e * 7)), ph = hash(e * 3) * life, cyc = Math.floor((now + ph) / life), age = ((now + ph) % life) / life;
+      // The fire burns along the stretch of path the head crossed in the last second, each glow rising
+      // straight up from its own spot on it, and dies down toward the tail.
+      const born = now - age * life, sd = hash(cyc * 31 + e), back = hash(cyc * 23 + e * 5) ** 1.3 * 1000, [bx, by] = loopAt(born * 0.6 - back, g0, sz, 0), tail = 1 - back / 1000;
+      const jx = (sd - 0.5) * 6 * g, jy = (hash(cyc * 17 + e) - 0.5) * 3 * g;
+      // Rising faster as it goes, swaying side to side in a wave that runs up the flame.
+      // Glows born close together sway together, so the fire gathers into tongues that lick upward.
+      const rise = (age ** 1.25) * H * (0.6 + 0.7 * hash(e * 11)) * (0.4 + 0.6 * tail), sway = Math.sin(now * 0.008 - age * 4 + born * 0.006) * 4 * g * age + Math.sin(now * 0.023 + e * 3) * 0.7 * g * age;
+      // Small and white-hot at its root, fullest in the orange body, thin at the red tip.
+      const r = (3.6 + 3 * hash(e * 5)) * g * (0.45 + 1.1 * Math.sin(Math.PI * Math.min(1, age * 1.3)) ** 0.7) * (0.35 + 0.65 * tail);
+      order.push({ x: bx + jx + sway, y: by + jy - rise, r, age });
     }
-    const tongue = (x: number, y: number, w: number, h: number, sway: number, c: string, a: number) => {
-      ctx.globalAlpha = a; ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(x - w, y);
-      ctx.bezierCurveTo(x - w, y - h * 0.45, x + sway * 0.5 - w * 0.3, y - h * 0.7, x + sway, y - h);
-      ctx.bezierCurveTo(x + sway * 0.5 + w * 0.3, y - h * 0.7, x + w, y - h * 0.45, x + w, y);
-      ctx.arc(x, y, w, 0, Math.PI); ctx.fill();
-    };
-    // Flames, every other trail point, back to front so the head's are on top.
-    for (let k = n - 1; k >= 0; k -= 2) {
-      const [x, y] = pts[k]!, u = k / n, life = (1 - u) ** 1.2, fk = quiet ? 0.7 : 0.6 + 0.4 * Math.sin(now * 0.017 + k * 1.9) * Math.sin(now * 0.011 + k);
-      const h = (7 + 9 * life) * g * fk * life + 2 * g, w = (2.2 + 1.6 * life) * g, sway = (quiet ? 0 : Math.sin(now * 0.006 + k * 0.8)) * 2.5 * g;
-      tongue(x, y, w, h, sway, "rgb(225,70,20)", A0 * 0.85 * life);
-      tongue(x, y, w * 0.68, h * 0.72, sway * 0.8, "rgb(255,170,40)", A0 * 0.95 * life);
-      tongue(x, y, w * 0.35, h * 0.4, sway * 0.5, "rgb(255,245,200)", A0 * life);
-      ext = grow(ext, x, y - h / 2, h / 2 + w + 2);
-    }
-    // Embers: each born at a trail point, rising and fading over 900 ms; worked out from the time.
-    if (!quiet) for (let e = 0; e < 10; e++) {
-      const per = 900, ph = e * 91, born = Math.floor((now + ph) / per), age = ((now + ph) % per) / per, k = Math.floor(hash(born * 13 + e) * n * 0.6);
-      const [x, y] = pts[k]!, ex = x + (hash(born + e * 3) - 0.5) * 12 * g + Math.sin(age * 9 + e) * 2 * g, ey = y - age * 30 * g;
-      ctx.globalAlpha = A0 * (1 - age) * 0.9; ctx.fillStyle = age < 0.4 ? "rgb(255,210,90)" : "rgb(235,100,30)";
-      ctx.beginPath(); ctx.arc(ex, ey, (1.3 - age) * g, 0, Math.PI * 2); ctx.fill();
-      ext = grow(ext, ex, ey, 3 * g);
+    order.sort((p, q) => q.age - p.age);
+    for (const p of order) {
+      const k = p.age < 0.12 ? 0 : p.age < 0.32 ? 1 : p.age < 0.58 ? 2 : p.age < 0.82 ? 3 : 4, img = fireSprite(k);
+      if (!img || p.r < 0.4) continue;
+      // Each glow tall and narrow, as flame is; fading as it cools.
+      ctx.globalAlpha = A0 * Math.min(1, 0.4 + p.age * 6) * (1 - p.age) ** 1.4 * 0.75;
+      ctx.drawImage(img, p.x - p.r * 0.75, p.y - p.r * 2, p.r * 1.5, p.r * 3.2);
+      ext = grow(ext, p.x, p.y, p.r * 1.3);
     }
     ctx.globalAlpha = A0;
     return ext;
