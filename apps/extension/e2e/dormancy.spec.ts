@@ -3,6 +3,7 @@
 // dismiss with dormant matter restores the page byte for byte (D8).
 import type { BrowserContext, Page, Worker } from "@playwright/test";
 import { articleUrl, expect, gameCall, gameStatus, pageLooks, serialize, test, toggleGame, WIZARD } from "./fixtures";
+import type { TxRecord } from "../lib/props/transactions";
 
 const URL = articleUrl("Toaster");
 const SOURCE_ID = "dormancy-source";
@@ -115,12 +116,25 @@ test("B5b: past the dormant-atom cap, the oldest dormant words go home first, an
   test.setTimeout(120_000);
   const { page, pristine, away } = await broken(context, sw, async () => { await gameCall(sw, URL, "setDormantCap", 1); });
   const hiddenBefore = (await hidden(page)).length;
+  // A piece still hung from its line by a hinge never goes dormant (it rests on the page,
+  // not on anything of its own), and how many come loose depends on the strike. Past the
+  // cap means more free words than the cap: one, or none when only one word is free.
+  const free = (await gameStatus(sw, URL))!.props.props.filter((q) => q.atoms > 0 && !q.hinged).reduce((n, q) => n + q.atoms, 0);
+  expect(free, "a free broken word").toBeGreaterThan(0);
+  const cap = Math.min(1, free - 1);
+  await gameCall(sw, URL, "setDormantCap", cap);
   await gameCall(sw, URL, "placeWizard", away);
-  await expect.poll(async () => (await gameStatus(sw, URL))!.props.dormancy.dormant, { timeout: 15_000 }).toBeGreaterThan(0);
-  // Going home takes its own time (slower on a busy machine): wait for it, then check what stays.
-  await expect.poll(async () => (await gameStatus(sw, URL))!.props.dormancy.dormantAtoms, { timeout: 15_000 }).toBeLessThanOrEqual(1);
-  // Words went home: fewer ranges hidden than were broken, and one drawn view per range still hidden.
-  await expect.poll(async () => (await hidden(page)).length, { timeout: 15_000 }).toBeLessThan(hiddenBefore);
+  // Wait for the outcome, not the steps to it: falling asleep and going home both take
+  // game time, slower on a busy machine, and at a cap of one a word can sleep and go
+  // home between two reads (so "some dormant" may never be seen), or the others can
+  // still be settling when only one sleeps (under the cap, so nothing goes home yet).
+  // The cap sent words home (its own restores), fewer ranges are hidden than were
+  // broken, and what's dormant is within the cap.
+  const wentHome = async () => (await gameCall<TxRecord[]>(sw, URL, "transactions")).some((r) => r.tx === "restore" && r.via === "cap" && r.outcome === "commit");
+  await expect
+    .poll(async () => (await wentHome()) && (await hidden(page)).length < hiddenBefore && (await gameStatus(sw, URL))!.props.dormancy.dormantAtoms <= cap, { timeout: 45_000 })
+    .toBe(true);
+  // One drawn view per range still hidden.
   expect(await drawnWords(context, page)).toEqual(await hidden(page));
   await toggleGame(sw, URL);
   await expect.poll(() => gameStatus(sw, URL)).toBeNull();

@@ -32,12 +32,15 @@ Only the body changes; the matter graph and the source ledger don't (I1, I3). Go
 
 Because sleeping bodies have zero velocity, no motion is lost.
 
+*Amended (architect, 2026-12-29): hanging words.* A word hanging by its hinge (P2 B2) goes dormant like any other body, once it has stopped swinging: it has slept for `dormantAfterMs`, so its spin is zero. Its hinge is a support from attached matter, so the island doesn't support anything outside it. A hinge never bars an island from going dormant.
+
 **3. The dormant record, one per island.** It holds:
 
 - for each atom: its matter key, material id, and bond and attachment state;
 - for each body: its pose (x, y, angle) and the matter keys of its atoms;
 - the support relations: which matter key rests on which, keyed by matter, never by body id;
-- the island's bounding box.
+- the island's bounding box;
+- for each hinged body *(amended 2026-12-29)*: the hinge's anchor (the matter key of the attachment it hangs from, plus its point in the body's frame), its reference angle (the angle at which the word first hung, which the ±170° stop is measured from), and its remaining strength. About 24 bytes per hinge. There is no new matter state: the attachment stays cracked as it was.
 
 Target size: ≤ 64 bytes per atom plus 32 per body, in typed arrays with no per-atom objects.
 
@@ -56,6 +59,8 @@ Target size: ≤ 64 bytes per atom plus 32 per body, in typed arrays with no per
 - a layout change touches the source region of any of its atoms (L7 reconciliation).
 
 The whole island wakes, bottom-up in support order. Bodies are rebuilt at the recorded poses with zero velocity, and every touching pair starts with zero penetration. Each body is created only after the bodies it rests on exist, so stacks don't pop.
+
+*Amended (2026-12-29):* a hinged body is rebuilt, then its hinge is re-made at the recorded anchor, reference angle, limits and strength before the island's first awake step. It wakes hanging from the same point, at the same angle. If L7 reconciliation can't resolve the anchor's matter key, the word restores, as it would awake.
 
 **7. Restoration is unchanged.** Dismissing, leaving the page and an incompatible layout restore dormant matter exactly as they restore active matter. The no-trap invariant (I6) is checked against the island's box.
 
@@ -80,12 +85,18 @@ The whole island wakes, bottom-up in support order. Bodies are rebuilt at the re
 - **D7** Layout change: dormant matter whose source changed is reconciled under L7, with no stale geometry (I8).
 - **D8** Dismissing with dormant matter leaves the page byte-identical (I9, browser).
 - **D9** The fuzzer covers dormancy and waking in Layers 1 and 3.
+- **D10** *(2026-12-29)* A hanging word left alone goes dormant within `dormantAfterMs` of its swing stopping: the body count drops by its bodies, and the drawn atoms are unchanged.
+- **D11** *(2026-12-29)* Waking a hanging word: same pivot (within 0.5 px), same angle (within 0.5°), and no pop (the D3 bound). The ±170° stop still holds after waking, and its strength is unchanged.
+- **D12** *(2026-12-29)* A word resting on a hanging word goes dormant and wakes with it, in support order.
+- **D13** *(2026-12-29)* At either cap, a dormant hanging word is reclaimed like any dormant island (rule 5), and restores whole.
 
 ## Consequences
 
 **Easier:** damage piles up without a frame cost, the body cap stops being felt, and the strike that triggers reclamation becomes rare.
 
 **Harder:** one more state per island, the records, and waking order.
+
+**Hanging words (2026-12-29):** the alternatives were letting the hinge give way after a rest (rejected: the page would change with nobody acting on it), and keeping hanging words always active (rejected: they would hold bodies against the 150 cap forever, escape reclamation, and keep their neighbours awake).
 
 **Revisit:** the dormant cap after the playtest, and whether dormant matter outside the viewport needs drawing at all.
 
