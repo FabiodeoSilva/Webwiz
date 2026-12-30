@@ -90,6 +90,29 @@ If `M` is more than `strainFactor × pushMassKg`, the body doesn't move. Jay sto
 
 The owner tunes them by playing. Starting values: `jayMassKg` 70, `pushMassKg` 32 (the current full-throw mass), `strainFactor` 3, `supportSpeed` 30 px/s.
 
+**10. Heavy props (architect, 2026-12-29, owner playtest 12-30).** A heavy prop changes how Jay moves, how he throws it, and what it does when it lands. Every number is data in `packages/content`.
+
+- **Carrying.** The controller takes the held mass as an input, so it stays pure.
+  - Up to `pushMassKg` (32 kg), nothing changes, so light words feel as now.
+  - From there to the 96 kg carry limit, run speed falls linearly to 60% and jump height to 75%. These are floors, so he's never stuck. Putting the prop down (R) restores him at once.
+  - The push lean shows the load.
+  - His weight on a support (point 5) becomes `jayMassKg` plus the held mass, so a ledge that holds Jay may crack under Jay and the E.
+- **Throwing.** The equal-energy rule leaves preview and applies to every prop in `p1`: launch speed × min(1, √(32 kg / mass)). The content name becomes `throwFactor`. Above 32 kg, a heavier prop leaves slower and lands closer, with more momentum. The code moves out of the preview guard, so no `ww-preview-*` marker may remain for it.
+- **Breaking on impact.** A thrown or falling loose prop takes its own contact load. It splits by L3's existing cohesion rule (`cohesionSpeed` × the lighter part's mass × the lower height), one split per compound per step, at its own boundaries. There is no new threshold and no scripted break.
+  - The same impulse acts on both sides (L4, `m_eff`), so a hit on something light or soft breaks little on either.
+  - Putting a prop down is a placement, not a fall.
+  - L8's counts apply unchanged. A split refused for capacity resolves as solid, and nothing heals to make room.
+- **Tests:**
+  - A held 96 kg prop slows him to the floors and no lower.
+  - A 2 kg word changes nothing.
+  - Support load includes the held mass.
+  - Throw energy is equal above 32 kg.
+  - STONE thrown end-on at a wall splits it, while putting it down and a flat fall from carry height don't.
+  - Mirrored throws give mirrored results.
+  - The frame budget holds.
+  - Planted: dropping the held-mass input fails the first test; equal speed for every mass fails the energy test.
+  - If a test needs `cohesionSpeed` changed, report the number instead of changing it: every loose compound uses it.
+
 ## Options considered
 
 | Option | Feel | One contact model | Cost | Verdict |
