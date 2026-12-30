@@ -267,7 +267,7 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
   let flight: { from: CueBox; to: CueBox; start: number; dur: number; arc: number; spin: number } | null = null, flightSide = 1;
   /** Where the field was last drawn, so the canvas keeps all of it (a letter's liquid reaches past its box). */
   let extent: Extent | null = null;
-  const reset = () => { hop = null; swirls = []; nextTwister = 0; flowPrev = null; flowV = [0, 0]; flowLog = []; drift = []; trailOf = []; rpuffs = []; rpuffDue = 0; reddies = []; reddyDue = 0; bits = []; popFor = null; nextRain = 0; trails.clear(); placed = false; rim = []; sparks = []; drops = []; blobs = []; flies = []; pool = 0; settledAt = Infinity; flight = null; extent = null; };
+  const reset = () => { hop = null; hops = []; swirls = []; nextTwister = 0; flowPrev = null; flowV = [0, 0]; flowLog = []; drift = []; trailOf = []; rpuffs = []; rpuffDue = 0; reddies = []; reddyDue = 0; bits = []; popFor = null; nextRain = 0; trails.clear(); placed = false; rim = []; sparks = []; drops = []; blobs = []; flies = []; pool = 0; settledAt = Infinity; flight = null; extent = null; };
   const place = (b: CueBox) => {
     const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
     for (const p of [...blobs, ...flies]) { p.x = cx; p.y = cy; p.vx = p.vy = 0; }
@@ -857,6 +857,11 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       const vort = Math.max(0, Math.sin(now * 0.00055 + 0.6)) ** 2, th = u * 15 - now * 0.0045, vr = vort * u * u * 11 * g;
       const curl = Math.sin(u * 8 + now * 0.002) * 4 * g * u;
       let x = hx + fx / fl * run - fy / fl * curl + Math.cos(th) * vr, y = hy + fy / fl * run * 0.6 + fx / fl * curl + Math.sin(th) * vr;
+      // Chaos (owner, 2026-12-30: "more chaos, more volume ... not one single file"): the older the
+      // smoke, the more it has wandered off its path on churning air, so the body spreads and breaks.
+      const ch = u ** 1.2 * 22 * g, bt = now - k * D;
+      x += (Math.sin(bt * 0.0017 + k * 0.37) + 0.6 * Math.sin(bt * 0.0041 + k * 1.3)) * ch;
+      y += (Math.sin(bt * 0.0013 + k * 0.29 + 2) + 0.6 * Math.sin(bt * 0.0037 + k * 0.9)) * ch * 0.7;
       // Wound round any swirl it passes: older smoke has been turned longer.
       if (!quiet) for (const w of swirls) { const om = swirlAt(w, x, y, now); if (om) { const an = om * 180 * (0.4 + u), dx = x - w.x, dy = y - w.y, c = Math.cos(an), sn = Math.sin(an); x = w.x + dx * c - dy * sn; y = w.y + dx * sn + dy * c; } }
       // Fluffy, not sleek (owner, 2026-12-30): the trail swells and pinches into billows as it goes.
@@ -864,13 +869,17 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       // concentrated ... the body progressively more voluminous"): thin and dense at the head, the
       // billows growing as it goes back, so the body swells into volume before the tail thins away.
       const bil = 1 + u * (-0.4 + 0.8 * (0.5 + 0.5 * Math.sin(k * 0.8 - now * 0.003)) * (0.5 + 0.5 * Math.sin(k * 0.31 + now * 0.0011 + 1)) * 1.6);
-      const r = (2.2 + 24 * u ** 1.25) * g * bil, al = Math.min(1, u * 14) * (1 - u) ** 1.1 * (1.5 - 0.7 * u);
+      const r = (3.4 + 24 * u ** 1.25) * g * bil, al = Math.min(1, u * 14) * (1 - u) ** 1.1 * (1.5 - 0.7 * u);
       if (k > 0 && al > 0.01) {
         const L = Math.hypot(x - px, y - py), n = Math.max(1, Math.ceil(L / (r * 0.35)));
         for (let i = 1; i <= n; i++) { const e = i / n; puff(px + (x - px) * e, py + (y - py) * e, r, al * 0.26); }
-        // Billows bulging off its sides.
         // Billows bulging off its sides, more and bigger down the body.
-        if (k % 2 === 0 && u > 0.15) for (const sd of [-1, 1]) { const o = r * (0.5 + 0.5 * hash(k * 7 + sd)) * u * 1.4, ox = -fy / fl * o * sd, oy = fx / fl * o * sd; puff(x + ox, y + oy, r * (0.55 + 0.45 * hash(k * 3 + sd)), al * 0.3); }
+        if (k % 2 === 0 && u > 0.12) for (const sd of [-1, 1]) { const o = r * (0.6 + 0.6 * hash(k * 7 + sd)) * u * 1.8, ox = -fy / fl * o * sd, oy = fx / fl * o * sd; puff(x + ox, y + oy, r * (0.6 + 0.5 * hash(k * 3 + sd)), al * 0.32); }
+        // Loose clumps round the body, each drifting on its own: a cloud, not a tube.
+        if (k % 3 === 1 && u > 0.2) for (let q = 0; q < 2; q++) {
+          const h1 = hash(k * 13 + q), h2 = hash(k * 17 + q * 5), an = h1 * 6.283 + now * 0.0006 * (h2 - 0.5), o = r * (1 + 1.4 * h2) * u;
+          puff(x + Math.cos(an) * o, y + Math.sin(an) * o * 0.8, r * (0.5 + 0.6 * h1), al * 0.22);
+        }
       }
       px = x; py = y;
     }
@@ -886,7 +895,14 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
    * one's after it, and between them (blended, on an arc) during it; so the head flies across first
    * and the rest of the ribbon streams after it.
    */
-  let hop: { from: CueBox; start: number; dur: number; arc: number } | null = null;
+  type Hop = { from: CueBox; start: number; dur: number; arc: number };
+  let hop: Hop | null = null;
+  /**
+   * Every recent hop, oldest first (owner, 2026-12-30: "no transition whatsoever"): a new target
+   * picked while a hop is still under way starts from where the cue has got to, not from the old
+   * word, and the trail behind it keeps the way it really came.
+   */
+  let hops: Hop[] = [];
   /**
    * Swirls (owner, 2026-12-30: "more twirls, more vortexes ... even tornadoes ... if there's a very
    * sudden movement"): a vortex is left in the wake of every jump to a new target, at the old target
@@ -928,10 +944,14 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     return flowLog.length ? [flowLog[0]!.x, flowLog[0]!.y] : [0, -1];
   };
   const along = (t: number, b: CueBox, at: (bx: CueBox, tt: number) => [number, number]): [number, number] => {
-    if (!hop || t >= hop.start + hop.dur) return at(b, t);
-    if (t <= hop.start) return at(hop.from, t);
-    const e = smooth5((t - hop.start) / hop.dur), [x0, y0] = at(hop.from, t), [x1, y1] = at(b, t);
-    return [x0 + (x1 - x0) * e, y0 + (y1 - y0) * e - Math.sin(Math.PI * e) * hop.arc];
+    const posAt = (tt: number, i: number, to: CueBox): [number, number] => {
+      const h = hops[i];
+      if (!h || tt >= h.start + h.dur) return at(to, tt);
+      if (tt <= h.start) return posAt(tt, i - 1, h.from);
+      const e = smooth5((tt - h.start) / h.dur), [x0, y0] = posAt(tt, i - 1, h.from), [x1, y1] = at(to, tt);
+      return [x0 + (x1 - x0) * e, y0 + (y1 - y0) * e - Math.sin(Math.PI * e) * h.arc];
+    };
+    return posAt(t, hops.length - 1, b);
   };
   /** Where a ribbon's head is at time t: running round the target's rim at an even pace, swaying in and out. */
   const loopAt = (t: number, g0: ReturnType<typeof ring>, sz: number, j: number, speed = 0.13, wob = 1): [number, number] => {
@@ -1085,8 +1105,8 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     // and now and then throws a short fork off its head. To a new target they fly across.
     const g = Math.sqrt(sz), A0 = ctx.globalAlpha, now = quiet ? 0 : t, tick = Math.floor(now / 40), n = 40;
     const paths: { p: [number, number][]; w: number }[] = [];
-    for (let j = 0; j < 2; j++) {
-      const pts = ribbonPts(now, b, j, n, 15, j ? -0.16 : 0.16, 0.45, quiet);
+    for (let j = 0; j < 1; j++) {
+      const pts = ribbonPts(now, b, j, n, 15, 0.16, 0.45, quiet);
       const P = pts.map(([x, y], k): [number, number] => {
         if (quiet || k === 0) return [x, y];
         const [qx, qy] = pts[k - 1]!, dx = x - qx, dy = y - qy, l = Math.hypot(dx, dy) || 1, o = (hash(tick * 7 + k * 3 + j * 101) - 0.5) * 2 * (1.2 + 2.2 * Math.sin(Math.PI * k / n)) * g;
@@ -1096,6 +1116,16 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       if (!quiet && hash(tick * 5 + j) < 0.35) {
         const [hx, hy] = P[0]!, a = hash(tick * 9 + j) * 6.283, l = (7 + 9 * hash(tick * 11 + j)) * g;
         paths.push({ p: jag(hx, hy, hx + Math.cos(a) * l, hy + Math.sin(a) * l, tick * 13 + j, 0.3, []), w: 0.6 });
+      }
+      // And brittle: now and then a straight, sudden arc jumps from the current to a point on the
+      // word's far side (owner: "both flexible and brittle ... straight to the point"), lasting a
+      // flash; now and then two at once.
+      const jt = Math.floor(now / 70);
+      if (!quiet && (hop === null || now > hop.start + hop.dur)) for (let q = 0; q < 2; q++) {
+        if (hash(jt * 3 + q * 17) > (q ? 0.12 : 0.4)) continue;
+        const src = P[Math.floor(hash(jt * 7 + q) * n * 0.6)]!, g0 = ring(b, 2, sz), u = hash(jt * 11 + q * 3);
+        const [rx, ry] = rimAt(g0.L, g0.R, g0.T, g0.B, g0.rad, u);
+        paths.push({ p: jag(src[0], src[1], rx, ry, jt * 19 + q, 0.12, []), w: 1.15 });
       }
     }
     let ext: Extent | null = null;
@@ -1107,7 +1137,7 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     for (const [c, w, a] of layers) {
       ctx.strokeStyle = c;
       for (const { p, w: pw } of paths) for (let k = 1; k < p.length; k++) {
-        const tap = (1 - k / p.length) ** 0.6;
+        const tap = pw > 1 ? 0.85 : (1 - k / p.length) ** 0.6;
         ctx.globalAlpha = A0 * a * fl * tap; ctx.lineWidth = w * g * pw * (0.4 + 0.6 * tap);
         ctx.beginPath(); ctx.moveTo(p[k - 1]![0], p[k - 1]![1]); ctx.lineTo(p[k]![0], p[k]![1]); ctx.stroke();
       }
@@ -1546,6 +1576,9 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
             const D = Math.hypot(next.x + next.w / 2 - last.x - last.w / 2, next.y + next.h / 2 - last.y - last.h / 2);
             flightSide = -flightSide;
             hop = { from: last, start: changedAt, dur: Math.min(1100, 450 + D * 0.7), arc: flightSide * Math.min(50, D * 0.15) };
+            hops.push(hop);
+            // A hop is kept while any trail could still reach back into it (the longest, 2 s).
+            while (hops.length > 6 || (hops.length > 1 && hops[1]!.start + hops[1]!.dur < changedAt - 2500)) hops.shift();
           }
           if ((style === "liquid" || style === "slime" || style === "bubble" || style === "clouds") && placed && last && alpha > 0.1) {
             const from = flight ? lerpBox(flight.from, flight.to, smooth5((changedAt - flight.start) / flight.dur)) : last;

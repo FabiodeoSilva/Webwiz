@@ -114,8 +114,8 @@ describe("the grab cue's look is pinned", () => {
   const heading = { x: 100, y: 120, w: 260, h: 40 };
   const expected: Record<string, Record<CueStyle, string>> = {
     // Liquid v2 (2026-12-30) moved every field look: the field's margin now covers its whole surface.
-    word: { all: "e72bad87", liquid: "36d7e3c0", fireflies: "76f4a7a5", glints: "398e2649", pool: "429db8d8", fire: "9e7d0a2e", drip: "e44b4cdc", bubble: "1fff63b5", clouds: "d6222bd3", confetti: "40fc57cb", gems: "03dc8f62", party: "9a7550c2", smoke: "7ddb0872", slime: "e60e357c", magic: "e0f8656f", beam: "51e7609f", blaze: "d054bd01", bolt: "8890c2fc" },
-    heading: { all: "637b846b", liquid: "37e9f3f2", fireflies: "a29400ef", glints: "debd5025", pool: "833b2d9a", fire: "22e16bf0", drip: "98ca8a41", bubble: "2481ff4b", clouds: "c851dd4f", confetti: "aff74a4e", gems: "4e4f9be0", party: "2f5ecc39", smoke: "be9858b0", slime: "7304a5a0", magic: "1b6b1721", beam: "79a86505", blaze: "abbb2c5b", bolt: "2b8dbf71" },
+    word: { all: "e72bad87", liquid: "36d7e3c0", fireflies: "76f4a7a5", glints: "398e2649", pool: "429db8d8", fire: "9e7d0a2e", drip: "e44b4cdc", bubble: "1fff63b5", clouds: "d6222bd3", confetti: "40fc57cb", gems: "03dc8f62", party: "9a7550c2", smoke: "7ddb0872", slime: "e60e357c", magic: "aa34e758", beam: "51e7609f", blaze: "d054bd01", bolt: "92c9edb1" },
+    heading: { all: "637b846b", liquid: "37e9f3f2", fireflies: "a29400ef", glints: "debd5025", pool: "833b2d9a", fire: "22e16bf0", drip: "98ca8a41", bubble: "2481ff4b", clouds: "c851dd4f", confetti: "aff74a4e", gems: "4e4f9be0", party: "2f5ecc39", smoke: "be9858b0", slime: "7304a5a0", magic: "18c7c026", beam: "79a86505", blaze: "abbb2c5b", bolt: "50b8f056" },
   };
   for (const [name, box] of [["word", word], ["heading", heading]] as const) {
     for (const style of CUE_STYLES) {
@@ -213,7 +213,7 @@ describe("liquid v2 (owner, 2026-12-30)", () => {
     const win = { requestAnimationFrame: (f: (t: number) => void) => { pending = f; return 1; }, cancelAnimationFrame: () => {}, performance: { now: () => now }, devicePixelRatio: 2, matchMedia: () => ({ matches: false }) };
     const root = { ownerDocument: doc, appendChild: () => {} } as unknown as Node & ParentNode;
     const cue = createCue(root, { style: "liquid", win: win as unknown as Window });
-    const frames_: { region: { x: number; y: number; w: number; h: number }; field: { x: number; y: number; w: number; h: number } | undefined; img: Img | null }[] = [];
+    const frames_: { region: { x: number; y: number; w: number; h: number }; field: { x: number; y: number; w: number; h: number } | undefined; head: { x: number; y: number; w: number; h: number } | undefined; img: Img | null }[] = [];
     for (let i = 0; i < frames; i++) {
       script(i, cue);
       now += 16.7;
@@ -222,11 +222,23 @@ describe("liquid v2 (owner, 2026-12-30)", () => {
       el.draws = [];
       f?.(now);
       const m = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(el.style.transform ?? "");
-      frames_.push({ region: { x: Number(m?.[1]), y: Number(m?.[2]), w: parseFloat(el.style.width ?? "0"), h: parseFloat(el.style.height ?? "0") }, field: el.draws.at(-1), img: made[1]?.img ?? null });
+      frames_.push({ region: { x: Number(m?.[1]), y: Number(m?.[2]), w: parseFloat(el.style.width ?? "0"), h: parseFloat(el.style.height ?? "0") }, field: el.draws.at(-1), head: el.draws[0], img: made[1]?.img ?? null });
     }
     cue.destroy();
     return frames_;
   };
+
+  it("a new target picked mid-hop: magic smoke flies on from where it had got to (owner, 2026-12-30)", () => {
+    const a = { x: 60, y: 300, w: 60, h: 18 }, c = { x: 660, y: 300, w: 60, h: 18 }, d = { x: 360, y: 120, w: 60, h: 18 };
+    const out = capture(130, (i, cue) => { if (i === 0) { cue.setStyle("magic"); cue.show(a); } if (i === 60) cue.show(c); if (i === 75) cue.show(d); });
+    // The head of the smoke (its first puff) never jumps more than a fast flight's step in a frame.
+    let worst = 0;
+    for (let i = 61; i < 130; i++) {
+      const p = out[i - 1]!.head, q = out[i]!.head;
+      if (p && q) worst = Math.max(worst, Math.hypot(q.x + q.w / 2 - p.x - p.w / 2, q.y + q.h / 2 - p.y - p.h / 2));
+    }
+    expect(worst).toBeLessThan(40);
+  });
 
   it("a single letter's liquid is never cut off by its canvas", () => {
     const letter = { x: 300, y: 200, w: 7, h: 18 };
