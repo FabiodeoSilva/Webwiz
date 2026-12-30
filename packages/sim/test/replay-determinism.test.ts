@@ -27,7 +27,7 @@ const PIECES: PiecePhysics = {
   hardLandingDropPx: 270, loadCapacity: 200, loadBreakSteps: 6,
 };
 const DENSITY = PROPS.density.word;
-const MATTER: JayMatter = { jayMassKg: 70, pushMassKg: 32, strainFactor: 3, supportSpeed: 30, hitImpulse: 200 };
+const MATTER: JayMatter = { jayMassKg: 70, pushMassKg: 32, strainFactor: 3, supportSpeed: 30, hitImpulse: 200, carryRunFloor: 0.6, carryJumpFloor: 0.75 };
 // The wizard as the game has him: 54 px wide, one air jump.
 const WIZ = { ...TUNING, wizardWidth: 54, airJumps: 1 };
 
