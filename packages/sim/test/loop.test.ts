@@ -48,3 +48,77 @@ describe("fixedSteps", () => {
     }
   });
 });
+
+// R4 (external review 2026-12-30, finding 7): the steps are counted once, the
+// remainder comes from that count (clamped to [0, FIXED_DT)), and the cap limits only
+// the steps run. Before, `acc % FIXED_DT` in floating point could leave almost a
+// whole step: a 10/60 s frame gave 5 steps, then one more with no time at all.
+describe("fixedSteps counts once (R4)", () => {
+  /** Steps, remainder and alpha, all consistent with each other. */
+  const consistent = (r: ReturnType<typeof fixedSteps>, label: string) => {
+    expect(r.accumulator, label).toBeGreaterThanOrEqual(0);
+    expect(r.accumulator, label).toBeLessThan(FIXED_DT);
+    expect(r.alpha, label).toBeGreaterThanOrEqual(0);
+    expect(r.alpha, label).toBeLessThan(1);
+    expect(Math.abs(r.alpha - r.accumulator / FIXED_DT), label).toBeLessThan(1e-9);
+  };
+
+  it("control: a frame of exactly n/60 s, from nothing, runs n steps up to the cap and leaves nothing", () => {
+    const r = fixedSteps(0, 3 / 60);
+    expect(r.steps).toBe(3);
+    expect(r.accumulator).toBeLessThan(1e-9);
+    expect(fixedSteps(r.accumulator, 0).steps).toBe(0);
+  });
+
+  it("sweeps n/60 s for n = 1…600, ±1e-12: min(n, 5) steps, a remainder of almost nothing, and no step with no time after it", () => {
+    for (let n = 1; n <= 600; n++) {
+      for (const nudge of [-1e-12, 0, 1e-12]) {
+        const label = `n = ${n}, ${nudge}`;
+        const r = fixedSteps(0, n / 60 + nudge);
+        expect(r.steps, label).toBe(Math.min(n, MAX_SUBSTEPS));
+        consistent(r, label);
+        expect(r.accumulator, label).toBeLessThan(1e-9);
+        expect(r.alpha, label).toBeLessThan(1e-6);
+        // The next frame brings no time: nothing runs.
+        expect(fixedSteps(r.accumulator, 0).steps, `${label}, then a frame with no time`).toBe(0);
+      }
+    }
+  });
+
+  it("past the cap keeps the phase: the fraction of a step left over is the frame's own", () => {
+    const r = fixedSteps(0, 10.25 / 60);
+    expect(r.steps).toBe(MAX_SUBSTEPS);
+    consistent(r, "10.25 steps");
+    expect(r.accumulator).toBeCloseTo(0.25 * FIXED_DT, 12);
+    expect(r.alpha).toBeCloseTo(0.25, 9);
+  });
+
+  it("at normal frame rates, ten seconds: about 600 steps, every frame consistent", () => {
+    for (const fps of [24, 30, 50, 59.94, 60, 75, 90, 120, 144, 165, 240]) {
+      let acc = 0;
+      let steps = 0;
+      const frames = Math.round(fps * 10);
+      for (let i = 0; i < frames; i++) {
+        const r = fixedSteps(acc, 1 / fps);
+        consistent(r, `${fps} fps, frame ${i}`);
+        expect(r.steps, `${fps} fps, frame ${i}`).toBeLessThanOrEqual(Math.ceil(60 / fps) + 1);
+        acc = r.accumulator;
+        steps += r.steps;
+      }
+      expect(Math.abs(steps - (frames / fps) * 60), `${fps} fps`).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("at 60 fps with real frame times (16.6 to 16.8 ms), one step a frame and never two then none", () => {
+    let acc = 0;
+    const seen: number[] = [];
+    for (let i = 0; i < 600; i++) {
+      const r = fixedSteps(acc, (16.6 + 0.2 * ((i * 7919) % 11) / 10) / 1000);
+      consistent(r, `frame ${i}`);
+      acc = r.accumulator;
+      seen.push(r.steps);
+    }
+    expect(seen.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(595);
+    expect(Math.max(...seen)).toBeLessThanOrEqual(2);
+  });
+});

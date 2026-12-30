@@ -15,13 +15,19 @@ export type FixedSteps = {
   alpha: number;
 };
 
+/** A count within this of a whole number of steps is that number: floating point's n/60 is never exact. */
+const STEP_SLACK = 1e-9;
+
+/**
+ * Counts the steps once (R4; external review 2026-12-30, finding 7). The remainder
+ * comes from that count, clamped to [0, FIXED_DT), and the cap limits only the steps
+ * run: past it the backlog is dropped and the frame's own fraction of a step kept.
+ * (Taking `acc % FIXED_DT` again after capping could leave almost a whole step,
+ * which the next frame then ran with no time.)
+ */
 export const fixedSteps = (accumulator: number, elapsed: number): FixedSteps => {
-  let acc = accumulator + (Number.isFinite(elapsed) && elapsed > 0 ? elapsed : 0);
-  let steps = Math.floor(acc / FIXED_DT + 1e-9);
-  if (steps > MAX_SUBSTEPS) {
-    steps = MAX_SUBSTEPS;
-    acc = (acc % FIXED_DT) + MAX_SUBSTEPS * FIXED_DT; // keep the phase, drop the backlog
-  }
-  acc = Math.max(0, acc - steps * FIXED_DT);
-  return { steps, accumulator: acc, alpha: Math.min(acc / FIXED_DT, 1 - 1e-9) };
+  const acc = Math.max(0, accumulator) + (Number.isFinite(elapsed) && elapsed > 0 ? elapsed : 0);
+  const owed = Math.floor(acc / FIXED_DT + STEP_SLACK);
+  const remainder = Math.min(Math.max(0, acc - owed * FIXED_DT), FIXED_DT * (1 - STEP_SLACK));
+  return { steps: Math.min(owed, MAX_SUBSTEPS), accumulator: remainder, alpha: remainder / FIXED_DT };
 };

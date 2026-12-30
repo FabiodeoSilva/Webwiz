@@ -1,7 +1,7 @@
 import type { PageRef } from "@webwiz/protocol";
 import type { LevelInput, PlatformDensity } from "@webwiz/sim";
 import type { Tuning } from "@webwiz/content";
-import type { CameraTuning, CueStyle, DrawPlane, JayPart, PauseView } from "@webwiz/render";
+import type { CameraTuning, ConsentSwitches, CueStyle, DrawPlane, JayPart, PauseView } from "@webwiz/render";
 import type { PlayStatus } from "./play";
 
 // The running game registers itself under this key in the extension's isolated
@@ -30,10 +30,16 @@ export type CacheStatus = { stored: number; resumed: number };
 
 /** Once-per-profile notices this game showed (M2 N3). */
 export type NoticesStatus = { shown: string[] };
-export type GameStatus = PlayStatus & { page: PageRef | null; menu: PauseView | null; bag: BagStatus; ghost: GhostStatus; cache: CacheStatus; notices: NoticesStatus };
+/** Consent (R3): what Privacy's switches show, and whether the game sends frame samples. */
+export type PrivacyStatus = { shown: ConsentSwitches; sharesStats: boolean };
+/** The Store session (R1): suspended means saving has stopped for this game. */
+export type StoreStatus = { suspended: boolean };
+export type GameStatus = PlayStatus & { page: PageRef | null; menu: PauseView | null; bag: BagStatus; ghost: GhostStatus; cache: CacheStatus; notices: NoticesStatus; privacy: PrivacyStatus; store: StoreStatus };
 
 export type GameInstance = {
   dismiss(): void;
+  /** The namespace of this document's claim, as last heard; null before game.ready (the toolbar's probe reports it, R2). */
+  namespace(): string | null;
   status(): GameStatus;
   /** The level as scanned so far (end-to-end tests, the level inspector). */
   level(): LevelInput;

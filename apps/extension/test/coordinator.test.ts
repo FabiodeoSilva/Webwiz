@@ -27,7 +27,19 @@ const NO_NS = "00000000-0000-4000-8000-000000000000";
 const setup = (target?: TelemetryTarget, hooks?: CoordinatorHooks) => {
   const b = fakeBrowser();
   let clock = 1_000;
-  const c = createCoordinator(b.api, () => clock, target, hooks);
+  const c0 = createCoordinator(b.api, () => clock, target, hooks);
+  // The game in a document remembers the namespace it was handed, as the real one does
+  // (the toolbar's probe reports it, R2).
+  const heard = <T,>(documentId: string, a: T): T => {
+    if (a && typeof a === "object" && "ns" in a) b.instanceNs.set(documentId, (a as { ns: string }).ns);
+    return a;
+  };
+  const c: typeof c0 = {
+    ...c0,
+    gameReady: async (f, p) => heard(f.documentId, await c0.gameReady(f, p)),
+    gameResume: async (f, p, at) => heard(f.documentId, await c0.gameResume(f, p, at)),
+    gameClaim: async (f, confirm, p) => heard(f.documentId, await c0.gameClaim(f, confirm, p)),
+  };
   const tick = (ms: number) => (clock += ms);
   /** A message from the tab's current document, top frame. */
   const from = (tabId: number, over: Partial<From> = {}): From => ({ tabId, documentId: b.doc(tabId), frameId: 0, ...over });
@@ -508,15 +520,18 @@ describe("robustness", () => {
     const executeScript = vi.fn(async () => [{ result: "absent" }]);
     const c = createCoordinator({ ...fakeBrowser().api, scripting: { ...fakeBrowser().api.scripting, executeScript } });
     await c.toggleGame(1);
-    const probe = (executeScript.mock.calls[0] as unknown as [{ func: (key: string) => string; args: string[] }])[0];
+    const probe = (executeScript.mock.calls[0] as unknown as [{ func: (key: string) => unknown; args: string[] }])[0];
     expect(probe.args).toEqual([GAME_INSTANCE_KEY]);
     const g = globalThis as unknown as Record<string, unknown>;
     const dismiss = vi.fn();
-    g["__probeTest"] = { dismiss };
-    expect(probe.func("__probeTest")).toBe("dismissed");
+    // It reports the namespace the game last heard (R2), read before the dismissal.
+    g["__probeTest"] = { dismiss, namespace: () => NO_NS };
+    expect(probe.func("__probeTest")).toEqual({ state: "dismissed", ns: NO_NS });
     expect(dismiss).toHaveBeenCalledOnce();
+    g["__probeTest"] = { dismiss, namespace: () => null };
+    expect(probe.func("__probeTest")).toEqual({ state: "dismissed", ns: null });
     delete g["__probeTest"];
-    expect(probe.func("__probeTest")).toBe("absent");
+    expect(probe.func("__probeTest")).toEqual({ state: "absent", ns: null });
   });
 });
 
@@ -557,22 +572,44 @@ describe("stats the worker counts itself (M1 PR I)", () => {
     return { ...s, posts };
   };
 
+  it("an endpoint that never answers holds up nothing: the game ends, and the next summon starts (R3, finding 8)", async () => {
+    let asked = 0;
+    const s = setup({
+      endpoint: "http://127.0.0.1:9/telemetry",
+      fetch: () => {
+        asked++;
+        return new Promise<{ ok: boolean }>(() => undefined); // never answers, never aborts (the deadline is the real one)
+      },
+    });
+    s.b.openTab(1);
+    await s.c.setConsent({ telemetry: true, crashReports: false });
+    await s.summon(1, page(7));
+    expect(asked).toBe(1); // the summon's batch is on its way, and stays there
+    expect(await s.c.endGame(1)).toBe(true);
+    s.b.openTab(2);
+    expect(await s.summon(2, page(8))).toMatchObject({ ns: expect.any(String) });
+    expect(await s.c.endGame(2)).toBe(true);
+  });
+
   it("a summon, an item carried to another page and the session's length, in one batch when the game ends", async () => {
     const { b, c, posts, tick, from, summon, travel, held } = withSink();
     b.openTab(1);
-    await c.setConsent(true, false);
+    await c.setConsent({ telemetry: true, crashReports: false });
     await summon(1, page(7));
+    // The summon's batch goes outside the queue (R3), with its own count in it.
+    await c.telemetryIdle();
+    expect(posts).toEqual([{ v: 1, samples: [{ metric: "summons", value: 1 }], crashes: [] }]);
     await held(from(1), item("it-1"));
     await travel(1, page(7)); // a reload: not carried anywhere
     await c.linkUsed(from(1), "Kettle", item("it-1"));
     await travel(1, page(8));
     tick(90_500);
     await c.endGame(1);
-    expect(posts).toEqual([
+    await c.telemetryIdle();
+    expect(posts.slice(1)).toEqual([
       {
         v: 1,
         samples: [
-          { metric: "summons", value: 1 },
           { metric: "items_carried", value: 1 },
           { metric: "session_length_s", value: 90 },
         ],
@@ -1001,3 +1038,149 @@ describe("session binding (H1b, docs/plans/H1.md \"Claims\" and \"The boundary\"
     expect(await operation).toMatchObject({ status: "expired" });
   });
 });
+
+/** A promise the test resolves when it chooses: holds a reply in flight. */
+const deferred = () => {
+  let release!: () => void;
+  const promise = new Promise<void>((r) => (release = r));
+  return { promise, release };
+};
+
+describe("R2: cleanup only for the claim it started from (external review findings 2 and 3)", () => {
+  it("control: an undelayed second click ends the game once: no record, no relay", async () => {
+    const { b, c, summon } = setup();
+    b.openTab(1);
+    await summon(1, page(1));
+    expect(await c.toggleGame(1)).toBe("dismissed");
+    expect(stored(b)).toBeNull();
+    expect(b.relayRegistered()).toBe(false);
+  });
+
+  it("a dismissal whose reply arrives after the tab moved to another document leaves that document's game alone", async () => {
+    const { b, c, summon, travel } = setup();
+    b.openTab(1);
+    await summon(1, page(1));
+    const held = deferred();
+    const probing = deferred();
+    b.hooks.holdProbe = () => (probing.release(), held.promise);
+    const dismissal = c.toggleGame(1);
+    await probing.promise; // A's game is dismissed in its page; the reply waits
+    await travel(1, page(2)); // a new document claims the game (the relay brings it)
+    const successor = stored(b);
+    expect(successor).toMatchObject({ documentId: b.doc(1), state: "active" });
+    held.release();
+    expect(await dismissal).toBe("dismissed");
+    expect(stored(b)).toEqual(successor);
+    expect(b.relayRegistered()).toBe(true);
+  });
+
+  it("a dismissal whose reply arrives after a new summon on the same document leaves the new game alone", async () => {
+    const { b, c, from, tick } = setup();
+    b.openTab(1);
+    await c.toggleGame(1);
+    await c.gameReady(from(1), page(1));
+    const held = deferred();
+    const probing = deferred();
+    b.hooks.holdProbe = () => (probing.release(), held.promise);
+    const dismissal = c.toggleGame(1);
+    await probing.promise; // dismissed in its page; the reply waits
+    tick(5);
+    expect(await c.toggleGame(1)).toBe("summoned"); // the page has no game now: a new summon, a new claim
+    expect(await c.gameReady(from(1), page(1))).toMatchObject({ ns: NS });
+    const successor = stored(b);
+    held.release();
+    await dismissal;
+    expect(stored(b)).toEqual(successor);
+    expect(b.relayRegistered()).toBe(true);
+  });
+
+  it("a dismissal whose reply arrives after the wizard moved to another tab leaves that tab's game alone", async () => {
+    const { b, c, from, summon } = setup();
+    b.openTab(1);
+    b.openTab(2);
+    await summon(1, page(1));
+    const held = deferred();
+    const probing = deferred();
+    b.hooks.holdProbe = () => (probing.release(), held.promise);
+    const dismissal = c.toggleGame(1);
+    await probing.promise; // dismissed in its page; the reply waits
+    expect(await c.gameClaim(from(2), true, page(2))).toMatchObject({ ns: NS }); // "Bring him here?" yes
+    const successor = stored(b);
+    expect(successor).toMatchObject({ tabId: 2 });
+    held.release();
+    await dismissal;
+    expect(stored(b)).toEqual(successor);
+  });
+
+  it("control: a sole summon whose page declines releases its own claim", async () => {
+    const { b, c } = setup();
+    b.openTab(1);
+    b.declines.set(1, "ineligible");
+    expect(await c.toggleGame(1)).toBe("summoned");
+    expect(stored(b)).toBeNull();
+  });
+
+  it("a declined start-up never withdraws a newer claim on the same document", async () => {
+    const { b, c, from } = setup();
+    b.openTab(1);
+    const held = deferred();
+    const injecting = deferred();
+    b.hooks.holdInject = () => (injecting.release(), held.promise);
+    const first = c.toggleGame(1);
+    await injecting.promise;
+    // A newer claim on the same document meanwhile: the player says yes to "Bring him here?".
+    expect(await c.gameClaim(from(1), true, page(1))).toMatchObject({ ns: NS });
+    const successor = stored(b);
+    b.declines.set(1, "ineligible"); // the first injection's game declines after all
+    held.release();
+    await first;
+    expect(stored(b)).toEqual(successor);
+  });
+
+  it("repeated clicks on one document before its game starts coalesce into one summon: one claim, one count", async () => {
+    const { b, c, from } = setup();
+    b.openTab(1);
+    await c.setConsent({ telemetry: true, crashReports: false });
+    const held = deferred();
+    const injecting = deferred();
+    b.hooks.holdInject = () => (injecting.release(), held.promise);
+    const first = c.toggleGame(1);
+    await injecting.promise; // claimed, game.js on its way
+    const claim = stored(b) as { ns: string; epoch: number };
+    const second = c.toggleGame(1); // game.js hasn't run yet: the probe finds no game
+    const third = c.toggleGame(1);
+    held.release();
+    expect(await Promise.all([first, second, third])).toEqual(["summoned", "summoned", "summoned"]);
+    expect(stored(b)).toMatchObject({ ns: claim.ns, epoch: 1, state: "starting" });
+    expect(await c.gameReady(from(1), page(1))).toMatchObject({ ns: claim.ns });
+    expect(await c.toggleGame(1)).toBe("dismissed"); // and the next click dismisses it
+    const counted = JSON.stringify(b.local.get("telemetryBuffer") ?? null);
+    expect(counted.match(/"summons"/g)?.length ?? 0).toBe(1);
+  });
+});
+
+describe("R2: following a link writes the hand first (external review finding 6)", () => {
+  it("control: both written, travel goes ahead", async () => {
+    const { b, c, from, summon } = setup();
+    b.openTab(1);
+    await summon(1, page(7));
+    expect(await c.linkUsed(from(1), "Kettle", item("it-1"))).toBe(true);
+    expect(hand(b)).toEqual(item("it-1"));
+    expect(stored(b)).toMatchObject({ spawn: { kind: "fromLink", linkText: "Kettle" } });
+  });
+
+  it("a hand the Store refuses (the bag full) leaves where to appear untouched, and travel stops", async () => {
+    const { b, c, from, summon, held } = setup();
+    b.openTab(1);
+    const full = Array.from({ length: 40 }, (_, n) => ({ ...item(`it-b${n}`), held: false }));
+    b.local.set("inventory", { rev: 1, items: full, ops: [], hw: {} });
+    b.local.set("meta", { schemaVersion: 3 });
+    await summon(1, page(7));
+    expect(await held(from(1), item("it-5"))).toBe(true);
+    // Another item in hand, and no room in the bag for the one held now.
+    expect(await c.linkUsed(from(1), "Kettle", item("it-6"))).toBe(false);
+    expect(stored(b)).toMatchObject({ spawn: { kind: "top" } });
+    expect(hand(b)).toEqual(item("it-5"));
+  });
+});
+

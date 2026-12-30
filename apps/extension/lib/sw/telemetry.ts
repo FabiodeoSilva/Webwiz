@@ -12,10 +12,16 @@
 //   the required set is frozen): when a game ends, on the next summon, and every 50
 //   samples. A batch sums the counters; the samples it sent leave the buffer only
 //   once the endpoint accepted it.
+// - Delivery never runs inside a write queue (R3, finding 8): a queued task only
+//   stores samples, and `flush` sends from the stored buffer on its own. Each try has
+//   a deadline (`SEND_DEADLINE_MS`, an AbortSignal), the tries are bounded
+//   (`SEND_TRIES`, with back-off), and consent is read again before each one.
+// - `setConsent` takes only the switches that changed and merges them into the
+//   record (R3, finding 4), so a menu showing a stale switch can't overwrite it.
 //
 // Both records change only through their write queues (Section 7.2), which live in
 // this instance, never in a module variable (CLAUDE.md rule 6).
-import { MAX_BATCH_CRASHES, MAX_BATCH_SAMPLES, MAX_COUNT, METRICS_VERSION, type ConsentState, type MetricSample, type ScrubbedReport } from "@webwiz/protocol";
+import { MAX_BATCH_CRASHES, MAX_BATCH_SAMPLES, MAX_COUNT, METRICS_VERSION, type ConsentChange, type ConsentState, type MetricSample, type ScrubbedReport } from "@webwiz/protocol";
 import { ConsentRecordSchema, TelemetryBufferRecordSchema, type Consent, type TelemetryBatch } from "@webwiz/protocol/schemas";
 import type { SessionArea } from "./active-game";
 import { createRecordQueue, UNCHANGED, type RecordCodec } from "./record-queue";
@@ -24,12 +30,21 @@ export const CONSENT_KEY = "consent";
 export const TELEMETRY_BUFFER_KEY = "telemetryBuffer";
 /** A batch goes once this many samples were added since the last one. */
 export const BATCH_EVERY = 50;
+/** How long one try at sending a batch may take before it's aborted (R3). */
+export const SEND_DEADLINE_MS = 5_000;
+/** Tries per batch; between them the worker waits `SEND_BACKOFF_MS × 2^(try−1)`. */
+export const SEND_TRIES = 3;
+export const SEND_BACKOFF_MS = 1_000;
 
 export type TelemetryApi = {
   local: SessionArea;
   /** "" sends nothing: the buffer only fills up to its bound. */
   endpoint: string;
   fetch(url: string, init: RequestInit): Promise<{ ok: boolean }>;
+  /** The signal that aborts a try after `ms` (tests fire it themselves). */
+  deadline?: (ms: number) => AbortSignal;
+  /** Waits `ms` between tries (tests settle it themselves). */
+  wait?: (ms: number) => Promise<void>;
 };
 
 type Buffer = { samples: MetricSample[]; crashes: ScrubbedReport[]; added: number };
@@ -85,21 +100,34 @@ export const createTelemetry = (api: TelemetryApi, now: () => number = Date.now)
     return { telemetry: c?.telemetry ?? false, crashReports: c?.crashReports ?? false, asked: c !== null };
   };
 
-  /** The player answered the card, or changed a switch in the pause menu. */
-  const setConsent = async (telemetry: boolean, crashReports: boolean): Promise<void> => {
-    const res = await consentStore.write((current) => ({ telemetry, crashReports, askedAt: current?.askedAt ?? now() }));
-    if (!res.ok) throw new Error("consent: stale after retries");
+  /**
+   * The player answered the card (both switches), or changed one in the pause menu
+   * (that one only): merged into the record, so another tab's stale view can't undo a
+   * switch it didn't touch. Returns consent as saved.
+   */
+  const setConsent = async (change: ConsentChange): Promise<ConsentState> => {
+    const res = await consentStore.write((current) => ({
+      telemetry: change.telemetry ?? current?.telemetry ?? false,
+      crashReports: change.crashReports ?? current?.crashReports ?? false,
+      askedAt: current?.askedAt ?? now(),
+    }));
+    if (!res.ok || res.value === null) throw new Error("consent: stale after retries");
+    const { telemetry, crashReports } = res.value;
     // Withdrawn: whatever waited under that switch goes too.
     await bufferStore.write((b) =>
       (telemetry || b.samples.length === 0) && (crashReports || b.crashes.length === 0)
         ? UNCHANGED
         : { samples: telemetry ? b.samples : [], crashes: crashReports ? b.crashes : [], added: telemetry ? b.added : 0 },
     );
+    return { telemetry, crashReports, asked: true };
   };
 
-  const send = async (): Promise<boolean> => {
-    if (api.endpoint === "") return false;
-    // Consent read again at send time: a sample counted while it was being withdrawn may
+  const deadline = api.deadline ?? ((ms: number) => AbortSignal.timeout(ms));
+  const wait = api.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+
+  /** One try: true when nothing is left to send or the endpoint took it. */
+  const sendOnce = async (): Promise<boolean> => {
+    // Consent read again before each try: a sample counted while it was being withdrawn may
     // have joined after the buffer was cleared. Nothing goes out under a switch that's off.
     const allowed = await state();
     if ((!allowed.telemetry || !allowed.crashReports)) {
@@ -121,10 +149,11 @@ export const createTelemetry = (api: TelemetryApi, now: () => number = Date.now)
         credentials: "omit",
         cache: "no-store",
         referrerPolicy: "no-referrer",
+        signal: deadline(SEND_DEADLINE_MS),
       });
       ok = res.ok;
     } catch {
-      ok = false; // offline or refused: the samples wait for the next batch
+      ok = false; // offline, refused, or past its deadline: the samples stay
     }
     if (!ok) return false;
     // New samples only ever join at the end, so the first `sent` are the ones that went.
@@ -132,7 +161,20 @@ export const createTelemetry = (api: TelemetryApi, now: () => number = Date.now)
     return true;
   };
 
-  /** Sends what waits, if anything does and the endpoint is set. False when nothing could be sent. */
+  /** A batch: up to `SEND_TRIES` tries with back-off. False when it couldn't be sent; what waited stays. */
+  const send = async (): Promise<boolean> => {
+    if (api.endpoint === "") return false;
+    for (let attempt = 1; ; attempt++) {
+      if (await sendOnce()) return true;
+      if (attempt >= SEND_TRIES) return false;
+      await wait(SEND_BACKOFF_MS * 2 ** (attempt - 1));
+    }
+  };
+
+  /**
+   * Sends what waits, if anything does and the endpoint is set. False when nothing could
+   * be sent. Never awaited inside a write queue (R3): callers start it after storing.
+   */
   const flush = (): Promise<boolean> => {
     sending = sending.then(send, send);
     return sending;
@@ -148,17 +190,20 @@ export const createTelemetry = (api: TelemetryApi, now: () => number = Date.now)
       due = added >= BATCH_EVERY;
       return { ...b, samples: [...b.samples, sample], added };
     });
-    if (due) await flush();
+    if (due) void flush(); // stored; delivery goes on its own (R3)
   };
 
   /** A scrubbed crash report, kept only with consent to crash reports; sent at once, with what else waits. */
   const crash = async (report: ScrubbedReport): Promise<void> => {
     if (!(await consent())?.crashReports) return;
     await bufferStore.write((b) => (b.crashes.length >= MAX_BATCH_CRASHES ? UNCHANGED : { ...b, crashes: [...b.crashes, report] }));
-    await flush(); // a crash ends the game, like a dismissal
+    void flush(); // a crash ends the game, like a dismissal; stored, delivery goes on its own
   };
 
-  return { state, setConsent, count, crash, flush };
+  /** Settles once the batch on its way, if any, is done (tests; the worker never waits on it). */
+  const idle = (): Promise<void> => sending.then(() => undefined);
+
+  return { state, setConsent, count, crash, flush, idle };
 };
 
 export type Telemetry = ReturnType<typeof createTelemetry>;

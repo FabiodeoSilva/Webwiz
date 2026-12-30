@@ -117,7 +117,9 @@ describe("pause menu (M1 PR F; ADR-021, decision 6)", () => {
     expect([stats!.checked, crashes!.checked]).toEqual([false, true]);
     expect(stats!.closest("label")?.textContent).toBe("Share play stats");
     stats!.click();
-    expect(actions.consentChanged).toHaveBeenCalledWith(true, true);
+    expect(actions.consentChanged).toHaveBeenCalledWith({ telemetry: true }); // its own field only (R3)
+    crashes!.click();
+    expect(actions.consentChanged).toHaveBeenLastCalledWith({ crashReports: false });
     expect(actions.consentAnswered).not.toHaveBeenCalled();
   });
 

@@ -33,11 +33,15 @@ const spotsFor = (page: Page, href: string, box: { w: number; h: number }): Prom
 /** Hold the wizard where F takes the link to `title` on the page at `from`, and press F. */
 export const travelBy = async (page: Page, sw: Worker, from: string, title: string): Promise<void> => {
   const href = `/wiki/${title}`;
-  const spots = await spotsFor(page, href, WIZARD);
-  expect(spots.length, `a visible link from ${from} to ${title}`).toBeGreaterThan(0);
+  const first = await spotsFor(page, href, WIZARD);
+  expect(first.length, `a visible link from ${from} to ${title}`).toBeGreaterThan(0);
   const tried: string[] = [];
-  for (const at of spots) {
-    await page.evaluate((y) => window.scrollTo({ top: Math.max(0, y - innerHeight / 2), behavior: "instant" }), at.y);
+  for (let i = 0; i < first.length; i++) {
+    await page.evaluate((y) => window.scrollTo({ top: Math.max(0, y - innerHeight / 2), behavior: "instant" }), first[i]!.y);
+    // Measured again after the scroll and a frame: the page may have reflowed since the first
+    // measure (on CI, every spot on Kettle's Coffeemaker line aimed at its neighbour).
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    const at = (await spotsFor(page, href, WIZARD))[i] ?? first[i]!;
     expect(await gameCall(sw, from, "placeWizard", { ...at, hold: true })).toBe(true);
     const aimed = await gameCall<string | null>(sw, from, "interactPath");
     tried.push(`(${Math.round(at.x)},${Math.round(at.y)}) → ${aimed ?? "nothing"}`);

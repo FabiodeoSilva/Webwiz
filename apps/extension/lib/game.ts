@@ -14,7 +14,7 @@
 // Following a link (F on a touched page link, V or a click on a link prop; Section 7.3)
 // sends game.linkUsed with the item in hand and navigates after the worker's
 // acknowledgment; game.ready's reply hands that item to the next page's game.
-import { boxOf, contentRoot, isEligiblePage, isSpecialPage, readPageIdentity, ruleBox, skinOf, specialPageOf } from "@webwiz/adapters";
+import { boxOf, contentRoot, isEligiblePage, isSpecialPage, readPageIdentity, resetSources, ruleBox, skinOf, specialPageOf } from "@webwiz/adapters";
 import { CLASSIFIER_RULES, CLOSED_SPECIAL_PAGES, DEFAULT_BINDINGS, LETTER_PIECE_PHYSICS, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING, type Tuning } from "@webwiz/content";
 import { browserOf, createGhostRecorder, osOf, scrubCrash } from "@webwiz/effects";
 import { createBridge, createDisposables, type Bridge, type RuntimeLike } from "@webwiz/platform";
@@ -78,7 +78,9 @@ import { createReach } from "./reach";
 import { createHitReactions } from "./reactions";
 import { createTargeting } from "./targeting";
 import { mountPlaytestTools } from "./playtest";
+import { createRenewal } from "./store-renewal";
 import { TOAST_MS } from "./timings";
+import { createConsentClient, type ConsentClient } from "./consent-client";
 import jayClips from "../assets/jay/clips.json";
 import jaySvg from "../assets/jay/jay-profile.svg?raw";
 import { buildStampParts } from "./build-stamp";
@@ -211,6 +213,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
   if (!bridge.alive()) return "orphaned";
 
   const disposables = createDisposables();
+  // Registered first, so it runs last: no source number outlives the game (R4, finding 9).
+  disposables.add(() => resetSources());
   const teardown = () => disposables.disposeAll();
   // Read now: once the extension is updated, its APIs (i18n included) stop answering.
   const updatedText = message("toastUpdated");
@@ -276,8 +280,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       }
       welcome(reply.data);
     });
-  /** Whether the player shares play stats: the game sends frame buckets only then (M1 PR I). */
-  let sharesStats = false;
+  /** Consent as the worker confirmed it (R3): the game sends frame buckets only while the player shares stats (M1 PR I). Set with the menu. */
+  let consent: ConsentClient | null = null;
   /** The density being played, for the crash report; set once play starts. */
   let densityNow: () => "A" | "B" | "C" = () => DEFAULT_TUNING.density;
   /** The commands before a crash, for the report; set once play starts. */
@@ -389,6 +393,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       latencyMs,
       delay: (ms) => new Promise<void>((resolve) => win.setTimeout(resolve, ms)),
     });
+    const renewal = createRenewal(() => performance.now());
     const session = createStoreSession((request) => storeLink.ask(request), {
       setTimeout: (fn, ms) => win.setTimeout(fn, ms),
       clearTimeout: (id) => win.clearTimeout(id as number),
@@ -409,6 +414,29 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
           targeting.notice("", 0);
           if (menu.view() === null && bagState === "closed" && !claiming) play.unpause();
         }
+      },
+      // R1: this namespace can't take more operations (the worker failed them, or a gap).
+      // The claim is renewed through game.resume, now: a fresh namespace, which reads the
+      // Store; the hand shows what's saved, and the player hears of it. Refused: the
+      // game ended or moved meanwhile, so this one tears down, as on a restore.
+      suspended: () => {
+        if (gone) return;
+        // At most one renewal per 30 s (architect, 12-30): past that, saving stays stopped.
+        const step = renewal.next();
+        if (step !== "renew") {
+          if (step === "stuck") targeting.notice(message("toastStoreStopped"), TOAST_MS);
+          return;
+        }
+        void ask({ v: 1, t: "game.resume", page, at: performance.timeOrigin + performance.now() }).then((reply) => {
+          if (gone) return;
+          if (!isRes(reply, isArrivalOrNull) || !reply.ok || reply.data === null) {
+            teardown();
+            return;
+          }
+          session.setNamespace(reply.data.ns);
+          props.reconcile(reply.data.held);
+          targeting.notice(message("toastStoreRecovered"), TOAST_MS);
+        });
       },
     });
     disposables.add(() => session.dispose());
@@ -535,7 +563,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       heldLink: () => props.heldLink(),
       linkUsed: async (linkText, held) => {
         // What's in hand is written before the worker hears of the link (one queue).
-        await session.idle();
+        // A session disposed meanwhile (teardown) stops the travel: nothing is sent after.
+        if ((await session.idle()) === "cancelled") return false;
         const reply = await ask({ v: 1, t: "game.linkUsed", linkText, held });
         return isRes(reply, isNull) && reply.ok;
       },
@@ -635,7 +664,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       layerElements: () => [...layer.root.querySelectorAll("*")].filter((el) => el.localName !== "style").length,
       // One frame-time sample per window of play, only for a player who shares stats (M1 PR I).
       sampleFrame: (ms) => {
-        if (sharesStats) tell({ v: 1, t: "telemetry.count", metric: "frame_ms_bucket", value: frameMsBucket(ms) });
+        if (consent?.sharesStats()) tell({ v: 1, t: "telemetry.count", metric: "frame_ms_bucket", value: frameMsBucket(ms) });
       },
       // S12: a position for the run every 100 ms, and the echo if one is replaying.
       ghost: (t, world) => {
@@ -719,8 +748,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
           play.recenter();
         },
         dismiss: () => end(),
-        consentChanged: (telemetry, crashReports) => setConsent(telemetry, crashReports),
-        consentAnswered: (telemetry, crashReports) => setConsent(telemetry, crashReports),
+        consentChanged: (change) => consent?.change(change),
+        consentAnswered: (telemetry, crashReports) => consent?.change({ telemetry, crashReports }),
         claimAnswered: (bring) => answerClaim(bring),
         // Read each time: the player may have changed it at chrome://extensions/shortcuts meanwhile.
         controlsOpened: () => {
@@ -737,10 +766,9 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       },
     );
     disposables.add(() => menu.destroy());
-    const setConsent = (telemetry: boolean, crashReports: boolean) => {
-      sharesStats = !lab && telemetry;
-      tell({ v: 1, t: "consent.set", telemetry: !lab && telemetry, crashReports: !lab && crashReports });
-    };
+    const consentNow = createConsentClient({ ask, show: (s) => menu.setConsent(s), lab });
+    consent = consentNow;
+    disposables.add(() => consentNow.dispose());
     menuClosed = () => menu.view() === null;
     const pause = () => {
       play.pause();
@@ -939,10 +967,13 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
 
     registry[GAME_INSTANCE_KEY] = {
       dismiss: end,
+      namespace: () => session.namespace(),
       status: () => ({
         page,
         ...play.status(),
         menu: menu.view(),
+        privacy: { shown: menu.consentShown(), sharesStats: consentNow.sharesStats() },
+        store: { suspended: session.suspended() },
         bag: { state: bagState, shown: bag.shown(), stowing },
         cache: { ...cache },
         notices: { shown: [...noticesShown] },
@@ -1083,7 +1114,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         session.setNamespace(reply.data.ns);
         props.reconcile(reply.data.held);
         links.resumed();
-        sharesStats = reply.data.consent.telemetry;
+        consentNow.adopt(reply.data.consent); // changed in another tab meanwhile, maybe (R3)
         cache.resumed++;
         play.unpark();
       });
@@ -1092,8 +1123,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       session.setNamespace(arrival.ns);
       if (arrival.held) props.arrive(arrival.held);
       if (arrival.keptInHand) targeting.notice(message("toastHeldBecauseFull"), TOAST_MS);
-      sharesStats = arrival.consent.telemetry;
-      menu.setConsent(arrival.consent);
+      consentNow.adopt(arrival.consent);
       // The first summon asks (ADR-021, decision 7): the game waits behind the card, and plays whatever the answer.
       if (!arrival.consent.asked && menu.view() === null) {
         play.pause();

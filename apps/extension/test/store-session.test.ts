@@ -280,9 +280,12 @@ describe("store session (H1c)", () => {
       t.ops()[seq - 1]!.answer(reply(seq, status, seq));
       expect(await done).toEqual({ ok: false, error });
     }
+    // The gap (last) suspended the session: a fresh claim (R1) numbers from 1 again.
+    t.session.setNamespace(NS_B);
     const ok = t.session.authority.addItem(item("z"), seq);
     await flush();
-    t.ops()[seq]!.answer(reply(seq + 1, "ok", 42));
+    expect(t.ops()[seq]!.request).toMatchObject({ ns: NS_B, seq: 1 });
+    t.ops()[seq]!.answer(reply(1, "ok", 42));
     expect(await ok).toEqual({ ok: true, data: { rev: 42 } });
   });
 

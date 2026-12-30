@@ -26,13 +26,14 @@ const fakeCoordinator = () =>
     relayPageLoaded: vi.fn(async () => true),
     shortcut: vi.fn(async () => "Ctrl+Shift+X"),
     crash: vi.fn(async () => undefined),
-    setConsent: vi.fn(async () => undefined),
+    setConsent: vi.fn(async (change: { telemetry?: boolean; crashReports?: boolean }) => ({ telemetry: change.telemetry ?? false, crashReports: change.crashReports ?? true, asked: true })),
+    consent: vi.fn(async () => ({ telemetry: false, crashReports: true, asked: true })),
     gameSample: vi.fn(async () => undefined),
     saveGhost: vi.fn(async () => true),
     ghostRuns: vi.fn(async () => []),
   }) as unknown as Coordinator &
     Record<
-      "gameReady" | "op" | "linkUsed" | "held" | "gameDismissed" | "relayPageLoaded" | "shortcut" | "crash" | "setConsent" | "gameSample" | "saveGhost" | "ghostRuns",
+      "gameReady" | "op" | "linkUsed" | "held" | "gameDismissed" | "relayPageLoaded" | "shortcut" | "crash" | "setConsent" | "consent" | "gameSample" | "saveGhost" | "ghostRuns",
       ReturnType<typeof vi.fn>
     >;
 
@@ -117,10 +118,23 @@ describe("message router: every message is checked first (Section 10.1)", () => 
     expect([c.gameReady, c.gameDismissed, c.relayPageLoaded].every((f) => f.mock.calls.length === 0)).toBe(true);
   });
 
-  it("passes consent.set on", async () => {
+  it("passes consent.set on, and answers with consent as saved", async () => {
     const c = fakeCoordinator();
-    expect(await handleMessage({ v: 1, t: "consent.set", telemetry: true, crashReports: false }, sender, RUNTIME, c)).toEqual({ ok: true, data: null });
-    expect(c.setConsent).toHaveBeenCalledWith(true, false);
+    expect(await handleMessage({ v: 1, t: "consent.set", telemetry: true, crashReports: false }, sender, RUNTIME, c)).toEqual({ ok: true, data: { telemetry: true, crashReports: false, asked: true } });
+    expect(c.setConsent).toHaveBeenCalledWith({ telemetry: true, crashReports: false });
+  });
+
+  it("passes on only the switch that changed (R3), and refuses a consent.set that changes none", async () => {
+    const c = fakeCoordinator();
+    expect(await handleMessage({ v: 1, t: "consent.set", telemetry: true }, sender, RUNTIME, c)).toEqual({ ok: true, data: { telemetry: true, crashReports: true, asked: true } });
+    expect(c.setConsent).toHaveBeenLastCalledWith({ telemetry: true });
+    expect(await handleMessage({ v: 1, t: "consent.set" }, sender, RUNTIME, c)).toEqual({ ok: false, error: "invalid" });
+    expect(c.setConsent).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers consent.get with consent as the worker has it (R3)", async () => {
+    const c = fakeCoordinator();
+    expect(await handleMessage({ v: 1, t: "consent.get" }, sender, RUNTIME, c)).toEqual({ ok: true, data: { telemetry: false, crashReports: true, asked: true } });
   });
 
   it("takes only frame buckets from the game, in the closed list's bounds", async () => {

@@ -73,8 +73,8 @@ export type PauseMenuActions = {
   dismiss(): void;
   /** Controls opened: the caller asks for the shortcut, then calls setShortcut. */
   controlsOpened(): void;
-  /** A switch changed in Privacy. */
-  consentChanged(telemetry: boolean, crashReports: boolean): void;
+  /** A switch changed in Privacy: that switch only (R3), so a stale view can't overwrite the other. */
+  consentChanged(change: Partial<ConsentSwitches>): void;
   /** The consent card closed, by its button or Esc: the switches as they stand. */
   consentAnswered(telemetry: boolean, crashReports: boolean): void;
   /** Yes or No on the claim card; the caller closes the menu (Esc on the card is the caller's No). */
@@ -93,6 +93,8 @@ export type PauseMenu = {
   setShortcut(text: string): void;
   /** The consent switches as the worker has them. */
   setConsent(state: ConsentSwitches): void;
+  /** What Privacy's switches show now. */
+  consentShown(): ConsentSwitches;
   /** Opens the consent card, both switches off unless already on. */
   openConsent(): void;
   /** Opens the claim card (M2 N3): "Bring him here?" */
@@ -147,20 +149,20 @@ export const createPauseMenu = (screen: ScreenLayer, strings: PauseMenuStrings, 
     opener = privacyButton;
     show("privacy");
   });
-  /** A pair of switches: Privacy's report each change; the card's report once, on close. */
-  const switchPair = (onChange: (() => void) | null) => {
-    const one = (text: string) => {
+  /** A pair of switches: Privacy's report each change, its own field only; the card's report once, on close. */
+  const switchPair = (onChange: ((change: Partial<ConsentSwitches>) => void) | null) => {
+    const one = (text: string, field: keyof ConsentSwitches) => {
       const input = make("input");
       input.type = "checkbox";
       input.setAttribute("role", "switch");
-      if (onChange) input.addEventListener("change", onChange);
+      if (onChange) input.addEventListener("change", () => onChange({ [field]: input.checked }));
       const label = make("label");
       label.append(input, doc.createTextNode(text));
       return { input, label };
     };
-    return { stats: one(strings.statsSwitch), crashes: one(strings.crashSwitch) };
+    return { stats: one(strings.statsSwitch, "telemetry"), crashes: one(strings.crashSwitch, "crashReports") };
   };
-  const privacySwitches = switchPair(() => actions.consentChanged(privacySwitches.stats.input.checked, privacySwitches.crashes.input.checked));
+  const privacySwitches = switchPair((change) => actions.consentChanged(change));
   const cardSwitches = switchPair(null);
   views.main = make("div", "main");
   views.main.append(button(strings.resume, () => actions.resume()), controlsButton, privacyButton, button(strings.echo, () => actions.echo()), button(strings.recenter, () => actions.recenter()), button(strings.dismiss, () => actions.dismiss()));
@@ -238,6 +240,7 @@ export const createPauseMenu = (screen: ScreenLayer, strings: PauseMenuStrings, 
       privacySwitches.stats.input.checked = state.telemetry;
       privacySwitches.crashes.input.checked = state.crashReports;
     },
+    consentShown: () => ({ telemetry: privacySwitches.stats.input.checked, crashReports: privacySwitches.crashes.input.checked }),
     destroy() {
       style.remove();
       panel.remove();

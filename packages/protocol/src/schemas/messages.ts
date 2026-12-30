@@ -78,7 +78,15 @@ export const ReqSchema = z.discriminatedUnion("t", [
   z.strictObject({ v, t: z.literal("ghost.list"), page: PageRefSchema }),
   /** Dropped by the service worker without consent. */
   TelemetryCountSchema,
-  z.strictObject({ v, t: z.literal("consent.set"), telemetry: z.boolean(), crashReports: z.boolean() }),
+  /**
+   * The switches the player changed, only those (R3): the worker merges them into
+   * what it has. Reply: the ConsentState it saved.
+   */
+  z
+    .strictObject({ v, t: z.literal("consent.set"), telemetry: z.boolean().optional(), crashReports: z.boolean().optional() })
+    .refine((m) => m.telemetry !== undefined || m.crashReports !== undefined, { message: "consent.set changes at least one switch" }),
+  /** Consent as the worker has it (reply: ConsentState): the game shows it after a write it couldn't confirm. */
+  z.strictObject({ v, t: z.literal("consent.get") }),
   /** Dropped by the service worker without consent to crash reports (Section 10.3). */
   z.strictObject({ v, t: z.literal("crash.report"), report: ScrubbedReportSchema }),
   /**
