@@ -15,7 +15,3 @@ export const imageLiftable = (massKg: number): boolean =>
  */
 export const liftable = imageLiftable;
 
-/** Equal maximum launch energy above the light-image threshold. Light images
- * keep the usual throw speed; larger images are slower but deliver more momentum. */
-export const imageThrowFactor = (massKg: number): number =>
-  Number.isFinite(massKg) && massKg > 0 ? Math.min(1, Math.sqrt(IMAGE_MATERIAL.fullThrowSpeedKg / massKg)) : 0;

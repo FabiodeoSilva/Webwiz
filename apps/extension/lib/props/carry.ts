@@ -3,7 +3,8 @@ import { anchorAt } from "@webwiz/adapters";
 import type { Anchor, Rest, Settle, Throw as ThrowMsg } from "@webwiz/protocol";
 import { JAY_CARRY_PX } from "@webwiz/render";
 import type { Wizard } from "@webwiz/sim";
-import { imageThrowFactor } from "../image-weight";
+import { THROW } from "@webwiz/content";
+import { throwFactor } from "@webwiz/sim";
 import { THROW_SHARE, PLACE_GAP_PX, PLACE_LIFT_PX, type Point, type Throw, type Prop, BOUNCE_MIN_PX_S, MAX_KEYFRAMES, type PropsOptions, type Host } from "./host";
 
 export const installCarry = (host: Host, o: PropsOptions): void => {
@@ -56,9 +57,9 @@ export const installCarry = (host: Host, o: PropsOptions): void => {
     if (!prop || prop.phase !== "carried" || prop.body === null || !host.physics) return;
     const s = host.physics.prop(prop.body);
     const launch = how === "place" ? { vx: 0, vy: 0 } : host.launchOf(wizard, s, how);
-    // Reduce the confirmed launch itself, not just the rendered motion.
-    // Mass is frozen at extraction and already known by the physics wrapper.
-    const factor = __PHYSICS_PREVIEW__ && ((o.physicalImages && prop.snapshot.kind === "image") || host.physics.fixtureBody(prop.body)) ? imageThrowFactor(host.physics.mass(prop.body)) : 1;
+    // Reduce the confirmed launch itself, not just the rendered motion (ADR-029 point 10: every
+    // prop, equal energy above THROW.fullSpeedKg). Mass is frozen at extraction and known by the physics wrapper.
+    const factor = throwFactor(host.physics.mass(prop.body), THROW.fullSpeedKg);
     const v = { vx: launch.vx * factor, vy: launch.vy * factor };
     const spot = how === "place" ? host.placeAt(wizard, prop) : null;
     if (prop.piece) {

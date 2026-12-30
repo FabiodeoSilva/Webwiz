@@ -54,13 +54,20 @@ export type JayMatter = {
   supportSpeed: number;
   /** A strike over this impulse, N·s, is a hit (the M3 hit reaction); under it, only knockback (decision 7). */
   hitImpulse: number;
+  /**
+   * Carrying (point 10): from pushMassKg to the carry limit (strainFactor × pushMassKg) held mass
+   * slows his run linearly to this share of it, and lowers his jump to `carryJumpFloor` of its
+   * height. Floors: never less, so he's never stuck. Up to pushMassKg nothing changes.
+   */
+  carryRunFloor: number;
+  carryJumpFloor: number;
 };
 
 /** ADR-029's starting values; hitImpulse is the builder's (a thrown full-weight prop is a hit, a thrown word isn't). */
-export const DEFAULT_JAY_MATTER: JayMatter = { jayMassKg: 70, pushMassKg: 32, strainFactor: 3, supportSpeed: 30, hitImpulse: 200 };
+export const DEFAULT_JAY_MATTER: JayMatter = { jayMassKg: 70, pushMassKg: 32, strainFactor: 3, supportSpeed: 30, hitImpulse: 200, carryRunFloor: 0.6, carryJumpFloor: 0.75 };
 
-/** The five, in the playtest panel's order (P2 playtest α: the owner tunes them). */
-export const JAY_MATTER_FIELDS = ["jayMassKg", "pushMassKg", "strainFactor", "supportSpeed", "hitImpulse"] as const satisfies readonly (keyof JayMatter)[];
+/** The seven, in the playtest panel's order (P2 playtest α: the owner tunes them). */
+export const JAY_MATTER_FIELDS = ["jayMassKg", "pushMassKg", "strainFactor", "supportSpeed", "hitImpulse", "carryRunFloor", "carryJumpFloor"] as const satisfies readonly (keyof JayMatter)[];
 
 /** Slider ranges for the playtest panel. */
 export const JAY_MATTER_RANGES: Readonly<Record<keyof JayMatter, { min: number; max: number; step: number }>> = {
@@ -69,14 +76,22 @@ export const JAY_MATTER_RANGES: Readonly<Record<keyof JayMatter, { min: number; 
   strainFactor: { min: 1, max: 10, step: 0.5 },
   supportSpeed: { min: 0, max: 200, step: 5 },
   hitImpulse: { min: 20, max: 1000, step: 10 },
+  carryRunFloor: { min: 0.2, max: 1, step: 0.05 },
+  carryJumpFloor: { min: 0.2, max: 1, step: 0.05 },
 };
+
+/**
+ * Throwing (ADR-029 point 10): every prop's launch is scaled by throwFactor, min(1, √(fullSpeedKg / mass)).
+ * Up to fullSpeedKg (his push limit, pushMassKg) it leaves at full speed; above, at equal energy:
+ * slower, landing closer, with more momentum.
+ */
+export const THROW = { fullSpeedKg: 32 } as const;
 
 /** P4 image preview: one Wizard carrying capacity and throw energy budget.
  * With image density 2, 96 kg = 49,152 visible CSS px² (256 × 192 px).
  * This is gameplay tuning, not a claim about real-world image mass. */
 export const IMAGE_MATERIAL = {
   carryLimitKg: 96,
-  fullThrowSpeedKg: 32,
   /** Whole-cohort fracture threshold per kg; provisional brittle image material. */
   fractureSpeed: 6,
 } as const;

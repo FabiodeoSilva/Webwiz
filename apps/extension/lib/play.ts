@@ -422,6 +422,7 @@ export const startPlay = (o: PlayOptions) => {
       const grabbed = commands.some((c) => c.t === "grab");
       // Planck steps the props first, with his weight on what he stood on (ADR-029, decision 5);
       // the controller then reads this step's prop surfaces (ADR-023, decision 3).
+      world.heldKg = o.props.heldMassKg(); // what he carries slows him and weighs on his support (ADR-029 point 10)
       o.props.bear(loadOf(world, matter.jayMassKg));
       o.props.setJay(jayBodyOf(world.wizard));
       o.props.setKick(world.wizard, melee);
