@@ -113,8 +113,8 @@ describe("the grab cue's look is pinned", () => {
   const heading = { x: 100, y: 120, w: 260, h: 40 };
   const expected: Record<string, Record<CueStyle, string>> = {
     // Liquid v2 (2026-12-30) moved every field look: the field's margin now covers its whole surface.
-    word: { all: "e72bad87", liquid: "36d7e3c0", fireflies: "14aa2013", glints: "2cdfab57", pool: "b52702a9", fire: "9e7d0a2e", drip: "e44b4cdc", bubble: "7f1072bf", clouds: "d6222bd3", confetti: "05ae1cd9", gems: "03dc8f62", party: "9a7550c2", smoke: "c65a3229", slime: "e60e357c", magic: "9ba2cc4c" },
-    heading: { all: "637b846b", liquid: "37e9f3f2", fireflies: "cfb1ff37", glints: "5cec3799", pool: "8a8fdfd9", fire: "22e16bf0", drip: "98ca8a41", bubble: "757ed4ee", clouds: "c851dd4f", confetti: "e0897a0b", gems: "4e4f9be0", party: "2f5ecc39", smoke: "5872c126", slime: "7304a5a0", magic: "a78cc8a4" },
+    word: { all: "e72bad87", liquid: "36d7e3c0", fireflies: "14aa2013", glints: "2cdfab57", pool: "b52702a9", fire: "9e7d0a2e", drip: "e44b4cdc", bubble: "7f1072bf", clouds: "d6222bd3", confetti: "05ae1cd9", gems: "03dc8f62", party: "9a7550c2", smoke: "cdfa6b59", slime: "e60e357c", magic: "7853bfa9" },
+    heading: { all: "637b846b", liquid: "37e9f3f2", fireflies: "cfb1ff37", glints: "5cec3799", pool: "8a8fdfd9", fire: "22e16bf0", drip: "98ca8a41", bubble: "757ed4ee", clouds: "c851dd4f", confetti: "e0897a0b", gems: "4e4f9be0", party: "2f5ecc39", smoke: "69c3378a", slime: "7304a5a0", magic: "416810a5" },
   };
   for (const [name, box] of [["word", word], ["heading", heading]] as const) {
     for (const style of CUE_STYLES) {
@@ -262,8 +262,9 @@ describe("liquid v2 (owner, 2026-12-30)", () => {
     expect(Math.abs(f(132).x - end.x) + Math.abs(f(132).w - end.w)).toBeLessThan(40);
     expect(end.x).toBeLessThan(to.x);
     expect(end.x + end.w).toBeGreaterThan(to.x + to.w);
-    // The field's own reach round the filled liquid is about 90 px on this word.
-    expect(end.w).toBeLessThan(to.w + 100);
+    // Settled round it, not left strung out (330 px and more): the filled liquid and its field's
+    // reach come to about 100 px over the word's width.
+    expect(end.w).toBeLessThan(to.w + 120);
   });
 
   it("the bubble crosses whole, it doesn't part (owner, 2026-12-30)", () => {
