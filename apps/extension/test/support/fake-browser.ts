@@ -30,7 +30,13 @@ export const fakeBrowser = () => {
   const relayInjected: number[] = [];
   const sent: [number, unknown][] = [];
   /** Runs just before the worker checks a tab's game state: a dismissal racing game.ready. */
-  const hooks: { beforeStateCheck?: (tabId: number) => void; afterSet?: () => Promise<void> } = {};
+  /**
+   * `holdProbe`: the toolbar probe has run in the page (a game there is dismissed) and
+   * its reply waits for this; `holdInject`: game.js has run and its result waits (R2).
+   */
+  const hooks: { beforeStateCheck?: (tabId: number) => void; afterSet?: () => Promise<void>; holdProbe?: () => Promise<void>; holdInject?: () => Promise<void> } = {};
+  /** The namespace each document's game last heard (game.ready, game.resume, game.claim): the probe reports it. */
+  const instanceNs = new Map<string, string>();
   const dismiss = (tabId: number) => {
     running.delete(tabId);
     ended.add(tabId);
@@ -50,10 +56,15 @@ export const fakeBrowser = () => {
         if (injection.target.documentIds && !injection.target.documentIds.includes(documentId)) throw new Error(`No document with id ${injection.target.documentIds[0]}`);
         const one = (result?: unknown) => [{ result, documentId, frameId: 0 }];
         switch (injection.func?.name) {
-          case "dismissIfRunning":
-            if (!running.has(tabId)) return one("absent");
+          case "dismissIfRunning": {
+            if (!running.has(tabId)) return one({ state: "absent", ns: null });
+            const ns = instanceNs.get(documentId) ?? null;
             dismiss(tabId);
-            return one("dismissed");
+            const hold = hooks.holdProbe;
+            hooks.holdProbe = undefined;
+            await hold?.();
+            return one({ state: "dismissed", ns });
+          }
           case "gameState":
             hooks.beforeStateCheck?.(tabId);
             return one(running.has(tabId) ? "running" : ended.has(tabId) ? "ended" : "absent");
@@ -69,6 +80,13 @@ export const fakeBrowser = () => {
         injected.push(tabId);
         const declined = declines.get(tabId);
         if (declined) return one(declined);
+        // Held before game.js runs: a click meanwhile finds no game in the page yet.
+        const hold = hooks.holdInject;
+        hooks.holdInject = undefined;
+        await hold?.();
+        if (declines.get(tabId)) return one(declines.get(tabId));
+        // A new game in this document has heard no namespace yet; one already running stays.
+        if (!running.has(tabId)) instanceNs.delete(documentId);
         running.add(tabId);
         ended.delete(tabId);
         return one("started");
@@ -174,6 +192,7 @@ export const fakeBrowser = () => {
     injected,
     relayInjected,
     sent,
+    instanceNs,
     commands,
     openTab,
     navigate,

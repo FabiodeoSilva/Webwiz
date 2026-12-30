@@ -34,6 +34,8 @@ export type GameStatus = PlayStatus & { page: PageRef | null; menu: PauseView | 
 
 export type GameInstance = {
   dismiss(): void;
+  /** The namespace of this document's claim, as last heard; null before game.ready (the toolbar's probe reports it, R2). */
+  namespace(): string | null;
   status(): GameStatus;
   /** The level as scanned so far (end-to-end tests, the level inspector). */
   level(): LevelInput;

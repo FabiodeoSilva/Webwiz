@@ -945,6 +945,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
 
     registry[GAME_INSTANCE_KEY] = {
       dismiss: end,
+      namespace: () => session.namespace(),
       status: () => ({
         page,
         ...play.status(),

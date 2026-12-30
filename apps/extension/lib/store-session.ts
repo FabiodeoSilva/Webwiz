@@ -264,6 +264,8 @@ export const createStoreSession = (ask: (request: unknown) => Promise<unknown>, 
     /** What's in hand, after a confirmed grab or a throw (null). */
     hand: (item: Item | null) => submit({ kind: "hand", item }),
     authority,
+    /** The namespace operations are numbered in, or null before the first. */
+    namespace: (): string | null => ns,
     /** The view: the newest state seen, or null before the first. */
     view: (): Inventory | null => view,
     reconnecting: (): boolean => reconnecting,
