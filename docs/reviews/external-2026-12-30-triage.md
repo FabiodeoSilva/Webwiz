@@ -27,3 +27,14 @@ The reviewer's next pass is an adversarial physics audit; its brief is in the PR
 **Not now:** splitting `game.ts` and `play.ts`. The reviewer agrees that file length alone is weak evidence. Lifecycle and consent code may move out of `game.ts` only as part of fixes 4 and 5, where tests cover it.
 
 **Order:** R1 (1 and 5), R2 (2, 3 and 6), R3 (4 and 8), R4 (7 and 9, and the README). Each PR is small and stands on its own. They run before any new work on saved items or travel, and alongside P2's exit, which is waiting on the owner.
+
+**Review of R1–R4 (2026-12-30):** all four are accepted, with these conditions.
+- **R1:** the Chrome fault is injected by the test (`serviceWorker.evaluate`), not compiled in. That's better: no build carries it. The test asserts that the fault fired. Renewal happens at most once per 30 s; past that, the session stays suspended and shows one toast.
+- **R2:** accepted as built.
+- **R3:** the protocol change is accepted. It adds:
+  - the reviewer's withdrawal case in Chrome: stats off on another page, back to the cached page, the crash switch changed, stats still off in storage;
+  - the `ConsentState` reply in the guard parity test.
+
+  **A stored outbox with a batch id is required before any telemetry endpoint is set.**
+- **R4:** accepted. A detached element counts as dead for the reverse map, and it keeps its number when it comes back.
+- **Merge:** R1–R4 merge as one group (`group/r`) in order. `pnpm verify` and the full suite run at the end, then the group merges into `main` once.
