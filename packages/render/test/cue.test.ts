@@ -113,8 +113,8 @@ describe("the grab cue's look is pinned", () => {
   const heading = { x: 100, y: 120, w: 260, h: 40 };
   const expected: Record<string, Record<CueStyle, string>> = {
     // Liquid v2 (2026-12-30) moved every field look: the field's margin now covers its whole surface.
-    word: { all: "e72bad87", liquid: "361f5428", fireflies: "14aa2013", glints: "2cdfab57", pool: "6c593c28", fire: "9e7d0a2e", drip: "e44b4cdc", bubble: "65781bc2", clouds: "a1fed16f", confetti: "752f7d40", gems: "668c6a5c", party: "9a7550c2" },
-    heading: { all: "637b846b", liquid: "4850bf61", fireflies: "cfb1ff37", glints: "5cec3799", pool: "7583e2e0", fire: "22e16bf0", drip: "98ca8a41", bubble: "e3f1faab", clouds: "2063ae34", confetti: "0a47b73b", gems: "ac9bbafc", party: "2f5ecc39" },
+    word: { all: "e72bad87", liquid: "c96b8359", fireflies: "14aa2013", glints: "2cdfab57", pool: "6c593c28", fire: "9e7d0a2e", drip: "e44b4cdc", bubble: "65781bc2", clouds: "d6222bd3", confetti: "3dde1daa", gems: "668c6a5c", party: "9a7550c2", smoke: "cdfa6b59", slime: "42c464a9" },
+    heading: { all: "637b846b", liquid: "d4b6b4d6", fireflies: "cfb1ff37", glints: "5cec3799", pool: "7583e2e0", fire: "22e16bf0", drip: "98ca8a41", bubble: "e3f1faab", clouds: "c851dd4f", confetti: "4e3a59ab", gems: "ac9bbafc", party: "2f5ecc39", smoke: "69c3378a", slime: "06920a41" },
   };
   for (const [name, box] of [["word", word], ["heading", heading]] as const) {
     for (const style of CUE_STYLES) {
@@ -199,6 +199,7 @@ describe("liquid v2 (owner, 2026-12-30)", () => {
             if (p === "createImageData") return (w: number, h: number) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) });
             if (p === "putImageData") return (img: Img) => { c.img = { ...img, data: img.data.slice() }; };
             if (p === "drawImage") return (_s: unknown, x: number, y: number, w: number, h: number) => { c.draws.push({ x, y, w, h }); };
+            if (p === "createRadialGradient" || p === "createLinearGradient") return () => ({ addColorStop: () => {} });
             return () => {};
           },
           set(t, p: string, v) { t[p] = v; return true; },
@@ -273,6 +274,7 @@ describe("liquid v2 (owner, 2026-12-30)", () => {
       return img!.data[(gy * img!.width + gx) * 4 + 3]! / 255;
     };
     expect(over("liquid")).toBeLessThanOrEqual(0.035); // 0.03, to the byte
+    expect(over("slime")).toBeLessThanOrEqual(0.035);
     expect(over("bubble")).toBeGreaterThan(0.05);
     // The cloud is painted on its own canvas and laid over the page whole: over the word too.
     const cloud = capture(80, (i, cue) => { if (i === 0) { cue.setStyle("clouds"); cue.show(word); } }).at(-1)!.field!;
