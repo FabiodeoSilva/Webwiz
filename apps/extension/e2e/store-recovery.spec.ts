@@ -93,9 +93,9 @@ test("one failed write is asked again: it saves, a later stow saves, and a reloa
   // A later operation: I stows the held item in the bag.
   await page.keyboard.press("KeyI");
   await expect.poll(async () => (await workerState(serviceWorker)).inventory.items.map((i) => [i.id, i.held === true]), { timeout: 10_000 }).toEqual([[held.id, false]]);
-  // Reload, summon: the Store is what was confirmed, nothing more.
+  // Reload: the relay brings the game back (a toggle here would race it, and dismiss it).
+  // The Store is what was confirmed, nothing more.
   await page.reload();
-  await toggleGame(serviceWorker, TOASTER);
   await expect.poll(async () => (await gameStatus(serviceWorker, TOASTER))?.wizard.ground, { timeout: 15_000 }).toBe("platform");
   const after = await workerState(serviceWorker);
   expect(after.inventory.items.map((i) => [i.id, i.held === true])).toEqual([[held.id, false]]);
