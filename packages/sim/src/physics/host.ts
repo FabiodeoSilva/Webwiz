@@ -265,6 +265,8 @@ export type Host = {
   gate: FractureGate;
   budgetLeft: { bodies: number; atoms: number; rects: number; };
   capacityDemand: { bodies: number; atoms: number; rects: number } | null;
+  /** Set when roomFor refuses for want of capacity, cleared before each strike's load (ruling 5). */
+  refusedForRoom: boolean;
   reservedRectGroups: Set<string>;
   open: (g: FractureGate | undefined) => void;
   rectCost: (atoms: readonly Atom[]) => number;
@@ -391,6 +393,8 @@ export type Host = {
   jaySize: { w: number; h: number } | null;
   jayVelocity: { x: number; y: number };
   jayImpulses: Map<Contact, number>;
+  /** His contacts whose push was off this step because the row is held by stone (ruling 4). */
+  jayBlocked: Set<Contact>;
   setJay: (b: JayBody | null) => void;
   isJayContact: (c: Contact) => boolean;
   /** The kick's boot (ADR-031, ruling 3): a kinematic body in Play for the strike's steps only. */
@@ -445,6 +449,7 @@ export const installHost = (host: Host, opts: PhysicsOptions): void => {
         cx: px(center.x), cy: px(center.y) });
     }
     host.jayImpulses.clear();
+    host.jayBlocked.clear();
     host.applyFields(); // forces for this step: Planck clears them after
     host.applyJayLoad();
     host.gloveStep?.();
@@ -490,6 +495,7 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
   host.bootPose = null;
   host.jayVelocity = { x: 0, y: 0 };
   host.jayImpulses = new Map<Contact, number>();
+  host.jayBlocked = new Set<Contact>();
   host.world = new World({ gravity: { x: 0, y: m(opts.gravityPx) }, allowSleep: true });
   host.extraFields = [];
   if (opts.fields && !host.setFields(opts.fields)) throw new Error("physics: invalid force fields");
@@ -555,6 +561,7 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
   host.gate = OPEN_GATE;
   host.budgetLeft = { bodies: Infinity, atoms: Infinity, rects: Infinity };
   host.capacityDemand = null;
+  host.refusedForRoom = false;
   host.reservedRectGroups = new Set<string>();
   // Props meeting attached words (sensors): noted in the solver's callback, struck after the step (L4, L5).
   host.sensorMeets = new Set<number>();

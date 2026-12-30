@@ -4,7 +4,7 @@ import { type Body, type Contact, type Fixture } from "planck";
 import { closingSpeed, contactImpulse, impactPolicy, type ContactNormal } from "../contact.js";
 import { cohesionStrength, groupAttachment, shatterThreshold } from "../matter.js";
 import { planGraphImpact } from "../matter-graph.js";
-import { type Host, PREVIEW, ONE_WAY_TOLERANCE_PX, m, lerp, px, type Hit, MAX_HITS, HIT_REPEAT_STEPS, type PieceEvent, type StrikeRecord, type StrikeResult, type Geometry, type PropData, type AtomData, type PhysicsOptions, type FractureGate, type Pose, type Atom, type Compound, type Box2 } from "./host.js";
+import { type Host, PREVIEW, ONE_WAY_TOLERANCE_PX, m, lerp, px, type Hit, MAX_HITS, HIT_REPEAT_STEPS, type PieceEvent, type StrikeRecord, type StrikeResult, type Geometry, type PropData, type AtomData, type PhysicsOptions, type FractureGate, type Pose, type Atom, type Compound, type Box2, type Prop } from "./host.js";
 
 /** How far a solid's top may sit above his feet and still be the floor he stands on, px (rounding, not a kerb). */
 const FLOOR_SLACK_PX = 0.5;
@@ -342,6 +342,22 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     react(j);
     return { hit: "prop", id, at, impulse: j };
   };
+  /**
+   * One solid contact for a striker at its sweep's contact (ruling 5): back where the sweep met the
+   * face, its closing speed along the face's normal reversed by the strike's restitution, the rest kept.
+   */
+  const solidResponse = (striker: Prop, r: StrikeRecord, t: number, n: { nx: number; ny: number }, at: { x: number; y: number }, back: number): void => {
+    const body = striker.body;
+    if (!body.isDynamic()) return;
+    // Only a striker coming from outside the face meets it: one that starts on it, or past it, already did.
+    if ((r.from.x - at.x) * n.nx + (r.from.y - at.y) * n.ny < back - 1e-6) return;
+    const v = body.getLinearVelocity();
+    const into = v.x * n.nx + v.y * n.ny; // negative: closing on the face
+    if (into >= 0) return;
+    const e = host.pieceTuning().strikeRestitution;
+    body.setTransform({ x: m(lerp(r.from.x, r.to.x, t)), y: m(lerp(r.from.y, r.to.y, t)) }, body.getAngle());
+    body.setLinearVelocity({ x: v.x - (1 + e) * into * n.nx, y: v.y - (1 + e) * into * n.ny });
+  };
   host.strikeNow = (r: StrikeRecord, mode: "manual" | "sensor" = "manual"): StrikeResult => {
     const grow = r.half ?? { x: 0, y: 0 };
     type Target = { kind: "solid"; id: number; box: Box2 } | { kind: "prop"; id: number; box: Box2 } | { kind: "piece"; c: Compound; k: number; box: Box2 };
@@ -403,7 +419,13 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     const j = host.impulseOf(r, at, n, 0, { x: 0, y: 0 });
     if (!j) return { hit: "piece", id: target.c.id, atom, at, impulse: { x: 0, y: 0 }, taken: 0, loose: null };
     const id = target.c.id;
+    host.refusedForRoom = false;
     const loaded = host.loadPath(target.c, target.k, r, at, n, j);
+    // Refused for want of room (L8, triage ruling 5): the word stays, so it meets the prop as solid
+    // matter, once. Not when a real fixture is there (a scanned solid under the word): the solver resolved it.
+    if (mode === "sensor" && loaded.loose === null && host.refusedForRoom && striker && target.c.atoms[target.k]!.sourceSolid === undefined) {
+      solidResponse(striker, r, hit.t, n, at, back);
+    }
     // A swept sensor strike loads attached material only (physics plan, L4/L5): the prop
     // pays for what it breaks, but a strike that breaks nothing gives it no second,
     // scripted impulse. Its landing stays the solver's contact, which makes the hit

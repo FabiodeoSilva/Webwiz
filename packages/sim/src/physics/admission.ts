@@ -52,6 +52,7 @@ export const installAdmission = (host: Host, opts: PhysicsOptions): void => {
     };
     if (shortage.bodies || shortage.atoms || shortage.rects) {
       host.capacityDemand = shortage;
+      host.refusedForRoom = true;
       return false;
     }
     return true;
