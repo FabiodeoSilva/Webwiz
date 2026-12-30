@@ -19,7 +19,7 @@ import { runSpeedTest, speedReport, speedVerdict } from "./speed-test";
 import { createRoomScale } from "../../lib/lab-measure";
 import { createLabSettings, pxPerMetreFor } from "../../lib/lab-settings";
 import { ENTRIES, SHEET, settingDefs, shown, type Entry } from "../../lib/lab-catalogue";
-import { archive, createReadings, decodeEarlier, decodeReadings, decodeTargets, decodeTries, encodeEarlier, encodeReadings, encodeTargets, encodeTries, type Box as ReadingBox, type Earlier, type Readings } from "../../lib/lab-readings";
+import { archive, createReadings, decodeEarlier, frameCensus, decodeReadings, decodeTargets, decodeTries, encodeEarlier, encodeReadings, encodeTargets, encodeTries, type Box as ReadingBox, type Earlier, type Readings } from "../../lib/lab-readings";
 import { wordsByScript } from "../../lib/script";
 
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -1227,7 +1227,9 @@ const sample = (now: number) => {
         props: shown ? loose : [],
         freed: p.freed, refused: p.aborted + s.props.capacityRefusals, fps,
         straining: s.strain.length > 0, live: p.live, frameMs: s.perf.lastFrameMs,
-        ...(shown && s.props.census ? { census: { ...s.props.census, ...(profile ?? {}) } } : {}),
+        // Every step carries its frame's census, and a frame before the solver reads as no step
+        // ("readings part 4", architect 12-30): the lowest frame rate reads its own frame.
+        census: frameCensus(s.props.census, profile, loose.length),
       });
     }
   }
