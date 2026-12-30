@@ -25,6 +25,9 @@ const CSS = `
 .pause button:hover { background: #2d3a4b; }
 .pause button:focus-visible { outline: 2px solid #c4a774; outline-offset: 2px; }
 .pause dl { margin: 0 0 12px; display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
+.pause .unsaved { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.pause .unsaved[hidden] { display: none; }
+.pause .unsaved p { margin: 0; color: #f0b44c; }
 .pause .build { margin: 12px 0 0; font: 11px/1.2 ui-monospace, monospace; color: #9aa7b4; text-align: center; }
 .pause dd { margin: 0; font-family: ui-monospace, monospace; text-align: right; }
 .pause p { margin: 0 0 12px; }
@@ -53,6 +56,9 @@ export type PauseMenuStrings = {
   consentTitle: string;
   consentIntro: string;
   consentContinue: string;
+  /** Under Privacy's switches while an opt-out isn't saved yet (R5), and its retry button. */
+  consentUnsaved: string;
+  consentRetry: string;
   /** The claim card (M2 N3): the game runs in another tab. */
   claimTitle: string;
   claimIntro: string;
@@ -77,6 +83,8 @@ export type PauseMenuActions = {
   consentChanged(change: Partial<ConsentSwitches>): void;
   /** The consent card closed, by its button or Esc: the switches as they stand. */
   consentAnswered(telemetry: boolean, crashReports: boolean): void;
+  /** "Try again" on an opt-out that isn't saved yet (R5). */
+  consentRetry(): void;
   /** Yes or No on the claim card; the caller closes the menu (Esc on the card is the caller's No). */
   claimAnswered(bring: boolean): void;
 };
@@ -91,8 +99,8 @@ export type PauseMenu = {
   view(): PauseView | null;
   /** The line under the controls about the summon shortcut. */
   setShortcut(text: string): void;
-  /** The consent switches as the worker has them. */
-  setConsent(state: ConsentSwitches): void;
+  /** The consent switches as the worker has them; `unsaved`: an opt-out not saved yet, with a retry (R5). */
+  setConsent(state: ConsentSwitches, unsaved?: boolean): void;
   /** What Privacy's switches show now. */
   consentShown(): ConsentSwitches;
   /** Opens the consent card, both switches off unless already on. */
@@ -136,7 +144,7 @@ export const createPauseMenu = (screen: ScreenLayer, strings: PauseMenuStrings, 
   const show = (next: PauseView, focus?: HTMLElement | null) => {
     current = next;
     for (const [name, el] of Object.entries(views)) el.hidden = name !== next;
-    (focus ?? views[next].querySelector("button"))?.focus();
+    (focus ?? [...views[next].querySelectorAll("button")].find((b) => !b.closest("[hidden]")))?.focus();
   };
   const back = () => show("main", opener);
 
@@ -174,7 +182,10 @@ export const createPauseMenu = (screen: ScreenLayer, strings: PauseMenuStrings, 
   views.controls.append(list, shortcut, button(strings.back, back));
 
   views.privacy = make("div", "privacy");
-  views.privacy.append(make("p", undefined, strings.privacyIntro), privacySwitches.stats.label, privacySwitches.crashes.label, button(strings.back, back));
+  const unsaved = make("div", "unsaved");
+  unsaved.hidden = true;
+  unsaved.append(make("p", undefined, strings.consentUnsaved), button(strings.consentRetry, () => actions.consentRetry()));
+  views.privacy.append(make("p", undefined, strings.privacyIntro), privacySwitches.stats.label, privacySwitches.crashes.label, unsaved, button(strings.back, back));
 
   views.consent = make("div", "consent");
   // Its button resumes, like Resume: the caller closes the menu, which answers the card.
@@ -189,7 +200,7 @@ export const createPauseMenu = (screen: ScreenLayer, strings: PauseMenuStrings, 
   // Tab stays in the menu: from the last button to the first, and back.
   panel.addEventListener("keydown", (e) => {
     if (e.key !== "Tab" || current === null) return;
-    const buttons = [...views[current].querySelectorAll<HTMLElement>("button, input")];
+    const buttons = [...views[current].querySelectorAll<HTMLElement>("button, input")].filter((b) => !b.closest("[hidden]"));
     const active = (screen.root as unknown as { activeElement: Element | null }).activeElement;
     const edge = e.shiftKey ? buttons[0] : buttons.at(-1);
     if (active !== edge && buttons.includes(active as HTMLElement)) return;
@@ -236,9 +247,10 @@ export const createPauseMenu = (screen: ScreenLayer, strings: PauseMenuStrings, 
     setShortcut(text) {
       shortcut.textContent = text;
     },
-    setConsent(state) {
+    setConsent(state, notSaved = false) {
       privacySwitches.stats.input.checked = state.telemetry;
       privacySwitches.crashes.input.checked = state.crashReports;
+      unsaved.hidden = !notSaved;
     },
     consentShown: () => ({ telemetry: privacySwitches.stats.input.checked, crashReports: privacySwitches.crashes.input.checked }),
     destroy() {

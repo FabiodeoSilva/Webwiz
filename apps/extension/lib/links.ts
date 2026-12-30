@@ -17,7 +17,7 @@
 // it if it's playing: the key press is the user activation that playback needs.
 //
 // Touch is read from layout, so a press is handled in the task after the frame.
-import { audioOf, decidePageAction, toggleOf, wikiPath, type PageBox } from "@webwiz/adapters";
+import { audioOf, decidePageAction, pageElementAt, toggleOf, wikiPath, type PageBox } from "@webwiz/adapters";
 import { EDITION_NAMESPACES } from "@webwiz/content";
 import { codePointStart, LINK_TEXT_MAX, type Item } from "@webwiz/protocol";
 import type { Wizard } from "@webwiz/sim";
@@ -60,6 +60,8 @@ export type LinkTravelOptions = {
   kickClock?(): number;
   /** Navigates the tab (location.assign; tests replace it). */
   navigate(path: string): void;
+  /** The page's topmost element at a viewport point (pageElementAt; tests replace it). */
+  hitAt?(x: number, y: number): Element | null;
 };
 
 type Touched = ({ kind: "page"; el: Element } | { kind: "prop"; prop: LinkProp }) & {
@@ -90,6 +92,30 @@ export const createLinkTravel = (o: LinkTravelOptions) => {
   let travelling = false;
   let last: LinkTravelStatus["last"] = null;
   const page = () => new URL(o.win.location.href);
+  const hitAt = o.hitAt ?? ((x: number, y: number) => pageElementAt(o.win.document, x, y));
+
+  /**
+   * Whether the player can see the link they kicked (R5, rule 8): rendered and visible,
+   * and on top at the middle of one of its line boxes on screen, so a link under a
+   * cover, an invisible one or one off screen is never followed.
+   */
+  const exposed = (a: Element): boolean => {
+    if (!a.isConnected) return false;
+    const check = (a as { checkVisibility?: (o?: object) => boolean }).checkVisibility;
+    if (typeof check === "function" && !check.call(a, { checkOpacity: true, checkVisibilityCSS: true })) return false;
+    const range = o.win.document.createRange();
+    range.selectNodeContents(a);
+    return [...range.getClientRects()].some((r) => {
+      if (r.width <= 0 || r.height <= 0) return false;
+      const x = (r.left + r.right) / 2;
+      const y = (r.top + r.bottom) / 2;
+      if (x < 0 || y < 0 || x >= o.win.innerWidth || y >= o.win.innerHeight) return false;
+      const hit = hitAt(x, y);
+      return hit !== null && a.contains(hit);
+    });
+  };
+  /** What the browser would follow: the anchor's own resolution, <base> and all. */
+  const resolvedHref = (a: Element): string => (a as { href?: unknown }).href as string ?? "";
 
   /** Page links whose line boxes meet the wizard's box, and touched link props; nearest to the hands first. */
   const touched = (w: Wizard): Touched[] => {
@@ -126,18 +152,27 @@ export const createLinkTravel = (o: LinkTravelOptions) => {
     return out.sort((a, b) => a.distance - b.distance);
   };
 
-  /** Tell the worker, then go: only after its acknowledgment (Section 7.3). */
-  const follow = (path: string, text: string, touchedKind: "page" | "prop") => {
+  /**
+   * Tell the worker, then go: only after its acknowledgment (Section 7.3). A page link is
+   * frozen here (R5): its element, resolved address, visibility and connection; all are
+   * checked again after the reply, just before navigating, and any change aborts.
+   */
+  const follow = (path: string, text: string, touchedKind: "page" | "prop", anchor: Element | null = null) => {
     if (travelling || disposed) return;
     travelling = true;
     pending = null;
     const token = ++generation;
     const source = page().href;
+    const frozen = anchor ? resolvedHref(anchor) : null;
+    const unchanged = () => anchor === null || (
+      resolvedHref(anchor) === frozen && exposed(anchor)
+      && decidePageAction(anchor, page(), EDITION_NAMESPACES).allowed && wikiPath(anchor, page(), EDITION_NAMESPACES) === path
+    );
     last = { touched: touchedKind, outcome: "authorizing", reason: null, path };
     void o.linkUsed(linkText(text), o.heldItem()).then(
       (ok) => {
         if (disposed || token !== generation) return;
-        if (ok && page().href === source) {
+        if (ok && page().href === source && unchanged()) {
           last = { touched: touchedKind, outcome: "followed", reason: null, path };
           o.navigate(path);
           return;
@@ -187,7 +222,14 @@ export const createLinkTravel = (o: LinkTravelOptions) => {
       o.notice(reason === "leaves-wiki" ? "toastPortalOutside" : "toastPortalSealed");
       return;
     }
-    follow(path, el.textContent ?? "", "page");
+    const anchor = el.closest("a[href]");
+    if (!anchor || !exposed(anchor)) {
+      // Hidden or covered: the player can't see what they'd follow (R5).
+      last = { touched: "page", outcome: "blocked", reason: "hidden", path: null };
+      o.notice("toastPortalSealed");
+      return;
+    }
+    follow(path, el.textContent ?? "", "page", anchor);
   };
 
   const eligiblePath = (t: Touched): string | null => {
@@ -282,7 +324,12 @@ export const createLinkTravel = (o: LinkTravelOptions) => {
     /** End-to-end builds: the path F would follow now (its first touch), or null; reads layout, changes nothing. */
     aimedPath: (wizard: Wizard): string | null => {
       const first = touched(wizard)[0];
-      return first ? eligiblePath(first) : null;
+      if (!first) return null;
+      if (first.kind === "page") {
+        const anchor = first.el.closest("a[href]");
+        if (anchor && !exposed(anchor)) return null; // F would be blocked: not seen (R5)
+      }
+      return eligiblePath(first);
     },
     /** V: travel through the held link prop; with no link in hand, nothing. */
     travelHeld() {

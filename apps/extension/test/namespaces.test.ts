@@ -7,9 +7,11 @@ import { EDITION_NAMESPACES } from "@webwiz/content";
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
 
-const win = new Window({ url: "https://en.wikipedia.org/wiki/Toaster" });
-const doc = win.document;
-const link = (href: string) => {
+/** A link in a document on `page`'s edition: an element resolves its href against its own document, as the game's page does (R5). */
+const docs = new Map<string, Document>();
+const link = (href: string, page: URL) => {
+  const doc = docs.get(page.origin) ?? (new Window({ url: page.href }).document as unknown as Document);
+  docs.set(page.origin, doc);
   const a = doc.createElement("a");
   a.setAttribute("href", href);
   return a as unknown as Element;
@@ -32,7 +34,7 @@ describe("page-action safety gate, every edition in content/namespaces.json", ()
 
   it.each(editions)("%s: refuses its special and media pages by every name, follows its other pages", (lang, names) => {
     const page = new URL(`https://${lang}.wikipedia.org/wiki/X`);
-    const decide = (title: string) => decidePageAction(link(path(title)), page, EDITION_NAMESPACES);
+    const decide = (title: string) => decidePageAction(link(path(title), page), page, EDITION_NAMESPACES);
     for (const name of ["Special", "special", ...names.special]) {
       expect(decide(`${name}:Random`), `${lang} ${name}`).toEqual({ allowed: false, reason: "special-page" });
     }
@@ -41,18 +43,18 @@ describe("page-action safety gate, every edition in content/namespaces.json", ()
     }
     expect(decide("Kettle")).toEqual({ allowed: true, kind: "wiki-link" });
     expect(decide("Star Wars: Episode IV")).toEqual({ allowed: true, kind: "wiki-link" });
-    expect(wikiPath(link(path("Kettle")), page, EDITION_NAMESPACES)).toBe("/wiki/Kettle");
+    expect(wikiPath(link(path("Kettle"), page), page, EDITION_NAMESPACES)).toBe("/wiki/Kettle");
   });
 
   it("an edition missing from the file follows no colon title (default deny)", () => {
     const page = new URL("https://xx-test.wikipedia.org/wiki/X");
     expect(EDITION_NAMESPACES).not.toHaveProperty("xx-test");
-    expect(decidePageAction(link("/wiki/Anything:Here"), page, EDITION_NAMESPACES).allowed).toBe(false);
-    expect(decidePageAction(link("/wiki/Kettle"), page, EDITION_NAMESPACES)).toEqual({ allowed: true, kind: "wiki-link" });
+    expect(decidePageAction(link("/wiki/Anything:Here", page), page, EDITION_NAMESPACES).allowed).toBe(false);
+    expect(decidePageAction(link("/wiki/Kettle", page), page, EDITION_NAMESPACES)).toEqual({ allowed: true, kind: "wiki-link" });
   });
 
   it("an inherited property is no edition", () => {
     const page = new URL("https://constructor.wikipedia.org/wiki/X");
-    expect(decidePageAction(link("/wiki/A:B"), page, EDITION_NAMESPACES).allowed).toBe(false);
+    expect(decidePageAction(link("/wiki/A:B", page), page, EDITION_NAMESPACES).allowed).toBe(false);
   });
 });

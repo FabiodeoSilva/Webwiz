@@ -20,6 +20,12 @@ const page = new URL("https://en.wikipedia.org/wiki/Clockwork_kettle");
 const html = readFileSync(new URL("./pages/controls.html", import.meta.url), "utf8");
 const doc = new new Window({ url: page.href }).DOMParser().parseFromString(html, "text/html");
 const all = [...doc.querySelectorAll("*")] as unknown as Element[];
+/** A link in a document at `at`: an element resolves its href against its own document, as the game's page does (R5). */
+const anchorOn = (at: string, href: string): Element => {
+  const a = new Window({ url: at }).document.createElement("a");
+  a.setAttribute("href", href);
+  return a as unknown as Element;
+};
 /**
  * Every element of the controls page the allowlist lets through: the "Read" tab
  * (the article itself, harmless), the article link and the file page's link (a
@@ -171,9 +177,8 @@ describe("page-action safety gate", () => {
     ["https://ja.wikipedia.org/wiki/x", "/wiki/%E3%83%A1%E3%83%87%E3%82%A3%E3%82%A2:x.jpg", "media"],
     ["https://de.wikipedia.org/wiki/Wasserkocher", "https://en.wikipedia.org/wiki/Kettle", "leaves-wiki"],
   ])("on %s, blocks %s as %s: local names of the special and media namespaces, other editions", (at, href, reason) => {
-    const a = doc.createElement("a");
-    a.setAttribute("href", href);
-    expect(decidePageAction(a as unknown as Element, new URL(at), NS)).toEqual({ allowed: false, reason });
+    const a = anchorOn(at, href);
+    expect(decidePageAction(a, new URL(at), NS)).toEqual({ allowed: false, reason });
   });
 
   it.each([
@@ -183,9 +188,8 @@ describe("page-action safety gate", () => {
     // An edition whose namespace names aren't known: a colon title might be its special page.
     ["https://fr.wikipedia.org/wiki/Bouilloire", "/wiki/Sp%C3%A9cial:Page_au_hasard", false],
   ])("on %s, follows %s: %s", (at, href, allowed) => {
-    const a = doc.createElement("a");
-    a.setAttribute("href", href);
-    expect(decidePageAction(a as unknown as Element, new URL(at), NS).allowed).toBe(allowed);
+    const a = anchorOn(at, href);
+    expect(decidePageAction(a, new URL(at), NS).allowed).toBe(allowed);
   });
 
   it.each([
@@ -251,6 +255,53 @@ describe("page-action safety gate", () => {
       expect(decidePageAction(byId(id), page, NS)).toEqual({ allowed: false, reason: "not-allowlisted" });
     },
   );
+});
+
+describe("page-action safety gate: links F never follows (R5, the reviewer's cases; rule 8)", () => {
+  const fresh = (html: string, url = page.href) => {
+    const d = new new Window({ url }).DOMParser().parseFromString(`<!doctype html><html><head></head><body><div class="mw-parser-output">${html}</div></body></html>`, "text/html");
+    return (id: string) => d.getElementById(id) as unknown as Element;
+  };
+
+  it("refuses a download link, and anything inside one", () => {
+    const get = fresh(`<a id="a" href="/wiki/Kettle" download="kettle.html"><span id="in">Kettle</span></a><a id="b" href="/wiki/Kettle" download>Kettle</a>`);
+    for (const id of ["a", "in", "b"]) {
+      expect(decidePageAction(get(id), page, NS), id).toEqual({ allowed: false, reason: "download" });
+      expect(wikiPath(get(id), page, NS), id).toBeNull();
+    }
+  });
+
+  it("refuses a link the page's <base> sends elsewhere: the browser's resolution must agree with ours", () => {
+    const d = new new Window({ url: page.href }).DOMParser().parseFromString(`<!doctype html><html><head><base href="https://evil.example/"></head><body><a id="a" href="/wiki/Kettle">Kettle</a></body></html>`, "text/html");
+    const a = d.getElementById("a") as unknown as HTMLAnchorElement;
+    // A browser resolves it to evil.example (happy-dom ignores <base>, so the classifier reads the element itself).
+    expect(decidePageAction(a, page, NS)).toEqual({ allowed: false, reason: "leaves-wiki" });
+    expect(wikiPath(a, page, NS)).toBeNull();
+  });
+
+  it.each([
+    ["userinfo", "https://user:secret@en.wikipedia.org/wiki/Kettle"],
+    ["a user name only", "https://someone@en.wikipedia.org/wiki/Kettle"],
+    ["protocol-relative userinfo", "//someone@en.wikipedia.org/wiki/Kettle"],
+    ["a punycode look-alike host", "https://xn--en-wikipedi-j7b.org/wiki/Kettle"],
+    ["a homoglyph host (Cyrillic a)", "https://en.wikipedi\u0430.org/wiki/Kettle"],
+    ["the edition as a subdomain of another host", "https://en.wikipedia.org.xn--80ak6aa92e.com/wiki/Kettle"],
+  ])("refuses %s", (_name, href) => {
+    const get = fresh(`<a id="a" href="${JSON.parse(`"${href}"`)}">Kettle</a>`);
+    expect(decidePageAction(get("a"), page, NS)).toEqual({ allowed: false, reason: "leaves-wiki" });
+    expect(wikiPath(get("a"), page, NS)).toBeNull();
+  });
+
+  it("refuses a link with an editable ancestor, from the link or a span inside it", () => {
+    const get = fresh(`<div contenteditable="true"><p><a id="a" href="/wiki/Kettle"><span id="in">Kettle</span></a></p></div><div contenteditable="plaintext-only"><a id="b" href="/wiki/Kettle">Kettle</a></div>`);
+    for (const id of ["a", "in", "b"]) expect(decidePageAction(get(id), page, NS), id).toEqual({ allowed: false, reason: "editable" });
+  });
+
+  it("still follows a plain article link from a nested span (the control case)", () => {
+    const get = fresh(`<a id="a" href="/wiki/Kettle"><b><span id="in">Kettle</span></b></a>`);
+    expect(decidePageAction(get("in"), page, NS)).toEqual({ allowed: true, kind: "wiki-link" });
+    expect(wikiPath(get("in"), page, NS)).toBe("/wiki/Kettle");
+  });
 });
 
 describe("wikiPath (ADR-023, decision 6; ADR-024, decision 7)", () => {

@@ -43,7 +43,19 @@ export const travelBy = async (page: Page, sw: Worker, from: string, title: stri
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     const at = (await spotsFor(page, href, WIZARD))[i] ?? first[i]!;
     expect(await gameCall(sw, from, "placeWizard", { ...at, hold: true })).toBe(true);
-    const aimed = await gameCall<string | null>(sw, from, "interactPath");
+    // F follows only a link on screen (R5), checked again when the kick lands: wait until it's
+    // aimed at and the camera has come to rest, or the camera, still easing, can carry the link
+    // off the screen's edge during the kick (seen under load, a link 10 px above the bottom).
+    const scrollTop = () => page.evaluate(() => Math.round(window.scrollY));
+    let aimed = await gameCall<string | null>(sw, from, "interactPath");
+    let y = await scrollTop(), steady = 0;
+    for (const until = Date.now() + 5_000; (aimed !== href || steady < 3) && Date.now() < until;) {
+      await page.waitForTimeout(100);
+      aimed = await gameCall<string | null>(sw, from, "interactPath");
+      const now = await scrollTop();
+      steady = now === y ? steady + 1 : 0;
+      y = now;
+    }
     tried.push(`(${Math.round(at.x)},${Math.round(at.y)}) → ${aimed ?? "nothing"}`);
     if (aimed === href) {
       await page.keyboard.press("KeyF");

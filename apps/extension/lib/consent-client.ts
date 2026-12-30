@@ -8,7 +8,10 @@
 //   nothing: the latest one will.
 // - A write the game couldn't confirm re-reads consent (consent.get) and shows that;
 //   if the read fails too, the menu goes back to the last consent the worker confirmed.
-// - Turning stats off stops them at once; turning them on waits for the worker.
+// - Turning stats off stops them at once and latches (R5): until the worker
+//   acknowledges a later opt-in, stats stay off and the switch shows off, with "not
+//   saved yet" and a retry while the worker still has them on.
+// - Turning them on waits for the worker.
 // - The lab never shares: whatever the player clicks, it asks for the switch off.
 import { isConsentState, isRes, type ConsentChange, type ConsentState } from "@webwiz/protocol";
 
@@ -17,23 +20,32 @@ export type ConsentSwitches = { telemetry: boolean; crashReports: boolean };
 export type ConsentClientDeps = {
   /** Sends a request to the worker; resolves to its reply, or null with no answer. */
   ask(request: unknown): Promise<unknown>;
-  /** Shows the switches in the menu. */
-  show(state: ConsentSwitches): void;
+  /** Shows the switches in the menu; `unsaved`: an opt-out the worker hasn't saved yet (R5). */
+  show(state: ConsentSwitches, unsaved: boolean): void;
   lab: boolean;
 };
 
 export const createConsentClient = (deps: ConsentClientDeps) => {
   let confirmed: ConsentSwitches = { telemetry: false, crashReports: false };
-  /** Stats turned off and not yet confirmed: they stop now. */
-  let statsOff = false;
+  /**
+   * The opt-out latch (R5): set the moment the player turns stats off, cleared only by
+   * the worker's acknowledgment of a later opt-in. No failure, re-read, resume or
+   * arrival clears it, so stats fail closed.
+   */
+  let optedOut = false;
   let latest = 0;
+  /** The latest request that set the stats switch: only its acknowledgment may clear the latch. */
+  let latestStats = 0;
   let gone = false;
 
+  const shown = (): ConsentSwitches => ({ telemetry: !optedOut && confirmed.telemetry, crashReports: confirmed.crashReports });
+  const render = () => deps.show(shown(), optedOut && confirmed.telemetry);
+
+  /** The worker's consent, from game.ready, game.resume, a reply or a re-read. */
   const adopt = (state: ConsentState | ConsentSwitches) => {
     if (gone) return;
     confirmed = { telemetry: state.telemetry, crashReports: state.crashReports };
-    statsOff = false;
-    deps.show(confirmed);
+    render();
   };
 
   const reply = (raw: unknown): ConsentState | null => (isRes(raw, isConsentState) && raw.ok ? raw.data : null);
@@ -43,11 +55,14 @@ export const createConsentClient = (deps: ConsentClientDeps) => {
     const sent: ConsentChange = {};
     if (wanted.telemetry !== undefined) sent.telemetry = !deps.lab && wanted.telemetry;
     if (wanted.crashReports !== undefined) sent.crashReports = !deps.lab && wanted.crashReports;
-    if (sent.telemetry === false) statsOff = true;
     const mine = ++latest;
+    if (sent.telemetry !== undefined) latestStats = mine;
+    if (sent.telemetry === false) optedOut = true; // stops now, before the worker answers
     void deps.ask({ v: 1, t: "consent.set", ...sent }).then(async (raw) => {
+      if (gone) return;
       const saved = reply(raw);
       if (saved) {
+        if (sent.telemetry === true && saved.telemetry && mine === latestStats) optedOut = false;
         if (mine === latest) adopt(saved);
         return;
       }
@@ -60,8 +75,12 @@ export const createConsentClient = (deps: ConsentClientDeps) => {
   return {
     adopt,
     change,
+    /** "Not saved yet": send the opt-out again. */
+    retry: () => {
+      if (!gone && optedOut) change({ telemetry: false });
+    },
     /** True while the player shares stats, as far as the worker confirmed. */
-    sharesStats: () => !deps.lab && !gone && !statsOff && confirmed.telemetry,
+    sharesStats: () => !deps.lab && !gone && !optedOut && confirmed.telemetry,
     dispose: () => {
       gone = true;
     },

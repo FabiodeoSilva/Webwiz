@@ -17,6 +17,8 @@ const STRINGS: PauseMenuStrings = {
   consentTitle: "Before you play",
   consentIntro: "Both stay off unless you turn them on.",
   consentContinue: "Play",
+  consentUnsaved: "Not saved yet.",
+  consentRetry: "Try again",
   claimTitle: "Where's my wizard?",
   claimIntro: "Your wizard is in another tab. Bring him here?",
   claimYes: "Bring him here",
@@ -38,7 +40,7 @@ beforeEach(() => {
 
 const setup = () => {
   const screen = createScreenLayer(doc, "ww-s1");
-  const actions = { resume: vi.fn(), echo: vi.fn(), recenter: vi.fn(), dismiss: vi.fn(), controlsOpened: vi.fn(), consentChanged: vi.fn(), consentAnswered: vi.fn(), claimAnswered: vi.fn() };
+  const actions = { resume: vi.fn(), echo: vi.fn(), recenter: vi.fn(), dismiss: vi.fn(), controlsOpened: vi.fn(), consentChanged: vi.fn(), consentAnswered: vi.fn(), consentRetry: vi.fn(), claimAnswered: vi.fn() };
   const menu = createPauseMenu(screen, STRINGS, actions);
   const panel = screen.root.querySelector(".pause") as HTMLElement;
   const buttons = () => [...panel.querySelectorAll("button")].filter((b) => !b.closest("[hidden]"));
@@ -104,6 +106,24 @@ describe("pause menu (M1 PR F; ADR-021, decision 6)", () => {
     buttons()[0]!.click();
     expect(menu.view()).toBe("main");
     expect(focused()?.textContent).toBe("Controls");
+  });
+
+  it("shows an opt-out the worker hasn't saved as off, 'not saved yet', with a retry (R5)", () => {
+    const { menu, buttons, switches, panel, actions, focused } = setup();
+    menu.open();
+    buttons()[2]!.click();
+    expect(menu.view()).toBe("privacy");
+    expect(buttons().map((b) => b.textContent)).toEqual(["Back"]); // control: nothing to retry
+    expect(focused()?.textContent).toBe("Back"); // never the hidden retry
+    menu.setConsent({ telemetry: false, crashReports: true }, true);
+    expect(switches()[0]!.checked).toBe(false);
+    expect(panel.querySelector(".unsaved:not([hidden]) p")?.textContent).toBe("Not saved yet.");
+    expect(buttons().map((b) => b.textContent)).toEqual(["Try again", "Back"]);
+    buttons()[0]!.click();
+    expect(actions.consentRetry).toHaveBeenCalledTimes(1);
+    menu.setConsent({ telemetry: false, crashReports: true }, false);
+    expect(panel.querySelector(".unsaved:not([hidden])")).toBeNull();
+    expect(buttons().map((b) => b.textContent)).toEqual(["Back"]);
   });
 
   it("shows the two consent switches in Privacy, as they stand, and reports a change (M1 PR I)", () => {

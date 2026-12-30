@@ -14,7 +14,8 @@ export type BlockedReason =
   | "account-or-edit" // watch, edit, thank, rollback, undo, log in/out, preferences…
   | "special-page" // any Special: page, which include log in/out, preferences and the watchlist
   | "media" // a Media: link, straight to a file
-  | "leaves-wiki"; // a link to another site
+  | "download" // <a download>: the browser saves rather than navigates (rule 8, R5)
+  | "leaves-wiki"; // a link to another site, or one whose address isn't one plain same-wiki URL
 
 export type PageActionDecision =
   | { allowed: true; kind: PageActionKind }
@@ -58,17 +59,35 @@ const ACCOUNT_OR_EDIT_SELECTOR = [
 
 const EDITABLE_TAGS = new Set(["input", "textarea", "select"]);
 
+/**
+ * Every address the link could go to: its href against the page, against the document's
+ * <base> if it has one, and the element's own resolution (what the browser follows).
+ * They must agree (R5): a <base> elsewhere is a link elsewhere. Null when unparseable.
+ */
+const resolutions = (anchor: Element, href: string, page: URL): URL[] | null => {
+  try {
+    const out = [new URL(href, page)];
+    const base = anchor.ownerDocument?.querySelector("base[href]")?.getAttribute("href");
+    if (base) out.push(new URL(href, new URL(base, page)));
+    const own = (anchor as { href?: unknown }).href;
+    if (typeof own === "string" && own !== "") out.push(new URL(own));
+    return out;
+  } catch {
+    return null;
+  }
+};
+
 const linkReason = (el: Element, page: URL, editions: EditionNamespaces): BlockedReason | null => {
   const anchor = el.closest("a[href]");
   const href = anchor?.getAttribute("href");
-  if (!href || href.startsWith("#")) return null;
-  let url: URL;
-  try {
-    url = new URL(href, page);
-  } catch {
-    return "leaves-wiki"; // unparseable: treat as unsafe
-  }
-  if (url.protocol !== "https:" || url.host !== page.host) return "leaves-wiki";
+  if (!anchor || !href || href.startsWith("#")) return null;
+  if (anchor.hasAttribute("download")) return "download";
+  const all = resolutions(anchor, href, page);
+  if (!all) return "leaves-wiki"; // unparseable: treat as unsafe
+  const url = all[0]!;
+  if (all.some((u) => u.href !== url.href)) return "leaves-wiki";
+  // Userinfo never belongs in a link to an article; the host check alone ignores it.
+  if (url.protocol !== "https:" || url.host !== page.host || url.username !== "" || url.password !== "") return "leaves-wiki";
   // action=, veaction= and any other *action parameter edit or change something.
   if ([...url.searchParams.keys()].some((k) => /action$/i.test(k)) || url.pathname.startsWith("/w/")) {
     return "account-or-edit";

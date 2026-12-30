@@ -261,6 +261,81 @@ describe("F portal kick — the same allowlisted target at contact", () => {
     expect(notices).toEqual(["toastPortalOutside"]);
   });
 
+  // R5 (rule 8): the link F follows is frozen when F lands (its element, resolved address,
+  // visibility and connection) and checked again after the worker's reply, just before
+  // navigating. Any change aborts.
+  const pageLink = (opts: { covered?: boolean; hidden?: boolean; offscreen?: boolean } = {}) => {
+    const win = new Window({ url: "https://en.wikipedia.org/wiki/Toaster" });
+    const doc = win.document as unknown as Document;
+    const root = doc.createElement("div");
+    root.className = "mw-parser-output";
+    const a = doc.createElement("a");
+    a.setAttribute("href", "/wiki/Tea");
+    const span = doc.createElement("span");
+    span.textContent = "Tea";
+    a.append(span);
+    root.append(a);
+    const cover = doc.createElement("div");
+    doc.body.append(root, cover);
+    const top = opts.offscreen ? win.innerHeight + 40 : 100;
+    const rect = { left: 100, top, right: 130, bottom: top + 15, width: 30, height: 15, x: 100, y: top, toJSON: () => ({}) } as DOMRect;
+    a.getBoundingClientRect = () => rect;
+    const createRange = doc.createRange.bind(doc);
+    doc.createRange = () => {
+      const r = createRange();
+      r.getClientRects = () => [rect] as unknown as DOMRectList;
+      return r;
+    };
+    const state = { covered: opts.covered ?? false, hidden: opts.hidden ?? false };
+    (a as unknown as { checkVisibility: () => boolean }).checkVisibility = () => !state.hidden;
+    let answer!: (ok: boolean) => void;
+    const went: string[] = [];
+    const links = createLinkTravel({
+      win: win as unknown as globalThis.Window, root, heldItem: () => null,
+      linksTouching: () => [], heldLink: () => null,
+      linkUsed: () => new Promise<boolean>((resolve) => { answer = resolve; }), notice: () => undefined,
+      navigate: (path) => went.push(path),
+      hitAt: () => (!a.isConnected ? null : state.covered ? cover : a.firstElementChild),
+    });
+    const at = { ...STANDING, x: 100, y: top - 28 };
+    return { a, doc, links, went, state, at, ack: async (ok = true) => { answer(ok); await Promise.resolve(); await Promise.resolve(); } };
+  };
+
+  it("follows a visible, uncovered page link after the worker's reply (the control case)", async () => {
+    const t = pageLink();
+    t.links.press(t.at, false);
+    t.links.afterFrame(t.at);
+    expect(t.links.status().last?.outcome).toBe("authorizing");
+    await t.ack();
+    expect(t.went).toEqual(["/wiki/Tea"]);
+  });
+
+  it.each(["covered", "hidden", "offscreen"] as const)("never asks the worker for a link that is %s when F lands", async (how) => {
+    const t = pageLink({ [how]: true });
+    t.links.press(t.at, false);
+    t.links.afterFrame(t.at);
+    expect(t.links.status().last).toMatchObject({ outcome: "blocked" });
+    expect(t.went).toEqual([]);
+  });
+
+  it.each([
+    ["detached", (t: ReturnType<typeof pageLink>) => t.a.remove()],
+    ["covered", (t: ReturnType<typeof pageLink>) => { t.state.covered = true; }],
+    ["hidden", (t: ReturnType<typeof pageLink>) => { t.state.hidden = true; }],
+    ["sent elsewhere by a new <base>", (t: ReturnType<typeof pageLink>) => { const b = t.doc.createElement("base"); b.setAttribute("href", "https://evil.example/"); t.doc.head.append(b); }],
+    ["given a different href", (t: ReturnType<typeof pageLink>) => t.a.setAttribute("href", "/wiki/Kettle")],
+    ["made a download", (t: ReturnType<typeof pageLink>) => t.a.setAttribute("download", "")],
+  ])("aborts when the link is %s before the worker's reply", async (_how, change) => {
+    const t = pageLink();
+    t.links.press(t.at, false);
+    t.links.afterFrame(t.at);
+    expect(t.links.status().last?.outcome).toBe("authorizing");
+    change(t);
+    await t.ack();
+    expect(t.went).toEqual([]);
+    expect(t.links.status()).toMatchObject({ travelling: false, last: { outcome: "refused" } });
+  });
+
   it("worker rejection never claims follow or navigates", async () => {
     let now = 0;
     const { links, went } = setup({ held: false, resting: true }, { clock: () => now, acknowledge: async () => false });

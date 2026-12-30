@@ -574,6 +574,14 @@
     "message": "Share anonymous play stats",
     "description": "Consent switch, on the card and in the pause menu's Privacy (M1 PR I)."
   },
+  "consentUnsaved": {
+    "message": "Not saved yet.",
+    "description": "Under the pause menu's Privacy switches while turning stats off isn't saved yet; stats are already off (R5)."
+  },
+  "consentRetry": {
+    "message": "Try again",
+    "description": "Button beside 'Not saved yet.' in the pause menu's Privacy: saves turning stats off again (R5)."
+  },
   "consentCrashes": {
     "message": "Send crash reports",
     "description": "Consent switch, on the card and in the pause menu's Privacy (M1 PR I)."
