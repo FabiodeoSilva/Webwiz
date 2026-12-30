@@ -357,10 +357,14 @@ const STRIKE_PX_S = 1;
  * linearly to their floors, and stay there.
  */
 export const carryFactors = (heldKg: number, m: JayMatter | undefined): { run: number; jump: number } => {
-  if (!m || !(heldKg > m.pushMassKg)) return { run: 1, jump: 1 };
+  const u = carryLoad(heldKg, m);
+  return m && u > 0 ? { run: 1 - u * (1 - m.carryRunFloor), jump: 1 - u * (1 - m.carryJumpFloor) } : { run: 1, jump: 1 };
+};
+/** How far `heldKg` is from pushMassKg (0) to the carry limit (1), clamped: the load his lean shows. */
+export const carryLoad = (heldKg: number, m: JayMatter | undefined): number => {
+  if (!m || !(heldKg > m.pushMassKg)) return 0;
   const limit = m.strainFactor * m.pushMassKg;
-  const u = limit > m.pushMassKg ? clamp((heldKg - m.pushMassKg) / (limit - m.pushMassKg), 0, 1) : 1;
-  return { run: 1 - u * (1 - m.carryRunFloor), jump: 1 - u * (1 - m.carryJumpFloor) };
+  return limit > m.pushMassKg ? clamp((heldKg - m.pushMassKg) / (limit - m.pushMassKg), 0, 1) : 1;
 };
 
 const meetMatter = (world: World, events: StepEvent[]): void => {

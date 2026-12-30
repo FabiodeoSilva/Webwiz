@@ -2,12 +2,14 @@
 // nothing changes, then run speed and jump height fall linearly to their floors at the carry
 // limit (strainFactor × pushMassKg) and no lower. His load on a support is he and what he holds.
 import { describe, expect, it } from "vitest";
-import type { JayMatter } from "@webwiz/content";
-import { FIXED_DT, carryFactors, createWorld, loadOf, step, type World } from "../src/index.js";
+import type { JayMatter, PropPhysics } from "@webwiz/content";
+import { seededRng } from "@webwiz/protocol";
+import { FIXED_DT, PX_PER_M, carryFactors, createPhysics, createWorld, loadOf, step, throwFactor, type World } from "../src/index.js";
 import { TUNING, level, run } from "./support/movement.js";
 
 const MATTER: JayMatter = { jayMassKg: 70, pushMassKg: 32, strainFactor: 3, supportSpeed: 30, hitImpulse: 200, carryRunFloor: 0.6, carryJumpFloor: 0.75 };
 const FLOOR = 1000;
+const PROPS: PropPhysics = { density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 }, friction: 0.6, restitution: 0, throwSpeedMax: 1400, throwSpin: 0, staticMarginPx: 160, maxStaticBodies: 300, maxDynamicProps: 150, hitSpeedMin: 150 };
 const scene = (heldKg: number): World => {
   const world = createWorld(level({ width: 4000, height: FLOOR + 100, solids: [{ x: 0, y: FLOOR, w: 4000, h: 40, blockId: -1 }] }), TUNING, { x: 100, y: FLOOR - TUNING.wizardHeight });
   world.matter = MATTER;
@@ -73,5 +75,39 @@ describe("heavy props: carrying (ADR-029 point 10)", () => {
     expect(loadOf(w, MATTER.jayMassKg)?.massKg).toBe(166);
     w.heldKg = 0;
     expect(loadOf(w, MATTER.jayMassKg)?.massKg).toBe(70);
+  });
+});
+
+describe("heavy props: throwing (ADR-029 point 10)", () => {
+  const FULL = 32;
+  it("throwFactor: full speed up to 32 kg, then equal energy", () => {
+    expect(throwFactor(2, FULL)).toBe(1);
+    expect(throwFactor(32, FULL)).toBe(1);
+    for (const kg of [40, 64, 96, 200]) expect(kg * (1400 * throwFactor(kg, FULL)) ** 2).toBeCloseTo(32 * 1400 ** 2, 3);
+  });
+  /** A crate of `kg` thrown at 900 px/s (direction `dir`): its launch energy and its velocity as the solver has it. */
+  const thrown = (kg: number, dir: 1 | -1 = 1) => {
+    const lv = level({ width: 4000, height: 2000 });
+    const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: 0, rng: seededRng(5) });
+    const side = Math.sqrt((kg * PX_PER_M * PX_PER_M) / PROPS.density.crate);
+    const id = physics.addProp({ kind: "crate", x: 2000, y: 1000, w: side, h: side })!;
+    const mass = physics.mass(id);
+    const f = throwFactor(mass, FULL);
+    physics.throwProp(id, dir * 900 * f, -300 * f);
+    physics.step();
+    const p = physics.props().find((q) => q.id === id)!;
+    return { mass, energy: 0.5 * mass * ((p.vx / PX_PER_M) ** 2 + (p.vy / PX_PER_M) ** 2), vx: p.vx, vy: p.vy };
+  };
+  it("throw energy is equal above 32 kg: a heavier prop leaves slower, with more momentum", () => {
+    const at = [48, 96, 160].map((kg) => thrown(kg));
+    for (const t of at) expect(t.energy).toBeCloseTo(at[0]!.energy, 0);
+    expect(Math.abs(at[2]!.vx)).toBeLessThan(Math.abs(at[0]!.vx));
+    expect(at[2]!.mass * Math.abs(at[2]!.vx)).toBeGreaterThan(at[0]!.mass * Math.abs(at[0]!.vx));
+    expect(thrown(16).energy).toBeLessThan(at[0]!.energy); // a light one at full speed carries less
+  });
+  it("mirrored throws give mirrored launches", () => {
+    const r = thrown(96, 1), l = thrown(96, -1);
+    expect(l.vx).toBeCloseTo(-r.vx, 6);
+    expect(l.vy).toBeCloseTo(r.vy, 6);
   });
 });
