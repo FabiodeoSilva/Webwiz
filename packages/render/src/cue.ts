@@ -167,7 +167,11 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
   el.className = "cue";
   el.setAttribute("aria-hidden", "true");
   el.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;display:none";
-  root.appendChild(el);
+  // Behind Jay (owner, 12-30): a lifted word and its ribbons never cover him. Both are positioned
+  // with no z-index, so the one earlier in the layer paints first.
+  const jay = root.querySelector?.(".wizard") ?? null;
+  if (jay) root.insertBefore(el, jay);
+  else root.appendChild(el);
   const ctx = el.getContext("2d");
   const field = createField(doc);
   const still = () => win.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;

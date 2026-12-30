@@ -240,3 +240,30 @@ describe("the film colour", () => {
     for (const h of [NaN, Infinity, -Infinity]) expect(() => film(h)).toThrow();
   });
 });
+
+describe("the cue is drawn behind Jay (owner, 12-30: a lifted word or its ribbons covered him)", () => {
+  const layer = async () => {
+    const { Window } = await import("happy-dom");
+    const win = new Window();
+    const doc = win.document as unknown as Document;
+    const root = doc.createElement("div");
+    doc.body.appendChild(root);
+    return { win, doc, root };
+  };
+  it("control: with no Jay in the layer, the cue goes at the end", async () => {
+    const { win, doc, root } = await layer();
+    root.appendChild(doc.createElement("span"));
+    const cue = createCue(root, { win: win as unknown as Window });
+    expect(root.lastElementChild?.className).toBe("cue");
+    cue.destroy();
+  });
+  it("made after Jay, it goes before him in the layer, so he paints over it", async () => {
+    const { win, doc, root } = await layer();
+    const jay = doc.createElement("div");
+    jay.className = "wizard has-jay";
+    root.appendChild(jay);
+    const cue = createCue(root, { win: win as unknown as Window });
+    expect([...root.children].map((e) => e.className)).toEqual(["cue", "wizard has-jay"]);
+    cue.destroy();
+  });
+});
