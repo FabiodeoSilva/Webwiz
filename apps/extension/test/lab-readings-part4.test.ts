@@ -2,7 +2,7 @@
 // target, not the room's totals; a check never passes on a reading of 0 or on two identical ones;
 // the stats use the sections' counters. Each fixed instrument has its planted violation here.
 import { describe, expect, it } from "vitest";
-import { createReadings, decodeReadings, decodeTargets, encodeReadings, encodeTargets, type Readings, type Sample, type SampleProp, type Section } from "../lib/lab-readings";
+import { createReadings, decodeReadings, decodeTargets, encodeReadings, encodeTargets, frameCensus, type Readings, type Sample, type SampleProp, type Section } from "../lib/lab-readings";
 import { suggest, type Group } from "../lib/lab-verdict";
 import { wordsByScript } from "../lib/script";
 
@@ -286,5 +286,40 @@ describe("P2 exit 2: a piece's speed is its body's, not its centre's jump", () =
     };
     expect(shed(12)).toBe(12);
     expect(shed()).toBeCloseTo(2400, 0);
+  });
+});
+
+// "readings part 4" (architect, 12-30): under load the lowest frame rate came in the room's first
+// second, and the reading kept a census with no timings (the latest seen, from before the lab's
+// first timing window) or none (only a frame's last step had one, and none before physics). Each
+// step of a frame now carries that frame's census, and a frame with no solver yet reads as no step.
+describe("the census at the lowest frame rate is that frame's own (readings part 4 flake)", () => {
+  const counts = { awake: 3, asleep: 1, contacts: 8, touching: 2, joints: 0 };
+  const timed = { solver: 0.6, game: 4, lab: 1, interval: 30 };
+  it("control: a census with timings at the lowest frame rate is the one read", () => {
+    const r = createReadings();
+    r.push(frame(0, { fps: 50, census: frameCensus({ ...counts, solverMs: 1 }, timed, 2) }));
+    expect(r.value().worst).toMatchObject({ ...counts, ...timed, bodies: 2 });
+  });
+  it("a census from before the first timing window doesn't stand for a later lowest frame", () => {
+    const r = createReadings();
+    r.push(frame(0, { fps: 0, census: frameCensus({ ...counts, solverMs: 0 }, null, 1) })); // the first half second: no fps, no profile
+    r.push(frame(0.6, { fps: 25, census: frameCensus({ ...counts, awake: 7, solverMs: 2 }, timed, 1) }));
+    expect(r.value().worst).toMatchObject({ awake: 7, ...timed });
+  });
+  it("every step of a frame carries its census: the lowest is read even on a step the frame doesn't show", () => {
+    const r = createReadings();
+    r.push(frame(0, { fps: 60, census: frameCensus({ ...counts, solverMs: 1 }, { ...timed, interval: 16 }, 4), props: [{ obj: "a", x: 0, y: 0 }] }));
+    // A slow frame of three steps: only the last shows the props, all three carry the census.
+    const slow = frameCensus({ ...counts, awake: 9, solverMs: 3 }, timed, 4);
+    for (const t of [0.1, 0.11, 0.12]) r.push(frame(t, { fps: 24, census: slow, props: t === 0.12 ? [{ obj: "a", x: 0, y: 0 }] : [] }));
+    expect(r.value().worst).toMatchObject({ awake: 9, bodies: 4, ...timed });
+  });
+  it("a frame before the solver exists reads as no step (zeros, with the frame's timings), not as missing", () => {
+    const c = frameCensus(null, timed, 0);
+    expect(c).toEqual({ awake: 0, asleep: 0, contacts: 0, touching: 0, joints: 0, bodies: 0, ...timed });
+    const r = createReadings();
+    r.push(frame(0, { fps: 20, census: c }));
+    expect(r.value().worst).toMatchObject({ bodies: 0, awake: 0, ...timed });
   });
 });
