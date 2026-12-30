@@ -467,6 +467,7 @@ export const createWorld = (opts: {
     if (a.keptInHand) count("keptInHand");
     g.arrival = a;
     g.ns = a.ns;
+    b.instanceNs.set(g.documentId, a.ns); // the toolbar's probe reports it (R2)
     g.session.setNamespace(a.ns);
   };
   const ready = async (g: Game, delay = 0) => {

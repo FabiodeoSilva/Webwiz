@@ -98,13 +98,33 @@ const DECLINED: ReadonlySet<string> = new Set(["ineligible", "closed", "no-ident
 /** Health a new game starts with, until tuning lives in content (M3). */
 const STARTING_HP = 100;
 
+/** What the toolbar's probe found: a game it dismissed, with the namespace that game last heard (null before game.ready). */
+export type ProbeResult = { state: "dismissed" | "absent"; ns: string | null };
+
 // Runs inside the tab, so it must be self-contained.
-function dismissIfRunning(key: string): "dismissed" | "absent" {
-  const game = (globalThis as unknown as Record<string, { dismiss(): void } | undefined>)[key];
-  if (!game) return "absent";
+function dismissIfRunning(key: string): ProbeResult {
+  const game = (globalThis as unknown as Record<string, { dismiss(): void; namespace?: () => string | null } | undefined>)[key];
+  if (!game) return { state: "absent", ns: null };
+  const ns = typeof game.namespace === "function" ? game.namespace() : null;
   game.dismiss();
-  return "dismissed";
+  return { state: "dismissed", ns };
 }
+
+const isProbeResult = (x: unknown): x is ProbeResult =>
+  typeof x === "object" && x !== null && ((x as ProbeResult).state === "dismissed" || (x as ProbeResult).state === "absent") && (typeof (x as ProbeResult).ns === "string" || (x as ProbeResult).ns === null);
+
+/**
+ * The claim a step started from (R2): its tab, its document, and its namespace, or a
+ * claim on that document made by `at`, the moment the step began. The second covers a
+ * game whose namespace is behind (before game.ready, its reply lost, or a restore the
+ * relay claimed for it): same document, before the step, so the same game. A successor
+ * is a claim made after the step began under another namespace: a later document, a
+ * new summon on the same one (the page had no game left), or another tab.
+ */
+export type Owner = { tabId: number; documentId: string; ns: string | null; at: number };
+/** True when `game` is the claim `owner` started from. */
+export const owns = (owner: Owner, game: ActiveGame | null): game is ActiveGame =>
+  game !== null && game.tabId === owner.tabId && game.documentId === owner.documentId && ((owner.ns !== null && game.ns === owner.ns) || game.activation <= owner.at);
 
 /** "running"; "ended" (dismissed or crashed in this page); or "absent" (no game yet: a page still loading). */
 function gameState(key: string, endedKey: string): "running" | "ended" | "absent" {
@@ -157,12 +177,12 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
   };
 
   /**
-   * Ends the active game, or only the one held by `tabId`: no record, no relay.
-   * Safe to call when nothing is active. Returns false when another tab holds the game.
+   * Ends the active game, or only the one `match` accepts: no record, no relay.
+   * Safe to call when nothing is active. Returns false when the record isn't a match.
    * Runs inside the queue; `endGame` below queues it.
    */
-  const endGameNow = async (tabId?: number): Promise<boolean> => {
-    const res = await store.write((game) => (game === null || (tabId !== undefined && game.tabId !== tabId) ? UNCHANGED : null));
+  const endGameNow = async (match?: (game: ActiveGame) => boolean): Promise<boolean> => {
+    const res = await store.write((game) => (game === null || (match !== undefined && !match(game)) ? UNCHANGED : null));
     if (!res.ok) throw new Error("activeGame: stale after retries"); // nothing else writes it; see record-queue.ts
     if (res.value !== null) return false;
     await inventory.returnResting(); // the wizard left: what rested on the page is back in the bag (M2 S3)
@@ -175,7 +195,21 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     }
     return true;
   };
-  const endGame = (tabId?: number): Promise<boolean> => queue(() => endGameNow(tabId));
+  /** The game held by `tabId`, or any (global reset). */
+  const inTab = (tabId?: number) => (tabId === undefined ? undefined : (game: ActiveGame) => game.tabId === tabId);
+  const endGame = (tabId?: number): Promise<boolean> => queue(() => endGameNow(inTab(tabId)));
+  /**
+   * The one cleanup for a step that started from a claim (R2, external review 2 and 3):
+   * `end` ends the game and `withdraw` drops a summon whose game never started, each
+   * only while the record is still that claim, in the same queued task. A later
+   * document, a new summon on the same one, or a move to another tab are left alone.
+   */
+  const endIfOwner = (owner: Owner, how: "end" | "withdraw"): Promise<boolean> =>
+    queue(async () => {
+      if (how === "end") return endGameNow((game) => owns(owner, game));
+      const res = await store.write((game) => (owns(owner, game) ? null : UNCHANGED));
+      return res.ok && res.value === null && res.previous !== null;
+    });
 
   type Committed = { kind: "commit" | "duplicate"; game: ActiveGame; previous: ActiveGame | null };
   /**
@@ -205,6 +239,7 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
 
   /** Summon in the tab, or dismiss the game running there (which ends it). */
   const toggleGame = async (tabId: number): Promise<"summoned" | "dismissed" | "unavailable"> => {
+    const probedAt = now();
     let probe: ScriptResult | undefined;
     try {
       [probe] = await api.scripting.executeScript({
@@ -215,22 +250,28 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     } catch {
       return "unavailable"; // a tab we can't script (not Wikipedia, a browser page, closed meanwhile)
     }
-    if (probe?.result === "dismissed") {
-      await endGame(tabId); // unless another tab holds the game now
+    const documentId = probe?.documentId;
+    const found = isProbeResult(probe?.result) ? probe.result : null;
+    if (found?.state === "dismissed") {
+      // Ends the claim of the game it dismissed, not whatever holds the tab when the reply lands (R2).
+      if (documentId) await endIfOwner({ tabId, documentId, ns: found.ns, at: probedAt }, "end");
       return "dismissed";
     }
     // The probe pinned the document (H1, "Claims"): the summon claims it at the click.
-    const documentId = probe?.documentId;
     if (!documentId) return "unavailable";
-    const committed = await queue(async () => {
+    const committed = await queue(async (): Promise<{ kind: "new" | "claimed" | "coalesced"; ns: string } | false> => {
       const current = await readActive();
       // While the game runs in another tab, the player chooses here (M2 N3, T10): the
       // answer "yes" (game.claim) is this summon's commit.
       if (current && current.tabId !== tabId && (await stateIn(current.tabId)) === "running") return false;
+      // Clicks on a document whose summon hasn't started its game yet are that summon
+      // (R2): no second claim. game.js is injected again, which is idempotent.
+      if (current && current.tabId === tabId && current.documentId === documentId && current.state === "starting") return { kind: "coalesced", ns: current.ns };
       // No live game holds the hand here: what it holds is abandoned (H1, "Recovery").
       await inventory.recoverHand();
       const res = await commitClaim({ kind: "summon", tabId, documentId, activation: now() });
-      return res !== "superseded" && res.previous === null ? "new" : "claimed";
+      if (res === "superseded") return false; // a summon always commits; kept for the types
+      return { kind: res.previous === null ? "new" : "claimed", ns: res.game.ns };
     });
     let started: unknown;
     try {
@@ -240,10 +281,10 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     }
     if (committed && DECLINED.has(String(started))) {
       // The game didn't start there (a closed or ineligible page, no identity): the
-      // summon's claim is withdrawn, unless something claimed since.
-      await queue(() => store.write((current) => (current?.documentId === documentId && current.state === "starting" ? null : UNCHANGED)));
+      // summon's own claim is withdrawn, never a later one (R2).
+      await endIfOwner({ tabId, documentId, ns: committed.ns, at: -Infinity }, "withdraw"); // its own namespace only
       if (started === "gone") return "unavailable";
-    } else if (committed === "new") {
+    } else if (committed && committed.kind === "new") {
       // A summon that starts a game: what waited goes first.
       await queue(async () => {
         await telemetry.flush();
@@ -310,7 +351,7 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
       // Ended here: forget it, unless another tab holds the game now. With no record
       // at all, a dismissal already cleared it, possibly before ensureRelay above
       // registered the relay again, so the relay still has to go.
-      await endGameNow(from.tabId);
+      await endGameNow(inTab(from.tabId));
       return { ...arrival, held: null };
     }
     return arrival;
@@ -370,16 +411,18 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
     });
 
   /**
-   * The player follows a link from the holder (Section 7.3): where to appear next
-   * goes into activeGame and the item in hand into the Store, and only once both
-   * writes resolved does the game navigate. False from any other document: it
+   * The player follows a link from the holder (Section 7.3): the item in hand goes
+   * into the Store first (it's true whether or not the travel happens), then where to
+   * appear next into activeGame, and only once both succeeded does the game navigate. False from any other document: it
    * doesn't hold the game, so it doesn't follow the link.
    */
   const linkUsed = (from: From, linkText: string, held: Item | null): Promise<boolean> =>
     queue(async () => {
+      if (!isHolder(from, await readActive())) return false;
+      // The hand first (R2, external review 6): true whether or not the travel happens.
+      if (!(await inventory.setHand(held)).ok) return false;
       const res = await store.write((current) => (current && isHolder(from, current) ? { ...current, spawn: { kind: "fromLink" as const, linkText } } : UNCHANGED));
-      if (!res.ok || !isHolder(from, res.value) || res.previous === res.value) return false;
-      return (await inventory.setHand(held)).ok;
+      return res.ok && isHolder(from, res.value) && res.previous !== res.value;
     });
 
   /** Runs `task` in the queue when `from` holds the game; `refused` otherwise. */
@@ -408,7 +451,7 @@ export const createCoordinator = (api: CoordinatorApi, now: () => number = Date.
   /** The player dismissed the game from inside it (Escape): only the holder's game ends it. */
   const gameDismissed = (from: From): Promise<void> =>
     asHolder(from, undefined, async () => {
-      await endGameNow(from.tabId);
+      await endGameNow(inTab(from.tabId));
     });
 
   /**
