@@ -3,6 +3,7 @@
 // props thrown around (each prop is a view plus a click-catcher over its hole), the most the layer
 // held at any after-frame check stays within the budget.
 import { articleUrl, expect, gameCall, gameStatus, test, toggleGame, workerState } from "./fixtures";
+import { whenOnScreen } from "./support/grab";
 
 const US = articleUrl("United_States");
 const MAX_ELEMENTS = 100;
@@ -92,6 +93,7 @@ test("the count holds with 40 items in the bag; a full bag refuses more (M2 S2)"
   });
   await gameCall(serviceWorker, US, "placeWizard", { x: p.left + 4, y: p.top - 60 });
   await expect.poll(async () => (await gameStatus(serviceWorker, US))!.wizard.onGround, { timeout: 5000 }).toBe(true);
+  await whenOnScreen(page, p); // the camera follows him there; the grab hit-tests on screen
   const obj = await gameCall<string | null>(serviceWorker, US, "grabAt", { x: p.x, y: p.y });
   expect(obj, "a heading in hand").not.toBeNull();
   await expect.poll(async () => (await gameStatus(serviceWorker, US))!.props.props.find((q) => q.obj === obj)?.phase, { timeout: 10_000 }).toBe("carried");
