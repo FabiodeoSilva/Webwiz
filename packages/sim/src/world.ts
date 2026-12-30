@@ -88,9 +88,25 @@ export type JayContact = {
   /** Its velocity less his. */
   relative: { x: number; y: number };
   massKg: number;
+  /**
+   * What walking into it pushes, kg: the pushed chain's mass, or Infinity when the chain is
+   * blocked (ADR-029 decision 6, amended). Its own mass for a body above or below him.
+   */
+  pushKg?: number;
   state: "resting" | "moving" | "held";
   /** His push into it was off this step: it is held by stone (triage ruling 4). He meets it as a body too heavy to move. */
   blocked?: true;
+};
+
+/** A push's held cap: the body, his speed's cap and direction, and the steps it still holds. */
+export type PushHold = {
+  id: number;
+  fixture?: string;
+  limit: number;
+  dir: -1 | 1;
+  left: number;
+  /** The surface's reading of the gap when they touched, px: its upper edge can sit in from the body's side. */
+  touching: number;
 };
 
 export type Ground = { kind: "platform"; id: number } | { kind: "solid"; id: number } | { kind: "prop"; id: number; fixture?: string } | { kind: "floor" };
@@ -220,6 +236,12 @@ export type World = {
   /** The bodies he strains against, each with the steps left before a gap ends it: strain fires once as each starts. */
   straining: readonly { key: string; left: number }[];
   /**
+   * A push that capped his speed (ADR-029 decision 6, amended): the cap holds for
+   * pushGraceSteps while he keeps walking the same way, as the contact reports only on the
+   * steps he moves. Null when he isn't pushing.
+   */
+  pushing?: PushHold | null;
+  /**
    * The force fields at his centre beyond gravity (P2 A5), px/s², set by the caller before each
    * step: added to his velocity as an external push (ADR-029). Absent: none. Gravity itself
    * stays the controller's (Tuning.gravity and the fall multiplier).
@@ -273,6 +295,7 @@ export const createWorld = (level: Level, tuning: Tuning, spawn: { x: number; y:
   surfaces: [],
   contacts: [],
   straining: [],
+  pushing: null,
 });
 
 const approach = (value: number, target: number, delta: number) =>
@@ -351,10 +374,24 @@ const BLOCKED_SHARE = 0.5;
  */
 const STRIKE_PX_S = 1;
 
+/** A held push ends once the gap to the body grows past this, px: it was kicked, or fell away. */
+const PUSH_GAP_PX = 4;
+
+/** How far the pushed body's upper edge is ahead of his side, px, along `dir`; Infinity when it's gone. */
+const aheadOf = (world: World, hold: Pick<PushHold, "id" | "fixture" | "dir">): number => {
+  const q = world.surfaces.find((s) => s.id === hold.id && s.fixture === hold.fixture);
+  const first = q?.edge[0], last = q?.edge[q.edge.length - 1];
+  if (!first || !last) return Infinity;
+  const w = world.wizard;
+  return hold.dir > 0 ? first[0] - (w.x + w.w) : w.x - last[0];
+};
+
 const meetMatter = (world: World, events: StepEvent[]): void => {
   const m = world.matter;
   if (!m) return;
   const w = world.wizard;
+  const held = world.pushing ?? null;
+  world.pushing = null;
   const support = Math.cos((world.tuning.maxSlopeDeg * Math.PI) / 180);
   const straining = new Map(world.straining.filter((s) => s.left > 1).map((s) => [s.key, s.left - 1]));
   for (const c of world.contacts) {
@@ -370,7 +407,8 @@ const meetMatter = (world: World, events: StepEvent[]): void => {
     }
     const beside = -n.y < support && Math.abs(n.x) >= Math.abs(n.y);
     if (!beside || c.state === "held" || w.vx * -n.x <= 0) continue; // not a body he walks into
-    if (c.massKg > m.strainFactor * m.pushMassKg || c.blocked) {
+    const kg = c.pushKg ?? c.massKg;
+    if (kg > m.strainFactor * m.pushMassKg || c.blocked) {
       w.vx = 0;
       if (!straining.has(c.key)) events.push({ t: "strain", key: c.key });
       straining.set(c.key, STRAIN_GRACE_STEPS);
@@ -379,8 +417,23 @@ const meetMatter = (world: World, events: StepEvent[]): void => {
     // He goes no faster than the body gives way: one pinned against a wall or wedged under others
     // stops him, as a heavy one does (decision 6), instead of being driven into what holds it.
     const gave = Math.max(0, c.after.x * -n.x + c.after.y * -n.y);
-    const limit = Math.min(world.tuning.walkSpeed * Math.min(1, m.pushMassKg / c.massKg), gave < BLOCKED_SHARE * Math.abs(w.vx) ? gave : Infinity);
-    if (Math.abs(w.vx) > limit) w.vx = Math.sign(w.vx) * limit;
+    const cap = world.tuning.walkSpeed * Math.min(1, m.pushMassKg / kg);
+    const limit = Math.min(cap, gave < BLOCKED_SHARE * Math.abs(w.vx) ? gave : Infinity);
+    if (Math.abs(w.vx) > limit) {
+      w.vx = Math.sign(w.vx) * limit;
+      // The cap from the chain's mass holds (not a blocked body's give: that one ends with the contact).
+      if (cap < world.tuning.walkSpeed && m.pushGraceSteps > 0) {
+        const at = { id: c.id, ...(c.fixture !== undefined ? { fixture: c.fixture } : {}), dir: w.vx > 0 ? (1 as const) : (-1 as const) };
+        const touching = aheadOf(world, at);
+        if (Number.isFinite(touching)) world.pushing = { ...at, limit: cap, left: m.pushGraceSteps, touching };
+      }
+    }
+  }
+  // No contact capped him this step: a held cap goes on while he walks the same way on the
+  // ground, close to the body (the contact reports only on the steps he moves).
+  if (world.pushing === null && held !== null && held.left > 0 && w.contact.kind === "ground" && w.vy >= 0 && Math.sign(w.vx) === held.dir && world.held.x === held.dir && aheadOf(world, held) - held.touching <= PUSH_GAP_PX) {
+    if (Math.abs(w.vx) > held.limit) w.vx = held.dir * held.limit;
+    world.pushing = { ...held, left: held.left - 1 };
   }
   world.straining = [...straining].map(([key, left]) => ({ key, left }));
 };

@@ -38,6 +38,17 @@ import type { Targeting, TargetingStatus } from "./targeting";
  * frame before the game is playable, 2 ms during play. The unit of work is a
  * line, so a frame overruns its budget by one line at most.
  */
+/**
+ * He pushes something this step (the lab's push readings): a capped push holds (ADR-029
+ * decision 6, amended), or a body beside him that he walks into.
+ */
+export const pushingNow = (world: World): boolean => {
+  const w = world.wizard;
+  if (w.contact.kind !== "ground") return false;
+  if (world.pushing) return true;
+  return world.contacts.some((c) => c.state !== "held" && Math.abs(c.normal.x) >= Math.abs(c.normal.y) && w.vx * -c.normal.x > 0);
+};
+
 export const SCAN_BUDGET_MS = { loading: 8, playing: 2 } as const;
 /** Scan frame times kept for the budget check, per phase. */
 const MAX_FRAME_RECORDS = 20_000;
@@ -222,7 +233,7 @@ export const startPlay = (o: PlayOptions) => {
   // The lab's per-step trace (playtest builds): Jay at every step of the game, not every frame of
   // the screen, so a reading never misses a jump's top between two frames. Read and emptied by the lab.
   const TRACE_MAX = 600;
-  const trace: { step: number; x: number; y: number; w: number; h: number; onGround: boolean; contact: "ground" | "wall" | "ledge" | "air" }[] = [];
+  const trace: { step: number; x: number; y: number; w: number; h: number; vx: number; pushing: boolean; onGround: boolean; contact: "ground" | "wall" | "ledge" | "air" }[] = [];
   let accumulator = 0;
   let last: number | null = null;
   let prev = { x: o.spawn.x, y: o.spawn.y };
@@ -487,7 +498,7 @@ export const startPlay = (o: PlayOptions) => {
       }
       frameNo++;
       if (import.meta.env.MODE === "playtest") {
-        trace.push({ step: frameNo, x: world.wizard.x, y: world.wizard.y, w: world.wizard.w, h: world.wizard.h, onGround: onGround(world.wizard), contact: world.wizard.contact.kind });
+        trace.push({ step: frameNo, x: world.wizard.x, y: world.wizard.y, w: world.wizard.w, h: world.wizard.h, vx: world.wizard.vx, pushing: pushingNow(world), onGround: onGround(world.wizard), contact: world.wizard.contact.kind });
         if (trace.length > TRACE_MAX) trace.shift();
       }
     }
