@@ -64,6 +64,12 @@ export const installPlanes = (host: Host): void => {
     for (let f = prop.body.getFixtureList(); f; f = f.getNext()) {
       if (f.getFilterCategoryBits() !== filter.categoryBits || f.getFilterMaskBits() !== filter.maskBits) f.setFilterData({ groupIndex: 0, ...filter });
     }
+    // A contact the new filter forbids ends now (I12), not at the next step's collide: a move made
+    // after the solver (settlePlanes, a split) would otherwise leave a touching contact across planes.
+    for (let e = prop.body.getContactList(); e; e = e.next ?? null) {
+      const c = e.contact;
+      if (c.isEnabled() && !c.getFixtureA().shouldCollide(c.getFixtureB())) c.setEnabled(false);
+    }
   };
 
   /** Whether the prop's spot in Play is clear: inside no Play body that moves (his torso or loose matter). */
