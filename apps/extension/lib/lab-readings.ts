@@ -25,7 +25,20 @@ export type Sample = {
   census?: Census | null;
 };
 /** The solver at one frame, and the time per frame around it, ms: in the solver's steps, in all the game's work (solver included), in the lab's own instruments, and from one frame to the next. */
-export type Census = { awake: number; asleep: number; contacts: number; touching: number; joints: number; solver?: number; game?: number; lab?: number; interval?: number };
+export type Census = { awake: number; asleep: number; contacts: number; touching: number; joints: number; solver?: number; game?: number; lab?: number; interval?: number;
+  /** The loose bodies in the frame (the props ride on its last step only). */
+  bodies?: number };
+/** The lab's profile of a frame: ms per frame in the solver, the game, the lab, and in all. */
+export type FrameProfile = { solver: number; game: number; lab: number; interval: number };
+/**
+ * A frame's census, carried on each of its steps ("readings part 4", architect 12-30): the solver's
+ * counts with the frame's profile and its loose bodies. A frame before the solver exists reads as
+ * no step (zero counts), not as missing; the profile is absent only before the lab's first window.
+ */
+export const frameCensus = (solver: { awake: number; asleep: number; contacts: number; touching: number; joints: number; solverMs?: number } | null, profile: FrameProfile | null, bodies: number): Census => {
+  const { awake, asleep, contacts, touching, joints } = solver ?? { awake: 0, asleep: 0, contacts: 0, touching: 0, joints: 0 };
+  return { awake, asleep, contacts, touching, joints, bodies, ...(profile ?? {}) };
+};
 /**
  * One loose prop: where it is, and what the game says of it. `from`: the specimen it came from
  * (the lab works it out from where it was first seen, or passes it); `swing`: how far it has turned
@@ -210,7 +223,7 @@ export const createReadings = (section: Section = {}) => {
     v.freed = Math.max(carried.freed, s.freed - base.freed);
     v.refused = Math.max(carried.refused, s.refused - base.refused);
     // The solver comes with the frame's last step only: the lowest frame rate takes the latest seen.
-    if (s.census) seenCensus = { ...s.census, bodies: s.props.length };
+    if (s.census) seenCensus = { ...s.census, bodies: s.census.bodies ?? s.props.length };
     if (s.fps > 0 && (v.fpsLow === null || s.fps < v.fpsLow)) {
       v.fpsLow = s.fps;
       v.worst = seenCensus ? { ...seenCensus } : null;
