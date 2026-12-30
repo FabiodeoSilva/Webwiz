@@ -54,10 +54,15 @@ export type JayMatter = {
   supportSpeed: number;
   /** A strike over this impulse, N·s, is a hit (the M3 hit reaction); under it, only knockback (decision 7). */
   hitImpulse: number;
+  /**
+   * Once a push caps his speed, the cap holds this many steps while he keeps walking the same
+   * way (ADR-029 decision 6, amended): the contact reports only on the steps he moves.
+   */
+  pushGraceSteps: number;
 };
 
 /** ADR-029's starting values; hitImpulse is the builder's (a thrown full-weight prop is a hit, a thrown word isn't). */
-export const DEFAULT_JAY_MATTER: JayMatter = { jayMassKg: 70, pushMassKg: 32, strainFactor: 3, supportSpeed: 30, hitImpulse: 200 };
+export const DEFAULT_JAY_MATTER: JayMatter = { jayMassKg: 70, pushMassKg: 32, strainFactor: 3, supportSpeed: 30, hitImpulse: 200, pushGraceSteps: 6 };
 
 /** The five, in the playtest panel's order (P2 playtest α: the owner tunes them). */
 export const JAY_MATTER_FIELDS = ["jayMassKg", "pushMassKg", "strainFactor", "supportSpeed", "hitImpulse"] as const satisfies readonly (keyof JayMatter)[];
@@ -69,6 +74,7 @@ export const JAY_MATTER_RANGES: Readonly<Record<keyof JayMatter, { min: number; 
   strainFactor: { min: 1, max: 10, step: 0.5 },
   supportSpeed: { min: 0, max: 200, step: 5 },
   hitImpulse: { min: 20, max: 1000, step: 10 },
+  pushGraceSteps: { min: 0, max: 30, step: 1 },
 };
 
 /** P4 image preview: one Wizard carrying capacity and throw energy budget.

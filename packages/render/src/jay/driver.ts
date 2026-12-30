@@ -72,6 +72,9 @@ const LOOK_FAR = 0.45;
 /** The run's clip carries his chin up (-0.08 rad at full strength); in game half of it is let down (owner, 2026-12-29). */
 const RUN_CHIN_DOWN = 0.04;
 
+/** How fast the speed his gait reads falls after his own, s. */
+const GAIT_FALL_TAU = 0.1;
+
 /**
  * A posed frame; `offset` moves his drawn feet off the box's (px, screen axes): hanging, his hands
  * are on the corner. `lean` is how far he leans with his acceleration, rad (+ forward).
@@ -112,6 +115,10 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
   let sinkV = 0;
   let head = 0;
   const stepOffset = { l: 0, r: 0 };
+  // The speed his gait reads (ADR-029 decision 6, amended: presentation only): it rises with
+  // his speed at once and falls with GAIT_FALL_TAU, so a one-step dip (a push's contact
+  // reports only on the steps he moves) doesn't drop him into a slower gait for a frame.
+  let gaitSpeed = 0;
 
   /** The game's speed as the lab's: walk, run and sprint speeds line up with its gaits'. */
   const labSpeed = (px: number): number => {
@@ -185,7 +192,9 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
       time += dt;
       modeTime += dt;
       landTime = Math.max(0, landTime - dt);
-      const v = labSpeed(i.vx);
+      const raw = Math.abs(i.vx);
+      gaitSpeed = i.contact === "ground" ? Math.max(raw, gaitSpeed + (raw - gaitSpeed) * (1 - Math.exp(-dt / GAIT_FALL_TAU))) : raw;
+      const v = labSpeed(gaitSpeed);
       const was = lastContact;
       // Events: leaving the ground or a wall, an air jump, landing.
       if (i.contact === "air") {

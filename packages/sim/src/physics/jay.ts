@@ -17,6 +17,10 @@ const COMING_PX_S = 1;
 const REST_PX_S = px(0.01);
 /** Positions closer than this are the same place for his body, m (1e-6 px). */
 const SAME_M = m(1e-6);
+/** The pushed chain holds at most this many bodies; more is blocked (ADR-029 decision 6, amended). */
+const MAX_CHAIN = 32;
+/** How long a report's chain mass stands for the pre-solve, steps: the controller's strain grace (15). */
+const CHAIN_MEMORY_STEPS = 15;
 /** A body overlaps his box by more than this both ways to be inside him, m (touching is not inside). */
 
 export const installJay = (host: Host, opts: PhysicsOptions): void => {
@@ -55,6 +59,74 @@ export const installJay = (host: Host, opts: PhysicsOptions): void => {
   const propOf = (f: Fixture) => {
     const d = f.getUserData() as PropData | null;
     return d !== null && "prop" in d ? { d, prop: host.props.get(d.prop) } : null;
+  };
+
+  /**
+   * The pushed chain from the body he touches, pushing along `dir` (−1 or 1) (ADR-029 decision
+   * 6, amended): the body, every dynamic body a member presses on in the push direction (the
+   * contact's normal from the member within 45° of it), and every body riding on a member. Its
+   * mass, or Infinity when it is blocked: it reaches static matter (a solid, a wall, a line's
+   * end), a held body, or more than MAX_CHAIN bodies. Walked in matter-key order, so the same
+   * world gives the same chain. Dormant islands need no count of their own: wakeNear wakes an
+   * island an awake body comes within wakeMarginPx of before the solve, so a chain meets the
+   * island's bodies, which carry its recorded mass (ADR-030, decision 6).
+   */
+  const chainMass = (start: Body, dir: number): number => {
+    const seen = new Set<Body>([start]);
+    const queue: Body[] = [start];
+    let kg = 0;
+    while (queue.length > 0) {
+      const body = queue.shift()!;
+      kg += body.getMass();
+      const next: { key: string; body: Body }[] = [];
+      for (let e = body.getContactList(); e; e = e.next ?? null) {
+        const c = e.contact;
+        if (!c.isTouching() || !c.isEnabled() || c.getManifold().pointCount === 0) continue;
+        const fa = c.getFixtureA(), fb = c.getFixtureB();
+        if (fa.isSensor() || fb.isSensor()) continue;
+        const mine = fa.getBody() === body ? fa : fb;
+        const other = mine === fa ? fb : fa;
+        const ob = other.getBody();
+        if (ob === host.jay || seen.has(ob)) continue;
+        const wm = c.getWorldManifold(null);
+        if (!wm) continue;
+        const sign = mine === fa ? 1 : -1; // the manifold's normal points from A to B: here, from this member to the other
+        const nx = sign * wm.normal.x, ny = sign * wm.normal.y;
+        const ahead = Math.abs(nx) >= Math.abs(ny) && Math.sign(nx) === dir;
+        const riding = -ny > Math.abs(nx); // the other is on top of this member
+        if (!ahead && !riding) continue;
+        const data = other.getUserData() as PropData | null;
+        const prop = data !== null && typeof data === "object" && "prop" in data ? host.props.get(data.prop) : undefined;
+        const key = prop ? data!.fixtureAtom ?? `prop:${prop.id}` : "";
+        if (!prop || !ob.isDynamic()) {
+          if (ahead) return Infinity; // static matter ahead holds the row
+          continue; // nothing to carry on top
+        }
+        if (prop.mode === "carried") {
+          if (ahead) return Infinity;
+          continue;
+        }
+        next.push({ key, body: ob });
+      }
+      next.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+      for (const n of next) {
+        if (seen.has(n.body)) continue;
+        seen.add(n.body);
+        if (seen.size > MAX_CHAIN) return Infinity;
+        queue.push(n.body);
+      }
+    }
+    return kg;
+  };
+  /**
+   * Each prop's chain mass when a report last found him beside it, and that step, for the
+   * pre-solve: a blocked or heavy chain he strains against touches him only now and then (he
+   * stops, so the contact can lapse), and must not get one free shove each time it comes back.
+   */
+  const lastChain = new Map<number, { kg: number; step: number }>();
+  const chainOf = (id: number): number | undefined => {
+    const c = lastChain.get(id);
+    return c && host.stepCount - c.step <= CHAIN_MEMORY_STEPS ? c.kg : undefined;
   };
 
   /** Where his body is this step: the controller's box, moving at its velocity. Null removes him. */
@@ -105,7 +177,7 @@ export const installJay = (host: Host, opts: PhysicsOptions): void => {
     // A body too heavy to move (decision 6) doesn't move when he walks into it: he meets it
     // in the report and the controller stops him, so he is inside it by at most one step's
     // motion (decision 3). It still meets him as a body when it is the one coming at him.
-    const heavy = other.prop.body.getMass() > jay.strainFactor * jay.pushMassKg;
+    const heavy = (chainOf(other.prop.id) ?? other.prop.body.getMass()) > jay.strainFactor * jay.pushMassKg;
     const his = host.jayVelocity.x * -n.x + host.jayVelocity.y * -n.y;
     const its = px(v.x) * n.x + px(v.y) * n.y;
     if (heavy && his > 0 && its <= COMING_PX_S) c.setEnabled(false);
@@ -114,6 +186,7 @@ export const installJay = (host: Host, opts: PhysicsOptions): void => {
   /** After the solver: each body touching him, its normal into him and the step's normal impulse, by matter key. */
   host.jayContacts = (): JayContact[] => {
     const out: JayContact[] = [];
+    for (const [id, c] of lastChain) if (host.stepCount - c.step > CHAIN_MEMORY_STEPS) lastChain.delete(id);
     if (!host.jay) return out;
     for (let e = host.jay.getContactList(); e; e = e.next ?? null) {
       const c = e.contact;
@@ -125,6 +198,10 @@ export const installJay = (host: Host, opts: PhysicsOptions): void => {
       const start = host.velocityAtStepStart.get(prop.id);
       const now = prop.body.getLinearVelocity();
       const velocity = start ? { x: start.x, y: start.y } : { x: px(now.x), y: px(now.y) };
+      // Beside him (the normal more across than up or down): what he would push weighs as the chain.
+      const across = Math.abs(n.x) >= Math.abs(n.y) && prop.mode !== "carried";
+      const pushKg = across ? chainMass(prop.body, n.x > 0 ? -1 : 1) : prop.body.getMass();
+      if (across) lastChain.set(prop.id, { kg: pushKg, step: host.stepCount });
       out.push({
         key: d.fixtureAtom ?? `prop:${prop.id}`,
         id: prop.id,
@@ -135,6 +212,7 @@ export const installJay = (host: Host, opts: PhysicsOptions): void => {
         after: { x: px(now.x), y: px(now.y) },
         relative: { x: velocity.x - host.jayVelocity.x, y: velocity.y - host.jayVelocity.y },
         massKg: prop.body.getMass(),
+        pushKg,
         state: prop.mode === "carried" ? "held" : prop.mode === "resting" ? "resting" : "moving",
       });
     }

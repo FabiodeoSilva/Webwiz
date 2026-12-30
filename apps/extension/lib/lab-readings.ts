@@ -8,7 +8,9 @@ export type Sample = {
   /** Seconds, from the lab's own clock. */
   t: number;
   /** Jay: his box's top-left, its size, and what he touches (the game's contact). */
-  jay: { x: number; y: number; onGround: boolean; w?: number; h?: number; contact?: "ground" | "wall" | "ledge" | "air" } | null;
+  jay: { x: number; y: number; onGround: boolean; w?: number; h?: number; contact?: "ground" | "wall" | "ledge" | "air";
+    /** His speed, px/s, and whether he pushes something this step (the game's own step). */
+    vx?: number; pushing?: boolean } | null;
   /** The loose props; the lab passes what the game says of each (a hinge, its angle, asleep, a piece's script and size). */
   props: SampleProp[];
   /** The game's running totals: pieces freed, grabs or breaks refused. */
@@ -64,6 +66,13 @@ export type Readings = {
   speed: number;
   /** His fastest on the ground since the reset. */
   topSpeed: number;
+  /**
+   * The last push that lasted past its settling (PUSH_SETTLE_S): his mean speed through it, px/s,
+   * and the largest change in his speed from one step to the next, px/s (ADR-029 decision 6,
+   * amended: a steady push changes by nothing; the stutter changed by about 110). Null: none yet.
+   */
+  pushSpeed: number | null;
+  pushJitter: number | null;
   /** The last single jump's rise from takeoff to its top, px (null: none yet). An air jump is its own reading. */
   jump: number | null;
   jumps: number;
@@ -185,8 +194,9 @@ export const createReadings = (section: Section = {}) => {
   let kick: { takeoff: number; top: number } | null = null;
   let hangFrom: number | null = null, hangLast = 0;
   let landed: { t: number; freed: number } | null = null;
+  let shove: { since: number; sum: number; n: number; jitter: number; vx: number | null } | null = null;
   let v: Readings;
-  const blank = (): Readings => ({ speed: 0, topSpeed: 0, jump: null, jumps: 0, airJump: null, airEarly: 0, fall: null, landing: null, pieceSpeed: 0, pieceMass: null, pieceStruck: null,
+  const blank = (): Readings => ({ speed: 0, topSpeed: 0, pushSpeed: null, pushJitter: null, jump: null, jumps: 0, airJump: null, airEarly: 0, fall: null, landing: null, pieceSpeed: 0, pieceMass: null, pieceStruck: null,
     freed: 0, refused: 0, fpsLow: null, crouchH: null, wallSlide: 0, wallKick: null, hang: null, swing: 0, settle: null, unhooked: 0, landingFreed: null, moved: 0,
     strained: 0, dropFreed: null, dormantN: 0, dormantMean: null, dormantMax: null, peakBodies: 0, peakAsleep: 0, peakLive: 0, frameMs: 0, worst: null,
     targets: {}, words: section.words ? { ...section.words } : null, scripts: noScripts(), tries: noTries(), jumpTrace: [] });
@@ -235,6 +245,15 @@ export const createReadings = (section: Section = {}) => {
       const first = history[0]!;
       v.speed = s.t > first.t ? Math.abs(j.x - first.x) / (s.t - first.t) : 0;
       if (j.onGround) v.topSpeed = Math.max(v.topSpeed, v.speed);
+      // A push: from PUSH_SETTLE_S after it starts (the first touch's one-step lag) to its end.
+      if (j.pushing && j.vx !== undefined) {
+        shove ??= { since: s.t, sum: 0, n: 0, jitter: 0, vx: null };
+        if (s.t - shove.since >= PUSH_SETTLE_S) {
+          if (shove.vx !== null) shove.jitter = Math.max(shove.jitter, Math.abs(j.vx - shove.vx));
+          shove.sum += Math.abs(j.vx); shove.n++; shove.vx = j.vx;
+          if (shove.n >= PUSH_MIN_STEPS) { v.pushSpeed = shove.sum / shove.n; v.pushJitter = shove.jitter; }
+        }
+      } else shove = null;
       const wasGround = last?.jay?.onGround ?? true;
       if (wasGround && !j.onGround) {
         const from = last?.jay?.y ?? j.y;
@@ -400,6 +419,10 @@ export const createReadings = (section: Section = {}) => {
 // In the lab's URL (`reads=`), beside `results=` and `flags=`: what each section measured, so a
 // reset (a fresh document) and the report keep it. `id:top_jump_jumps_fall_landing_piece_freed_refused_fps`,
 // sections joined by `;`, an empty field for nothing measured. Nothing is saved anywhere else.
+/** A push's first touch sends the body off at his walking speed (ADR-029 decision 3's lag): read from this long after, s. */
+const PUSH_SETTLE_S = 0.5;
+/** A push reads once it has lasted this many steps past its settling. */
+const PUSH_MIN_STEPS = 30;
 const FIELDS = ["topSpeed", "jump", "jumps", "fall", "landing", "pieceSpeed", "freed", "refused", "fpsLow",
   "crouchH", "wallSlide", "wallKick", "hang", "swing", "settle", "unhooked", "landingFreed", "moved",
   "latinN", "latinMin", "arabicN", "arabicMin", "cjkN", "cjkMin",
@@ -407,10 +430,12 @@ const FIELDS = ["topSpeed", "jump", "jumps", "fall", "landing", "pieceSpeed", "f
   "airJump", "airEarly", "pieceMass", "pieceStruck", "strained", "dropFreed", "dormantN", "dormantMean", "dormantMax",
   "peakBodies", "peakAsleep", "peakLive", "frameMs", "worstBodies", "worstAwake", "worstAsleep", "worstContacts", "worstTouching", "worstJoints",
   // The frame-rate profile (P2 exit 3): where the worst frame's time went.
-  "worstSolver", "worstGame", "worstLab", "worstInterval"] as const;
+  "worstSolver", "worstGame", "worstLab", "worstInterval",
+  // Push readings (ADR-029 decision 6, amended).
+  "pushSpeed", "pushJitter"] as const;
 const NULLABLE = new Set<string>(["jump", "fall", "landing", "fpsLow", "crouchH", "wallKick", "hang", "settle", "landingFreed", "latinMin", "arabicMin", "cjkMin",
   "airJump", "pieceMass", "pieceStruck", "dropFreed", "dormantMean", "dormantMax", "worstBodies", "worstAwake", "worstAsleep", "worstContacts", "worstTouching", "worstJoints",
-  "worstSolver", "worstGame", "worstLab", "worstInterval"]);
+  "worstSolver", "worstGame", "worstLab", "worstInterval", "pushSpeed", "pushJitter"]);
 /** The fields an older URL had (part 3). */
 const FIELDS_V3 = 24;
 type Flat = Record<(typeof FIELDS)[number], number | null>;

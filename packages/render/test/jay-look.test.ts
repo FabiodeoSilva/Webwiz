@@ -241,6 +241,21 @@ describe("Jay in the world", () => {
     expect(most).toBeLessThan(0.025); // and never turns more than about 1.4° in a frame
   });
 
+  it("pushing, a one-step dip in his speed doesn't change his gait (ADR-029 decision 6, amended: the gait reads a smoothed speed)", () => {
+    // The push's contact reports only on the steps he moves: his speed can dip for a step.
+    const d = createJayDriver(movement, speeds);
+    const motions: string[] = [];
+    for (let n = 0; n < 90; n++) {
+      const f = d.step({ ...still, vx: n % 5 === 4 ? 110 : 290 }, 1 / 60);
+      if (n >= 30) motions.push(f.motion);
+    }
+    expect(new Set(motions)).toEqual(new Set(["run"]));
+    // He still slows into a walk once he really slows.
+    let f = d.step({ ...still, vx: 150 }, 1 / 60);
+    for (let k = 0; k < 30; k++) f = d.step({ ...still, vx: 150 }, 1 / 60);
+    expect(f.motion).toBe("walk");
+  });
+
   it("pushing props, his gait flickers between walk and run: his head's turn never adds up", () => {
     // Owner, 2026-12-29: walking into text at head height while pushing props with his feet, his head
     // tipped back and turned over. Each change of gait cross-faded from the last drawn pose, which
@@ -378,7 +393,7 @@ describe("Jay's look", () => {
     const text = (t: string) => { for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } };
     for (const c of calls) text(`${c.name}(${c.args.map((a) => (typeof a === "object" && a !== null ? "obj" : String(a))).join(",")})`);
     expect(calls.length).toBeGreaterThan(100_000);
-    expect(h.toString(16)).toBe("9eecdf64"); // 2026-12-29: cross-fades start before the world passes
+    expect(h.toString(16)).toBe("9159ae49"); // 2026-12-30: his gait's speed falls over 0.1 s (ADR-029 decision 6, amended)
     // About 0.5 s alone, but it hashes some 10 million characters: under Turborepo's parallel test
     // run it took 3 s locally and 5.07 s on CI's runner (nightly of 2026-12-25), past Vitest's 5 s default.
   }, 30_000);

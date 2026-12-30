@@ -395,6 +395,8 @@ const readingText = (id: ReadingId, r: Readings, of: Group | null = null): strin
   const g = of ? groupOf(r, of) : null;
   switch (id) {
     case "topSpeed": return r.topSpeed > 0 ? ms(r.topSpeed) : null;
+    case "pushSpeed": return r.pushSpeed === null ? null : ms(r.pushSpeed);
+    case "pushJitter": return r.pushJitter === null ? null : ms(r.pushJitter);
     case "jump": return r.jump === null ? null : `${metres(r.jump)} ${unitM}`;
     case "airJump": return r.airJump === null ? (r.airEarly > 0 ? tn("labAirEarly", r.airEarly) : null) : `${metres(r.airJump)} ${unitM}${r.airEarly > 0 ? ` (${tn("labAirEarly", r.airEarly)})` : ""}`;
     case "fall": return r.fall === null ? null : `${metres(r.fall)} ${unitM}`;
@@ -429,7 +431,7 @@ const readingText = (id: ReadingId, r: Readings, of: Group | null = null): strin
 };
 /** Everything a section measured, its checks' readings or not: the report's stats line, when there is one. */
 const ALL_READINGS: ReadingId[] = ["topSpeed", "jump", "airJump", "fall", "landing", "pieceSpeed", "freed", "refused", "fpsLow",
-  "crouchH", "wallSlide", "wallKick", "hang", "swing", "settle", "unhooked", "landingFreed", "dropFreed", "moved", "strained", "scripts"];
+  "crouchH", "wallSlide", "wallKick", "hang", "swing", "settle", "unhooked", "landingFreed", "dropFreed", "moved", "strained", "scripts", "pushSpeed", "pushJitter"];
 /** Where the lowest frame rate's time went, per frame (P2 exit 3): the solver, the rest of the game, and the browser and the page. */
 const worstTime = (w: { solver?: number; game?: number; lab?: number; interval?: number }) => {
   if (w.solver === undefined || w.game === undefined || w.lab === undefined || w.interval === undefined) return null;
@@ -1223,7 +1225,7 @@ const sample = (now: number) => {
       const shown = n === steps.length - 1;
       rec.push({
         t: j.step * STEP_S,
-        jay: { x: j.x, y: j.y, w: j.w, h: j.h, onGround: j.onGround, contact: j.contact },
+        jay: { x: j.x, y: j.y, w: j.w, h: j.h, vx: j.vx, pushing: j.pushing, onGround: j.onGround, contact: j.contact },
         props: shown ? loose : [],
         freed: p.freed, refused: p.aborted + s.props.capacityRefusals, fps,
         straining: s.strain.length > 0, live: p.live, frameMs: s.perf.lastFrameMs,
