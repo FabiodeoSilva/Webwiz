@@ -51,6 +51,7 @@
   "playtestCue_clouds": { "message": "Clouds" },
   "playtestCue_confetti": { "message": "Confetti" },
   "playtestCue_gems": { "message": "Gems" },
+  "playtestCue_party": { "message": "Party (carnival confetti)" },
   "tuningTitle": {
     "message": "Tuning (S1 playtest)",
     "description": "S1 playtest build only: the tuning panel."

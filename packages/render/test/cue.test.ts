@@ -113,8 +113,8 @@ describe("the grab cue's look is pinned", () => {
   const heading = { x: 100, y: 120, w: 260, h: 40 };
   const expected: Record<string, Record<CueStyle, string>> = {
     // Liquid v2 (2026-12-30) moved every field look: the field's margin now covers its whole surface.
-    word: { all: "e72bad87", liquid: "73656bc0", fireflies: "14aa2013", glints: "2cdfab57", pool: "6c593c28", fire: "9e7d0a2e", drip: "e44b4cdc", bubble: "81b16e29", clouds: "1d354a56", confetti: "9a7550c2", gems: "aec6f7a5" },
-    heading: { all: "637b846b", liquid: "70be61e4", fireflies: "cfb1ff37", glints: "5cec3799", pool: "7583e2e0", fire: "22e16bf0", drip: "98ca8a41", bubble: "80f83089", clouds: "1be28346", confetti: "2f5ecc39", gems: "bab45663" },
+    word: { all: "e72bad87", liquid: "361f5428", fireflies: "14aa2013", glints: "2cdfab57", pool: "6c593c28", fire: "9e7d0a2e", drip: "e44b4cdc", bubble: "65781bc2", clouds: "a1fed16f", confetti: "752f7d40", gems: "668c6a5c", party: "9a7550c2" },
+    heading: { all: "637b846b", liquid: "4850bf61", fireflies: "cfb1ff37", glints: "5cec3799", pool: "7583e2e0", fire: "22e16bf0", drip: "98ca8a41", bubble: "e3f1faab", clouds: "2063ae34", confetti: "0a47b73b", gems: "ac9bbafc", party: "2f5ecc39" },
   };
   for (const [name, box] of [["word", word], ["heading", heading]] as const) {
     for (const style of CUE_STYLES) {
@@ -255,10 +255,10 @@ describe("liquid v2 (owner, 2026-12-30)", () => {
     expect(Math.abs(f(63).x + f(63).w - (f(60).x + f(60).w))).toBeLessThan(4);
     // Parted on the way: at some moment the droplets string out across most of the way (670 px).
     expect(Math.max(...out.slice(70, 120).map((o) => o.field?.w ?? 0))).toBeGreaterThan(330);
-    // Eased into the new one: a few frames before the end it is nearly there (at an even speed
-    // the last droplets would still be ~100 px out), and it settles round the word.
+    // Eased into the new one: a few frames before the slowest droplet lands it is nearly there
+    // (at an even speed it would still be ~70 px out), and it settles round the word.
     const end = f(149);
-    expect(Math.abs(f(118).x - end.x) + Math.abs(f(118).w - end.w)).toBeLessThan(40);
+    expect(Math.abs(f(132).x - end.x) + Math.abs(f(132).w - end.w)).toBeLessThan(40);
     expect(end.x).toBeLessThan(to.x);
     expect(end.x + end.w).toBeGreaterThan(to.x + to.w);
     expect(end.w).toBeLessThan(to.w + 90);
@@ -274,7 +274,10 @@ describe("liquid v2 (owner, 2026-12-30)", () => {
     };
     expect(over("liquid")).toBeLessThanOrEqual(0.035); // 0.03, to the byte
     expect(over("bubble")).toBeGreaterThan(0.05);
-    expect(over("clouds")).toBeGreaterThan(0.25);
+    // The cloud is painted on its own canvas and laid over the page whole: over the word too.
+    const cloud = capture(80, (i, cue) => { if (i === 0) { cue.setStyle("clouds"); cue.show(word); } }).at(-1)!.field!;
+    expect(cloud.x).toBeLessThan(word.x); expect(cloud.y).toBeLessThan(word.y);
+    expect(cloud.x + cloud.w).toBeGreaterThan(word.x + word.w); expect(cloud.y + cloud.h).toBeGreaterThan(word.y + word.h);
   });
 
   it("a big target's edge is as crisp as a word's: it rises from clear to full within a few pixels", () => {
