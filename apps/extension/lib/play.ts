@@ -280,6 +280,8 @@ export const startPlay = (o: PlayOptions) => {
   const learned = new Set<string>();
   let lastContext: ContextHint | null | undefined;
   let impact: { x: number; y: number; age: number } | null = null;
+  /** End-to-end builds: where placeWizard with hold keeps him (document px), or null. */
+  let pinned: { x: number; y: number } | null = null;
   const bugRng = seededRng(0x5eed);
   let buggedOuts = 0;
   const swapIn = (level: Level, complete: boolean) => {
@@ -435,6 +437,11 @@ export const startPlay = (o: PlayOptions) => {
       const hung = before.kind === "ledge";
       if (before.kind === "ledge") hangCorner = { x: before.corner.x, y: before.corner.y, side: before.side };
       step(world, commands, FIXED_DT); // knock events: the reactions hook up in a later step
+      // End-to-end builds: a wizard placed with hold stays where he was put, in the air, until placed again.
+      if (import.meta.env.MODE === "e2e" && pinned) {
+        Object.assign(world.wizard, { x: pinned.x, y: pinned.y, vx: 0, vy: 0 });
+        detach(world.wizard);
+      }
       if (o.strain) showStrain(o.strain);
       watchDrop(dropWatch, world.wizard);
       const pieceTuning = o.props.pieceTuning();
@@ -1056,9 +1063,16 @@ export const startPlay = (o: PlayOptions) => {
     /** The bugs now (end-to-end tests). */
     bugs: (): Bug[] => (swarm ? swarm.bugs.map((b) => ({ ...b })) : []),
     spiders: (): Spider[] => (swarm ? swarm.spiders.map((s) => ({ ...s, wall: s.wall && { ...s.wall } })) : []),
-    /** End-to-end builds only: puts the wizard at a document point, falling (targeting tests). */
-    place: (x: number, y: number): boolean => {
+    /** End-to-end builds only: the path F would follow from where the wizard is now, or null. */
+    interactPath: (): string | null => (world ? o.links.aimedPath(world.wizard) : null),
+    /**
+     * End-to-end builds only: puts the wizard at a document point, falling (targeting
+     * tests); with hold, he stays there until placed again, so what he touches can't
+     * change before a key is handled on a slow runner (link travel by F).
+     */
+    place: (x: number, y: number, hold = false): boolean => {
       if (!world) return false;
+      pinned = import.meta.env.MODE === "e2e" && hold ? { x, y } : null;
       detach(world.wizard); // moved by hand (ADR-025, decision 4)
       o.links.cancelKick();
       cancelMelee(melee);
