@@ -96,8 +96,8 @@ export const createLinkTravel = (o: LinkTravelOptions) => {
 
   /**
    * Whether the player can see the link they kicked (R5, rule 8): rendered and visible,
-   * and on top at the middle of one of its line boxes, so a link under a cover or an
-   * invisible one is never followed.
+   * and on top at the middle of one of its line boxes on screen, so a link under a
+   * cover, an invisible one or one off screen is never followed.
    */
   const exposed = (a: Element): boolean => {
     if (!a.isConnected) return false;
@@ -107,7 +107,10 @@ export const createLinkTravel = (o: LinkTravelOptions) => {
     range.selectNodeContents(a);
     return [...range.getClientRects()].some((r) => {
       if (r.width <= 0 || r.height <= 0) return false;
-      const hit = hitAt((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+      const x = (r.left + r.right) / 2;
+      const y = (r.top + r.bottom) / 2;
+      if (x < 0 || y < 0 || x >= o.win.innerWidth || y >= o.win.innerHeight) return false;
+      const hit = hitAt(x, y);
       return hit !== null && a.contains(hit);
     });
   };
@@ -321,7 +324,12 @@ export const createLinkTravel = (o: LinkTravelOptions) => {
     /** End-to-end builds: the path F would follow now (its first touch), or null; reads layout, changes nothing. */
     aimedPath: (wizard: Wizard): string | null => {
       const first = touched(wizard)[0];
-      return first ? eligiblePath(first) : null;
+      if (!first) return null;
+      if (first.kind === "page") {
+        const anchor = first.el.closest("a[href]");
+        if (anchor && !exposed(anchor)) return null; // F would be blocked: not seen (R5)
+      }
+      return eligiblePath(first);
     },
     /** V: travel through the held link prop; with no link in hand, nothing. */
     travelHeld() {

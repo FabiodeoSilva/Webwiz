@@ -144,7 +144,7 @@ export const createPauseMenu = (screen: ScreenLayer, strings: PauseMenuStrings, 
   const show = (next: PauseView, focus?: HTMLElement | null) => {
     current = next;
     for (const [name, el] of Object.entries(views)) el.hidden = name !== next;
-    (focus ?? views[next].querySelector("button"))?.focus();
+    (focus ?? [...views[next].querySelectorAll("button")].find((b) => !b.closest("[hidden]")))?.focus();
   };
   const back = () => show("main", opener);
 

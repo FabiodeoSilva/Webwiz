@@ -264,7 +264,7 @@ describe("F portal kick — the same allowlisted target at contact", () => {
   // R5 (rule 8): the link F follows is frozen when F lands (its element, resolved address,
   // visibility and connection) and checked again after the worker's reply, just before
   // navigating. Any change aborts.
-  const pageLink = (opts: { covered?: boolean; hidden?: boolean } = {}) => {
+  const pageLink = (opts: { covered?: boolean; hidden?: boolean; offscreen?: boolean } = {}) => {
     const win = new Window({ url: "https://en.wikipedia.org/wiki/Toaster" });
     const doc = win.document as unknown as Document;
     const root = doc.createElement("div");
@@ -277,7 +277,8 @@ describe("F portal kick — the same allowlisted target at contact", () => {
     root.append(a);
     const cover = doc.createElement("div");
     doc.body.append(root, cover);
-    const rect = { left: 100, top: 100, right: 130, bottom: 115, width: 30, height: 15, x: 100, y: 100, toJSON: () => ({}) } as DOMRect;
+    const top = opts.offscreen ? win.innerHeight + 40 : 100;
+    const rect = { left: 100, top, right: 130, bottom: top + 15, width: 30, height: 15, x: 100, y: top, toJSON: () => ({}) } as DOMRect;
     a.getBoundingClientRect = () => rect;
     const createRange = doc.createRange.bind(doc);
     doc.createRange = () => {
@@ -296,7 +297,7 @@ describe("F portal kick — the same allowlisted target at contact", () => {
       navigate: (path) => went.push(path),
       hitAt: () => (!a.isConnected ? null : state.covered ? cover : a.firstElementChild),
     });
-    const at = { ...STANDING, x: 100, y: 72 };
+    const at = { ...STANDING, x: 100, y: top - 28 };
     return { a, doc, links, went, state, at, ack: async (ok = true) => { answer(ok); await Promise.resolve(); await Promise.resolve(); } };
   };
 
@@ -309,7 +310,7 @@ describe("F portal kick — the same allowlisted target at contact", () => {
     expect(t.went).toEqual(["/wiki/Tea"]);
   });
 
-  it.each(["covered", "hidden"] as const)("never asks the worker for a link that is %s when F lands", async (how) => {
+  it.each(["covered", "hidden", "offscreen"] as const)("never asks the worker for a link that is %s when F lands", async (how) => {
     const t = pageLink({ [how]: true });
     t.links.press(t.at, false);
     t.links.afterFrame(t.at);

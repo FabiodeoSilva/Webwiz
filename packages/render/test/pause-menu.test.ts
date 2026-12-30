@@ -109,11 +109,12 @@ describe("pause menu (M1 PR F; ADR-021, decision 6)", () => {
   });
 
   it("shows an opt-out the worker hasn't saved as off, 'not saved yet', with a retry (R5)", () => {
-    const { menu, buttons, switches, panel, actions } = setup();
+    const { menu, buttons, switches, panel, actions, focused } = setup();
     menu.open();
     buttons()[2]!.click();
     expect(menu.view()).toBe("privacy");
     expect(buttons().map((b) => b.textContent)).toEqual(["Back"]); // control: nothing to retry
+    expect(focused()?.textContent).toBe("Back"); // never the hidden retry
     menu.setConsent({ telemetry: false, crashReports: true }, true);
     expect(switches()[0]!.checked).toBe(false);
     expect(panel.querySelector(".unsaved:not([hidden]) p")?.textContent).toBe("Not saved yet.");

@@ -57,10 +57,7 @@ export const createConsentClient = (deps: ConsentClientDeps) => {
     if (wanted.crashReports !== undefined) sent.crashReports = !deps.lab && wanted.crashReports;
     const mine = ++latest;
     if (sent.telemetry !== undefined) latestStats = mine;
-    if (sent.telemetry === false && !optedOut) {
-      optedOut = true; // stops now, before the worker answers
-      render();
-    }
+    if (sent.telemetry === false) optedOut = true; // stops now, before the worker answers
     void deps.ask({ v: 1, t: "consent.set", ...sent }).then(async (raw) => {
       if (gone) return;
       const saved = reply(raw);
