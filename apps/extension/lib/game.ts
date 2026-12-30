@@ -78,6 +78,7 @@ import { createReach } from "./reach";
 import { createHitReactions } from "./reactions";
 import { createTargeting } from "./targeting";
 import { mountPlaytestTools } from "./playtest";
+import { createRenewal } from "./store-renewal";
 import { TOAST_MS } from "./timings";
 import { createConsentClient, type ConsentClient } from "./consent-client";
 import jayClips from "../assets/jay/clips.json";
@@ -381,6 +382,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       latencyMs,
       delay: (ms) => new Promise<void>((resolve) => win.setTimeout(resolve, ms)),
     });
+    const renewal = createRenewal(() => performance.now());
     const session = createStoreSession((request) => storeLink.ask(request), {
       setTimeout: (fn, ms) => win.setTimeout(fn, ms),
       clearTimeout: (id) => win.clearTimeout(id as number),
@@ -408,6 +410,12 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       // game ended or moved meanwhile, so this one tears down, as on a restore.
       suspended: () => {
         if (gone) return;
+        // At most one renewal per 30 s (architect, 12-30): past that, saving stays stopped.
+        const step = renewal.next();
+        if (step !== "renew") {
+          if (step === "stuck") targeting.notice(message("toastStoreStopped"), TOAST_MS);
+          return;
+        }
         void ask({ v: 1, t: "game.resume", page, at: performance.timeOrigin + performance.now() }).then((reply) => {
           if (gone) return;
           if (!isRes(reply, isArrivalOrNull) || !reply.ok || reply.data === null) {
@@ -953,6 +961,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         ...play.status(),
         menu: menu.view(),
         privacy: { shown: menu.consentShown(), sharesStats: consentNow.sharesStats() },
+        store: { suspended: session.suspended() },
         bag: { state: bagState, shown: bag.shown(), stowing },
         cache: { ...cache },
         notices: { shown: [...noticesShown] },

@@ -1140,7 +1140,7 @@ describe("R2: cleanup only for the claim it started from (external review findin
   it("repeated clicks on one document before its game starts coalesce into one summon: one claim, one count", async () => {
     const { b, c, from } = setup();
     b.openTab(1);
-    await c.setConsent(true, false);
+    await c.setConsent({ telemetry: true, crashReports: false });
     const held = deferred();
     const injecting = deferred();
     b.hooks.holdInject = () => (injecting.release(), held.promise);

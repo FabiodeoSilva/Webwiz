@@ -175,6 +175,14 @@ const CASES: Case[] = [
     S.resSchema(S.PageRefSchema),
     [{ ok: true, data: { lang: "en", pageId: 1, rev: 2 } }, { ok: false, error: "stale" }],
   ],
+  // R3 (architect, 12-30): consent.set and consent.get answer the ConsentState the worker has.
+  ["isConsentState", G.isConsentState, S.ConsentStateSchema, [{ telemetry: false, crashReports: false, asked: false }, { telemetry: true, crashReports: false, asked: true }]],
+  [
+    "isRes(isConsentState)",
+    (x) => G.isRes(x, G.isConsentState),
+    S.resSchema(S.ConsentStateSchema),
+    [{ ok: true, data: { telemetry: false, crashReports: true, asked: true } }, { ok: false, error: "internal" }],
+  ],
 ];
 
 describe("guards agree with the Zod schemas", () => {

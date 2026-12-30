@@ -269,6 +269,8 @@ export const createStoreSession = (ask: (request: unknown) => Promise<unknown>, 
     /** The view: the newest state seen, or null before the first. */
     view: (): Inventory | null => view,
     reconnecting: (): boolean => reconnecting,
+    /** True while suspended: nothing is sent until setNamespace (R1). */
+    suspended: (): boolean => suspended,
     /**
      * Resolves `idle` once nothing is in flight or waiting (link travel sends its own
      * write after), or `cancelled` once the session is disposed (travel stops).

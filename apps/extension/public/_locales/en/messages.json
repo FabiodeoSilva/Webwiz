@@ -673,6 +673,10 @@
     "message": "Saving lost its place for a moment. Your hands show what's really saved.",
     "description": "R1. Toast after the game renewed its claim because saving kept failing; the game shows the saved state again."
   },
+  "toastStoreStopped": {
+    "message": "Saving has stopped for now: it kept failing. Dismiss the game and summon it again to try again.",
+    "description": "R1. Toast, once, when saving failed again within 30 s of the game renewing its claim: the game stays suspended and saves nothing more."
+  },
   "toastStoreRejected": {
     "message": "That didn't save, so your hands show what's really saved.",
     "description": "H1c. Toast when the Store refused a change to what's in hand; the game shows the saved state again."

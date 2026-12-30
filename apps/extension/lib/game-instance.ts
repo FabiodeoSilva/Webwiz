@@ -32,7 +32,9 @@ export type CacheStatus = { stored: number; resumed: number };
 export type NoticesStatus = { shown: string[] };
 /** Consent (R3): what Privacy's switches show, and whether the game sends frame samples. */
 export type PrivacyStatus = { shown: ConsentSwitches; sharesStats: boolean };
-export type GameStatus = PlayStatus & { page: PageRef | null; menu: PauseView | null; bag: BagStatus; ghost: GhostStatus; cache: CacheStatus; notices: NoticesStatus; privacy: PrivacyStatus };
+/** The Store session (R1): suspended means saving has stopped for this game. */
+export type StoreStatus = { suspended: boolean };
+export type GameStatus = PlayStatus & { page: PageRef | null; menu: PauseView | null; bag: BagStatus; ghost: GhostStatus; cache: CacheStatus; notices: NoticesStatus; privacy: PrivacyStatus; store: StoreStatus };
 
 export type GameInstance = {
   dismiss(): void;
