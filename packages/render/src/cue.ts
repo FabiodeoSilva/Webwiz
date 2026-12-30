@@ -377,13 +377,13 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
    * The skin is a fixed width in pixels, a little wider on a big target, so its edge is as crisp
    * as a word's rather than a wide soft band (v2: "the edges of the bubble is like very blurry").
    */
-  const liquidV2Shade = (b: CueBox, sz: number): Shade => {
+  const liquidV2Shade = (b: CueBox, sz: number, thin = 1): Shade => {
     // Inside the rim (the droplets' path) is the liquid's inside: no skin there, even where
     // the ring is thin, or its inner edge shows round the words.
-    const half = 1.4 + 0.6 * sz, g = ring(b, 4 + 2 * sz, sz), L = g.L + 2, R = g.R - 2, T = g.T + 2, B = g.B - 2;
+    const half = (1.4 + 0.6 * sz) * thin, g = ring(b, 4 + 2 * sz, sz), L = g.L + 2, R = g.R - 2, T = g.T + 2, B = g.B - 2;
     return (x, y, f, _fade, _age, slope) => {
       if (x > L && x < R && y > T && y < B) return 0.07;
-      const dist = depth(f, slope), skin = Math.max(0, 1 - Math.abs(dist + 0.5) / half);
+      const dist = depth(f, slope), skin = Math.max(0, 1 - Math.abs(dist + 0.5 * thin) / half);
       return Math.max(skin * skin * (3 - 2 * skin) * 0.95, dist > 0 ? 0.05 : 0);
     };
   };
@@ -442,7 +442,8 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
   };
   /** The bubble: v2's thin skin, with a window of light reflected at its top left; in front of the word. */
   const bubbleShade = (b: CueBox, sz: number): Shade => {
-    const inner = liquidV2Shade(b, sz);
+    // A thinner contour than the liquid's (owner, 2026-12-30: "a little bit thinner").
+    const inner = liquidV2Shade(b, sz, 0.6);
     return (x, y, f, fade, age, slope, nx, ny) => {
       const a = inner(x, y, f, fade, age, slope, nx, ny), lit = slope > 1e-4 ? Math.max(0, -(nx + ny) * 0.7071 / slope) : 0;
       return a * (1 - 0.45 * lit ** 4);
@@ -764,44 +765,42 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
   };
 
   // ---------- Magic smoke (owner, 2026-12-30: "smoke should not rise ... controlled, manipulated, magic";
-  // the cartoon puffs "read as balls") ----------
-  // Smoke under a spell: two wisps are steered round and round the target, one each way, on loops
-  // that breathe in and out. Behind each the smoke it leaves widens, curls and thins as it ages,
-  // drawn as the realistic smoke's soft puffs laid close along the trail, so it reads as a soft
-  // ribbon of smoke, not a string of balls. The trail is where the wisp was, so it needs no state.
-  /** Where wisp `j` is at time t: a loop round the target, breathing in and out, tilted its own way. */
-  const wispAt = (t: number, b: CueBox, sz: number, j: number): [number, number] => {
-    const cx = b.x + b.w / 2, cy = b.y + b.h / 2, dir = j ? -1 : 1;
-    const br = 1 + 0.18 * Math.sin(t * 0.0011 + j * 2), rx = (b.w / 2 + 12 * sz) * br, ry = (b.h / 2 + 10 * sz) * br;
-    // The same pace along the loop at every size: round a big target it takes longer to go round.
-    const a = dir * t * 0.0019 * Math.min(1, 36 * sz / ((b.w / 2 + 12 * sz + b.h / 2 + 10 * sz) / 2)) + j * Math.PI;
-    const tilt = 0.35 * Math.sin(t * 0.0005 + j), x = Math.cos(a) * rx, y = Math.sin(a) * ry * (0.75 + 0.25 * Math.sin(a * 2 + t * 0.001));
-    return [cx + x * Math.cos(tilt) - y * Math.sin(tilt) * 0.4, cy + y + x * Math.sin(tilt) * 0.15];
+  // "should be 1 ... flowy ... horizontally going to other places"; "some vortex") ----------
+  // One wisp under a spell, swept sideways across and round the target on a lazy figure eight; the
+  // smoke it leaves streams away sideways with the wisp's flow, widens, thins, and now and then
+  // winds itself into a vortex. Drawn as the realistic smoke's soft puffs laid close along the trail,
+  // so it reads as a soft ribbon of smoke. The trail is where the wisp was, so it needs no state.
+  /** Where the wisp is at time t: a figure eight lying on its side, wider than the target. */
+  const wispAt = (t: number, b: CueBox, sz: number): [number, number] => {
+    const cx = b.x + b.w / 2, cy = b.y + b.h / 2, rx = b.w / 2 + 22 * sz, ry = b.h / 2 + 9 * sz;
+    // The same pace along the path at every size.
+    const a = t * 0.0016 * Math.min(1, 40 * sz / rx);
+    return [cx + Math.sin(a) * rx, cy + Math.sin(a * 2) * ry * 0.8 + Math.sin(a * 0.7 + 1) * 3 * sz];
   };
   const drawSmoke = (t: number, b: CueBox, sz: number, quiet: boolean): Extent | null => {
     if (!ctx) return null;
-    const g = Math.sqrt(sz), cx = b.x + b.w / 2, cy = b.y + b.h / 2, A0 = ctx.globalAlpha, now = quiet ? 0 : t, N = 56;
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, stamp = 0;
-    for (let j = 0; j < 2; j++) {
-      let px = 0, py = 0;
-      for (let k = 0; k <= N; k++) {
-        const u = k / N, [hx, hy] = wispAt(now - k * 24, b, sz, j);
-        // Older smoke has spread out from the target and curls about the path it came along.
-        const dx = hx - cx, dy = hy - cy, d = Math.hypot(dx, dy) || 1, spread = u * u * 16 * g, curl = Math.sin(u * 9 + now * 0.0021 + j * 2) * 5 * g * u;
-        const x = hx + dx / d * spread - dy / d * curl, y = hy + dy / d * spread + dx / d * curl;
-        const r = (3 + 10 * u) * g, a = Math.min(1, u * 12) * (1 - u) ** 1.3;
-        if (k > 0 && a > 0.01) {
-          const L = Math.hypot(x - px, y - py), n = Math.max(1, Math.ceil(L / (r * 0.3)));
-          for (let i = 1; i <= n; i++) {
-            const e = i / n, sx = px + (x - px) * e, sy = py + (y - py) * e, img = rsprite(stamp++ % 4);
-            if (!img) continue;
-            ctx.globalAlpha = A0 * a * 0.16;
-            ctx.drawImage(img, sx - r * 1.6, sy - r * 1.6, r * 3.2, r * 3.2);
-            x0 = Math.min(x0, sx - r * 1.6); y0 = Math.min(y0, sy - r * 1.6); x1 = Math.max(x1, sx + r * 1.6); y1 = Math.max(y1, sy + r * 1.6);
-          }
+    const g = Math.sqrt(sz), A0 = ctx.globalAlpha, now = quiet ? 0 : t, N = 70, D = 26;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, stamp = 0, px = 0, py = 0;
+    for (let k = 0; k <= N; k++) {
+      const u = k / N, [hx, hy] = wispAt(now - k * D, b, sz), [ax, ay] = wispAt(now - k * D + 30, b, sz);
+      // The smoke keeps flowing the way the wisp was going when it left it, slowing as it goes.
+      const fx = hx - ax, fy = hy - ay, fl = Math.hypot(fx, fy) || 1, run = u * 26 * g;
+      // A vortex now and then: the older smoke winds round on itself.
+      const vort = Math.max(0, Math.sin(now * 0.00055 + 0.6)) ** 2, th = u * 15 - now * 0.0045, vr = vort * u * u * 11 * g;
+      const curl = Math.sin(u * 8 + now * 0.002) * 4 * g * u;
+      const x = hx + fx / fl * run - fy / fl * curl + Math.cos(th) * vr, y = hy + fy / fl * run * 0.6 + fx / fl * curl + Math.sin(th) * vr;
+      const r = (3 + 9 * u) * g, al = Math.min(1, u * 12) * (1 - u) ** 1.2;
+      if (k > 0 && al > 0.01) {
+        const L = Math.hypot(x - px, y - py), n = Math.max(1, Math.ceil(L / (r * 0.3)));
+        for (let i = 1; i <= n; i++) {
+          const e = i / n, sx = px + (x - px) * e, sy = py + (y - py) * e, img = rsprite(stamp++ % 4);
+          if (!img) continue;
+          ctx.globalAlpha = A0 * al * 0.2;
+          ctx.drawImage(img, sx - r * 1.6, sy - r * 1.6, r * 3.2, r * 3.2);
+          x0 = Math.min(x0, sx - r * 1.6); y0 = Math.min(y0, sy - r * 1.6); x1 = Math.max(x1, sx + r * 1.6); y1 = Math.max(y1, sy + r * 1.6);
         }
-        px = x; py = y;
       }
+      px = x; py = y;
     }
     ctx.globalAlpha = A0;
     return x0 < x1 ? { x0, y0, x1, y1 } : null;
@@ -826,11 +825,11 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
   const MUTED: readonly Rgb[] = [[205, 165, 80], [186, 112, 72], [122, 152, 108], [100, 128, 165], [192, 122, 122], [168, 128, 72]];
   const drawBreeze = (t: number, dt: number, b: CueBox, sz: number, quiet: boolean) => {
     if (!ctx) return;
-    const g = Math.sqrt(sz), n = Math.round(Math.min(70, 26 + (b.w + b.h) / 12)), cx = b.x + b.w / 2, cy = b.y + b.h / 2, ex = b.w / 2 + 14 * sz, ey = b.h / 2 + 12 * sz;
+    const g = Math.sqrt(sz), n = Math.round(Math.min(90, 40 + (b.w + b.h) / 10)), cx = b.x + b.w / 2, cy = b.y + b.h / 2, ex = b.w / 2 + 14 * sz, ey = b.h / 2 + 12 * sz;
     while (drift.length < n) {
       const i = drift.length, a = hash(i * 3) * 6.283, rr = 0.75 + 0.5 * hash(i * 3 + 1);
-      // Two in five are leaves; the rest dots and short strips.
-      drift.push({ x: cx, y: cy, vx: 0, vy: 0, hu: Math.cos(a) * rr, hv: Math.sin(a) * rr, rot: hash(i + 7) * 6.28, vr: (hash(i + 9) - 0.5) * 0.004, flip: hash(i + 11) * 6.28, vf: 0.003 + hash(i + 13) * 0.006, kind: i % 5 < 2 ? 2 : i % 2, col: i % MUTED.length, s: 0.7 + 0.6 * hash(i + 17), ph: hash(i + 19) * 6.28 });
+      // Mostly round dots (owner: "I like circles"), some short strips, one in six a leaf.
+      drift.push({ x: cx, y: cy, vx: 0, vy: 0, hu: Math.cos(a) * rr, hv: Math.sin(a) * rr, rot: hash(i + 7) * 6.28, vr: (hash(i + 9) - 0.5) * 0.004, flip: hash(i + 11) * 6.28, vf: 0.003 + hash(i + 13) * 0.006, kind: i % 6 === 0 ? 2 : i % 6 === 3 ? 1 : 0, col: i % MUTED.length, s: 0.7 + 0.6 * hash(i + 17), ph: hash(i + 19) * 6.28 });
     }
     if (drift.length > n) drift.length = n;
     trailOf.push({ t, x: cx, y: cy });
@@ -838,18 +837,25 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     // The wind: always from the left, in gusts.
     const k = Math.min(3, dt / 16.7), gust = 0.6 + 0.4 * Math.sin(t * 0.0005) + 0.25 * Math.sin(t * 0.0017 + 1.3), A0 = ctx.globalAlpha;
     for (const d of drift) {
-      // Each piece keeps its place in the stream (owner, 2026-12-30: "a tail, head, and a body ... like
-      // the ribbon"): the head on the target, the tail where it was a second ago, narrower; and it
-      // flutters as paper does, side to side, now and then turning a little loop.
-      const del = quiet ? 0 : hash(d.ph * 13) ** 1.4, [tx, ty] = quiet ? [cx, cy] : trailAt(t - del * 1100), nar = 1 - 0.6 * del;
-      const loop = quiet ? 0 : Math.max(0, Math.sin(t * 0.0007 + d.ph * 3)) ** 6, la = t * 0.006 + d.ph;
-      const hx = tx + d.hu * ex * nar + (quiet ? 0 : Math.sin(t * 0.0016 + d.ph) * 7 * sz + Math.cos(la) * loop * 8 * sz), hy = ty + d.hv * ey * nar + (quiet ? 0 : Math.cos(t * 0.0009 + d.ph * 1.3) * 4 * sz + Math.sin(la) * loop * 8 * sz);
+      // A ribbon in the wind (owner, 2026-12-30: "confetti should behave like a ribbon ... sometimes
+      // bursts ... how it moves in the wind ... sometimes vortexes"). The ribbon's head loops round
+      // the target and its body streams after it, blown downwind; each piece keeps its place along
+      // the ribbon (u, from head to tail) and across it. Now and then the ribbon bursts, its pieces
+      // flung wide before they gather back, and now and then its tail winds into a vortex.
+      const u = quiet ? 0 : hash(d.ph * 13), across = d.hv;
+      const at = t - u * 1300, [tx, ty] = quiet ? [cx, cy] : trailAt(at), la = at * 0.0021;
+      const headX = tx + Math.cos(la) * ex * 0.9, headY = ty + Math.sin(la * 2) * ey * 0.7;
+      const nx = -Math.sin(la * 2) * 2 * ey * 0.7, ny = -Math.sin(la) * ex * 0.9, nl = Math.hypot(nx, ny) || 1;
+      const burst = quiet ? 0 : Math.max(0, Math.sin(t * 0.00042 + 2)) ** 12, vort = quiet ? 0 : Math.max(0, Math.sin(t * 0.00031)) ** 3;
+      const wide = (3 + 7 * u) * sz * (1 + 5 * burst), th = u * 12 - t * 0.005, vr = vort * u * u * 26 * sz;
+      const hx = headX + u * u * 60 * sz + (nx / nl) * across * wide + d.hu * burst * 30 * sz + Math.cos(th) * vr + (quiet ? d.hu * ex : 0);
+      const hy = headY + u * 10 * sz * Math.sin(t * 0.0013 + u * 5) + (ny / nl) * across * wide + d.hv * burst * 24 * sz + Math.sin(th) * vr + (quiet ? d.hv * ey : 0);
       if (quiet) { d.x = hx; d.y = hy; }
       else {
         // Each piece is pulled gently after the target and blown by the wind, so they stream after it.
-        d.vx += ((hx - d.x) * 0.012 + gust * 0.03 * g + Math.sin(t * 0.0011 + d.ph) * 0.03) * k;
-        d.vy += ((hy - d.y) * 0.012 + Math.sin(t * 0.0021 + d.ph * 2) * 0.035) * k;
-        const damp = Math.pow(0.9, k), sp = Math.hypot(d.vx, d.vy), cap = 9 * g;
+        d.vx += ((hx - d.x) * 0.03 + gust * 0.03 * g + Math.sin(t * 0.0011 + d.ph) * 0.03) * k;
+        d.vy += ((hy - d.y) * 0.03 + Math.sin(t * 0.0021 + d.ph * 2) * 0.035) * k;
+        const damp = Math.pow(0.85, k), sp = Math.hypot(d.vx, d.vy), cap = 12 * g;
         d.vx *= damp; d.vy *= damp;
         if (sp > cap) { d.vx *= cap / sp; d.vy *= cap / sp; }
         d.x += d.vx * k; d.y += d.vy * k; d.rot += (d.vr * 16.7 + d.vx * 0.02) * k; d.flip += d.vf * 16.7 * k * (1 + Math.abs(d.vx) * 0.3);
