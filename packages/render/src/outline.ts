@@ -4,8 +4,10 @@
 // jarring after playtesting B2); "all" by default, and playtest builds can switch it.
 import { createCue, type CueStyle } from "./cue.js";
 import type { DocumentLayer } from "./document-layer.js";
+import type { CueInk } from "./cue-lift.js";
 
-export type OutlineBox = { x: number; y: number; w: number; h: number };
+/** For a word, its text and style too: the lift looks redraw it. */
+export type OutlineBox = { x: number; y: number; w: number; h: number; ink?: CueInk };
 
 export type Outline = {
   /** Outlines this box, or nothing. */
