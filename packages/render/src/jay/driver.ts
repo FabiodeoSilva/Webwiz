@@ -16,6 +16,8 @@ export type JayInput = {
   posture: "stand" | "crouch";
   locomotion: "walk" | "sprint" | "slide";
   carrying: boolean;
+  /** Walking into a body that gives way slowly or not at all (P2 B3): he leans into it. */
+  pushing?: boolean;
   airJumpsLeft: number;
   /** Dropping through a platform. */
   dropping: boolean;
@@ -58,6 +60,14 @@ const STEP_UP = 0.12;
 /** Lean per px/s² of forward acceleration, rad (a full start leans him 0.2 rad), and the most. */
 const LEAN_PER_ACCEL = 1 / 12000;
 const LEAN_MAX = 0.22;
+/**
+ * Pushing, he leans into it, rad, eased in and out over PUSH_TAU, s. His lean from acceleration
+ * gives way to it: the solver touches a body he pushes only every other step, so his speed
+ * flickers between the push's and his own, and read as acceleration that held him leaning back
+ * the whole push, 2–6° (the owner's "zombie lean", 2026-12-30).
+ */
+const PUSH_LEAN = 0.14;
+const PUSH_TAU = 0.1;
 /** The landing spring: stiffness (rad/s) and the sink speed of a landing at full fall speed, m/s. */
 const LAND_OMEGA = 14;
 const LAND_SINK = 3.6;
@@ -107,6 +117,7 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
   let lastVx: number | null = null;
   let lastVy = 0;
   let accel = 0;
+  let push = 0;
   let landDur = 0.21;
   let sink = 0;
   let sinkV = 0;
@@ -329,7 +340,8 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
       }
       if (standing && sink < -1e-4) sinkBody(p, sink);
       // Lean into a start, back from a stop; less in the air, none on a wall or a ledge.
-      const lean = clamp((facing * accel * LEAN_PER_ACCEL) / LEAN_MAX, -1, 1) * LEAN_MAX;
+      push += ((i.pushing === true && i.contact === "ground" ? 1 : 0) - push) * (1 - Math.exp(-dt / PUSH_TAU));
+      const lean = clamp((facing * accel * LEAN_PER_ACCEL) / LEAN_MAX, -1, 1) * LEAN_MAX * (1 - push) + PUSH_LEAN * push;
       const leaning = i.contact === "ground" ? lean : i.contact === "air" ? 0.35 * lean : 0;
       leanUpper(p, leaning);
       // His head turns up or down toward what he looks at, when it's ahead of him.
