@@ -79,6 +79,7 @@ import { createHitReactions } from "./reactions";
 import { createTargeting } from "./targeting";
 import { mountPlaytestTools } from "./playtest";
 import { TOAST_MS } from "./timings";
+import { createConsentClient, type ConsentClient } from "./consent-client";
 import jayClips from "../assets/jay/clips.json";
 import jaySvg from "../assets/jay/jay-profile.svg?raw";
 
@@ -265,8 +266,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       }
       welcome(reply.data);
     });
-  /** Whether the player shares play stats: the game sends frame buckets only then (M1 PR I). */
-  let sharesStats = false;
+  /** Consent as the worker confirmed it (R3): the game sends frame buckets only while the player shares stats (M1 PR I). Set with the menu. */
+  let consent: ConsentClient | null = null;
   /** The density being played, for the crash report; set once play starts. */
   let densityNow: () => "A" | "B" | "C" = () => DEFAULT_TUNING.density;
   /** The commands before a crash, for the report; set once play starts. */
@@ -642,7 +643,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       layerElements: () => [...layer.root.querySelectorAll("*")].filter((el) => el.localName !== "style").length,
       // One frame-time sample per window of play, only for a player who shares stats (M1 PR I).
       sampleFrame: (ms) => {
-        if (sharesStats) tell({ v: 1, t: "telemetry.count", metric: "frame_ms_bucket", value: frameMsBucket(ms) });
+        if (consent?.sharesStats()) tell({ v: 1, t: "telemetry.count", metric: "frame_ms_bucket", value: frameMsBucket(ms) });
       },
       // S12: a position for the run every 100 ms, and the echo if one is replaying.
       ghost: (t, world) => {
@@ -725,8 +726,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
           play.recenter();
         },
         dismiss: () => end(),
-        consentChanged: (telemetry, crashReports) => setConsent(telemetry, crashReports),
-        consentAnswered: (telemetry, crashReports) => setConsent(telemetry, crashReports),
+        consentChanged: (change) => consent?.change(change),
+        consentAnswered: (telemetry, crashReports) => consent?.change({ telemetry, crashReports }),
         claimAnswered: (bring) => answerClaim(bring),
         // Read each time: the player may have changed it at chrome://extensions/shortcuts meanwhile.
         controlsOpened: () => {
@@ -743,10 +744,9 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       },
     );
     disposables.add(() => menu.destroy());
-    const setConsent = (telemetry: boolean, crashReports: boolean) => {
-      sharesStats = !lab && telemetry;
-      tell({ v: 1, t: "consent.set", telemetry: !lab && telemetry, crashReports: !lab && crashReports });
-    };
+    const consentNow = createConsentClient({ ask, show: (s) => menu.setConsent(s), lab });
+    consent = consentNow;
+    disposables.add(() => consentNow.dispose());
     menuClosed = () => menu.view() === null;
     const pause = () => {
       play.pause();
@@ -950,6 +950,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         page,
         ...play.status(),
         menu: menu.view(),
+        privacy: { shown: menu.consentShown(), sharesStats: consentNow.sharesStats() },
         bag: { state: bagState, shown: bag.shown(), stowing },
         cache: { ...cache },
         notices: { shown: [...noticesShown] },
@@ -1090,7 +1091,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         session.setNamespace(reply.data.ns);
         props.reconcile(reply.data.held);
         links.resumed();
-        sharesStats = reply.data.consent.telemetry;
+        consentNow.adopt(reply.data.consent); // changed in another tab meanwhile, maybe (R3)
         cache.resumed++;
         play.unpark();
       });
@@ -1099,8 +1100,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       session.setNamespace(arrival.ns);
       if (arrival.held) props.arrive(arrival.held);
       if (arrival.keptInHand) targeting.notice(message("toastHeldBecauseFull"), TOAST_MS);
-      sharesStats = arrival.consent.telemetry;
-      menu.setConsent(arrival.consent);
+      consentNow.adopt(arrival.consent);
       // The first summon asks (ADR-021, decision 7): the game waits behind the card, and plays whatever the answer.
       if (!arrival.consent.asked && menu.view() === null) {
         play.pause();
