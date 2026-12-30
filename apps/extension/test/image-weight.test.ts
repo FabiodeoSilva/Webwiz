@@ -6,6 +6,7 @@ import { createDocumentLayer } from "@webwiz/render";
 import { buildLevel, createWorld } from "@webwiz/sim";
 import { createProps } from "../lib/props";
 import { imageLiftable, imageMassKg, imageThrowFactor } from "../lib/image-weight";
+import { expectNoHoleRules } from "./support/hole-rules";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -217,6 +218,6 @@ describe("S2b delayed grants and restoration",()=>{
     wizard.contact={kind:"air"};
     for(let i=0;i<60;i++) props.step(wizard);
     expect(props.status()).toMatchObject({props:[],holes:{open:0}});
-    expect(document.adoptedStyleSheets).toHaveLength(0);
+    expectNoHoleRules();
   });
 });

@@ -231,13 +231,16 @@ export const createHoles = (o: HolesOptions) => {
     if (mine) o.doc.adoptedStyleSheets = o.doc.adoptedStyleSheets.filter((s) => s !== mine);
   };
 
-  /** The sheet holes need now: none without holes, else the marker, the highlight rule and the hidden elements. */
+  /**
+   * The sheet holes need now: the marker, the highlight rule and the hidden elements.
+   * Adopted at the first hole and kept, emptied to the marker and the highlight rule, when
+   * the last one closes: taking an adopted sheet with a cascade layer out of the page's list
+   * restyles the whole document (150 ms on United States's 18,600 elements, measured with
+   * no game, P2 C2), and putting it back costs about half that. It leaves at teardown.
+   */
   const syncSheet = () => {
     if (dropped) return;
-    if (holes.size === 0) {
-      unadopt();
-      return;
-    }
+    if (holes.size === 0 && sheet === null) return;
     const hidden = [...holes.values()].flatMap((h) => (h.source.kind === "element" || h.source.kind === "image" ? [h.source.selector] : []));
     const ruleGroups = new Map<string, RuleSourceRecord[]>();
     if (__PHYSICS_PREVIEW__) for (const h of holes.values()) if (h.source.kind === "rule") {
@@ -268,10 +271,12 @@ export const createHoles = (o: HolesOptions) => {
     }
     const css = [HOLE_SHEET_MARKER, holeStylesheet(hidden), ...(__PHYSICS_PREVIEW__ ? [...[...ruleGroups].map(([selector, spans]) => spans[0]!.side ? borderRulePaint(selector, spans) : ruleClip(selector, spans)), ...[...paintGroups.values()].map(paintMask)] : [])].join("\n");
     if (sheet === null) {
-      sheet = new CSSStyleSheet();
-      sheet.replaceSync(css);
+      // Built before it's ours: a sheet that fails to build is never kept (nothing adopted to take back).
+      const next = new CSSStyleSheet();
+      next.replaceSync(css);
+      sheet = next;
       written = css;
-      o.doc.adoptedStyleSheets = [...o.doc.adoptedStyleSheets, sheet];
+      o.doc.adoptedStyleSheets = [...o.doc.adoptedStyleSheets, next];
       frame = requestAnimationFrame(watch);
       return;
     }

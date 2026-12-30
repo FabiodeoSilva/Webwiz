@@ -8,6 +8,7 @@ import { createDocumentLayer, MAX_POOLED_HOLE_RECTS } from "@webwiz/render";
 import { readPage, sourceOf, type GrabTarget, type Reading } from "@webwiz/adapters";
 import { buildLevel } from "@webwiz/sim";
 import { createHoles } from "../lib/holes";
+import { expectNoHoleRules } from "./support/hole-rules";
 
 const reading = {} as Reading;
 const box = { x: 0, y: 0, w: 10, h: 10 };
@@ -92,7 +93,11 @@ describe("holes (H2 follow-ups)", () => {
     holes.close(e);
     expect(holes.status()).toMatchObject({ text: 1, hidden: 0, sheet: true, observing: false });
     holes.close(t!);
-    expect(holes.status()).toMatchObject({ open: 0, sheet: false, observing: false });
+    // The sheet stays adopted, emptied, until teardown (P2 C2); the observer stops.
+    expect(holes.status()).toMatchObject({ open: 0, sheet: true, observing: false });
+    expectNoHoleRules();
+    holes.dispose();
+    expect(holes.status()).toMatchObject({ sheet: false });
   });
 
   it("an ordinary image grab scopes its collision hole to the source, including after rebuilding the level", () => {
@@ -205,6 +210,27 @@ describe("holes (H2 follow-ups)", () => {
     expect(holes.status()).toMatchObject({ open: 1, pooledHoles: 0, pooledRects: 0, pooledNodes: 0 });
     expect(holes.pooledRemaining()).toBe(MAX_POOLED_HOLE_RECTS);
     holes.close(regular);
+    holes.dispose();
+    layer.destroy();
+    expect(document.adoptedStyleSheets).toHaveLength(0);
+  });
+
+  it("keeps its sheet adopted when the last hole closes, emptied to the marker and the highlight rule, until dispose (P2 C2)", () => {
+    // Taking an adopted sheet with a cascade layer out of the page's list restyles the
+    // whole document (150 ms on United States, measured with no game), and putting it back
+    // costs about half that. So the sheet goes in at the first hole and out at teardown.
+    const { holes, imgs, image, layer } = setup(2);
+    const a = holes.open(image(imgs[0]!), reading)!;
+    const sheet = document.adoptedStyleSheets[0]!;
+    expect(document.adoptedStyleSheets).toHaveLength(1);
+    holes.close(a);
+    expect(document.adoptedStyleSheets).toEqual([sheet]);
+    expectNoHoleRules();
+    expect(holes.status()).toMatchObject({ open: 0, hidden: 0, sheet: true, observing: false });
+    const b = holes.open(image(imgs[1]!), reading)!;
+    expect(document.adoptedStyleSheets).toEqual([sheet]);
+    expect(holes.status()).toMatchObject({ hidden: 1, sheet: true, observing: true });
+    holes.close(b);
     holes.dispose();
     layer.destroy();
     expect(document.adoptedStyleSheets).toHaveLength(0);

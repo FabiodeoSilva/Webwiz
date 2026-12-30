@@ -8,6 +8,7 @@ import { measureRule, ruleSegments } from "../lib/rule-pieces";
 import { isPaintSource, isRuleSource, sourceIntact } from "../lib/source";
 import { measurePaint } from "../lib/paint-pieces";
 import { createLedger } from "../lib/ledger";
+import { expectNoHoleRules } from "./support/hole-rules";
 
 afterEach(() => { vi.restoreAllMocks(); document.adoptedStyleSheets = []; document.body.replaceChildren(); });
 
@@ -140,7 +141,7 @@ describe("P3 standalone rule fragments", () => {
     expect(level.piecesOf(level.platforms[0]!)).toEqual([[100, 172]]);
     holes.close(2);
     expect(level.piecesOf(level.platforms[0]!)).toEqual([[100, 196]]);
-    expect(document.adoptedStyleSheets).toHaveLength(0);
+    expectNoHoleRules();
     holes.dispose();
     layer.destroy();
     expect(document.body.isEqualNode(before)).toBe(true);
