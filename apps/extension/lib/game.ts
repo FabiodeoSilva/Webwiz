@@ -1015,7 +1015,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
               grabBarrier = null;
             },
             roomSnapshot: () => localRoom.snapshot(),
-            placeWizard: (p: { x: number; y: number }) => play.place(p.x, p.y),
+            placeWizard: (p: { x: number; y: number; hold?: boolean }) => play.place(p.x, p.y, p.hold === true),
+            interactPath: () => play.interactPath(),
             dropCarried: () => play.drop(),
             setDrawnCap: (n: number) => props.setDrawnCap(n),
             setDormantCap: (n: number) => props.setDormantCap(n),

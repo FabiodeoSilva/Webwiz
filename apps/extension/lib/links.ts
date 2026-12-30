@@ -279,6 +279,11 @@ export const createLinkTravel = (o: LinkTravelOptions) => {
       // Audio/toggles, airborne or fast-moving F, and reduced motion keep the original immediate path.
       use(first);
     },
+    /** End-to-end builds: the path F would follow now (its first touch), or null; reads layout, changes nothing. */
+    aimedPath: (wizard: Wizard): string | null => {
+      const first = touched(wizard)[0];
+      return first ? eligiblePath(first) : null;
+    },
     /** V: travel through the held link prop; with no link in hand, nothing. */
     travelHeld() {
       if (travelling || strike || disposed) return;

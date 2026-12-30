@@ -6,7 +6,8 @@
 // Store holds exactly the two items, each once, in hand or in the bag as expected,
 // and the page in play shows the held one carried in. Nothing is lost or duplicated.
 import type { Page, Worker } from "@playwright/test";
-import { articleUrl, expect, gameCall, gameStatus, test, toggleGame, workerState, WIZARD } from "./fixtures";
+import { articleUrl, expect, gameCall, gameStatus, test, toggleGame, workerState } from "./fixtures";
+import { travelBy } from "./support/travel";
 
 /** Each page links to the next (their shared navbox, or the text): the walk of M2 S3. */
 const WALK = ["Toaster", "Kettle", "Coffeemaker", "Blender_(appliance)", "Juicer", "Food_processor", "Deep_fryer", "Bread_machine", "Waffle_iron", "Rice_cooker"] as const;
@@ -25,21 +26,9 @@ const headingPoint = (page: Page, n: number) =>
     return { x: b.left + b.width / 2 + scrollX, y: b.top + b.height / 2 + scrollY };
   }, n);
 
-/** Stand the wizard over the first visible link to `title`, press F, and wait for the game there. */
+/** F on the link to `title` (standing, so the fall can't pick another link), and wait for the game there. */
 const follow = async (page: Page, sw: Worker, from: string, title: string) => {
-  const at = await page.evaluate((href) => {
-    const all = [...document.querySelectorAll(`.mw-parser-output a[href="${href}"]`)].filter((el) => el.getClientRects().length > 0);
-    const a = all.find((el) => el.closest("p") && !el.closest(".navbox")) ?? all.find((el) => !el.closest(".navbox")) ?? all[0];
-    if (!a) return null;
-    a.scrollIntoView({ block: "center" });
-    const r = document.createRange();
-    r.selectNodeContents(a);
-    const b = r.getClientRects()[0]!;
-    return { x: b.left + b.width / 2 + scrollX, y: b.top + b.height / 2 + scrollY };
-  }, `/wiki/${title}`);
-  expect(at, `a visible link from ${from} to ${title}`).not.toBeNull();
-  expect(await gameCall(sw, articleUrl(from), "placeWizard", { x: at!.x - WIZARD.w / 2, y: at!.y - WIZARD.h / 2 })).toBe(true);
-  await page.keyboard.press("KeyF");
+  await travelBy(page, sw, articleUrl(from), title);
   const to = articleUrl(title);
   await page.waitForURL(to, { timeout: 20_000 });
   await expect.poll(async () => (await gameStatus(sw, to))?.wizard.ground, { timeout: 20_000 }).toBe("platform");
