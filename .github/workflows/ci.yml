@@ -24,8 +24,9 @@ permissions:
 
 concurrency:
   # A dispatched lane has its own group: dispatching nightly, weekly and debris on one
-  # branch must not cancel one another.
-  group: ci-${{ github.event_name }}-${{ inputs.lane || 'auto' }}-${{ github.event.pull_request.number || github.ref }}
+  # branch must not cancel one another. So has each schedule: on Sundays the weekly cron
+  # fired nine minutes after the nightly and cancelled it (2026-12-27).
+  group: ci-${{ github.event_name }}-${{ inputs.lane || github.event.schedule || 'auto' }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
