@@ -7,6 +7,7 @@ import { createDocumentLayer } from "@webwiz/render";
 import { buildLevel, createPhysics, createWorld, defaultMatterMaterial, type NewAtom } from "@webwiz/sim";
 import { createProps } from "../lib/props";
 import { imageTiles } from "../lib/image-pieces";
+import { expectNoHoleRules } from "./support/hole-rules";
 
 const SRC = "https://upload.wikimedia.org/wikipedia/commons/a/ab/Test.jpg";
 const box = { x: 100, y: 100, w: 400, h: 300 };
@@ -99,7 +100,7 @@ describe("P4.2 image fracture", () => {
     props.setLevel(next);
     expect(props.status()).toMatchObject({ props: [], holes: { open: 0 } });
     expect(next.solidsIn(90,90,510,410)).toHaveLength(1);
-    expect(document.adoptedStyleSheets).toHaveLength(0);
+    expectNoHoleRules();
     expect(root.isEqualNode(before)).toBe(true);
   });
   it("fracturing an image leaves unrelated coincident solids and text intact", () => {

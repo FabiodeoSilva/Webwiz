@@ -13,6 +13,7 @@ import * as holesModule from "../lib/holes";
 import { frameMaskPixels, frameMaskUrl } from "../lib/frame-mask";
 import { inflateSync } from "node:zlib";
 import { paintBonds, paintTiles, measurePaint } from "../lib/paint-pieces";
+import { expectNoHoleRules } from "./support/hole-rules";
 
 const box = { x: 100, y: 100, w: 100, h: 90 };
 const kick = { from: { x: 90, y: 145 }, to: { x: 110, y: 145 }, v: { x: 700, y: 0 }, mass: 2 };
@@ -108,7 +109,7 @@ describe("U3.1 painted solids", () => {
     props.setLevel(next);
     expect(props.status()).toMatchObject({ props: [], holes: { open: 0 } });
     expect(next.solidsIn(90, 90, 210, 200)).toHaveLength(1);
-    expect(document.adoptedStyleSheets).toHaveLength(0);
+    expectNoHoleRules();
     expect(root.isEqualNode(before)).toBe(true);
   });
   it("rejects mixed paint borders, stale owners and nonempty backgrounds", () => {
@@ -197,7 +198,7 @@ describe("U3.2 flat frames", () => {
     expect(props.status().holes.open).toBe(0);
     expect(next.solidsIn(90, 90, 210, 200)).toHaveLength(2);
     expect(next.platforms.every((p) => !next.holed(p))).toBe(true);
-    expect(document.adoptedStyleSheets).toHaveLength(0);
+    expectNoHoleRules();
   });
 });
 
@@ -221,7 +222,7 @@ it("restores a single frame side without restoring its still-detached neighbor",
   expect(mask).toContain(frameMaskUrl("rgb(20, 80, 100)", ["top"]));
   holes.close(topId);
   expect(level.holed(level.platforms[0]!)).toBe(false);
-  expect(document.adoptedStyleSheets).toHaveLength(0);
+  expectNoHoleRules();
 });
 
 describe("U3.3 structural frame collapse", () => {
@@ -296,7 +297,7 @@ describe("U3.4b real source containment", () => {
     props.setLevel(newLevel());
     expect(props.status()).toMatchObject({holes:{open:0},props:[]});
     expect(root.isEqualNode(original)).toBe(true);
-    expect(document.adoptedStyleSheets).toHaveLength(0);
+    expectNoHoleRules();
   });
   it("rejects a stale source before releasing a shell, and falls back when not all glyphs are verified", () => {
     const { props, el, newLevel } = fixture(true,true,true,true,false,true);
@@ -327,7 +328,7 @@ it("U3.4b rolls back paint and text masks when the final glyph publication is re
   expect(level.platforms.every((p)=>!level.holed(p))).toBe(true);
   expect(layer.root.querySelectorAll(".prop")).toHaveLength(0);
   expect(root.isEqualNode(original)).toBe(true);
-  expect(document.adoptedStyleSheets).toHaveLength(0);
+  expectNoHoleRules();
 });
 
 it("U3.4c grabs only the physical shell, tilts with the pointer, keeps the tilt without mouse input, and releases", () => {
