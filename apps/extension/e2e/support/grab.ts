@@ -1,5 +1,5 @@
 // Helpers for the grab and latency specs.
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 /** The middle of the first second-level heading's text, in document px, scrolled into view. */
 export const headingPoint = (page: Page) =>
@@ -22,3 +22,22 @@ export const headingBox = (page: Page) =>
     const b = r.getClientRects()[0]!;
     return { x: b.left + scrollX, y: b.top + scrollY, w: b.width, h: b.height };
   });
+
+/**
+ * Wait until a document point is on screen and hit-tests to the page. grabAt finds
+ * its target with a hit test (liftableAt), so a point off screen grabs nothing; after
+ * placeWizard the camera eases after him, and on a slow runner it can still be away
+ * from the point when the grab is asked for (element-budget's heading grab).
+ */
+export const whenOnScreen = (page: Page, p: { x: number; y: number }) =>
+  expect
+    .poll(
+      () =>
+        page.evaluate(({ x, y }) => {
+          const vx = x - scrollX;
+          const vy = y - scrollY;
+          return vx >= 0 && vy >= 0 && vx < innerWidth && vy < innerHeight && document.elementsFromPoint(vx, vy).length > 0;
+        }, p),
+      { message: `(${Math.round(p.x)}, ${Math.round(p.y)}) on screen`, timeout: 15_000 },
+    )
+    .toBe(true);
