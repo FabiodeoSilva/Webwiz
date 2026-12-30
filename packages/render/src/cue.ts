@@ -190,7 +190,11 @@ export type Cue = {
 
 const lerpBox = (a: CueBox, b: CueBox, e: number): CueBox => ({ x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e, w: a.w + (b.w - a.w) * e, h: a.h + (b.h - a.h) * e });
 
-export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win?: Window } = {}): Cue => {
+/**
+ * `obstacles`, if given, names the things on the page the beam of light may bounce off on its way to
+ * a new target (block boxes, in the same coordinates as `show`); it is asked once per hop.
+ */
+export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win?: Window; obstacles?: () => readonly CueBox[] } = {}): Cue => {
   const doc = root.ownerDocument ?? (root as unknown as Document);
   const win = opts.win ?? doc.defaultView!;
   /**
@@ -847,10 +851,14 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       ctx.globalAlpha = A0 * a * 0.6; ctx.drawImage(dark, x - r * 1.45, y - r * 1.3, r * 3.1, r * 3.1);
       ctx.globalAlpha = A0 * a; ctx.drawImage(img, x - r * 1.6, y - r * 1.6, r * 3.2, r * 3.2);
       ctx.globalAlpha = A0 * a * 1.2; ctx.drawImage(lit, x - r * 1.55, y - r * 1.75, r * 2.7, r * 2.7);
-      x0 = Math.min(x0, x - r * 1.6); y0 = Math.min(y0, y - r * 1.6); x1 = Math.max(x1, x + r * 1.6); y1 = Math.max(y1, y + r * 1.6);
+      x0 = Math.min(x0, x - r * 1.7); y0 = Math.min(y0, y - r * 1.8); x1 = Math.max(x1, x + r * 1.7); y1 = Math.max(y1, y + r * 1.9);
     };
+    // The head is measured along the trail, not in time, so in flight it is still just the first eighth.
+    const base: [number, number][] = [], cum: number[] = [0];
+    for (let k = 0; k <= N; k++) { base.push(W(now - k * D)); if (k) cum.push(cum[k - 1]! + Math.hypot(base[k]![0] - base[k - 1]![0], base[k]![1] - base[k - 1]![1])); }
+    const total = cum[N]! || 1;
     for (let k = 0; k <= N; k++) {
-      const u = k / N, [hx, hy] = W(now - k * D), [ax, ay] = W(now - k * D + 30);
+      const u = k / N, [hx, hy] = base[k]!, [ax, ay] = W(now - k * D + 30), du = cum[k]! / total;
       // The smoke keeps flowing the way the wisp was going when it left it, slowing as it goes.
       const fx = hx - ax, fy = hy - ay, fl = Math.hypot(fx, fy) || 1, run = u * 26 * g;
       // A vortex now and then: the older smoke winds round on itself.
@@ -859,7 +867,8 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       let x = hx + fx / fl * run - fy / fl * curl + Math.cos(th) * vr, y = hy + fy / fl * run * 0.6 + fx / fl * curl + Math.sin(th) * vr;
       // Chaos (owner, 2026-12-30: "more chaos, more volume ... not one single file"): the older the
       // smoke, the more it has wandered off its path on churning air, so the body spreads and breaks.
-      const ch = u ** 1.2 * 22 * g, bt = now - k * D;
+      // Thin only at the head, its first eighth (owner, 2026-12-30); behind that, volume far off the path.
+      const hd = Math.min(1, du / 0.125), bd = Math.max(0, Math.max(u, du) - 0.125), ch = (hd ** 2 * 10 + bd * 26) * g, bt = now - k * D;
       x += (Math.sin(bt * 0.0017 + k * 0.37) + 0.6 * Math.sin(bt * 0.0041 + k * 1.3)) * ch;
       y += (Math.sin(bt * 0.0013 + k * 0.29 + 2) + 0.6 * Math.sin(bt * 0.0037 + k * 0.9)) * ch * 0.7;
       // Wound round any swirl it passes: older smoke has been turned longer.
@@ -869,16 +878,16 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       // concentrated ... the body progressively more voluminous"): thin and dense at the head, the
       // billows growing as it goes back, so the body swells into volume before the tail thins away.
       const bil = 1 + u * (-0.4 + 0.8 * (0.5 + 0.5 * Math.sin(k * 0.8 - now * 0.003)) * (0.5 + 0.5 * Math.sin(k * 0.31 + now * 0.0011 + 1)) * 1.6);
-      const r = (3.4 + 24 * u ** 1.25) * g * bil, al = Math.min(1, u * 14) * (1 - u) ** 1.1 * (1.5 - 0.7 * u);
+      const r = (3.4 + 9 * hd ** 1.5 + 13 * bd) * g * bil, al = Math.min(1, u * 14) * (1 - u) ** 1.1 * (1.5 - 0.7 * u);
       if (k > 0 && al > 0.01) {
         const L = Math.hypot(x - px, y - py), n = Math.max(1, Math.ceil(L / (r * 0.35)));
-        for (let i = 1; i <= n; i++) { const e = i / n; puff(px + (x - px) * e, py + (y - py) * e, r, al * 0.26); }
+        for (let i = 1; i <= n; i++) { const e = i / n; puff(px + (x - px) * e, py + (y - py) * e, r * (1 - 0.35 * bd), al * 0.24 * (1 - 0.7 * bd)); }
         // Billows bulging off its sides, more and bigger down the body.
-        if (k % 2 === 0 && u > 0.12) for (const sd of [-1, 1]) { const o = r * (0.6 + 0.6 * hash(k * 7 + sd)) * u * 1.8, ox = -fy / fl * o * sd, oy = fx / fl * o * sd; puff(x + ox, y + oy, r * (0.6 + 0.5 * hash(k * 3 + sd)), al * 0.32); }
+        if (k % 2 === 0 && u > 0.12) for (const sd of [-1, 1]) { const o = r * (0.9 + 0.9 * hash(k * 7 + sd)) * hd * 1.6, ox = -fy / fl * o * sd, oy = fx / fl * o * sd; puff(x + ox, y + oy, r * (0.8 + 0.5 * hash(k * 3 + sd)), al * (0.26 + 0.14 * bd)); }
         // Loose clumps round the body, each drifting on its own: a cloud, not a tube.
-        if (k % 3 === 1 && u > 0.2) for (let q = 0; q < 2; q++) {
-          const h1 = hash(k * 13 + q), h2 = hash(k * 17 + q * 5), an = h1 * 6.283 + now * 0.0006 * (h2 - 0.5), o = r * (1 + 1.4 * h2) * u;
-          puff(x + Math.cos(an) * o, y + Math.sin(an) * o * 0.8, r * (0.5 + 0.6 * h1), al * 0.22);
+        if (u > 0.14 && hd >= 1) for (let q = 0; q < 3; q++) {
+          const h1 = hash(k * 13 + q), h2 = hash(k * 17 + q * 5), an = h1 * 6.283 + now * 0.0006 * (h2 - 0.5), o = r * (1.2 + 2.2 * h2) * hd;
+          puff(x + Math.cos(an) * o, y + Math.sin(an) * o * 0.8, r * (0.85 + 0.6 * h1), al * (0.14 + 0.14 * bd));
         }
       }
       px = x; py = y;
@@ -895,7 +904,64 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
    * one's after it, and between them (blended, on an arc) during it; so the head flies across first
    * and the rest of the ribbon streams after it.
    */
-  type Hop = { from: CueBox; start: number; dur: number; arc: number };
+  type Hop = { from: CueBox; start: number; dur: number; arc: number; path?: [number, number][] };
+  /** A point a share q (0 to 1) of the way along a polyline. */
+  const pathAt = (path: readonly [number, number][], q: number): [number, number] => {
+    let L = 0; for (let i = 1; i < path.length; i++) L += Math.hypot(path[i]![0] - path[i - 1]![0], path[i]![1] - path[i - 1]![1]);
+    let d = Math.max(0, Math.min(1, q)) * L;
+    for (let i = 1; i < path.length; i++) {
+      const l = Math.hypot(path[i]![0] - path[i - 1]![0], path[i]![1] - path[i - 1]![1]);
+      if (d <= l || i === path.length - 1) { const f = l ? Math.min(1, d / l) : 0; return [path[i - 1]![0] + (path[i]![0] - path[i - 1]![0]) * f, path[i - 1]![1] + (path[i]![1] - path[i - 1]![1]) * f]; }
+      d -= l;
+    }
+    return path[0]!;
+  };
+  /**
+   * The light's way to a new target (owner, 2026-12-30: "the light bounces off real things, like the
+   * walls ... not zigzagging by itself"): a ray traced from where the light is, reflecting off the
+   * edges of the window (angle in equals angle out) until it reaches the target. Of the launch angles
+   * that get there in one to three bounces, the one whose bounces come nearest 45° is taken, then
+   * the shortest. With no window to measure, the walls are a margin round the two targets.
+   */
+  const bouncePath = (x0: number, y0: number, x1: number, y1: number, tol: number): [number, number][] => {
+    const iw = win.innerWidth, ih = win.innerHeight, ok = Number.isFinite(iw) && iw > 0 && Number.isFinite(ih) && ih > 0;
+    const sx = Number.isFinite(win.scrollX) ? win.scrollX : 0, sy = Number.isFinite(win.scrollY) ? win.scrollY : 0, m = 4;
+    const L = ok ? sx + m : Math.min(x0, x1) - 160, R = ok ? sx + iw - m : Math.max(x0, x1) + 160, T = ok ? sy + m : Math.min(y0, y1) - 120, B = ok ? sy + ih - m : Math.max(y0, y1) + 120;
+    // The things it can bounce off: none that holds either end, and at most 40, the nearest first.
+    const inside = (o: CueBox, x: number, y: number) => x > o.x - 2 && x < o.x + o.w + 2 && y > o.y - 2 && y < o.y + o.h + 2;
+    const obs = (opts.obstacles?.() ?? []).filter((o) => o.w > 6 && o.h > 6 && !inside(o, x0, y0) && !inside(o, x1, y1) && o.x < R && o.x + o.w > L && o.y < B && o.y + o.h > T)
+      .map((o) => ({ o, d: Math.hypot(o.x + o.w / 2 - (x0 + x1) / 2, o.y + o.h / 2 - (y0 + y1) / 2) })).sort((p, q) => p.d - q.d).slice(0, 40).map((p) => p.o);
+    let best: [number, number][] | null = null, bestScore = Infinity;
+    for (let a = 0; a < 720; a++) {
+      const th = (a + 0.5) / 720 * Math.PI * 2;
+      let dx = Math.cos(th), dy = Math.sin(th), px = x0, py = y0, len = 0, off = 0;
+      const pts: [number, number][] = [[x0, y0]];
+      for (let bnc = 0; bnc <= 3; bnc++) {
+        // How far to the next wall, and the target's nearest point on this leg.
+        let tx = dx > 0 ? (R - px) / dx : dx < 0 ? (L - px) / dx : Infinity, ty = dy > 0 ? (B - py) / dy : dy < 0 ? (T - py) / dy : Infinity;
+        // A box in the way: where the ray first meets one of its sides.
+        for (const o of obs) {
+          const ex = dx > 0 ? (o.x - px) / dx : dx < 0 ? (o.x + o.w - px) / dx : -1, ey = dy > 0 ? (o.y - py) / dy : dy < 0 ? (o.y + o.h - py) / dy : -1;
+          if (ex > 0.5 && ex < Math.min(tx, ty)) { const yy = py + dy * ex; if (yy >= o.y && yy <= o.y + o.h) tx = ex; }
+          if (ey > 0.5 && ey < Math.min(tx, ty)) { const xx = px + dx * ey; if (xx >= o.x && xx <= o.x + o.w) ty = ey; }
+        }
+        const tw = Math.max(0, Math.min(tx, ty));
+        const tp = (x1 - px) * dx + (y1 - py) * dy;
+        if (bnc > 0 && tp > 0 && tp < tw && Math.hypot(px + dx * tp - x1, py + dy * tp - y1) < tol) {
+          pts.push([x1, y1]); len += tp;
+          const score = off + len * 0.002 + (bnc - 1) * 0.15;
+          if (score < bestScore) { bestScore = score; best = pts.slice(); }
+          break;
+        }
+        if (!Number.isFinite(tw) || bnc === 3) break;
+        px += dx * tw; py += dy * tw; len += tw; pts.push([px, py]);
+        // How far this bounce is from 45°.
+        off += Math.abs(Math.abs(Math.atan2(Math.abs(dy), Math.abs(dx))) - Math.PI / 4);
+        if (tx <= ty) dx = -dx; else dy = -dy;
+      }
+    }
+    return best ?? [[x0, y0], [x1, y1]];
+  };
   let hop: Hop | null = null;
   /**
    * Every recent hop, oldest first (owner, 2026-12-30: "no transition whatsoever"): a new target
@@ -970,53 +1036,86 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     ? { x0: Math.min(e.x0, x - r), y0: Math.min(e.y0, y - r), x1: Math.max(e.x1, x + r), y1: Math.max(e.y1, y + r) }
     : { x0: x - r, y0: y - r, x1: x + r, y1: y + r };
   /**
-   * Beam: a ribbon of pure light, a spell's green, running round the target: a white-hot core in a
-   * thin deep-green edge (so it reads on a white page), a brighter green round it and a wide soft
-   * aura; it crackles, tapers to its tail, and its head flashes now and then.
+   * Beam of light (owner, 2026-12-30: "a very faint green background, no borders ... an aura that
+   * moves out ... a swoop of green light, like Lift and Shine ... from one word to another a straight,
+   * thick path of pure light"): the target is lit a faint green with fuzzy edges and no border; now
+   * and then a glow swells out of it and fades; a band of brighter green sweeps across it. To a new
+   * target a thick, straight shaft of pure light shoots across, the lit area riding its head, and the
+   * shaft's tail catches up and is gone once it lands.
    */
+  const litArea = (bx: CueBox, sz: number, now: number, a: number, quiet: boolean) => {
+    const g = Math.sqrt(sz), A0 = ctx!.globalAlpha, c = ctx!;
+    const deep = lightPage ? "40,190,95" : "70,235,130", hi = lightPage ? "120,240,160" : "190,255,210";
+    const pad = 3 + 2 * g, rad = Math.min(bx.h / 2 + pad, 8 * g);
+    const rr = (p: number) => { c.beginPath(); c.roundRect(bx.x - p, bx.y - p * 0.8, bx.w + 2 * p, bx.h + 1.6 * p, rad + p * 0.5); };
+    // The fill: layers that grow and fade outward, so the edge is soft with no line round it.
+    c.fillStyle = `rgb(${deep})`;
+    for (let k = 0; k < 6; k++) { c.globalAlpha = A0 * a * (lightPage ? 0.032 : 0.045); rr(pad + k * 2.2 * g); c.fill(); }
+    // The aura: every 1.8 s a glow swells out of the area and fades as it goes.
+    if (!quiet) {
+      const ph = (now % 1800) / 1800, o = pad + (4 + 16 * ph) * g, fa = (1 - ph) ** 2 * (lightPage ? 0.06 : 0.08);
+      for (let k = 0; k < 3; k++) { c.globalAlpha = A0 * a * fa; rr(o + k * 3 * g); c.fill(); }
+    }
+    // The swoop: a band of brighter green light sweeping across, as Lift and Shine's sheen does.
+    const per = 2400, ph = quiet ? 0.45 : (now % per) / per, span = bx.w + 2 * pad + 40 * g, sx = bx.x - pad - 20 * g + span * smooth5(Math.min(1, ph * 1.4)), bw = Math.max(14 * g, Math.min(60, bx.w * 0.3));
+    if (ph < 0.72) {
+      c.save(); rr(pad); c.clip();
+      const gr = c.createLinearGradient(sx - bw, bx.y, sx + bw, bx.y);
+      gr.addColorStop(0, `rgba(${hi},0)`); gr.addColorStop(0.5, `rgba(${hi},${lightPage ? 0.3 : 0.32})`); gr.addColorStop(1, `rgba(${hi},0)`);
+      c.globalAlpha = A0 * a; c.fillStyle = gr; c.fillRect(sx - bw, bx.y - pad - 6 * g, bw * 2, bx.h + 2 * pad + 12 * g);
+      c.restore();
+    }
+    c.globalAlpha = A0;
+  };
   const drawBeam = (t: number, b: CueBox, sz: number, quiet: boolean): Extent | null => {
     if (!ctx) return null;
-    const g = Math.sqrt(sz), A0 = ctx.globalAlpha, now = quiet ? 0 : t, n = 44, pts = ribbonPts(now, b, 0, n, 16, 0.13, 0.3, quiet);
-    // The crackle: each point jumps a little sideways, a new jump every 50 ms.
-    const tick = Math.floor(now / 50);
-    const P = pts.map(([x, y], k) => { const j = quiet ? 0 : (hash(tick * 7 + k) - 0.5) * 1.6 * g * Math.min(1, k / 4); return [x + j, y - j * 0.6] as const; });
+    const now = quiet ? 0 : t, g = Math.sqrt(sz), A0 = ctx.globalAlpha;
+    const mid = (bx: CueBox): [number, number] => [bx.x + bx.w / 2, bx.y + bx.h / 2];
     let ext: Extent | null = null;
-    ctx.lineCap = "round"; ctx.lineJoin = "round";
-    // Thicker and more intense (owner, 2026-12-30): a wide aura, a bright green body, a deep-green
-    // edge that makes it read on white, and a white-hot core.
-    const layers: readonly [string, number, number][] = lightPage
-      ? [["rgb(10,30,18)", 30, 0.06], ["rgb(30,200,95)", 24, 0.14], ["rgb(25,190,85)", 11, 0.38], ["rgb(6,100,45)", 5.2, 0.95], ["rgb(110,245,150)", 3.4, 1], ["rgb(250,255,250)", 2, 1]]
-      : [["rgb(60,230,120)", 24, 0.1], ["rgb(40,215,100)", 11, 0.32], ["rgb(8,110,50)", 5.2, 0.9], ["rgb(130,255,170)", 3.4, 1], ["rgb(250,255,250)", 2, 1]];
-    // A faint green aura round the target itself.
-    if (!hop || now > hop.start + hop.dur) {
-      const r0 = ring(b, 5 + 2 * sz, sz);
-      ctx.strokeStyle = "rgb(60,220,110)";
-      for (const [w, a] of [[16, 0.07], [7, 0.1]] as const) { ctx.globalAlpha = A0 * a; ctx.lineWidth = w * g; ctx.beginPath(); ctx.roundRect(r0.L, r0.T, r0.R - r0.L, r0.B - r0.T, r0.rad); ctx.stroke(); }
-    }
-    for (const [c, w, a] of layers) {
-      ctx.strokeStyle = c;
-      for (let k = 1; k <= n; k++) {
-        const u = k / n, tap = (1 - u) ** 0.8;
-        ctx.globalAlpha = A0 * a * tap; ctx.lineWidth = w * g * (0.35 + 0.65 * tap);
-        ctx.beginPath(); ctx.moveTo(P[k - 1]![0], P[k - 1]![1]); ctx.lineTo(P[k]![0], P[k]![1]); ctx.stroke();
+    const h = quiet ? null : hop, tail = 260;
+    if (h && now < h.start + h.dur + tail) {
+      const path = h.path ?? [mid(h.from), mid(b)], [x0, y0] = path[0]!, [x1, y1] = path[path.length - 1]!;
+      const e = smooth5(Math.min(1, (now - h.start) / h.dur)), et = smooth5(Math.max(0, Math.min(1, (now - h.start - h.dur * 0.35) / (h.dur * 0.65 + tail))));
+      const lens = [0]; for (let i = 1; i < path.length; i++) lens.push(lens[i - 1]! + Math.hypot(path[i]![0] - path[i - 1]![0], path[i]![1] - path[i - 1]![1]));
+      const Lt = lens[lens.length - 1]! || 1, ptAt = (q: number) => pathAt(path, q);
+      const [hx, hy] = ptAt(e), [tx, ty] = ptAt(et);
+      const fade = now > h.start + h.dur ? 1 - (now - h.start - h.dur) / tail : 1;
+      // The lit area rides the head, growing from the old size to the new.
+      const from = h.from, cur = lerpBox(from, b, e), at = { ...cur, x: hx - cur.w / 2, y: hy - cur.h / 2 };
+      if (e < 1) litArea(at, sz, now, 0.8, quiet); else litArea(b, sz, now, 1, quiet);
+      // The shaft: thick and straight, a soft green glow round a white-hot core.
+      ctx.lineCap = "round";
+      const layers: readonly (readonly [string, number, number])[] = lightPage
+        ? [["rgb(10,40,20)", 34, 0.05], ["rgb(40,200,100)", 28, 0.2], ["rgb(60,220,120)", 16, 0.5], ["rgb(170,255,200)", 9, 0.95], ["rgb(255,255,255)", 4.5, 1]]
+        : [["rgb(60,230,120)", 34, 0.12], ["rgb(90,240,140)", 18, 0.35], ["rgb(190,255,210)", 9, 0.95], ["rgb(255,255,255)", 4.5, 1]];
+      ctx.lineJoin = "round";
+      for (const [col, w, a] of layers) {
+        ctx.strokeStyle = col; ctx.globalAlpha = A0 * a * fade; ctx.lineWidth = w * g;
+        ctx.beginPath(); ctx.moveTo(tx, ty);
+        for (let i = 1; i < path.length; i++) { const q = lens[i]! / Lt; if (q > et && q < e) ctx.lineTo(path[i]![0], path[i]![1]); }
+        ctx.lineTo(hx, hy); ctx.stroke();
       }
-    }
-    for (const [x, y] of P) ext = grow(ext, x, y, 16 * g);
-    ext = grow(ext, b.x + b.w / 2, b.y + b.h / 2, Math.max(b.w, b.h) / 2 + 30 * g);
-    // The head flashes now and then: a burst of light and a few sparks thrown off.
-    const fl = quiet ? 0 : Math.max(0, Math.sin(now * 0.0021)) ** 16, [hx, hy] = P[0]!;
-    if (fl > 0.02) {
-      const r = (6 + 16 * fl) * g, gr = ctx.createRadialGradient(hx, hy, 0, hx, hy, r);
-      gr.addColorStop(0, "rgba(245,255,245,0.95)"); gr.addColorStop(0.3, "rgba(60,230,120,0.5)"); gr.addColorStop(1, "rgba(60,230,120,0)");
-      ctx.globalAlpha = A0 * fl; ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(hx, hy, r, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = "rgb(20,150,70)"; ctx.lineWidth = 0.9 * g; ctx.beginPath();
-      for (let i = 0; i < 6; i++) { const a = hash(tick + i * 5) * 6.283, l = (5 + 9 * hash(tick * 3 + i)) * g * fl; ctx.moveTo(hx + Math.cos(a) * 3 * g, hy + Math.sin(a) * 3 * g); ctx.lineTo(hx + Math.cos(a) * l, hy + Math.sin(a) * l); }
-      ctx.stroke();
-      ext = grow(ext, hx, hy, r);
-    }
-    ctx.globalAlpha = A0;
+      // A flash where it bounces, as the head passes each turn.
+      for (let i = 1; i < path.length - 1; i++) {
+        const q = lens[i]! / Lt, since = (e - q) * h.dur;
+        if (since < 0 || since > 220) continue;
+        const [bx2, by2] = path[i]!, k = 1 - since / 220, rr2 = (6 + 10 * k) * g, gb = ctx.createRadialGradient(bx2, by2, 0, bx2, by2, rr2);
+        gb.addColorStop(0, `rgba(255,255,255,${0.9 * k})`); gb.addColorStop(0.4, `rgba(120,245,170,${0.4 * k})`); gb.addColorStop(1, "rgba(120,245,170,0)");
+        ctx.globalAlpha = A0 * fade; ctx.fillStyle = gb; ctx.beginPath(); ctx.arc(bx2, by2, rr2, 0, Math.PI * 2); ctx.fill();
+        ext = grow(ext, bx2, by2, rr2);
+      }
+      // A flare where the shaft's head is.
+      const r = 12 * g, gr = ctx.createRadialGradient(hx, hy, 0, hx, hy, r);
+      gr.addColorStop(0, "rgba(255,255,255,0.9)"); gr.addColorStop(0.4, "rgba(120,245,170,0.35)"); gr.addColorStop(1, "rgba(120,245,170,0)");
+      ctx.globalAlpha = A0 * fade; ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(hx, hy, r, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = A0;
+      for (const [x, y] of [[x0, y0], [x1, y1], [hx, hy]] as const) ext = grow(ext, x, y, 30 * g);
+    } else litArea(b, sz, now, 1, quiet);
+    const P = 3 + 2 * g + 34 * g;
+    ext = grow(ext, b.x - P, b.y - P, 0); ext = grow(ext, b.x + b.w + P, b.y + b.h + P, 0);
     return ext;
   };
+
   /**
    * Blaze (owner, 2026-12-30: the first try "does not look real ... I don't want fires to look like
    * sprites"): real-looking fire left along the ribbon's path. Flame is many soft glows, each born
@@ -1576,6 +1675,15 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
             const D = Math.hypot(next.x + next.w / 2 - last.x - last.w / 2, next.y + next.h / 2 - last.y - last.h / 2);
             flightSide = -flightSide;
             hop = { from: last, start: changedAt, dur: Math.min(1100, 450 + D * 0.7), arc: flightSide * Math.min(50, D * 0.15) };
+            if (style === "beam") {
+              // From where the light is now: the last hop's head if it is still under way.
+              const p = hops.at(-1), x1 = next.x + next.w / 2, y1 = next.y + next.h / 2;
+              const [x0, y0] = p?.path && changedAt < p.start + p.dur ? pathAt(p.path, smooth5((changedAt - p.start) / p.dur)) : [last.x + last.w / 2, last.y + last.h / 2];
+              hop.path = bouncePath(x0, y0, x1, y1, Math.max(3, Math.min(next.h, next.w) / 2));
+              let Lp = 0; for (let i = 1; i < hop.path.length; i++) Lp += Math.hypot(hop.path[i]![0] - hop.path[i - 1]![0], hop.path[i]![1] - hop.path[i - 1]![1]);
+              // Light is quick: the time grows with the way, but never past 0.9 s.
+              hop.dur = Math.min(900, 320 + Lp * 0.35);
+            }
             hops.push(hop);
             // A hop is kept while any trail could still reach back into it (the longest, 2 s).
             while (hops.length > 6 || (hops.length > 1 && hops[1]!.start + hops[1]!.dur < changedAt - 2500)) hops.shift();

@@ -114,8 +114,8 @@ describe("the grab cue's look is pinned", () => {
   const heading = { x: 100, y: 120, w: 260, h: 40 };
   const expected: Record<string, Record<CueStyle, string>> = {
     // Liquid v2 (2026-12-30) moved every field look: the field's margin now covers its whole surface.
-    word: { all: "e72bad87", liquid: "36d7e3c0", fireflies: "76f4a7a5", glints: "398e2649", pool: "429db8d8", fire: "9e7d0a2e", drip: "e44b4cdc", bubble: "1fff63b5", clouds: "d6222bd3", confetti: "40fc57cb", gems: "03dc8f62", party: "9a7550c2", smoke: "7ddb0872", slime: "e60e357c", magic: "aa34e758", beam: "51e7609f", blaze: "d054bd01", bolt: "92c9edb1" },
-    heading: { all: "637b846b", liquid: "37e9f3f2", fireflies: "a29400ef", glints: "debd5025", pool: "833b2d9a", fire: "22e16bf0", drip: "98ca8a41", bubble: "2481ff4b", clouds: "c851dd4f", confetti: "aff74a4e", gems: "4e4f9be0", party: "2f5ecc39", smoke: "be9858b0", slime: "7304a5a0", magic: "18c7c026", beam: "79a86505", blaze: "abbb2c5b", bolt: "50b8f056" },
+    word: { all: "e72bad87", liquid: "36d7e3c0", fireflies: "76f4a7a5", glints: "398e2649", pool: "429db8d8", fire: "9e7d0a2e", drip: "e44b4cdc", bubble: "1fff63b5", clouds: "d6222bd3", confetti: "40fc57cb", gems: "03dc8f62", party: "9a7550c2", smoke: "7ddb0872", slime: "e60e357c", magic: "821270fd", beam: "59152ff2", blaze: "d054bd01", bolt: "92c9edb1" },
+    heading: { all: "637b846b", liquid: "37e9f3f2", fireflies: "a29400ef", glints: "debd5025", pool: "833b2d9a", fire: "22e16bf0", drip: "98ca8a41", bubble: "2481ff4b", clouds: "c851dd4f", confetti: "aff74a4e", gems: "4e4f9be0", party: "2f5ecc39", smoke: "be9858b0", slime: "7304a5a0", magic: "0e05685d", beam: "d9b8bed7", blaze: "abbb2c5b", bolt: "50b8f056" },
   };
   for (const [name, box] of [["word", word], ["heading", heading]] as const) {
     for (const style of CUE_STYLES) {
