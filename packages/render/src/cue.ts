@@ -1,15 +1,15 @@
 // The grab cue (extension doc, Section 5.11; ADR-024, decision 2): what a grab would take,
-// drawn as one canvas in the document layer, so it scrolls with the page. Fourteen looks the
+// drawn as one canvas in the document layer, so it scrolls with the page. Fifteen looks the
 // owner chose between after playtesting B2 (the boxed outline was jarring; the studies
 // are in the P2 record): an iridescent liquid round the word, a neon slime, a soap bubble,
-// clouds, smoke, confetti on the wind, carnival confetti (party), gems, fireflies, glints, fireflies that pool into the liquid, iridescent fire, a leaking
+// clouds, smoke, magic smoke, confetti on the wind, carnival confetti (party), gems, fireflies, glints, fireflies that pool into the liquid, iridescent fire, a leaking
 // drip, and all three iridescent ones on one shared rim. It draws only while there is a target
 // (and for its short fade after); otherwise no frame runs. With reduced motion every look holds
 // still. Nothing is read from the page: the box comes in, pixels go out. Only the bubble and the
 // clouds lie over the word itself (owner, 2026-12-30), as a film or a mist it reads through.
 
 export type CueBox = { x: number; y: number; w: number; h: number };
-export const CUE_STYLES = ["liquid", "all", "fireflies", "glints", "pool", "fire", "drip", "bubble", "clouds", "confetti", "gems", "party", "smoke", "slime"] as const;
+export const CUE_STYLES = ["liquid", "all", "fireflies", "glints", "pool", "fire", "drip", "bubble", "clouds", "confetti", "gems", "party", "smoke", "slime", "magic"] as const;
 export type CueStyle = typeof CUE_STYLES[number];
 
 type Rgb = readonly [number, number, number];
@@ -240,7 +240,7 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
   let flight: { from: CueBox; to: CueBox; start: number; dur: number; arc: number; spin: number } | null = null, flightSide = 1;
   /** Where the field was last drawn, so the canvas keeps all of it (a letter's liquid reaches past its box). */
   let extent: Extent | null = null;
-  const reset = () => { drift = []; puffs = []; puffDue = 0; eddies = []; eddyDue = 0; bits = []; popFor = null; nextRain = 0; trails.clear(); placed = false; rim = []; sparks = []; drops = []; blobs = []; flies = []; pool = 0; settledAt = Infinity; flight = null; extent = null; };
+  const reset = () => { drift = []; trailOf = []; puffs = []; puffDue = 0; rpuffs = []; rpuffDue = 0; reddies = []; reddyDue = 0; bits = []; popFor = null; nextRain = 0; trails.clear(); placed = false; rim = []; sparks = []; drops = []; blobs = []; flies = []; pool = 0; settledAt = Infinity; flight = null; extent = null; };
   const place = (b: CueBox) => {
     const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
     for (const p of [...blobs, ...flies]) { p.x = cx; p.y = cy; p.vx = p.vy = 0; }
@@ -271,7 +271,9 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       const dx = rx - cx, dy = ry - cy, d = Math.hypot(dx, dy) || 1;
       const tx = rx + dx / d * wob, ty = ry + dy / d * wob * 0.6;
       if (quiet) { p.x = tx; p.y = ty; } else spring(p, tx, ty, 0.8);
-      out.push(part(p.x, p.y, R * p.s * character(t, p, quiet), pool || 1));
+      // Slime jiggles: each droplet squashes and stretches on its own, like a jelly.
+      const jig = style === "slime" && !quiet ? 0.13 * Math.sin(t * 0.0062 + p.ph * 1.7) : 0;
+      out.push(part(p.x, p.y, R * p.s * character(t, p, quiet), pool || 1, 0, 1 + jig, 1 - jig));
     }
   };
   /**
@@ -279,7 +281,7 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
    * size, more personality"): droplets differ more in size, and each swells and shrinks on its own.
    */
   const character = (t: number, p: Blob, quiet: boolean) => style !== "liquid" && style !== "bubble" && style !== "slime" ? 1
-    : (1 + (p.s - 1) * 0.9) * (quiet ? 1 : 1 + 0.14 * Math.sin(t * 0.0013 * (0.7 + (Math.round(p.ph / 2.3) % 5) * 0.15) + p.ph));
+    : (1 + (p.s - 1) * 0.9) * (quiet ? 1 : 1 + (style === "slime" ? 0.2 : 0.14) * Math.sin(t * (style === "slime" ? 0.0034 : 0.0013) * (0.7 + (Math.round(p.ph / 2.3) % 5) * 0.15) + p.ph));
   const smooth5 = (x: number) => { x = Math.max(0, Math.min(1, x)); return x * x * x * (x * (x * 6 - 15) + 10); };
   /**
    * The liquid in flight: each droplet goes from its place round the old box to the same place
@@ -298,7 +300,7 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     if (s >= 1.2) {
       flight = null;
       // They land with a little wobble rather than stopping dead: a small push along the way.
-      for (const [i, p] of blobs.entries()) { const k = (0.4 + ((i * 0.37) % 1)) * Math.min(2.2, D / 160) * sb; p.vx = ux * k; p.vy = uy * k; }
+      if (!floaty) for (const [i, p] of blobs.entries()) { const k = (0.4 + ((i * 0.37) % 1)) * Math.min(2.2, D / 160) * sb; p.vx = ux * k; p.vy = uy * k; }
       return false;
     }
     const ext = Math.max(1, Math.abs(ux) * (ga.R - ga.L) / 2 + Math.abs(uy) * (ga.B - ga.T) / 2);
@@ -311,6 +313,19 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       // The leading side tends to leave first; the rest is each droplet's own (no two alike).
       const lead = Math.max(-1, Math.min(1, ((x0 - ax) * ux + (y0 - ay) * uy) / ext)), own = ((i * 0.618) % 1), pace = 0.8 + 0.4 * ((i * 0.37) % 1);
       const go = (0.5 * (1 - lead) / 2 + 0.5 * own) * stg, si = s / pace;
+      if (floaty) {
+        // A bubble doesn't part (owner, 2026-12-30: the old flight "looks like crap"): it drifts
+        // across whole on a gentle rise, eased, and wobbles as it goes, stretched a little along
+        // its way and squeezed across it, each part of its skin a beat behind the last.
+        const eb = smooth5((s - 0.05 * own) / 0.95), lb = Math.sin(Math.PI * eb), cxm = ax + (bx - ax) * eb, cym = ay + (by - ay) * eb - lb * Math.min(50, 14 + D * 0.08);
+        let ox = (x0 - ax) + ((x1 - bx) - (x0 - ax)) * eb, oy = (y0 - ay) + ((y1 - by) - (y0 - ay)) * eb;
+        const along = ox * ux + oy * uy, across = -ox * uy + oy * ux, wob = Math.sin(t * 0.011 + p.ph) * 0.07 * lb;
+        const sa = 1 + 0.16 * lb + wob, sc = 1 - 0.11 * lb - wob;
+        ox = (along * sa) * ux - (across * sc) * uy; oy = (along * sa) * uy + (across * sc) * ux;
+        p.x += (cxm + ox - p.x) * 0.6; p.y += (cym + oy - p.y) * 0.6; p.vx = p.vy = 0;
+        out.push(part(p.x, p.y, (Ra + (R - Ra) * eb) * p.s, pool || 1));
+        continue;
+      }
       const e = smooth5((si - go) / (1 - stg)), lift = Math.sin(Math.PI * e);
       // Liquid bends to alternate sides; a bubble floats up and sways as it goes.
       const bend = floaty ? 0 : fl.arc * (0.35 + 1.3 * own) * lift;
@@ -355,18 +370,17 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       return Math.max(skin * skin * (3 - 2 * skin) * 0.95, dist > 0 ? 0.05 : 0);
     };
   };
-  /** How far a pixel is from the word's own box, in px (0 on it). */
-  const offWord = (b: CueBox, x: number, y: number) => Math.hypot(Math.max(b.x - x, 0, x - b.x - b.w), Math.max(b.y - y, 0, y - b.y - b.h));
   /**
    * The liquid (owner, 2026-12-30: "the border thickness, and there's like swirliness inside"):
    * the studies' thick film, a fixed width in px so a big target stays crisp, and a tinted inside
    * that swirls, fading out toward the word so no box shows round it.
    */
-  const liquidShade3 = (b: CueBox, sz: number): Shade => {
+  const liquidShade3 = (sz: number): Shade => {
     const half = 2.6 + 1.1 * sz;
     return (x, y, f, _fade, _age, slope) => {
       const dist = depth(f, slope), skin = Math.max(0, 1 - Math.abs(dist + 0.4) / half);
-      const inside = dist > 0 ? 0.03 + 0.15 * Math.min(1, offWord(b, x, y) / (5 * sz)) : 0;
+      // In front of the word, like every blob look (owner, 2026-12-30: "the cue should be in the front").
+      const inside = dist > 0 ? 0.17 : 0;
       return Math.max(skin * skin * (3 - 2 * skin) * 0.92, inside);
     };
   };
@@ -375,22 +389,39 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
    * droplets and flight, filled: a dense, darker skin, and a body you half see through, thinning
    * toward the word so it stays readable; lit as a wet surface, a hot spot of light at the top left.
    */
-  const slimeShade = (b: CueBox, sz: number): Shade => {
+  const slimeShade = (sz: number): Shade => {
     const half = 1.8 + 0.8 * sz;
-    return (x, y, f, _fade, _age, slope) => {
+    return (_x, _y, f, _fade, _age, slope) => {
       const dist = depth(f, slope), skin = Math.max(0, 1 - Math.abs(dist + 0.3) / half);
-      const body = dist > 0 ? (0.32 + 0.4 * Math.min(1, dist / (6 * sz))) * smooth5(Math.min(1, 0.06 + offWord(b, x, y) / (9 * sz))) : 0;
-      return Math.max(skin * skin * (3 - 2 * skin) * 0.95, body);
+      const body = dist > 0 ? 0.4 + 0.38 * Math.min(1, dist / (6 * sz)) : 0;
+      return Math.max(skin * skin * (3 - 2 * skin) * 0.96, body);
     };
   };
   const slimeOut: [number, number, number] = [0, 0, 0];
-  const slimeTint = (sz: number) => (_px: number, _py: number, f: number, _age: number, nx: number, ny: number): Rgb => {
+  const slimeTint = (sz: number, t: number) => (px: number, py: number, f: number, _age: number, nx: number, ny: number): Rgb => {
     const sl = Math.hypot(nx, ny), d = depth(f, sl), lit = sl > 1e-4 ? Math.max(0, -(nx * 0.6 + ny * 0.8) / sl) : 0;
-    // Deep green at the skin, the neon toward the middle, a wet highlight where it faces the light.
+    // Deep green at the skin, the neon toward the middle, a wet highlight where it faces the light,
+    // and inside, light bent into wandering veins, as in a jelly.
     const u = Math.min(1, Math.max(0, d / (5 * sz))), spec = d > 0 && d < 3.5 * sz ? lit ** 6 * 0.85 : 0;
-    const base = [18 + 92 * u, 120 + 135 * u, 8 + 22 * u];
-    for (let j = 0; j < 3; j++) slimeOut[j] = base[j]! + (255 - base[j]!) * spec;
+    const w = 1 / sz, vein = d > 2 * sz ? 0.32 * Math.max(0, Math.sin(px * 0.23 * w + py * 0.11 * w + t * 0.0011) * Math.sin(px * 0.08 * w - py * 0.19 * w - t * 0.0008)) ** 2 : 0;
+    const base = [18 + 92 * u, 120 + 135 * u, 8 + 22 * u], k = Math.min(1, spec + vein);
+    for (let j = 0; j < 3; j++) slimeOut[j] = base[j]! + (255 - base[j]!) * k;
     return slimeOut;
+  };
+  /** Air caught in the slime: small bubbles that rise slowly through it and wobble. */
+  const drawSlimeBubbles = (t: number, b: CueBox, sz: number, quiet: boolean) => {
+    if (!ctx) return;
+    const g = Math.sqrt(sz), n = Math.round(Math.min(16, 3 + (b.w * b.h) / (500 * sz))), A0 = ctx.globalAlpha;
+    ctx.lineWidth = 0.8 * g;
+    for (let i = 0; i < n; i++) {
+      const v = ((hash(i * 7 + 1) - (quiet ? 0 : t * 0.00004 * (0.6 + hash(i)))) % 1 + 1) % 1;
+      const x = b.x - 2 * sz + (b.w + 4 * sz) * hash(i * 3) + (quiet ? 0 : Math.sin(t * 0.002 + i * 2.1) * 1.2 * g), y = b.y - 2 * sz + (b.h + 4 * sz) * v;
+      const r = (0.7 + 1.8 * hash(i * 5) ** 2) * g * (quiet ? 1 : 1 + 0.08 * Math.sin(t * 0.007 + i));
+      ctx.globalAlpha = A0 * 0.7 * Math.min(1, Math.sin(Math.PI * v) * 3);
+      ctx.strokeStyle = "rgb(214,255,170)"; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(x - r * 0.35, y - r * 0.35, Math.max(0.5, r * 0.28), 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = A0;
   };
   /** The bubble: v2's thin skin, with a window of light reflected at its top left; in front of the word. */
   const bubbleShade = (b: CueBox, sz: number): Shade => {
@@ -627,19 +658,19 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
   };
 
   // ---------- Smoke (owner, 2026-12-30: "more realistic ... fog, mist, smoke ... I want smoke") ----------
-  // Puffs rise off the target as from something smouldering: each born small and dense, lifted and
+  // RPuffs rise off the target as from something smouldering: each born small and dense, lifted and
   // curled by a slow turbulence, swelling and thinning as it ages, until it is gone. A puff is a
   // soft, lumpy sprite, turned its own way, so no two read alike and none reads as a circle. When
-  // the target moves the new puffs rise from the new one and the old drift off: the trail is free.
-  type Puff = { x: number; y: number; vx: number; vy: number; age: number; life: number; r0: number; rot: number; vr: number; sp: number; ph: number };
-  let puffs: Puff[] = [], puffDue = 0, seq = 0;
-  // Little eddies (owner, 2026-12-30: "smoke curls sometimes ... microvortexes"): each rises with the
-  // plume for a while, spinning the puffs near it round its middle, one way or the other.
-  type Eddy = { x: number; y: number; age: number; life: number; spin: number; R: number };
-  let eddies: Eddy[] = [], eddyDue = 0;
-  const puffSprites: HTMLCanvasElement[] = [];
-  const sprite = (i: number): HTMLCanvasElement | null => {
-    if (puffSprites[i]) return puffSprites[i]!;
+  // the target moves the new rpuffs rise from the new one and the old drift off: the trail is free.
+  type RPuff = { x: number; y: number; vx: number; vy: number; age: number; life: number; r0: number; rot: number; vr: number; sp: number; ph: number };
+  let rpuffs: RPuff[] = [], rpuffDue = 0, rseq = 0;
+  // Little reddies (owner, 2026-12-30: "smoke curls sometimes ... microvortexes"): each rises with the
+  // plume for a while, spinning the rpuffs near it round its middle, one way or the other.
+  type REddy = { x: number; y: number; age: number; life: number; spin: number; R: number };
+  let reddies: REddy[] = [], reddyDue = 0;
+  const rpuffSprites: HTMLCanvasElement[] = [];
+  const rsprite = (i: number): HTMLCanvasElement | null => {
+    if (rpuffSprites[i]) return rpuffSprites[i]!;
     const cv = doc.createElement("canvas"), c = cv.getContext("2d"), S = 64;
     if (!c) return null;
     cv.width = S; cv.height = S;
@@ -652,38 +683,38 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     }
     // Tinted once: a warm grey that reads on a white page and on a dark one.
     c.globalCompositeOperation = "source-in"; c.fillStyle = "rgb(128,130,136)"; c.fillRect(0, 0, S, S);
-    puffSprites[i] = cv;
+    rpuffSprites[i] = cv;
     return cv;
   };
-  const drawSmoke = (t: number, dt: number, b: CueBox, sz: number, quiet: boolean) => {
+  const drawRealSmoke = (t: number, dt: number, b: CueBox, sz: number, quiet: boolean) => {
     if (!ctx) return;
     const k = Math.min(3, dt / 16.7), A0 = ctx.globalAlpha, g = Math.sqrt(sz);
     if (quiet) {
       // Still: a haze that hangs over the word.
-      puffs = [];
-      for (let i = 0; i < 10; i++) puffs.push({ x: b.x + b.w * hash(i), y: b.y + b.h * (0.2 + 0.6 * hash(i + 3)) - 6 * sz * hash(i + 5), vx: 0, vy: 0, age: 900, life: 2600, r0: (6 + 5 * hash(i + 7)) * g, rot: hash(i + 9) * 6.28, vr: 0, sp: i % 4, ph: 0 });
+      rpuffs = [];
+      for (let i = 0; i < 10; i++) rpuffs.push({ x: b.x + b.w * hash(i), y: b.y + b.h * (0.2 + 0.6 * hash(i + 3)) - 6 * sz * hash(i + 5), vx: 0, vy: 0, age: 900, life: 2600, r0: (6 + 5 * hash(i + 7)) * g, rot: hash(i + 9) * 6.28, vr: 0, sp: i % 4, ph: 0 });
     } else {
       // Born along the word, more for a wide one.
       const rate = Math.min(0.06, 0.012 + b.w / 12000);
-      puffDue += dt * rate;
-      while (puffDue >= 1 && puffs.length < 110) {
-        puffDue -= 1; seq++;
-        const u = hash(seq * 3);
-        puffs.push({ x: b.x + b.w * u, y: b.y + b.h * (0.45 + 0.55 * hash(seq * 3 + 1)), vx: (hash(seq * 5) - 0.5) * 0.3, vy: -0.2 - 0.3 * hash(seq * 7), age: 0, life: 1800 + 1600 * hash(seq * 11), r0: (4 + 4 * hash(seq * 13)) * g, rot: hash(seq * 17) * 6.28, vr: (hash(seq * 19) - 0.5) * 0.0016, sp: seq % 4, ph: hash(seq * 23) * 100 });
+      rpuffDue += dt * rate;
+      while (rpuffDue >= 1 && rpuffs.length < 110) {
+        rpuffDue -= 1; rseq++;
+        const u = hash(rseq * 3);
+        rpuffs.push({ x: b.x + b.w * u, y: b.y + b.h * (0.45 + 0.55 * hash(rseq * 3 + 1)), vx: (hash(rseq * 5) - 0.5) * 0.3, vy: -0.2 - 0.3 * hash(rseq * 7), age: 0, life: 1800 + 1600 * hash(rseq * 11), r0: (4 + 4 * hash(rseq * 13)) * g, rot: hash(rseq * 17) * 6.28, vr: (hash(rseq * 19) - 0.5) * 0.0016, sp: rseq % 4, ph: hash(rseq * 23) * 100 });
       }
-      if (puffDue > 1) puffDue = 1;
-      eddyDue += dt * 0.0011;
-      while (eddyDue >= 1 && eddies.length < 5) {
-        eddyDue -= 1; seq++;
-        eddies.push({ x: b.x + b.w * hash(seq * 29), y: b.y - (4 + 14 * hash(seq * 31)) * sz, age: 0, life: 1400 + 1200 * hash(seq * 37), spin: (hash(seq * 41) < 0.5 ? -1 : 1) * (0.05 + 0.05 * hash(seq * 43)), R: (12 + 12 * hash(seq * 47)) * sz });
+      if (rpuffDue > 1) rpuffDue = 1;
+      reddyDue += dt * 0.0011;
+      while (reddyDue >= 1 && reddies.length < 5) {
+        reddyDue -= 1; rseq++;
+        reddies.push({ x: b.x + b.w * hash(rseq * 29), y: b.y - (4 + 14 * hash(rseq * 31)) * sz, age: 0, life: 1400 + 1200 * hash(rseq * 37), spin: (hash(rseq * 41) < 0.5 ? -1 : 1) * (0.05 + 0.05 * hash(rseq * 43)), R: (12 + 12 * hash(rseq * 47)) * sz });
       }
-      if (eddyDue > 1) eddyDue = 1;
+      if (reddyDue > 1) reddyDue = 1;
       let m = 0;
-      for (const e of eddies) { e.age += dt; if (e.age >= e.life) continue; e.y -= 0.03 * g * dt; e.x += 0.008 * dt; eddies[m++] = e; }
-      eddies.length = m;
+      for (const e of reddies) { e.age += dt; if (e.age >= e.life) continue; e.y -= 0.03 * g * dt; e.x += 0.008 * dt; reddies[m++] = e; }
+      reddies.length = m;
     }
     let n = 0;
-    for (const p of puffs) {
+    for (const p of rpuffs) {
       if (!quiet) {
         p.age += dt;
         if (p.age >= p.life) continue;
@@ -692,7 +723,7 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
         const ux = Math.sin(p.y * w * 1.7 + q) + 0.5 * Math.sin(p.y * w * 4.1 - q * 1.6) + 0.25 * Math.sin((p.x + p.y) * w * 7 + q * 2.3);
         const uy = Math.cos(p.x * w * 1.3 - q * 0.8) * 0.4;
         p.vx += (ux * 0.022 * g + 0.004) * k; p.vy += (-0.02 * g + uy * 0.008 * g) * k;
-        for (const e of eddies) {
+        for (const e of reddies) {
           const dx = p.x - e.x, dy = p.y - e.y, d = Math.hypot(dx, dy);
           if (d > e.R || d < 0.5) continue;
           // Strongest a little way out from the middle, nothing at the edge; it swells in and dies away.
@@ -702,22 +733,108 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
         const damp = Math.pow(0.97, k); p.vx *= damp; p.vy *= damp;
         p.x += p.vx * k; p.y += p.vy * k; p.rot += p.vr * dt;
       }
-      puffs[n++] = p;
+      rpuffs[n++] = p;
       const a = p.age / p.life, r = p.r0 * (1 + 3.6 * Math.sqrt(a));
       // Dense as it comes off the word, thinning as it spreads.
       const dens = Math.min(1, a * 12) * Math.pow(1 - a, 1.6) * (quiet ? 0.7 : 1);
-      const img = sprite(p.sp);
+      const img = rsprite(p.sp);
       if (!img || dens < 0.01) continue;
       ctx.globalAlpha = A0 * 0.34 * dens;
       ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.drawImage(img, -r * 1.6, -r * 1.6, r * 3.2, r * 3.2); ctx.restore();
     }
-    puffs.length = n;
+    rpuffs.length = n;
     ctx.globalAlpha = A0;
+  };
+
+  // ---------- Magic smoke (owner, 2026-12-30: "smoke should not rise ... controlled, manipulated, magic") ----------
+  // Smoke under a spell: two wisps are steered round and round the target, one each way, on loops
+  // that breathe in and out; each leaves a trail of puffs where it passed, which hang there, swell a
+  // little, drift slowly outward and shrink away, so the trails coil round the word and dissolve.
+  // Painted as cartoon smoke is: one silhouette, a grey shadow tone with a thin darker edge, and the
+  // lit tone nudged up and in, white for most puffs and a light grey for some.
+  type Puff = { x: number; y: number; vx: number; vy: number; age: number; life: number; r0: number; tone: number; r: number };
+  let puffs: Puff[] = [], puffDue = 0, seq = 0;
+  const smokeCv = doc.createElement("canvas"), smokeCx = smokeCv.getContext("2d");
+  /** Where wisp `j` is at time t: a loop round the target, breathing in and out, tilted its own way. */
+  const wispAt = (t: number, b: CueBox, sz: number, j: number): [number, number] => {
+    const cx = b.x + b.w / 2, cy = b.y + b.h / 2, dir = j ? -1 : 1;
+    const br = 1 + 0.18 * Math.sin(t * 0.0011 + j * 2), rx = (b.w / 2 + 12 * sz) * br, ry = (b.h / 2 + 10 * sz) * br;
+    // The same pace along the loop at every size: round a big target it takes longer to go round.
+    const a = dir * t * 0.0019 * Math.min(1, 36 * sz / ((b.w / 2 + 12 * sz + b.h / 2 + 10 * sz) / 2)) + j * Math.PI;
+    const tilt = 0.35 * Math.sin(t * 0.0005 + j), x = Math.cos(a) * rx, y = Math.sin(a) * ry * (0.75 + 0.25 * Math.sin(a * 2 + t * 0.001));
+    return [cx + x * Math.cos(tilt) - y * Math.sin(tilt) * 0.4, cy + y + x * Math.sin(tilt) * 0.15];
+  };
+  const drawSmoke = (t: number, dt: number, b: CueBox, sz: number, quiet: boolean): Extent | null => {
+    const c = smokeCx;
+    if (!ctx || !c) return null;
+    const g = Math.sqrt(sz), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    if (quiet) {
+      if (!puffs.length) for (let i = 0; i < 16; i++) { const [x, y] = wispAt(i * 90, b, sz, i % 2); puffs.push({ x, y, vx: 0, vy: 0, age: 600, life: 2400, r0: 4 * g, tone: i % 3 === 2 ? 1 : 0, r: 0 }); }
+    } else {
+      puffDue += dt / 30;
+      while (puffDue >= 1 && puffs.length < 120) {
+        puffDue -= 1; seq++;
+        const j = seq % 2, [x, y] = wispAt(t - (puffDue * 30), b, sz, j);
+        puffs.push({ x, y, vx: 0, vy: 0, age: 0, life: 1500 + 700 * hash(seq * 3), r0: (3 + 2.2 * hash(seq * 5)) * g, tone: hash(seq * 7) < 0.35 ? 1 : 0, r: 0 });
+      }
+      if (puffDue > 1) puffDue = 1;
+    }
+    let n = 0;
+    for (const p of puffs) {
+      if (!quiet) {
+        p.age += dt;
+        if (p.age >= p.life) continue;
+        // Each puff drifts slowly outward from the target, and curls a little round it.
+        const dx = p.x - cx, dy = p.y - cy, d = Math.hypot(dx, dy) || 1, k = Math.min(3, dt / 16.7);
+        p.vx += (dx / d * 0.012 - dy / d * 0.01) * g * k; p.vy += (dy / d * 0.012 + dx / d * 0.01) * g * k;
+        p.vx *= Math.pow(0.92, k); p.vy *= Math.pow(0.92, k); p.x += p.vx * k; p.y += p.vy * k;
+      }
+      const u = p.age / p.life;
+      p.r = p.r0 * Math.min(1, 0.4 + u * 6) * (1 + 0.9 * u) * smooth5((1 - u) / 0.45);
+      puffs[n++] = p;
+    }
+    puffs.length = n;
+    const live = puffs.filter((p) => p.r > 0.4);
+    if (!live.length) return null;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of live) { x0 = Math.min(x0, p.x - p.r); y0 = Math.min(y0, p.y - p.r); x1 = Math.max(x1, p.x + p.r); y1 = Math.max(y1, p.y + p.r); }
+    x0 -= 3; y0 -= 3; x1 += 3; y1 += 3;
+    const k = Math.min(2, win.devicePixelRatio || 1), w = Math.ceil((x1 - x0) * k), h = Math.ceil((y1 - y0) * k);
+    if (w <= 0 || h <= 0 || w * h > 4_000_000) return null;
+    if (smokeCv.width !== w || smokeCv.height !== h) { smokeCv.width = w; smokeCv.height = h; } else { c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, w, h); }
+    c.setTransform(k, 0, 0, k, -x0 * k, -y0 * k);
+    const union = (list: readonly Puff[], dx: number, dy: number, f: number, grow: number) => {
+      c.beginPath();
+      for (const p of list) { const r = p.r * f + grow; if (r <= 0) continue; c.moveTo(p.x + dx * p.r + r, p.y + dy * p.r); c.arc(p.x + dx * p.r, p.y + dy * p.r, r, 0, Math.PI * 2); }
+    };
+    c.fillStyle = "rgb(118,122,130)"; union(live, 0, 0, 1, 0.9 * g); c.fill();
+    c.fillStyle = "rgb(166,170,178)"; union(live, 0, 0, 1, 0); c.fill();
+    c.save(); union(live, 0, 0, 1, 0); c.clip();
+    c.fillStyle = "#fff"; union(live.filter((p) => p.tone === 0), -0.12, -0.22, 0.84, 0); c.fill();
+    c.fillStyle = "rgb(212,215,220)"; union(live.filter((p) => p.tone === 1), -0.12, -0.22, 0.84, 0); c.fill();
+    c.restore();
+    const A0 = ctx.globalAlpha;
+    ctx.globalAlpha = A0 * 0.94; ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(smokeCv, x0, y0, w / k, h / k);
+    ctx.globalAlpha = A0;
+    return { x0, y0, x1, y1 };
   };
 
   // ---------- Confetti on the wind (owner, 2026-12-30: "not so colorful ... not explosions ... float like the wind ... leaves too") ----------
   type Drift = { x: number; y: number; vx: number; vy: number; hu: number; hv: number; rot: number; vr: number; flip: number; vf: number; kind: number; col: number; s: number; ph: number };
   let drift: Drift[] = [];
+  /** Where the target's middle has been, so the confetti streams after it: a head, a body, a tail. */
+  let trailOf: { t: number; x: number; y: number }[] = [];
+  const trailAt = (t: number): [number, number] => {
+    const h = trailOf;
+    if (!h.length) return [0, 0];
+    if (t <= h[0]!.t) return [h[0]!.x, h[0]!.y];
+    for (let i = h.length - 1; i > 0; i--) {
+      const a = h[i - 1]!, c = h[i]!;
+      if (t >= a.t) { const e = c.t > a.t ? Math.min(1, (t - a.t) / (c.t - a.t)) : 1; return [a.x + (c.x - a.x) * e, a.y + (c.y - a.y) * e]; }
+    }
+    return [h[0]!.x, h[0]!.y];
+  };
   /** Muted: gold, copper, sage, slate blue, dusty rose, a leaf's brown; each with its darker back. */
   const MUTED: readonly Rgb[] = [[205, 165, 80], [186, 112, 72], [122, 152, 108], [100, 128, 165], [192, 122, 122], [168, 128, 72]];
   const drawBreeze = (t: number, dt: number, b: CueBox, sz: number, quiet: boolean) => {
@@ -729,16 +846,23 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       drift.push({ x: cx, y: cy, vx: 0, vy: 0, hu: Math.cos(a) * rr, hv: Math.sin(a) * rr, rot: hash(i + 7) * 6.28, vr: (hash(i + 9) - 0.5) * 0.004, flip: hash(i + 11) * 6.28, vf: 0.003 + hash(i + 13) * 0.006, kind: i % 5 < 2 ? 2 : i % 2, col: i % MUTED.length, s: 0.7 + 0.6 * hash(i + 17), ph: hash(i + 19) * 6.28 });
     }
     if (drift.length > n) drift.length = n;
+    trailOf.push({ t, x: cx, y: cy });
+    while (trailOf.length > 2 && trailOf[1]!.t < t - 1400) trailOf.shift();
     // The wind: always from the left, in gusts.
     const k = Math.min(3, dt / 16.7), gust = 0.6 + 0.4 * Math.sin(t * 0.0005) + 0.25 * Math.sin(t * 0.0017 + 1.3), A0 = ctx.globalAlpha;
     for (const d of drift) {
-      const hx = cx + d.hu * ex + (quiet ? 0 : Math.sin(t * 0.0004 + d.ph) * 6 * sz), hy = cy + d.hv * ey + (quiet ? 0 : Math.cos(t * 0.0005 + d.ph * 1.3) * 4 * sz);
+      // Each piece keeps its place in the stream (owner, 2026-12-30: "a tail, head, and a body ... like
+      // the ribbon"): the head on the target, the tail where it was a second ago, narrower; and it
+      // flutters as paper does, side to side, now and then turning a little loop.
+      const del = quiet ? 0 : hash(d.ph * 13) ** 1.4, [tx, ty] = quiet ? [cx, cy] : trailAt(t - del * 1100), nar = 1 - 0.6 * del;
+      const loop = quiet ? 0 : Math.max(0, Math.sin(t * 0.0007 + d.ph * 3)) ** 6, la = t * 0.006 + d.ph;
+      const hx = tx + d.hu * ex * nar + (quiet ? 0 : Math.sin(t * 0.0016 + d.ph) * 7 * sz + Math.cos(la) * loop * 8 * sz), hy = ty + d.hv * ey * nar + (quiet ? 0 : Math.cos(t * 0.0009 + d.ph * 1.3) * 4 * sz + Math.sin(la) * loop * 8 * sz);
       if (quiet) { d.x = hx; d.y = hy; }
       else {
         // Each piece is pulled gently after the target and blown by the wind, so they stream after it.
-        d.vx += ((hx - d.x) * 0.0035 + gust * 0.04 * g + Math.sin(t * 0.0011 + d.ph) * 0.03) * k;
-        d.vy += ((hy - d.y) * 0.0035 + Math.sin(t * 0.0021 + d.ph * 2) * 0.035) * k;
-        const damp = Math.pow(0.94, k), sp = Math.hypot(d.vx, d.vy), cap = 6 * g;
+        d.vx += ((hx - d.x) * 0.012 + gust * 0.03 * g + Math.sin(t * 0.0011 + d.ph) * 0.03) * k;
+        d.vy += ((hy - d.y) * 0.012 + Math.sin(t * 0.0021 + d.ph * 2) * 0.035) * k;
+        const damp = Math.pow(0.9, k), sp = Math.hypot(d.vx, d.vy), cap = 9 * g;
         d.vx *= damp; d.vy *= damp;
         if (sp > cap) { d.vx *= cap / sp; d.vy *= cap / sp; }
         d.x += d.vx * k; d.y += d.vy * k; d.rot += (d.vr * 16.7 + d.vx * 0.02) * k; d.flip += d.vf * 16.7 * k * (1 + Math.abs(d.vx) * 0.3);
@@ -795,8 +919,12 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     if (!ctx) return;
     const A0 = ctx.globalAlpha, grow = Math.sqrt(sz);
     for (const [i, p] of list.entries()) {
-      const A = A0 * (p.x > b.x && p.x < b.x + b.w && p.y > b.y && p.y < b.y + b.h ? 0.3 : 1), h = hash(i + 31);
-      const r = (1.1 + 4.4 * h * h * h) * grow, c = STONES[(i * 3) % STONES.length]!, bob = quiet ? 0 : Math.sin(t * 0.0018 + i) * 1.2 * grow, y = p.y + bob;
+      // Depth (owner, 2026-12-30: "fade a little bit more when they're behind"): each gem swings
+      // round the target, in front and behind; behind it is smaller and faint, and over the word
+      // it is hidden by it, in front it is bright and lies over the word.
+      const z = quiet ? Math.sin(p.ph * 3) : Math.sin(t * 0.00045 * (0.7 + (i % 3) * 0.2) + p.ph * 3), onWord = p.x > b.x && p.x < b.x + b.w && p.y > b.y && p.y < b.y + b.h;
+      const A = A0 * (z >= 0 ? 0.6 + 0.4 * z : 0.6 + 0.45 * z) * (onWord && z < 0 ? 0.3 : 1), h = hash(i + 31);
+      const r = (1.1 + 4.4 * h * h * h) * grow * (0.82 + 0.22 * z), c = STONES[(i * 3) % STONES.length]!, bob = quiet ? 0 : Math.sin(t * 0.0018 + i) * 1.2 * grow, y = p.y + bob;
       const rot = p.ph + (quiet ? 0 : Math.sin(t * 0.0006 + p.ph) * 0.5), light = -2.2 + (quiet ? 0 : t * 0.0011 * (i % 2 ? 1 : -1) + p.ph);
       if (r > 2.6) gem(p.x, y, r, rot, i % 4, c, light, A);
       else {
@@ -811,7 +939,7 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       }
       // It twinkles: a white star with a glow in its colour, often and briefly.
       const cyc = ((t * (0.8 + (i % 5) * 0.12) + i * 977) % (1500 + (i % 4) * 400)) / (1500 + (i % 4) * 400), flare = quiet ? 0 : Math.exp(-(((cyc - 0.5) / 0.09) ** 2));
-      if (flare > 0.05) {
+      if (flare > 0.05 && z > -0.3) {
         const z = (r * 1.3 + 2.2 * grow) * flare + 0.6;
         ctx.globalAlpha = A * flare * 0.35; ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; star(p.x, y - r * 0.2, Math.PI / 4, z * 1.8, z * 1.8);
         ctx.globalAlpha = A * flare; ctx.fillStyle = "#fff"; star(p.x, y - r * 0.2, Math.PI / 4, z, z);
@@ -922,9 +1050,10 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
         pool = 1;
         for (const p of blobs) p.k = p.k0;
         liquidParts(t, b, quiet, 1.4, parts);
-        const cell = Math.min(2.4, 0.9 + 0.45 * sz), swirl = (_px: number, _py: number, f: number, _age: number, nx: number, ny: number) => film(Math.atan2(ny, nx) / (Math.PI * 2) + t * 0.00006 + f * 0.18);
-        if (style === "liquid") extent = field(ctx, parts, cell, b, liquidShade3(b, sz), swirl, { cut: 0.03, smooth: true, normal: true });
-        else if (style === "slime") extent = field(ctx, parts, cell, b, slimeShade(b, sz), slimeTint(sz), { cut: 0.03, smooth: true, normal: true });
+        // A fine grid, so the edge stays crisp at every size (owner, 2026-12-30: "too fuzzy").
+        const cell = Math.min(1.2, 0.75 + 0.15 * sz), swirl = (_px: number, _py: number, f: number, _age: number, nx: number, ny: number) => film(Math.atan2(ny, nx) / (Math.PI * 2) + t * 0.00006 + f * 0.18);
+        if (style === "liquid") extent = field(ctx, parts, cell, b, liquidShade3(sz), swirl, { cut: 0.03, smooth: true, normal: true, over: true });
+        else if (style === "slime") { extent = field(ctx, parts, cell, b, slimeShade(sz), slimeTint(sz, t), { cut: 0.03, smooth: true, normal: true, over: true }); if (!flight) drawSlimeBubbles(t, b, sz, quiet); }
         else {
           // v2: a fine grid at every size, each droplet fading smoothly to nothing at its reach;
           // the colour follows the surface at the skin, the calm ring colour deeper in.
@@ -950,7 +1079,10 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
         drawBreeze(t, dt, b, sz, quiet);
         break;
       case "smoke":
-        drawSmoke(t, dt, b, sz, quiet);
+        drawRealSmoke(t, dt, b, sz, quiet);
+        break;
+      case "magic":
+        extent = drawSmoke(t, dt, b, sz, quiet);
         break;
       case "party":
         fliesStep(t, b, quiet, 1.5); drawParty(t, dt, b, sz, quiet);
@@ -1014,7 +1146,8 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
   const region = (b: CueBox) => {
     const sz = sizeOf(b), m = 24 * sz;
     let x0 = b.x - 40 * sz, y0 = b.y - 50 * sz, x1 = b.x + b.w + 40 * sz, y1 = b.y + b.h + 64 * sz;
-    for (const p of puffs) { const r = p.r0 * 4.2 * 1.6; x0 = Math.min(x0, p.x - r); y0 = Math.min(y0, p.y - r); x1 = Math.max(x1, p.x + r); y1 = Math.max(y1, p.y + r); }
+    for (const p of rpuffs) { const r = p.r0 * 4.2 * 1.6; x0 = Math.min(x0, p.x - r); y0 = Math.min(y0, p.y - r); x1 = Math.max(x1, p.x + r); y1 = Math.max(y1, p.y + r); }
+    for (const p of puffs) { const r = p.r0 * 3 + 4; x0 = Math.min(x0, p.x - r); y0 = Math.min(y0, p.y - r); x1 = Math.max(x1, p.x + r); y1 = Math.max(y1, p.y + r); }
     for (const c of drift) { x0 = Math.min(x0, c.x - m / 2); y0 = Math.min(y0, c.y - m / 2); x1 = Math.max(x1, c.x + m / 2); y1 = Math.max(y1, c.y + m / 2); }
     for (const c of bits) { x0 = Math.min(x0, c.x - m / 2); y0 = Math.min(y0, c.y - m / 2); x1 = Math.max(x1, c.x + m / 2); y1 = Math.max(y1, c.y + m / 2); }
     for (const p of [...blobs, ...flies, ...rim]) if (placed && Number.isFinite(p.x)) { x0 = Math.min(x0, p.x - m); y0 = Math.min(y0, p.y - m); x1 = Math.max(x1, p.x + m); y1 = Math.max(y1, p.y + m); }

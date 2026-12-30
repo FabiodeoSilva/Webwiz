@@ -54,6 +54,7 @@
   "playtestCue_party": { "message": "Party (carnival confetti)" },
   "playtestCue_smoke": { "message": "Smoke" },
   "playtestCue_slime": { "message": "Slime" },
+  "playtestCue_magic": { "message": "Magic smoke" },
   "tuningTitle": {
     "message": "Tuning (S1 playtest)",
     "description": "S1 playtest build only: the tuning panel."
