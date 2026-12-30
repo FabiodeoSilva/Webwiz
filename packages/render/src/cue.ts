@@ -1,14 +1,14 @@
 // The grab cue (extension doc, Section 5.11; ADR-024, decision 2): what a grab would take,
-// drawn as one canvas in the document layer, so it scrolls with the page. Six looks the
+// drawn as one canvas in the document layer, so it scrolls with the page. Seven looks the
 // owner chose between after playtesting B2 (the boxed outline was jarring; the studies
-// are in the P2 record): an iridescent liquid round the word, fireflies, fireflies that
+// are in the P2 record): an iridescent liquid round the word, fireflies, glints, fireflies that
 // pool into the liquid, iridescent fire, a leaking drip, and all three iridescent ones on
 // one shared rim. It draws only while there is a target (and for its short fade after);
 // otherwise no frame runs. With reduced motion every look holds still. Nothing is read
 // from the page: the box comes in, pixels go out, never over the word itself.
 
 export type CueBox = { x: number; y: number; w: number; h: number };
-export const CUE_STYLES = ["liquid", "all", "fireflies", "pool", "fire", "drip"] as const;
+export const CUE_STYLES = ["liquid", "all", "fireflies", "glints", "pool", "fire", "drip"] as const;
 export type CueStyle = typeof CUE_STYLES[number];
 
 type Rgb = readonly [number, number, number];
@@ -30,7 +30,18 @@ export const film = (h: number): Rgb => {
 /** One drop of the field: where, how big (r²), how faded, its age (0–1), its stretch. */
 type Part = { x: number; y: number; r2: number; fade: number; age: number; sx: number; sy: number };
 const part = (x: number, y: number, r: number, fade = 1, age = 0, sx = 1, sy = 1): Part => ({ x, y, r2: r * r, fade, age, sx, sy });
-type Shade = (px: number, py: number, f: number, fade: number, age: number) => number; // alpha; colour via `tint`
+/** Alpha at a pixel (colour via `tint`); `slope` is the field's steepness there, when asked for (`normal`). */
+type Shade = (px: number, py: number, f: number, fade: number, age: number, slope: number) => number;
+/** The colour at a pixel; `nx`, `ny` is the field's slope there (the surface's normal), when asked for. */
+type Tint = (px: number, py: number, f: number, age: number, nx: number, ny: number) => Rgb;
+/**
+ * How a field is drawn. `cut`: each part's reach ends where its value falls to this, and with
+ * `smooth` its value goes to nothing there rather than stopping (no step where reaches end), so a
+ * fine grid stays cheap. `normal`: also sum the slope, for colour that follows the surface.
+ */
+type FieldOpts = { cut?: number; smooth?: boolean; normal?: boolean };
+/** What a field covered when last drawn (document px), so the canvas can keep all of it. */
+export type Extent = { x0: number; y0: number; x1: number; y1: number };
 
 /**
  * Draws a metaball field. Each part adds itself only to the pixels it can reach, so the
@@ -39,20 +50,41 @@ type Shade = (px: number, py: number, f: number, fade: number, age: number) => n
 const createField = (doc: Document) => {
   const cv = doc.createElement("canvas");
   const cx = cv.getContext("2d");
-  let F = new Float32Array(0), FD = F, FA = F;
+  let F = new Float32Array(0), FD = F, FA = F, GX = F, GY = F;
   let img: ImageData | null = null; // kept between frames of the same size, cleared each frame
-  return (ctx: CanvasRenderingContext2D, parts: readonly Part[], scale: number, box: CueBox, shade: Shade, tint: (px: number, py: number, f: number, age: number) => Rgb) => {
-    if (!cx || parts.length === 0) return;
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, rmax = 0;
-    for (const q of parts) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); rmax = Math.max(rmax, q.r2); }
-    const m = Math.sqrt(rmax) * 3;
+  return (ctx: CanvasRenderingContext2D, parts: readonly Part[], scale: number, box: CueBox, shade: Shade, tint: Tint, o: FieldOpts = {}): Extent | null => {
+    if (!cx || parts.length === 0) return null;
+    const cut = o.cut ?? 0.03, smooth = o.smooth === true, normal = o.normal === true;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, rmax = 0, sum = 0;
+    for (const q of parts) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); rmax = Math.max(rmax, q.r2); sum += q.r2; }
+    // Room for the whole surface: one part's own reach, and (for many parts close together, as
+    // round a single letter) where all of them together still reach the surface (f = 0.6).
+    const m = Math.min(Math.sqrt(rmax / cut), Math.max(Math.sqrt(rmax) * 3, Math.sqrt(sum / 0.6) * 0.5 + Math.sqrt(rmax)));
     x0 -= m; y0 -= m; x1 += m; y1 += m;
+    // A huge area is drawn coarser, so the cost stays bounded.
+    scale = Math.max(scale, Math.sqrt((x1 - x0) * (y1 - y0) / 240_000));
     const gw = Math.ceil((x1 - x0) / scale), gh = Math.ceil((y1 - y0) / scale), n = gw * gh;
-    if (gw <= 0 || gh <= 0 || n > 250_000) return;
-    if (F.length < n) { F = new Float32Array(n * 2); FD = new Float32Array(n * 2); FA = new Float32Array(n * 2); }
+    if (gw <= 0 || gh <= 0 || n > 250_000) return null;
+    if (F.length < n) { F = new Float32Array(n * 2); FD = new Float32Array(n * 2); FA = new Float32Array(n * 2); GX = new Float32Array(n * 2); GY = new Float32Array(n * 2); }
     F.fill(0, 0, n); FD.fill(0, 0, n); FA.fill(0, 0, n);
     for (const q of parts) {
-      const reach = Math.sqrt(q.r2 / 0.03), ax = reach / q.sx / scale, ay = reach / q.sy / scale;
+      const reach = Math.sqrt(q.r2 / cut), ax = reach / q.sx / scale, ay = reach / q.sy / scale;
+      if (smooth) {
+        // A smooth fall-off to nothing at the reach (v − cut, never below 0): no step where it ends.
+        const qx = (q.x - x0) / scale, qy = (q.y - y0) / scale, r2 = q.r2, fade = q.fade, age = q.age;
+        const gx0 = Math.max(0, Math.floor(qx - ax)), gx1 = Math.min(gw - 1, Math.ceil(qx + ax));
+        const gy0 = Math.max(0, Math.floor(qy - ay)), gy1 = Math.min(gh - 1, Math.ceil(qy + ay));
+        for (let gy = gy0; gy <= gy1; gy++) {
+          const dy = (gy - qy) * scale * q.sy, dy2 = dy * dy + 0.5, row = gy * gw;
+          for (let gx = gx0; gx <= gx1; gx++) {
+            const dx = (gx - qx) * scale * q.sx, v = r2 / (dx * dx + dy2) - cut;
+            if (v <= 0) continue;
+            const k = row + gx;
+            F[k]! += v; FD[k]! += v * fade; FA[k]! += v * age;
+          }
+        }
+        continue;
+      }
       const qx = (q.x - x0) / scale, qy = (q.y - y0) / scale;
       const gx0 = Math.max(0, Math.floor(qx - ax)), gx1 = Math.min(gw - 1, Math.ceil(qx + ax));
       const gy0 = Math.max(0, Math.floor(qy - ay)), gy1 = Math.min(gh - 1, Math.ceil(qy + ay));
@@ -75,6 +107,14 @@ const createField = (doc: Document) => {
         }
       }
     }
+    if (normal) {
+      // The surface's outward normal, −∇f, by central differences of the summed field (per px).
+      const h = 0.5 / scale;
+      for (let gy = 1; gy < gh - 1; gy++) for (let gx = 1, k = gy * gw + 1; gx < gw - 1; gx++, k++) {
+        if (F[k]! < 0.6) continue;
+        GX[k] = (F[k - 1]! - F[k + 1]!) * h; GY[k] = (F[k - gw]! - F[k + gw]!) * h;
+      }
+    }
     if (cv.width !== gw || cv.height !== gh) { cv.width = gw; cv.height = gh; }
     if (!img || img.width !== gw || img.height !== gh) img = cx.createImageData(gw, gh);
     else img.data.fill(0);
@@ -86,17 +126,18 @@ const createField = (doc: Document) => {
         const k = row + gx, f = F[k]!;
         if (f < 0.6) continue;
         const px = x0 + gx * scale, fade = FD[k]! / f, age = FA[k]! / f;
-        let a = shade(px, py, f, fade, age);
+        let a = shade(px, py, f, fade, age, normal ? Math.hypot(GX[k]!, GY[k]!) : 0);
         // Never over the word itself: it has to stay readable.
         if (wordRow && px > wx0 && px < wx1) a = Math.min(a, 0.03);
         if (a < 0.01) continue;
-        const c = tint(px, py, f, age), o = k * 4;
-        d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = a * 255;
+        const c = tint(px, py, f, age, normal ? GX[k]! : 0, normal ? GY[k]! : 0), j = k * 4;
+        d[j] = c[0]; d[j + 1] = c[1]; d[j + 2] = c[2]; d[j + 3] = a * 255;
       }
     }
     cx.putImageData(img, 0, 0);
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(cv, x0, y0, gw * scale, gh * scale);
+    return { x0, y0, x1: x0 + gw * scale, y1: y0 + gh * scale };
   };
 };
 
@@ -145,6 +186,8 @@ export type Cue = {
   destroy(): void;
 };
 
+const lerpBox = (a: CueBox, b: CueBox, e: number): CueBox => ({ x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e, w: a.w + (b.w - a.w) * e, h: a.h + (b.h - a.h) * e });
+
 export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win?: Window } = {}): Cue => {
   const doc = root.ownerDocument ?? (root as unknown as Document);
   const win = opts.win ?? doc.defaultView!;
@@ -185,7 +228,14 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
   let sparks: Spark[] = [], drops: Drop[] = [];
   let spawn = 0, nextDrop = 0, pool = 0, settledAt = Infinity, placed = false;
 
-  const reset = () => { placed = false; rim = []; sparks = []; drops = []; blobs = []; flies = []; pool = 0; settledAt = Infinity; };
+  /**
+   * The liquid's flight to a new target (v2, owner 2026-12-30: "too jarring how the bubbles jump
+   * ... there's no elegance"): from the box it was on, over `dur` ms, eased in and out.
+   */
+  let flight: { from: CueBox; to: CueBox; start: number; dur: number; arc: number } | null = null, flightSide = 1;
+  /** Where the field was last drawn, so the canvas keeps all of it (a letter's liquid reaches past its box). */
+  let extent: Extent | null = null;
+  const reset = () => { trails.clear(); placed = false; rim = []; sparks = []; drops = []; blobs = []; flies = []; pool = 0; settledAt = Infinity; flight = null; extent = null; };
   const place = (b: CueBox) => {
     const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
     for (const p of [...blobs, ...flies]) { p.x = cx; p.y = cy; p.vx = p.vy = 0; }
@@ -208,6 +258,7 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
   const liquidParts = (t: number, b: CueBox, quiet: boolean, size: number, out: Part[]) => {
     const sz = sizeOf(b), R = 3.9 * sz * size, g = ring(b, 4 + 2 * sz, sz), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
     ensureBlobs(Math.max(18, Math.min(120, Math.round(g.per / (R * 1.25)))), cx, cy);
+    if (flight && !quiet && flyParts(t, R, out)) return;
     for (const p of blobs) {
       const drift = quiet ? 0 : (Math.sin(t * 0.00031 + p.ph) * 0.35 + t * 0.00009) / (Math.PI * 2);
       const wob = quiet ? 0 : (Math.sin(t * 0.0011 + p.ph) * 1.8 + Math.sin(t * 0.0023 + p.ph * 2) * 0.9) * sz;
@@ -218,7 +269,62 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       out.push(part(p.x, p.y, R * p.s, pool || 1));
     }
   };
+  const smooth5 = (x: number) => { x = Math.max(0, Math.min(1, x)); return x * x * x * (x * (x * 6 - 15) + 10); };
+  /**
+   * The liquid in flight: each droplet goes from its place round the old box to the same place
+   * round the new one, the side facing the way first (a stagger), so it pours rather than jumps.
+   * On the way the droplets gather into a stream about the moving middle, swing out to one side on
+   * a gentle arc and swell (so they hold together as one stream), then open round the target.
+   * False once the flight is over.
+   */
+  const flyParts = (t: number, R: number, out: Part[]): boolean => {
+    const fl = flight!, s = (t - fl.start) / fl.dur;
+    if (s >= 1) { flight = null; return false; }
+    const a = fl.from, b = fl.to, sa = sizeOf(a), sb = sizeOf(b);
+    const ga = ring(a, 4 + 2 * sa, sa), gb = ring(b, 4 + 2 * sb, sb);
+    const ax = a.x + a.w / 2, ay = a.y + a.h / 2, bx = b.x + b.w / 2, by = b.y + b.h / 2;
+    const D = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / D, uy = (by - ay) / D;
+    const ext = Math.max(1, Math.abs(ux) * (ga.R - ga.L) / 2 + Math.abs(uy) * (ga.B - ga.T) / 2);
+    const Ra = 3.9 * sa * 1.4, stg = Math.min(0.17, 30 / D);
+    for (const p of blobs) {
+      const u = (((p.a0 + (Math.sin(t * 0.00031 + p.ph) * 0.35 + t * 0.00009) / (Math.PI * 2)) % 1) + 1) % 1;
+      const [x0, y0] = rimAt(ga.L, ga.R, ga.T, ga.B, ga.rad, u), [x1, y1] = rimAt(gb.L, gb.R, gb.T, gb.B, gb.rad, u);
+      // The leading side leaves first, the trailing side last; on a far flight they stay close
+      // (the stagger shrinks with the way), so the liquid flies as one drop with a short tail.
+      const lead = Math.max(-1, Math.min(1, ((x0 - ax) * ux + (y0 - ay) * uy) / ext));
+      const e = smooth5((s - (1 - lead) * stg) / (1 - 2 * stg)), lift = Math.sin(Math.PI * e);
+      const mx = ax + (bx - ax) * e, my = ay + (by - ay) * e;
+      let x = x0 + (x1 - x0) * e, y = y0 + (y1 - y0) * e;
+      const gather = 1 - 0.85 * lift; // into a stream about the moving middle
+      x = mx + (x - mx) * gather - uy * fl.arc * lift; y = my + (y - my) * gather + ux * fl.arc * lift;
+      // Eased toward the path with no stored speed, so it lands at rest (a carried speed overshot the target).
+      p.x += (x - p.x) * 0.6; p.y += (y - p.y) * 0.6; p.vx = p.vy = 0;
+      const r = (Ra + (R - Ra) * e) * (1 + 0.55 * lift);
+      out.push(part(p.x, p.y, r * p.s, pool || 1));
+    }
+    return true;
+  };
   const liquidShade: Shade = (_x, _y, f) => Math.max(Math.max(0, 1 - Math.abs(f - 1.05) / 0.4) * 0.9, f > 1.05 ? 0.04 : 0);
+  /** The studies' film: a bright thin skin, barely tinted inside (never over the word). */
+  /**
+   * How far inside the surface a pixel is, in px: the field over its slope. Only near the surface
+   * (f under 3): at a droplet's middle the field flattens again and the ratio means nothing.
+   */
+  const depth = (f: number, slope: number) => f > 3 ? Infinity : (f - 1) / Math.max(slope, 1e-4);
+  /**
+   * The skin is a fixed width in pixels, a little wider on a big target, so its edge is as crisp
+   * as a word's rather than a wide soft band (v2: "the edges of the bubble is like very blurry").
+   */
+  const liquidV2Shade = (b: CueBox, sz: number): Shade => {
+    // Inside the rim (the droplets' path) is the liquid's inside: no skin there, even where
+    // the ring is thin, or its inner edge shows round the words.
+    const half = 1.4 + 0.6 * sz, g = ring(b, 4 + 2 * sz, sz), L = g.L + 2, R = g.R - 2, T = g.T + 2, B = g.B - 2;
+    return (x, y, f, _fade, _age, slope) => {
+      if (x > L && x < R && y > T && y < B) return 0.05;
+      const dist = depth(f, slope), skin = Math.max(0, 1 - Math.abs(dist + 0.5) / half);
+      return Math.max(skin * skin * (3 - 2 * skin) * 0.95, dist > 0 ? 0.05 : 0);
+    };
+  };
   const ringTint = (b: CueBox, t: number) => (px: number, py: number, f: number): Rgb =>
     film(Math.atan2((py - b.y - b.h / 2) * 3, px - b.x - b.w / 2) / (Math.PI * 2) + t * 0.00006 + f * 0.1);
 
@@ -236,9 +342,61 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       ctx.fillStyle = `rgba(190,140,20,${0.9 * k})`; ctx.beginPath(); ctx.arc(p.x, p.y, 1.6 * grow, 0, Math.PI * 2); ctx.fill();
     }
   };
-  const fliesStep = (t: number, b: CueBox, quiet: boolean) => {
+  /**
+   * Glints (owner, 2026-12-30: "specks of light ... more magical than just fireflies ... not just
+   * perfect little circles ... more abstract"): each a crystal of light, four uneven rays with
+   * concave sides and a smaller cross at 45°, solid enough to read on a white page, in the film's
+   * colours. Each turns slowly, flares now and then, and leaves a short trail of tiny diamonds.
+   * Plain paths, no gradients and no field, so it costs less than the fireflies.
+   */
+  const trails = new Map<Fly, { x: number; y: number }[]>();
+  const star = (x: number, y: number, a: number, lx: number, ly: number) => {
+    if (!ctx) return;
+    const c = Math.cos(a), s = Math.sin(a), w = Math.min(lx, ly) * 0.14;
+    const P = (u: number, v: number): [number, number] => [x + u * c - v * s, y + u * s + v * c];
+    ctx.beginPath();
+    ctx.moveTo(...P(lx, 0));
+    ctx.quadraticCurveTo(...P(w, w), ...P(0, ly));
+    ctx.quadraticCurveTo(...P(-w, w), ...P(-lx * 0.8, 0));
+    ctx.quadraticCurveTo(...P(-w, -w), ...P(0, -ly * 0.9));
+    ctx.quadraticCurveTo(...P(w, -w), ...P(lx, 0));
+    ctx.fill();
+  };
+  const drawGlints = (t: number, b: CueBox, list: readonly Fly[], sz: number, quiet: boolean) => {
+    if (!ctx) return;
+    const grow = Math.sqrt(sz), A0 = ctx.globalAlpha; // the cue's own fade in and out
+    for (const [i, p] of list.entries()) {
+      // Solid as they are, they dim while they cross the words, so the text stays readable.
+      const A = A0 * (p.x > b.x && p.x < b.x + b.w && p.y > b.y && p.y < b.y + b.h ? 0.3 : 1);
+      let tr = trails.get(p);
+      if (!tr) { tr = []; trails.set(p, tr); }
+      if (!quiet) { tr.unshift({ x: p.x, y: p.y }); if (tr.length > 7) tr.pop(); } else tr.length = 0;
+      const cyc = ((t * (0.8 + (i % 4) * 0.13) + i * 1361) % 4300) / 4300, flare = quiet ? 0.3 : Math.exp(-(((cyc - 0.5) / 0.07) ** 2));
+      const [cr, cg, cb] = film(i * 0.137 + t * 0.00008), col = `rgb(${cr | 0},${cg | 0},${cb | 0})`;
+      ctx.fillStyle = col;
+      // The trail: diamonds that shrink and fade behind it.
+      for (let k = 2; k < tr.length; k += 2) {
+        const q = tr[k]!, f = 1 - k / tr.length;
+        ctx.globalAlpha = A * 0.55 * f;
+        star(q.x, q.y, Math.PI / 4, 1.6 * grow * f + 0.4, 1.6 * grow * f + 0.4);
+      }
+      const base = (4.2 + (i % 3) * 1.4) * grow, rot = p.ph + (quiet ? 0 : t * 0.0004 * (i % 2 ? 1 : -1));
+      const long = base * (1 + 1.4 * flare), short = base * (0.62 + 0.5 * flare);
+      // A faint bigger star behind it: its glow.
+      ctx.globalAlpha = A * (0.14 + 0.16 * flare);
+      star(p.x, p.y, rot, long * 1.9, short * 1.9);
+      ctx.globalAlpha = A * (0.82 + 0.18 * flare);
+      star(p.x, p.y, rot, long, short);
+      ctx.globalAlpha = A * (0.5 + 0.4 * flare);
+      star(p.x, p.y, rot + Math.PI / 4, short * 0.75, short * 0.75);
+      // A white heart when it flares, ringed in its colour so it still reads on white.
+      if (flare > 0.25) { ctx.globalAlpha = A * flare; ctx.fillStyle = "#fff"; star(p.x, p.y, rot, base * 0.45, base * 0.3); }
+    }
+    ctx.globalAlpha = A0;
+  };
+  const fliesStep = (t: number, b: CueBox, quiet: boolean, more = 1) => {
     const sz = sizeOf(b), cx = b.x + b.w / 2, cy = b.y + b.h / 2, rx = b.w / 2 + 10 * sz, ry = b.h / 2 + 8 * sz;
-    ensureFlies(Math.max(6, Math.min(16, Math.round((b.w + b.h) / 45))), cx, cy);
+    ensureFlies(Math.round(more * Math.max(6, Math.min(16, Math.round((b.w + b.h) / 45)))), cx, cy);
     for (const f of flies) {
       const a = f.ph + (quiet ? 0 : t * 0.00035 * f.sp), n = quiet ? 0 : Math.sin(t * 0.0009 * f.sp + f.ph * 3) * 0.35;
       const tx = cx + Math.cos(a) * rx * (1 + n * 0.3), ty = cy + Math.sin(a * 1.3) * ry * (1 + n);
@@ -327,11 +485,26 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
         pool = 1;
         for (const p of blobs) p.k = p.k0;
         liquidParts(t, b, quiet, 1.4, parts);
-        field(ctx, parts, 1.5 * grid, b, liquidShade, ringTint(b, t));
+        // v2: a fine grid at every size (a big target's edge was blurry, drawn from 4 px cells),
+        // each droplet fading smoothly to nothing at its reach so that stays cheap; the colour
+        // follows the surface, so each droplet swirls with the film's colours (as in the studies).
+        {
+          const inner = ringTint(b, t);
+          extent = field(ctx, parts, Math.min(2.4, 0.9 + 0.45 * sz), b, liquidV2Shade(b, sz),
+            // At the skin the colour turns with the surface; deeper in, the calm ring colour
+            // (the normal turns fast near a droplet's middle, which showed as specks).
+            (px, py, f, age, nx, ny) => { const sl = Math.hypot(nx, ny); return depth(f, sl) > 3 * sz ? inner(px, py, f) : film(Math.atan2(ny, nx) / (Math.PI * 2) + t * 0.00006 + f * 0.18); },
+            { cut: 0.03, smooth: true, normal: true });
+        }
         break;
       case "fireflies":
         fliesStep(t, b, quiet); drawFlies(t, flies, 1, sz);
         break;
+      case "glints": {
+        fliesStep(t, b, quiet, 1.6);
+        drawGlints(t, b, flies, sz, quiet);
+        break;
+      }
       case "pool": {
         // Fireflies while they travel; once they've arrived, they pool into the liquid.
         const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
@@ -386,6 +559,9 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     for (const p of [...blobs, ...flies, ...rim]) if (placed && Number.isFinite(p.x)) { x0 = Math.min(x0, p.x - m); y0 = Math.min(y0, p.y - m); x1 = Math.max(x1, p.x + m); y1 = Math.max(y1, p.y + m); }
     for (const s of sparks) { x0 = Math.min(x0, s.x - m / 2); y0 = Math.min(y0, s.y - m / 2); x1 = Math.max(x1, s.x + m / 2); }
     for (const d of drops) { x0 = Math.min(x0, d.x - m / 2); x1 = Math.max(x1, d.x + m / 2); y1 = Math.max(y1, d.y + m / 2); }
+    // All of the last frame's field, a little more (it moves), and both ends of a flight.
+    if (extent) { x0 = Math.min(x0, extent.x0 - 8); y0 = Math.min(y0, extent.y0 - 8); x1 = Math.max(x1, extent.x1 + 8); y1 = Math.max(y1, extent.y1 + 8); }
+    if (flight) for (const q of [flight.from, flight.to]) { x0 = Math.min(x0, q.x - 40 * sz); y0 = Math.min(y0, q.y - 50 * sz); x1 = Math.max(x1, q.x + q.w + 40 * sz); y1 = Math.max(y1, q.y + q.h + 64 * sz); }
     return { x: Math.floor(x0), y: Math.floor(y0), w: Math.ceil(x1 - x0), h: Math.ceil(y1 - y0) };
   };
 
@@ -432,7 +608,17 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       const same = (a: CueBox | null, c: CueBox | null) => !!a && !!c && Math.abs(a.x - c.x) < 1 && Math.abs(a.y - c.y) < 1 && Math.abs(a.w - c.w) < 1 && Math.abs(a.h - c.h) < 1;
       if (same(next, box) || (!next && !box)) return;
       if (next) {
-        if (!same(next, last)) { changedAt = win.performance.now() - lostMs; settledAt = Infinity; spawn = 0; }
+        if (!same(next, last)) {
+          changedAt = win.performance.now() - lostMs; settledAt = Infinity; spawn = 0;
+          // The liquid flies from where it is (mid-flight: from where it has got to) to the new box.
+          if (style === "liquid" && placed && last && alpha > 0.1) {
+            const from = flight ? lerpBox(flight.from, flight.to, smooth5((changedAt - flight.start) / flight.dur)) : last;
+            const D = Math.hypot(next.x + next.w / 2 - from.x - from.w / 2, next.y + next.h / 2 - from.y - from.h / 2);
+            flightSide = -flightSide;
+            // A near word, a quick glide; a far one, longer, but never over 0.85 s; the arc grows with the way.
+            flight = { from, to: next, start: changedAt, dur: Math.min(850, 260 + D * 0.85), arc: flightSide * Math.min(46, D * 0.14) };
+          }
+        }
         last = next;
       }
       box = next;

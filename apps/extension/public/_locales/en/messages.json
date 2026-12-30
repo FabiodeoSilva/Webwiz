@@ -43,6 +43,7 @@
   "playtestCue_all": { "message": "All in one" },
   "playtestCue_liquid": { "message": "Iridescent liquid" },
   "playtestCue_fireflies": { "message": "Fireflies" },
+  "playtestCue_glints": { "message": "Glints" },
   "playtestCue_pool": { "message": "Fireflies that pool" },
   "playtestCue_fire": { "message": "Iridescent fire" },
   "playtestCue_drip": { "message": "Dripping" },

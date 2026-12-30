@@ -112,8 +112,9 @@ describe("the grab cue's look is pinned", () => {
   const word = { x: 200, y: 300, w: 60, h: 18 };
   const heading = { x: 100, y: 120, w: 260, h: 40 };
   const expected: Record<string, Record<CueStyle, string>> = {
-    word: { all: "dacdc0eb", liquid: "cf2397d1", fireflies: "14aa2013", pool: "9ab436d1", fire: "7aba5608", drip: "d3025b71" },
-    heading: { all: "f54724fa", liquid: "542cbb37", fireflies: "cfb1ff37", pool: "d015310d", fire: "fe454529", drip: "df3c1703" },
+    // Liquid v2 (2026-12-30) moved every field look: the field's margin now covers its whole surface.
+    word: { all: "e72bad87", liquid: "56890868", fireflies: "14aa2013", glints: "2cdfab57", pool: "6c593c28", fire: "9e7d0a2e", drip: "e44b4cdc" },
+    heading: { all: "637b846b", liquid: "52ca413f", fireflies: "cfb1ff37", glints: "5cec3799", pool: "7583e2e0", fire: "22e16bf0", drip: "98ca8a41" },
   };
   for (const [name, box] of [["word", word], ["heading", heading]] as const) {
     for (const style of CUE_STYLES) {
@@ -181,5 +182,97 @@ describe("the film colour", () => {
     expect(wrong).toEqual([]);
     // Not a number fails as it did before (there's no colour to read), not with a wrong colour.
     for (const h of [NaN, Infinity, -Infinity]) expect(() => film(h)).toThrow();
+  });
+});
+
+describe("liquid v2 (owner, 2026-12-30)", () => {
+  type Img = { width: number; height: number; data: Uint8ClampedArray };
+  /** A cue on canvases that keep what was drawn: the main canvas's place, the field's images and where they went. */
+  const capture = (frames: number, script: (i: number, cue: ReturnType<typeof createCue>) => void) => {
+    const made: { style: Record<string, string>; draws: { x: number; y: number; w: number; h: number }[]; img: Img | null }[] = [];
+    const doc = {
+      createElement: () => {
+        const c = { width: 300, height: 150, className: "", style: {} as Record<string, string>, setAttribute: () => {}, remove: () => {}, draws: [] as { x: number; y: number; w: number; h: number }[], img: null as Img | null, getContext: () => ctx };
+        const ctx = new Proxy({} as Record<string, unknown>, {
+          get(t, p: string) {
+            if (p in t) return t[p];
+            if (p === "createImageData") return (w: number, h: number) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) });
+            if (p === "putImageData") return (img: Img) => { c.img = { ...img, data: img.data.slice() }; };
+            if (p === "drawImage") return (_s: unknown, x: number, y: number, w: number, h: number) => { c.draws.push({ x, y, w, h }); };
+            return () => {};
+          },
+          set(t, p: string, v) { t[p] = v; return true; },
+        });
+        made.push(c);
+        return c;
+      },
+    };
+    let pending: ((t: number) => void) | null = null, now = 1000;
+    const win = { requestAnimationFrame: (f: (t: number) => void) => { pending = f; return 1; }, cancelAnimationFrame: () => {}, performance: { now: () => now }, devicePixelRatio: 2, matchMedia: () => ({ matches: false }) };
+    const root = { ownerDocument: doc, appendChild: () => {} } as unknown as Node & ParentNode;
+    const cue = createCue(root, { style: "liquid", win: win as unknown as Window });
+    const frames_: { region: { x: number; y: number; w: number; h: number }; field: { x: number; y: number; w: number; h: number } | undefined; img: Img | null }[] = [];
+    for (let i = 0; i < frames; i++) {
+      script(i, cue);
+      now += 16.7;
+      const el = made[0]!, f = pending as ((t: number) => void) | null;
+      pending = null;
+      el.draws = [];
+      f?.(now);
+      const m = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(el.style.transform ?? "");
+      frames_.push({ region: { x: Number(m?.[1]), y: Number(m?.[2]), w: parseFloat(el.style.width ?? "0"), h: parseFloat(el.style.height ?? "0") }, field: el.draws.at(-1), img: made[1]?.img ?? null });
+    }
+    cue.destroy();
+    return frames_;
+  };
+
+  it("a single letter's liquid is never cut off by its canvas", () => {
+    const letter = { x: 300, y: 200, w: 7, h: 18 };
+    const out = capture(120, (i, cue) => { if (i === 0) cue.show(letter); });
+    let seen = 0;
+    for (const { region: r, field: d, img } of out) {
+      if (!d || !img) continue;
+      seen++;
+      // Nothing reaches the field's own edge (it was cut there: "the edges are cut off by like mask").
+      let edge = 0;
+      for (let x = 0; x < img.width; x++) edge = Math.max(edge, img.data[x * 4 + 3]!, img.data[((img.height - 1) * img.width + x) * 4 + 3]!);
+      for (let y = 0; y < img.height; y++) edge = Math.max(edge, img.data[y * img.width * 4 + 3]!, img.data[(y * img.width + img.width - 1) * 4 + 3]!);
+      expect(edge).toBe(0);
+      expect(d.x).toBeGreaterThanOrEqual(r.x);
+      expect(d.y).toBeGreaterThanOrEqual(r.y);
+      expect(d.x + d.w).toBeLessThanOrEqual(r.x + r.w);
+      expect(d.y + d.h).toBeLessThanOrEqual(r.y + r.h);
+    }
+    expect(seen).toBeGreaterThan(100);
+  });
+
+  it("a far target is reached by one drop in flight, not a scatter of bubbles", () => {
+    const from = { x: 100, y: 300, w: 60, h: 18 }, to = { x: 760, y: 420, w: 80, h: 18 };
+    const out = capture(140, (i, cue) => { if (i === 0) cue.show(from); if (i === 60) cue.show(to); });
+    const mid = out.slice(66, 100).map((f) => f.field!).filter(Boolean);
+    expect(mid.length).toBeGreaterThan(20);
+    // Mid-flight the liquid is one compact drop, not strung out along the way (the way is 670 px).
+    expect(Math.max(...mid.map((d) => d.w))).toBeLessThan(260);
+    // And it arrives: by the end it sits round the new word.
+    const end = out.at(-1)!.field!;
+    expect(end.x).toBeLessThan(to.x);
+    expect(end.x + end.w).toBeGreaterThan(to.x + to.w);
+  });
+
+  it("a big target's edge is as crisp as a word's: it rises from clear to full within a few pixels", () => {
+    const block = { x: 100, y: 100, w: 420, h: 140 };
+    const out = capture(80, (i, cue) => { if (i === 0) cue.show(block); });
+    const { img, field: d } = out.at(-1)!;
+    const px = d!.w / img!.width; // document px per field cell
+    // Along the row through the block's middle, from the left edge inwards.
+    const row = Math.round((block.y + block.h / 2 - d!.y) / px), alpha = (gx: number) => img!.data[(row * img!.width + gx) * 4 + 3]! / 255;
+    let start = -1, peak = -1;
+    for (let gx = 0; gx < img!.width / 2; gx++) {
+      if (start < 0 && alpha(gx) > 0.08) start = gx;
+      if (start >= 0 && alpha(gx) > 0.5) { peak = gx; break; }
+    }
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(peak).toBeGreaterThanOrEqual(start);
+    expect((peak - start + 1) * px).toBeLessThanOrEqual(4.5);
   });
 });
