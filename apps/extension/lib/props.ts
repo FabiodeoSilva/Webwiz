@@ -408,7 +408,7 @@ export const createProps = (o: PropsOptions) => {
       /** The lab's hinge instrument (physics preview only): how far a hung body has turned from where it first hung, and its stops. */
       const hung = (body: number | null, s: { angle: number } | null) => {
         const h = __PHYSICS_PREVIEW__ && host.physics && body !== null && s ? host.physics.hinge(body) : null;
-        return { swing: h && s ? s.angle - h.angle0 : null, hingeLimit: h?.limit ?? null };
+        return { swing: h && s ? s.angle - h.angle0 : null, hingeLimit: h?.limit ?? null, pivot: h ? { x: h.x, y: h.y } : null };
       };
       return {
       dormancy: host.physics ? (() => { const d = host.physics.dormant(); return { bodies: host.physics.propCount(), dormant: d.reduce((n, i) => n + i.compounds.length, 0), dormantAtoms: host.physics.dormantAtoms(), islands: d.length }; })() : { bodies: 0, dormant: 0, dormantAtoms: 0, islands: 0 },

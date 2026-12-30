@@ -547,3 +547,19 @@ C2 needs the large-page targets measured on the reference machine. The lane make
   - `e2e/strain.spec.ts` (new): on the Toaster fixture, a test-owned heading too heavy to lift strains while E is held, doesn't move, the strain is gone within 300 ms of letting go, and a dismiss restores the page byte for byte.
   - `e2e/dormancy.spec.ts`: its B5b tests now run in the `e2e` project too; the `bake` test runs in `preview` only.
 - **Plants, each caught:** the strain gate put back (the strain test fails: no lift strain); the dormancy gate put back (the dormancy test fails: nothing goes dormant).
+
+## Hanging words go dormant (ADR-030 amended, option A, 2026-12-30)
+
+- **The architect's ruling (#279):** a hinge no longer bars dormancy. A word hanging by its hinge goes dormant once it has slept for `dormantAfterMs`, like any body.
+- **As built (`sim/src/physics/dormancy.ts`):**
+  - `mayRest` no longer checks for a hinge.
+  - Going dormant, the island's record keeps each hinged body's hinge: the atom it holds by (the anchor's matter key) and 24 bytes in a `Float32Array`. Those are the anchor in the body's own frame (px), the angle its stops are measured from, its stop (NaN for none), its strength and a rope's length (NaN for a hinge). The hinge's static anchor goes with the body.
+  - Waking, each body is rebuilt and its hinge re-made from the record (`host.rehang`, `hinges.ts`) before the island's first awake step. It keeps the same pivot, angle, stops and strength. The friction torque is recomputed from the body's mass.
+  - While dormant, `physics.hinge(id)` reads the record, so the word still reports as hinged.
+- **Tests (`sim/test/dormancy-hinges.test.ts`):**
+  - D10: it goes dormant, one body fewer, its atoms where they were, still on its hinge.
+  - D11: it wakes at the same pivot (within 0.5 px) and angle (0.5°), with no pop (D3's bound). Its strength holds and it still stops at 170°.
+  - D12: a word on a hanging word (held level by a stiff hinge) goes dormant with it and wakes after it, bottom up.
+  - D13: reclaimed at a cap, it drops whole with no hinge left.
+  - Planted: waking without re-making the hinge fails D11 and D12.
+- **The lab, Hanging words, check 5:** "Left alone, it goes dormant, and still hangs when Jay comes back". It reads the bodies just before and after it went dormant, and when it wakes, how far its pivot moved and how far it turned. The pivot is the hinge instrument, so it reads only in a preview build. A `p1` build shows "?" for it.

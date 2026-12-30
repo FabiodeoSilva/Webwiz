@@ -33,6 +33,22 @@ describe("the lab's readings for every check (part 2)", () => {
     expect(r.value().hang).toBeCloseTo(1.5, 1);
   });
 
+  it("hinges (ADR-030, amended): the bodies before and after a hanging word goes dormant, and its pivot and turn when it wakes", () => {
+    const r = createReadings();
+    const piece = (t: number, o: { dormant: boolean; angle: number; pivot: { x: number; y: number }; bodies: number }) =>
+      S(t, { x: 0, y: 600 }, { bodies: o.bodies, props: [{ obj: "w1", x: 50, y: 500, angle: o.angle, sleeping: true, dormant: o.dormant, hinged: true, pivot: o.pivot }] });
+    r.push(piece(0, { dormant: false, angle: 1.5, pivot: { x: 20, y: 480 }, bodies: 5 }));
+    r.push(piece(1, { dormant: true, angle: 1.5, pivot: { x: 20, y: 480 }, bodies: 4 }));
+    expect(r.value()).toMatchObject({ hangBodiesBefore: 5, hangBodiesAfter: 4, hangPivot: null, hangAngle: null });
+    r.push(piece(2, { dormant: false, angle: 1.5 + 0.01, pivot: { x: 20.3, y: 480.4 }, bodies: 5 }));
+    expect(r.value().hangPivot).toBeCloseTo(0.5, 6);
+    expect(r.value().hangAngle).toBeCloseTo(0.01, 6);
+    // And the URL keeps them.
+    const back = decodeReadings(encodeReadings(new Map([["hinges", r.value()]]))).get("hinges")!;
+    expect(back).toMatchObject({ hangBodiesBefore: 5, hangBodiesAfter: 4 });
+    expect(back.hangPivot).toBeCloseTo(0.5, 2);
+  });
+
   it("hinges: the widest swing, how long it took to stop, and what came off its hinge", () => {
     const r = createReadings();
     const piece = (t: number, angle: number, sleeping: boolean, hinged = true) =>

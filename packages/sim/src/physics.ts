@@ -135,7 +135,7 @@ export const createPhysics = (opts: PhysicsOptions & { glove?: (host: Host) => G
     /** A loose compound's hinge to the page (B2): its pivot (document px), the atom it holds by, and its strength (kg·px/s). */
     /** `angle0`: the body's angle when it was first pinned; `limit`: how far either way of it the hinge lets it turn, rad (none: free). */
     hinge: (id: number): { x: number; y: number; atom: string; strength: number; rope?: number; angle0: number; limit?: number } | null => {
-      const h = host.hinges.get(id);
+      const h = host.hinges.get(id) ?? host.dormantHinge(id); // dormant, it still hangs (ADR-030, amended)
       return h ? { x: h.x, y: h.y, atom: h.atom, strength: h.strength, angle0: h.angle0, ...(h.rope !== undefined ? { rope: h.rope } : {}), ...(h.limit !== undefined ? { limit: h.limit } : {}) } : null;
     },
     /** Stable-key connections still present in a compound (debug/tests). */
