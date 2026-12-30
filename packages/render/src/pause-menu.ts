@@ -25,6 +25,7 @@ const CSS = `
 .pause button:hover { background: #2d3a4b; }
 .pause button:focus-visible { outline: 2px solid #c4a774; outline-offset: 2px; }
 .pause dl { margin: 0 0 12px; display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
+.pause .build { margin: 12px 0 0; font: 11px/1.2 ui-monospace, monospace; color: #9aa7b4; text-align: center; }
 .pause dd { margin: 0; font-family: ui-monospace, monospace; text-align: right; }
 .pause p { margin: 0 0 12px; }
 .pause label { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; cursor: pointer; }
@@ -57,6 +58,8 @@ export type PauseMenuStrings = {
   claimIntro: string;
   claimYes: string;
   claimNo: string;
+  /** The build's stamp, at the foot of every view: version, preset and commit. */
+  build: string;
   /** What each action does and its keys, in order. */
   bindings: readonly (readonly [action: string, keys: string])[];
 };
@@ -180,7 +183,7 @@ export const createPauseMenu = (screen: ScreenLayer, strings: PauseMenuStrings, 
   views.claim = make("div", "claim");
   views.claim.append(make("p", undefined, strings.claimIntro), button(strings.claimYes, () => actions.claimAnswered(true)), button(strings.claimNo, () => actions.claimAnswered(false)));
 
-  panel.append(title, views.main, views.controls, views.privacy, views.consent, views.claim);
+  panel.append(title, views.main, views.controls, views.privacy, views.consent, views.claim, make("p", "build", strings.build));
   screen.root.append(style, panel);
 
   // Tab stays in the menu: from the last button to the first, and back.

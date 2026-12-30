@@ -43,7 +43,8 @@ button{font:inherit;color:inherit}
 
 /* The room list (draft 1): every room by name, always in view, over the night. */
 .rail{position:fixed;left:0;top:0;bottom:0;width:200px;padding:44px 26px 22px 28px;display:flex;flex-direction:column}
-.lab-mark{font:500 var(--t-small) var(--sans);letter-spacing:.24em;text-transform:uppercase;color:#cfc6b4;margin-bottom:18px}
+.lab-mark{font:500 var(--t-small) var(--sans);letter-spacing:.24em;text-transform:uppercase;color:#cfc6b4;margin-bottom:4px}
+.lab-build{font:400 11px/1.2 var(--mono);color:#a39b8c;margin:0 0 18px}
 .rooms{list-style:none;padding:0}
 .rooms button,.article-link{all:unset;box-sizing:border-box;display:grid;grid-template-columns:28px 1fr 14px;align-items:center;width:100%;height:29px;cursor:pointer}
 .rooms .n{font:400 var(--t-small) ui-monospace,"SF Mono",Menlo,monospace;color:rgba(167,159,144,.6)}
@@ -268,6 +269,7 @@ body.reading{background:#f3f1ec}
 body.reading .rail{background:#f3f1ec;box-shadow:1px 0 0 #d8d4ca}
 body.reading .rooms .name,body.reading .article-link{color:#202122}
 body.reading .lab-mark{color:#54595d}
+body.reading .lab-build{color:#72777d}
 
 /* Quiet (toward draft 1): the section list keeps only the section you're in, until the mouse or
    keyboard focus goes to it. */
