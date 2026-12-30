@@ -21,6 +21,7 @@ import { createLabSettings, pxPerMetreFor } from "../../lib/lab-settings";
 import { ENTRIES, SHEET, settingDefs, shown, type Entry } from "../../lib/lab-catalogue";
 import { archive, createReadings, decodeEarlier, frameCensus, decodeReadings, decodeTargets, decodeTries, encodeEarlier, encodeReadings, encodeTargets, encodeTries, type Box as ReadingBox, type Earlier, type Readings } from "../../lib/lab-readings";
 import { wordsByScript } from "../../lib/script";
+import { buildStampParts } from "../../lib/build-stamp";
 
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const t = (key: string) => browser.i18n.getMessage(key as never) || key;
@@ -80,6 +81,8 @@ const writeUrl = () => {
 document.documentElement.classList.toggle("quiet", settings.value("quiet") === "on");
 
 document.title = t("labTitle");
+// The build's stamp under the lab's name (lib/build-stamp.ts): version, preset, commit.
+get("lab-build").textContent = tn("buildStamp", ...buildStampParts(browser.runtime.getManifest().version));
 for (const [id, key] of [["lab-mark", "labMark"], ["article-link", "labArticleLink"], ["report", "labCopyReport"], ["tab-tests", "labTestSheet"], ["tab-settings", "labSettingsTab"],
   ["view-here", "labThisSection"], ["view-all", "labAllTests"], ["hyp-label", "labHypothesis"], ["method-label", "labMethod"], ["checks-head", "labCheckHead"], ["obs-label", "labObservation"],
   ["pass-label", "labPass"], ["fail-label", "labFail"], ["readings-label", "labReadings"], ["tray-close", "labPutAway"], ["set-legend", "labSetLegend"], ["flags-label", "labFlags"]] as const) get(id).textContent = t(key);

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
+import { execFileSync } from "node:child_process";
 import { defineConfig } from "wxt";
 
 /**
@@ -19,6 +20,20 @@ export const PHYSICS_PRESETS = ["p1", "preview"] as const;
 const preset = process.env["WEBWIZ_PHYSICS"] ?? "p1";
 if (!(PHYSICS_PRESETS as readonly string[]).includes(preset)) throw new Error(`WEBWIZ_PHYSICS must be p1 or preview, not "${preset}"`);
 const preview = preset === "preview";
+
+/**
+ * The commit a build came from, shown in the pause menu and the lab's header (lib/build-stamp.ts):
+ * read from git when the build runs, with "+" for uncommitted changes (as the playtest ZIP's
+ * label), "unknown" outside a checkout. Nothing is fetched.
+ */
+const commit = (() => {
+  try {
+    const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf8" }).trim();
+    return `${git("rev-parse", "--short=7", "HEAD")}${git("status", "--porcelain") ? "+" : ""}`;
+  } catch {
+    return "unknown";
+  }
+})();
 
 /**
  * B4's measurement builds only (`bench:letters`): the drawn-letter load to measure past
@@ -59,7 +74,7 @@ export default defineConfig({
       for (let i = infos.length - 1; i >= 0; i--) if (infos[i]!.name === "options") infos.splice(i, 1);
     },
   },
-  vite: () => ({ define: { __PHYSICS_PREVIEW__: JSON.stringify(preview), __BENCH_CAPACITY__: JSON.stringify(benchCapacity) }, plugins: [labArticle()] }),
+  vite: () => ({ define: { __PHYSICS_PREVIEW__: JSON.stringify(preview), __BENCH_CAPACITY__: JSON.stringify(benchCapacity), __BUILD_COMMIT__: JSON.stringify(commit) }, plugins: [labArticle()] }),
   // The e2e suite builds a second copy with injected latency into its own folder.
   outDir: process.env["WEBWIZ_OUT_DIR"] ?? ".output",
   manifest: {
