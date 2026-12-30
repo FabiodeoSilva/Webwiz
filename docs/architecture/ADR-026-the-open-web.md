@@ -41,6 +41,26 @@ Web Wizard was always meant for the whole internet. The architecture scoped Seas
 - **Images:** a prop's image loads from the site it came from (https only), wherever it travels; under a page's content policy that blocks it, the prop shows its label. Rule 12 changes accordingly.
 - **Fixtures** come only from sites whose content may be redistributed (the repo is public): MDN, Wikimedia sister projects, public-domain government sites, and our own test pages.
 
+### Proposed amendment (architect, 2026-12-30; for the owner at M4 planning)
+
+This comes from the outside reviewer's threat model (`docs/reviews/followup-2026-12-30.md`, §8). Nothing changes before M4 except the `download` fix, which decision 2 already requires.
+
+- **A link isn't safe because it's http(s).** Some links log you out, unsubscribe you or carry a one-time token.
+  - F follows same-site links as now.
+  - A link to another site shows its destination origin first, and the player confirms it with a second F.
+  - Links that look like account actions stay with the native click: logout, unsubscribe, delete or confirm in the path, or token-like query parameters (the list is data).
+  - Never followed: downgrades to http, credentials in the URL, local or private network hosts.
+  - After a redirect, the game is summoned again only where it has permission.
+- **Permissions: per site, not every site.** `activeTab` carries summoning. Travel asks once per origin, on the player's click, with an exact scheme, host and port. This replaces the blanket all-sites permission in decision 3.
+  - The relay is registered only for granted origins.
+  - Revoking a permission mid-play tears the game down there.
+- **Private content is text too.** A page that looks private or signed in gets no scan, no saved props, no ghosts and no diagnostics until the player allows that page. "Never reads form values" alone isn't enough.
+  - Open-web matter is ephemeral by default: no saved items, images or links from other sites until each kind has its own review.
+  - Being allowed to play somewhere isn't permission to store anything from it.
+  - Incognito is off at first.
+- **Images:** an image from another site isn't loaded again away from that site. A prop that travels shows its label.
+- **Tests:** local two-origin fixtures for everything above, a hostile page that mutates the DOM, and revocation during play. Our Web Store disclosure is reviewed before release.
+
 ### Options considered
 
 | Choice | Chosen | Not chosen |
