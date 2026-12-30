@@ -6,9 +6,10 @@
 // up, each body rebuilt at its recorded pose, at rest, only after the bodies it rests on exist,
 // so stacks don't pop. Decisions depend only on sim state, in step counts, never clocks (rule 3);
 // islands are ordered by their lowest matter key (decision 8). Off until the host turns it on.
-import type { Body, Contact, Fixture } from "planck";
+import { Box as BoxShape, type Body, type Contact, type Fixture } from "planck";
 import { FIXED_DT } from "../world.js";
 import { type Compound, type Host, type Pose, type Prop, m, px } from "./host.js";
+import { filterFor } from "./planes.js";
 
 /** ADR-030's settings: how long an island sleeps first, the wake margin, and the dormant-atom cap. */
 export type DormancyOptions = {
@@ -30,7 +31,14 @@ type Sleeper = { compound: Compound; prop: Omit<Prop, "body">; pose: Pose; listI
  */
 type Warm = { a: string; points: { key: number; n: number; t: number }[] };
 /** One dormant island: its compounds without bodies, who rests on whom (matter keys), its contacts' impulses, its box, and when it went dormant (step). */
-export type DormantIsland = { id: number; key: string; sleepers: Sleeper[]; supports: [string, string][]; warm: Map<string, Warm>; box: Box; since: number };
+export type DormantIsland = {
+  id: number; key: string; sleepers: Sleeper[]; supports: [string, string][]; warm: Map<string, Warm>; box: Box; since: number;
+  /**
+   * Triage ruling 1 (F4): a wake that would pass the body cap waits, whole. Meanwhile its recorded
+   * boxes are static solid ground (one static body, in its plane), so nothing falls into it.
+   */
+  ground: Body | null;
+};
 /** What the host sees of an island. */
 export type DormantInfo = { id: number; key: string; compounds: number[]; atoms: number; box: Box; since: number };
 
@@ -77,6 +85,13 @@ export const installDormancy = (host: Host): void => {
       return `${keyOf(c)}#${i}`;
     }
     if (d && typeof d.kind === "string" && typeof d.id === "number" && f.getBody().isStatic()) return `${d.kind}:${d.id}`;
+    // A pocket's edges (ruling 1, F1): by block and edge, so a Back stack's floor contacts warm too.
+    const pk = f.getUserData() as { pocket?: number } | null;
+    if (pk && typeof pk.pocket === "number" && f.getBody().isStatic()) {
+      let i = 0;
+      for (let g = f.getBody().getFixtureList(); g && g !== f; g = g.getNext()) i++;
+      return `pocket:${pk.pocket}#${i}`;
+    }
     return null;
   };
   const pairOf = (c: Contact): { key: string; a: string } | null => {
@@ -216,7 +231,7 @@ export const installDormancy = (host: Host): void => {
     }
     const key = [...keyById.values()].sort()[0]!;
     const id = nextIsland++;
-    host.dormant.set(id, { id, key, sleepers, supports, warm, box, since: host.stepCount });
+    host.dormant.set(id, { id, key, sleepers, supports, warm, box, since: host.stepCount, ground: null });
     host.pieceEvents.push({ kind: "dormant", island: id, ids: [...ids] });
   };
 
@@ -224,6 +239,12 @@ export const installDormancy = (host: Host): void => {
   host.wakeIsland = (id: number): number[] => {
     const island = host.dormant.get(id);
     if (!island) return [];
+    // Never past the body cap, never part of an island (ruling 1, F4): it waits, whole, as ground.
+    if (host.props.size + island.sleepers.length > host.physics.maxDynamicProps) {
+      if (!island.ground) island.ground = groundOf(island);
+      return [];
+    }
+    dropGround(island);
     host.dormant.delete(id);
     const byKey = new Map(island.sleepers.map((s) => [keyOf(s.compound), s] as const));
     const made = new Set<string>(), order: Sleeper[] = [];
@@ -242,18 +263,40 @@ export const installDormancy = (host: Host): void => {
     // stack creeps (about 1 px/s within 10 steps in D3).
     for (const s of [...island.sleepers].sort((a, b) => b.listIndex - a.listIndex)) {
       const c = s.compound;
+      // Its pocket first (ruling 1, F1): a Back island wakes on the same pocket floor.
+      if (s.prop.plane === "back" && s.prop.pocket !== undefined) host.pocketFor(s.prop.pocket);
       c.body = host.world.createBody({ type: "dynamic", position: { x: m(s.pose.x), y: m(s.pose.y) }, angle: s.pose.angle, bullet: false });
       unbulleted.add(c.body);
+      // In its record before its fixtures, so they are built in its own plane, not Play's.
+      host.props.set(c.id, { ...s.prop, body: c.body, mode: "resting" });
       host.buildFixtures(c);
       c.body.setLinearVelocity({ x: 0, y: 0 });
       c.body.setAngularVelocity(0);
       c.body.setAwake(true);
       host.compounds.set(c.id, c);
-      host.props.set(c.id, { ...s.prop, body: c.body, mode: "resting" });
     }
     for (const [k, w] of island.warm) warming.set(k, w);
     host.pieceEvents.push({ kind: "woken", island: id, ids: order.map((s) => s.compound.id) });
     return order.map((s) => s.compound.id);
+  };
+
+  /** A waiting island's ground: each atom's recorded box, static, in the island's plane. */
+  const groundOf = (island: DormantIsland): Body => {
+    const body = host.world.createBody({ type: "static" });
+    for (const s of island.sleepers) {
+      const filter = filterFor(s.prop.plane, false);
+      for (const a of s.compound.atoms) {
+        const b = host.atomBox(s.compound, a);
+        body.createFixture(new BoxShape(m(a.w / 2), m(a.h / 2), { x: m(b.x), y: m(b.y) }, b.angle), {
+          friction: host.physics.friction, filterCategoryBits: filter.categoryBits, filterMaskBits: filter.maskBits, userData: { dormant: island.id },
+        });
+      }
+    }
+    return body;
+  };
+  const dropGround = (island: DormantIsland): void => {
+    if (island.ground) host.world.destroyBody(island.ground);
+    island.ground = null;
   };
 
   /** Woken bodies moving fast, or in his hand, are bullets again; gone ones are forgotten. */
@@ -303,6 +346,11 @@ export const installDormancy = (host: Host): void => {
     }
   };
 
+  /** Islands waiting for room under the body cap (the debug status counts them). */
+  host.wakeDeferred = (): number => [...host.dormant.values()].filter((i) => i.ground).length;
+  /** Every dormant atom's matter: still owned while its body is gone (ruling 1, F3; I1). */
+  host.dormantMatter = () => [...host.dormant.values()].flatMap((i) => i.sleepers.map((s) => s.compound.atoms));
+
   /** Atoms held dormant now (the dormant-atom cap). */
   host.dormantAtoms = (): number => {
     let n = 0;
@@ -326,6 +374,7 @@ export const installDormancy = (host: Host): void => {
   host.dropDormant = (id: number): number[] => {
     const island = host.dormant.get(id);
     if (!island) return [];
+    dropGround(island);
     host.dormant.delete(id);
     return island.sleepers.map((s) => s.compound.id);
   };
@@ -364,12 +413,15 @@ export const installDormancy = (host: Host): void => {
       island.sleepers.splice(i, 1);
       island.supports = island.supports.filter(([a, b]) => a !== key && b !== key);
       for (const k of [...island.warm.keys()]) if (k.split("|").some((side) => side.startsWith(`${key}#`))) island.warm.delete(k);
+      dropGround(island);
       if (island.sleepers.length === 0) host.dormant.delete(island.id);
       host.compounds.delete(id);
       return true;
     }
     return false;
   };
+  host.dormantProps = (): { prop: Omit<Prop, "body">; pose: Pose }[] =>
+    [...host.dormant.values()].flatMap((i) => i.sleepers.map((s) => ({ prop: s.prop, pose: s.pose })));
   host.dormantCompounds = (): { compound: Compound; pose: Pose }[] =>
     [...host.dormant.values()].flatMap((i) => i.sleepers.map((s) => ({ compound: s.compound, pose: s.pose })));
 

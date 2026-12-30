@@ -60,6 +60,12 @@ Target size: ≤ 64 bytes per atom plus 32 per body, in typed arrays with no per
 
 The whole island wakes, bottom-up in support order. Bodies are rebuilt at the recorded poses with zero velocity, and every touching pair starts with zero penetration. Each body is created only after the bodies it rests on exist, so stacks don't pop.
 
+*Amended (architect, 2026-12-30, physics-audit triage ruling 1): dormancy keeps identity.*
+
+- Dormant matter still owns its source. Admission checks active and dormant matter together (I1), so nothing new takes a dormant atom's key or source interval until it is restored.
+- A body's plane and its Back pocket are part of the record. A pocket that dormant Back matter rests in stays while it is dormant, and waking rebuilds the pocket, then each body's record, then its fixtures in that plane, before the first awake step.
+- Waking never passes the body cap and never wakes part of an island. An island that doesn't fit stays dormant, whole; meanwhile its recorded boxes are static solid ground in its plane, so nothing falls into it. The debug status counts these islands (`wakeDeferred`). Nothing is reclaimed to make room for a wake.
+
 *Amended (2026-12-29):* a hinged body is rebuilt, then its hinge is re-made at the recorded anchor, reference angle, limits and strength before the island's first awake step. It wakes hanging from the same point, at the same angle. If L7 reconciliation can't resolve the anchor's matter key, the word restores, as it would awake.
 
 **7. Restoration is unchanged.** Dismissing, leaving the page and an incompatible layout restore dormant matter exactly as they restore active matter. The no-trap invariant (I6) is checked against the island's box.
@@ -88,6 +94,9 @@ The whole island wakes, bottom-up in support order. Bodies are rebuilt at the re
 - **D10** *(2026-12-29)* A hanging word left alone goes dormant within `dormantAfterMs` of its swing stopping: the body count drops by its bodies, and the drawn atoms are unchanged.
 - **D11** *(2026-12-29)* Waking a hanging word: same pivot (within 0.5 px), same angle (within 0.5°), and no pop (the D3 bound). The ±170° stop still holds after waking, and its strength is unchanged.
 - **D12** *(2026-12-29)* A word resting on a hanging word goes dormant and wakes with it, in support order.
+- **D3/PL9** *(2026-12-30)* A Back island wakes with its pocket and filters before solving: no pop, still in Back, on the same pocket floor.
+- **I1** *(2026-12-30)* A dormant atom owns its source interval until restored: the same key, another key on the same span and an overlapping span are all refused.
+- **I7** *(2026-12-30)* A waking island at the full body cap is atomic: it stays dormant, whole, and is counted as deferred.
 - **D13** *(2026-12-29)* At either cap, a dormant hanging word is reclaimed like any dormant island (rule 5), and restores whole.
 
 ## Consequences

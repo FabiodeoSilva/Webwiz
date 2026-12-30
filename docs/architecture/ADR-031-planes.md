@@ -42,6 +42,11 @@ Near and Far are depth slots, not specific arms. When Jay turns around, the limb
 
 A transition moves ownership nowhere: the matter key and the ledger stay put, and only the plane changes (I1, I3).
 
+*Amended (architect, 2026-12-30, physics-audit triage rulings 2 and 3):*
+
+- **Fall through is resolved at the moment of crossing.** The step that carries a piece across the line moves it to Back, and the rest of that step's motion happens in Back: whatever of it passes the pocket's floor or walls is taken back, with the speed into them. A throw at the speed cap lands on the pocket floor on its entry tick.
+- **A release waits until there's room.** A release into Play inside matter, static (the Level's walls) or dynamic, stays in Near. It is let go at the nearest clear spot within one prop size along the throw, then upward. With none, the release is refused: the prop stays in his hand and Jay strains. No teleport, no solver ejection. The game checks before asking the room, and again when the room confirms.
+
 **4. What the planes change:**
 
 - Jay's body becomes parts: torso and head in Play, limbs in Near and Far. ADR-029's kinematic body is the Play part. The limbs are kinematic too, posed by his animation, so they never push his torso.
@@ -88,6 +93,8 @@ Only dynamic bodies feel ground. Jay's limbs and held items are kinematic and po
 - **PL6** A word falls through a hole it fits: it goes to Back, rests on Back matter, and is drawn only through holes. One too big rests on the hole's edge in Play.
 - **PL7** Knocked toward the camera: the piece passes in front of Jay without touching him, and settles back into Play only where its spot is clear.
 - **PL8** Dismissing with matter in Back or Fore restores the page byte-identical (I9).
+- **PL2** *(2026-12-30)* A release into a Play wall waits in Near: let go at the nearest clear spot along the throw, or refused and kept in hand.
+- **PL6** *(2026-12-30)* A one-line pocket catches a capped fall on its entry tick (seeds 1 to 32): in Back, never past the floor by more than the contact skin.
 - **PL9** I12: every simulated body is in exactly one plane after every fuzzer step.
 - **Removed:** no reference to `leftHands` remains, and no collision check reads `mode === "carried"`.
 

@@ -327,7 +327,9 @@ export type Host = {
   fixtureBody: (id: number) => boolean;
   fixtureAt: (id: number, x: number, y: number, slack?: number) => boolean | null;
   carry: (id: number, x: number, y: number, angle?: number) => void;
-  throwProp: (id: number, vx: number, vy: number) => void;
+  throwProp: (id: number, vx: number, vy: number) => boolean;
+  mayRelease: (id: number, vx: number, vy: number) => boolean;
+  releaseSpot: (prop: Prop, vx: number, vy: number) => { x: number; y: number } | null;
   placeProp: (id: number, x: number, y: number, angle?: number) => void;
   removeProp: (id: number) => void;
   reattach: (id: number) => boolean;
@@ -362,6 +364,13 @@ export type Host = {
   wakeIn: (box: { x: number; y: number; w: number; h: number }) => number[];
   restIslands: () => void;
   dormantAtoms: () => number;
+  /** Islands whose wake waits for room under the body cap, held as static ground (triage ruling 1). */
+  wakeDeferred: () => number;
+  /** Dormant matter, which still owns its source (I1). */
+  dormantMatter: () => PropMatter[][];
+  dormantProps: () => { prop: Omit<Prop, "body">; pose: Pose }[];
+  /** A block's Back pocket, made if it isn't there. */
+  pocketFor: (blockId: number) => Body;
   dormantReclaimOrder: () => number[];
   dropDormant: (id: number) => number[];
   dormantInfo: () => DormantInfo[];
