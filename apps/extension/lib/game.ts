@@ -399,6 +399,23 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
           if (menu.view() === null && bagState === "closed" && !claiming) play.unpause();
         }
       },
+      // R1: this namespace can't take more operations (the worker failed them, or a gap).
+      // The claim is renewed through game.resume, now: a fresh namespace, which reads the
+      // Store; the hand shows what's saved, and the player hears of it. Refused: the
+      // game ended or moved meanwhile, so this one tears down, as on a restore.
+      suspended: () => {
+        if (gone) return;
+        void ask({ v: 1, t: "game.resume", page, at: performance.timeOrigin + performance.now() }).then((reply) => {
+          if (gone) return;
+          if (!isRes(reply, isArrivalOrNull) || !reply.ok || reply.data === null) {
+            teardown();
+            return;
+          }
+          session.setNamespace(reply.data.ns);
+          props.reconcile(reply.data.held);
+          targeting.notice(message("toastStoreRecovered"), TOAST_MS);
+        });
+      },
     });
     disposables.add(() => session.dispose());
     const store = session.authority;
@@ -524,7 +541,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       heldLink: () => props.heldLink(),
       linkUsed: async (linkText, held) => {
         // What's in hand is written before the worker hears of the link (one queue).
-        await session.idle();
+        // A session disposed meanwhile (teardown) stops the travel: nothing is sent after.
+        if ((await session.idle()) === "cancelled") return false;
         const reply = await ask({ v: 1, t: "game.linkUsed", linkText, held });
         return isRes(reply, isNull) && reply.ok;
       },
