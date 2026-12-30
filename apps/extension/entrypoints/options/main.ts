@@ -415,6 +415,9 @@ const readingText = (id: ReadingId, r: Readings, of: Group | null = null): strin
     case "moved": return `${metres(g ? g.moved : r.moved)} ${unitM}`;
     case "strained": return String(r.strained);
     case "pieces": return g ? (g.touched || g.pieces > 0 ? String(g.pieces) : null) : null;
+    case "carrySpeed": return r.carrySpeed > 0 ? `${ms(r.carrySpeed)}${r.carryKg === null ? "" : ` (${tn("labCarryKg", Math.round(r.carryKg))})`}` : null;
+    case "carryJump": return r.carryJump === null ? null : `${metres(r.carryJump)} ${unitM}`;
+    case "hitFreed": return g && g.hitFreed !== null ? String(g.hitFreed) : null;
     case "split": {
       const sp = g?.split;
       return sp ? tn("labSplitAt", Math.round(sp.at * 100), Math.round(Math.min(1, Math.max(0, sp.boot)) * 100)) : null;
@@ -1217,7 +1220,7 @@ const sample = (now: number) => {
     // stopped time adds nothing); the props ride on the step the frame shows.
     const rec = recorders.get(hereSection().id)!, steps = current.labTrace?.() ?? [];
     const loose = s.props.props.flatMap((q) => q.at ? [{ obj: String(q.obj), x: q.at.x, y: q.at.y, angle: q.angle ?? 0, sleeping: q.sleeping, dormant: q.dormant, hinged: q.hinged,
-      swing: q.swing, piece: q.atoms > 0, script: q.script, chars: q.chars, carried: q.phase === "carried", ox: originOf(String(q.obj), q.at.x),
+      swing: q.swing, piece: q.atoms > 0, script: q.script, chars: q.chars, carried: q.phase === "carried", thrown: q.phase === "throwing", ox: originOf(String(q.obj), q.at.x),
       ...(q.v ? { speed: Math.hypot(q.v.x, q.v.y) } : {}) }] : []);
     for (const [n, j] of steps.entries()) {
       const shown = n === steps.length - 1;
