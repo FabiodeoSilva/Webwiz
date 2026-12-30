@@ -47,6 +47,10 @@
   "playtestCue_pool": { "message": "Fireflies that pool" },
   "playtestCue_fire": { "message": "Iridescent fire" },
   "playtestCue_drip": { "message": "Dripping" },
+  "playtestCue_bubble": { "message": "Bubble" },
+  "playtestCue_clouds": { "message": "Clouds" },
+  "playtestCue_confetti": { "message": "Confetti" },
+  "playtestCue_gems": { "message": "Gems" },
   "tuningTitle": {
     "message": "Tuning (S1 playtest)",
     "description": "S1 playtest build only: the tuning panel."
