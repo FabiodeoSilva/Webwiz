@@ -247,6 +247,8 @@ export type World = {
    * stays the controller's (Tuning.gravity and the fall multiplier).
    */
   field?: { ax: number; ay: number };
+  /** What he holds, kg (ADR-029 point 10), set by the caller before each step: 0 or absent when his hands are empty or letting go. */
+  heldKg?: number;
 };
 
 /**
@@ -386,6 +388,22 @@ const aheadOf = (world: World, hold: Pick<PushHold, "id" | "fixture" | "dir">): 
   return hold.dir > 0 ? first[0] - (w.x + w.w) : w.x - last[0];
 };
 
+/**
+ * What carrying `heldKg` leaves of his run speed and jump height (ADR-029 point 10): nothing
+ * changes up to pushMassKg; from there to the carry limit (strainFactor × pushMassKg) both fall
+ * linearly to their floors, and stay there.
+ */
+export const carryFactors = (heldKg: number, m: JayMatter | undefined): { run: number; jump: number } => {
+  const u = carryLoad(heldKg, m);
+  return m && u > 0 ? { run: 1 - u * (1 - m.carryRunFloor), jump: 1 - u * (1 - m.carryJumpFloor) } : { run: 1, jump: 1 };
+};
+/** How far `heldKg` is from pushMassKg (0) to the carry limit (1), clamped: the load his lean shows. */
+export const carryLoad = (heldKg: number, m: JayMatter | undefined): number => {
+  if (!m || !(heldKg > m.pushMassKg)) return 0;
+  const limit = m.strainFactor * m.pushMassKg;
+  return limit > m.pushMassKg ? clamp((heldKg - m.pushMassKg) / (limit - m.pushMassKg), 0, 1) : 1;
+};
+
 const meetMatter = (world: World, events: StepEvent[]): void => {
   const m = world.matter;
   if (!m) return;
@@ -438,8 +456,9 @@ const meetMatter = (world: World, events: StepEvent[]): void => {
   world.straining = [...straining].map(([key, left]) => ({ key, left }));
 };
 
-/** His load this step, from the support the controller found last step; null when he isn't on a prop. */
-export const loadOf = (world: World, massKg: number): JayLoad | null => {
+/** His load this step (his mass and what he holds), from the support the controller found last step; null when he isn't on a prop. */
+export const loadOf = (world: World, jayKg: number): JayLoad | null => {
+  const massKg = jayKg + (world.heldKg ?? 0); // he and what he holds (ADR-029 point 10)
   const ground = groundOf(world.wizard);
   const w = world.wizard;
   if (ground?.kind === "platform" || ground?.kind === "solid") return { massKg, page: { x0: w.x, x1: w.x + w.w, y: w.y + w.h } };
@@ -853,11 +872,14 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
     w.coyote = 0;
   };
   if (crouchPressed && w.contact.kind === "ground" && !wantJump) dropThrough(w.contact.surface);
+  // What he carries (ADR-029 point 10): his run, and his jump's height (a rise goes as v², so its speed as the root).
+  const carry = carryFactors(world.heldKg ?? 0, world.matter);
+  const lift = Math.sqrt(carry.jump);
   if (wantJump) {
     const jump = () => {
       const ground = groundOf(w);
       const under = ground?.kind === "prop" ? surfaceOf(world, ground.id, ground.fixture) : undefined;
-      w.vy = held.jump ? -t.jumpSpeed : -t.jumpSpeed * t.jumpCut; // a buffered press already released jumps low
+      w.vy = (held.jump ? -t.jumpSpeed : -t.jumpSpeed * t.jumpCut) * lift; // a buffered press already released jumps low
       // He stands up to jump; a sprint (or a slide) carries into the air as a sprint (B4).
       if (w.posture === "crouch") setPosture(world, "stand");
       w.locomotion = w.locomotion === "walk" ? "walk" : "sprint";
@@ -875,7 +897,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
       const side = w.contact.kind === "wall" ? w.contact.side : w.lastWall;
       const angle = (t.wallJumpAngle * Math.PI) / 180;
       w.vx = -side * t.wallJumpSpeed * Math.cos(angle);
-      w.vy = -t.wallJumpSpeed * Math.sin(angle) * (held.jump ? 1 : t.jumpCut);
+      w.vy = -t.wallJumpSpeed * Math.sin(angle) * (held.jump ? 1 : t.jumpCut) * lift;
       w.facing = side === 1 ? -1 : 1;
       w.contact = AIR;
       w.lastWall = side;
@@ -906,7 +928,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
     w.runHeld += dt;
     const ramp = t.runRampTime > 0 ? Math.min(1, w.runHeld / t.runRampTime) : 1;
     const top =
-      w.posture === "crouch" ? t.crouchSpeed : w.locomotion === "sprint" ? t.sprintSpeed : t.walkSpeed + (t.runSpeed - t.walkSpeed) * ramp;
+      carry.run * (w.posture === "crouch" ? t.crouchSpeed : w.locomotion === "sprint" ? t.sprintSpeed : t.walkSpeed + (t.runSpeed - t.walkSpeed) * ramp);
     w.vx = approach(w.vx, held.x * top, (grounded ? t.groundAccel : t.airAccel) * dt);
     w.facing = held.x;
   } else if (grounded) {

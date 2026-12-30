@@ -123,6 +123,10 @@ export const groupAttachment = (atoms: readonly AttachedEnd[], i: number): { str
 };
 
 /** The weaker end limits a heterogeneous bond. Homogeneous P1/P2 is unchanged. */
+/** A throw's share of the launch speed for a prop of `massKg` (ADR-029 point 10): full up to `fullSpeedKg`, then equal energy. */
+export const throwFactor = (massKg: number, fullSpeedKg: number): number =>
+  Number.isFinite(massKg) && massKg > 0 ? Math.min(1, Math.sqrt(fullSpeedKg / massKg)) : 0;
+
 export const bondMass = (a: MatterBondEnd, b: MatterBondEnd): number =>
   Math.max(Math.min(a.mass, b.mass), Math.min(a.material.bondFloorKg, b.material.bondFloorKg));
 

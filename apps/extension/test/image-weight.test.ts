@@ -5,8 +5,11 @@ import { LocalRoomAuthority, withLatency, type Item } from "@webwiz/protocol";
 import { createDocumentLayer } from "@webwiz/render";
 import { buildLevel, createWorld } from "@webwiz/sim";
 import { createProps } from "../lib/props";
-import { imageLiftable, imageMassKg, imageThrowFactor } from "../lib/image-weight";
+import { THROW } from "@webwiz/content";
+import { throwFactor } from "@webwiz/sim";
+import { imageLiftable, imageMassKg } from "../lib/image-weight";
 import { expectNoHoleRules } from "./support/hole-rules";
+const imageThrowFactor = (kg: number) => throwFactor(kg, THROW.fullSpeedKg);
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {

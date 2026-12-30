@@ -186,6 +186,40 @@ describe("Jay in the world", () => {
     expect(hard.end.pose.pelvis[1]).toBeCloseTo(settle({}, 61).pose.pelvis[1], 2);
   });
 
+  it("pushing, he leans into it, not back: his speed flickers every other step against what he pushes (the owner's zombie lean)", () => {
+    const lean = (vxs: readonly number[], i: Partial<JayInput> = {}) => {
+      const d = createJayDriver(movement, speeds);
+      let f = d.step({ ...still, ...i, vx: vxs[0]! }, 1 / 60);
+      for (const vx of vxs) f = d.step({ ...still, ...i, vx }, 1 / 60);
+      return f;
+    };
+    // At the game's ground acceleration (2,400 px/s², 40 px/s a frame): from rest, and down from 440.
+    // Into a body that holds him to 60 px/s, the solver touching it only in the steps he moves.
+    const flicker = [...Array(40).fill(300), ...Array(60).fill(0).map((_, k) => (k % 2 ? 60 : 300))];
+    expect(lean(flicker).lean, "read as braking, it leaned him back").toBeLessThan(-0.05);
+    const pushing = lean(flicker, { pushing: true });
+    expect(pushing.lean).toBeGreaterThan(0.12);
+    expect(pushing.lean).toBeLessThanOrEqual(0.22);
+    // Against one he can't move at all (a strain), the same.
+    expect(lean([...Array(40).fill(300), ...Array(60).fill(0).map((_, k) => (k % 2 ? 0 : 300))], { pushing: true }).lean).toBeGreaterThan(0.12);
+    // In the air or on a wall, no push lean.
+    expect(Math.abs(lean(Array(60).fill(0), { pushing: true, contact: "wall" }).lean)).toBeLessThan(0.002);
+  });
+
+  it("carrying at his limit, he leans into the load as into a push; with a light word, not at all (ADR-029 point 10)", () => {
+    const lean = (i: Partial<JayInput>) => {
+      const d = createJayDriver(movement, speeds);
+      let f = d.step({ ...still, ...i, vx: 0 }, 1 / 60);
+      for (let k = 0; k < 60; k++) f = d.step({ ...still, ...i, vx: 0 }, 1 / 60);
+      return f.lean;
+    };
+    expect(lean({ carrying: true, load: 1 })).toBeCloseTo(lean({ pushing: true }), 6);
+    expect(lean({ carrying: true, load: 0.5 })).toBeGreaterThan(0.05);
+    expect(lean({ carrying: true, load: 0.5 })).toBeLessThan(lean({ carrying: true, load: 1 }));
+    expect(Math.abs(lean({ carrying: true, load: 0 }))).toBeLessThan(0.002);
+    expect(Math.abs(lean({ carrying: true, load: 1, contact: "wall" }))).toBeLessThan(0.002);
+  });
+
   it("leans into a start and back from a stop", () => {
     const lean = (vxs: readonly number[], i: Partial<JayInput> = {}) => {
       const d = createJayDriver(movement, speeds);
