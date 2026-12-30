@@ -183,18 +183,37 @@ export const groupLines = (fragments: readonly Fragment[]): Line[] => {
 // A number per element, kept across rescans and shared by every scanner (the article's
 // and the rest's): a solid's or rule's `source`, so a ledge follows its element through
 // a reflow and not a stranger in its place (B2-05).
-const sourceIds = new WeakMap<Element, number>();
+// The number-to-element map holds weak references only, and a full scan prunes the
+// ones whose element is gone (R4; external review 2026-12-30, finding 9); teardown
+// resets both maps.
+let sourceIds = new WeakMap<Element, number>();
 const sourceEls = new Map<number, WeakRef<Element>>();
 let nextSource = 1;
 export const sourceOf = (el: Element | undefined): number | undefined => {
   if (!el) return undefined;
   let id = sourceIds.get(el);
-  if (id === undefined) {
-    sourceIds.set(el, (id = nextSource++));
-    sourceEls.set(id, new WeakRef(el));
-  }
+  if (id === undefined) sourceIds.set(el, (id = nextSource++));
+  if (sourceEls.get(id)?.deref() !== el) sourceEls.set(id, new WeakRef(el)); // new, or back after a prune
   return id;
 };
+/** Drops the references to elements collected or out of the document. Returns how many went. */
+export const pruneSources = (): number => {
+  let dropped = 0;
+  for (const [id, ref] of sourceEls) {
+    if (ref.deref()?.isConnected) continue;
+    sourceEls.delete(id);
+    dropped++;
+  }
+  return dropped;
+};
+/** Forgets every source number (teardown): the next game numbers from 1. */
+export const resetSources = (): void => {
+  sourceIds = new WeakMap();
+  sourceEls.clear();
+  nextSource = 1;
+};
+/** How many references are kept (tests). */
+export const sourceCount = (): number => sourceEls.size;
 /** The element a `source` number was given to, while it lives (P2 A3: a solid's element, from the level). */
 export const elementOfSource = (id: number): Element | undefined => {
   const el = sourceEls.get(id)?.deref();
@@ -786,6 +805,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
   let maxStepMs = 0;
 
   const startMeasuring = () => {
+    pruned = false;
     solidElements = null;
     boxElements = null;
     boxWalk = null;
@@ -945,6 +965,8 @@ export const createScanner = (o: ScannerOptions): Scanner => {
     return Number.isFinite(size) && size > 0 ? size : 14;
   };
 
+  /** This full scan's dead source references are pruned (once, when it finishes). */
+  let pruned = false;
   const finished = () => normalizer.done && queue !== null && queue.length === 0 && job === null;
 
   // Planning each frame (ruling 4 on the week 2 report; ruling 2 on the week 3
@@ -1002,7 +1024,12 @@ export const createScanner = (o: ScannerOptions): Scanner => {
       spikeMs *= 0.9; // a spike fades over a few dozen frames
       pauseMs = Math.max(2.5, pauseMs * 0.999); // over a few thousand
       maxStepMs = Math.max(maxStepMs, o.now() - start);
-      return finished();
+      const done = finished();
+      if (done && !pruned) {
+        pruned = true;
+        pruneSources(); // once per full scan (R4)
+      }
+      return done;
     },
     levelInput: () => {
       const lines = (candidates ?? []).flatMap((b) => platforms.get(b.index) ?? []);

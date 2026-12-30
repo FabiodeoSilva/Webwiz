@@ -14,7 +14,7 @@
 // Following a link (F on a touched page link, V or a click on a link prop; Section 7.3)
 // sends game.linkUsed with the item in hand and navigates after the worker's
 // acknowledgment; game.ready's reply hands that item to the next page's game.
-import { boxOf, contentRoot, isEligiblePage, isSpecialPage, readPageIdentity, ruleBox, skinOf, specialPageOf } from "@webwiz/adapters";
+import { boxOf, contentRoot, isEligiblePage, isSpecialPage, readPageIdentity, resetSources, ruleBox, skinOf, specialPageOf } from "@webwiz/adapters";
 import { CLASSIFIER_RULES, CLOSED_SPECIAL_PAGES, DEFAULT_BINDINGS, LETTER_PIECE_PHYSICS, DEFAULT_PROP_PHYSICS, DEFAULT_TUNING, type Tuning } from "@webwiz/content";
 import { browserOf, createGhostRecorder, osOf, scrubCrash } from "@webwiz/effects";
 import { createBridge, createDisposables, type Bridge, type RuntimeLike } from "@webwiz/platform";
@@ -200,6 +200,8 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
   if (!bridge.alive()) return "orphaned";
 
   const disposables = createDisposables();
+  // Registered first, so it runs last: no source number outlives the game (R4, finding 9).
+  disposables.add(() => resetSources());
   const teardown = () => disposables.disposeAll();
   // Read now: once the extension is updated, its APIs (i18n included) stop answering.
   const updatedText = message("toastUpdated");
