@@ -23,6 +23,8 @@ export type Sample = {
   live?: number;
   /** The game's own cost of this frame, ms. */
   frameMs?: number;
+  /** The game's bodies now (dormant matter has none). */
+  bodies?: number;
   /** The solver now (physics preview): bodies awake and asleep, contacts, touching contacts and joints. */
   census?: Census | null;
 };
@@ -48,6 +50,8 @@ export const frameCensus = (solver: { awake: number; asleep: number; contacts: n
  * it, kg·px/s (physics preview).
  */
 export type SampleProp = { obj: string; x: number; y: number; angle?: number; sleeping?: boolean; dormant?: boolean; hinged?: boolean; swing?: number | null;
+  /** Its hinge's pivot, document px (physics preview: the lab's hinge instrument). */
+  pivot?: { x: number; y: number } | null;
   piece?: boolean; script?: Script; chars?: number; carried?: boolean; from?: string; mass?: number | null; struck?: number | null;
   /** Where the lab first saw it, in any room, document px (its own room is the one that holds this). */
   ox?: number;
@@ -122,6 +126,12 @@ export type Readings = {
   settle: number | null;
   /** Pieces that came off their hinge. */
   unhooked: number;
+  /** ADR-030 (amended 2026-12-29): the game's bodies just before and just after the last hanging word went dormant. */
+  hangBodiesBefore: number | null;
+  hangBodiesAfter: number | null;
+  /** When it woke, still hanging: how far its pivot moved, px, and how far it turned, rad, from where it went dormant. */
+  hangPivot: number | null;
+  hangAngle: number | null;
   /** The most pieces freed in the half second after a landing. */
   landingFreed: number | null;
   /** The farthest any prop moved from where it was first seen, px. */
@@ -208,6 +218,9 @@ export const createReadings = (section: Section = {}) => {
   const foreign = new Set<string>(); // came from another room: not this room's reading
   const swinging = new Map<string, number>(); // a hinged piece's first move, s
   const wasHinged = new Set<string>();
+  /** A hanging word gone dormant: where its pivot was and its angle then. */
+  const hungDormant = new Map<string, { pivot: { x: number; y: number } | null; angle: number | null }>();
+  let lastBodies: number | null = null;
   const counted = new Set<string>(); // pieces counted by script
   const looseSince = new Map<string, number>(); // a loose piece's first sighting, s (until it goes dormant)
   const held = new Set<string>(); // carried in the last sample
@@ -225,7 +238,7 @@ export const createReadings = (section: Section = {}) => {
   let shove: { since: number; sum: number; n: number; jitter: number; vx: number | null } | null = null;
   let v: Readings;
   const blank = (): Readings => ({ speed: 0, topSpeed: 0, pushSpeed: null, pushJitter: null, jump: null, jumps: 0, airJump: null, airEarly: 0, fall: null, landing: null, pieceSpeed: 0, pieceMass: null, pieceStruck: null,
-    freed: 0, refused: 0, fpsLow: null, crouchH: null, wallSlide: 0, wallKick: null, hang: null, swing: 0, settle: null, unhooked: 0, landingFreed: null, moved: 0,
+    freed: 0, refused: 0, fpsLow: null, crouchH: null, wallSlide: 0, wallKick: null, hang: null, swing: 0, settle: null, unhooked: 0, hangBodiesBefore: null, hangBodiesAfter: null, hangPivot: null, hangAngle: null, landingFreed: null, moved: 0,
     strained: 0, dropFreed: null, dormantN: 0, dormantMean: null, dormantMax: null, peakBodies: 0, peakAsleep: 0, peakLive: 0, frameMs: 0, worst: null,
     targets: {}, words: section.words ? { ...section.words } : null, scripts: noScripts(), tries: noTries(), jumpTrace: [],
     carrySpeed: 0, carryJump: null, carryKg: null });
@@ -387,6 +400,17 @@ export const createReadings = (section: Section = {}) => {
         if (p.sleeping === false && !swinging.has(p.obj)) swinging.set(p.obj, s.t);
         if (p.sleeping === true && swinging.has(p.obj)) { v.settle = s.t - swinging.get(p.obj)!; swinging.delete(p.obj); }
       } else if (p.hinged === false && wasHinged.has(p.obj)) { wasHinged.delete(p.obj); swinging.delete(p.obj); v.unhooked++; }
+      // Left alone, a hanging word goes dormant (its body goes), and wakes still hanging where it was.
+      if (p.hinged && p.dormant && !hungDormant.has(p.obj)) {
+        hungDormant.set(p.obj, { pivot: p.pivot ? { ...p.pivot } : null, angle: p.angle ?? null });
+        v.hangBodiesBefore = lastBodies;
+        v.hangBodiesAfter = s.bodies ?? null;
+      } else if (p.hinged && p.dormant === false && hungDormant.has(p.obj)) {
+        const was = hungDormant.get(p.obj)!;
+        hungDormant.delete(p.obj);
+        v.hangPivot = was.pivot && p.pivot ? Math.hypot(p.pivot.x - was.pivot.x, p.pivot.y - was.pivot.y) : null;
+        v.hangAngle = was.angle !== null && p.angle !== undefined ? Math.abs(p.angle - was.angle) : null;
+      } else if (p.hinged === false) hungDormant.delete(p.obj);
       if (p.piece && p.script && p.script !== "other" && !counted.has(p.obj)) {
         counted.add(p.obj);
         const c = v.scripts[p.script];
@@ -429,6 +453,7 @@ export const createReadings = (section: Section = {}) => {
       if (s.t - th.t > THROW_S) throws.delete(obj);
     }
     if (s.props.length) { held.clear(); for (const p of s.props) if (p.carried) held.add(p.obj); }
+    if (s.bodies !== undefined) lastBodies = s.bodies;
     last = s;
   };
 
@@ -453,9 +478,9 @@ export const createReadings = (section: Section = {}) => {
       history = [];
       air = null;
       pieces.clear();
-      firstSeen.clear(); fromOf.clear(); foreign.clear(); wentHome.clear(); swinging.clear(); wasHinged.clear(); counted.clear(); looseSince.clear(); held.clear();
+      firstSeen.clear(); fromOf.clear(); foreign.clear(); wentHome.clear(); swinging.clear(); wasHinged.clear(); hungDormant.clear(); counted.clear(); looseSince.clear(); held.clear();
       throws.clear(); carrySince = null;
-      kick = null; hangFrom = null; landed = null; drop = null; dormantSum = 0; wasStraining = false; seenCensus = null;
+      kick = null; hangFrom = null; landed = null; drop = null; dormantSum = 0; wasStraining = false; seenCensus = null; lastBodies = null;
     },
   };
 };
@@ -478,16 +503,20 @@ const FIELDS = ["topSpeed", "jump", "jumps", "fall", "landing", "pieceSpeed", "f
   // Push readings (ADR-029 decision 6, amended).
   "pushSpeed", "pushJitter",
   // Heavy E (ADR-029 point 10): an older URL without these still reads, with them unmeasured.
-  "carrySpeed", "carryJump", "carryKg"] as const;
+  "carrySpeed", "carryJump", "carryKg",
+  // Hanging words going dormant (ADR-030, amended 2026-12-29).
+  "hangBodiesBefore", "hangBodiesAfter", "hangPivot", "hangAngle"] as const;
 const NULLABLE = new Set<string>(["jump", "fall", "landing", "fpsLow", "crouchH", "wallKick", "hang", "settle", "landingFreed", "latinMin", "arabicMin", "cjkMin",
   "airJump", "pieceMass", "pieceStruck", "dropFreed", "dormantMean", "dormantMax", "worstBodies", "worstAwake", "worstAsleep", "worstContacts", "worstTouching", "worstJoints",
-  "worstSolver", "worstGame", "worstLab", "worstInterval", "pushSpeed", "pushJitter", "carryJump", "carryKg"]);
+  "worstSolver", "worstGame", "worstLab", "worstInterval", "pushSpeed", "pushJitter", "carryJump", "carryKg", "hangBodiesBefore", "hangBodiesAfter", "hangPivot", "hangAngle"]);
 /** The fields an older URL had (part 3). */
 const FIELDS_V3 = 24;
 /** The fields a part-4 URL had (before the push readings and Heavy E). */
 const FIELDS_V4 = 47;
 /** The fields a URL with the push readings had (before Heavy E). */
 const FIELDS_V5 = 49;
+/** The fields a URL with Heavy E had (before the hanging readings). */
+const FIELDS_V6 = 52;
 type Flat = Record<(typeof FIELDS)[number], number | null>;
 const WORST = /^worst(Bodies|Awake|Asleep|Contacts|Touching|Joints|Solver|Game|Lab|Interval)$/;
 const worstKey = (m: string) => (m[0]!.toLowerCase() + m.slice(1)) as keyof NonNullable<Readings["worst"]>;
@@ -529,7 +558,7 @@ export const decodeReadings = (text: string): Map<string, Readings> => {
     const [id, body] = part.split(":");
     if (!id || !SECTION_ID.test(id) || body === undefined) continue;
     const xs = body.split("_");
-    if (xs.length !== FIELDS.length && xs.length !== FIELDS_V5 && xs.length !== FIELDS_V4 && xs.length !== FIELDS_V3) continue;
+    if (xs.length !== FIELDS.length && xs.length !== FIELDS_V6 && xs.length !== FIELDS_V5 && xs.length !== FIELDS_V4 && xs.length !== FIELDS_V3) continue;
     const r: Record<string, number | null> = {};
     let ok = true;
     for (const [i, f] of FIELDS.entries()) {

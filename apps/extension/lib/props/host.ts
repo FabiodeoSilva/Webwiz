@@ -198,6 +198,8 @@ export type PropsStatus = {
     /** The lab's hinge instrument (physics preview only; null in a p1 build): how far it has turned from where it first hung, and how far its hinge lets it, rad. */
     swing: number | null;
     hingeLimit: number | null;
+    /** Its hinge's pivot, document px (the same instrument; dormant, from its record). */
+    pivot: { x: number; y: number } | null;
   }[];
   /**
    * The lab's frame profile (physics preview only; null in a p1 build): the solver's bodies awake and
