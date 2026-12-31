@@ -24,6 +24,8 @@ export type CueBox = { x: number; y: number; w: number; h: number; ink?: CueInk 
 export const CUE_STYLES = ["liquid", ...RIBBON_LOOKS, "glitter", "sparkle", "chromatic", "shine", "micro", "rgb", "loose", "negative", "all", "fireflies", "pool", "fire", "drip"] as const;
 const LIFT_LOOKS: ReadonlySet<string> = new Set<LiftLook>([...RIBBON_LOOKS, "glitter", "sparkle", "chromatic", "shine", "micro", "rgb", "loose", "negative"]);
 export type CueStyle = typeof CUE_STYLES[number];
+/** Whether a look redraws the word itself, and so needs its text and style (the lift looks). */
+export const cueUsesInk = (style: CueStyle): boolean => LIFT_LOOKS.has(style);
 /** The default look: the iridescent liquid (owner, 2026-12-30; the group's ruling keeps it over the ribbon mix). */
 export const DEFAULT_CUE: CueStyle = "liquid";
 

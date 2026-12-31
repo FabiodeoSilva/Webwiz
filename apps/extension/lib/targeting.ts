@@ -18,7 +18,7 @@ import {
   TARGET_REACH_PX,
   type GrabGranularity,
 } from "@webwiz/content";
-import { createHud, createOutline, jayBody, type CueStyle, type DocumentLayer, type InspectCard, type OutlineBox, type PageBox, type ScreenLayer } from "@webwiz/render";
+import { createHud, createOutline, cueUsesInk, jayBody, type CueStyle, type DocumentLayer, type InspectCard, type OutlineBox, type PageBox, type ScreenLayer } from "@webwiz/render";
 import type { Level, Wizard } from "@webwiz/sim";
 import { grabPointIn, looseWins } from "./reach-aim";
 
@@ -58,7 +58,7 @@ export type TargetingOptions = {
   t: (key: string) => string;
   now: () => number;
   /** What a grab at a document point would take (its box), or null; reads layout. */
-  preview(x: number, y: number, grain: GrabGranularity): OutlineBox | null;
+  preview(x: number, y: number, grain: GrabGranularity, ink?: boolean): OutlineBox | null;
   /** The pointer, when it's in the reach ring (document px), or null. */
   pointerInRing(): Point | null;
   /** The nearest loose prop a grab could take within `reachPx` of his drawn body, and how far it is; null for none. */
@@ -115,7 +115,7 @@ export const createTargeting = (o: TargetingOptions) => {
     const pointer = o.pointerInRing();
     pointerSeen = pointer;
     if (pointer) {
-      const box = o.preview(pointer.x, pointer.y, "character");
+      const box = o.preview(pointer.x, pointer.y, "character", cueUsesInk(outline.style));
       if (box) {
         outlined = { box, of: "character" };
         return;
@@ -125,7 +125,7 @@ export const createTargeting = (o: TargetingOptions) => {
     const body = jayBody(w);
     const him = { ...w, airborne: w.contact.kind === "air" };
     const at = target ? grabPointIn(him, body, TARGET_REACH_PX, target.box) : null;
-    const box = at ? o.preview(at.x, at.y, "word") : null;
+    const box = at ? o.preview(at.x, at.y, "word", cueUsesInk(outline.style)) : null;
     // A loose word near him (on a prop beside him, on top of a big heading) against the page's word:
     // the nearer to his body is outlined, and E takes it.
     const loose = o.looseNear?.(body, TARGET_REACH_PX) ?? null;
@@ -149,7 +149,7 @@ export const createTargeting = (o: TargetingOptions) => {
     // it to grab (a hole, an empty strip, an image not loaded): no outline, rather than circling an empty box
     // (owner, 2026-12-30: "it sometimes circles around empty space, the place where words were").
     for (const p of gridIn(target.box, at)) {
-      const found = o.preview(p.x, p.y, "word");
+      const found = o.preview(p.x, p.y, "word", cueUsesInk(outline.style));
       if (found) {
         grabPoint = p;
         outlined = { box: found, of: "word" };

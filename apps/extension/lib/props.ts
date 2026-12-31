@@ -36,6 +36,8 @@ import { installPublication } from "./props/publication";
 import { installRetirement } from "./props/retirement";
 import { installGloveHand } from "./props/glove-hand";
 
+/** P3 A3: recent preview answers kept (two grids over a target, 16 points each, and his hands' points). */
+const PREVIEW_MEMO = 64;
 /** P3 A2: how far below a piece's lowest point a line may be to hold it up, px. */
 const SUPPORT_PX = 4;
 /** P3 A2: how far a line's text reaches below its top, em (a line box's height). */
@@ -60,7 +62,12 @@ export const createProps = (o: PropsOptions) => {
   let layoutEpoch = 0;
   /** P3 A2: the level in play's text lines by block, and each line's block. */
   let levelLines: { level: Level; lines: LineRecord[]; blockOf: Map<number, string> } | null = null;
-  let previewMemo: { key: string; reading: Reading; box: OutlineBox | null } | null = null;
+  /**
+   * The page's answers to recent previews, newest last (P3 A3): the outline's grid over a target asks
+   * up to 16 points when his hands miss a word, 4 times a second, and the answers don't change while
+   * nothing they read can have (the key and the reading). One entry made the grid ask all of them again.
+   */
+  const previewMemo = new Map<string, { reading: Reading; box: OutlineBox | null }>();
   return {
     /** End-to-end builds only: puts a loose prop at a document point, at rest's start (falling from there). */
     placePropAt(obj: ObjectId, x: number, y: number): boolean {
@@ -481,7 +488,7 @@ export const createProps = (o: PropsOptions) => {
      * What a grab at a document point would take, without taking it: its box, for the
      * outline (ADR-024, decision 2). Reads layout: in the task after the frame only.
      */
-    preview(x: number, y: number, grain: GrabGranularity): OutlineBox | null {
+    preview(x: number, y: number, grain: GrabGranularity, ink = false): OutlineBox | null {
       if (host.disposed || !ABILITIES.wizard.grabs.includes(grain)) return null;
       const again = host.restingAt(x, y);
       if (again && host.physics && again.body !== null) {
@@ -493,13 +500,18 @@ export const createProps = (o: PropsOptions) => {
       // reading, no hole opened, healed or moved, no layout change. Standing still, the outline asks
       // again 4 times a second, and each search is page hit tests (about 4 ms; 16 ms on a slow CPU).
       const r = host.read();
-      const key = `${x}|${y}|${grain}|${host.holes.revision()}|${layoutEpoch}`;
-      if (previewMemo && previewMemo.key === key && previewMemo.reading === r) return previewMemo.box;
+      const key = `${x}|${y}|${grain}|${ink ? 1 : 0}|${host.holes.revision()}|${layoutEpoch}`;
+      const memo = previewMemo.get(key);
+      if (memo && memo.reading === r) return memo.box;
       const target = previewAt(r, host.classifier, o.root, { x, y }, grain, host.extentsOf(r)) ?? (o.doc.body ? previewAt(host.readRest(), host.classifier, o.doc.body, { x, y }, grain, host.extentsOf(host.readRest())) : null);
-      // A word's text and style ride along for the cue's lift looks (read here, after the frame, with the hit tests).
-      const ink = target && !host.taken(target.box) ? inkOf(o.doc, target) : undefined;
-      const box: OutlineBox | null = target && !host.taken(target.box) ? (ink ? { ...target.box, ink } : target.box) : null;
-      previewMemo = { key, reading: r, box };
+      // A word's text and style ride along for the cue's lift looks (read here, after the frame, with the hit tests),
+      // only while one is shown: the styles are read up the page's tree (P3 A3: pre-paint cost).
+      const found = target && !host.taken(target.box) ? target : null;
+      const style = found && ink ? inkOf(o.doc, found) : undefined;
+      const box: OutlineBox | null = found ? (style ? { ...found.box, ink: style } : found.box) : null;
+      previewMemo.delete(key);
+      previewMemo.set(key, { reading: r, box });
+      if (previewMemo.size > PREVIEW_MEMO) previewMemo.delete(previewMemo.keys().next().value!);
       return box;
     },
     /** Link props in the simulation whose box meets `box` (grown by `slack` px): touched by the wizard, or clicked (`withHeld`). */
