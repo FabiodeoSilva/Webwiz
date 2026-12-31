@@ -471,8 +471,9 @@ test("grab reach: a loose word resting beside him is outlined, and E takes it (o
   expect(await gameCall(serviceWorker, TOASTER, "placePropAt", { obj, x: away, y: hole.y - 8 })).toBe(true);
   await expect.poll(async () => (await status(serviceWorker)).props.props.find((p) => p.obj === obj)?.phase, { timeout: 15_000 }).toBe("resting");
   const rested = (await status(serviceWorker)).props.props.find((p) => p.obj === obj)!;
-  // He stands 30 px from it on the line below, facing it: the page's words overlap his drawn body.
-  await gameCall(serviceWorker, TOASTER, "placeWizard", { x: rested.at!.x - rested.size.w / 2 - WIZARD.w - 30, y: hole.y + hole.h - WIZARD.h + 40 });
+  // He stands 8 px from it on the line below, facing it: the page's words overlap his drawn body. At 30 px
+  // a page word behind him could be as near as the loose word, and the nearer one is outlined.
+  await gameCall(serviceWorker, TOASTER, "placeWizard", { x: rested.at!.x - rested.size.w / 2 - WIZARD.w - 8, y: hole.y + hole.h - WIZARD.h + 40 });
   await expect.poll(async () => (await status(serviceWorker)).wizard.ground, { timeout: 5000 }).not.toBeNull();
   await expect.poll(async () => {
     const s = await status(serviceWorker);

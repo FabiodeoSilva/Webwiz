@@ -16,7 +16,7 @@ const PROP_PHYSICS: PropPhysics = {
   staticMarginPx: 160,
   maxStaticBodies: 300,
   maxDynamicProps: 30,
-  hitSpeedMin: 150,
+  hitSpeedMin: 150, jayRestSpeedPx: 1, jaySamePlacePx: 0.05,
 };
 const line = (y: number): PlatformInput => ({ x0: 0, x1: 1000, y, blockId: 0, charStart: 0, charEnd: 10, kind: "line" });
 /** A new prop starts held (kinematic): let it go, as a drop. */

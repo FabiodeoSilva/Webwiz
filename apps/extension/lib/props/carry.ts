@@ -39,13 +39,13 @@ export const installCarry = (host: Host, o: PropsOptions): void => {
   /** One physical release operation. The authority policy determines when
    * it is called, not how a body is launched or placed. False when a throw found no room
    * (triage ruling 3): it stays in his hand and he strains. */
-  host.launchMatter = (prop: Prop, v: Point, spot: Point | null): boolean => {
+  host.launchMatter = (prop: Prop, v: Point, spot: Point | null, facing?: 1 | -1): boolean => {
     if (!host.physics || prop.body===null) return false;
     if (spot) {
       const s=host.physics.prop(prop.body);
       if (host.physics.fixtureBody(prop.body)) host.physics.placeProp(prop.body,s.x,s.y,s.angle);
       else host.physics.placeProp(prop.body,spot.x,spot.y);
-    } else if (!host.physics.throwProp(prop.body,v.x,v.y)) {
+    } else if (!host.physics.throwProp(prop.body,v.x,v.y,facing)) {
       prop.phase="carried";
       strainInHand(prop);
       return false;
@@ -75,10 +75,10 @@ export const installCarry = (host: Host, o: PropsOptions): void => {
     const v = { vx: launch.vx * factor, vy: launch.vy * factor };
     const spot = how === "place" ? host.placeAt(wizard, prop) : null;
     // No room to let go where it is (ruling 3): nothing is asked of the room; it stays in his hand.
-    if (!spot && !host.physics.mayRelease(prop.body, v.vx, v.vy)) { strainInHand(prop); return; }
+    if (!spot && !host.physics.mayRelease(prop.body, v.vx, v.vy, wizard.facing)) { strainInHand(prop); return; }
     if (prop.piece) {
       // Ephemeral matter is local; saved objects wait for the room.
-      host.launchMatter(prop,{x:v.vx,y:v.vy},spot);
+      host.launchMatter(prop,{x:v.vx,y:v.vy},spot,wizard.facing);
       return;
     }
     const here = anchorAt(host.read(), { x: s.x, y: s.y + s.h / 2 + 2 }) ?? prop.anchor;
@@ -117,7 +117,7 @@ export const installCarry = (host: Host, o: PropsOptions): void => {
         return;
       }
       // The room said yes, but in the meantime its spot filled up: it stays in his hand (ruling 3).
-      if (!host.launchMatter(prop,{x:v.vx,y:v.vy},spot)) { if (kept) o.held(kept); return; }
+      if (!host.launchMatter(prop,{x:v.vx,y:v.vy},spot,wizard.facing)) { if (kept) o.held(kept); return; }
       if (!kept) o.held(null); // out of the hands: the next page starts empty-handed (a resting item already left them)
       if (o.observe) prop.flight = { t0: o.now(), msg, keyframes: [], vy: 0 };
     });
