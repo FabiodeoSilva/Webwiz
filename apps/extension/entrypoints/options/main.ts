@@ -398,6 +398,8 @@ const readingText = (id: ReadingId, r: Readings, of: Group | null = null): strin
   const g = of ? groupOf(r, of) : null;
   switch (id) {
     case "topSpeed": return r.topSpeed > 0 ? ms(r.topSpeed) : null;
+    case "pushSpeed": return r.pushSpeed === null ? null : ms(r.pushSpeed);
+    case "pushJitter": return r.pushJitter === null ? null : ms(r.pushJitter);
     case "jump": return r.jump === null ? null : `${metres(r.jump)} ${unitM}`;
     case "airJump": return r.airJump === null ? (r.airEarly > 0 ? tn("labAirEarly", r.airEarly) : null) : `${metres(r.airJump)} ${unitM}${r.airEarly > 0 ? ` (${tn("labAirEarly", r.airEarly)})` : ""}`;
     case "fall": return r.fall === null ? null : `${metres(r.fall)} ${unitM}`;
@@ -418,6 +420,9 @@ const readingText = (id: ReadingId, r: Readings, of: Group | null = null): strin
     case "moved": return `${metres(g ? g.moved : r.moved)} ${unitM}`;
     case "strained": return String(r.strained);
     case "pieces": return g ? (g.touched || g.pieces > 0 ? String(g.pieces) : null) : null;
+    case "carrySpeed": return r.carrySpeed > 0 ? `${ms(r.carrySpeed)}${r.carryKg === null ? "" : ` (${tn("labCarryKg", Math.round(r.carryKg))})`}` : null;
+    case "carryJump": return r.carryJump === null ? null : `${metres(r.carryJump)} ${unitM}`;
+    case "hitFreed": return g && g.hitFreed !== null ? String(g.hitFreed) : null;
     case "split": {
       const sp = g?.split;
       return sp ? tn("labSplitAt", Math.round(sp.at * 100), Math.round(Math.min(1, Math.max(0, sp.boot)) * 100)) : null;
@@ -432,7 +437,7 @@ const readingText = (id: ReadingId, r: Readings, of: Group | null = null): strin
 };
 /** Everything a section measured, its checks' readings or not: the report's stats line, when there is one. */
 const ALL_READINGS: ReadingId[] = ["topSpeed", "jump", "airJump", "fall", "landing", "pieceSpeed", "freed", "refused", "fpsLow",
-  "crouchH", "wallSlide", "wallKick", "hang", "swing", "settle", "unhooked", "landingFreed", "dropFreed", "moved", "strained", "scripts"];
+  "crouchH", "wallSlide", "wallKick", "hang", "swing", "settle", "unhooked", "landingFreed", "dropFreed", "moved", "strained", "scripts", "pushSpeed", "pushJitter"];
 /** Where the lowest frame rate's time went, per frame (P2 exit 3): the solver, the rest of the game, and the browser and the page. */
 const worstTime = (w: { solver?: number; game?: number; lab?: number; interval?: number }) => {
   if (w.solver === undefined || w.game === undefined || w.lab === undefined || w.interval === undefined) return null;
@@ -1220,13 +1225,13 @@ const sample = (now: number) => {
     // stopped time adds nothing); the props ride on the step the frame shows.
     const rec = recorders.get(hereSection().id)!, steps = current.labTrace?.() ?? [];
     const loose = s.props.props.flatMap((q) => q.at ? [{ obj: String(q.obj), x: q.at.x, y: q.at.y, angle: q.angle ?? 0, sleeping: q.sleeping, dormant: q.dormant, hinged: q.hinged,
-      swing: q.swing, piece: q.atoms > 0, script: q.script, chars: q.chars, carried: q.phase === "carried", ox: originOf(String(q.obj), q.at.x),
+      swing: q.swing, piece: q.atoms > 0, script: q.script, chars: q.chars, carried: q.phase === "carried", thrown: q.phase === "throwing", ox: originOf(String(q.obj), q.at.x),
       ...(q.v ? { speed: Math.hypot(q.v.x, q.v.y) } : {}) }] : []);
     for (const [n, j] of steps.entries()) {
       const shown = n === steps.length - 1;
       rec.push({
         t: j.step * STEP_S,
-        jay: { x: j.x, y: j.y, w: j.w, h: j.h, onGround: j.onGround, contact: j.contact },
+        jay: { x: j.x, y: j.y, w: j.w, h: j.h, vx: j.vx, pushing: j.pushing, onGround: j.onGround, contact: j.contact },
         props: shown ? loose : [],
         freed: p.freed, refused: p.aborted + s.props.capacityRefusals, fps,
         straining: s.strain.length > 0, live: p.live, frameMs: s.perf.lastFrameMs,

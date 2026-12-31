@@ -20,7 +20,7 @@ import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
 import { CAMERA_TUNING, type CameraTuning, CLIMB_MS, type CombatFrame, climbOffset, IMPACT_SECONDS, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type Strain, type StrainMark, type WizardPose } from "@webwiz/render";
 import { sameLayout } from "./same-layout";
-import { FIXED_DT, createDropWatch, createLandingJudge, resetDrop, createMelee, cancelMelee, kickRecord, watchDrop, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, jayBodyOf, loadOf, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
+import { FIXED_DT, carryLoad, createDropWatch, createLandingJudge, resetDrop, createMelee, cancelMelee, kickRecord, watchDrop, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, jayBodyOf, loadOf, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
 import { browserOrImeKey, createKeyInput, keyOrigin, nativeControl, nativeControlKey, typingEvent } from "./input";
 import type { ContextHint } from "./controls";
 import { floorProbe } from "./floor-probe";
@@ -47,6 +47,19 @@ const RESCAN_DEBOUNCE_MS = 150;
 const MIN_RESTART_GAP_MS = 500;
 /** B3: a refused lift strains at least this long, so a click shows it too. */
 const STRAIN_LIFT_MS = 200;
+/** The solver touches a pushed body only in the steps he moves, so his lean outlasts a gap this long. */
+const PUSH_GRACE_STEPS = 6;
+/**
+ * He pushes something this step (the lab's push readings and his lean): a capped push holds
+ * (ADR-029 decision 6, amended), or, on the ground, he faces a body beside him and walks into it or strains against it.
+ */
+export const pushingNow = (world: World): boolean => {
+  const w = world.wizard;
+  if (w.contact.kind !== "ground") return false;
+  if (world.pushing) return true;
+  const into = world.straining.length > 0 || w.vx * w.facing > 0;
+  return into && world.contacts.some((c) => c.state !== "held" && Math.abs(c.normal.x) >= Math.abs(c.normal.y) && w.facing * -c.normal.x > 0);
+};
 /** A scroll this soon after the player's own scroll input (wheel, touch, keys, scrollbar) is theirs. */
 const USER_SCROLL_MS = 1000;
 /** Keys that scroll the page and that the game doesn't bind. */
@@ -222,7 +235,7 @@ export const startPlay = (o: PlayOptions) => {
   // The lab's per-step trace (playtest builds): Jay at every step of the game, not every frame of
   // the screen, so a reading never misses a jump's top between two frames. Read and emptied by the lab.
   const TRACE_MAX = 600;
-  const trace: { step: number; x: number; y: number; w: number; h: number; onGround: boolean; contact: "ground" | "wall" | "ledge" | "air" }[] = [];
+  const trace: { step: number; x: number; y: number; w: number; h: number; vx: number; pushing: boolean; onGround: boolean; contact: "ground" | "wall" | "ledge" | "air" }[] = [];
   let accumulator = 0;
   let last: number | null = null;
   let prev = { x: o.spawn.x, y: o.spawn.y };
@@ -282,6 +295,7 @@ export const startPlay = (o: PlayOptions) => {
   let impact: { x: number; y: number; age: number } | null = null;
   /** End-to-end builds: where placeWizard with hold keeps him (document px), or null. */
   let pinned: { x: number; y: number } | null = null;
+  let pushLeft = 0;
   const bugRng = seededRng(0x5eed);
   let buggedOuts = 0;
   const swapIn = (level: Level, complete: boolean) => {
@@ -422,6 +436,7 @@ export const startPlay = (o: PlayOptions) => {
       const grabbed = commands.some((c) => c.t === "grab");
       // Planck steps the props first, with his weight on what he stood on (ADR-029, decision 5);
       // the controller then reads this step's prop surfaces (ADR-023, decision 3).
+      world.heldKg = o.props.heldMassKg(); // what he carries slows him and weighs on his support (ADR-029 point 10)
       o.props.bear(loadOf(world, matter.jayMassKg));
       o.props.setJay(jayBodyOf(world.wizard));
       o.props.setKick(world.wizard, melee);
@@ -442,6 +457,7 @@ export const startPlay = (o: PlayOptions) => {
         Object.assign(world.wizard, { x: pinned.x, y: pinned.y, vx: 0, vy: 0 });
         detach(world.wizard);
       }
+      pushLeft = pushingNow(world) ? PUSH_GRACE_STEPS : Math.max(0, pushLeft - 1);
       if (o.strain) showStrain(o.strain);
       watchDrop(dropWatch, world.wizard);
       const pieceTuning = o.props.pieceTuning();
@@ -487,7 +503,7 @@ export const startPlay = (o: PlayOptions) => {
       }
       frameNo++;
       if (import.meta.env.MODE === "playtest") {
-        trace.push({ step: frameNo, x: world.wizard.x, y: world.wizard.y, w: world.wizard.w, h: world.wizard.h, onGround: onGround(world.wizard), contact: world.wizard.contact.kind });
+        trace.push({ step: frameNo, x: world.wizard.x, y: world.wizard.y, w: world.wizard.w, h: world.wizard.h, vx: world.wizard.vx, pushing: pushingNow(world), onGround: onGround(world.wizard), contact: world.wizard.contact.kind });
         if (trace.length > TRACE_MAX) trace.shift();
       }
     }
@@ -515,6 +531,8 @@ export const startPlay = (o: PlayOptions) => {
       posture: w.posture,
       locomotion: w.locomotion,
       carrying: w.hands === "carrying",
+      pushing: pushLeft > 0,
+      load: carryLoad(world.heldKg ?? 0, world.matter),
       airJumpsLeft: w.airJumpsLeft,
       dropping: w.droppingThrough !== null || w.droppingProp !== null,
       climb: climb ? Math.min(1, Math.max(0, (now - climb.start) / CLIMB_MS)) : null,

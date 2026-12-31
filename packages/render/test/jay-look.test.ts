@@ -186,6 +186,40 @@ describe("Jay in the world", () => {
     expect(hard.end.pose.pelvis[1]).toBeCloseTo(settle({}, 61).pose.pelvis[1], 2);
   });
 
+  it("pushing, he leans into it, not back: his speed flickers every other step against what he pushes (the owner's zombie lean)", () => {
+    const lean = (vxs: readonly number[], i: Partial<JayInput> = {}) => {
+      const d = createJayDriver(movement, speeds);
+      let f = d.step({ ...still, ...i, vx: vxs[0]! }, 1 / 60);
+      for (const vx of vxs) f = d.step({ ...still, ...i, vx }, 1 / 60);
+      return f;
+    };
+    // At the game's ground acceleration (2,400 px/s², 40 px/s a frame): from rest, and down from 440.
+    // Into a body that holds him to 60 px/s, the solver touching it only in the steps he moves.
+    const flicker = [...Array(40).fill(300), ...Array(60).fill(0).map((_, k) => (k % 2 ? 60 : 300))];
+    expect(lean(flicker).lean, "read as braking, it leaned him back").toBeLessThan(-0.05);
+    const pushing = lean(flicker, { pushing: true });
+    expect(pushing.lean).toBeGreaterThan(0.12);
+    expect(pushing.lean).toBeLessThanOrEqual(0.22);
+    // Against one he can't move at all (a strain), the same.
+    expect(lean([...Array(40).fill(300), ...Array(60).fill(0).map((_, k) => (k % 2 ? 0 : 300))], { pushing: true }).lean).toBeGreaterThan(0.12);
+    // In the air or on a wall, no push lean.
+    expect(Math.abs(lean(Array(60).fill(0), { pushing: true, contact: "wall" }).lean)).toBeLessThan(0.002);
+  });
+
+  it("carrying at his limit, he leans into the load as into a push; with a light word, not at all (ADR-029 point 10)", () => {
+    const lean = (i: Partial<JayInput>) => {
+      const d = createJayDriver(movement, speeds);
+      let f = d.step({ ...still, ...i, vx: 0 }, 1 / 60);
+      for (let k = 0; k < 60; k++) f = d.step({ ...still, ...i, vx: 0 }, 1 / 60);
+      return f.lean;
+    };
+    expect(lean({ carrying: true, load: 1 })).toBeCloseTo(lean({ pushing: true }), 6);
+    expect(lean({ carrying: true, load: 0.5 })).toBeGreaterThan(0.05);
+    expect(lean({ carrying: true, load: 0.5 })).toBeLessThan(lean({ carrying: true, load: 1 }));
+    expect(Math.abs(lean({ carrying: true, load: 0 }))).toBeLessThan(0.002);
+    expect(Math.abs(lean({ carrying: true, load: 1, contact: "wall" }))).toBeLessThan(0.002);
+  });
+
   it("leans into a start and back from a stop", () => {
     const lean = (vxs: readonly number[], i: Partial<JayInput> = {}) => {
       const d = createJayDriver(movement, speeds);
@@ -239,6 +273,21 @@ describe("Jay in the world", () => {
     }
     expect(deepest).toBeGreaterThan(0.1); // he does look down at it
     expect(most).toBeLessThan(0.025); // and never turns more than about 1.4° in a frame
+  });
+
+  it("pushing, a one-step dip in his speed doesn't change his gait (ADR-029 decision 6, amended: the gait reads a smoothed speed)", () => {
+    // The push's contact reports only on the steps he moves: his speed can dip for a step.
+    const d = createJayDriver(movement, speeds);
+    const motions: string[] = [];
+    for (let n = 0; n < 90; n++) {
+      const f = d.step({ ...still, vx: n % 5 === 4 ? 110 : 290 }, 1 / 60);
+      if (n >= 30) motions.push(f.motion);
+    }
+    expect(new Set(motions)).toEqual(new Set(["run"]));
+    // He still slows into a walk once he really slows.
+    let f = d.step({ ...still, vx: 150 }, 1 / 60);
+    for (let k = 0; k < 30; k++) f = d.step({ ...still, vx: 150 }, 1 / 60);
+    expect(f.motion).toBe("walk");
   });
 
   it("pushing props, his gait flickers between walk and run: his head's turn never adds up", () => {
@@ -378,7 +427,7 @@ describe("Jay's look", () => {
     const text = (t: string) => { for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } };
     for (const c of calls) text(`${c.name}(${c.args.map((a) => (typeof a === "object" && a !== null ? "obj" : String(a))).join(",")})`);
     expect(calls.length).toBeGreaterThan(100_000);
-    expect(h.toString(16)).toBe("9eecdf64"); // 2026-12-29: cross-fades start before the world passes
+    expect(h.toString(16)).toBe("9159ae49"); // 2026-12-30: his gait's speed falls over 0.1 s (ADR-029 decision 6, amended)
     // About 0.5 s alone, but it hashes some 10 million characters: under Turborepo's parallel test
     // run it took 3 s locally and 5.07 s on CI's runner (nightly of 2026-12-25), past Vitest's 5 s default.
   }, 30_000);

@@ -114,8 +114,8 @@ describe("text: Japanese and Arabic against their words before the kick", () => 
 describe("03: a comparison of nothing, or of two equal readings, can't tell", () => {
   const LONE: Group = { label: "l", names: ["lone-a"] }, PARA: Group = { label: "p", names: ["paragraph"] };
   const with_ = (para: number, lone: number): Readings => ({ ...createReadings().value(), targets: {
-    paragraph: { moved: 0, speed: para, pieces: para > 0 ? 1 : 0, touched: true, split: null },
-    "lone-a": { moved: 0, speed: lone, pieces: lone > 0 ? 1 : 0, touched: true, split: null } } });
+    paragraph: { moved: 0, speed: para, pieces: para > 0 ? 1 : 0, touched: true, split: null, hitFreed: null },
+    "lone-a": { moved: 0, speed: lone, pieces: lone > 0 ? 1 : 0, touched: true, split: null, hitFreed: null } } });
   const rule = { kind: "less", of: PARA, than: LONE } as const;
   it("the paragraph's word slower than the lone one: a pass; faster: a fail", () => {
     expect(suggest(rule, with_(200, 900), want).verdict).toBe("y");
@@ -136,7 +136,7 @@ describe("03: a comparison of nothing, or of two equal readings, can't tell", ()
   });
 
   const C: Group = { label: "c", names: ["lone-c"] };
-  const split = (at: number, boot: number): Readings => ({ ...createReadings().value(), targets: { "lone-c": { moved: 0, speed: 0, pieces: 1, touched: true, split: { at, boot } } } });
+  const split = (at: number, boot: number): Readings => ({ ...createReadings().value(), targets: { "lone-c": { moved: 0, speed: 0, pieces: 1, touched: true, split: { at, boot }, hitFreed: null } } });
   it("split: the first piece near the boot's end passes, at the far end fails", () => {
     expect(suggest({ kind: "split", of: C }, split(0.05, -0.1), want).verdict).toBe("y");
     expect(suggest({ kind: "split", of: C }, split(0.95, -0.1), want).verdict).toBe("n");
@@ -228,7 +228,7 @@ describe("04, the stats and the profile", () => {
     const v = r.value();
     const back = decodeReadings(encodeReadings(new Map([["strain", v]]))).get("strain")!;
     expect(back).toMatchObject({ peakLive: 12, strained: 1, fpsLow: 30, worst: { awake: 1, asleep: 2, contacts: 3, touching: 2, joints: 0, bodies: 1 } });
-    expect(decodeTargets(encodeTargets(new Map([["strain", v]]))).get("strain")).toEqual({ monument: { moved: 4, speed: 20, pieces: 1, touched: false, split: null } });
+    expect(decodeTargets(encodeTargets(new Map([["strain", v]]))).get("strain")).toEqual({ monument: { moved: 4, speed: 20, pieces: 1, touched: false, split: null, hitFreed: null } });
     // Part 3's 24 fields: speeds, a jump, two jumps, its fall and landing, counts at 0, nothing nullable measured.
     const old = `moves:${["400", "118", "2", "118", "2280", "0", "0", "0", "60", "", "0", "", "", "0", "", "0", "", "0", "0", "", "0", "", "0", ""].join("_")}`;
     expect(old.split(":")[1]!.split("_")).toHaveLength(24);

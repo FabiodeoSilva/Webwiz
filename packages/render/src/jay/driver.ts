@@ -16,6 +16,10 @@ export type JayInput = {
   posture: "stand" | "crouch";
   locomotion: "walk" | "sprint" | "slide";
   carrying: boolean;
+  /** Walking into a body that gives way slowly or not at all (P2 B3): he leans into it. */
+  pushing?: boolean;
+  /** What he carries, 0 (up to his push limit) to 1 (at his carry limit): he leans into it as into a push (ADR-029 point 10). */
+  load?: number;
   airJumpsLeft: number;
   /** Dropping through a platform. */
   dropping: boolean;
@@ -58,6 +62,14 @@ const STEP_UP = 0.12;
 /** Lean per px/s² of forward acceleration, rad (a full start leans him 0.2 rad), and the most. */
 const LEAN_PER_ACCEL = 1 / 12000;
 const LEAN_MAX = 0.22;
+/**
+ * Pushing, he leans into it, rad, eased in and out over PUSH_TAU, s. His lean from acceleration
+ * gives way to it: the solver touches a body he pushes only every other step, so his speed
+ * flickers between the push's and his own, and read as acceleration that held him leaning back
+ * the whole push, 2–6° (the owner's "zombie lean", 2026-12-30).
+ */
+const PUSH_LEAN = 0.14;
+const PUSH_TAU = 0.1;
 /** The landing spring: stiffness (rad/s) and the sink speed of a landing at full fall speed, m/s. */
 const LAND_OMEGA = 14;
 const LAND_SINK = 3.6;
@@ -71,6 +83,9 @@ const LOOK_NEAR = 0.15;
 const LOOK_FAR = 0.45;
 /** The run's clip carries his chin up (-0.08 rad at full strength); in game half of it is let down (owner, 2026-12-29). */
 const RUN_CHIN_DOWN = 0.04;
+
+/** How fast the speed his gait reads falls after his own, s. */
+const GAIT_FALL_TAU = 0.1;
 
 /**
  * A posed frame; `offset` moves his drawn feet off the box's (px, screen axes): hanging, his hands
@@ -107,11 +122,16 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
   let lastVx: number | null = null;
   let lastVy = 0;
   let accel = 0;
+  let push = 0;
   let landDur = 0.21;
   let sink = 0;
   let sinkV = 0;
   let head = 0;
   const stepOffset = { l: 0, r: 0 };
+  // The speed his gait reads (ADR-029 decision 6, amended: presentation only): it rises with
+  // his speed at once and falls with GAIT_FALL_TAU, so a one-step dip (a push's contact
+  // reports only on the steps he moves) doesn't drop him into a slower gait for a frame.
+  let gaitSpeed = 0;
 
   /** The game's speed as the lab's: walk, run and sprint speeds line up with its gaits'. */
   const labSpeed = (px: number): number => {
@@ -185,7 +205,9 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
       time += dt;
       modeTime += dt;
       landTime = Math.max(0, landTime - dt);
-      const v = labSpeed(i.vx);
+      const raw = Math.abs(i.vx);
+      gaitSpeed = i.contact === "ground" ? Math.max(raw, gaitSpeed + (raw - gaitSpeed) * (1 - Math.exp(-dt / GAIT_FALL_TAU))) : raw;
+      const v = labSpeed(gaitSpeed);
       const was = lastContact;
       // Events: leaving the ground or a wall, an air jump, landing.
       if (i.contact === "air") {
@@ -329,7 +351,9 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds) => 
       }
       if (standing && sink < -1e-4) sinkBody(p, sink);
       // Lean into a start, back from a stop; less in the air, none on a wall or a ledge.
-      const lean = clamp((facing * accel * LEAN_PER_ACCEL) / LEAN_MAX, -1, 1) * LEAN_MAX;
+      const leanTo = i.contact === "ground" ? Math.max(i.pushing === true ? 1 : 0, clamp(i.load ?? 0, 0, 1)) : 0;
+      push += (leanTo - push) * (1 - Math.exp(-dt / PUSH_TAU));
+      const lean = clamp((facing * accel * LEAN_PER_ACCEL) / LEAN_MAX, -1, 1) * LEAN_MAX * (1 - push) + PUSH_LEAN * push;
       const leaning = i.contact === "ground" ? lean : i.contact === "air" ? 0.35 * lean : 0;
       leanUpper(p, leaning);
       // His head turns up or down toward what he looks at, when it's ahead of him.

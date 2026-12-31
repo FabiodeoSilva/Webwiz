@@ -8,7 +8,9 @@ export type Sample = {
   /** Seconds, from the lab's own clock. */
   t: number;
   /** Jay: his box's top-left, its size, and what he touches (the game's contact). */
-  jay: { x: number; y: number; onGround: boolean; w?: number; h?: number; contact?: "ground" | "wall" | "ledge" | "air" } | null;
+  jay: { x: number; y: number; onGround: boolean; w?: number; h?: number; contact?: "ground" | "wall" | "ledge" | "air";
+    /** His speed, px/s, and whether he pushes something this step (the game's own step). */
+    vx?: number; pushing?: boolean } | null;
   /** The loose props; the lab passes what the game says of each (a hinge, its angle, asleep, a piece's script and size). */
   props: SampleProp[];
   /** The game's running totals: pieces freed, grabs or breaks refused. */
@@ -50,7 +52,9 @@ export type SampleProp = { obj: string; x: number; y: number; angle?: number; sl
   /** Where the lab first saw it, in any room, document px (its own room is the one that holds this). */
   ox?: number;
   /** Its body's speed, px/s, as the game reports it (absent: the lab reads it from where it moved). */
-  speed?: number };
+  speed?: number;
+  /** Leaving his hand thrown (the game's `throwing` phase): a throw, not a put-down (Heavy E). */
+  thrown?: boolean };
 /** A specimen's place, document px: what a prop first seen inside it came from. */
 export type Box = { x: number; y: number; w: number; h: number };
 /** What a section is built of (the lab passes it): its specimens' boxes by name, and its words per script before anything breaks. */
@@ -66,6 +70,8 @@ export type Target = {
   touched: boolean;
   /** Where its first loose piece was, and his boot then, as shares of its width from its left edge (0–1). */
   split: { at: number; boot: number } | null;
+  /** The most page pieces freed within THROW_S of a throw of it (Heavy E); null: never thrown. */
+  hitFreed: number | null;
 };
 
 /** The writing a loose piece came from (the lab's text section: Latin breaks into letters, Arabic and Japanese stay whole). */
@@ -77,6 +83,13 @@ export type Readings = {
   speed: number;
   /** His fastest on the ground since the reset. */
   topSpeed: number;
+  /**
+   * The last push that lasted past its settling (PUSH_SETTLE_S): his mean speed through it, px/s,
+   * and the largest change in his speed from one step to the next, px/s (ADR-029 decision 6,
+   * amended: a steady push changes by nothing; the stutter changed by about 110). Null: none yet.
+   */
+  pushSpeed: number | null;
+  pushJitter: number | null;
   /** The last single jump's rise from takeoff to its top, px (null: none yet). An air jump is its own reading. */
   jump: number | null;
   jumps: number;
@@ -138,6 +151,11 @@ export type Readings = {
   tries: Tries;
   /** The last jump, every 0.1 s: his height above where he left the ground, px (a small trace of it). */
   jumpTrace: number[];
+  /** Heavy E (ADR-029 point 10): his top ground speed while carrying (a whole speed window of it), px/s;
+   *  the rise of his last jump taken carrying, px; the most mass he carried, kg (null: nothing weighed). */
+  carrySpeed: number;
+  carryJump: number | null;
+  carryKg: number | null;
 };
 export const TRY_KINDS = ["jump", "airJump", "wallKick", "hang", "fall", "drop"] as const;
 export type Tries = Record<(typeof TRY_KINDS)[number], number[]>;
@@ -146,7 +164,7 @@ const noTries = (): Tries => ({ jump: [], airJump: [], wallKick: [], hang: [], f
 const cloneTries = (t: Partial<Tries>): Tries => ({ ...noTries(), ...Object.fromEntries(Object.entries(t).map(([k, v]) => [k, [...(v ?? [])]])) });
 const cloneTargets = (t: Readonly<Record<string, Target>>): Record<string, Target> =>
   Object.fromEntries(Object.entries(t).map(([k, v]) => [k, { ...v, split: v.split ? { ...v.split } : null }]));
-const noTarget = (): Target => ({ moved: 0, speed: 0, pieces: 0, touched: false, split: null });
+const noTarget = (): Target => ({ moved: 0, speed: 0, pieces: 0, touched: false, split: null, hitFreed: null });
 
 /** The window Jay's speed is read over, s. */
 const WINDOW = 0.15;
@@ -164,6 +182,8 @@ const TAKEOFF_STEPS = 3;
 export const TOP_VY = 120;
 /** A drop that hasn't landed this long after it left his hand is forgotten, s. */
 const DROP_S = 3;
+/** Pieces freed this long after a throw are the throw's (Heavy E), s. */
+const THROW_S = 2;
 /** Falling faster than this is falling; slower than LANDED, after that, is landed: px/s. */
 const FALLING = 30, LANDED = 5;
 /** He touches a specimen within this many px of its box. */
@@ -176,7 +196,7 @@ export const createReadings = (section: Section = {}) => {
   const boxes = Object.entries(section.boxes ?? {});
   let history: { t: number; x: number; y: number }[] = [];
   type Fired = { at: number; vy: number };
-  let air: { takeoff: number; top: number; trace: number[]; traced: number; y: number; vy: number; steps: number; fired: Fired | null } | null = null;
+  let air: { takeoff: number; top: number; trace: number[]; traced: number; y: number; vy: number; steps: number; fired: Fired | null; carried: boolean } | null = null;
   let last: Sample | null = null;
   let base: { freed: number; refused: number } | null = null;
   /** What an earlier run of this section measured (carried in the URL across a reset): kept until beaten. */
@@ -191,6 +211,10 @@ export const createReadings = (section: Section = {}) => {
   const counted = new Set<string>(); // pieces counted by script
   const looseSince = new Map<string, number>(); // a loose piece's first sighting, s (until it goes dormant)
   const held = new Set<string>(); // carried in the last sample
+  /** Throws in the air: when each left his hand, and the pieces freed by then (Heavy E). */
+  const throws = new Map<string, { t: number; before: number }>();
+  /** Since when he has carried something (null: his hands are empty). */
+  let carrySince: number | null = null;
   let drop: { obj: string; t: number; y: number; yt: number; falling: boolean; before: number; landed: { t: number; freed: number } | null } | null = null;
   let dormantSum = 0;
   let wasStraining = false;
@@ -198,11 +222,13 @@ export const createReadings = (section: Section = {}) => {
   let kick: { takeoff: number; top: number } | null = null;
   let hangFrom: number | null = null, hangLast = 0;
   let landed: { t: number; freed: number } | null = null;
+  let shove: { since: number; sum: number; n: number; jitter: number; vx: number | null } | null = null;
   let v: Readings;
-  const blank = (): Readings => ({ speed: 0, topSpeed: 0, jump: null, jumps: 0, airJump: null, airEarly: 0, fall: null, landing: null, pieceSpeed: 0, pieceMass: null, pieceStruck: null,
+  const blank = (): Readings => ({ speed: 0, topSpeed: 0, pushSpeed: null, pushJitter: null, jump: null, jumps: 0, airJump: null, airEarly: 0, fall: null, landing: null, pieceSpeed: 0, pieceMass: null, pieceStruck: null,
     freed: 0, refused: 0, fpsLow: null, crouchH: null, wallSlide: 0, wallKick: null, hang: null, swing: 0, settle: null, unhooked: 0, landingFreed: null, moved: 0,
     strained: 0, dropFreed: null, dormantN: 0, dormantMean: null, dormantMax: null, peakBodies: 0, peakAsleep: 0, peakLive: 0, frameMs: 0, worst: null,
-    targets: {}, words: section.words ? { ...section.words } : null, scripts: noScripts(), tries: noTries(), jumpTrace: [] });
+    targets: {}, words: section.words ? { ...section.words } : null, scripts: noScripts(), tries: noTries(), jumpTrace: [],
+    carrySpeed: 0, carryJump: null, carryKg: null });
   const tried = (kind: keyof Tries, n: number) => { const list = v.tries[kind]; list.push(n); if (list.length > TRIES_KEPT) list.shift(); };
   const target = (name: string): Target => (v.targets[name] ??= noTarget());
   /** The specimen a point is in: the smallest box that holds it. */
@@ -248,11 +274,22 @@ export const createReadings = (section: Section = {}) => {
       const first = history[0]!;
       v.speed = s.t > first.t ? Math.abs(j.x - first.x) / (s.t - first.t) : 0;
       if (j.onGround) v.topSpeed = Math.max(v.topSpeed, v.speed);
+      // A push: from PUSH_SETTLE_S after it starts (the first touch's one-step lag) to its end.
+      if (j.pushing && j.vx !== undefined) {
+        shove ??= { since: s.t, sum: 0, n: 0, jitter: 0, vx: null };
+        if (s.t - shove.since >= PUSH_SETTLE_S) {
+          if (shove.vx !== null) shove.jitter = Math.max(shove.jitter, Math.abs(j.vx - shove.vx));
+          shove.sum += Math.abs(j.vx); shove.n++; shove.vx = j.vx;
+          if (shove.n >= PUSH_MIN_STEPS) { v.pushSpeed = shove.sum / shove.n; v.pushJitter = shove.jitter; }
+        }
+      } else shove = null;
+      carrySince = held.size > 0 ? (carrySince ?? s.t) : null;
+      if (j.onGround && carrySince !== null && s.t - carrySince >= WINDOW) v.carrySpeed = Math.max(v.carrySpeed, v.speed);
       const wasGround = last?.jay?.onGround ?? true;
       if (wasGround && !j.onGround) {
         const from = last?.jay?.y ?? j.y;
         const vy = dtJ > 0 ? (from - j.y) / dtJ : 0;
-        air = { takeoff: from, top: Math.min(from, j.y), trace: [0, from - j.y], traced: s.t, y: j.y, vy, steps: 0, fired: null };
+        air = { takeoff: from, top: Math.min(from, j.y), trace: [0, from - j.y], traced: s.t, y: j.y, vy, steps: 0, fired: null, carried: held.size > 0 };
       } else if (air && !j.onGround) {
         // His upward speed this step; a sudden kick up in it is a jump in the air (owner, 2026-12-29:
         // each jump read on its own). Not in the takeoff's first steps: that is the jump itself.
@@ -268,7 +305,8 @@ export const createReadings = (section: Section = {}) => {
         if (rise >= MIN_RISE) {
           v.jumps++;
           v.jumpTrace = [...air.trace, air.takeoff - j.y];
-          if (!air.fired) { v.jump = rise; tried("jump", rise); }
+          if (!air.fired && air.carried) v.carryJump = rise; // carrying: its own reading (Heavy E)
+          else if (!air.fired) { v.jump = rise; tried("jump", rise); }
           // The settings' rise in all assumes the air jump fires at the top: only those are read.
           else if (Math.abs(air.fired.vy) <= TOP_VY) { v.airJump = rise; tried("airJump", rise); }
           else v.airEarly++;
@@ -369,8 +407,14 @@ export const createReadings = (section: Section = {}) => {
         if (speed > v.pieceSpeed) { v.pieceSpeed = speed; v.pieceMass = p.mass ?? null; v.pieceStruck = p.struck ?? null; }
         if (from) target(from).speed = Math.max(target(from).speed, speed);
       }
-      // Out of his hand, not thrown hard: a drop, followed to its landing.
-      if (held.has(p.obj) && !p.carried) { endDrop(); drop = { obj: p.obj, t: s.t, y: p.y, yt: s.t, falling: false, before: s.freed, landed: null }; }
+      if (p.carried && p.mass !== undefined && p.mass !== null) v.carryKg = Math.max(v.carryKg ?? 0, p.mass);
+      // Out of his hand thrown: the pieces freed in the next THROW_S are its (Heavy E).
+      if (held.has(p.obj) && !p.carried && p.thrown) {
+        throws.set(p.obj, { t: s.t, before: s.freed });
+        if (from) target(from).hitFreed ??= 0;
+      }
+      // Out of his hand, not thrown: a drop, followed to its landing.
+      else if (held.has(p.obj) && !p.carried) { endDrop(); drop = { obj: p.obj, t: s.t, y: p.y, yt: s.t, falling: false, before: s.freed, landed: null }; }
       if (drop && drop.obj === p.obj && !drop.landed && s.t > drop.yt) {
         const vy = (p.y - drop.y) / (s.t - drop.yt);
         if (vy > FALLING) drop.falling = true;
@@ -378,6 +422,11 @@ export const createReadings = (section: Section = {}) => {
         drop.y = p.y; drop.yt = s.t; drop.before = s.freed;
       }
       pieces.set(p.obj, { t: s.t, x: p.x, y: p.y });
+    }
+    for (const [obj, th] of throws) {
+      const from = fromOf.get(obj);
+      if (from) { const tg = target(from); tg.hitFreed = Math.max(tg.hitFreed ?? 0, s.freed - th.before); }
+      if (s.t - th.t > THROW_S) throws.delete(obj);
     }
     if (s.props.length) { held.clear(); for (const p of s.props) if (p.carried) held.add(p.obj); }
     last = s;
@@ -405,6 +454,7 @@ export const createReadings = (section: Section = {}) => {
       air = null;
       pieces.clear();
       firstSeen.clear(); fromOf.clear(); foreign.clear(); wentHome.clear(); swinging.clear(); wasHinged.clear(); counted.clear(); looseSince.clear(); held.clear();
+      throws.clear(); carrySince = null;
       kick = null; hangFrom = null; landed = null; drop = null; dormantSum = 0; wasStraining = false; seenCensus = null;
     },
   };
@@ -413,6 +463,10 @@ export const createReadings = (section: Section = {}) => {
 // In the lab's URL (`reads=`), beside `results=` and `flags=`: what each section measured, so a
 // reset (a fresh document) and the report keep it. `id:top_jump_jumps_fall_landing_piece_freed_refused_fps`,
 // sections joined by `;`, an empty field for nothing measured. Nothing is saved anywhere else.
+/** A push's first touch sends the body off at his walking speed (ADR-029 decision 3's lag): read from this long after, s. */
+const PUSH_SETTLE_S = 0.5;
+/** A push reads once it has lasted this many steps past its settling. */
+const PUSH_MIN_STEPS = 30;
 const FIELDS = ["topSpeed", "jump", "jumps", "fall", "landing", "pieceSpeed", "freed", "refused", "fpsLow",
   "crouchH", "wallSlide", "wallKick", "hang", "swing", "settle", "unhooked", "landingFreed", "moved",
   "latinN", "latinMin", "arabicN", "arabicMin", "cjkN", "cjkMin",
@@ -420,12 +474,20 @@ const FIELDS = ["topSpeed", "jump", "jumps", "fall", "landing", "pieceSpeed", "f
   "airJump", "airEarly", "pieceMass", "pieceStruck", "strained", "dropFreed", "dormantN", "dormantMean", "dormantMax",
   "peakBodies", "peakAsleep", "peakLive", "frameMs", "worstBodies", "worstAwake", "worstAsleep", "worstContacts", "worstTouching", "worstJoints",
   // The frame-rate profile (P2 exit 3): where the worst frame's time went.
-  "worstSolver", "worstGame", "worstLab", "worstInterval"] as const;
+  "worstSolver", "worstGame", "worstLab", "worstInterval",
+  // Push readings (ADR-029 decision 6, amended).
+  "pushSpeed", "pushJitter",
+  // Heavy E (ADR-029 point 10): an older URL without these still reads, with them unmeasured.
+  "carrySpeed", "carryJump", "carryKg"] as const;
 const NULLABLE = new Set<string>(["jump", "fall", "landing", "fpsLow", "crouchH", "wallKick", "hang", "settle", "landingFreed", "latinMin", "arabicMin", "cjkMin",
   "airJump", "pieceMass", "pieceStruck", "dropFreed", "dormantMean", "dormantMax", "worstBodies", "worstAwake", "worstAsleep", "worstContacts", "worstTouching", "worstJoints",
-  "worstSolver", "worstGame", "worstLab", "worstInterval"]);
+  "worstSolver", "worstGame", "worstLab", "worstInterval", "pushSpeed", "pushJitter", "carryJump", "carryKg"]);
 /** The fields an older URL had (part 3). */
 const FIELDS_V3 = 24;
+/** The fields a part-4 URL had (before the push readings and Heavy E). */
+const FIELDS_V4 = 47;
+/** The fields a URL with the push readings had (before Heavy E). */
+const FIELDS_V5 = 49;
 type Flat = Record<(typeof FIELDS)[number], number | null>;
 const WORST = /^worst(Bodies|Awake|Asleep|Contacts|Touching|Joints|Solver|Game|Lab|Interval)$/;
 const worstKey = (m: string) => (m[0]!.toLowerCase() + m.slice(1)) as keyof NonNullable<Readings["worst"]>;
@@ -467,7 +529,7 @@ export const decodeReadings = (text: string): Map<string, Readings> => {
     const [id, body] = part.split(":");
     if (!id || !SECTION_ID.test(id) || body === undefined) continue;
     const xs = body.split("_");
-    if (xs.length !== FIELDS.length && xs.length !== FIELDS_V3) continue;
+    if (xs.length !== FIELDS.length && xs.length !== FIELDS_V5 && xs.length !== FIELDS_V4 && xs.length !== FIELDS_V3) continue;
     const r: Record<string, number | null> = {};
     let ok = true;
     for (const [i, f] of FIELDS.entries()) {
@@ -542,21 +604,23 @@ export const decodeTries = (text: string): Map<string, Kept> => {
 // reading (readings part 4), px and px/s, the split as shares of its width (empty: none yet).
 const NAME = /^[a-z][a-z0-9-]*$/;
 export const encodeTargets = (all: ReadonlyMap<string, Readings>): string =>
-  [...all].flatMap(([id, r]) => Object.entries(r.targets).filter(([, t]) => t.moved > 0 || t.speed > 0 || t.pieces > 0 || t.touched || t.split).map(([name, t]) =>
-    `${id}.${name}:${[t.moved, t.speed, t.pieces, t.touched ? 1 : 0].map(round).join("~")}~${t.split ? `${round(t.split.at)}~${round(t.split.boot)}` : "~"}`)).join(";");
+  [...all].flatMap(([id, r]) => Object.entries(r.targets).filter(([, t]) => t.moved > 0 || t.speed > 0 || t.pieces > 0 || t.touched || t.split || t.hitFreed !== null).map(([name, t]) =>
+    `${id}.${name}:${[t.moved, t.speed, t.pieces, t.touched ? 1 : 0].map(round).join("~")}~${t.split ? `${round(t.split.at)}~${round(t.split.boot)}` : "~"}~${t.hitFreed === null ? "" : round(t.hitFreed)}`)).join(";");
 export const decodeTargets = (text: string): Map<string, Record<string, Target>> => {
   const out = new Map<string, Record<string, Target>>();
   for (const part of text.split(";")) {
     const m = /^([a-z][a-z0-9-]*)\.([a-z][a-z0-9-]*):(.*)$/.exec(part);
     if (!m || !NAME.test(m[2]!)) continue;
     const xs = m[3]!.split("~");
-    if (xs.length !== 6) continue;
+    if (xs.length !== 6 && xs.length !== 7) continue; // 6: before Heavy E
     const [moved, speed, pieces, touched] = xs.slice(0, 4).map(Number) as [number, number, number, number];
     if (![moved, speed, pieces, touched].every((n) => Number.isFinite(n) && n >= 0)) continue;
     const split = xs[4] === "" || xs[5] === "" ? null : { at: Number(xs[4]), boot: Number(xs[5]) };
     if (split && !(Number.isFinite(split.at) && Number.isFinite(split.boot))) continue;
     const t = out.get(m[1]!) ?? {};
-    t[m[2]!] = { moved, speed, pieces, touched: touched === 1, split };
+    const hit = xs[6] === undefined || xs[6] === "" ? null : Number(xs[6]);
+    if (hit !== null && !(Number.isFinite(hit) && hit >= 0)) continue;
+    t[m[2]!] = { moved, speed, pieces, touched: touched === 1, split, hitFreed: hit };
     out.set(m[1]!, t);
   }
   return out;

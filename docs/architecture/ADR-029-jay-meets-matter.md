@@ -117,6 +117,11 @@ The owner tunes them by playing. Starting values: `jayMassKg` 70, `pushMassKg` 3
   - The frame budget holds.
   - Planted: dropping the held-mass input fails the first test; equal speed for every mass fails the energy test.
   - If a test needs `cohesionSpeed` changed, report the number instead of changing it: every loose compound uses it.
+- **Ruling on breaking (architect, 2026-12-30).** An E-grabbed prop doesn't break itself: it stays one box, thrown or put down. A heavy hit comes from the throw: equal energy above 32 kg gives a heavier prop more momentum, so it breaks more of what it hits. Loose compounds (pieces knocked off by a kick) keep splitting by L3 on impact, as built. The test "STONE thrown end-on at a wall splits it" applies to a STONE knocked loose, not one picked up with E.
+- **The lab's Heavy room** (`lib/lab-chambers.ts`) checks it in the player build. ROCK is about 88 kg, just under the 96 kg limit; the pebble is about 2 kg.
+  - Carrying ROCK, his top speed and his jump are his own times `carryFactors` for its mass.
+  - Thrown at the shelf's words, ROCK frees more page pieces in 2 s than the pebble thrown as hard.
+  - Put down, ROCK frees nothing.
 
 ## Options considered
 

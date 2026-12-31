@@ -312,6 +312,11 @@ export const createProps = (o: PropsOptions) => {
     heldItem: (): Item | null => host.heldItem(),
     /** Whether the hands are busy: a grab waiting for its answer, a prop in hand, or one being thrown. */
     handsBusy: (): boolean => host.arriving !== null || host.carried() !== undefined,
+    /** The mass in his hands, kg (ADR-029 point 10): a prop in hand, granted and not being let go; else 0, so R or a throw restores him at once. */
+    heldMassKg: (): number => {
+      const p = host.carried();
+      return p?.phase === "carried" && p.body !== null && host.physics ? host.physics.mass(p.body) : 0;
+    },
     /** Whether a prop is in hand, granted and not being thrown. */
     holdsProp: (): boolean => host.carried()?.phase === "carried",
     /** Locks the hands while the held item goes into the bag (M2 S2): no grab, throw or put down meanwhile. */

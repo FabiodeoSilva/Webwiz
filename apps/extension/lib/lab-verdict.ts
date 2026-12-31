@@ -5,6 +5,8 @@
 // Part 4 (owner, 2026-12-29): each check reads its own target, a named specimen, not the room's
 // totals; and a check never passes on a reading of 0, or on two identical readings it compares:
 // it says it can't tell (inconclusive) instead.
+import { DEFAULT_JAY_MATTER } from "@webwiz/content";
+import { carryFactors } from "@webwiz/sim";
 import type { ExpectId } from "./lab-chambers";
 import type { Readings, Target } from "./lab-readings";
 
@@ -31,7 +33,13 @@ export type Rule =
   /** Latin breaks into single letters. */
   | { kind: "letters" }
   /** Arabic and Japanese leave whole: no more pieces of each than it had words before the kick. */
-  | { kind: "whole" };
+  | { kind: "whole" }
+  /** A push read steady: his speed changes from one step to the next by at most 5% of it (ADR-029 decision 6, amended). */
+  | { kind: "steady" }
+  /** Heavy E: carrying, his top speed or jump is his own times the factor the carried mass gives (ADR-029 point 10). */
+  | { kind: "carry"; reading: "carrySpeed" | "carryJump" }
+  /** Heavy E: a throw of `of` freed more page pieces than a throw of `than` (both thrown). */
+  | { kind: "more"; of: Group; than: Group };
 
 /** `inconclusive`: there is a reading, but it can't decide: a reading of 0, or two that are the same. */
 export type Suggestion = { verdict: "y" | "n" | null; expected?: number; measured?: number; delta?: number; inconclusive?: "zero" | "same" };
@@ -52,6 +60,8 @@ export const groupOf = (r: Readings, g: Group) => {
     pieces: ts.reduce((n, t) => n + t.pieces, 0),
     touched: ts.some((t) => t.touched),
     split: ts.find((t) => t.split)?.split ?? null,
+    /** The most a throw of it freed; null: none of it was thrown. */
+    hitFreed: ts.some((t) => t.hitFreed !== null) ? Math.max(0, ...ts.map((t) => t.hitFreed ?? 0)) : null,
   };
 };
 
@@ -88,6 +98,12 @@ export const suggest = (rule: Rule, r: Readings, want: Record<ExpectId, number>)
       // A hundredth of a radian of slack: the solver's own give at a stop.
       return { verdict: n <= expected + 0.01 ? "y" : "n", measured: n, expected };
     }
+    case "steady": {
+      if (r.pushSpeed === null || r.pushJitter === null) return NONE;
+      if (!(r.pushSpeed > 0)) return CANT("zero", { measured: r.pushJitter, expected: 0 });
+      const expected = TOLERANCE * r.pushSpeed;
+      return { verdict: r.pushJitter <= expected ? "y" : "n", measured: r.pushJitter, expected };
+    }
     case "still": {
       if (r.strained === 0) return NONE; // he hasn't pulled on it yet: a 0 here would be no test at all
       const g = groupOf(r, rule.of);
@@ -117,6 +133,21 @@ export const suggest = (rule: Rule, r: Readings, want: Record<ExpectId, number>)
     case "letters": {
       const l = r.scripts.latin;
       return l.n === 0 || l.min === null ? NONE : { verdict: l.min === 1 ? "y" : "n", measured: l.min };
+    }
+    case "carry": {
+      // His own speed or jump in the same room, with nothing in hand, times the mass's factor (the shipped matter).
+      const measured = rule.reading === "carrySpeed" ? r.carrySpeed : r.carryJump;
+      const own = rule.reading === "carrySpeed" ? r.topSpeed : r.jump;
+      if (r.carryKg === null || !measured || !own) return NONE;
+      const f = carryFactors(r.carryKg, DEFAULT_JAY_MATTER);
+      const expected = own * (rule.reading === "carrySpeed" ? f.run : f.jump);
+      const delta = (measured - expected) / expected;
+      return { verdict: Math.abs(delta) <= TOLERANCE ? "y" : "n", expected, measured, delta };
+    }
+    case "more": {
+      const a = groupOf(r, rule.of).hitFreed, b = groupOf(r, rule.than).hitFreed;
+      if (a === null || b === null) return NONE; // both must be thrown
+      return { verdict: a > b ? "y" : "n", measured: a, expected: b };
     }
     case "whole": {
       // Owner, 2026-12-29: pieces against the words there were before the kick, not the smallest piece's letters.

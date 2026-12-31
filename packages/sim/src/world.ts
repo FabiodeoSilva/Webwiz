@@ -88,9 +88,25 @@ export type JayContact = {
   /** Its velocity less his. */
   relative: { x: number; y: number };
   massKg: number;
+  /**
+   * What walking into it pushes, kg: the pushed chain's mass, or Infinity when the chain is
+   * blocked (ADR-029 decision 6, amended). Its own mass for a body above or below him.
+   */
+  pushKg?: number;
   state: "resting" | "moving" | "held";
   /** His push into it was off this step: it is held by stone (triage ruling 4). He meets it as a body too heavy to move. */
   blocked?: true;
+};
+
+/** A push's held cap: the body, his speed's cap and direction, and the steps it still holds. */
+export type PushHold = {
+  id: number;
+  fixture?: string;
+  limit: number;
+  dir: -1 | 1;
+  left: number;
+  /** The surface's reading of the gap when they touched, px: its upper edge can sit in from the body's side. */
+  touching: number;
 };
 
 export type Ground = { kind: "platform"; id: number } | { kind: "solid"; id: number } | { kind: "prop"; id: number; fixture?: string } | { kind: "floor" };
@@ -220,11 +236,19 @@ export type World = {
   /** The bodies he strains against, each with the steps left before a gap ends it: strain fires once as each starts. */
   straining: readonly { key: string; left: number }[];
   /**
+   * A push that capped his speed (ADR-029 decision 6, amended): the cap holds for
+   * pushGraceSteps while he keeps walking the same way, as the contact reports only on the
+   * steps he moves. Null when he isn't pushing.
+   */
+  pushing?: PushHold | null;
+  /**
    * The force fields at his centre beyond gravity (P2 A5), px/s², set by the caller before each
    * step: added to his velocity as an external push (ADR-029). Absent: none. Gravity itself
    * stays the controller's (Tuning.gravity and the fall multiplier).
    */
   field?: { ax: number; ay: number };
+  /** What he holds, kg (ADR-029 point 10), set by the caller before each step: 0 or absent when his hands are empty or letting go. */
+  heldKg?: number;
 };
 
 /**
@@ -273,6 +297,7 @@ export const createWorld = (level: Level, tuning: Tuning, spawn: { x: number; y:
   surfaces: [],
   contacts: [],
   straining: [],
+  pushing: null,
 });
 
 const approach = (value: number, target: number, delta: number) =>
@@ -351,10 +376,40 @@ const BLOCKED_SHARE = 0.5;
  */
 const STRIKE_PX_S = 1;
 
+/** A held push ends once the gap to the body grows past this, px: it was kicked, or fell away. */
+const PUSH_GAP_PX = 4;
+
+/** How far the pushed body's upper edge is ahead of his side, px, along `dir`; Infinity when it's gone. */
+const aheadOf = (world: World, hold: Pick<PushHold, "id" | "fixture" | "dir">): number => {
+  const q = world.surfaces.find((s) => s.id === hold.id && s.fixture === hold.fixture);
+  const first = q?.edge[0], last = q?.edge[q.edge.length - 1];
+  if (!first || !last) return Infinity;
+  const w = world.wizard;
+  return hold.dir > 0 ? first[0] - (w.x + w.w) : w.x - last[0];
+};
+
+/**
+ * What carrying `heldKg` leaves of his run speed and jump height (ADR-029 point 10): nothing
+ * changes up to pushMassKg; from there to the carry limit (strainFactor × pushMassKg) both fall
+ * linearly to their floors, and stay there.
+ */
+export const carryFactors = (heldKg: number, m: JayMatter | undefined): { run: number; jump: number } => {
+  const u = carryLoad(heldKg, m);
+  return m && u > 0 ? { run: 1 - u * (1 - m.carryRunFloor), jump: 1 - u * (1 - m.carryJumpFloor) } : { run: 1, jump: 1 };
+};
+/** How far `heldKg` is from pushMassKg (0) to the carry limit (1), clamped: the load his lean shows. */
+export const carryLoad = (heldKg: number, m: JayMatter | undefined): number => {
+  if (!m || !(heldKg > m.pushMassKg)) return 0;
+  const limit = m.strainFactor * m.pushMassKg;
+  return limit > m.pushMassKg ? clamp((heldKg - m.pushMassKg) / (limit - m.pushMassKg), 0, 1) : 1;
+};
+
 const meetMatter = (world: World, events: StepEvent[]): void => {
   const m = world.matter;
   if (!m) return;
   const w = world.wizard;
+  const held = world.pushing ?? null;
+  world.pushing = null;
   const support = Math.cos((world.tuning.maxSlopeDeg * Math.PI) / 180);
   const straining = new Map(world.straining.filter((s) => s.left > 1).map((s) => [s.key, s.left - 1]));
   for (const c of world.contacts) {
@@ -370,7 +425,8 @@ const meetMatter = (world: World, events: StepEvent[]): void => {
     }
     const beside = -n.y < support && Math.abs(n.x) >= Math.abs(n.y);
     if (!beside || c.state === "held" || w.vx * -n.x <= 0) continue; // not a body he walks into
-    if (c.massKg > m.strainFactor * m.pushMassKg || c.blocked) {
+    const kg = c.pushKg ?? c.massKg;
+    if (kg > m.strainFactor * m.pushMassKg || c.blocked) {
       w.vx = 0;
       if (!straining.has(c.key)) events.push({ t: "strain", key: c.key });
       straining.set(c.key, STRAIN_GRACE_STEPS);
@@ -379,14 +435,30 @@ const meetMatter = (world: World, events: StepEvent[]): void => {
     // He goes no faster than the body gives way: one pinned against a wall or wedged under others
     // stops him, as a heavy one does (decision 6), instead of being driven into what holds it.
     const gave = Math.max(0, c.after.x * -n.x + c.after.y * -n.y);
-    const limit = Math.min(world.tuning.walkSpeed * Math.min(1, m.pushMassKg / c.massKg), gave < BLOCKED_SHARE * Math.abs(w.vx) ? gave : Infinity);
-    if (Math.abs(w.vx) > limit) w.vx = Math.sign(w.vx) * limit;
+    const cap = world.tuning.walkSpeed * Math.min(1, m.pushMassKg / kg);
+    const limit = Math.min(cap, gave < BLOCKED_SHARE * Math.abs(w.vx) ? gave : Infinity);
+    if (Math.abs(w.vx) > limit) {
+      w.vx = Math.sign(w.vx) * limit;
+      // The cap from the chain's mass holds (not a blocked body's give: that one ends with the contact).
+      if (cap < world.tuning.walkSpeed && m.pushGraceSteps > 0) {
+        const at = { id: c.id, ...(c.fixture !== undefined ? { fixture: c.fixture } : {}), dir: w.vx > 0 ? (1 as const) : (-1 as const) };
+        const touching = aheadOf(world, at);
+        if (Number.isFinite(touching)) world.pushing = { ...at, limit: cap, left: m.pushGraceSteps, touching };
+      }
+    }
+  }
+  // No contact capped him this step: a held cap goes on while he walks the same way on the
+  // ground, close to the body (the contact reports only on the steps he moves).
+  if (world.pushing === null && held !== null && held.left > 0 && w.contact.kind === "ground" && w.vy >= 0 && Math.sign(w.vx) === held.dir && world.held.x === held.dir && aheadOf(world, held) - held.touching <= PUSH_GAP_PX) {
+    if (Math.abs(w.vx) > held.limit) w.vx = held.dir * held.limit;
+    world.pushing = { ...held, left: held.left - 1 };
   }
   world.straining = [...straining].map(([key, left]) => ({ key, left }));
 };
 
-/** His load this step, from the support the controller found last step; null when he isn't on a prop. */
-export const loadOf = (world: World, massKg: number): JayLoad | null => {
+/** His load this step (his mass and what he holds), from the support the controller found last step; null when he isn't on a prop. */
+export const loadOf = (world: World, jayKg: number): JayLoad | null => {
+  const massKg = jayKg + (world.heldKg ?? 0); // he and what he holds (ADR-029 point 10)
   const ground = groundOf(world.wizard);
   const w = world.wizard;
   if (ground?.kind === "platform" || ground?.kind === "solid") return { massKg, page: { x0: w.x, x1: w.x + w.w, y: w.y + w.h } };
@@ -800,11 +872,14 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
     w.coyote = 0;
   };
   if (crouchPressed && w.contact.kind === "ground" && !wantJump) dropThrough(w.contact.surface);
+  // What he carries (ADR-029 point 10): his run, and his jump's height (a rise goes as v², so its speed as the root).
+  const carry = carryFactors(world.heldKg ?? 0, world.matter);
+  const lift = Math.sqrt(carry.jump);
   if (wantJump) {
     const jump = () => {
       const ground = groundOf(w);
       const under = ground?.kind === "prop" ? surfaceOf(world, ground.id, ground.fixture) : undefined;
-      w.vy = held.jump ? -t.jumpSpeed : -t.jumpSpeed * t.jumpCut; // a buffered press already released jumps low
+      w.vy = (held.jump ? -t.jumpSpeed : -t.jumpSpeed * t.jumpCut) * lift; // a buffered press already released jumps low
       // He stands up to jump; a sprint (or a slide) carries into the air as a sprint (B4).
       if (w.posture === "crouch") setPosture(world, "stand");
       w.locomotion = w.locomotion === "walk" ? "walk" : "sprint";
@@ -822,7 +897,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
       const side = w.contact.kind === "wall" ? w.contact.side : w.lastWall;
       const angle = (t.wallJumpAngle * Math.PI) / 180;
       w.vx = -side * t.wallJumpSpeed * Math.cos(angle);
-      w.vy = -t.wallJumpSpeed * Math.sin(angle) * (held.jump ? 1 : t.jumpCut);
+      w.vy = -t.wallJumpSpeed * Math.sin(angle) * (held.jump ? 1 : t.jumpCut) * lift;
       w.facing = side === 1 ? -1 : 1;
       w.contact = AIR;
       w.lastWall = side;
@@ -853,7 +928,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
     w.runHeld += dt;
     const ramp = t.runRampTime > 0 ? Math.min(1, w.runHeld / t.runRampTime) : 1;
     const top =
-      w.posture === "crouch" ? t.crouchSpeed : w.locomotion === "sprint" ? t.sprintSpeed : t.walkSpeed + (t.runSpeed - t.walkSpeed) * ramp;
+      carry.run * (w.posture === "crouch" ? t.crouchSpeed : w.locomotion === "sprint" ? t.sprintSpeed : t.walkSpeed + (t.runSpeed - t.walkSpeed) * ramp);
     w.vx = approach(w.vx, held.x * top, (grounded ? t.groundAccel : t.airAccel) * dt);
     w.facing = held.x;
   } else if (grounded) {
