@@ -4,10 +4,14 @@ import { type Body, type Contact, type Fixture } from "planck";
 import { closingSpeed, contactImpulse, impactPolicy, type ContactNormal } from "../contact.js";
 import { cohesionStrength, groupAttachment, shatterThreshold } from "../matter.js";
 import { planGraphImpact } from "../matter-graph.js";
-import { type Host, PREVIEW, ONE_WAY_TOLERANCE_PX, m, lerp, px, type Hit, MAX_HITS, HIT_REPEAT_STEPS, type PieceEvent, type StrikeRecord, type StrikeResult, type Geometry, type PropData, type AtomData, type PhysicsOptions, type FractureGate, type Pose, type Atom, type Compound, type Box2, type Prop } from "./host.js";
+import { type Host, PREVIEW, ONE_WAY_TOLERANCE_PX, m, lerp, px, type Hit, MAX_HITS, HIT_REPEAT_STEPS, type PieceEvent, type StrikeRecord, type StrikeResult, type Geometry, type PropData, type AtomData, type PhysicsOptions, type FractureGate, type Pose, type Atom, type Compound, type Box2, type Prop, type StrikeFace } from "./host.js";
 
 /** How far a solid's top may sit above his feet and still be the floor he stands on, px (rounding, not a kerb). */
 const FLOOR_SLACK_PX = 0.5;
+/** How far around a falling face its footprint looks for the words it meets, px: above, where it began; below, into the line it rests on. */
+const LANDING_REACH_PX = 6;
+/** Words whose tops lie this close to the first one under a footprint are on its line, px. */
+const FOOTPRINT_TOP_PX = 1;
 
 export const installContact = (host: Host, opts: PhysicsOptions): void => {
   host.geometryOf = (f: Fixture) => f.getUserData() as Geometry | PropData | null;
@@ -162,6 +166,123 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     }
     return { t: t0, ...world(n.x, n.y) };
   };
+  /**
+   * The blows on an attached run (L3, L6): each word struck takes its own blow on its
+   * attachment; one that holds takes all of it. What's left of the blows that cracked
+   * goes along the run each way from the outermost cracked words (half each way when
+   * both have atoms): each boundary bends under that load × its lever from that blow,
+   * splitting when it's over its strength; else the next atom's attachment takes what
+   * it can. One blow is the single strike (loadPath); several are a landing's footprint.
+   * Null when every struck word held (nothing changes). Nothing is committed until `commit`.
+   */
+  type RunBlow = { k: number; at: { x: number; y: number }; load: number };
+  const planRun = (c: Compound, blows: readonly RunBlow[]) => {
+    const atoms = c.atoms;
+    const attached = atoms.map((a) => a.attached);
+    const events: PieceEvent[] = [];
+    let absorbed = 0;
+    let held = 0;
+    const ox = px(c.body.getPosition().x);
+    const sum = blows.reduce((s, b) => s + b.load, 0);
+    // The peel's reference: the blows' load-weighted middle (the blow itself, for one).
+    const lx = sum > 0 ? blows.reduce((s, b) => s + (b.at.x - ox) * b.load, 0) / sum : blows[0]!.at.x - ox;
+    delete c.hinge;
+    // A letter's attachment is its word's (L3): the whole group cracks together, or none of it.
+    // Peeling (B2): its edges go from the blow's end; with a hinge material the last, the
+    // farthest from the blow, waits to hold the compound to the page when it comes off.
+    const crack = (j: number, left: number): number | null => {
+      const { strength, members, edges } = groupAttachment(atoms.map((x, i) => ({ ...x, attached: attached[i]! })), j);
+      if (left <= strength) return null;
+      absorbed += strength;
+      for (const i of members) { attached[i] = false; events.push({ kind: "cracked", atom: atoms[i]!.key }); }
+      if (atoms[j]!.material.weldBreaksTo === "hinge") {
+        const far = members.reduce((best, i) => Math.abs(atoms[i]!.lx - lx) > Math.abs(atoms[best]!.lx - lx) ? i : best, members[0]!);
+        const d = atoms[far]!.lx - lx;
+        if (!c.hinge || Math.abs(d) > Math.abs((atoms.find((q) => q.key === c.hinge!.atom)?.lx ?? lx) - lx))
+          c.hinge = { atom: atoms[far]!.key, side: d < 0 ? -1 : 1, strength: edges[members.indexOf(far)]! };
+      }
+      return left - strength;
+    };
+    const broke: RunBlow[] = [];
+    let rest = 0;
+    if (blows.length === 1) {
+      const b = blows[0]!;
+      if (!attached[b.k]) { broke.push(b); rest = b.load; } else {
+        const left = crack(b.k, b.load);
+        if (left === null) held = b.load;
+        else { broke.push(b); rest = left; }
+      }
+    } else {
+      // A footprint: each word under his feet takes its contact width's share. The words are
+      // pressed together, so what's left of the shares that broke helps the ones that held, the
+      // largest share first; one that still holds keeps its share and stays.
+      // A letter's attachment is its word's (L3): its letters' shares strike it together.
+      const words = new Map<string, RunBlow>();
+      for (const b of blows) {
+        const g = atoms[b.k]!.group ?? atoms[b.k]!.key;
+        const w = words.get(g);
+        words.set(g, !w ? { ...b } : { k: b.load > w.load ? b.k : w.k, at: b.load > w.load ? b.at : w.at, load: w.load + b.load });
+      }
+      const holding: RunBlow[] = [];
+      for (const b of words.values()) {
+        if (!attached[b.k]) { broke.push(b); rest += b.load; continue; }
+        const left = crack(b.k, b.load);
+        if (left === null) holding.push(b);
+        else { broke.push(b); rest += left; }
+      }
+      if (broke.length === 0) return null;
+      for (const b of holding.sort((p, q) => q.load - p.load || Math.abs(p.at.x - ox - lx) - Math.abs(q.at.x - ox - lx))) {
+        const left = attached[b.k] ? crack(b.k, b.load + rest) : b.load + rest;
+        if (left === null) { held += b.load; continue; }
+        broke.push(b);
+        rest = left;
+      }
+    }
+    if (broke.length === 0) return null;
+    const lo = broke.reduce((a, b) => (b.k < a.k ? b : a));
+    const hi = broke.reduce((a, b) => (b.k > a.k ? b : a));
+    const cuts: number[] = [];
+    const sides = ([-1, 1] as const).filter((dir) => (dir < 0 ? lo.k > 0 : hi.k < atoms.length - 1));
+    for (const dir of sides) {
+      const from = dir < 0 ? lo : hi;
+      // One blow levers from where it struck; a footprint from its load-weighted middle.
+      const bl = blows.length === 1 ? from.at.x - ox : lx;
+      let side = rest / sides.length;
+      for (let j = from.k + dir; j >= 0 && j < atoms.length; j += dir) {
+        const b = dir > 0 ? j - 1 : j; // the boundary between atoms b and b + 1
+        const left = atoms[b]!;
+        const right = atoms[b + 1]!;
+        const bx = (left.lx + left.w / 2 + right.lx - right.w / 2) / 2;
+        // The lever: from the blow to the boundary, never under half its height (the boundary bends about its edge).
+        if (side * Math.max(Math.abs(bx - bl), Math.min(left.h, right.h) / 2) > cohesionStrength(left, right)) {
+          cuts.push(b);
+          events.push({ kind: "cut", a: left.key, b: right.key });
+          break;
+        }
+        if (!attached[j]) continue;
+        const r = crack(j, side);
+        if (r === null) break;
+        side = r;
+      }
+    }
+    const removed = new Set(cuts.map((b) => c.bonds[b]));
+    const surviving = c.bonds.filter((e) => !removed.has(e));
+    const runs = host.runsOf(atoms, surviving);
+    // What would come off: each run with no attachment left. All of it may, or the line takes the whole blow, as a solid would.
+    const off = runs.filter((run) => run.every((j) => !attached[j]));
+    return {
+      off, absorbed, held,
+      /** Commits the plan; `keep` is the atom whose run keeps this compound's id. */
+      commit: (keep: number) => {
+        atoms.forEach((a, j) => (a.attached = attached[j]!));
+        c.bonds = surviving;
+        host.pieceEvents.push(...events);
+        const mine = runs.findIndex((run) => run.includes(keep));
+        // Hung by settleRuns if its run came off; a run still attached keeps no pending hinge.
+        for (const id of host.settleRuns(c, runs, mine)) delete host.compounds.get(id)?.hinge;
+      },
+    };
+  };
   /** The impulse a striker gives at a contact (L4): along the normal from its closing speed, friction-capped sideways. */
   host.impulseOf = (r: StrikeRecord, at: { x: number; y: number }, n: { nx: number; ny: number }, invTarget: number, vt: { x: number; y: number }): { x: number; y: number } | null => {
     const t = host.pieceTuning();
@@ -252,73 +373,17 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     }
     // Compatibility load distribution on a horizontal run. Connectivity is
     // now represented by the same graph, rather than inferred during release.
-    const attached = atoms.map((a) => a.attached);
-    const events: PieceEvent[] = [];
-    let load = total;
-    let absorbed = 0;
-    const lx = at.x - px(c.body.getPosition().x);
-    delete c.hinge;
-    // A letter's attachment is its word's (L3): the whole group cracks together, or none of it.
-    // Peeling (B2): its edges go from the blow's end; with a hinge material the last, the
-    // farthest from the blow, waits to hold the compound to the page when it comes off.
-    const crack = (j: number, left: number): number | null => {
-      const { strength, members, edges } = groupAttachment(atoms.map((x, i) => ({ ...x, attached: attached[i]! })), j);
-      if (left <= strength) return null;
-      absorbed += strength;
-      for (const i of members) { attached[i] = false; events.push({ kind: "cracked", atom: atoms[i]!.key }); }
-      if (atoms[j]!.material.weldBreaksTo === "hinge") {
-        const far = members.reduce((best, i) => Math.abs(atoms[i]!.lx - lx) > Math.abs(atoms[best]!.lx - lx) ? i : best, members[0]!);
-        const d = atoms[far]!.lx - lx;
-        if (!c.hinge || Math.abs(d) > Math.abs((atoms.find((q) => q.key === c.hinge!.atom)?.lx ?? lx) - lx))
-          c.hinge = { atom: atoms[far]!.key, side: d < 0 ? -1 : 1, strength: edges[members.indexOf(far)]! };
-      }
-      return left - strength;
-    };
-    if (attached[k]) {
-      const rest = crack(k, load);
-      if (rest === null) return { loose: null, taken: load };
-      load = rest;
-    }
-    const cuts: number[] = [];
-    const sides = ([-1, 1] as const).filter((dir) => (dir < 0 ? k > 0 : k < atoms.length - 1));
-    for (const dir of sides) {
-      let side = load / sides.length;
-      for (let j = k + dir; j >= 0 && j < atoms.length; j += dir) {
-        const b = dir > 0 ? j - 1 : j; // the boundary between atoms b and b + 1
-        const left = atoms[b]!;
-        const right = atoms[b + 1]!;
-        const bx = (left.lx + left.w / 2 + right.lx - right.w / 2) / 2;
-        // The lever: from the blow to the boundary, never under half its height (the boundary bends about its edge).
-        if (side * Math.max(Math.abs(bx - lx), Math.min(left.h, right.h) / 2) > cohesionStrength(left, right)) {
-          cuts.push(b);
-          events.push({ kind: "cut", a: left.key, b: right.key });
-          break;
-        }
-        if (!attached[j]) continue;
-        const rest = crack(j, side);
-        if (rest === null) break;
-        side = rest;
-      }
-    }
-    const removed = new Set(cuts.map((b)=>c.bonds[b]));
-    const surviving=c.bonds.filter((e)=>!removed.has(e));
-    const runs=host.runsOf(atoms,surviving);
-    // What would come off: each run with no attachment left. All of it may, or the line takes the whole blow, as a solid would.
-    const off = runs.filter((run) => run.every((j) => !attached[j]));
-    if (off.length > 0 && !host.roomFor(off.length, off.flat().map((j) => atoms[j]!))) return { loose: null, taken: total };
-    atoms.forEach((a, j) => (a.attached = attached[j]!));
-    c.bonds=surviving;
-    host.pieceEvents.push(...events);
-    const mine = runs.findIndex((run) => run.includes(k));
-    // Hung by settleRuns if its run came off; a run still attached keeps no pending hinge.
-    for (const id of host.settleRuns(c, runs, mine)) delete host.compounds.get(id)?.hinge;
+    const plan = planRun(c, [{ k, at, load: total }]);
+    if (!plan) return { loose: null, taken: total };
+    if (plan.off.length > 0 && !host.roomFor(plan.off.length, plan.off.flat().map((j) => atoms[j]!))) return { loose: null, taken: total };
+    plan.commit(k);
     if (!c.loose) return { loose: null, taken: total };
     // The part of the blow its attachments didn't take, and no more than this free body would take from the striker.
     const free = host.impulseOf(r, at, n, host.bodyAt(c.body, at, n).inv, { x: 0, y: 0 });
-    const share = total > 0 ? Math.min(Math.max(0, total - absorbed), free ? Math.hypot(free.x, free.y) : 0) / total : 0;
+    const share = total > 0 ? Math.min(Math.max(0, total - plan.absorbed), free ? Math.hypot(free.x, free.y) : 0) / total : 0;
     if (share > 0) c.body.applyLinearImpulse({ x: m(blow.x * share), y: m(blow.y * share) }, { x: m(at.x), y: m(at.y) }, true);
     host.capSpeed(c.body);
-    return { loose: c.id, taken: Math.min(total, absorbed + share * total) };
+    return { loose: c.id, taken: Math.min(total, plan.absorbed + share * total) };
   };
   /**
    * A strike (L4, L5): the first thing along the path from `from` to `to` takes it — a
@@ -433,7 +498,117 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     if (mode !== "sensor" || loaded.loose !== null) react(j);
     return { hit: "piece", id, atom, at, impulse: j, ...loaded };
   };
-  host.strike = (r: StrikeRecord, g?: FractureGate): StrikeResult => { host.open(g); return host.strikeNow(r); };
+  /**
+   * A strike on a whole face (L6, impacts): his feet on a landing, his leading side or his
+   * head at speed, a falling prop's bottom. Every attached word whose near face is the first
+   * thing the face meets along its motion (the axis, from `from` to `to`) takes the blow,
+   * split by contact width across it (as his standing load is, ADR-029 decision 5). Atomic: if
+   * the gate can't take everything that would come off, nothing breaks and the words take the
+   * whole blow. A solid met first occludes them (L5). A preview compound (shatter, an explicit
+   * graph) takes the single strike at the face's middle.
+   */
+  const strikeFace = (r: StrikeRecord, face: StrikeFace, mode: "manual" | "sensor" = "manual"): StrikeResult => {
+    const along = face.axis === "y" ? (q: { x: number; y: number }) => q.y : (q: { x: number; y: number }) => q.x;
+    const dir = Math.sign(along(r.to) - along(r.from));
+    if (dir === 0) return { hit: "none" };
+    const s0 = Math.min(along(r.from), along(r.to));
+    const s1 = Math.max(along(r.from), along(r.to));
+    /** A box's extent: along the motion (its near face first) and across it. */
+    const extent = (cx: number, cy: number, hw: number, hh: number) => {
+      const [c, h, k, kh] = face.axis === "y" ? [cy, hh, cx, hw] : [cx, hw, cy, hh];
+      return { near: c - dir * h, far: c + dir * h, lo: k - kh, hi: k + kh };
+    };
+    type Under = { c: Compound; k: number; near: number; lo: number; hi: number };
+    const under: Under[] = [];
+    for (const c of [...host.compounds.values()].sort((p, q) => p.id - q.id)) {
+      if (c.loose) continue;
+      c.atoms.forEach((a, k) => {
+        if (r.supportSolid !== undefined && a.sourceSolid !== r.supportSolid) return;
+        const box = host.atomBox(c, a);
+        const half = host.halfBounds(box.w, box.h, box.angle);
+        const e = extent(box.x, box.y, half.hw, half.hh);
+        const lo = Math.max(face.lo, e.lo);
+        const hi = Math.min(face.hi, e.hi);
+        if (hi > lo && Math.min(e.near, e.far) <= s1 && Math.max(e.near, e.far) >= s0) {
+          // Already inside it at the start: met where the motion starts.
+          const near = dir > 0 ? Math.max(e.near, s0) : Math.min(e.near, s1);
+          under.push({ c, k, near, lo, hi });
+        }
+      });
+    }
+    if (under.length === 0) return { hit: "none" };
+    const first = dir > 0 ? Math.min(...under.map((u) => u.near)) : Math.max(...under.map((u) => u.near));
+    const struck = under.filter((u) => Math.abs(u.near - first) <= FOOTPRINT_TOP_PX);
+    const sources = new Set(struck.map((u) => u.c.atoms[u.k]!.sourceSolid));
+    const point = (at: number, across: number) => (face.axis === "y" ? { x: across, y: at } : { x: at, y: across });
+    const mid = (face.lo + face.hi) / 2;
+    const bx = face.axis === "y" ? [face.lo, s0, face.hi, s1] : [s0, face.lo, s1, face.hi];
+    for (const sd of host.level.solidsIn(bx[0]!, bx[1]!, bx[2]!, bx[3]!)) {
+      if (sources.has(sd.id)) continue;
+      const e = extent(sd.x + sd.w / 2, sd.y + sd.h / 2, sd.w / 2, sd.h / 2);
+      if (e.hi > face.lo && e.lo < face.hi && (e.near - first) * dir < -1e-8 && Math.max(e.near, e.far) >= s0 && Math.min(e.near, e.far) <= s1)
+        return { hit: "solid", id: sd.id, at: point(e.near, mid) };
+    }
+    const top = first;
+    if (PREVIEW && struck.some((u) => u.c.explicit || u.c.assembly.fracture.mode !== "progressive")) {
+      return host.strikeNow({ ...r, from: point(along(r.from), mid), to: point(along(r.to), mid) }, mode);
+    }
+    const n = face.axis === "y" ? { nx: 0, ny: -dir } : { nx: -dir, ny: 0 };
+    const at = point(top, mid);
+    const j = host.impulseOf(r, at, n, 0, { x: 0, y: 0 });
+    const widest = struck.reduce((p, q) => (q.hi - q.lo > p.hi - p.lo ? q : p));
+    const head = { hit: "piece" as const, id: widest.c.id, atom: widest.c.atoms[widest.k]!.key, at };
+    if (!j) return { ...head, impulse: { x: 0, y: 0 }, taken: 0, loose: null };
+    host.refusedForRoom = false;
+    const total = Math.hypot(j.x, j.y);
+    const width = struck.reduce((sum, u) => sum + (u.hi - u.lo), 0);
+    // One plan per compound, all checked against the gate before any commits.
+    const byCompound = new Map<Compound, { k: number; at: { x: number; y: number }; load: number; key: string }[]>();
+    for (const u of struck) {
+      const blows = byCompound.get(u.c) ?? [];
+      blows.push({ k: u.k, at: point(top, (u.lo + u.hi) / 2), load: (total * (u.hi - u.lo)) / width, key: u.c.atoms[u.k]!.key });
+      byCompound.set(u.c, blows);
+    }
+    const plans = [...byCompound].map(([c, blows]) => ({ c, blows, plan: planRun(c, blows) }));
+    const off = plans.flatMap((p) => (p.plan ? p.plan.off.map((run) => run.map((i) => p.c.atoms[i]!)) : []));
+    if (off.length > 0 && !host.roomFor(off.length, off.flat())) {
+      for (const p of plans) delete p.c.hinge;
+      return { ...head, impulse: j, taken: total, loose: null };
+    }
+    let absorbed = 0;
+    for (const p of plans) {
+      if (!p.plan) { absorbed += p.blows.reduce((s, b) => s + b.load, 0); continue; }
+      absorbed += p.plan.absorbed + p.plan.held;
+      p.plan.commit(p.blows.reduce((a, b) => (b.load > a.load ? b : a)).k);
+    }
+    // Each struck word now: what came off takes the rest of the blow, as far as a free body would take it.
+    const owner = (key: string) => [...host.compounds.values()].find((q) => q.atoms.some((a) => a.key === key));
+    const loose = new Map<Compound, { load: number; x: number; y: number }>();
+    for (const p of plans) for (const b of p.blows) {
+      const q = owner(b.key);
+      if (!q?.loose) continue;
+      const e = loose.get(q) ?? { load: 0, x: 0, y: 0 };
+      loose.set(q, { load: e.load + b.load, x: e.x + b.at.x * b.load, y: e.y + b.at.y * b.load });
+    }
+    if (loose.size === 0) return { ...head, impulse: j, taken: total, loose: null };
+    const struckLoad = [...loose.values()].reduce((s, e) => s + e.load, 0);
+    const rest = Math.max(0, total - absorbed);
+    let given = 0;
+    for (const [q, e] of [...loose].sort(([a], [b]) => a.id - b.id)) {
+      const p = e.load > 0 ? { x: e.x / e.load, y: e.y / e.load } : at;
+      const free = host.impulseOf(r, p, n, host.bodyAt(q.body, p, n).inv, { x: 0, y: 0 });
+      const give = Math.min((rest * e.load) / struckLoad, free ? Math.hypot(free.x, free.y) : 0);
+      if (give > 0) q.body.applyLinearImpulse({ x: m((j.x * give) / total), y: m((j.y * give) / total) }, { x: m(p.x), y: m(p.y) }, true);
+      host.capSpeed(q.body);
+      given += give;
+    }
+    const firstLoose = [...loose.keys()].sort((a, b) => a.id - b.id)[0]!;
+    return { ...head, id: firstLoose.id, impulse: j, taken: Math.min(total, absorbed + given), loose: firstLoose.id };
+  };
+  host.strike = (r: StrikeRecord, g?: FractureGate): StrikeResult => {
+    host.open(g);
+    return r.face ? strikeFace(r, r.face) : host.strikeNow(r);
+  };
   /** A contact with an attached word's sensor: noted for a prop not in the hand. True for any contact with one. */
   host.pieceContact = (contact: Contact): boolean => {
     const a = contact.getFixtureA().getUserData() as AtomData | PropData | Geometry | null;
@@ -482,7 +657,14 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
         }
       } else {
         const half = host.halfBounds(prop.w, prop.h, prop.body.getAngle());
-        host.strikeNow({ from: { x: start.x, y: start.y }, to: { x: px(p.x), y: px(p.y) }, v: v0, mass: prop.body.getMass(), prop: id, half: { x: half.hw, y: half.hh } }, "sensor");
+        const record: StrikeRecord = { from: { x: start.x, y: start.y }, to: { x: px(p.x), y: px(p.y) }, v: v0, mass: prop.body.getMass(), prop: id, half: { x: half.hw, y: half.hh } };
+        // Falling (more down than across): its whole bottom face strikes, as his feet do (hard landings, rule 5).
+        const falling = v0.y > 0 && v0.y >= Math.abs(v0.x);
+        const hit = falling
+          ? strikeFace({ ...record, from: { x: start.x, y: start.y + half.hh - LANDING_REACH_PX }, to: { x: px(p.x), y: px(p.y) + half.hh + LANDING_REACH_PX }, half: { x: 0, y: 0 } },
+              { axis: "y", lo: px(p.x) - half.hw, hi: px(p.x) + half.hw }, "sensor")
+          : { hit: "none" as const };
+        if (hit.hit === "none") host.strikeNow(record, "sensor");
       }
     }
     host.sensorMeets.clear();

@@ -619,3 +619,14 @@ C2 needs the large-page targets measured on the reference machine. The lane make
   - Planted: dropping the dynamic-only check fails the stone case, and returning no yield fails the yield and mirror cases.
   - back-forward:126 passes 10 of 10.
 - **Seen, not changed:** with a 0.05 rad stop, a lone shelf word can sit just past its stop, outside the joint's angular slop, and never sleep. The shipped stop is 170°, where a hanging word is never at it.
+
+## Impacts, rules 1–5 for falls (as built, 2026-12-31, docs/proposals/impacts.md)
+
+- **One strike for a face.** `strikeFace` (sim `physics/contact.ts`) strikes along an axis: every attached word the face meets first takes a share by contact width, split and then helped per L3 word. The strike is atomic over all its breaks.
+- **Who calls it:** his feet on a landing (the landing judge), and a falling prop's bottom face. The per-face judges for sideways and upward hits were dropped. ADR-032 makes out-of-control Jay a dynamic body instead.
+- **Differs from the page, for the architect:**
+  - `hardLandingDropPx` is 130, not 270;
+  - a break slows him over `jayMassKg`, not the landing's proxy mass;
+  - the footprint splits shares, then helps the words that held;
+  - falling props strike with their bottom face.
+- **Tests:** `sim/test/impacts.test.ts`, 13 tests, each rule planted once.

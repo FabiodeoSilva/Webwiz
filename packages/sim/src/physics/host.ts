@@ -109,7 +109,9 @@ export type PieceEvent =
  * takes the reaction.
  */
 export type StrikeRecord = {
-  supportSolid?: number; from: { x: number; y: number }; to: { x: number; y: number }; v: { x: number; y: number }; mass: number; half?: { x: number; y: number }; prop?: number; /** The kick's sweep: it loads attached material only, and passes loose matter (its boot's body meets that). */ attachedOnly?: true; /** The kick's sweep: his feet, px. A solid whose top is here or lower is the floor he stands on, not a wall: the boot passes it. */ floor?: number };
+  supportSolid?: number; from: { x: number; y: number }; to: { x: number; y: number }; v: { x: number; y: number }; mass: number; half?: { x: number; y: number }; prop?: number; /** The kick's sweep: it loads attached material only, and passes loose matter (its boot's body meets that). */ attachedOnly?: true; /** The kick's sweep: his feet, px. A solid whose top is here or lower is the floor he stands on, not a wall: the boot passes it. */ floor?: number; /** A face strike (L6, impacts): every word the face meets first along the motion takes the blow, split by contact width. */ face?: StrikeFace };
+/** A striking face (L6, impacts): it moves along `axis` (from the record's `from` to its `to`) and spans `lo`–`hi` across it, px. */
+export type StrikeFace = { axis: "x" | "y"; lo: number; hi: number };
 export type StrikeResult =
   | { hit: "none" }
   | { hit: "solid"; id: number; at: { x: number; y: number } }

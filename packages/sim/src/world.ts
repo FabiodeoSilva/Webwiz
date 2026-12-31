@@ -229,6 +229,7 @@ export type World = {
    * left, with no landing. Each support is judged once a step. Absent: every landing holds.
    */
   judge?: (landing: Landing) => boolean;
+
   /** Jay meets matter (ADR-029): the contract's tuning. Absent, the controller ignores the report. */
   matter?: JayMatter;
   /** The solver's report of his contacts in the last step (decision 4), set by the caller before each step. */
