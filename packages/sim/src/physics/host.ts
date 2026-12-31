@@ -329,9 +329,10 @@ export type Host = {
   fixtureBody: (id: number) => boolean;
   fixtureAt: (id: number, x: number, y: number, slack?: number) => boolean | null;
   carry: (id: number, x: number, y: number, angle?: number) => void;
-  throwProp: (id: number, vx: number, vy: number) => boolean;
-  mayRelease: (id: number, vx: number, vy: number) => boolean;
-  releaseSpot: (prop: Prop, vx: number, vy: number) => { x: number; y: number } | null;
+  /** `facing` (his facing side, 1 right, -1 left) orders the search for room in his hand (ruling 3); by default, the throw's side. */
+  throwProp: (id: number, vx: number, vy: number, facing?: 1 | -1) => boolean;
+  mayRelease: (id: number, vx: number, vy: number, facing?: 1 | -1) => boolean;
+  releaseSpot: (prop: Prop, vx: number, vy: number, facing?: 1 | -1) => { x: number; y: number } | null;
   placeProp: (id: number, x: number, y: number, angle?: number) => void;
   removeProp: (id: number) => void;
   reattach: (id: number) => boolean;
