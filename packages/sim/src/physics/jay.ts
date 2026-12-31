@@ -132,6 +132,8 @@ export const installJay = (host: Host, opts: PhysicsOptions): void => {
     return false;
   };
 
+  host.rowHeldByStone = chainBlocked;
+
   host.jayPreSolve = (c: Contact): void => {
     const jay = host.jayMatter;
     if (!jay) return;
