@@ -267,6 +267,26 @@ test("E grabs exactly what the outline shows", async ({ context, serviceWorker }
   expect(prop.size.h).toBeCloseTo(outlined.h, 0);
 });
 
+test("the outline never marks the hole a taken word left: it finds another word in reach, or shows nothing (owner, 2026-12-30)", async ({ context, serviceWorker }) => {
+  const page = await context.newPage();
+  await start(page, serviceWorker);
+  const spots = await paragraphSpots(page);
+  await standOn(serviceWorker, spots.stand);
+  await page.mouse.move(0, 0);
+  await expect.poll(async () => (await status(serviceWorker)).targeting.outline?.of).toBe("word");
+  const hole = (await status(serviceWorker)).targeting.outline!.box;
+  await page.keyboard.press("KeyE");
+  await expect.poll(async () => (await status(serviceWorker)).props.props[0]?.phase).toBe("carried");
+  await page.keyboard.press("KeyR"); // put it down at his feet: his hands are free, the hole stays
+  await expect.poll(async () => (await status(serviceWorker)).props.props[0]?.phase).not.toBe("carried");
+  const overlap = (a: typeof hole, c: typeof hole) => Math.max(0, Math.min(a.x + a.w, c.x + c.w) - Math.max(a.x, c.x)) * Math.max(0, Math.min(a.y + a.h, c.y + c.h) - Math.max(a.y, c.y));
+  for (let i = 0; i < 8; i++) {
+    await page.waitForTimeout(150);
+    const o = (await status(serviceWorker)).targeting.outline;
+    if (o) expect(overlap(o.box, hole) / (hole.w * hole.h), JSON.stringify({ o, hole })).toBeLessThan(0.5);
+  }
+});
+
 test("Escape and I are single physical presses, not repeat-driven modal toggles", async ({ context, serviceWorker: sw }) => {
   const page = await context.newPage();
   await start(page, sw);

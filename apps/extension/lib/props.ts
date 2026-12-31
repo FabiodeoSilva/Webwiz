@@ -22,10 +22,11 @@ import { scriptOf } from "./script";
 import { graphemeStarts, previewAt, type Reading } from "@webwiz/adapters";
 import { ABILITIES, type GrabGranularity, type JayMatter, type PiecePhysics } from "@webwiz/content";
 import type { Item, ObjectId } from "@webwiz/protocol";
-import type { PageBox, PageLook, PropLook, DebrisViewport, StrainMark, DrawPlane } from "@webwiz/render";
+import type { OutlineBox, PageBox, PageLook, PropLook, DebrisViewport, StrainMark, DrawPlane } from "@webwiz/render";
 import { DEFAULT_DORMANCY, type Hit, type Hitter, type JayBody, type JayContact, type JayLoad, type Level, type Melee, type PropSurface, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
 import { healOnEpoch } from "./piece-heal";
 import { previewModules } from "./preview";
+import { inkOf } from "./cue-ink";
 import { REACH_PX, type Press, itemLook, type PropsStatus, type LinkProp, type PropsOptions, TOO_HEAVY, createHost, PIECE_RENDERERS, type PieceRenderer } from "./props/host";
 
 import { installAdmission } from "./props/admission";
@@ -49,7 +50,7 @@ export const createProps = (o: PropsOptions) => {
   const gloveHand = import.meta.env.MODE === "playtest" && o.gloveRoom ? installGloveHand(host, o, o.gloveRoom) : null;
   /** Counts layout changes (a new level, a page change that can move words, a text change): see `preview`. */
   let layoutEpoch = 0;
-  let previewMemo: { key: string; reading: Reading; box: PageBox | null } | null = null;
+  let previewMemo: { key: string; reading: Reading; box: OutlineBox | null } | null = null;
   return {
     /** End-to-end builds only: puts a loose prop at a document point, at rest's start (falling from there). */
     placePropAt(obj: ObjectId, x: number, y: number): boolean {
@@ -396,7 +397,7 @@ export const createProps = (o: PropsOptions) => {
      * What a grab at a document point would take, without taking it: its box, for the
      * outline (ADR-024, decision 2). Reads layout: in the task after the frame only.
      */
-    preview(x: number, y: number, grain: GrabGranularity): PageBox | null {
+    preview(x: number, y: number, grain: GrabGranularity): OutlineBox | null {
       if (host.disposed || !ABILITIES.wizard.grabs.includes(grain)) return null;
       const again = host.restingAt(x, y);
       if (again && host.physics && again.body !== null) {
@@ -411,7 +412,9 @@ export const createProps = (o: PropsOptions) => {
       const key = `${x}|${y}|${grain}|${host.holes.revision()}|${layoutEpoch}`;
       if (previewMemo && previewMemo.key === key && previewMemo.reading === r) return previewMemo.box;
       const target = previewAt(r, host.classifier, o.root, { x, y }, grain, host.extentsOf(r)) ?? (o.doc.body ? previewAt(host.readRest(), host.classifier, o.doc.body, { x, y }, grain, host.extentsOf(host.readRest())) : null);
-      const box = target && !host.taken(target.box) ? target.box : null;
+      // A word's text and style ride along for the cue's lift looks (read here, after the frame, with the hit tests).
+      const ink = target && !host.taken(target.box) ? inkOf(o.doc, target) : undefined;
+      const box: OutlineBox | null = target && !host.taken(target.box) ? (ink ? { ...target.box, ink } : target.box) : null;
       previewMemo = { key, reading: r, box };
       return box;
     },

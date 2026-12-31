@@ -111,7 +111,7 @@ test("big text: surfaces on the ink (220 px and the page's own big letters), bod
 // from the page's own pixels: the first row with a near-black pixel. Trimmed cases sit on that
 // row (within 3 px above, never below); the kept cases sit on their rect's top. DPR 2 reads its
 // screenshot in device px. The late font is a face the page asks for but hasn't loaded at the scan.
-type Case = { name: string; css: Partial<CSSStyleDeclaration>; text?: string; dir?: "rtl"; late?: true; keeps: boolean };
+type Case = { name: string; css: Record<string, string>; text?: string; dir?: "rtl"; late?: true; keeps: boolean };
 const CASES: Case[] = [
   { name: "plain", css: { fontSize: "150px" }, keeps: false },
   { name: "scaleY 0.5", css: { fontSize: "150px", transform: "scaleY(0.5)", transformOrigin: "top left" }, keeps: true },
@@ -141,7 +141,7 @@ for (const dpr of [1, 2]) test.describe(`at DPR ${dpr}`, () => {
       await document.fonts.ready;
       return cases.map((c, i) => {
         const h = hs[i]!;
-        Object.assign(h.style, c.css, { whiteSpace: "nowrap", display: "block" });
+        Object.assign(h.style as unknown as Record<string, string>, c.css, { whiteSpace: "nowrap", display: "block" });
         if (c.text !== undefined) h.textContent = c.text;
         if (c.dir) h.dir = c.dir;
         const out: { x0: number; x1: number; top: number; bottom: number }[] = [];
