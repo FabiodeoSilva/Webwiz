@@ -10,6 +10,12 @@ The audit is `physics-audit-2026-12-30.md`, by the outside reviewer at `a3d7bd2`
    - **Waking never exceeds the body cap,** and never wakes part of an island. If the whole island doesn't fit, it stays dormant, and its recorded boxes act as static solid ground until there is room, the same rule as unmeasured matter (P3 A1 ruling 1). These are counted in the debug status, and nothing is reclaimed to make room.
 2. **Crossing into Back is resolved at the moment of crossing (F2).** The body moves to its new plane at the time it crosses, and the rest of the step's motion is solved inside that plane, so a capped throw lands on the pocket floor.
 3. **A release waits until there's room (F6).**
+   - *Amended (2026-12-31, #310 question):* the search follows the item's natural path, never into what's blocking it.
+     - **A drop** searches in front of Jay (his facing side), then behind, then down, then up last.
+     - **A throw** searches along the throw, then in the drop order.
+     - **Reach:** sideways it reaches one prop size, or past Jay's torso plus 8 px, whichever is larger.
+     - **Determinism:** the order is fixed and mirrors with his facing.
+     - A release is refused only when every candidate is blocked.
    - A release into Play inside static or dynamic matter stays in Near.
    - It goes to the nearest clear spot within one prop size along the throw direction, then upward.
    - If there's none, the release is refused: the prop stays in hand, and Jay strains.
