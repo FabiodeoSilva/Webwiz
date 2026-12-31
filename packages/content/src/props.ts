@@ -196,13 +196,7 @@ export type PiecePhysics = {
    * Absent: no cap.
    */
   strikeDropMaxPx?: number;
-  /**
-   * Below this speed toward text, px/s, he strikes nothing and lines stay one-way (impacts,
-   * docs/proposals/impacts.md): 1.2 × the fastest move his own controller gives (run, sprint,
-   * jump, wall jump), so only a hard fall or an outside push ever reaches it. Falls keep
-   * hardLandingDropPx. Unset: no strikes but landings.
-   */
-  strikeSpeedMin?: number;
+
 };
 
 export const DEFAULT_PIECE_PHYSICS: PiecePhysics = {
@@ -225,7 +219,7 @@ export const DEFAULT_PIECE_PHYSICS: PiecePhysics = {
   loadCapacity: 200,
   loadBreakSteps: 6,
   strikeDropMaxPx: 4000,
-  strikeSpeedMin: 912, // 1.2 × wallJumpSpeed 760, his fastest own move
+
 };
 
 /** The preview's surfaces (rules and paint, U3): their attachment per px of length is this area's

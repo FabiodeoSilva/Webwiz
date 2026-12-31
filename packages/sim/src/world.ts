@@ -229,12 +229,7 @@ export type World = {
    * left, with no landing. Each support is judged once a step. Absent: every landing holds.
    */
   judge?: (landing: Landing) => boolean;
-  /**
-   * The impact judge (L6, impacts): a sideways or upward move at speed strikes the text his
-   * leading face meets. "broke": he goes on (the judge slowed him); "held": that text is solid
-   * for the contact, so he stops with his face at `at` and the judge set his bounce.
-   */
-  impact?: (hit: Impact) => ImpactResult;
+
   /** Jay meets matter (ADR-029): the contract's tuning. Absent, the controller ignores the report. */
   matter?: JayMatter;
   /** The solver's report of his contacts in the last step (decision 4), set by the caller before each step. */
@@ -267,9 +262,6 @@ export type Landing = (
   { solidId: number; platformId?: never }
 ) &
   { x0: number; x1: number; y: number; vx: number; vy: number; by: "feet" | "hands" };
-/** A moving face of his (L6, impacts): along `axis` in direction `dir`, from `from` to `to`, spanning lo–hi across, px. */
-export type Impact = { axis: "x" | "y"; dir: 1 | -1; from: number; to: number; lo: number; hi: number };
-export type ImpactResult = { kind: "none" | "broke" } | { kind: "held"; at: number };
 /** How much of a line's end his hands take when he catches it as a ledge, px. */
 export const LEDGE_GRIP_PX = 8;
 /** How many times a step looks again for ground after a judged landing broke its support. */
@@ -962,14 +954,7 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
   const rideSurface = riding?.kind === "prop" ? surfaceOf(world, riding.id, riding.fixture) : undefined;
   // Transport and player motion share the same wall sweep. Applying transport
   // first used to put the wizard inside a wall before collision was tested.
-  let moveX = (rideSurface?.dx ?? 0) + w.vx * dt;
-  if (world.impact && moveX !== 0) {
-    // His leading side strikes what it meets at speed (L6, impacts); text that holds stops him.
-    const dir = moveX > 0 ? 1 : -1;
-    const lead = dir > 0 ? w.x + w.w : w.x;
-    const hit = world.impact({ axis: "x", dir, from: lead, to: lead + moveX, lo: w.y, hi: w.y + w.h });
-    if (hit.kind === "held") moveX = hit.at - lead;
-  }
+  const moveX = (rideSurface?.dx ?? 0) + w.vx * dt;
   let nx = w.x + moveX;
   for (const s of level.solidsIn(Math.min(w.x, nx), w.y, Math.max(w.x, nx) + w.w, w.y + w.h)) {
     if (!(w.y < s.y + s.h - TOUCH_PX && w.y + w.h > s.y + TOUCH_PX)) continue; // standing on it, or under it, isn't a side hit
@@ -1046,11 +1031,6 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
   if (w.contact.kind !== "ground") {
     const feet = w.y + w.h;
     let ny = w.y + w.vy * dt;
-    if (w.vy < 0 && world.impact) {
-      // His head strikes what it meets at speed (L6, impacts); text that holds stops him under it.
-      const hit = world.impact({ axis: "y", dir: -1, from: w.y, to: ny, lo: w.x, hi: w.x + w.w });
-      if (hit.kind === "held") ny = hit.at;
-    }
     if (w.vy < 0) {
       for (const s of level.solidsIn(w.x, ny, w.x + w.w, w.y)) {
         if (feetOver(w, s.x, s.x + s.w) && w.y >= s.y + s.h && ny < s.y + s.h) {

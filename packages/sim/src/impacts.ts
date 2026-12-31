@@ -7,7 +7,7 @@
 import type { JayMatter, PiecePhysics, Tuning } from "@webwiz/content";
 import { GROUND_KICK, type Melee } from "./melee.js";
 import type { Physics, StrikeRecord } from "./physics.js";
-import { type Impact, type ImpactResult, type Landing, type Wizard } from "./world.js";
+import { type Landing, type Wizard } from "./world.js";
 
 const PX_PER_M = 32;
 /** How far above the line a landing's strike starts, and how far into it it reaches, px. */
@@ -154,43 +154,3 @@ export const createLandingJudge = (o: {
   return true;
 };
 
-/**
- * The impact judge a World takes (L6, impacts): the same law as a landing, for a face that
- * meets text sideways or from below. His speed toward the face (before any cap) strikes every
- * word the face meets first, with his own mass. Below strikeSpeedMin nothing is judged and lines
- * stay one-way. A break slows him by what the words took and he goes on through; a hold is solid
- * for that contact: he stops at the face and bounces back by the strike's restitution (L4).
- */
-export const createImpactJudge = (o: {
-  world: { wizard: Wizard; matter?: Pick<JayMatter, "jayMassKg"> };
-  physics: Pick<Physics, "strike">;
-  pieces: PiecePhysics;
-  wordDensity: number;
-  onLoose: () => void;
-}) => (hit: Impact): ImpactResult => {
-  const w = o.world.wizard;
-  const min = o.pieces.strikeSpeedMin;
-  const speed = (hit.axis === "x" ? w.vx : w.vy) * hit.dir;
-  if (min === undefined || speed < min) return { kind: "none" };
-  const mass = o.world.matter?.jayMassKg ?? floorMass(o.pieces, o.wordDensity);
-  const mid = (hit.lo + hit.hi) / 2;
-  const at = (s: number) => (hit.axis === "x" ? { x: s, y: mid } : { x: mid, y: s });
-  const result = o.physics.strike({
-    from: at(hit.from),
-    to: at(hit.to),
-    face: { axis: hit.axis, lo: hit.lo, hi: hit.hi },
-    v: hit.axis === "x" ? { x: w.vx, y: 0 } : { x: 0, y: w.vy },
-    mass,
-  });
-  // Solids already stop him, and props meet him on the matter path (ADR-029): only text is judged here.
-  if (result.hit !== "piece") return { kind: "none" };
-  const set = (v: number) => { if (hit.axis === "x") w.vx = v; else w.vy = v; };
-  if (result.loose !== null) {
-    o.onLoose();
-    set(hit.dir * Math.max(0, speed - result.taken / mass));
-    return { kind: "broke" };
-  }
-  const face = hit.axis === "x" ? result.at.x : result.at.y;
-  set(-hit.dir * speed * o.pieces.strikeRestitution);
-  return { kind: "held", at: face };
-};
