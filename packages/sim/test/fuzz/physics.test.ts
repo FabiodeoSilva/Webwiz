@@ -8,7 +8,7 @@ import { campaign, requireInvariant, same, STEPS, verifyReplay } from "@webwiz/t
 const PROPS: PropPhysics = {
   density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 },
   friction: 0.6, restitution: 0, throwSpeedMax: 1400, throwSpin: 6,
-  staticMarginPx: 160, maxStaticBodies: 24, maxDynamicProps: 8, hitSpeedMin: 150,
+  staticMarginPx: 160, maxStaticBodies: 24, maxDynamicProps: 8, hitSpeedMin: 150, jayRestSpeedPx: 1, jaySamePlacePx: 0.05,
 };
 const PIECES: PiecePhysics = {
   maxPieces: 24, zoneHalfW: 260, zoneHalfH: 120, zoneMovePx: 80, attachSpeed: 900, cohesionSpeed: 450,

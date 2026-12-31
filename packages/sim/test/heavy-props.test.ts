@@ -9,7 +9,7 @@ import { TUNING, level, run } from "./support/movement.js";
 
 const MATTER: JayMatter = { jayMassKg: 70, pushMassKg: 32, strainFactor: 3, supportSpeed: 30, hitImpulse: 200, pushGraceSteps: 6, carryRunFloor: 0.6, carryJumpFloor: 0.75 };
 const FLOOR = 1000;
-const PROPS: PropPhysics = { density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 }, friction: 0.6, restitution: 0, throwSpeedMax: 1400, throwSpin: 0, staticMarginPx: 160, maxStaticBodies: 300, maxDynamicProps: 150, hitSpeedMin: 150 };
+const PROPS: PropPhysics = { density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 }, friction: 0.6, restitution: 0, throwSpeedMax: 1400, throwSpin: 0, staticMarginPx: 160, maxStaticBodies: 300, maxDynamicProps: 150, hitSpeedMin: 150, jayRestSpeedPx: 1, jaySamePlacePx: 0.05 };
 const scene = (heldKg: number): World => {
   const world = createWorld(level({ width: 4000, height: FLOOR + 100, solids: [{ x: 0, y: FLOOR, w: 4000, h: 40, blockId: -1 }] }), TUNING, { x: 100, y: FLOOR - TUNING.wizardHeight });
   world.matter = MATTER;

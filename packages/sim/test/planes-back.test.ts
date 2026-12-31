@@ -6,7 +6,7 @@ import type { PropPhysics } from "@webwiz/content";
 import { FIXED_DT, createPhysics } from "../src/index.js";
 import { TUNING, level } from "./support/movement.js";
 
-const PROPS: PropPhysics = { density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 }, friction: 0.6, restitution: 0, throwSpeedMax: 1400, throwSpin: 0, staticMarginPx: 160, maxStaticBodies: 300, maxDynamicProps: 150, hitSpeedMin: 150 };
+const PROPS: PropPhysics = { density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 }, friction: 0.6, restitution: 0, throwSpeedMax: 1400, throwSpin: 0, staticMarginPx: 160, maxStaticBodies: 300, maxDynamicProps: 150, hitSpeedMin: 150, jayRestSpeedPx: 1, jaySamePlacePx: 0.05 };
 const steps = (s: number) => Math.round(s / FIXED_DT);
 /** A three-line paragraph (block 0), 20 px apart, with a 60 px hole in its first line. */
 const LINES = [1000, 1020, 1040];
