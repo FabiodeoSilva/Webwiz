@@ -195,6 +195,23 @@ export const DEFAULT_PIECE_PHYSICS: PiecePhysics = {
 
 /** The preview's surfaces (rules and paint, U3): their attachment per px of length is this area's
  * floor, as they were calibrated. Letters no longer use it (B1). */
+/**
+ * P3 A1, matter everywhere: a moving body far from him brings its own small zone, so a blow
+ * anywhere on the page meets attached words as one beside him does. Up to `strikeZones` of them,
+ * the fastest first, each of `strikePieces` words at most, around a body moving at `strikeSpeedMin`
+ * px/s or more: its box, grown by `strikeMarginPx` and by where it will be in `strikeLookaheadS`
+ * seconds. A zone is read again once the body would leave it within a third of that time. The
+ * extension's alone: the solver never sees a zone.
+ */
+export type StrikeZoneTuning = {
+  strikeZones: number;
+  strikePieces: number;
+  strikeSpeedMin: number;
+  strikeMarginPx: number;
+  strikeLookaheadS: number;
+};
+export const DEFAULT_STRIKE_ZONES: StrikeZoneTuning = { strikeZones: 2, strikePieces: 24, strikeSpeedMin: 60, strikeMarginPx: 24, strikeLookaheadS: 0.3 };
+
 export const SURFACE_AREA_FLOOR_PX2 = DEFAULT_PIECE_PHYSICS.minAreaPx2 / 6;
 
 /** P2 B1: letters. No floor of their own: a letter's attachment is its word's, summed over its

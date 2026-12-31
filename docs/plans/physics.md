@@ -565,3 +565,9 @@ C2 needs the large-page targets measured on the reference machine. The lane make
   - D13: reclaimed at a cap, it drops whole with no hinge left.
   - Planted: waking without re-making the hinge fails D11 and D12.
 - **The lab, Hanging words, check 5:** "Left alone, it goes dormant, and still hangs when Jay comes back". It reads the bodies just before and after it went dormant, and when it wakes, how far its pivot moved and how far it turned. The pivot is the hinge instrument, so it reads only in a preview build. A `p1` build shows "?" for it.
+
+## P3 A1 step 1: strike zones (2026-12-31)
+
+- **What it does.** Beside Jay's live zone, each fast body (at most 2, at 60 px/s or faster) gets a zone: its 0.3 s sweep plus 24 px. Words in it are attached matter, so a blow far from him meets the words it would meet beside him. Code: `apps/extension/lib/pieces/strike-zones.ts`; tuning `DEFAULT_STRIKE_ZONES` in `content` (not in `PiecePhysics`). The record is in `docs/plans/P3.md`, "A1 as built".
+- **The solver's capacity.** `maxPieces` in the solver stays the attached-atom capacity (T2). The extension now passes it his zone's cap plus every strike zone's (`awakeCapacity`, 108), and keeps 60 as his zone's own cap. The sim is unchanged.
+- **Tests.** Unit: `apps/extension/test/strike-zones.test.ts`. End to end: `e2e/matter-everywhere.spec.ts`, with a plant (`strikeZones: 0` makes the far throw break nothing).

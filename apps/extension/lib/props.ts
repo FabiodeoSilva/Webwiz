@@ -113,10 +113,10 @@ export const createProps = (o: PropsOptions) => {
     /** An input ownership boundary cancels a not-yet-dispatched press, never an authority request or arriving item. */
     cancelPress: () => { host.pendingPress = null; },
     hasPendingAction: () => host.pendingPress !== null || (host.arriving !== null && host.level !== null && host.canArrive()),
-    liveZoneDue: () => host.pieces !== null && host.pieces.due(host.wizardAt, host.level),
+    liveZoneDue: () => host.pieces !== null && host.pieces.due(host.wizardAt, host.level, host.physics),
     /** DOM read and simulation update only; no page/layer paint mutation. */
     readLiveZone() {
-      if (host.pieces && !host.disposed && host.level && host.wizardAt && host.pieces.due(host.wizardAt, host.level)) {
+      if (host.pieces && !host.disposed && host.level && host.wizardAt && host.pieces.due(host.wizardAt, host.level, host.physics)) {
         const p = host.ensurePhysics();
         if (p) host.pieces.read(p, host.level, host.wizardAt, host.emPx);
       }
@@ -498,7 +498,7 @@ export const createProps = (o: PropsOptions) => {
         maxCanvasAtoms: host.maxCanvasAtoms,
         maxBackingPixels: host.maxBackingPixels,
       },
-      pieces: host.pieces?.status() ?? { live: 0, loose: 0, freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, aborted: 0, epoch: 0, reads: 0, lastReadMs: 0 },
+      pieces: host.pieces?.status() ?? { live: 0, loose: 0, freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, aborted: 0, epoch: 0, reads: 0, lastReadMs: 0, strikeReads: 0, strikeWords: 0 },
       transactions: { ...host.txCounts },
       };
     },

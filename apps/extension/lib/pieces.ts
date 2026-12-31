@@ -18,10 +18,13 @@ import { admissibleOf, isImageSource, isPaintSource, isRuleSource, recordSource,
 import { matterOf } from "./matter";
 import { ZONE_KINDS, type ZoneRead } from "./pieces/kinds";
 import { LETTERS, letterAtoms, type LetterBudget } from "./pieces/letters";
-import { LETTER_LIMITS } from "@webwiz/content";
+import { DEFAULT_STRIKE_ZONES, LETTER_LIMITS, type StrikeZoneTuning } from "@webwiz/content";
+import { strikeZones, strikeZonesDue, type Mover, type StrikeZone } from "./pieces/strike-zones";
 
 export type PiecesOptions = {
   tuning: PiecePhysics;
+  /** P3 A1: the zones a moving body brings (default DEFAULT_STRIKE_ZONES). */
+  strikes?: StrikeZoneTuning;
   drawLimit?: () => number;
   /** P2 candidate: split verified plain words into immutable grapheme atoms. */
   letters?: boolean;
@@ -106,6 +109,9 @@ export type PiecesStatus = {
   /** Zone reads so far, and the last one's duration, ms. */
   reads: number;
   lastReadMs: number;
+  /** Strike zones read so far (P3 A1): zone reads with at least one, and the words they read. */
+  strikeReads: number;
+  strikeWords: number;
 };
 
 
@@ -113,6 +119,7 @@ export const createPieces = (o: PiecesOptions) => {
   /** Live (attached) words by key (block fingerprint, copy and start offset). */
   const live = new Map<string, LiveWord>();
   const materialPhysics = o.propPhysics ?? DEFAULT_PROP_PHYSICS;
+  const strikeT = o.strikes ?? DEFAULT_STRIKE_ZONES;
   /** Words whose attachment cracked, and neighbour pairs cut: kept until the layout changes. */
   const cracked = new Set<string>();
   const cutPairs = new Set<string>();
@@ -138,7 +145,7 @@ export const createPieces = (o: PiecesOptions) => {
     return t;
   };
   let lettersPending = false;
-  const counts = { freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, aborted: 0, epoch: 0, reads: 0, lastReadMs: 0 };
+  const counts = { freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, aborted: 0, epoch: 0, reads: 0, lastReadMs: 0, strikeReads: 0, strikeWords: 0 };
   const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
   const centreOf = (w: Wizard) => ({ x: w.x + w.w / 2, y: w.y + w.h / 2 });
@@ -180,14 +187,34 @@ export const createPieces = (o: PiecesOptions) => {
   /** Not a plain word (a link, a heading, a footnote mark, a formula): not live in P1. */
   const NOT_PLAIN = "a, h1, h2, h3, h4, h5, h6, sup, sub, math, .mwe-math-element, .reference, figure, table";
 
+  /** The bodies the solver moves now (P3 A1): loose and thrown matter, never what he holds or what is dormant. */
+  const moversOf = (physics: Physics): Mover[] =>
+    physics.props().filter((q) => q.mode !== "carried" && !q.dormant && !q.sleeping).map((q) => ({ id: q.id, x: q.x, y: q.y, w: q.w, h: q.h, vx: q.vx, vy: q.vy }));
+  /** The strike zones read last (P3 A1). */
+  let readStrikes: StrikeZone[] = [];
+
   /**
-   * Every plain word on the article's text lines in the zone, nearest the wizard first,
-   * measured for leaving: one range per text piece, its rects, its look. A word a claim
-   * covers (L1) or that is in a hole isn't live, nor is one broken over two lines.
+   * Every plain word on the article's text lines in the zones, measured for leaving: one range
+   * per text piece, its rects, its look. A word a claim covers (L1) or that is in a hole isn't
+   * live, nor is one broken over two lines. His zone comes first, nearest him first, up to
+   * `maxPieces`; then each strike zone (P3 A1), nearest its middle first, up to `strikePieces`.
+   * A word in two zones is the first one's.
    */
-  const wordsIn = (level: Level, w: Wizard): LiveWord[] => {
+  const wordsIn = (level: Level, w: Wizard, strikes: readonly StrikeZone[] = []): LiveWord[][] => {
     const c = centreOf(w);
-    const z = zoneOf(w);
+    const zones = [{ box: zoneOf(w), at: c, cap: o.tuning.maxPieces }, ...strikes.map((s) => ({ box: s.read, at: { x: s.read.x + s.read.w / 2, y: s.read.y + s.read.h / 2 }, cap: strikeT.strikePieces }))];
+    const taken = new Set<string>();
+    return zones.map((zone) => {
+      const found = wordsInZone(level, zone.box).filter((x) => !taken.has(x.key));
+      const d = (t: LiveWord) => Math.hypot(t.box.x + t.box.w / 2 - zone.at.x, t.box.y + t.box.h / 2 - zone.at.y);
+      const mine = found.sort((a, b) => d(a) - d(b) || (a.key < b.key ? -1 : 1)).slice(0, zone.cap);
+      for (const x of mine) taken.add(x.key);
+      return mine;
+    });
+  };
+
+  /** Every plain word inside one zone, unordered. */
+  const wordsInZone = (level: Level, z: PageBox): LiveWord[] => {
     const reading = o.read();
     const doc = reading.doc;
     const sx = doc.defaultView?.scrollX ?? 0;
@@ -240,8 +267,7 @@ export const createPieces = (o: PiecesOptions) => {
         out.set(key, { key, interval, unchanged, anchor, box: b, ...(ink ? { ink } : {}), ranges, rects, snapshot, line: p.id, source, ...(p.source !== undefined ? { textSource: p.source } : {}) });
       }
     }
-    const d = (t: LiveWord) => Math.hypot(t.box.x + t.box.w / 2 - c.x, t.box.y + t.box.h / 2 - c.y);
-    return [...out.values()].sort((a, b) => d(a) - d(b) || (a.key < b.key ? -1 : 1));
+    return [...out.values()];
   };
 
   /** Every attached compound out of the simulation (those a fracture split off too). */
@@ -254,11 +280,15 @@ export const createPieces = (o: PiecesOptions) => {
   return {
     zoneOf,
     /** Whether the zone needs reading again (cheap: inside the frame). */
-    due(w: Wizard | null, level: Level | null): boolean {
+    due(w: Wizard | null, level: Level | null, physics: Physics | null = null): boolean {
       if (!w || !level) return false;
       if (dirty || !readAt) return true;
       const c = centreOf(w);
-      return Math.hypot(c.x - readAt.x, c.y - readAt.y) >= o.tuning.zoneMovePx;
+      if (Math.hypot(c.x - readAt.x, c.y - readAt.y) >= o.tuning.zoneMovePx) return true;
+      if (!physics) return false;
+      // P3 A1: a body moving far from him needs its zone read, and one that has come to rest gives its zone back.
+      const movers = moversOf(physics);
+      return strikeZonesDue(movers, zoneOf(w), readStrikes, strikeT) || (readStrikes.length > 0 && strikeZones(movers, zoneOf(w), strikeT).length === 0);
     },
     /**
      * Reads the zone and makes its words live (in the task after the frame: reads
@@ -271,7 +301,15 @@ export const createPieces = (o: PiecesOptions) => {
       const plannedLive = new Map<string, LiveWord>();
       physics.activateMatter((activation) => {
         o.ink?.reset(); // the run cap is per read of the zone
-        const words = wordsIn(level, w).slice(0, o.tuning.maxPieces);
+        const strikes = strikeZones(moversOf(physics), zoneOf(w), strikeT);
+        readStrikes = strikes;
+        // His zone's words, then the strike zones' (P3 A1): the cap grows with the bodies moving, never with the page.
+        const cap = o.tuning.maxPieces + strikes.length * strikeT.strikePieces;
+        // One group per zone, his first; each zone is admitted against its own budget, so his never crowds a strike's out.
+        const groups = wordsIn(level, w, strikes);
+        const budgets = [o.tuning.maxPieces, ...strikes.map(() => strikeT.strikePieces)];
+        const words = groups.flat();
+        if (strikes.length > 0) { counts.strikeReads++; counts.strikeWords += groups.slice(1).reduce((n, g) => n + g.length, 0); }
         const wanted: LiveWord[] = [];
         const containedWords = new Set<string>();
         // The preview kinds are built only into preview builds (ADR-028); letters are in release (B1).
@@ -298,10 +336,16 @@ export const createPieces = (o: PiecesOptions) => {
           ? { o, activation, level, w, emPx, words, wanted, plannedLive, containedWords, zoneOf, centreOf, materialPhysics, generation: () => generation, cracked, letterAtoms: lettersOf, remaining: 0 }
           : null;
         for (const k of kinds) if (k.phase === "surface") k.admit(z!);
-        const remaining = o.tuning.maxPieces - plannedLive.size;
-        if (z) z.remaining = remaining;
-        for (const k of kinds) if (k.phase === "line") k.admit(z!);
-        if (!kinds.some((k) => k.replacesWords)) wanted.push(...words.slice(0, remaining - wanted.length));
+        const remaining = cap - plannedLive.size;
+        // Each zone's words in turn, each up to its own budget: what one leaves unused isn't passed on.
+        let upTo = -plannedLive.size;
+        groups.forEach((group, i) => {
+          upTo = Math.min(remaining, upTo + budgets[i]!);
+          if (z) { z.words = group; z.remaining = Math.max(0, upTo); }
+          for (const k of kinds) if (k.phase === "line") k.admit(z!);
+          if (!kinds.some((k) => k.replacesWords)) wanted.push(...group.slice(0, Math.max(0, upTo - wanted.length)));
+          upTo = wanted.length;
+        });
         const byLine = new Map<number, LiveWord[]>();
         for (const x of wanted) byLine.set(x.line, [...(byLine.get(x.line) ?? []), x]);
         for (const line of [...byLine.keys()].sort((a, b) => a - b)) {
