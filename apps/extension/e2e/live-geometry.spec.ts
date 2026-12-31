@@ -199,7 +199,8 @@ test("a delayed intrinsic-size image, resize burst and host mutation preserve th
     expect(await gameCall(sw, URL, "placeWizard", { x: center(hole).x - WIZARD.w / 2, y: hole.y - WIZARD.h - 3 })).toBe(true);
     await expect.poll(async () => {
       const s = await status(sw);
-      return s.wizard.ground === "platform" && Math.abs(s.wizard.y + WIZARD.h - lower.y) <= 2;
+      const feet = s.wizard.y + WIZARD.h; // on the ink's top (ink trim, Section 5.5)
+      return s.wizard.ground === "platform" && feet >= lower.y - 2 && feet <= lower.y + lower.h / 4;
     }, { timeout: TIMEOUT, message: "Jay must fall through the moved hole and land on the next real line" }).toBe(true);
     await sameCarry();
 
@@ -208,7 +209,8 @@ test("a delayed intrinsic-size image, resize burst and host mutation preserve th
     expect(await gameCall(sw, URL, "placeWizard", { x: center(neighbour).x - WIZARD.w / 2, y: neighbour.y - WIZARD.h - 3 })).toBe(true);
     await expect.poll(async () => {
       const s = await status(sw);
-      return s.wizard.ground === "platform" && Math.abs(s.wizard.y + WIZARD.h - neighbour.y) <= 2;
+      const feet = s.wizard.y + WIZARD.h; // on the ink's top (ink trim, Section 5.5)
+      return s.wizard.ground === "platform" && feet >= neighbour.y - 2 && feet <= neighbour.y + neighbour.h / 4;
     }, { timeout: TIMEOUT, message: "the adjacent, ungrabbed text must still support Jay" }).toBe(true);
     await sameCarry();
 
