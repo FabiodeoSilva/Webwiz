@@ -84,6 +84,26 @@ export type JayMatter = {
 export const DEFAULT_JAY_MATTER: JayMatter = { jayMassKg: 70, pushMassKg: 32, strainFactor: 3, supportSpeed: 30, hitImpulse: 200, pushGraceSteps: 6, carryRunFloor: 0.6, carryJumpFloor: 0.75 };
 
 /** The seven, in the playtest panel's order (P2 playtest α: the owner tunes them). */
+/**
+ * Out of control (ADR-032, two states, one body; the spike, preview builds only): when an
+ * outside push or a hard fall takes him, his body is a dynamic body in the engine, and real
+ * contacts break what he meets (L4–L6). Back in control once he rests.
+ */
+export type JayBodyTuning = {
+  /** An outside speed above this takes him out of control, px/s: 1.2 × his fastest own move (his wall jump, 760). Falls are counted by drop, not speed. */
+  looseSpeedPx: number;
+  /** A fall past this takes him out of control, px (ADR-032: the hard-landing height; the page's 270). */
+  looseDropPx: number;
+  /** He rests when slower than this, px/s ... */
+  restSpeedPx: number;
+  /** ... for this many steps in a row, on something under him. */
+  restSteps: number;
+  /** The get-up: steps from rest to in control, his input ignored. */
+  getUpSteps: number;
+  /** His hull's rounded corners, px (a capsule-like octagon: Planck has no capsule). */
+  cornerPx: number;
+};
+export const DEFAULT_JAY_BODY: JayBodyTuning = { looseSpeedPx: 912, looseDropPx: 270, restSpeedPx: 30, restSteps: 10, getUpSteps: 12, cornerPx: 10 };
 export const JAY_MATTER_FIELDS = ["jayMassKg", "pushMassKg", "strainFactor", "supportSpeed", "hitImpulse", "carryRunFloor", "carryJumpFloor"] as const satisfies readonly (keyof JayMatter)[];
 
 /** Slider ranges for the playtest panel. */

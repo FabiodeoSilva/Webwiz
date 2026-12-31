@@ -24,3 +24,4 @@ export * from "./support.js";
 export * from "./containment.js";
 
 export * from "./matter-source.js";
+export * from "./jay-body.js";

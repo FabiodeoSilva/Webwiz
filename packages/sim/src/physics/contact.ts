@@ -53,6 +53,13 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     const x1 = geo.x1 ?? platform.x1;
     const t = from ? host.entryTime(from, now, w, h, x0, x1) : 1;
     const at: Pose = from ? { x: lerp(from.x, now.x, t), y: lerp(from.y, now.y, t), angle: lerp(from.angle, now.angle, t) } : now;
+    // Out-of-control Jay (ADR-032 spike): a line holds him only if his lowest point over its
+    // span is at its top now; beside its end, or reaching it from the side or below, he goes
+    // into the text and strikes what he meets there, rather than stopping on the line's end.
+    if (prop.id === host.jayLooseId) {
+      const low = host.lowestPointOverPx(bodyNow, w, h, x0, x1);
+      return low !== null && low <= platform.y + ONE_WAY_TOLERANCE_PX && px(body.getLinearVelocity().y) >= -1;
+    }
     const bottom = host.lowestPointOverPx(at, w, h, x0, x1);
     return bottom === null || bottom <= platform.y + ONE_WAY_TOLERANCE_PX;
   };
@@ -495,7 +502,11 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     // pays for what it breaks, but a strike that breaks nothing gives it no second,
     // scripted impulse. Its landing stays the solver's contact, which makes the hit
     // (reaction regression from f4b700d: the reaction slowed falling props under hitSpeedMin).
-    if (mode !== "sensor" || loaded.loose !== null) react(j);
+    // It pays what the words took (L4, L6): a break that took less than the whole blow leaves
+    // the striker the rest of its motion, so a body that breaks through goes on, slowed.
+    const total = Math.hypot(j.x, j.y);
+    const paid = loaded.loose !== null && total > 0 ? Math.min(1, loaded.taken / total) : 1;
+    if (mode !== "sensor" || loaded.loose !== null) react({ x: j.x * paid, y: j.y * paid });
     return { hit: "piece", id, atom, at, impulse: j, ...loaded };
   };
   /**

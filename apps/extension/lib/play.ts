@@ -14,13 +14,13 @@
 //   stops and input is freed); keys are released when the window loses focus.
 import { createInk, createPageScanner, domInk, elementAtPath, structuralPath, type InkCache, type PageScanner } from "@webwiz/adapters";
 import type { PlatformDensity, Tuning } from "@webwiz/content";
-import { DEFAULT_BINDINGS, DEFAULT_JAY_MATTER, INK_TRIM_MIN_PX, type JayMatter } from "@webwiz/content";
+import { DEFAULT_BINDINGS, DEFAULT_JAY_BODY, DEFAULT_JAY_MATTER, INK_TRIM_MIN_PX, type JayMatter } from "@webwiz/content";
 import { createCommandLog } from "@webwiz/effects";
 import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
 import { CAMERA_TUNING, type CameraTuning, CLIMB_MS, type CombatFrame, climbOffset, IMPACT_SECONDS, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type Strain, type StrainMark, type WizardPose } from "@webwiz/render";
 import { sameLayout } from "./same-layout";
-import { FIXED_DT, carryLoad, createDropWatch, createLandingJudge, resetDrop, createMelee, cancelMelee, kickRecord, watchDrop, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, jayBodyOf, loadOf, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
+import { FIXED_DT, carryLoad, createDropWatch, createJayState, stepJay, type JayState, createLandingJudge, resetDrop, createMelee, cancelMelee, kickRecord, watchDrop, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, jayBodyOf, loadOf, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
 import { browserOrImeKey, createKeyInput, keyOrigin, nativeControl, nativeControlKey, typingEvent } from "./input";
 import type { ContextHint } from "./controls";
 import { floorProbe } from "./floor-probe";
@@ -84,7 +84,7 @@ export type PlayOptions = {
    * Draws the wizard at a document position (its box is w × h), in a pose (B2-06). `dt`, when given,
    * is the game's time since the last frame, s (the lab's slowed or stopped time); otherwise the page's.
    */
-  draw(x: number, y: number, w: number, h: number, pose: WizardPose, look: JayInput | null, dt?: number): { x: number; y: number } | void;
+  draw(x: number, y: number, w: number, h: number, pose: WizardPose, look: JayInput | null, dt?: number, tilt?: number): { x: number; y: number } | void;
   /** Where a throw aims: the pointer if the mouse moved lately, else null (forward). */
   aim(): { x: number; y: number } | null;
   /** Runs one frame's work; a crash in it ends the game. */
@@ -293,6 +293,9 @@ export const startPlay = (o: PlayOptions) => {
   const melee = createMelee();
   /** How far he has dropped since he left the ground, for a hard landing's strike on the live words (P1). */
   const dropWatch = createDropWatch();
+  // ADR-032 spike (preview builds): out of control, his body is the engine's, by the pause menu's switch.
+  let jayBodyOn = false;
+  const jayState: { current: JayState } = { current: createJayState() };
   // Session-only control discovery. No storage or telemetry.
   const learned = new Set<string>();
   let lastContext: ContextHint | null | undefined;
@@ -455,7 +458,9 @@ export const startPlay = (o: PlayOptions) => {
       const before = world.wizard.contact;
       const hung = before.kind === "ledge";
       if (before.kind === "ledge") hangCorner = { x: before.corner.x, y: before.corner.y, side: before.side };
-      step(world, commands, FIXED_DT); // knock events: the reactions hook up in a later step
+      const jayBody = __PHYSICS_PREVIEW__ && jayBodyOn ? o.props.jayBody() : null;
+      if (jayBody) stepJay({ world, physics: jayBody, state: jayState, matter, body: DEFAULT_JAY_BODY, watch: dropWatch }, commands, FIXED_DT);
+      else step(world, commands, FIXED_DT); // knock events: the reactions hook up in a later step
       // End-to-end builds: a wizard placed with hold stays where he was put, in the air, until placed again.
       if (import.meta.env.MODE === "e2e" && pinned) {
         Object.assign(world.wizard, { x: pinned.x, y: pinned.y, vx: 0, vy: 0 });
@@ -551,7 +556,8 @@ export const startPlay = (o: PlayOptions) => {
       look: seen ? { dx: seen.x - (drawn.x + w.w / 2), dy: seen.y - (drawn.y + w.h) } : null,
       width: w.w,
     };
-    visualOffset = o.draw(drawn.x, drawn.y, w.w, w.h, pose, look, timeScale === 1 && !stepped ? undefined : drawDt) ?? { x: 0, y: 0 };
+    const tilt = jayState.current.mode === "loose" ? jayState.current.angle : 0;
+    visualOffset = o.draw(drawn.x, drawn.y, w.w, w.h, pose, look, timeScale === 1 && !stepped ? undefined : drawDt, tilt) ?? { x: 0, y: 0 };
     o.props.draw({ x: drawn.x, y: drawn.y, w: w.w, h: w.h }, { x: viewport.scrollX, y: viewport.scrollY, width: viewport.width, height: viewport.height, dpr: viewport.dpr });
     // One relevant hint at a time, derived from already-known game state.
     // No layout reads, no extra target scans, no key combos.
@@ -1030,6 +1036,16 @@ export const startPlay = (o: PlayOptions) => {
       win.cancelAnimationFrame(raf);
       releaseInput();
     },
+    /** ADR-032 spike (preview builds): out-of-control Jay as a body, on or off; off lands him at once. */
+    setJayBody: (on: boolean) => {
+      if (!__PHYSICS_PREVIEW__) return;
+      jayBodyOn = on;
+      if (!on && jayState.current.mode !== "control") {
+        o.props.jayBody()?.landJay();
+        jayState.current = createJayState();
+      }
+    },
+    jayBodyOn: () => jayBodyOn,
     /** Brings the camera back to the wizard on the next frame (the pause menu's entry; H in play). */
     recenter: () => {
       recenter = true;

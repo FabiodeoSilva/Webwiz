@@ -297,6 +297,8 @@ export const createProps = (o: PropsOptions) => {
     surfaces: (): PropSurface[] => host.surfaces(),
     /** His body for the next step: a kinematic box the solver meets dynamic matter with (ADR-029, decision 2). */
     setJay: (body: JayBody | null): void => host.physics?.setJay(body),
+    /** Out-of-control Jay (ADR-032 spike, preview builds): his body as the engine's; null without physics. */
+    jayBody: () => host.physics ? { launchJay: host.physics.launchJay, jayLoose: host.physics.jayLoose, landJay: host.physics.landJay } : null,
     /** The kick's boot for the next step, posed in sim from the kick's state (ADR-031, ruling 3). */
     setKick: (w: Wizard, melee: Melee): void => host.physics?.setKick(w, melee),
     /** ADR-029's six values, live (the playtest panel); a physics made later starts from them. */

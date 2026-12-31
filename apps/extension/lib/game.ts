@@ -613,8 +613,9 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       spawn,
       disposables,
       screen,
-      draw: (x, y, w, h, pose, look, gameDt) => {
+      draw: (x, y, w, h, pose, look, gameDt, tilt) => {
         wizard.moveTo(x, y);
+        wizard.tilt(tilt ?? 0);
         wizard.size(w, h);
         wizard.pose(pose);
         // His reach is around his drawn body, not the box at his feet.
@@ -739,6 +740,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         claimNo: message("claimNo"),
         build: buildStamp(),
         bindings: controlsList(DEFAULT_BINDINGS, message),
+        ...(__PHYSICS_PREVIEW__ ? { jayBodySwitch: message("pauseJayBody") } : {}),
       },
       {
         resume: () => unpause(),
@@ -755,6 +757,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         consentAnswered: (telemetry, crashReports) => consent?.change({ telemetry, crashReports }),
         consentRetry: () => consent?.retry(),
         claimAnswered: (bring) => answerClaim(bring),
+        jayBodyChanged: (on) => play.setJayBody(on),
         // Read each time: the player may have changed it at chrome://extensions/shortcuts meanwhile.
         controlsOpened: () => {
           const asked = ++shortcutAsked;
