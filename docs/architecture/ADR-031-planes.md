@@ -45,7 +45,7 @@ A transition moves ownership nowhere: the matter key and the ledger stay put, an
 *Amended (architect, 2026-12-30, physics-audit triage rulings 2 and 3):*
 
 - **Fall through is resolved at the moment of crossing.** The step that carries a piece across the line moves it to Back, and the rest of that step's motion happens in Back: whatever of it passes the pocket's floor or walls is taken back, with the speed into them. A throw at the speed cap lands on the pocket floor on its entry tick.
-- **A release waits until there's room.** A release into Play inside matter, static (the Level's walls) or dynamic, stays in Near. It is let go at the nearest clear spot within one prop size along the throw, then upward. With none, the release is refused: the prop stays in his hand and Jay strains. No teleport, no solver ejection. The game checks before asking the room, and again when the room confirms.
+- **A release waits until there's room.** A release into Play inside matter, static (the Level's walls) or dynamic, stays in Near. It is let go at the nearest clear spot, searched along the item's natural path and never into what blocks it *(amended 2026-12-31, #310)*: a drop tries in front of Jay (his facing side), then behind, then down, then up last; a throw tries along the throw (one prop size), then the drop's order. Sideways the search reaches one prop size or past his torso plus 8 px, whichever is larger; up and down, one prop size. The order is fixed and mirrors with his facing. With none, the release is refused: the prop stays in his hand and Jay strains. No teleport, no solver ejection. The game checks before asking the room, and again when the room confirms.
 
 **4. What the planes change:**
 
@@ -94,6 +94,7 @@ Only dynamic bodies feel ground. Jay's limbs and held items are kinematic and po
 - **PL7** Knocked toward the camera: the piece passes in front of Jay without touching him, and settles back into Play only where its spot is clear.
 - **PL8** Dismissing with matter in Back or Fore restores the page byte-identical (I9).
 - **PL2** *(2026-12-30)* A release into a Play wall waits in Near: let go at the nearest clear spot along the throw, or refused and kept in hand.
+- **PL2** *(2026-12-31)* A drop under a picture lands in front of him; facing left mirrors it; past his torso plus 8 px when that is more than one prop size; walled in on both sides and under a picture, with a floor below, it is refused and stays in hand.
 - **PL6** *(2026-12-30)* A one-line pocket catches a capped fall on its entry tick (seeds 1 to 32): in Back, never past the floor by more than the contact skin.
 - **PL9** I12: every simulated body is in exactly one plane after every fuzzer step.
 - **Removed:** no reference to `leftHands` remains, and no collision check reads `mode === "carried"`.

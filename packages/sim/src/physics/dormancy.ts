@@ -90,6 +90,21 @@ export const installDormancy = (host: Host): void => {
     warming.clear();
     unbulleted.clear();
     host.world.on("pre-solve", warmStart);
+    host.world.on("post-solve", rebulletStruck);
+  };
+  /**
+   * A strike in the solve (#271, the Architect's condition 3): a resting body that is no bullet,
+   * struck hard by one touching it, is made fast and moved in the same step, before rebullet()
+   * looks again. Planck reports post-solve after the island solve and before its time-of-impact
+   * pass, so making it a bullet here gives that same step its continuous collision: a thin wall
+   * or a thin body in its way stops it.
+   */
+  const rebulletStruck = (c: Contact): void => {
+    for (const b of [c.getFixtureA().getBody(), c.getFixtureB().getBody()]) {
+      if (!unbulleted.has(b)) continue;
+      const v = b.getLinearVelocity();
+      if (Math.hypot(px(v.x), px(v.y)) > host.physics.hitSpeedMin) { b.setBullet(true); unbulleted.delete(b); }
+    }
   };
 
   /** One side of a contact, by matter: a loose compound's matter key and fixture index, or the static geometry's kind and id. */
@@ -360,6 +375,15 @@ export const installDormancy = (host: Host): void => {
   host.restIslands = (): void => {
     warming.clear(); // only the first solve after a wake
     rebullet();
+    // A slow body needs no continuous collision, and a bullet at rest pressed into what it
+    // touches gets a time-of-impact event every step, which wakes it in Planck (setAwake resets
+    // its sleep timer): it never sleeps. Off below hitSpeedMin; rebullet() puts it back once fast.
+    for (const prop of host.props.values()) {
+      const b = prop.body;
+      if (prop.mode === "carried" || !b.isDynamic() || !b.isBullet() || unbulleted.has(b)) continue;
+      const v = b.getLinearVelocity();
+      if (Math.hypot(px(v.x), px(v.y)) <= host.physics.hitSpeedMin) { b.setBullet(false); unbulleted.add(b); }
+    }
     const o = host.dormancy;
     for (const prop of host.props.values()) {
       if (prop.body.isAwake() || prop.mode === "carried") host.sleepSince.delete(prop.id);

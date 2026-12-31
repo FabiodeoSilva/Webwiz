@@ -7,7 +7,7 @@ import { createPhysics, DEFAULT_DORMANCY } from "../src/index.js";
 import { TUNING as T, level } from "./support/movement.js";
 
 // The tests' own tuning, as in dormancy.test.ts, so they don't move when content is retuned.
-const PROPS: PropPhysics = { density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 }, friction: 0.6, restitution: 0, throwSpeedMax: 1400, throwSpin: 0, staticMarginPx: 160, maxStaticBodies: 300, maxDynamicProps: 150, hitSpeedMin: 150 };
+const PROPS: PropPhysics = { density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 }, friction: 0.6, restitution: 0, throwSpeedMax: 1400, throwSpin: 0, staticMarginPx: 160, maxStaticBodies: 300, maxDynamicProps: 150, hitSpeedMin: 150, jayRestSpeedPx: 1, jaySamePlacePx: 0.05 };
 const PIECES: PiecePhysics = { maxPieces: 400, zoneHalfW: 260, zoneHalfH: 120, zoneMovePx: 80, attachSpeed: 900, cohesionSpeed: 450, minAreaPx2: 720,
   neighbourGapEm: 1, kickMass: 2, kickSpeed: 700, kickLift: 0.35, kickReachPx: 7, strikeRestitution: 0.2, strikeFriction: 0.6, hardLandingDropPx: 270, loadCapacity: 200, loadBreakSteps: 6, maxSpinRadS: 8 };
 const JAY: JayMatter = { jayMassKg: 70, pushMassKg: 32, strainFactor: 3, supportSpeed: 30, hitImpulse: 200, pushGraceSteps: 6, carryRunFloor: 0.6, carryJumpFloor: 0.75 };
@@ -128,6 +128,52 @@ describe("ruling 3: a release waits until there's room", () => {
     expect(q.x - q.w / 2).toBeGreaterThanOrEqual(600 - 0.01);
     expect(q.x - q.w / 2).toBeLessThan(602); // the nearest spot, not somewhere past it
     expect(q.y).toBeCloseTo(300, 3);
+  });
+  // Amended (architect, 2026-12-31, #310): the search follows the item's natural path, never into
+  // what blocks it. A drop: in front of him, behind, down, up last; sideways max(one prop size,
+  // past his torso + 8 px); fixed order, mirrored by facing.
+  // A 20 px picture exactly over the item, overlapping its top by 5 px: up is deeper in.
+  const underPicture = (extra: { x: number; y: number; w: number; h: number; blockId: number }[] = []) =>
+    level({ width: 1200, height: 1000, solids: [{ x: 540, y: 150, w: 20, h: 145, blockId: 0 }, ...extra] });
+  it("PL2 a drop under a picture lands in front of him", () => {
+    const p = mk(1, underPicture());
+    const id = p.addProp({ kind: "word", x: 550, y: 300, w: 20, h: 20 })!;
+    p.step(open);
+    expect(p.throwProp(id, 0, 0, 1)).toBe(true);
+    const q = p.prop(id);
+    expect(q.plane).toBe("play");
+    expect(q.x).toBeGreaterThan(550 + 17); // in front: out from under it, to his right
+    expect(q.x).toBeLessThan(550 + 21); // and the nearest such spot
+    expect(q.y).toBeCloseTo(300, 3); // not down, not up
+  });
+  it("PL2 facing left mirrors it", () => {
+    const right = mk(1, underPicture()), left = mk(1, underPicture());
+    const a = right.addProp({ kind: "word", x: 550, y: 300, w: 20, h: 20 })!, b = left.addProp({ kind: "word", x: 550, y: 300, w: 20, h: 20 })!;
+    right.step(open); left.step(open);
+    expect(right.throwProp(a, 0, 0, 1)).toBe(true);
+    expect(left.throwProp(b, 0, 0, -1)).toBe(true);
+    expect(550 - left.prop(b).x).toBeCloseTo(right.prop(a).x - 550, 6);
+    expect(left.prop(b).y).toBeCloseTo(right.prop(a).y, 6);
+  });
+  it("PL2 walled in on both sides and under a picture, with a floor below: refused, still in hand", () => {
+    const p = mk(1, underPicture([{ x: 500, y: 150, w: 39, h: 300, blockId: 1 }, { x: 561, y: 150, w: 39, h: 300, blockId: 2 }, { x: 500, y: 312, w: 100, h: 60, blockId: 3 }]));
+    const id = p.addProp({ kind: "word", x: 550, y: 300, w: 20, h: 20 })!;
+    p.step(open);
+    for (const facing of [1, -1] as const) expect(p.mayRelease(id, 0, 0, facing)).toBe(false);
+    expect(p.throwProp(id, 0, 0, 1)).toBe(false);
+    expect(p.prop(id).mode).toBe("carried");
+    expect(p.prop(id).plane).not.toBe("play");
+  });
+  it("PL2 sideways the search reaches past his torso plus 8 px, when that is more than one prop size", () => {
+    // Held over his head, under a picture as wide as he is: one prop size (20 px) isn't enough to
+    // get out from under it; past his torso's edge plus 8 px is.
+    const p = mk(1, level({ width: 1200, height: 1000, solids: [{ x: 570, y: 150, w: 63, h: 145, blockId: 0 }] }));
+    p.setJay({ x: 600, y: 360, w: 54, h: 80, vx: 0, vy: 0 });
+    const id = p.addProp({ kind: "word", x: 600, y: 300, w: 20, h: 20 })!;
+    p.step(open);
+    expect(p.throwProp(id, 0, 0, 1)).toBe(true);
+    expect(p.prop(id).x - 10).toBeGreaterThanOrEqual(632);
+    expect(p.prop(id).y).toBeCloseTo(300, 3);
   });
   it("PL2 a release with no clear spot is refused: it stays in hand", () => {
     const p = mk(1, walled());

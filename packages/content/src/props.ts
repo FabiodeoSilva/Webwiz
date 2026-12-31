@@ -28,6 +28,16 @@ export type PropPhysics = {
    * element, ADR-021) when it closes on it at least this fast, px/s.
    */
   hitSpeedMin: number;
+  /**
+   * Jay's body is at rest below this speed, px/s (#271). The controller can report a hair of speed
+   * while he stands still on a prop; given to his kinematic body, the solver moved it and he was
+   * teleported back, and Planck wakes what it teleports and what touches it, so a letter leaning on
+   * him never slept. Standing on a letter he rides it at about 0.35 px/s: 1 px/s is far below what
+   * the eye sees.
+   */
+  jayRestSpeedPx: number;
+  /** Positions of his body closer than this are the same place, px (0.05: what a ride at jayRestSpeedPx moves in 3 steps); he is moved only when farther. */
+  jaySamePlacePx: number;
 };
 
 export const DEFAULT_PROP_PHYSICS: PropPhysics = {
@@ -40,6 +50,8 @@ export const DEFAULT_PROP_PHYSICS: PropPhysics = {
   maxStaticBodies: 300,
   maxDynamicProps: 150,
   hitSpeedMin: 150,
+  jayRestSpeedPx: 1,
+  jaySamePlacePx: 0.05,
 };
 
 /** Jay meets matter (ADR-029, decision 9): data the owner tunes by playing. */

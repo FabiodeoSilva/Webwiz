@@ -565,3 +565,21 @@ C2 needs the large-page targets measured on the reference machine. The lane make
   - D13: reclaimed at a cap, it drops whole with no hinge left.
   - Planted: waking without re-making the hinge fails D11 and D12.
 - **The lab, Hanging words, check 5:** "Left alone, it goes dormant, and still hangs when Jay comes back". It reads the bodies just before and after it went dormant, and when it wakes, how far its pivot moved and how far it turned. The pivot is the hinge instrument, so it reads only in a preview build. A `p1` build shows "?" for it.
+
+### #271: resting bullets and Jay's rest (as built, 2026-12-31, in group Q)
+
+- **A slow body is no bullet.** After each step a loose body slower than `hitSpeedMin` stops being a bullet (`restIslands`). Pressed into another body, a resting bullet got a time-of-impact event every step, and Planck 1.5's `setAwake(true)` resets the sleep timer even on an awake body, so it never slept. Sim test `rest-bullet.test.ts`: a letter under five words (6 high) sleeps within 2 s of coming to rest, with 170 timer resets in 5 s; keeping the bullet flag gives 635 resets, and the stack never comes to rest within 8 s.
+- **Made fast, a bullet again before the move.** As before, `rebullet()` runs before each solve. New: a body struck in the solve itself, by one already touching it, is made fast and moved in that same step. Planck reports post-solve between the island solve and its time-of-impact pass, so it becomes a bullet there (`rebulletStruck`), and that step's continuous collision stops it. Tests: a resting 4 px "l" struck at the throw cap, 10 px from a 2 px loose post, never ends up wholly past it, whether struck from 30 px or by a body touching it. Without the post-solve hook, the touching case passes through; without either, both do. Against a 2 px stone wall it stops at the wall (Planck's continuous collision with static bodies doesn't depend on bullets). `pnpm test:tunneling` passes.
+- **Jay's rest, as data:** `PropPhysics.jayRestSpeedPx` (1 px/s) and `jaySamePlacePx` (0.05 px), in content.
+- **Not done (Architect, P3 A2):** the 1-in-56 hinged pile that jitters against an attached word. It gets its own rest test in P3 A2; until then, watch the nightly.
+- A 10-high tower of words, which slept as bullets, now leans a little more each second and topples after about 10 s. That's real motion, not timer resets (none after 6 s): bullets had stiffened it.
+
+## The kick's boot and a row held by stone (2026-12-31, the architect on #305)
+
+- **What broke.** Energy test, seed 5, on the stack merged with Q. The kick's boot, a kinematic body, drove two letters at 705 px/s into a row packed against the page's right side. Two steps later the solver gave that overlap back: the row's lightest letter left at 165 px/s against a bound of about 91. That is its body velocity, not a position jump read as speed: it moved −2.7 px in the step at −163 px/s. Over 40 seeds, 3 failed (5, 34, 40).
+- **The fix, at the cause.** This is triage ruling 4's rule, applied to the boot. Its pre-solve already turned its push off into a body touching stone (`heldByStone`). Now it also checks the row: when the row it would drive this step reaches stone (`rowHeldByStone`, Jay's `chainBlocked`, shared on the host), its kinematic push into the row is off for that step. The kick's L4 impulse, the strike, is unchanged. Planck's correction settings stay at their defaults.
+- **Refused:** extending the boot's bound past the kick (it loosens a gate); more solver iterations plus a pinned seed set (it passes by luck).
+- **Tests.**
+  - Seed 5 passes the unchanged watcher, and 40 seeds pass unchanged, on group/q and on the stack merged with Q.
+  - The audit's row against the wall (q3-combined, both directions) passes.
+  - Planted: without the row check, seed 5 fails on the merged stack.

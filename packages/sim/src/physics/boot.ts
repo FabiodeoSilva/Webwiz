@@ -6,7 +6,7 @@ import { Box, type Contact, type Fixture } from "planck";
 import { bootOf } from "../impacts.js";
 import type { Melee } from "../melee.js";
 import type { Wizard } from "../world.js";
-import { type Host, GROUP_JAY, GROUP_PROP, m, type PhysicsOptions } from "./host.js";
+import { type Host, GROUP_JAY, GROUP_PROP, m, px, type PhysicsOptions, type PropData } from "./host.js";
 import { GROUP_LEVEL, planeOfCategory } from "./planes.js";
 
 export const installBoot = (host: Host, opts: PhysicsOptions): void => {
@@ -22,7 +22,17 @@ export const installBoot = (host: Host, opts: PhysicsOptions): void => {
     const body = (bootIsA ? c.getFixtureB() : c.getFixtureA()).getBody();
     if (!body.isDynamic()) return;
     // The manifold's normal points from A to B: the push, from the boot into the body.
-    if (host.heldByStone(body, bootIsA ? wm.normal : { x: -wm.normal.x, y: -wm.normal.y })) c.setEnabled(false);
+    const d = bootIsA ? wm.normal : { x: -wm.normal.x, y: -wm.normal.y };
+    if (host.heldByStone(body, d)) return c.setEnabled(false);
+    // The architect on #305 (energy seed 5), as triage ruling 4 for Jay: a row the boot would
+    // drive into stone this step is static-backed, and the boot's kinematic push into it is off.
+    // Its infinite mass would pack the row into the page's side, and the solver would give the
+    // overlap back as speed steps later. The kick's L4 impulse (the strike) is unchanged.
+    const data = (bootIsA ? c.getFixtureB() : c.getFixtureA()).getUserData() as PropData | null;
+    const prop = data !== null && "prop" in data ? host.props.get(data.prop) : undefined;
+    const v = host.boot!.getLinearVelocity();
+    const speed = px(v.x) * d.x + px(v.y) * d.y;
+    if (prop && prop.plane === "play" && speed > 0 && host.rowHeldByStone(prop, d, speed)) c.setEnabled(false);
   };
 
   const drop = () => {

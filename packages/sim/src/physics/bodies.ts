@@ -85,14 +85,15 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
   };
   /**
    * Throw: a dynamic bullet with the velocity (px/s), capped, plus a seeded spin. One in his
-   * hand is let go only where there's room (triage ruling 3): where it is, or the nearest clear
-   * spot along the throw, then upward; with none, it stays in his hand and false comes back.
+   * hand is let go only where there's room (triage ruling 3, amended): where it is, or the nearest
+   * clear spot along the throw, then in front of him, behind, down and up; with none, it stays in
+   * his hand and false comes back.
    */
-  host.throwProp = (id: number, vx: number, vy: number): boolean => {
+  host.throwProp = (id: number, vx: number, vy: number, facing?: 1 | -1): boolean => {
     host.awaken(id); // ADR-030: moving it wakes its island
     const prop = host.get(id);
     if (prop.mode === "carried") {
-      const spot = host.releaseSpot(prop, vx, vy);
+      const spot = host.releaseSpot(prop, vx, vy, facing);
       if (!spot) return false;
       prop.body.setTransform({ x: m(spot.x), y: m(spot.y) }, prop.body.getAngle());
     }
@@ -108,9 +109,9 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
     return true;
   };
   /** Whether a throw from the hand would be let go (ruling 3), without moving anything. */
-  host.mayRelease = (id: number, vx: number, vy: number): boolean => {
+  host.mayRelease = (id: number, vx: number, vy: number, facing?: 1 | -1): boolean => {
     const prop = host.props.get(id);
-    return !prop || prop.mode !== "carried" || host.releaseSpot(prop, vx, vy) !== null;
+    return !prop || prop.mode !== "carried" || host.releaseSpot(prop, vx, vy, facing) !== null;
   };
   /** Put down (ADR-024, decision 1): a dynamic prop at (x, y) px, still and upright (or at `angle`), to rest where it's placed. */
   host.placeProp = (id: number, x: number, y: number, angle = 0): void => {
