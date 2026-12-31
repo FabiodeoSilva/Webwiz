@@ -36,7 +36,9 @@ function stick(r,withLabels){
  let html='';
  for(const s of ['F','N']){
   const c=s==='N'?mint:amber;
-  html+=chain(m,['Hip','Knee','Ankle','Heel','Ball','Toe'].map(n=>n+s),c);
+  html+=chain(m,['Hip','Knee','Ankle'].map(n=>n+s),c);
+  html+=poly([m['Heel'+s],m['Ankle'+s],m['Ball'+s]],c,10);
+  html+=chain(m,['Heel','Ball','Toe'].map(n=>n+s),c,15);
   if(s==='N')html+=chain(m,['HipF','Pelvis','HipN'],white)+chain(m,['Pelvis','Lumbar','Mid','Chest','Neck','Head','Skull'],white,24)+chain(m,['ShoulderF','Chest','ShoulderN'],white)+head(m.Skull,r.Head.d,90);
   html+=chain(m,['Shoulder','Elbow','Wrist','Palm','Fingers'].map(n=>n+s),c);
  }
@@ -108,7 +110,8 @@ function draw(i){
  $('lines').innerHTML=html;
  $('time').textContent=(index+1)+' / '+clip.frames.length+'　'+(clip.duration*index/Math.max(1,clip.frames.length-1)).toFixed(2)+' s';
  $('track').value=index;
- $('mode').textContent=({trace:'Direct projection',stick:'V6 lengths',costume:'V6 skin'})[mode];
+ const contacts=Object.keys(projection.locks[index]).map(k=>k==='N'?'near':'far');
+ $('mode').textContent=mode!=='trace'&&contacts.length?'X lock · '+contacts.join(' + '):({trace:'Direct projection',stick:'V6 lengths',costume:'V6 skin'})[mode];
 }
 function pause(){playing=false;$('play').textContent='Play'}
 function toggle(){
@@ -141,7 +144,9 @@ function rebuild(){
   const color=(n===0)!==settings.swap?mint:amber;
   return frames.map((f,i)=>{
    const y=Math.min(f[s+'ToeBase'][1],f[s+'Foot'][1]-.072*277/scale);
-   return (y-base)*scale<10?'<rect x="'+i+'" y="'+n*7+'" width="1" height="4" fill="'+color+'"/>':'';
+   const side=(n===0)!==settings.swap?'N':'F';
+   const locked=projection.locks[i][side];
+   return (y-base)*scale<10?'<rect x="'+i+'" y="'+n*7+'" width="1" height="4" opacity="'+(locked?1:.35)+'" fill="'+color+'"/>':'';
   }).join('');
  });
  $('contacts').innerHTML='<svg width="100%" height="11" viewBox="0 0 '+frames.length+' 11" preserveAspectRatio="none" aria-label="Estimated foot contacts">'+lanes.join('')+'</svg>';
@@ -173,7 +178,7 @@ for(const [k,[title,min,max,step]] of Object.entries(ch)){
  const l=document.createElement('label');l.innerHTML=title+'<output id="val'+k+'"></output><input type="range" id="'+k+'" min="'+min+'" max="'+max+'" step="'+step+'">';
  $('params').append(l);$(k).value=settings[k];$(k).oninput=()=>{settings[k]=+$(k).value;rebuild()};
 }
-for(const k of ['swap','grounding','travel'])$(k).onchange=()=>{settings[k]=on(k);rebuild()};
+for(const k of ['swap','grounding','travel','plant','stabilize'])$(k).onchange=()=>{settings[k]=on(k);rebuild()};
 for(const k of ['overlay','ghost'])$(k).onchange=()=>draw(index);
 for(const k of ['trace','stick','costume'])$(k).onclick=()=>{mode=k;for(const b of document.querySelectorAll('.tabs button'))b.classList.toggle('active',b.id===k);draw(index)};
 $('search').oninput=$('pack').onchange=list;
@@ -213,7 +218,7 @@ $('save').onclick=()=>{
  const data={schema:'webwiz.poses.v1',name:clip.name,pack:clip.pack,duration:clip.duration,fps:clip.fps,settings,
   coordinates:'SVG units, y down, angles clockwise local degrees',frames:projection.poses.map((pose,i)=>{
    const r=solve(pose);
-   return {t:clip.duration*i/Math.max(1,clip.frames.length-1),pose,trace:project(projection.frames[i],settings.yaw),joints:Object.fromEntries(Object.entries(r).map(([k,v])=>[k,v.at]))};
+   return {locks:projection.locks[i],t:clip.duration*i/Math.max(1,clip.frames.length-1),pose,trace:project(projection.frames[i],settings.yaw),joints:Object.fromEntries(Object.entries(r).map(([k,v])=>[k,v.at]))};
   })};
  download(JSON.stringify(data,(_,v)=>typeof v==='number'?Math.round(v*1e5)/1e5:v),stem()+'.json','application/json');
 };

@@ -1,3 +1,4 @@
+import {limitArms,flexion,plant,settle} from './stabilize.mjs';
 import {at} from './source.mjs';
 import {neutral,solve,byId,setAngle,rad,angle,wrap,clamp,ground,dist,rotate,add,sub,transform} from '../rig-v6/rig.mjs';
 const gap=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
@@ -19,7 +20,7 @@ export function metrics(clip){
  footAngles.sort((a,b)=>a-b);
  return {frames,first,scale,base,low,flat:footAngles[Math.floor(footAngles.length/2)]??38};
 }
-export const defaults={yaw:0,swap:false,gain:1,arm:1,grounding:true,travel:false,smoothing:1};
+export const defaults={yaw:0,swap:false,gain:1,arm:1,grounding:true,plant:true,stabilize:true,travel:false,smoothing:1};
 export function convert(clip,settings={},sole){
  const cfg={...defaults,...settings},m=metrics(clip),{frames,first,base,low,scale}=m;
  const yaw=cfg.yaw*rad,side=v=>v[2]*Math.cos(yaw)+v[0]*Math.sin(yaw);
@@ -51,13 +52,20 @@ export function convert(clip,settings={},sole){
    const arm=direction(k+'Arm',k+'ForeArm'),fore=direction(k+'ForeArm',k+'Hand',arm);
    const swing=wrap(arm-chest);
    setAngle(p,'Shoulder'+s,(swing>125?swing-360:swing)*cfg.arm+3);
-   setAngle(p,'Elbow'+s,wrap(fore-arm)*cfg.arm+4);
+   let bend=wrap(fore-arm);
+   if(cfg.stabilize){
+    const depthBend=flexion(f[k+'Arm'],f[k+'ForeArm'],f[k+'Hand']);
+    const uncertainty=Math.max(clamp(bend/35,0,1),clamp((Math.abs(bend)-135)/35,0,1));
+    bend+=(-depthBend-bend)*uncertainty;
+   }
+   setAngle(p,'Elbow'+s,bend*cfg.arm+4);
    setAngle(p,'Wrist'+s,clamp(-A['Elbow'+s]*.13,0,19));
   }
   p.x=cfg.travel?(side(f.Hips)-side(first.Hips))*scale:0;
   p.y=-(f.Hips[1]-first.Hips[1])*scale;
   states.push(p);
  }
+ if(cfg.stabilize)limitArms(states,clip.fps);
  // Symmetric smoothing has no history, so scrubbing and offline exports agree.
  const poses=states.map((state,i)=>{
   const p={...state,angles:{...state.angles}};
@@ -69,21 +77,27 @@ export function convert(clip,settings={},sole){
    }
    p.angles[id]=sum/weight;
   }
+  if(cfg.stabilize)for(const s of ['N','F'])setAngle(p,'Wrist'+s,clamp(-p.angles['Elbow'+s]*.13,0,19));
+  return p;
+ });
+ const locks=plant(poses,m,cfg,side,clip.fps);
+ poses.forEach((p,i)=>{
   if(cfg.grounding){
+   settle(p,locks[i],sole);
    const r=solve(p),floor=sole?sole(r):Math.max(...['HeelN','HeelF','ToeN','ToeF','BallN','BallF'].map(k=>r[k].at[1]));
    const lift=Math.max(0,(low(frames[i])-base)*scale-4);
    p.y+=ground-floor-lift;
   }
-  return p;
  });
- return {poses,...m};
+ return {poses,locks,...m};
 }
 // Estimate the lower envelope using extrema of the actual cubic sole curves.
 export function soleSampler(paths,deform){
  const soles=paths.filter(p=>/foot-.*-base/.test(p.id));
- return r=>{
+ return (r,side)=>{
   let bottom=-Infinity;
   for(const path of soles){
+   if(side&&path.s!==side)continue;
    let a;
    for(const seg of path.segments){
     if(!seg.points.length)continue;
