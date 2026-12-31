@@ -17,6 +17,7 @@ export const installRetirement = (host: Host, _opts: PhysicsOptions): void => {
     host.props.delete(id);
     host.compounds.delete(id);
     host.contactLoads.delete(id);
+    host.steadyLoads.delete(id);
     host.sensorMeets.delete(id);
     host.posesAtStepStart.delete(id);
     host.velocityAtStepStart.delete(id);
@@ -35,6 +36,7 @@ export const installRetirement = (host: Host, _opts: PhysicsOptions): void => {
     if (!c || !c.loose) return false;
     host.props.delete(id);
     host.contactLoads.delete(id);
+    host.steadyLoads.delete(id);
     host.sensorMeets.delete(id);
     host.posesAtStepStart.delete(id);
     host.velocityAtStepStart.delete(id);

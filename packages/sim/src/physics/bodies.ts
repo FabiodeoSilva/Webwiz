@@ -205,6 +205,13 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
   /** The most his weight presses a body with, as a multiple of its own mass (the solver's stable range). */
   const LOAD_RATIO = 10;
   /**
+   * His weight comes on over this many steps when he steps onto a body (P3 B2, architect on #327):
+   * all at once, ten times a light body's weight sank one end into its support and the solver
+   * popped the other up. A landing's blow is the impact's, not his weight's.
+   */
+  const LOAD_RAMP_STEPS = 6;
+  let ramp = { id: -1, steps: 0 };
+  /**
    * The most his weight reaches a lighter body under that one with, as a multiple of its own mass
    * (the solver's stable mass ratio across a stack: past it the upper body's corner sinks into
    * the lower one, T6).
@@ -252,7 +259,7 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
     const borne = host.jayLoadBorne;
     host.jayLoadBorne = load;
     const prop = load && "id" in load ? host.props.get(load.id) : undefined;
-    if (!load || !("id" in load)) return;
+    if (!load || !("id" in load)) { ramp = { id: -1, steps: 0 }; return; }
     if (!prop || prop.mode === "carried" || !prop.body.isDynamic() || load.points.length === 0) return;
     // P2 exit 2 (owner, 2026-12-29: letters at 23.87 and 30.55 m/s): his weight presses a body only
     // while something holds it up. A letter falling with him under his feet was pushed down by ten
@@ -264,13 +271,26 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
     // doesn't shove the stack under it apart.
     // And through it, a lighter body under it takes at most SUPPORT_RATIO times its own (T6).
     const massKg = Math.min(load.massKg, LOAD_RATIO * prop.body.getMass(), SUPPORT_RATIO * lightestUnder(load.id));
-    const share = (massKg * host.world.getGravity().y) / load.points.length;
+    ramp = ramp.id === load.id ? { id: load.id, steps: Math.min(LOAD_RAMP_STEPS, ramp.steps + 1) } : { id: load.id, steps: 1 };
+    const share = (massKg * host.world.getGravity().y) / load.points.length * (ramp.steps / LOAD_RAMP_STEPS);
     // His weight wakes a resting prop (decision 5) when it is new or has changed: he stepped
     // on, moved along it, or his mass changed. A prop that fell asleep under the same weight is
     // in balance with it and stays asleep. Waking it each time it slept kept it from ever
     // resting (the B4 settle flake: asleep for a step every half second).
-    const wake = !sameLoad(borne, load);
+    // While it ramps on, his weight is still changing: it wakes the prop each step.
+    const wake = !sameLoad(borne, load) || ramp.steps < LOAD_RAMP_STEPS;
     for (const p of load.points) prop.body.applyForce({ x: 0, y: share }, { x: m(p.x), y: m(p.y) }, wake);
+    // A loose compound's fracture (L3) balances every load on it this step: the contacts the
+    // solver reports and, here, his weight where his feet press. Without it the support's push
+    // against his weight bent the body alone, and a rule across a support broke under him at once.
+    const c = host.compounds.get(load.id);
+    // A sleeping body's contacts aren't solved this step: its support's push isn't reported, and
+    // his weight alone would bend it.
+    if (c?.loose && c.atoms.length > 1 && prop.body.isAwake()) {
+      const list = host.contactLoads.get(c.id) ?? [];
+      for (const p of load.points) list.push({ x: p.x, y: p.y, jx: 0, jy: px(share * FIXED_DT), weight: true });
+      host.contactLoads.set(c.id, list);
+    }
   };
   /** A dormant compound's state from its record: where it went dormant, at rest (ADR-030). */
   host.dormantState = (id: number): PropState | null => {

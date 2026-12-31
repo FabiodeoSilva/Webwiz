@@ -449,8 +449,11 @@ describe("P1 under the laws: live words as compound bodies", () => {
       expect(s.physics.atoms(id).length).toBeGreaterThan(0);
     });
 
-    it("a gently tilted glyph compound sheds at its loaded end; flat and free-falling words stay whole", () => {
-      const run = (angle: number, contact: boolean, bodies = Infinity, slip = true) => {
+    it("a tilted glyph compound that lands hard sheds at its loaded end; set down, flat or free-falling, it stays whole", () => {
+      // P3 B2 (architect, on #327): bonds fail by bending or by impact, never by steady contact
+      // under load. Set down 0.5 px over the floor it closes far under hitSpeedMin, a resting
+      // load, and holds; dropped from `drop` px it lands as an impact.
+      const run = (angle: number, contact: boolean, bodies = Infinity, slip = true, drop = 0.5) => {
         const s = scene({ pieces: { ...PIECES, minAreaPx2: 120, maxSpinRadS: 8, ...(slip ? { looseAxialSpeed: 32 } : {}) } });
         const keys = ["a", "b", "c", "d"];
         const id = s.physics.addCompound(keys.map((key, i) => ({ key, x: 330 + i * 8, y: 300, w: 8, h: 18 })))!;
@@ -460,9 +463,9 @@ describe("P1 under the laws: live words as compound bodies", () => {
         expect(s.physics.atoms(id).map((a) => a.key)).toEqual(keys);
         s.physics.takeEvents();
         const extent = Math.abs(Math.sin(angle)) * 16 + Math.abs(Math.cos(angle)) * 9;
-        s.physics.placeProp(id, 500, (contact ? 400 : 100) - extent - 0.5, angle);
+        s.physics.placeProp(id, 500, (contact ? 400 : 100) - extent - drop, angle);
         let first: string[] | undefined;
-        for (let i = 0; i < 12; i++) {
+        for (let i = 0; i < 12 + Math.ceil(drop / 8); i++) {
           s.physics.step(gateOf({ bodies, atoms: 0 }));
           for (const e of s.physics.takeEvents()) if (e.kind === "split" && !first) first = e.atoms;
         }
@@ -474,8 +477,13 @@ describe("P1 under the laws: live words as compound bodies", () => {
       expect(run(1.15, false)).toBeUndefined();
       expect(run(1.15, true, 0)).toBeUndefined();
       expect(run(1.15, true, Infinity, false)).toBeUndefined();
-      expect(run(1.15, true)).toEqual(["d"]);
-      expect(run(-1.15, true)).toEqual(["b", "c", "d"]);
+      expect(run(1.15, true)).toBeUndefined(); // set down: a resting load
+      expect(run(-1.15, true)).toBeUndefined();
+      // Dropped from 60 px it lands hard: an impact still splits letters at the loaded end.
+      expect(run(1.15, true, Infinity, true, 60)).toEqual(["d"]);
+      expect(run(-1.15, true, Infinity, true, 60)).toEqual(["b", "c", "d"]);
+      expect(run(1.15, true, Infinity, false, 60)).toBeUndefined();
+      expect(run(1.15, true, 0, true, 60)).toBeUndefined();
     });
 
     it("a one-pixel rule breaks into exactly three bodies under a blow a two-pixel rule survives", () => {

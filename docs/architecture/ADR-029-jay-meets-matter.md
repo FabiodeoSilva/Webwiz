@@ -52,6 +52,8 @@ The report is pure data, sorted by matter key, so replays stay deterministic.
 
 The controller then treats the body's top as ground, with the same coyote time and jump rules as a line. Jay's weight (`jayMassKg × g`) goes to his supports as a force at the contact points, split by share of normal impulse. That force is the only load the controller applies. On attached matter it enters the break check through the solver's contact impulse (L4), so a fragile ledge can fail under Jay. No scripted impulse is involved.
 
+*As built (P3 B2, architect on #327):* his weight comes on over 6 steps (`LOAD_RAMP_STEPS`, `sim/src/physics/bodies.ts`) when he steps onto a body, and wakes it while it ramps. On a sleeping loose compound it isn't checked for bending, because the support's push isn't solved there. All at once, ten times a light word's weight sank one end, and the solver popped the other end up.
+
 **6. Resistance.** When a report shows a horizontal contact with body mass `M`, the next step clamps Jay's intended speed into that body:
 
 ```

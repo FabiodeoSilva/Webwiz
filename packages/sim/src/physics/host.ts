@@ -3,7 +3,7 @@
 // them goes through it. initHost runs the original initializers in their original order
 // (body creation order is part of determinism), after every module has installed.
 import type { DormancyOptions, DormantInfo, DormantIsland } from "./dormancy.js";
-import { World, type Body, type Contact, type Fixture, type Joint } from "planck";
+import { Distance, DistanceInput, DistanceOutput, SimplexCache, World, type Body, type Contact, type Fixture, type Joint } from "planck";
 import type { ForceField, JayMatter, PiecePhysics, PropKind, PropPhysics } from "@webwiz/content";
 import type { Accel } from "../fields.js";
 import { SPEED_CAP_EM_S } from "@webwiz/protocol";
@@ -307,7 +307,27 @@ export type Host = {
   sensorMeets: Set<number>;
   pieceContact: (contact: Contact) => boolean;
   strikeWithProps: () => void;
-  contactLoads: Map<number, { x: number; y: number; jx: number; jy: number; }[]>;
+  /** Impulses on loose compounds this step, for their fracture (L3); `impact`: a contact closing at hitSpeedMin or more, or a strike. */
+  contactLoads: Map<number, { x: number; y: number; jx: number; jy: number; impact?: boolean; weight?: boolean }[]>;
+  /** Each contact on a loose compound that began this step: how fast it was closing as it began, px/s. */
+  closingAt: Map<Contact, number>;
+  /**
+   * Steady contacts on loose compounds this step (P3 B2, architect on #327), by compound, then by
+   * the body pressing: their summed impulse and each contact's span (centre and width, px). The
+   * solver shares a resting body's push between its fixtures arbitrarily; L3's bending check
+   * spreads it over the spans by width instead.
+   */
+  steadyLoads: Map<number, Map<Body, { jx: number; jy: number; spans: { x: number; y: number; w: number }[] }>>;
+  /**
+   * Fixture pairs on loose compounds whose contact ended lately (P3 B2, architect on #327): the
+   * last step they were seen more than impactGapPx apart, and until which step they're watched.
+   */
+  gapWatch: Map<string, { a: Fixture; b: Fixture; endedAt: number; apartAt: number | null }>;
+  fixtureIds: WeakMap<Fixture, number>;
+  /** Measures the watched pairs' gaps after a step and forgets the old ones. */
+  watchGaps: () => void;
+  /** Whether a contact beginning now had a real gap before it (impactGapPx). */
+  hadGap: (a: Fixture, b: Fixture) => boolean;
   /** Loose compounds hanging from the page (B2), by compound id. */
   hinges: Map<number, Hinge>;
   /** A compound coming off the page with a pending hinge hangs from it (hinges.ts). */
@@ -471,6 +491,7 @@ export const installHost = (host: Host, opts: PhysicsOptions): void => {
     host.jayLoad = null;
     host.stopHinges();
     host.world.step(FIXED_DT, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
+    host.watchGaps();
     host.checkHinges();
     host.settlePlanes();
     host.strikeWithProps();
@@ -580,7 +601,78 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
   // Props meeting attached words (sensors): noted in the solver's callback, struck after the step (L4, L5).
   host.sensorMeets = new Set<number>();
   // Contact impulses on loose compounds, for their fracture (L3).
-  host.contactLoads = new Map<number, { x: number; y: number; jx: number; jy: number }[]>();
+  host.contactLoads = new Map<number, { x: number; y: number; jx: number; jy: number; impact?: boolean; weight?: boolean }[]>();
+  host.closingAt = new Map<Contact, number>();
+  host.steadyLoads = new Map();
+  host.gapWatch = new Map();
+  host.fixtureIds = new WeakMap();
+  let nextFixtureId = 1;
+  const fid = (f: Fixture) => { let id = host.fixtureIds.get(f); if (id === undefined) { id = nextFixtureId++; host.fixtureIds.set(f, id); } return id; };
+  const pairKey = (a: Fixture, b: Fixture) => { const x = fid(a), y = fid(b); return x < y ? `${x}:${y}` : `${y}:${x}`; };
+  const onLoose = (f: Fixture) => {
+    const d = f.getUserData() as PropData | null;
+    const c = d !== null && "prop" in d ? host.compounds.get(d.prop) : undefined;
+    return c?.loose === true && c.atoms.length > 1;
+  };
+  const distance = (a: Fixture, b: Fixture): number => {
+    const input = new DistanceInput();
+    input.proxyA.set(a.getShape(), 0);
+    input.proxyB.set(b.getShape(), 0);
+    input.transformA.set(a.getBody().getTransform());
+    input.transformB.set(b.getBody().getTransform());
+    input.useRadii = true;
+    const output = new DistanceOutput();
+    Distance(output, new SimplexCache(), input);
+    return px(output.distance);
+  };
+  host.world.on("end-contact", (contact: Contact) => {
+    const a = contact.getFixtureA(), b = contact.getFixtureB();
+    if (host.physics.impactGapPx === undefined || host.compounds.size === 0 || !(onLoose(a) || onLoose(b))) return;
+    host.gapWatch.set(pairKey(a, b), { a, b, endedAt: host.stepCount, apartAt: null });
+  });
+  host.watchGaps = () => {
+    const keep = host.physics.impactGapSteps ?? 0;
+    for (const [k, w] of host.gapWatch) {
+      if (host.stepCount - w.endedAt > keep && (w.apartAt === null || host.stepCount - w.apartAt > keep)) { host.gapWatch.delete(k); continue; }
+      // A body destroyed since (a split, a retirement) ends the watch.
+      const ba = w.a.getBody() as Body | null, bb = w.b.getBody() as Body | null;
+      if (!ba || !bb || !ba.getWorld() || !bb.getWorld() || !ba.isActive() || !bb.isActive()) { host.gapWatch.delete(k); continue; }
+      if (w.apartAt !== host.stepCount && distance(w.a, w.b) > (host.physics.impactGapPx ?? 0)) w.apartAt = host.stepCount;
+    }
+  };
+  // No recent touch: they came from apart. A touch that ended lately: only if a gap opened since.
+  host.hadGap = (a, b) => {
+    if (host.physics.impactGapPx === undefined) return true;
+    const w = host.gapWatch.get(pairKey(a, b));
+    if (!w) return true;
+    host.gapWatch.delete(pairKey(a, b));
+    return w.apartAt !== null && host.stepCount - w.apartAt <= (host.physics.impactGapSteps ?? 0);
+  };
+  // An impact (L3, P3 B2), not a steady load: how fast a contact on a loose compound closes as it
+  // begins, at the start of the step (begin-contact runs before the step's forces are integrated;
+  // pre-solve's velocities already carry them, so a steady weight would read as an impact).
+  host.world.on("begin-contact", (contact: Contact) => {
+    if (host.compounds.size === 0 || contact.getManifold().pointCount === 0) return;
+    const loose = [contact.getFixtureA(), contact.getFixtureB()].some((f) => {
+      const d = f.getUserData() as PropData | null;
+      const c = d !== null && "prop" in d ? host.compounds.get(d.prop) : undefined;
+      return c?.loose === true && c.atoms.length > 1;
+    });
+    if (!loose) return;
+    const wm = contact.getWorldManifold(null);
+    if (!wm) return;
+    const a = contact.getFixtureA().getBody(), b = contact.getFixtureB().getBody();
+    let closing = 0;
+    for (let i = 0; i < contact.getManifold().pointCount; i++) {
+      const pt = wm.points[i];
+      if (!pt) continue;
+      const va = a.getLinearVelocityFromWorldPoint(pt), vb = b.getLinearVelocityFromWorldPoint(pt);
+      // The normal points from A to B: they close when A moves along it faster than B.
+      closing = Math.max(closing, px((va.x - vb.x) * wm.normal.x + (va.y - vb.y) * wm.normal.y));
+    }
+    // A real gap before it (impactGapPx), or it's a steady contact, whatever the solver's rebound.
+    host.closingAt.set(contact, host.hadGap(contact.getFixtureA(), contact.getFixtureB()) ? closing : 0);
+  });
   host.world.on("post-solve", (contact: Contact, impulse) => {
     if (host.compounds.size === 0) return;
     const fa = contact.getFixtureA();
@@ -594,6 +686,32 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
       const c = host.compounds.get(d.prop);
       if (!c || !c.loose || c.atoms.length < 2) return;
       const list = host.contactLoads.get(c.id) ?? [];
+      const impact = (host.closingAt.get(contact) ?? 0) >= host.physics.hitSpeedMin;
+      if (!impact) {
+        // A steady load: summed here, spread over the touching spans in the fracture (L3).
+        let jx = 0, jy = 0, sx = 0, sy = 0, n = 0, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        for (let i = 0; i < count; i++) {
+          const jn = impulse.normalImpulses[i] ?? 0;
+          const pt = wm.points[i];
+          if (!pt) continue;
+          const jt = c.atoms.some((a) => a.material.axialSpeed !== undefined) ? (impulse.tangentImpulses[i] ?? 0) : 0;
+          if (jn > 0) { jx += px(sign * (wm.normal.x * jn + wm.normal.y * jt)); jy += px(sign * (wm.normal.y * jn - wm.normal.x * jt)); }
+          const x = px(pt.x), y = px(pt.y);
+          sx += x; sy += y; n++;
+          x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+        }
+        if (n === 0) return;
+        const other = (sign < 0 ? fb : fa).getBody();
+        const byBody = host.steadyLoads.get(c.id) ?? new Map();
+        const g = byBody.get(other) ?? { jx: 0, jy: 0, spans: [] };
+        g.jx += jx; g.jy += jy;
+        // A point contact (one manifold point) is a pixel wide.
+        g.spans.push({ x: sx / n, y: sy / n, w: Math.max(1, Math.hypot(x1 - x0, y1 - y0)) });
+        byBody.set(other, g);
+        host.steadyLoads.set(c.id, byBody);
+        host.contactLoads.set(c.id, list);
+        return;
+      }
       for (let i = 0; i < count; i++) {
         const jn = impulse.normalImpulses[i] ?? 0;
         const pt = wm.points[i];
@@ -602,7 +720,7 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
         // The solver's tangent is (normal.y, -normal.x). Include friction
         // for P2's axial load; P1 keeps its original normal-only behavior.
         const jt = c.atoms.some((a) => a.material.axialSpeed !== undefined) ? (impulse.tangentImpulses[i] ?? 0) : 0;
-        list.push({ x: px(pt.x), y: px(pt.y), jx: px(sign * (wm.normal.x * jn + wm.normal.y * jt)), jy: px(sign * (wm.normal.y * jn - wm.normal.x * jt)) });
+        list.push({ x: px(pt.x), y: px(pt.y), jx: px(sign * (wm.normal.x * jn + wm.normal.y * jt)), jy: px(sign * (wm.normal.y * jn - wm.normal.x * jt)), impact: true });
       }
       host.contactLoads.set(c.id, list);
     });

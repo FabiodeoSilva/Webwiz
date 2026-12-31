@@ -346,7 +346,7 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     body.applyLinearImpulse({ x: m(j.x), y: m(j.y) }, { x: m(at.x), y: m(at.y) }, true);
     host.capSpeed(body);
     const struck = host.compounds.get(id);
-    if (struck?.loose && struck.atoms.length > 1) host.contactLoads.set(struck.id, [...(host.contactLoads.get(struck.id) ?? []), { x: at.x, y: at.y, jx: j.x, jy: j.y }]);
+    if (struck?.loose && struck.atoms.length > 1) host.contactLoads.set(struck.id, [...(host.contactLoads.get(struck.id) ?? []), { x: at.x, y: at.y, jx: j.x, jy: j.y, impact: true }]);
     react(j);
     return { hit: "prop", id, at, impulse: j };
   };

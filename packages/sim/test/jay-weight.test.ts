@@ -17,15 +17,15 @@ const RULE = { x0: 300, x1: 700, h: 10 };
 /** How much lower the left end is than the right end, px (y grows downward). */
 const tilt = (p: { w: number; angle: number }) => -p.w * Math.sin(p.angle);
 
-const scene = (weight: boolean) => {
+const scene = (weight: boolean, h: number = RULE.h) => {
   const lv = level({ width: 1000, height: FLOOR, solids: [SUPPORT] });
   const physics = createPhysics({ level: lv, physics: PROPS, gravityPx: WIZ.gravity, rng: seededRng(7) });
-  const id = physics.addProp({ kind: "crate", x: (RULE.x0 + RULE.x1) / 2, y: SUPPORT.y - RULE.h / 2, w: RULE.x1 - RULE.x0, h: RULE.h });
+  const id = physics.addProp({ kind: "crate", x: (RULE.x0 + RULE.x1) / 2, y: SUPPORT.y - h / 2, w: RULE.x1 - RULE.x0, h });
   if (id === null) throw new Error("no rule");
-  physics.placeProp(id, (RULE.x0 + RULE.x1) / 2, SUPPORT.y - RULE.h / 2); // a new prop is held until put down
+  physics.placeProp(id, (RULE.x0 + RULE.x1) / 2, SUPPORT.y - h / 2); // a new prop is held until put down
   for (let i = 0; i < 30; i++) physics.step(); // it settles across the support
   // Jay above the rule, his left foot 10 px from its left end.
-  const world = createWorld(lv, WIZ, { x: RULE.x0 + 10, y: SUPPORT.y - RULE.h - WIZ.wizardHeight - 2 });
+  const world = createWorld(lv, WIZ, { x: RULE.x0 + 10, y: SUPPORT.y - h - WIZ.wizardHeight - 2 });
   world.surfaces = physics.surfaces();
   const tick = (commands: Command[] = []) => {
     if (weight) physics.bear(loadOf(world, JAY_KG));
@@ -58,6 +58,28 @@ describe("Jay's weight (ADR-029, decision 5)", () => {
     for (let i = 0; i < steps(0.5); i++) s.tick();
     expect(groundOf(s.world.wizard)).toMatchObject({ kind: "prop", id: s.id });
     expect(tilt(s.rule())).toBeLessThan(-30); // now the right end is down
+  });
+
+  it("P3 B2: on a thin rule tipped over the support's corner, he walks across the fulcrum on it: the support under it is neither a wall nor a floor", () => {
+    // 4 px thin: on the slope his flat box's low corner dips under the rule's top, beside or over
+    // the support's corner. The rule lies over the support there, so the support neither stops
+    // him (a side hit) nor stands him on itself and lets the rule go (the no-crushing clamp).
+    const s = scene(true, 4);
+    for (let i = 0; i < steps(0.5); i++) s.tick();
+    expect(tilt(s.rule())).toBeGreaterThan(20); // his end is down
+    s.tick([{ t: "move", x: 1 }]);
+    const past = SUPPORT.x + SUPPORT.w + 80;
+    let off = 0;
+    for (let i = 0; i < steps(3) && s.world.wizard.x + s.world.wizard.w / 2 < past; i++) {
+      s.tick();
+      if (groundOf(s.world.wizard)?.kind !== "prop" || s.world.wizard.droppingProp !== null) off++;
+    }
+    expect(s.world.wizard.x + s.world.wizard.w / 2).toBeGreaterThanOrEqual(past); // not stopped at the support
+    expect(off).toBeLessThan(3); // never let go of the rule (a step or two airborne as it swings is fine)
+    s.tick([{ t: "move", x: 0 }]);
+    for (let i = 0; i < steps(0.5); i++) s.tick();
+    expect(groundOf(s.world.wizard)).toMatchObject({ kind: "prop", id: s.id });
+    expect(tilt(s.rule())).toBeLessThan(-20); // and the other end went down
   });
 
   it("without his weight, the same rule doesn't move while he stands on its end", () => {
