@@ -555,3 +555,13 @@ C2 needs the large-page targets measured on the reference machine. The lane make
 - **Jay's rest, as data:** `PropPhysics.jayRestSpeedPx` (1 px/s) and `jaySamePlacePx` (0.05 px), in content.
 - **Not done (Architect, P3 A2):** the 1-in-56 hinged pile that jitters against an attached word. It gets its own rest test in P3 A2; until then, watch the nightly.
 - A 10-high tower of words, which slept as bullets, now leans a little more each second and topples after about 10 s. That's real motion, not timer resets (none after 6 s): bullets had stiffened it.
+
+## The kick's boot and a row held by stone (2026-12-31, the architect on #305)
+
+- **What broke.** Energy test, seed 5, on the stack merged with Q. The kick's boot, a kinematic body, drove two letters at 705 px/s into a row packed against the page's right side. Two steps later the solver gave that overlap back: the row's lightest letter left at 165 px/s against a bound of about 91. That is its body velocity, not a position jump read as speed: it moved −2.7 px in the step at −163 px/s. Over 40 seeds, 3 failed (5, 34, 40).
+- **The fix, at the cause.** This is triage ruling 4's rule, applied to the boot. Its pre-solve already turned its push off into a body touching stone (`heldByStone`). Now it also checks the row: when the row it would drive this step reaches stone (`rowHeldByStone`, Jay's `chainBlocked`, shared on the host), its kinematic push into the row is off for that step. The kick's L4 impulse, the strike, is unchanged. Planck's correction settings stay at their defaults.
+- **Refused:** extending the boot's bound past the kick (it loosens a gate); more solver iterations plus a pinned seed set (it passes by luck).
+- **Tests.**
+  - Seed 5 passes the unchanged watcher, and 40 seeds pass unchanged, on group/q and on the stack merged with Q.
+  - The audit's row against the wall (q3-combined, both directions) passes.
+  - Planted: without the row check, seed 5 fails on the merged stack.
