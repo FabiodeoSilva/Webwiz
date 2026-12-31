@@ -60,6 +60,8 @@ v_push = v_walk × min(1, pushMassKg / M)
 
 If `M` is more than `strainFactor × pushMassKg`, the body doesn't move. Jay stops, and the contact raises a `strain` event, which P2 uses for flexing and cracking feedback.
 
+*Amended (architect, 2026-12-30, physics-audit triage ruling 4): a blocked chain.* A row he pushes that is held by stone is met as a body too heavy to move, decided before the solver, in the same step. In the pre-solve, the row is followed from the body he touches, through the bodies it touches onward in his push's direction. If any of them would come within this step's push plus the skin of a Level solid or the page's edge, his push is off for that step's solve. The report marks the contact `blocked`, and he stops and strains. A pushed corner may enter stone by at most Planck's contact skin plus 0.5 px, measured on the turned box (SAT), never on centres.
+
 *Amended (architect, 2026-12-29, owner playtest 12-30):*
 
 - **`M` is the pushed chain, not the touched body.** The chain starts with the body Jay touches. It adds every awake body that a chain member presses on in the push direction: a contact whose normal is within 45° of that direction (|n.x| ≥ |n.y|, same sign). It also adds every body resting on a chain member, since those ride along. The walk follows the report's matter-key order, so it stays deterministic.
@@ -78,6 +80,8 @@ If `M` is more than `strainFactor × pushMassKg`, the body doesn't move. Jay sto
 **7. Being pushed.** A dynamic body striking Jay with normal impulse `J` gives him `Δv = J / jayMassKg`, added to the controller's external velocity, which decays through the controller's own friction. Above `hitImpulse`, it raises the M3 hit reaction (knockback). The legacy centre push is removed. Jay landing on a prop now gives the prop his weight (point 5) instead of a speed share.
 
 **8. Attached matter.** Attached words stay sensors for props, as in today's L4 path. Jay's contact with attached matter goes through point 5, so his weight loads ledges. After this ADR is built, no path applies a hand-written impulse to Jay or to a prop.
+
+*Amended (architect, 2026-12-30, physics-audit triage ruling 5): a refused strike.* A thrown prop's sensor strike on an attached word that is refused for want of capacity (L8) gives one solid-contact response. The prop goes back to where its sweep met the word's face, and its closing speed along the face's normal reverses by the strike's restitution. That happens only for a prop coming from outside the face, so it never happens twice. There is no response, and no second impulse, when a real fixture is there (a scanned solid under the word), because the solver has already resolved the contact. The word stays attached, with no crack, cut, or reclaim.
 
 **9. Tuning lives in `packages/content`.** These values are data:
 
@@ -132,6 +136,8 @@ The owner tunes them by playing. Starting values: `jayMassKg` 70, `pushMassKg` 3
 - **T6** Jay on a prop on a prop: the weight reaches the bottom prop, and nothing pops.
 - **T7** Deterministic replay: identical traces over two runs.
 - **T9** The lever (owner report, 2026-12-22): a rule resting across a support, with Jay standing near one end, tips toward that end within 0.5 s, and moving to the other end tips it back. Today it doesn't move, because `push()` applies one landing impulse at the prop's centre of mass, which gives no torque, and nothing at all while Jay stands. This test fails before ADR-029 and passes after.
+- **T3c** *(2026-12-30, ruling 4)* Four light words against stone (seeds 1 to 32, pushing right, with keys reversed, and pushing left): no corner goes into the stone past the skin plus 0.5 px, and Jay stops and strains. Seed 5 went in 7.15 px before the fix.
+- **L8 refused strike** *(2026-12-30, ruling 5)* A sensor hit denied for capacity keeps the word attached, with no crack or cut, and stops the prop at the word's face with one bounce. A paired control with room breaks the word loose.
 - **T8** The fuzzer's invariants (I1–I11) hold over seeded sequences that include Jay's contacts.
 - **Removed path:** no reference to `PUSH_SHARE` or `PUSH_MAX_PX_S` remains, and the release-marker gate confirms there's no `preview`-only contact path.
 

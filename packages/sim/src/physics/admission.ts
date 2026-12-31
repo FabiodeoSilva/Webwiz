@@ -52,6 +52,7 @@ export const installAdmission = (host: Host, opts: PhysicsOptions): void => {
     };
     if (shortage.bodies || shortage.atoms || shortage.rects) {
       host.capacityDemand = shortage;
+      host.refusedForRoom = true;
       return false;
     }
     return true;
@@ -155,7 +156,7 @@ export const installAdmission = (host: Host, opts: PhysicsOptions): void => {
   host.addCompound = (atoms: readonly NewAtom[], attached?: readonly boolean[], assembly?: MatterAssembly): number | null => {
     if (host.attachedAtomCount() + atoms.length > host.pieceTuning().maxPieces) return null;
     const p = host.prepareCompound(atoms,attached,assembly);
-    if (!p || !host.uniqueMatter([...Array.from(host.compounds.values(),c=>c.atoms),host.ordinaryMatter(),p.atoms])) return null;
+    if (!p || !host.uniqueMatter([...Array.from(host.compounds.values(),c=>c.atoms),...host.dormantMatter(),host.ordinaryMatter(),p.atoms])) return null;
     return host.instantiate(p);
   };
   /** Exact comparison of physical inputs, not DOM records or body IDs.
@@ -171,7 +172,7 @@ export const installAdmission = (host: Host, opts: PhysicsOptions): void => {
     const loose = [...host.compounds.values()].filter(c=>c.loose).map(c=>c.atoms);
     const fits = (groups: readonly Prepared[]) =>
       groups.reduce((n,p)=>n+p.atoms.length,0) <= host.pieceTuning().maxPieces &&
-      host.uniqueMatter([...loose,host.ordinaryMatter(),...groups.map(p=>p.atoms)]);
+      host.uniqueMatter([...loose,...host.dormantMatter(),host.ordinaryMatter(),...groups.map(p=>p.atoms)]);
     const add = (atoms: readonly NewAtom[], attached?: readonly boolean[], assembly?: MatterAssembly): number | null => {
       const p=host.prepareCompound(atoms,attached,assembly);
       if (!p || !fits([...staged.values(),p])) return null;

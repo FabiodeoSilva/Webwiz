@@ -154,6 +154,10 @@ test("an element hole open while the page is in the cache: back, it's still hidd
   await page.evaluate((y) => window.scrollTo(0, y - 300), img.top);
   expect(await gameCall(serviceWorker, TOASTER, "grabAt", { x: img.x, y: img.y })).not.toBeNull();
   await inHand(serviceWorker, TOASTER);
+  // Away from the pictures above: held over his head, the picture would be inside them, and a
+  // release inside a wall is refused (ADR-031, triage ruling 3).
+  await gameCall(serviceWorker, TOASTER, "placeWizard", { x: img.left - 330, y: img.top });
+  await expect.poll(async () => (await gameStatus(serviceWorker, TOASTER))!.wizard.onGround).toBe(true);
   // Put it down: a prop lying on its page stays across the cache, and so does its hole. A hard landing may
   // break the picture into pieces (image pieces), and may knock words loose from the line it lands on (an
   // impact fracture, L1–L8: the sweep of 2026-12-27 saw it in 7 runs of 12); the picture is there, and

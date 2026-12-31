@@ -89,6 +89,8 @@ export type JayContact = {
   relative: { x: number; y: number };
   massKg: number;
   state: "resting" | "moving" | "held";
+  /** His push into it was off this step: it is held by stone (triage ruling 4). He meets it as a body too heavy to move. */
+  blocked?: true;
 };
 
 export type Ground = { kind: "platform"; id: number } | { kind: "solid"; id: number } | { kind: "prop"; id: number; fixture?: string } | { kind: "floor" };
@@ -368,7 +370,7 @@ const meetMatter = (world: World, events: StepEvent[]): void => {
     }
     const beside = -n.y < support && Math.abs(n.x) >= Math.abs(n.y);
     if (!beside || c.state === "held" || w.vx * -n.x <= 0) continue; // not a body he walks into
-    if (c.massKg > m.strainFactor * m.pushMassKg) {
+    if (c.massKg > m.strainFactor * m.pushMassKg || c.blocked) {
       w.vx = 0;
       if (!straining.has(c.key)) events.push({ t: "strain", key: c.key });
       straining.set(c.key, STRAIN_GRACE_STEPS);

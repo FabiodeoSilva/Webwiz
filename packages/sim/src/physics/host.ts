@@ -265,6 +265,8 @@ export type Host = {
   gate: FractureGate;
   budgetLeft: { bodies: number; atoms: number; rects: number; };
   capacityDemand: { bodies: number; atoms: number; rects: number } | null;
+  /** Set when roomFor refuses for want of capacity, cleared before each strike's load (ruling 5). */
+  refusedForRoom: boolean;
   reservedRectGroups: Set<string>;
   open: (g: FractureGate | undefined) => void;
   rectCost: (atoms: readonly Atom[]) => number;
@@ -327,7 +329,10 @@ export type Host = {
   fixtureBody: (id: number) => boolean;
   fixtureAt: (id: number, x: number, y: number, slack?: number) => boolean | null;
   carry: (id: number, x: number, y: number, angle?: number) => void;
-  throwProp: (id: number, vx: number, vy: number) => void;
+  /** `facing` (his facing side, 1 right, -1 left) orders the search for room in his hand (ruling 3); by default, the throw's side. */
+  throwProp: (id: number, vx: number, vy: number, facing?: 1 | -1) => boolean;
+  mayRelease: (id: number, vx: number, vy: number, facing?: 1 | -1) => boolean;
+  releaseSpot: (prop: Prop, vx: number, vy: number, facing?: 1 | -1) => { x: number; y: number } | null;
   placeProp: (id: number, x: number, y: number, angle?: number) => void;
   removeProp: (id: number) => void;
   reattach: (id: number) => boolean;
@@ -362,6 +367,13 @@ export type Host = {
   wakeIn: (box: { x: number; y: number; w: number; h: number }) => number[];
   restIslands: () => void;
   dormantAtoms: () => number;
+  /** Islands whose wake waits for room under the body cap, held as static ground (triage ruling 1). */
+  wakeDeferred: () => number;
+  /** Dormant matter, which still owns its source (I1). */
+  dormantMatter: () => PropMatter[][];
+  dormantProps: () => { prop: Omit<Prop, "body">; pose: Pose }[];
+  /** A block's Back pocket, made if it isn't there. */
+  pocketFor: (blockId: number) => Body;
   dormantReclaimOrder: () => number[];
   dropDormant: (id: number) => number[];
   dormantInfo: () => DormantInfo[];
@@ -382,6 +394,8 @@ export type Host = {
   jaySize: { w: number; h: number } | null;
   jayVelocity: { x: number; y: number };
   jayImpulses: Map<Contact, number>;
+  /** His contacts whose push was off this step because the row is held by stone (ruling 4). */
+  jayBlocked: Set<Contact>;
   setJay: (b: JayBody | null) => void;
   isJayContact: (c: Contact) => boolean;
   /** The kick's boot (ADR-031, ruling 3): a kinematic body in Play for the strike's steps only. */
@@ -393,6 +407,12 @@ export type Host = {
   bootPreSolve: (c: Contact) => void;
   /** The body already touches stone ahead of this push (unit vector): the boot can't move it through (P2 exit 2). */
   heldByStone: (body: Body, push: { x: number; y: number }) => boolean;
+  /**
+   * The row a push reaches from `start` along `d` (unit), at `speed` px/s, is held by stone
+   * (triage ruling 4): one of its bodies would reach a Level solid or the page's edge within the
+   * step. Jay's push and the kick's boot both use it (energy seed 5, the architect on #305).
+   */
+  rowHeldByStone: (start: Prop, d: { x: number; y: number }, speed: number) => boolean;
   /** After a step: a prop whose centre went through the page's sides or bottom, or into a solid, is put back where it started the step (P2 exit 2). */
   keepOutOfStone: (prop: Prop) => void;
   crossPlaneContacts: () => string[];
@@ -436,6 +456,7 @@ export const installHost = (host: Host, opts: PhysicsOptions): void => {
         cx: px(center.x), cy: px(center.y) });
     }
     host.jayImpulses.clear();
+    host.jayBlocked.clear();
     host.applyFields(); // forces for this step: Planck clears them after
     host.applyJayLoad();
     host.gloveStep?.();
@@ -481,6 +502,7 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
   host.bootPose = null;
   host.jayVelocity = { x: 0, y: 0 };
   host.jayImpulses = new Map<Contact, number>();
+  host.jayBlocked = new Set<Contact>();
   host.world = new World({ gravity: { x: 0, y: m(opts.gravityPx) }, allowSleep: true });
   host.extraFields = [];
   if (opts.fields && !host.setFields(opts.fields)) throw new Error("physics: invalid force fields");
@@ -546,6 +568,7 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
   host.gate = OPEN_GATE;
   host.budgetLeft = { bodies: Infinity, atoms: Infinity, rects: Infinity };
   host.capacityDemand = null;
+  host.refusedForRoom = false;
   host.reservedRectGroups = new Set<string>();
   // Props meeting attached words (sensors): noted in the solver's callback, struck after the step (L4, L5).
   host.sensorMeets = new Set<number>();

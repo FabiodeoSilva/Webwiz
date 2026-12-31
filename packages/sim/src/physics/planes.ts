@@ -1,7 +1,7 @@
 // Planes of existence (ADR-031). A plane is one number per body: its collision category.
 // Bodies in different planes never touch, so no feature needs a "doesn't touch" exception.
 // Changing planes is a transition: the matter key and the ledger stay put (I1, I3).
-import { AABB, Edge, testOverlap, type Body, type Fixture } from "planck";
+import { AABB, Box, Edge, Transform, testOverlap, type Body, type Fixture } from "planck";
 import { type Compound, type Host, type Prop, type PropData, GROUP_JAY, GROUP_PIECE, GROUP_PROP, m, px } from "./host.js";
 
 /** The five physical planes, from the camera back (the Screen has no bodies). */
@@ -15,6 +15,7 @@ export const PLANE_BIT: Readonly<Record<Exclude<Plane, "play">, number>> = { for
 /** Every plane's bits: a fixture whose category is outside these is in no plane (I12). */
 const ALL_PLANES = PLAY_BITS | PLANE_BIT.fore | PLANE_BIT.near | PLANE_BIT.far | PLANE_BIT.back;
 
+const IDENTITY = new Transform();
 /** Overlap below this (m) is touching, not inside: a body resting against him is beside him. */
 const INSIDE_M = m(1);
 /** Fore matter slower than this (px/s) is at rest, and may settle back. */
@@ -84,6 +85,66 @@ export const installPlanes = (host: Host): void => {
     return true;
   };
 
+  /**
+   * Whether a release may put the prop into Play where it is (triage ruling 3, F6): inside
+   * nothing in Play that is solid, moving or not: his torso, loose matter, the Level's walls,
+   * a waiting dormant island's ground. (A line is an edge: resting on it is not inside it.)
+   */
+  const clearForRelease = (prop: Prop): boolean => {
+    if (!host.clearInPlay(prop)) return false;
+    for (let f = prop.body.getFixtureList(); f; f = f.getNext()) {
+      let blocked = false;
+      host.world.queryAABB(boxOf(f), (g) => {
+        const body: Body = g.getBody();
+        if (body === prop.body || g.isSensor() || !body.isStatic()) return true;
+        if ((g.getFilterCategoryBits() & PLAY_BITS) === 0) return true; // a pocket, or another plane
+        if (inside(f, g)) blocked = true;
+        return !blocked;
+      });
+      if (blocked) return false;
+      // The Level's walls from the scan itself: their static bodies exist only near moving matter.
+      const b = boxOf(f);
+      for (const w of host.level.solidsIn(px(b.lowerBound.x), px(b.lowerBound.y), px(b.upperBound.x), px(b.upperBound.y))) {
+        const wall = new Box(m(w.w / 2), m(w.h / 2), { x: m(w.x + w.w / 2), y: m(w.y + w.h / 2) });
+        const wb = new AABB({ x: m(w.x), y: m(w.y) }, { x: m(w.x + w.w), y: m(w.y + w.h) });
+        if (depth(b, wb) > INSIDE_M && testOverlap(f.getShape(), 0, wall, 0, f.getBody().getTransform(), IDENTITY)) return false;
+      }
+    }
+    return true;
+  };
+  /**
+   * Where a release may enter Play (ruling 3, amended 2026-12-31): where it is if that is clear;
+   * else the nearest clear spot, 1 px apart, along the throw (one prop size), then in front of him
+   * (his facing side), behind, down, and up last; else null (refused). The body is left where it was.
+   */
+  host.releaseSpot = (prop: Prop, vx: number, vy: number, facing: 1 | -1 = vx < 0 ? -1 : 1): { x: number; y: number } | null => {
+    const at = prop.body.getPosition(), angle = prop.body.getAngle(), x0 = px(at.x), y0 = px(at.y);
+    const try_ = (x: number, y: number): boolean => {
+      prop.body.setTransform({ x: m(x), y: m(y) }, angle);
+      return clearForRelease(prop);
+    };
+    // Ruling 3 as amended (2026-12-31): where it is; a throw along the throw; then in front of
+    // him (his facing side), behind, down, and up last. Sideways it reaches one prop size, or
+    // past his torso plus 8 px, whichever is larger. Fixed order, nearest first in each.
+    const size = Math.max(prop.w, prop.h), sp = Math.hypot(vx, vy);
+    const torso = host.jay?.getFixtureList()?.getAABB(0);
+    const past = (side: 1 | -1): number => {
+      if (!torso) return 0;
+      const edge = px(side > 0 ? torso.upperBound.x : torso.lowerBound.x);
+      return Math.max(0, side * (edge - x0) + 8 + prop.w / 2);
+    };
+    const ways: [number, number, number][] = [];
+    if (sp > 0) ways.push([vx / sp, vy / sp, size]);
+    ways.push([facing, 0, Math.max(size, past(facing))], [-facing, 0, Math.max(size, past(-facing as 1 | -1))], [0, 1, size], [0, -1, size]);
+    let found: { x: number; y: number } | null = try_(x0, y0) ? { x: x0, y: y0 } : null;
+    for (const [dx, dy, reach] of ways) {
+      for (let s = 1; s <= reach && !found; s++) if (try_(x0 + dx * s, y0 + dy * s)) found = { x: x0 + dx * s, y: y0 + dy * s };
+      if (found) break;
+    }
+    prop.body.setTransform(at, angle);
+    return found;
+  };
+
   /** Whether any of the prop's fixtures is inside his torso. */
   host.insideJay = (prop: Prop): boolean => {
     const j = host.jay?.getFixtureList();
@@ -125,6 +186,8 @@ export const installPlanes = (host: Host): void => {
     // A pocket lasts while Back matter is in it.
     const held = new Set<number>();
     for (const prop of host.props.values()) if (prop.plane === "back" && prop.pocket !== undefined) held.add(prop.pocket);
+    // Dormant Back matter keeps its pocket too: the pocket is part of its record (ruling 1, F1).
+    for (const { prop } of host.dormantProps()) if (prop.plane === "back" && prop.pocket !== undefined) held.add(prop.pocket);
     for (const [block, pocket] of host.pockets) {
       if (held.has(block)) continue;
       host.world.destroyBody(pocket);
@@ -137,6 +200,8 @@ export const installPlanes = (host: Host): void => {
    * (no new reads). Its floor is the last line's bottom (the last line plus the block's line
    * spacing) or its lowest solid's; walls at its sides. Back meets it; nothing else does.
    */
+  /** Each pocket's box (page px): its floor and its walls. */
+  const pocketBox = new Map<number, { x0: number; x1: number; floor: number }>();
   const pocketOf = (blockId: number): Body => {
     const made = host.pockets.get(blockId);
     if (made) return made;
@@ -157,8 +222,10 @@ export const installPlanes = (host: Host): void => {
       body.createFixture(new Edge({ x: m(a[0]), y: m(a[1]) }, { x: m(b[0]), y: m(b[1]) }), { friction: host.physics.friction, filterCategoryBits: BACK.categoryBits, filterMaskBits: BACK.maskBits, userData: { pocket: blockId } });
     }
     host.pockets.set(blockId, body);
+    pocketBox.set(blockId, { x0, x1, floor });
     return body;
   };
+  host.pocketFor = pocketOf;
 
   /**
    * Fall through (Play → Back): a loose body whose centre crossed a holed line this step, all
@@ -190,6 +257,25 @@ export const installPlanes = (host: Host): void => {
       pocketOf(line.blockId);
       prop.pocket = line.blockId;
       host.setPlane(prop, "back");
+      // Resolved at the moment of crossing (triage ruling 2, F2): the rest of this step's motion
+      // happens in Back, so it meets the pocket it has just entered. The solver moved the body as
+      // if the pocket weren't there; whatever of that motion passes the pocket's floor or walls is
+      // taken back, and the speed into them goes, as the pocket's contact would have done.
+      const pb = pocketBox.get(line.blockId)!;
+      let bx0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+      for (let f = prop.body.getFixtureList(); f; f = f.getNext()) {
+        const b = boxOf(f);
+        bx0 = Math.min(bx0, px(b.lowerBound.x)); bx1 = Math.max(bx1, px(b.upperBound.x)); by1 = Math.max(by1, px(b.upperBound.y));
+      }
+      const x = px(c.x), v = prop.body.getLinearVelocity();
+      let nx = x, ny = y1, vx = v.x, vy = v.y;
+      if (by1 > pb.floor) { ny = y1 - (by1 - pb.floor); vy = Math.min(0, vy); }
+      if (bx0 < pb.x0) { nx = x + (pb.x0 - bx0); vx = Math.max(0, vx); }
+      if (bx1 > pb.x1) { nx = x - (bx1 - pb.x1); vx = Math.min(0, vx); }
+      if (nx !== x || ny !== y1) {
+        prop.body.setTransform({ x: m(nx), y: m(ny) }, prop.body.getAngle());
+        prop.body.setLinearVelocity({ x: vx, y: vy });
+      }
       return;
     }
   };

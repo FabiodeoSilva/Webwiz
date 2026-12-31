@@ -409,7 +409,7 @@ export type Host = {
   carryDrift: { obj: ObjectId; first: { x: number; y: number }; frames: number; max: number } | null;
   placeAt: (w: Wizard, prop: Prop) => { x: number; y: number; };
   launchOf: (wizard: Wizard, from: { x: number; y: number; }, how: Throw) => { vx: number; vy: number; };
-  launchMatter: (prop: Prop, v: Point, spot: Point | null) => void;
+  launchMatter: (prop: Prop, v: Point, spot: Point | null, facing?: 1 | -1) => boolean;
   release: (wizard: Wizard, how: Throw | "place") => void;
   restOf: (prop: Prop) => Rest;
   settle: (prop: Prop) => void;

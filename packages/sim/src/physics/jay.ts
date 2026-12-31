@@ -3,21 +3,21 @@
 // the controller reads the report one step later (decision 3).
 import { Box, type Body, type Contact, type Fixture } from "planck";
 import type { JayMatter } from "@webwiz/content";
-import type { JayBody, JayContact } from "../world.js";
-import { type Host, GROUP_JAY, GROUP_PROP, m, px, type PhysicsOptions, type PropData } from "./host.js";
+import { FIXED_DT, type JayBody, type JayContact } from "../world.js";
+import { type Host, type Prop, GROUP_JAY, GROUP_PROP, m, px, type PhysicsOptions, type PropData } from "./host.js";
 
 /** A body comes at him only faster than this, px/s: a resting one reads ±1e-9 from the solver. */
 const COMING_PX_S = 1;
-/**
- * His body's speed below this is rest, px/s: Planck's linear sleep tolerance (0.01 m/s). The
- * controller can report a hair of speed while he stands still on a prop; given to his body, the
- * solver moved it, setJay teleported it back, and Planck wakes what it teleports and what
- * touches it, so a piece leaning on him never slept (the B4 settle flake).
- */
-const REST_PX_S = px(0.01);
-/** Positions closer than this are the same place for his body, m (1e-6 px). */
-const SAME_M = m(1e-6);
 /** A body overlaps his box by more than this both ways to be inside him, m (touching is not inside). */
+
+/**
+ * Triage ruling 4: the depth a pushed corner may go into stone, px. Planck's contact skin (its
+ * linear slop, 0.005 m) plus 0.5 px. A row ahead of him that would come nearer stone than this
+ * in the step is blocked.
+ */
+const STONE_SKIN_PX = px(0.005) + 0.5;
+/** Bodies one push reaches through, at most: a longer row is judged on its first ones. */
+const CHAIN_MAX = 64;
 
 export const installJay = (host: Host, opts: PhysicsOptions): void => {
   host.jayMatter = opts.jay ?? null;
@@ -77,9 +77,10 @@ export const installJay = (host: Host, opts: PhysicsOptions): void => {
     // Planck wakes a body it teleports, and every prop touching an awake body stays awake: move
     // him only when he is somewhere else, so a prop resting against him still in place can sleep.
     const at = body.getPosition();
-    if (Math.abs(at.x - m(b.x)) > SAME_M || Math.abs(at.y - m(b.y)) > SAME_M) body.setTransform({ x: m(b.x), y: m(b.y) }, 0);
+    const same = m(host.physics.jaySamePlacePx); // content: PropPhysics (#271)
+    if (Math.abs(at.x - m(b.x)) > same || Math.abs(at.y - m(b.y)) > same) body.setTransform({ x: m(b.x), y: m(b.y) }, 0);
     const v = body.getLinearVelocity();
-    const want = Math.hypot(b.vx, b.vy) < REST_PX_S ? { x: 0, y: 0 } : { x: m(b.vx), y: m(b.vy) };
+    const want = Math.hypot(b.vx, b.vy) < host.physics.jayRestSpeedPx ? { x: 0, y: 0 } : { x: m(b.vx), y: m(b.vy) };
     if (v.x !== want.x || v.y !== want.y) body.setLinearVelocity(want);
     host.jayVelocity = { x: b.vx, y: b.vy };
   };
@@ -93,6 +94,46 @@ export const installJay = (host: Host, opts: PhysicsOptions): void => {
    * rides as it tips or drops away doesn't, and still holds him up. Were its contact on, his
    * kinematic body (infinite mass) would drive it into whatever is under it (T6).
    */
+  /**
+   * Whether the row he pushes from `start` along `d` (unit) is held by stone (ruling 4): one of
+   * the bodies it touches onward along `d`, or `start` itself, would reach a Level solid or the
+   * page's edge within this step's push (`speed` px/s) plus the skin. Read from the geometry
+   * itself, before the solver, so the blocked push never reaches the row.
+   */
+  const chainBlocked = (start: Prop, d: { x: number; y: number }, speed: number): boolean => {
+    const reach = speed * FIXED_DT + STONE_SKIN_PX;
+    const seen = new Set<number>([start.id]);
+    const queue: Prop[] = [start];
+    while (queue.length) {
+      const p = queue.shift()!;
+      const b = host.bounds(p.id);
+      // Ahead of it by `reach` along d, 1 px inside its other sides: what it rests on or brushes is not ahead.
+      const x0 = b.x + Math.min(0, d.x * reach) + (Math.abs(d.x) < 0.5 ? 1 : 0);
+      const x1 = b.x + b.w + Math.max(0, d.x * reach) - (Math.abs(d.x) < 0.5 ? 1 : 0);
+      const y0 = b.y + Math.min(0, d.y * reach) + (Math.abs(d.y) < 0.5 ? 1 : 0);
+      const y1 = b.y + b.h + Math.max(0, d.y * reach) - (Math.abs(d.y) < 0.5 ? 1 : 0);
+      if (x0 < 0 || x1 > host.level.width) return true;
+      for (const s of host.level.solidsIn(x0, y0, x1, y1)) if (s.x < x1 && s.x + s.w > x0 && s.y < y1 && s.y + s.h > y0) return true;
+      if (seen.size >= CHAIN_MAX) continue;
+      for (let e = p.body.getContactList(); e; e = e.next ?? null) {
+        const k = e.contact;
+        if (!k.isTouching() || !k.isEnabled()) continue;
+        const mine = k.getFixtureA().getBody() === p.body;
+        const far = propOf(mine ? k.getFixtureB() : k.getFixtureA());
+        if (!far?.prop || seen.has(far.prop.id) || far.prop.plane !== "play") continue;
+        const wm = k.getWorldManifold(null);
+        if (!wm || k.getManifold().pointCount === 0) continue;
+        const s = mine ? 1 : -1; // the manifold's normal points from A to B: from p to the next one
+        if (s * (wm.normal.x * d.x + wm.normal.y * d.y) < 0.5) continue;
+        seen.add(far.prop.id);
+        queue.push(far.prop);
+      }
+    }
+    return false;
+  };
+
+  host.rowHeldByStone = chainBlocked;
+
   host.jayPreSolve = (c: Contact): void => {
     const jay = host.jayMatter;
     if (!jay) return;
@@ -108,7 +149,13 @@ export const installJay = (host: Host, opts: PhysicsOptions): void => {
     const heavy = other.prop.body.getMass() > jay.strainFactor * jay.pushMassKg;
     const his = host.jayVelocity.x * -n.x + host.jayVelocity.y * -n.y;
     const its = px(v.x) * n.x + px(v.y) * n.y;
-    if (heavy && his > 0 && its <= COMING_PX_S) c.setEnabled(false);
+    if (heavy && his > 0 && its <= COMING_PX_S) return c.setEnabled(false);
+    // A row held by stone (ruling 4) is the same: his push is off in this step's solve, so no
+    // corner is driven into the stone, and the controller finds it doesn't give and stops him.
+    if (his > 0 && its <= COMING_PX_S && other.prop.plane === "play" && chainBlocked(other.prop, { x: -n.x, y: -n.y }, his)) {
+      c.setEnabled(false);
+      host.jayBlocked.add(c);
+    }
   };
 
   /** After the solver: each body touching him, its normal into him and the step's normal impulse, by matter key. */
@@ -136,6 +183,7 @@ export const installJay = (host: Host, opts: PhysicsOptions): void => {
         relative: { x: velocity.x - host.jayVelocity.x, y: velocity.y - host.jayVelocity.y },
         massKg: prop.body.getMass(),
         state: prop.mode === "carried" ? "held" : prop.mode === "resting" ? "resting" : "moving",
+        ...(host.jayBlocked.has(c) ? { blocked: true as const } : {}),
       });
     }
     return out.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));

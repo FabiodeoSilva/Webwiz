@@ -14,7 +14,7 @@ const DEFAULT_PROP_PHYSICS: PropPhysics = {
   staticMarginPx: 160,
   maxStaticBodies: 300,
   maxDynamicProps: 30,
-  hitSpeedMin: 150,
+  hitSpeedMin: 150, jayRestSpeedPx: 1, jaySamePlacePx: 0.05,
 };
 const GRAVITY_PX = 2200;
 

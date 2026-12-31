@@ -20,7 +20,7 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
   host.addProp = (p: NewProp): number | null => {
     if (host.props.size >= host.physics.maxDynamicProps) return null;
     if (!(p.w > 0 && p.h > 0) || ![p.x,p.y,p.w,p.h].every(Number.isFinite)) throw new Error("addProp: finite position and positive size required");
-    if (p.matter && !host.uniqueMatter([...Array.from(host.compounds.values(),c=>c.atoms),host.ordinaryMatter(),[p.matter]])) return null;
+    if (p.matter && !host.uniqueMatter([...Array.from(host.compounds.values(),c=>c.atoms),...host.dormantMatter(),host.ordinaryMatter(),[p.matter]])) return null;
     const matter = p.matter ? { key:p.matter.key, ...(p.matter.sourceSpan ? {sourceSpan:{...p.matter.sourceSpan}} : {}) } : undefined;
     const id = host.nextId++;
     const body = host.world.createBody({ type: "kinematic", position: { x: m(p.x), y: m(p.y) }, allowSleep: true });
@@ -83,10 +83,20 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
     prop.body.setAngularVelocity(Math.max(-limit, Math.min(limit, delta / FIXED_DT)));
     prop.body.setAwake(true);
   };
-  /** Throw: a dynamic bullet with the velocity (px/s), capped, plus a seeded spin. */
-  host.throwProp = (id: number, vx: number, vy: number): void => {
+  /**
+   * Throw: a dynamic bullet with the velocity (px/s), capped, plus a seeded spin. One in his
+   * hand is let go only where there's room (triage ruling 3, amended): where it is, or the nearest
+   * clear spot along the throw, then in front of him, behind, down and up; with none, it stays in
+   * his hand and false comes back.
+   */
+  host.throwProp = (id: number, vx: number, vy: number, facing?: 1 | -1): boolean => {
     host.awaken(id); // ADR-030: moving it wakes its island
     const prop = host.get(id);
+    if (prop.mode === "carried") {
+      const spot = host.releaseSpot(prop, vx, vy, facing);
+      if (!spot) return false;
+      prop.body.setTransform({ x: m(spot.x), y: m(spot.y) }, prop.body.getAngle());
+    }
     const speed = Math.hypot(vx, vy);
     const k = speed > host.speedCapPx ? host.speedCapPx / speed : 1;
     prop.mode = "flying";
@@ -96,6 +106,12 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
     prop.body.setLinearVelocity({ x: m(vx * k), y: m(vy * k) });
     prop.body.setAngularVelocity((host.rng() * 2 - 1) * host.physics.throwSpin);
     prop.body.setAwake(true);
+    return true;
+  };
+  /** Whether a throw from the hand would be let go (ruling 3), without moving anything. */
+  host.mayRelease = (id: number, vx: number, vy: number, facing?: 1 | -1): boolean => {
+    const prop = host.props.get(id);
+    return !prop || prop.mode !== "carried" || host.releaseSpot(prop, vx, vy, facing) !== null;
   };
   /** Put down (ADR-024, decision 1): a dynamic prop at (x, y) px, still and upright (or at `angle`), to rest where it's placed. */
   host.placeProp = (id: number, x: number, y: number, angle = 0): void => {

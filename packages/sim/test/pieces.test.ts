@@ -31,7 +31,7 @@ import { TUNING, level } from "./support/movement.js";
 import { fractureCensus, type CensusBody } from "./support/fracture-census.js";
 
 // The tests' own numbers (sim takes content's as input), equal to content's defaults today.
-const PROPS: PropPhysics = { density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 }, friction: 0.6, restitution: 0, throwSpeedMax: 1400, throwSpin: 6, staticMarginPx: 160, maxStaticBodies: 300, maxDynamicProps: 150, hitSpeedMin: 150 };
+const PROPS: PropPhysics = { density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 }, friction: 0.6, restitution: 0, throwSpeedMax: 1400, throwSpin: 6, staticMarginPx: 160, maxStaticBodies: 300, maxDynamicProps: 150, hitSpeedMin: 150, jayRestSpeedPx: 1, jaySamePlacePx: 0.05 };
 const PIECES: PiecePhysics = {
   maxPieces: 200,
   zoneHalfW: 260,

@@ -76,6 +76,8 @@ export const createPhysics = (opts: PhysicsOptions & { glove?: (host: Host) => G
     fixtureAt: host.fixtureAt,
     fixtureBody: host.fixtureBody,
     throwProp: host.throwProp,
+    /** Whether a throw from his hand has room to be let go (triage ruling 3). */
+    mayRelease: host.mayRelease,
     placeProp: host.placeProp,
     removeProp: host.removeProp,
     step: host.step,
@@ -150,6 +152,8 @@ export const createPhysics = (opts: PhysicsOptions & { glove?: (host: Host) => G
     setActiveRegion: (box: { x: number; y: number; w: number; h: number } | null, pressure = false) => { host.activeRegion = box ? { ...box } : null; host.bodyPressure = pressure; },
     dormant: (): DormantInfo[] => host.dormantInfo(),
     dormantAtoms: (): number => host.dormantAtoms(),
+    /** Dormant islands waiting for room under the body cap (triage ruling 1). */
+    wakeDeferred: (): number => host.wakeDeferred(),
     dormantReclaimOrder: (): number[] => host.dormantReclaimOrder(),
     /** A strike, a grab or a changed source wakes every dormant island the box meets; the compound ids woken. */
     wakeIn: (box: { x: number; y: number; w: number; h: number }): number[] => host.wakeIn(box),
