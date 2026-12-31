@@ -55,11 +55,15 @@ const visibleLine = async (sw: Worker, rect: () => Promise<Rect>) => {
 
 /** A player standing on the same text should move with it on a layout-only (not content) rescan. */
 const onAnchor = async (page: Page, sw: Worker) => {
+  // On a miss, say where he was (a rare CI failure: #318, #314), so the next one shows its cause.
+  let seen = "";
   await expect.poll(async () => {
     const r = await anchorRect(page), s = await status(sw);
     const x = s.wizard.x + WIZARD.w / 2, feet = s.wizard.y + WIZARD.h;
+    seen = JSON.stringify({ word: r, wizard: s.wizard, holes: s.props.holes, phases: s.props.props.map(p => p.phase) });
     return s.wizard.ground === "platform" && Math.abs(feet - r.y) <= 2 && Math.abs(x - center(r).x) <= r.w / 2;
-  }, { timeout: TIMEOUT, message: "Jay's feet and center are on the same visual word after reflow" }).toBe(true);
+  }, { timeout: TIMEOUT, message: "Jay's feet and center are on the same visual word after reflow" }).toBe(true)
+    .catch((e: unknown) => { throw new Error(`${String(e)}\nlast seen: ${seen}`); });
 };
 
 /** Main-world range identity, not just 'one highlight' (which could hide a different word). */

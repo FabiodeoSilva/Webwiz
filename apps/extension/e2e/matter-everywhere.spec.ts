@@ -59,7 +59,8 @@ test("a blow far from him breaks words as one beside him does (P3 A1)", async ({
     await expect.poll(async () => (await status(serviceWorker)).props.pieces.live, { timeout: 5000 }).toBeGreaterThan(10);
     const { freed, cracked } = (await status(serviceWorker)).props.pieces;
     await page.keyboard.press("KeyE"); // throw
-    await expect.poll(async () => (await prop())?.phase, { timeout: 5000 }).not.toBe("carried");
+    // Out of his hand: past "throwing" too, which holds it until the throw is confirmed (250 ms in latency runs).
+    await expect.poll(async () => ["carried", "throwing"].includes((await prop())?.phase ?? "carried"), { timeout: 5000 }).toBe(false);
     await then();
     let broke = 0;
     await expect.poll(async () => {

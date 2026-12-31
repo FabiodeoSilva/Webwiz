@@ -153,6 +153,12 @@ export type PiecePhysics = {
    * 2026-12-29: a hinge swung 367°). Absent: a free pivot.
    */
   hingeLimit?: number;
+  /**
+   * B2, the architect on #305 (an overloaded hinge gives way): a hinged word that another dynamic
+   * body overlaps past the solver's tolerance this many steps in a row, while its hinge is at its
+   * limit or carrying that load, comes off its hinge. Absent or 0: hinges never yield this way.
+   */
+  hingeYieldSteps?: number;
   /** Optional readable spin ceiling for a letter-fracture playtest (rad/s). */
   maxSpinRadS?: number;
   /** Loose glyph bonds also yield to along-word load (impulse per kg, px/s). */
@@ -248,4 +254,6 @@ export const LETTER_PIECE_PHYSICS: PiecePhysics = {
   // ±170° from where it first hung (architect, 2026-12-29): room to swing through hanging straight
   // down and up the far side, and never round the pivot.
   hingeLimit: (170 * Math.PI) / 180,
+  // The architect on #305: a picture lying 3 px inside a hanging word kept the pile awake for good.
+  hingeYieldSteps: 15,
 };
