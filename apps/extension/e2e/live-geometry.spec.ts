@@ -49,17 +49,22 @@ const visibleLine = async (sw: Worker, rect: () => Promise<Rect>) => {
   const r = await rect();
   await expect.poll(async () => {
     const lv = await gameCall<LevelInput>(sw, URL, "level");
-    return lv.platforms.some(p => p.kind === "line" && Math.abs(p.y - r.y) <= 2 && p.x0 <= r.x + 2 && p.x1 >= r.x + r.w - 2);
+    return lv.platforms.some(p => p.kind === "line" && p.y >= r.y - 2 && p.y <= r.y + r.h / 4 && p.x0 <= r.x + 2 && p.x1 >= r.x + r.w - 2);
   }, { timeout: TIMEOUT, message: "the scanned line must contain the real browser Range, not its old position" }).toBe(true);
 };
 
 /** A player standing on the same text should move with it on a layout-only (not content) rescan. */
 const onAnchor = async (page: Page, sw: Worker) => {
+  // On a miss, say where he was, so a failure shows its cause.
+  let seen = "";
   await expect.poll(async () => {
     const r = await anchorRect(page), s = await status(sw);
     const x = s.wizard.x + WIZARD.w / 2, feet = s.wizard.y + WIZARD.h;
-    return s.wizard.ground === "platform" && Math.abs(feet - r.y) <= 2 && Math.abs(x - center(r).x) <= r.w / 2;
-  }, { timeout: TIMEOUT, message: "Jay's feet and center are on the same visual word after reflow" }).toBe(true);
+    seen = JSON.stringify({ word: r, wizard: s.wizard, holes: s.props.holes, phases: s.props.props.map(p => p.phase) });
+    // His line is the ink's top (ink trim, Section 5.5), a few px under the Range's box on some fonts (3 px on CI).
+    return s.wizard.ground === "platform" && feet >= r.y - 2 && feet <= r.y + r.h / 4 && Math.abs(x - center(r).x) <= r.w / 2;
+  }, { timeout: TIMEOUT, message: "Jay's feet and center are on the same visual word after reflow" }).toBe(true)
+    .catch((e: unknown) => { throw new Error(`${String(e)}\nlast seen: ${seen}`); });
 };
 
 /** Main-world range identity, not just 'one highlight' (which could hide a different word). */
@@ -182,7 +187,8 @@ test("a delayed intrinsic-size image, resize burst and host mutation preserve th
     expect(await gameCall(sw, URL, "placeWizard", { x: center(preWord).x - WIZARD.w / 2, y: decoy.y - WIZARD.h - 3 })).toBe(true);
     await expect.poll(async () => {
       const s = await status(sw);
-      return s.wizard.ground === "platform" && Math.abs(s.wizard.y + WIZARD.h - decoy.y) <= 2;
+      const feet = s.wizard.y + WIZARD.h; // on the ink's top, as onAnchor's band (ink trim, Section 5.5)
+      return s.wizard.ground === "platform" && feet >= decoy.y - 2 && feet <= decoy.y + decoy.h / 4;
     }, { timeout: TIMEOUT, message: "the old hole must no longer cut a new host line" }).toBe(true);
     await sameCarry();
 
@@ -193,7 +199,8 @@ test("a delayed intrinsic-size image, resize burst and host mutation preserve th
     expect(await gameCall(sw, URL, "placeWizard", { x: center(hole).x - WIZARD.w / 2, y: hole.y - WIZARD.h - 3 })).toBe(true);
     await expect.poll(async () => {
       const s = await status(sw);
-      return s.wizard.ground === "platform" && Math.abs(s.wizard.y + WIZARD.h - lower.y) <= 2;
+      const feet = s.wizard.y + WIZARD.h; // on the ink's top (ink trim, Section 5.5)
+      return s.wizard.ground === "platform" && feet >= lower.y - 2 && feet <= lower.y + lower.h / 4;
     }, { timeout: TIMEOUT, message: "Jay must fall through the moved hole and land on the next real line" }).toBe(true);
     await sameCarry();
 
@@ -202,7 +209,8 @@ test("a delayed intrinsic-size image, resize burst and host mutation preserve th
     expect(await gameCall(sw, URL, "placeWizard", { x: center(neighbour).x - WIZARD.w / 2, y: neighbour.y - WIZARD.h - 3 })).toBe(true);
     await expect.poll(async () => {
       const s = await status(sw);
-      return s.wizard.ground === "platform" && Math.abs(s.wizard.y + WIZARD.h - neighbour.y) <= 2;
+      const feet = s.wizard.y + WIZARD.h; // on the ink's top (ink trim, Section 5.5)
+      return s.wizard.ground === "platform" && feet >= neighbour.y - 2 && feet <= neighbour.y + neighbour.h / 4;
     }, { timeout: TIMEOUT, message: "the adjacent, ungrabbed text must still support Jay" }).toBe(true);
     await sameCarry();
 
