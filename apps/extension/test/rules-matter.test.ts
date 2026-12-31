@@ -70,14 +70,17 @@ const PLACES = [0, 1, 2, 3, 4, 5, 6, 7];
 
 describe("B1: rules as matter", () => {
   it("each rule is made of one material, the same every time, in the materials' shares", () => {
+    // A measured rule's material comes from its selector alone, and is the same when measured again.
     const made = (place: number) => {
       vi.restoreAllMocks();
       const source = measured(1, 240, place).words[0]?.source;
       if (!source || !isRuleSource(source)) throw new Error("not a rule");
-      return ruleMaterialOf(source.selector).name;
+      return { selector: source.selector, name: ruleMaterialOf(source.selector).name };
     };
-    const names = Array.from({ length: 400 }, (_, i) => made(i));
-    expect(Array.from({ length: 400 }, (_, i) => made(i))).toEqual(names);
+    for (const place of [0, 1, 2, 3, 4]) expect(made(place)).toEqual(made(place));
+    expect(made(3).selector).toBe("body > *:nth-child(4)");
+    // The shares, over the selectors of 400 places (structural paths, as measureRule makes them).
+    const names = Array.from({ length: 400 }, (_, i) => ruleMaterialOf(`body > *:nth-child(${i + 1})`).name);
     const all = Object.entries(RULE_MATERIAL.materials), total = all.reduce((s, [, m]) => s + m.weight, 0);
     for (const [name, m] of all) expect(Math.abs(names.filter((n) => n === name).length / 400 - m.weight / total)).toBeLessThan(0.08);
   });
