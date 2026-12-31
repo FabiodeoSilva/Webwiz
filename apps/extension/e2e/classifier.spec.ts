@@ -4,6 +4,7 @@
 // markers, edit links, the spaces between words, or outside the article.
 import { manifest } from "@webwiz/test-fixtures";
 import { articleUrl, expect, test } from "./fixtures";
+import { wallClock } from "./wall-clock";
 import { probeScript } from "./support/probe";
 
 const PER_KIND = 12;
@@ -48,6 +49,6 @@ for (const page of manifest().pages) {
     expect(r.errors).toEqual([]);
     expect(r.elements).toBeGreaterThan(100);
     expect(r.classified).toBe(r.elements);
-    if (timing) expect(r.p95, "classification time per element, p95").toBeLessThanOrEqual(MAX_P95_MS);
+    if (timing) wallClock("classification p95 ms", r.p95, { atMost: MAX_P95_MS }, "classification time per element, p95");
   });
 }

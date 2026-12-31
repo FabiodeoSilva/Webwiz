@@ -100,7 +100,7 @@ jobs:
   nightly:
     if: (github.event_name == 'schedule' && github.event.schedule == '17 7 * * *') || (github.event_name == 'workflow_dispatch' && inputs.lane == 'nightly')
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
         with:
@@ -137,9 +137,40 @@ jobs:
       - name: The whole suite at 0 and 250 ms, start-up at both, tunneling, playtest
         if: steps.fresh.outputs.skip != 'true'
         run: pnpm --filter @webwiz/extension exec playwright test --project e2e --project latency-250 --project startup --project startup-250 --project tunneling --project playtest --project preview
-      - name: Wall-clock percentiles, alone on one worker (frame and scan budgets)
+      # P3 A3 ruling 1: the nightly fails only on a regression of more than 15% against main's
+      # baseline, the main of a day ago measured by these same specs on this same runner first.
+      # The absolute targets gate on the reference machine (WEBWIZ_REFERENCE=1) before tester builds.
+      - name: Baseline, main a day ago, built on this runner
         if: steps.fresh.outputs.skip != 'true'
+        id: base
+        run: |
+          base=$(git log --before='25 hours ago' --format=%H -1)
+          [ -n "$base" ] || base=$(git rev-parse HEAD~1)
+          git worktree add ../webwiz-base "$base"
+          cd ../webwiz-base
+          pnpm install --frozen-lockfile
+          pnpm --filter @webwiz/extension build:e2e
+          echo "commit=$base" >> "$GITHUB_OUTPUT"
+      - name: Wall clock on the baseline, recorded (frame and scan budgets)
+        if: steps.fresh.outputs.skip != 'true'
+        continue-on-error: true # a spec the older build can't run has no baseline; its reading is then only recorded
+        env:
+          WEBWIZ_TIMING_EXTENSION: ${{ github.workspace }}/../webwiz-base/apps/extension/.output/chrome-mv3-e2e
+          WEBWIZ_TIMING_RECORD: ${{ runner.temp }}/timing-base.jsonl
         run: pnpm --filter @webwiz/extension exec playwright test --project timing --workers=1
+      - name: Wall clock on this commit, against the baseline, alone on one worker
+        if: steps.fresh.outputs.skip != 'true'
+        env:
+          WEBWIZ_TIMING_BASELINE: ${{ runner.temp }}/timing-base.jsonl
+          WEBWIZ_TIMING_RECORD: ${{ runner.temp }}/timing-head.jsonl
+        run: pnpm --filter @webwiz/extension exec playwright test --project timing --workers=1
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.fresh.outputs.skip != 'true'
+        with:
+          name: nightly-wall-clock
+          path: ${{ runner.temp }}/timing-*.jsonl
+          if-no-files-found: ignore
+          retention-days: 30
       - name: S11 pairwise
         if: steps.fresh.outputs.skip != 'true'
         run: pnpm --filter @webwiz/extension exec playwright test --project s11-matrix

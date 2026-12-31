@@ -2,6 +2,7 @@
 // real Chromium with Wikipedia's stylesheets.
 import { manifest, pageHtml } from "@webwiz/test-fixtures";
 import { articleUrl, expect, gameCall, gameStatus, test, toggleGame } from "./fixtures";
+import { wallClock } from "./wall-clock";
 import { probeScript } from "./support/probe";
 import { longestLegacyFixture } from "./support/longest-fixture";
 
@@ -278,10 +279,10 @@ test(`scan frames stay within budget on the longest fixture (${LONGEST}), pooled
   // machine only (ADR-022, decision 3). The work caps below run every time.
   if (timing) {
     expect(settled(), `play p99 didn't settle within ±${STABLE_SPREAD_MS / 2} ms over ${STABLE_SUMMONS} summons in ${TIMING_MAX_SUMMONS}`).toBe(true);
-    expect(pct(loading, 0.95)).toBeLessThanOrEqual(8);
-    expect(Math.max(...loading)).toBeLessThanOrEqual(16);
-    expect(pct(playing, 0.95)).toBeLessThanOrEqual(2);
-    expect(pct(playing, 0.99)).toBeLessThanOrEqual(4);
+    wallClock("loading p95 ms", pct(loading, 0.95), { atMost: 8 });
+    wallClock("loading max ms", Math.max(...loading), { atMost: 16 });
+    wallClock("playing p95 ms", pct(playing, 0.95), { atMost: 2 });
+    wallClock("playing p99 ms", pct(playing, 0.99), { atMost: 4 });
   }
   // The scan's own work, every frame (ADR-017).
   for (const phase of ["loading", "playing"] as const) {
