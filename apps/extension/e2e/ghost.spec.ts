@@ -55,6 +55,11 @@ test("a run is recorded at 10 Hz with its props' messages, and kept on the devic
   expect(await gameCall(serviceWorker, TOASTER, "grabAt", await headingPoint(page))).not.toBeNull();
   await expect.poll(async () => (await status(serviceWorker)).props.props[0]?.phase).toBe("carried");
   await page.waitForTimeout(400);
+  // Turn round first: he ran into a box's border, and a held heading there is inside it; a
+  // release inside a wall is refused (ADR-031, triage ruling 3).
+  await page.keyboard.down("ArrowLeft");
+  await page.waitForTimeout(300);
+  await page.keyboard.up("ArrowLeft");
   await page.keyboard.press("KeyE"); // throw what's held
   await expect.poll(async () => (await status(serviceWorker)).props.props[0]?.phase, { timeout: 10_000 }).toBe("resting");
   await page.keyboard.down("ArrowLeft");

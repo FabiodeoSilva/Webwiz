@@ -65,7 +65,7 @@ const PHYS: PropPhysics = {
   staticMarginPx: 160,
   maxStaticBodies: 300,
   maxDynamicProps: 30,
-  hitSpeedMin: 150,
+  hitSpeedMin: 150, jayRestSpeedPx: 1, jaySamePlacePx: 0.05,
 };
 const line = (x0: number, x1: number, y: number, blockId = 0) => ({ x0, x1, y, blockId, charStart: 0, charEnd: 100, kind: "line" }) as const;
 const level = (input: Partial<LevelInput> = {}) => buildLevel({ platforms: [], solids: [], width: 2000, height: 3000, contentEmPx: 14, ...input });

@@ -182,7 +182,7 @@ describe("the ribbon looks (owner, 2026-12-30)", () => {
       expect(moving.hash).toBe(pinned[style]);
       expect(moving.draws).toBeGreaterThanOrEqual(240);
       expect(still.hash).not.toBe(moving.hash);
-    });
+    }, 30_000); // two 4 s runs of a ribbon: ~2 s here, past 5 s on a slow runner; the hash is the check, not the time
   }
   it("the ribbon's looks differ from one another (each pin above is its own run's)", () => {
     expect(new Set(Object.values(pinned)).size).toBe(RIBBONS.length);
