@@ -50,10 +50,18 @@ export type PaintSourceRecord = {
   group: string;
   count: number;
   whole: { x: number; y: number; w: number; h: number };
+  /**
+   * P3 B3: a border side's segment, as a rule's (`index` of `count` along its side), and the
+   * element's mask grid: `across` segments on its horizontal sides, `down` on its vertical ones.
+   */
+  segment?: { index: number; count: number; grid: { across: number; down: number } };
 };
 export type SourceRecord = TextSourceRecord | RuleSourceRecord | ImageSourceRecord | PaintSourceRecord;
 export const isPaintSource = (s: SourceRecord): s is PaintSourceRecord => "kind" in s && s.kind === "paint";
-export const isSurfaceSource = (s: SourceRecord): s is ImageSourceRecord | PaintSourceRecord => isImageSource(s) || isPaintSource(s);
+/** A border side's segment (P3 B3): matter like a rule's, one hole each, not a whole-surface cohort. */
+export const isSidePaint = (s: SourceRecord): s is PaintSourceRecord & { segment: NonNullable<PaintSourceRecord["segment"]> } =>
+  "kind" in s && s.kind === "paint" && s.segment !== undefined;
+export const isSurfaceSource = (s: SourceRecord): s is ImageSourceRecord | PaintSourceRecord => isImageSource(s) || (isPaintSource(s) && !isSidePaint(s));
 export const emptyPaintBox = (el: HTMLElement) => el.childNodes.length === 0;
 export const isRuleSource = (s: SourceRecord): s is RuleSourceRecord => "kind" in s && s.kind === "rule";
 export const isImageSource = (s: SourceRecord): s is ImageSourceRecord => "kind" in s && s.kind === "image";

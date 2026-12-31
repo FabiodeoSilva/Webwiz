@@ -53,7 +53,7 @@ const fixture = (side: boolean, enabled = true, frame = false, structures = fals
   const level = newLevel();
   const layer = createDocumentLayer(document, "paint-fracture");
   const props = createProps({ doc: document, page: null, win: window, root, layer, room: new LocalRoomAuthority().as("local"), rules: CLASSIFIER_RULES,
-    physics: DEFAULT_PROP_PHYSICS, pieces: LETTER_PIECE_PHYSICS, paintFracture: enabled, paintFrames: () => frame, structureFrames: structures, containmentFrames: containment, physicalLetters: containment, blockRefOf: () => ref, imageOwner: () => el, ruleOwner: () => el,
+    physics: DEFAULT_PROP_PHYSICS, pieces: LETTER_PIECE_PHYSICS, paintFracture: enabled, paintFrames: () => frame || side, structureFrames: structures, containmentFrames: containment, physicalLetters: containment, blockRefOf: () => ref, imageOwner: () => el, ruleOwner: () => el,
     gravityPx: DEFAULT_TUNING.gravity, now: () => 0, healAfterS: () => 2, send: () => {}, refused: () => {}, held: () => {},
     rest: async () => ({ ok: true, data: { rev: 1 } }), restRefused: () => {} });
   const wizard = createWorld(level, DEFAULT_TUNING, { x: 60, y: 125 }).wizard;
@@ -90,13 +90,17 @@ describe("U3.1 painted solids", () => {
     level.removeHole(1);
     expect(level.solidsIn(90, 90, 210, 200)).toHaveLength(3);
   });
-  for (const side of [true, false]) it(`fractures ${side ? "a border into thirds" : "a blank panel into four tiles"}, then restores it`, () => {
+  // A one-sided border is a row of segments, as a rule is (P3 B3), each its own hole in the
+  // element's nine-slice mask; a panel keeps its four tiles, one hole.
+  for (const side of [true, false]) it(`fractures ${side ? "a border into segments" : "a blank panel into four tiles"}, then restores it`, () => {
     const { props, level, newLevel, root, layer } = fixture(side);
     const before = root.cloneNode(true);
-    const count = side ? 3 : 4;
+    const count = 4;
     expect(props.status().pieces.live).toBe(count);
     expect(props.strike(kick).hit).toBe("piece");
-    expect(props.status()).toMatchObject({ holes: { open: 1, pooledHoles: 0 }, pieces: { loose: count, freed: count } });
+    const freed = props.status().pieces.freed;
+    expect(props.status()).toMatchObject({ holes: { open: side ? freed : 1, pooledHoles: 0 }, pieces: side ? {} : { loose: count, freed: count } });
+    if (side) expect(freed).toBe(count);
     expect(level.solidsIn(90, 90, 210, 200)).toEqual([]);
     const views = [...layer.root.querySelectorAll<HTMLElement>(".prop")];
     expect(views).toHaveLength(count);
@@ -160,38 +164,36 @@ describe("U3.2 flat frames", () => {
       expect([...raw]).toEqual(Array.from({length: 3}, (_, i) => [0, ...rgba.slice(i * 12, i * 12 + 12)]).flat());
     }
   });
-  it("admits a complete solid/rule cohort, rejects wrong visual geometry and nonuniform paint", () => {
+  it("admits a frame's sides as segments, rejects wrong visual geometry and nonuniform paint", () => {
     const { el, css, level } = fixture(true, true, true);
     const atoms = measurePaint(el, level.solids[0]!, 0, 16, true);
-    expect(atoms).toHaveLength(3);
-    expect(atoms.every((a) => isPaintSource(a.source) && a.source.frame && a.source.collision === "solid")).toBe(true);
+    expect(atoms).toHaveLength(4);
+    expect(atoms.every((a) => isPaintSource(a.source) && a.source.frame && a.source.collision === "solid" && a.source.segment?.grid.down === 4)).toBe(true);
     const top = measurePaint(el, level.platforms[0]!, 0, 16, true);
-    expect(top).toHaveLength(3);
+    expect(top).toHaveLength(4);
     expect(top.every((a) => isPaintSource(a.source) && a.source.layer === "top" && a.source.collision === "rule")).toBe(true);
+    // The corners go to the horizontal sides' end segments; the vertical sides lie between them.
+    expect(top[0]!.box).toMatchObject({ x: 100, y: 100, h: 2 });
+    expect(top[3]!.box.x + top[3]!.box.w).toBeCloseTo(200);
+    expect(atoms[0]!.box).toMatchObject({ x: 100, y: 102, w: 4 });
     expect(measurePaint(el, { ...level.solids[0]!, h: 90 }, 0, 16, true)).toEqual([]);
     vi.mocked(window.getComputedStyle).mockReturnValue({ ...css, borderRightColor: "rgb(40, 80, 100)" } as CSSStyleDeclaration);
     expect(measurePaint(el, level.platforms[0]!, 0, 16, true)).toEqual([]);
   });
-  it("breaks a vertical side then a one-way horizontal side, preserving the other sides and inner text", () => {
-    const { props, level, root, newLevel } = fixture(true, true, true);
+  // Where it breaks, by material and thickness, is frames-matter.test.ts; here, the page's side of it.
+  it("is one compound held by the page: what a kick frees leaves the page as matter, masked segment by segment, and restores", () => {
+    const { props, root, newLevel } = fixture(true, true, true);
     const before = root.cloneNode(true);
-    expect(props.status().pieces.live).toBe(12);
+    expect(props.status().pieces.live).toBe(16);
     expect(props.strike(kick).hit).toBe("piece");
-    expect(props.status().holes.open).toBe(1);
-    expect(level.solidsIn(90, 90, 210, 200)).toHaveLength(1);
-    expect(level.platforms.every((p) => !level.holed(p))).toBe(true);
-    // Re-admit after the mask is installed (measured colors/widths stay original).
-    props.readLiveZone();
-    expect(props.status().pieces.live).toBe(9);
-    const downward = { ...kick, from: { x: 150, y: 90 }, to: { x: 150, y: 110 }, v: { x: 0, y: 700 } };
-    expect(props.strike(downward).hit).toBe("piece");
-    expect(props.status()).toMatchObject({ holes: { open: 2 }, pieces: { loose: 6 } });
-    expect(level.holed(level.platforms[0]!)).toBe(true);
-    expect(level.holed(level.platforms[1]!)).toBe(false);
-    expect(level.holed(level.platforms[2]!)).toBe(false);
-    expect(level.solidsIn(90, 90, 210, 200)).toHaveLength(1);
+    const status = props.status();
+    // What left the page left as matter; the rest stays page, its segments still live.
+    expect(status.holes.open).toBe(status.pieces.freed);
+    expect(status.pieces.freed).toBeGreaterThan(0);
+    const left = status.holes.boxes.filter((b) => b.x === 100 && b.w === 4);
+    expect(left.length).toBeGreaterThan(0);
     const mask = [...document.adoptedStyleSheets[0]!.cssRules].map((r) => r.cssText).join("\n");
-    expect(mask).toContain(frameMaskUrl("rgb(20, 80, 100)", ["left", "top"]));
+    expect(mask).toContain("border-image");
     expect(root.isEqualNode(before)).toBe(true);
     const next = newLevel();
     props.setLevel(next);
@@ -199,73 +201,70 @@ describe("U3.2 flat frames", () => {
     expect(next.solidsIn(90, 90, 210, 200)).toHaveLength(2);
     expect(next.platforms.every((p) => !next.holed(p))).toBe(true);
     expectNoHoleRules();
+    expect(root.isEqualNode(before)).toBe(true);
   });
 });
 
-it("restores a single frame side without restoring its still-detached neighbor", () => {
+it("a frame segment's hole cuts only its span; closing it leaves its still-detached neighbours", () => {
   const { el, level, layer } = fixture(true, true, true);
   const holes = createHoles({ doc: document, win: window, layer });
   cleanup.unshift(() => holes.dispose());
   holes.setLevel(level);
-  const left = measurePaint(el, level.solids[0]!, 0, 16, true)[0]!.source;
-  const top = measurePaint(el, level.platforms[0]!, 0, 16, true)[0]!.source;
-  if (!isPaintSource(left) || !isPaintSource(top)) throw new Error("missing surfaces");
-  const leftId = holes.openPaint(left)!;
-  const topId = holes.openPaint(top)!;
-  expect(leftId).not.toBeNull();
-  expect(topId).not.toBeNull();
-  expect(holes.openPaint(top)).toBeNull();
-  holes.close(leftId);
-  expect(level.solidsIn(90, 90, 210, 200)).toHaveLength(2);
+  const left = measurePaint(el, level.solids[0]!, 0, 16, true);
+  const top = measurePaint(el, level.platforms[0]!, 0, 16, true);
+  const [l0, l1] = left.map((w) => w.source);
+  const [t0] = top.map((w) => w.source);
+  if (!isPaintSource(l0!) || !isPaintSource(l1!) || !isPaintSource(t0!)) throw new Error("missing surfaces");
+  expect(holes.openPaint(l0)).toBeNull(); // a segment opens with its own rect, never the whole side
+  const a = holes.openPaint(l0, [left[0]!.box])!;
+  const b = holes.openPaint(l1, [left[1]!.box])!;
+  const c = holes.openPaint(t0, [top[0]!.box])!;
+  expect([a, b, c].every((id) => id !== null)).toBe(true);
+  expect(holes.openPaint(l0, [left[0]!.box])).toBeNull();
+  // The left side's collider keeps its two lower segments; the top is cut in its first span only.
+  expect(level.solidsIn(99, 150, 105, 190).length).toBeGreaterThan(0);
+  expect(level.solidsIn(99, 103, 105, 140)).toHaveLength(0);
   expect(level.holed(level.platforms[0]!)).toBe(true);
-  const mask = [...document.adoptedStyleSheets[0]!.cssRules].map((r) => r.cssText).join("\n");
-  expect(mask).toContain(frameMaskUrl("rgb(20, 80, 100)", ["top"]));
-  holes.close(topId);
-  expect(level.holed(level.platforms[0]!)).toBe(false);
+  expect(level.holed(level.platforms[1]!)).toBe(false);
+  const mask = () => [...document.adoptedStyleSheets[0]!.cssRules].map((r) => r.cssText).join("\n");
+  const grid = { across: 4, down: 4 };
+  expect(mask()).toContain(frameMaskUrl("rgb(20, 80, 100)", [{ layer: "left", index: 0 }, { layer: "left", index: 1 }, { layer: "top", index: 0 }], grid));
+  holes.close(a);
+  expect(mask()).toContain(frameMaskUrl("rgb(20, 80, 100)", [{ layer: "left", index: 1 }, { layer: "top", index: 0 }], grid));
+  holes.close(b);
+  holes.close(c);
+  expect(level.solidsIn(90, 90, 210, 200)).toHaveLength(2);
   expectNoHoleRules();
 });
 
-describe("U3.3 structural frame collapse", () => {
+it("a frame's mask is one pixel per segment: the corners in the horizontal sides, the middle never painted", () => {
+  const grid = { across: 4, down: 3 };
+  const px = frameMaskPixels("rgb(1, 2, 3)", [{ layer: "top", index: 0 }, { layer: "left", index: 2 }], grid);
+  expect(px).toHaveLength(6 * 5 * 4);
+  const alpha = (x: number, y: number) => px[(y * 6 + x) * 4 + 3];
+  expect([alpha(0, 0), alpha(1, 0), alpha(2, 0)]).toEqual([0, 0, 255]); // top's first segment owns its corner
+  expect([alpha(5, 0), alpha(5, 4), alpha(0, 4)]).toEqual([255, 255, 255]);
+  expect([alpha(0, 1), alpha(0, 3), alpha(5, 3)]).toEqual([255, 0, 255]);
+  expect(alpha(2, 2)).toBe(0);
+  const png = Buffer.from(frameMaskUrl("rgb(1, 2, 3)", [], grid).split(",")[1]!, "base64");
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([6, 5]);
+  // The 3 × 3 mask is the 1 × 1 grid, unchanged.
+  expect(frameMaskPixels("rgb(1, 2, 3)", ["left"])).toEqual(frameMaskPixels("rgb(1, 2, 3)", [{ layer: "left", index: 0 }], { across: 1, down: 1 }));
+  expect(() => frameMaskPixels("rgb(1, 2, 3)", [], { across: 17, down: 1 })).toThrow();
+});
+
+describe("U3.3 frames without a support network (P3 B3)", () => {
   const bottomHit = { ...kick, from: { x:150, y:200 }, to:{x:150,y:180}, v:{x:0,y:-700} };
-  const rightHit = { ...kick, from: { x:210,y:145 }, to:{x:190,y:145}, v:{x:-700,y:0} };
-  it("retains a beam after one upright breaks, then collapses it with the last upright after a zone rebuild", () => {
+  it("a frame over the drawn cap is refused whole: nothing leaves the page", () => {
     const {props, level, root}=fixture(true,true,true,true);
     const original=root.cloneNode(true);
-    expect(props.status().pieces.live).toBe(12);
-    expect(props.strike(kick).hit).toBe("piece");
-    expect(props.status()).toMatchObject({holes:{open:1},pieces:{loose:3}});
-    expect(level.holed(level.platforms[0]!)).toBe(false);
-    props.readLiveZone(); // first side is now an explicit owned mask, not presumed invisible
-    expect(props.status().pieces.live).toBe(9);
-    expect(props.strike(rightHit).hit).toBe("piece");
-    expect(props.status()).toMatchObject({holes:{open:3},pieces:{loose:9}});
-    expect(level.holed(level.platforms[0]!)).toBe(true);
-    expect(level.holed(level.platforms[1]!)).toBe(false);
-    expect(level.holed(level.platforms[2]!)).toBe(false);
-    expect(level.solidsIn(90,90,210,200)).toHaveLength(0);
-    expect(root.isEqualNode(original)).toBe(true);
-  });
-  it("refuses a base collapse if a single fragment would exceed the cap; publishes every side when allowed", () => {
-    const {props, level, root, newLevel}=fixture(true,true,true,true);
-    const original=root.cloneNode(true);
-    props.setDrawnCap(11);
+    props.setDrawnCap(0);
     expect(props.strike(bottomHit)).toMatchObject({hit:"piece",loose:null});
-    expect(props.status()).toMatchObject({holes:{open:0},pieces:{loose:0,live:12}});
+    expect(props.status()).toMatchObject({holes:{open:0},pieces:{loose:0,live:16}});
     expect(level.solidsIn(90,90,210,200)).toHaveLength(2);
-    props.setDrawnCap(30);
-    expect(props.strike(bottomHit).hit).toBe("piece");
-    expect(props.status()).toMatchObject({holes:{open:4},pieces:{loose:12}});
-    expect(level.platforms.map((p)=>level.holed(p))).toEqual([true,true,false]);
-    expect(level.solidsIn(90,90,210,200)).toHaveLength(0);
-    const mask=[...document.adoptedStyleSheets[0]!.cssRules].map((r)=>r.cssText).join("\n");
-    expect(mask).toContain(frameMaskUrl("rgb(20, 80, 100)",["top","right","bottom","left"]));
     expect(root.isEqualNode(original)).toBe(true);
-    const next=newLevel();props.setLevel(next);
-    expect(props.status().holes.open).toBe(0);
-    expect(next.solidsIn(90,90,210,200)).toHaveLength(2);
-    expect(next.platforms.every((p)=>!next.holed(p))).toBe(true);
   });
-  it("does not guess that an unmeasured support is destroyed",()=>{
+  it("a frame missing a measured side is not admitted (no speculative collapse)",()=>{
     const {props,level}=fixture(true,true,true,true,true);
     expect(props.status().pieces.live).toBe(0);
     props.strike(kick);
@@ -279,7 +278,8 @@ describe("U3.4b real source containment", () => {
     const { props, level, root, newLevel, layer } = fixture(true,true,true,true,false,true,open);
     const original = root.cloneNode(true);
     const sides = open ? 3 : 4;
-    const total = sides * 3 + 3;
+    const segments = sides * 4; // four segments a side (P3 B3), as for rules
+    const total = segments + 3;
     expect(props.status().pieces.live).toBe(total);
     props.setDrawnCap(total-1);
     expect(props.strike(kick)).toMatchObject({hit:"piece",loose:null});
@@ -287,8 +287,8 @@ describe("U3.4b real source containment", () => {
     props.setDrawnCap(30);
     expect(props.strike(kick).hit).toBe("piece");
     const status = props.status();
-    expect(status).toMatchObject({holes:{open:sides+3},pieces:{loose:4,freed:total}});
-    expect(status.props.map((p)=>p.atoms).sort((a,b)=>a-b)).toEqual([1,1,1,sides*3]);
+    expect(status).toMatchObject({holes:{open:segments+3},pieces:{loose:4,freed:total}});
+    expect(status.props.map((p)=>p.atoms).sort((a,b)=>a-b)).toEqual([1,1,1,segments]);
     expect(status.props.filter((p)=>p.chars===1)).toHaveLength(3);
     expect(layer.root.querySelectorAll(".prop")).toHaveLength(total);
     expect(level.solidsIn(90,90,210,200)).toEqual([]);
@@ -308,7 +308,11 @@ describe("U3.4b real source containment", () => {
     props.setLevel(newLevel());
     props.readLiveZone();
     expect(props.strike(kick).hit).toBe("piece");
-    expect(props.status()).toMatchObject({holes:{open:1},pieces:{loose:3}});
+    // The frame alone, as matter: what it frees, segment by segment.
+    const { holes, pieces } = props.status();
+    expect(pieces.freed).toBeGreaterThan(0);
+    expect(holes.open).toBe(pieces.freed);
+    expect(holes.textChars).toEqual([]);
   });
 });
 
@@ -334,7 +338,7 @@ it("U3.4b rolls back paint and text masks when the final glyph publication is re
 it("U3.4c grabs only the physical shell, tilts with the pointer, keeps the tilt without mouse input, and releases", () => {
   const { props, level } = fixture(true,true,true,true,false,true,true);
   expect(props.strike(kick).hit).toBe("piece");
-  const shell = props.status().props.find((p)=>p.atoms===9)!;
+  const shell = props.status().props.find((p)=>p.atoms===12)!;
   expect(shell).toBeDefined();
   expect(props.placePropAt(shell.obj,500,300)).toBe(true);
   Object.defineProperty(document, "elementsFromPoint", { configurable:true, value:()=>[] });
@@ -374,5 +378,5 @@ it("S2 rolls back a real paint fracture if a late view fails, then permits a fre
   fault.mockRestore();
   props.readLiveZone();
   expect(props.strike(kick).hit).toBe("piece");
-  expect(props.status()).toMatchObject({holes:{open:1},pieces:{loose:3,freed:3}});
+  expect(props.status()).toMatchObject({holes:{open:4},pieces:{freed:4}});
 });

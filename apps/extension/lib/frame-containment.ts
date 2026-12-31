@@ -86,3 +86,6 @@ export const planFrameContainment = (
   if (paintBonds(shell).length < shell.length - 1 || !validContainment(cavity, shell.map(footprint), cargo.map(footprint))) return null;
   return { cavity, shell: [...shell], cargo, wordKeys };
 };
+
+/** A frame's compound as admitted (P3 B3: one per frame, its sides bonded at the corners). */
+export type FrameCohort = { source: PaintSourceRecord; compound: number; keys: readonly string[] };

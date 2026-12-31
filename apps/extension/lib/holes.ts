@@ -17,12 +17,12 @@
 //
 // Layout is read here (rects, selectors), so every call runs in the task after the
 // frame (ADR-019).
-import { flatFrameWidths, graphemeStarts, sourceOf, structuralPath, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
+import { flatFrameWidths, graphemeStarts, sourceOf, structuralPath, textPieces, type FrameWidths, type GrabTarget, type Reading } from "@webwiz/adapters";
 import { HOLE_HIGHLIGHT, HOLE_SELECTOR, HOLE_SHEET_MARKER, MAX_HIDDEN_ELEMENTS, holeStylesheet } from "@webwiz/protocol";
 import { createHoleCatcher, createHoleCatcherPool, MAX_POOLED_HOLE_RECTS, validHoleRect, type DocumentLayer, type HoleCatcher, type PageBox } from "@webwiz/render";
 import type { HoleRect, HoleScope, Level } from "@webwiz/sim";
 import { emptyPaintBox, type PaintSourceRecord, type ImageSourceRecord, type RuleSourceRecord } from "./source";
-import { opaquePaint, paintRect } from "./paint-pieces";
+import { opaquePaint, paintRect, sideSegments } from "./paint-pieces";
 import { frameMaskUrl } from "./frame-mask";
 import { boxGrid, type BoxGrid } from "./geometry";
 
@@ -71,7 +71,10 @@ export const borderRulePaint = (selector: string, spans: readonly RuleSourceReco
 };
 /** Mask only the verified surface. Keep original computed paint dimensions. */
 const compatibleFrame = (a: PaintSourceRecord, b: PaintSourceRecord): boolean =>
-  !!a.frame && !!b.frame && a.sourceId === b.sourceId && a.color === b.color && a.frame.every((v, i) => v === b.frame![i]);
+  a.sourceId === b.sourceId && a.color === b.color &&
+  (a.segment && b.segment ? a.segment.grid.across === b.segment.grid.across && a.segment.grid.down === b.segment.grid.down &&
+    (!a.frame && !b.frame || !!a.frame && !!b.frame && a.frame.every((v, i) => v === b.frame![i]))
+    : !a.segment && !b.segment && !!a.frame && !!b.frame && a.frame.every((v, i) => v === b.frame![i]));
 
 export const paintMask = (sources: readonly PaintSourceRecord[]): string => {
   const source = sources[0];
@@ -81,7 +84,9 @@ export const paintMask = (sources: readonly PaintSourceRecord[]): string => {
   if (sources.length > 1 && sources.some((s) => !compatibleFrame(source, s) || s.selector !== selector)) throw new Error("incompatible paint mask");
   if (layer === "background") return `${selector} { clip-path: polygon(0 0, 0 0, 0 0) !important; }`;
   if (!["top", "right", "bottom", "left"].includes(layer)) throw new Error("invalid paint layer");
-  const image = source.frame ? `url("${frameMaskUrl(source.color, sources.map((s) => s.layer))}")` : "linear-gradient(transparent, transparent)";
+  // A border's segments (P3 B3): one pixel each of the element's nine-slice image.
+  const image = source.segment ? `url("${frameMaskUrl(source.color, sources.map((s) => s.segment ? { layer: s.layer, index: s.segment.index } : s.layer), source.segment.grid)}")`
+    : source.frame ? `url("${frameMaskUrl(source.color, sources.map((s) => s.layer))}")` : "linear-gradient(transparent, transparent)";
   return `${selector} { border-image-source: ${image} !important; border-image-slice: 1 !important; border-image-width: 1 !important; border-image-outset: 0 !important; border-image-repeat: stretch !important; }`;
 };
 type Hole = { id: number; source: Source; rects: HoleRect[]; catcher: HoleCatcher | null }; // null: pooled ephemeral source
@@ -195,7 +200,13 @@ export const createHoles = (o: HolesOptions) => {
         const frame = source.frame ? flatFrameWidths(cs) : null;
         if (source.frame && (!frame || !source.frame.every((v, i) => v === frame[i]))) return [];
         const rect = paintRect(b, side, h, frame ?? undefined);
-        return h >= 1 && validHoleRect(rect) && cs.getPropertyValue(`border-${side}-color`) === source.color ? [rect] : [];
+        if (!(h >= 1 && validHoleRect(rect) && cs.getPropertyValue(`border-${side}-color`) === source.color)) return [];
+        if (!source.segment) return [rect];
+        // A border's segment (P3 B3): its own part of the side, cut as when it was measured.
+        const widths: FrameWidths = frame ?? [side === "top" ? h : 0, side === "right" ? h : 0, side === "bottom" ? h : 0, side === "left" ? h : 0];
+        const segments = sideSegments(b, side, widths);
+        const seg = segments[source.segment.index];
+        return segments.length === source.segment.count && seg && validHoleRect(seg) ? [seg] : [];
       }
       if (!__PHYSICS_PREVIEW__ || source.kind !== "rule") return [b];
       const stripe = { ...b };
@@ -346,7 +357,8 @@ export const createHoles = (o: HolesOptions) => {
   // Measured text fragments also carry their block owner across rescans.
   const scopeOf = (source: Source): HoleScope | undefined => {
     if (source.kind === "text") return source.textSource === undefined ? undefined : { source: source.textSource, surface: "text" };
-    if (source.kind === "paint") return { source: source.sourceId, surface: source.collision ?? "solid" };
+    // A border's segment (P3 B3) takes out only its span of the side's collider.
+    if (source.kind === "paint") return { source: source.sourceId, surface: source.segment ? (source.collision === "rule" ? "rule-span" : "solid-span") : source.collision ?? "solid" };
     return { source: sourceOf(source.el)!, surface: source.kind === "rule" ? "rule-span" : "solid" };
   };
 
@@ -418,7 +430,8 @@ export const createHoles = (o: HolesOptions) => {
 
   const paintAvailable = (source: PaintSourceRecord): boolean => ![...holes.values()].some((h) =>
     h.source.kind !== "text" && h.source.el === source.el &&
-      (h.source.kind !== "paint" || h.source.layer === source.layer || !compatibleFrame(h.source, source)));
+      (h.source.kind !== "paint" || !compatibleFrame(h.source, source) ||
+        (h.source.layer === source.layer && (!h.source.segment || !source.segment || h.source.segment.index === source.segment.index))));
 
   return {
     /** Why a grab target couldn't leave a hole (checked before the grab is requested), or null if it can; counts a refusal. */
@@ -518,7 +531,7 @@ export const createHoles = (o: HolesOptions) => {
       return install(hole);
     },
     /** A paint mask never consumes clicks on a descendant or an overlapping layer. */
-    openPaint(source: PaintSourceRecord): number | null {
+    openPaint(source: PaintSourceRecord, rects?: readonly HoleRect[]): number | null {
       if (!__PHYSICS_PREVIEW__ || dropped || !source.el.isConnected || sourceOf(source.el) !== source.sourceId ||
           (source.layer === "background" && !emptyPaintBox(source.el)) ||
           selectorOf(source.el) !== source.selector || source.selector.length > 512 ||
@@ -528,7 +541,9 @@ export const createHoles = (o: HolesOptions) => {
         refused++;
         return null;
       }
-      const hole: Hole = { id: nextId++, source: { ...source }, rects: [{ ...source.whole }], catcher: null };
+      // A border's segment (P3 B3): its own rect, as a rule's segment.
+      if (source.segment && (rects?.length !== 1 || !validHoleRect(rects[0]!))) { refused++; return null; }
+      const hole: Hole = { id: nextId++, source: { ...source }, rects: source.segment ? rects!.map((r) => ({ ...r })) : [{ ...source.whole }], catcher: null };
       return install(hole);
     },
     paintAvailable,
