@@ -1,10 +1,10 @@
-import {ik,solve,clamp,setAngle,rad,dist} from '../rig-v6/rig.mjs';
+import {solve,clamp,setAngle,rad,dist,ground,byId,angle,rotate,add,wrap} from '../rig-v6/rig.mjs';
 
 // Midpoint of the smallest upper and largest lower bounded-slope envelopes.
 // Both passes are symmetric so the result is independent of playback direction.
-export function limitArms(states,fps){
- for(const s of ['N','F'])for(const joint of ['Shoulder','Elbow']){
-  const key=joint+s,step=(joint==='Shoulder'?810:960)/fps;
+export function limitMotion(states,fps,joints=['Shoulder','Elbow','Wrist','Palm','Hip','Knee','Ankle','Ball']){
+ for(const s of ['N','F'])for(const joint of joints){
+  const key=joint+s,step=({Shoulder:710,Elbow:860,Wrist:590,Palm:140,Hip:690,Knee:910,Ankle:850,Ball:480}[joint])/fps;
   const lo=states.map(p=>p.angles[key]),hi=lo.slice();
   function constrain(i,j){
    lo[i]=Math.min(lo[i],lo[j]+step);
@@ -85,21 +85,110 @@ export function plant(poses,m,cfg,side,fps){
  return locks;
 }
 
-// Match the lowest shoe to the supporting one by shortening the longer
-// vertical reach. Extending the shorter chain can exceed its full length.
-export function settle(p,lock,sole){
- const supports=Object.keys(lock);
- if(!supports.length)return;
- const r=solve(p);
- const bottom=s=>sole?sole(r,s):Math.max(...['Heel','Ball','Toe'].map(k=>r[k+s].at[1]));
- const n=bottom('N'),f=bottom('F'),s=n>f?'N':'F';
- const gap=Math.abs(n-f);
- if((lock[s]&&supports.length===1)||gap<.1||gap>36)return;
- const key='Ankle'+s,a=r[key],k='Knee'+s;
- const candidate={...p,angles:{...p.angles}};
- const error=ik(candidate,key,[a.at[0],a.at[1]-gap]);
- const delta=candidate.angles[k]-p.angles[k];
- if(error>.01||delta<0||delta>28)return;
- setAngle(candidate,key,a.d-solve(candidate)[k].d);
- if(Math.abs(solve(candidate)[key].d-a.d)<.01)p.angles=candidate.angles;
+// In long, narrow stances Jay's offset hip sockets can cancel the recorded
+// spacing. Keep the silhouettes legible without stretching either leg.
+export function stance(poses,m){
+ const widths=m.frames.map(f=>Math.abs(f.LeftFoot[2]-f.RightFoot[2])*m.scale);
+ if(Math.max(...widths)>84)return;
+ const r=solve(poses[0]);
+ const space=r.AnkleF.at[0]-r.AnkleN.at[0];
+ const shift=clamp((53-space)/9.5,0,5);
+ if(space<0||!shift)return;
+ for(const p of poses)for(const s of ['N','F']){
+  const d=s==='N'?shift:-shift;
+  setAngle(p,'Hip'+s,p.angles['Hip'+s]+d);
+  setAngle(p,'Ankle'+s,p.angles['Ankle'+s]-d);
+ }
+}
+
+const bottom=(sole,r,s)=>sole?sole(r,s):Math.max(...['Heel','Ball','Toe'].map(k=>r[k+s].at[1]));
+const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
+
+// Position the ankle in hip space. Keep the foot's global pitch while
+// changing the knee, and reject solutions that flip the chain.
+function place(p,s,dx,dy,pitch){
+ const thigh=byId['Knee'+s],shin=byId['Ankle'+s],a=thigh.length,b=shin.length;
+ const bend=Math.acos(clamp((dx*dx+dy*dy-a*a-b*b)/(2*a*b),-1,1))/rad;
+ const chain=add(thigh.delta,rotate(shin.delta,bend));
+ const hip=wrap(angle([dx,dy])-angle(chain)-p.angles.Pelvis);
+ if(hip < -136||hip>63||bend>153)return;
+ setAngle(p,'Hip'+s,hip);
+ setAngle(p,'Knee'+s,bend);
+ setAngle(p,'Ankle'+s,pitch-p.angles.Pelvis-p.angles['Hip'+s]-p.angles['Knee'+s]);
+}
+
+// Fit the two shoes to one pelvis height. Previously the lower shoe (even
+// during swing) drove the entire torso, and the IK correction switched off
+// at an arbitrary 36-unit gap. Smooth the pelvis prior before contact IK.
+export function support(poses,m,locks,cfg,sole,indexAt,fps){
+ const {frames,scale,base,rest}=m;
+ const reference=rest?(rest.Hips[1]-Math.min(rest.LeftToeBase[1],rest.RightToeBase[1]))*scale:325;
+ const samples=poses.map((p,i)=>{
+  const f=frames[i],r=solve(p);
+  const desired=reference-(f.Hips[1]-base)*scale;
+  const legs=['N','F'].map((s,n)=>{
+   const k=(n===0)!==cfg.swap?'Left':'Right';
+   const foot=f[k+'Foot'],toe=f[k+'ToeBase'],tip=f[k+'Toe_End']??toe;
+   const raw=Math.min((foot[1]-base)*scale-23,(toe[1]-base)*scale,(tip[1]-base)*scale);
+   const lift=locks[i][s]?0:Math.max(0,raw-5);
+   const a=r['Ankle'+s],hip=r['Hip'+s];
+   const x=a.at[0]-hip.at[0],y=a.at[1]-hip.at[1];
+   const stand=p.y+ground-bottom(sole,r,s)-lift;
+   const reach=Math.sqrt(Math.max(0,276.7**2-x*x));
+   return {s,x,y,stand,pitch:a.d,lift,minimum:stand+y-reach};
+  });
+  const low=Math.min(...legs.map(l=>l.lift));
+  const nearest=Math.min(...legs.map(l=>l.stand));
+  const preferred=desired+clamp(nearest-desired,-14,14)*.28;
+  const bound=Math.max(...legs.map(l=>l.minimum-90*smooth((l.lift-low)/25)));
+  return {legs,low,preferred,bound:Math.min(bound,desired+24)};
+ });
+ const radius=Math.max(1,Math.round(fps*.055));
+ poses.forEach((p,i)=>{
+  const {legs,low,bound}=samples[i];
+  let sum=0,w=0;
+  for(let j=-radius;j<=radius;j++){
+   const t=samples[indexAt(i+j)],weight=radius+1-Math.abs(j);
+   sum+=Math.max(t.preferred,t.bound)*weight;w+=weight;
+  }
+  p.y=Math.max(sum/w,bound);
+  for(const {s,x,y,pitch,stand,lift} of legs){
+   const delta=stand-p.y;
+   // Respect a high swing, but clear the floor for the entire sole.
+   const adjustment=delta<0?Math.min(delta*(1-.86*smooth(lift/35)),delta+Math.max(0,lift-4)):
+     delta*(1-smooth((lift-low)/20));
+   if(y>12&&Math.abs(adjustment)>.001)place(p,s,x,y+adjustment,pitch);
+  }
+  let r=solve(p);
+  const heights={N:bottom(sole,r,'N'),F:bottom(sole,r,'F')};
+  // Shoe tips can extend below the expected height once the *other*
+  // ankle reaches its rotation limit. Extend the planted leg first. Only
+  // change the free chain when the support is already fully extended.
+  const s=heights.N<heights.F?'N':'F',other=s==='N'?'F':'N';
+  if(locks[i][s]&&heights[other]-heights[s]>.02){
+   for(const key of [s,other]){
+    const gap=heights[other]-heights[s];
+    if(gap<=.02)break;
+    const h=r['Hip'+key].at,a=r['Ankle'+key],x=a.at[0]-h[0];
+    const candidate={...p,angles:{...p.angles}};
+    place(candidate,key,x,a.at[1]-h[1]+(key===s?gap:-gap),a.d);
+    const next=solve(candidate),ankle=next['Ankle'+key];
+    if(Math.abs(ankle.at[0]-a.at[0])>.01||Math.abs(ankle.d-a.d)>.01)continue;
+    const y=bottom(sole,next,key);
+    if(Math.abs(y-heights[key===s?other:s])<gap){
+     heights[key]=y;p.angles=candidate.angles;r=next;
+    }
+   }
+  }
+  const floor=Math.max(heights.N,heights.F);
+  const residual=ground-floor;
+  // In flight keep the recorded rise. Blend back to ground contact
+  // as the torso drops into a supported prone pose.
+  p.y+=low<.01||residual<0?residual:p.options.prone*residual;
+  // An ankle at its joint stop can no longer meet the planted target.
+  for(const s in locks[i]){
+   const a=r['Ankle'+s],pin=locks[i][s];
+   if(Math.abs(a.d)>.01||Math.abs(a.at[0]-p.x+pin.rootX-pin.worldX)>.01)delete locks[i][s];
+  }
+ });
 }

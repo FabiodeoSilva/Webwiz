@@ -1,13 +1,13 @@
 import {links,readFBX,unpack} from './source.mjs';
 import {defaults,convert,soleSampler} from './project.mjs';
-import {ground,solve,rad,add,rotate,clamp,diagnostic} from '../rig-v6/rig.mjs';
+import {ground,solve,rad,add,rotate,clamp} from '../rig-v6/rig.mjs';
 import {mount,deform} from '../rig-v6/skin.mjs';
 import {gunzipSync,zipSync,strFromU8,strToU8} from 'three/addons/libs/fflate.module.js';
 const $=id=>document.getElementById(id),on=id=>$(id).checked;
 const skin=mount($('mesh'),artwork,parsePath),sole=soleSampler(skin.paths,deform);
 const clips=JSON.parse(strFromU8(gunzipSync(Uint8Array.from(atob(archive),c=>c.charCodeAt(0)))));
 const mint='#75e1c6',amber='#ffbb62',ink='#17232f',white='#e6eff9';
-let current,clip,projection,index=0,mode='stick',orbit=36,playing=false,start=0,speed=1,busy=false;
+let compare=false,raf=0,current,clip,projection,index=0,mode='stick',orbit=36,playing=false,start=0,speed=1,busy=false;
 const settings={...defaults},ch={yaw:['Projection',-180,180,1,'°'],gain:['Body motion',.4,1.4,.05,'×'],arm:['Arm swing',.3,1.6,.05,'×'],smoothing:['Smoothing',0,5,1,' fr']};
 const one=(n)=>Math.round(n*10)/10;
 const nameOf=s=>s.replace(/[_-]/g,' ').replace(/^./,c=>c.toUpperCase());
@@ -41,6 +41,7 @@ function stick(r,withLabels){
   html+=chain(m,['Heel','Ball','Toe'].map(n=>n+s),c,15);
   if(s==='N')html+=chain(m,['HipF','Pelvis','HipN'],white)+chain(m,['Pelvis','Lumbar','Mid','Chest','Neck','Head','Skull'],white,24)+chain(m,['ShoulderF','Chest','ShoulderN'],white)+head(m.Skull,r.Head.d,90);
   html+=chain(m,['Shoulder','Elbow','Wrist','Palm','Fingers'].map(n=>n+s),c);
+  html+=poly([m['Palm'+s],m['Thumb'+s]],c,9);
  }
  return html+(withLabels?labels(m,['ShoulderN','ElbowN','WristN','HipN','KneeN','AnkleN']):'');
 }
@@ -52,7 +53,7 @@ function project(f,deg,depth=false){
   return [k,[227+sz*(Math.sin(a)*x+Math.cos(a)*z),ground-sz*(v[1]-base)+(depth?.16*sz*(Math.cos(a)*x-Math.sin(a)*z):0)]];
  }));
 }
-function trace(v,tags=false){
+function trace(v,tags=false,frame=index,deg=settings.yaw){
  let html='';
  const near=settings.swap?'Right':'Left';
  for(const pass of [0,1,2]){
@@ -60,7 +61,20 @@ function trace(v,tags=false){
    const part=ids[1]==='Spine'?1:ids[1].startsWith(near)?2:0;
    if(part===pass)html+=chain(v,ids,[amber,white,mint][pass],pass===1?22:18);
   }
-  if(pass===1)html+=head(add(v.Head,[0,-42]),0,70);
+  if(pass===1){
+   const top=v.HeadTop_End;
+   const center=top?v.Head.map((n,j)=>n+.48*(top[j]-n)):add(v.Head,[0,-42]);
+   const look=clip.forward?.[frame];
+   const aim=look?Math.atan2(-look[1],look[0]*Math.sin(deg*rad)+look[2]*Math.cos(deg*rad))/rad:0;
+   html+=head(center,aim,66);
+  }else{
+   const k=pass===2?near:near==='Left'?'Right':'Left',c=pass===2?mint:amber;
+   if(v[k+'Toe_End'])html+=poly([v[k+'ToeBase'],v[k+'Toe_End']],c,13);
+   for(const d of ['Thumb','Index','Middle','Ring','Pinky']){
+    const points=[v[k+'Hand'],...[1,2,3,4].map(i=>v[k+'Hand'+d+i]).filter(Boolean)];
+    if(points.length>1)html+=poly(points,c,5);
+   }
+  }
  }
  return html+(tags?labels(v,['LeftArm','LeftForeArm','LeftHand','LeftUpLeg','LeftLeg','LeftFoot']):'');
 }
@@ -71,7 +85,7 @@ function grid(perspective,x){
   if(perspective)s+=poly([[x-760,y],[x+760,y]],'#2e3b49',2)+poly([[x+n*155-100,ground-115],[x+n*155+100,ground+115]],'#2e3b49',2);
   else s+=poly([[x+n*140,ground],[x+n*140,ground-17]],'#526579',3);
  }
- return s+poly([[x-1500,ground],[x+1500,ground]],'#53677e',3);
+ return s+poly([[x-15000,ground],[x+15000,ground]],'#53677e',3);
 }
 // A fixed camera preserves displacement in exported SVG sequences.
 function camera(deg,zoom,fitted=false){
@@ -80,7 +94,7 @@ function camera(deg,zoom,fitted=false){
   const xs=fitted?projection.poses.map(p=>solve(p).Pelvis.at[0]):projection.frames.map(f=>project({Hips:f.Hips},deg).Hips[0]);
   min=Math.min(...xs);max=Math.max(...xs);
  }
- const cx=(min+max)/2,z=Math.max(zoom,(max-min+1260)/1400);
+ const cx=(min+max)/2,z=Math.max(zoom,(max-min+(fitted?projection.rigSpan:1260))/1400);
  return {cx,box:[cx-700*z,ground-1299*z,1400*z,1500*z].join(' ')};
 }
 function draw(i){
@@ -91,18 +105,18 @@ function draw(i){
   projection.orbit=orbit;
   projection.camera=camera(orbit,projection.srcZoom);
  }
- const left=projection.camera,right=mode==='trace'?projection.flatView:projection.rigView;
+ const left=compare?projection.rigView:projection.camera,right=mode==='trace'?projection.flatView:projection.rigView;
  $('source').setAttribute('viewBox',left.box);
  $('target').setAttribute('viewBox',right.box);
- $('source').innerHTML=grid(true,left.cx)+trace(src);
- $('orbit').textContent=one(orbit)+'°';
+ $('source').innerHTML=compare?grid(false,left.cx)+stick(r,on('overlay')):grid(true,left.cx)+trace(src,false,index,orbit);
+ $('orbit').textContent=compare?'Fitted pose':one(orbit)+'°';
  $('floor').innerHTML=grid(false,right.cx);
  $('mesh').style.display=mode==='costume'?'':'none';
  if(mode==='costume')skin.apply(r);
  let html='';
  if(on('ghost')&&index){
   const j=Math.max(0,index-3);
-  html='<g opacity=".22">'+(mode==='trace'?trace(project(projection.frames[j],settings.yaw)):stick(solve(projection.poses[j])))+'</g>';
+  html='<g opacity=".22">'+(mode==='trace'?trace(project(projection.frames[j],settings.yaw),false,j):stick(solve(projection.poses[j])))+'</g>';
  }
  const tags=on('overlay');
  if(mode==='trace')html+=trace(raw,tags);
@@ -113,13 +127,13 @@ function draw(i){
  const contacts=Object.keys(projection.locks[index]).map(k=>k==='N'?'near':'far');
  $('mode').textContent=mode!=='trace'&&contacts.length?'X lock · '+contacts.join(' + '):({trace:'Direct projection',stick:'V6 lengths',costume:'V6 skin'})[mode];
 }
-function pause(){playing=false;$('play').textContent='Play'}
+function pause(){cancelAnimationFrame(raf);playing=false;$('play').textContent='Play'}
 function toggle(){
  if(playing){pause();return}
  if(clip.frames.length<2)return;
  if(index===clip.frames.length-1)draw(0);
  playing=true;$('play').textContent='Pause';start=performance.now()-index*clip.duration*1000/(clip.frames.length-1)/speed;
- requestAnimationFrame(tick);
+ raf=requestAnimationFrame(tick);
 }
 function tick(now){
  if(!playing)return;
@@ -129,14 +143,19 @@ function tick(now){
   t%=clip.duration;
  }
  const j=Math.round(t/clip.duration*(clip.frames.length-1));if(j!==index)draw(j);
- requestAnimationFrame(tick);
+ raf=requestAnimationFrame(tick);
 }
 function rebuild(){
  pause();projection=convert(clip,settings,sole);
  const {frames,scale,base}=projection;
  const highest=Math.max(...frames.map(f=>Math.max(...Object.values(f).map(v=>v[1]))));
  projection.srcZoom=Math.max(.83,((highest-base)*scale*1.58+182)/1260);
- projection.zoom=Math.max(1.02,1.02-Math.min(...projection.poses.map(v=>v.y))/1240);
+ // Reserve space for the entire hat and extended fingers at every frame.
+ const rigs=projection.poses.map(solve);
+ const overhead=Math.min(...rigs.map(r=>Math.min(r.HatEnd.at[1]-88,r.Crown.at[1]-124,r.FingersN.at[1]-65,r.FingersF.at[1]-65)));
+ const lateral=Math.max(...rigs.map(r=>Math.max(...['HatEnd','FingersN','FingersF','ToeN','ToeF','Skull'].map(k=>Math.abs(r[k].at[0]-r.Pelvis.at[0])))));
+ projection.zoom=Math.max(.94,(ground-overhead+60)/1299,(lateral+158)/700);
+ projection.rigSpan=Math.max(1260,2*(lateral+158));
  projection.flatView=camera(settings.yaw,projection.srcZoom);
  projection.rigView=camera(settings.yaw,projection.zoom,true);
  for(const [k,[,,,,unit]] of Object.entries(ch))$('val'+k).textContent=settings[k]+unit;
@@ -154,11 +173,15 @@ function rebuild(){
 }
 function choose(i){
  current=i;clip=clips[i];index=0;
- $('title').textContent=nameOf(clip.name);$('meta').textContent=clip.pack+'  /  '+clip.fps+' fps  /  '+clip.duration.toFixed(2)+' s';
+ $('title').textContent=nameOf(clip.name);$('meta').textContent=clip.pack+'  /  '+clip.fps+' fps  /  '+clip.duration.toFixed(2)+' s  /  '+(clip.markers?.length??22)+' joints';
  $('track').max=clip.frames.length-1;$('play').disabled=clip.frames.length===1;
  $('notice').textContent=/strafe|turn|arc|side/i.test(clip.name)?'Sideways motion · try rotating the projection.':'';
  rebuild();list();
- $('clips').querySelector('.active')?.scrollIntoView({block:'nearest'});
+ const active=$('clips').querySelector('.active');
+ if(active){
+  const y=active.getBoundingClientRect().top-$('clips').getBoundingClientRect().top;
+  if(y<0||y+active.offsetHeight>$('clips').clientHeight)$('clips').scrollTop+=y-$('clips').clientHeight*.45;
+ }
 }
 function list(){
  const hits=clips.map((c,i)=>({c,i})).filter(({c})=>(!$('pack').value||c.pack===$('pack').value)&&c.name.toLowerCase().includes($('search').value.trim().toLowerCase()));
@@ -178,9 +201,24 @@ for(const [k,[title,min,max,step]] of Object.entries(ch)){
  const l=document.createElement('label');l.innerHTML=title+'<output id="val'+k+'"></output><input type="range" id="'+k+'" min="'+min+'" max="'+max+'" step="'+step+'">';
  $('params').append(l);$(k).value=settings[k];$(k).oninput=()=>{settings[k]=+$(k).value;rebuild()};
 }
-for(const k of ['swap','grounding','travel','plant','stabilize'])$(k).onchange=()=>{settings[k]=on(k);rebuild()};
+for(const k of ['swap','grounding','travel','plant','stabilize','follow','secondary'])$(k).onchange=()=>{settings[k]=on(k);rebuild()};
 for(const k of ['overlay','ghost'])$(k).onchange=()=>draw(index);
-for(const k of ['trace','stick','costume'])$(k).onclick=()=>{mode=k;for(const b of document.querySelectorAll('.tabs button'))b.classList.toggle('active',b.id===k);draw(index)};
+function view(id,pair=false){
+ mode=id;compare=pair;
+ for(const b of document.querySelectorAll('.tabs button'))b.classList.toggle('active',b.id===id);
+ $('compare').classList.toggle('active',pair);
+ $('compare').setAttribute('aria-pressed',String(pair));
+ $('compare').textContent=pair?'Show source':'Compare Jay';
+ $('source').style.cursor=pair?'default':'grab';
+ $('source').setAttribute('aria-label',pair?'Fitted skeleton':'Orbitable 3D motion');
+ $('leftTitle').textContent=pair?'01　Stick':'01　3D source';
+ $('hint').textContent=pair?'V6 lengths':'Drag to orbit';
+ $('cam').hidden=pair;
+ document.querySelector('.views').classList.toggle('pair',pair);
+ draw(index);
+}
+$('compare').onclick=()=>view('costume',!compare);
+for(const k of ['trace','stick','costume'])$(k).onclick=()=>view(k);
 $('search').oninput=$('pack').onchange=list;
 $('reset').onclick=()=>{
  orbit=36;Object.assign(settings,defaults);
@@ -193,7 +231,7 @@ $('speed').onchange=()=>{const resume=playing;pause();speed=+$('speed').value;if
 $('prev').onclick=()=>{pause();draw(index-1)};$('next').onclick=()=>{pause();draw(index+1)};
 $('cam').onclick=()=>{orbit=0;draw(index)};
 let drag;
-$('source').onpointerdown=e=>{drag=[e.clientX,orbit];$('source').setPointerCapture(e.pointerId)};
+$('source').onpointerdown=e=>{if(compare)return;drag=[e.clientX,orbit];$('source').setPointerCapture(e.pointerId)};
 $('source').onpointermove=e=>{if(drag){orbit=(drag[1]+(e.clientX-drag[0])*.55)%360;draw(index)}};
 $('source').onpointerup=$('source').onpointercancel=()=>drag=null;
 document.onkeydown=e=>{
@@ -215,10 +253,10 @@ function svgFrame(){
 }
 $('svg').onclick=()=>download(svgFrame(),stem()+'-'+num(index)+'.svg','image/svg+xml');
 $('save').onclick=()=>{
- const data={schema:'webwiz.poses.v1',name:clip.name,pack:clip.pack,duration:clip.duration,fps:clip.fps,settings,
+ const data={schema:'webwiz.poses.v1',name:clip.name,pack:clip.pack,duration:clip.duration,fps:clip.fps,cyclic:projection.cyclic,settings,
   coordinates:'SVG units, y down, angles clockwise local degrees',frames:projection.poses.map((pose,i)=>{
    const r=solve(pose);
-   return {locks:projection.locks[i],t:clip.duration*i/Math.max(1,clip.frames.length-1),pose,trace:project(projection.frames[i],settings.yaw),joints:Object.fromEntries(Object.entries(r).map(([k,v])=>[k,v.at]))};
+   return {locks:projection.locks[i],profileYaw:settings.yaw+projection.turns[i],t:clip.duration*i/Math.max(1,clip.frames.length-1),pose,trace:project(projection.frames[i],settings.yaw),joints:Object.fromEntries(Object.entries(r).map(([k,v])=>[k,v.at]))};
   })};
  download(JSON.stringify(data,(_,v)=>typeof v==='number'?Math.round(v*1e5)/1e5:v),stem()+'.json','application/json');
 };
@@ -254,7 +292,7 @@ function ingest(files){return task(async()=>{
     try{
      for(const item of readFBX(data,name,pack)){
       convert(item,defaults);
-      if(clips.some(c=>c.name===item.name&&c.pack===item.pack&&c.duration===item.duration&&JSON.stringify(c.frames[0].map(one))===JSON.stringify(item.frames[0].map(one)))){skipped++;continue}
+      if(clips.some(c=>c.name===item.name&&c.pack===item.pack&&Math.abs(c.duration-item.duration)<.0001&&c.frames.length===item.frames.length&&c.frames.every((f,i)=>f.length===item.frames[i].length&&f.every((v,k)=>Math.abs(v-item.frames[i][k])<.0001)))){skipped++;continue}
       clips.push(item);
      }
     }catch(e){problems.push(name+' · '+e.message)}

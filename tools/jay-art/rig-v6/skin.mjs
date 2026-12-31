@@ -83,7 +83,11 @@ export function deform(r,point){
   const amount=Math.sin(clamp((y-510)/203,0,1)*Math.PI);
   const drape=(opt.drape??1)*smooth(y,600,800)*Math.abs(Math.sin(b.d*rad));
   const open=(opt.open??0)*smooth(y,675,761);
-  const out=add(add(pos,rotate([(q-211)*(.1*open-.085*fold*amount),-8*amount*fold],b.d)),[0,drape*13]);
+  // A hanging sleeve rides back along a raised forearm. Apply the same
+  // displacement to the cuff, its decoration and the clipping path.
+  const raised=smooth(-Math.cos(b.d*rad),-.1,.87);
+  const gather=smooth(y,620,773)*raised*gain;
+  const out=add(add(pos,rotate([(q-211)*(.1*open-.085*fold*amount-.12*gather),-8*amount*fold-35*gather],b.d)),[0,drape*13]);
   if(out[1]>ground-23)out[1]=ground-23+22*Math.tanh((out[1]-ground+23)/22);
   return out;
  }
@@ -157,6 +161,20 @@ export function mount(root,svg,parsePath){
  g.insertBefore(rear,far);
  const clip=defs.querySelector('#sleeve-clip').cloneNode(true);clip.id='sleeve-clip-far';defs.append(clip);
  for(const n of rear.querySelectorAll('[clip-path]'))n.setAttribute('clip-path','url(#sleeve-clip-far)');
+ // The chest badge belongs under the near sleeve. Its outline should
+ // never float over the elbow during a forward swing.
+ // Keep the foreground hand visible when it passes the face.
+ g.append(arm);
+ // Keep the sock trim inside each deformed shoe, including deep bends.
+ for(const [leg,suffix] of [[near,'near'],[far,'far']]){
+  const base=leg.querySelector('[data-slot^="foot-"][data-slot$="-base"] path');
+  const stripe=leg.querySelector('[data-slot^="sock-"]');
+  if(!base||!stripe)continue;
+  base.id='shoe-base-'+suffix;
+  const mask=document.createElementNS(ns,'clipPath'),use=document.createElementNS(ns,'use');
+  mask.id='shoe-clip-'+suffix;use.setAttribute('href','#'+base.id);
+  mask.append(use);defs.append(mask);stripe.setAttribute('clip-path','url(#'+mask.id+')');
+ }
  const original=new DOMParser().parseFromString(svg,'image/svg+xml');
  const audit=Array.from(original.querySelectorAll('path'),(el,i)=>{
    const segs=parsePath(el.getAttribute('d')),pts=segs.flatMap(e=>e.p);
