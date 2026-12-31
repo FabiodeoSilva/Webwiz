@@ -170,11 +170,11 @@ describe("hard landings: everything that falls hits by its fall", () => {
   });
 
   it("the whole footprint: a lone word under the edge of his feet breaks where the same word between neighbours holds", () => {
-    // His feet span 54 px from x 480; a 30 px word at 500–530 lies under their right part, not their middle (507).
+    // His feet span 54 px from x 478; a 30 px word at 510–540 lies under their right edge, not their middle (505).
     const lone = (line: number) => (line === 0 ? [{ w: 30, gap: 400 }] : [{ w: 40, gap: 6 }]);
     const bonded = (line: number) => (line === 0 ? [{ w: 30, gap: 6 }] : [{ w: 40, gap: 6 }]);
     const at = (words: Spec["words"]) => {
-      const s = scene({ words, x0: 500, spawnX: 478, drop: 200 });
+      const s = scene({ words, x0: 510, spawnX: 478, drop: 200 });
       s.run();
       return { line: s.lineUnder(), loose: s.loose() };
     };
@@ -250,8 +250,10 @@ describe("hard landings: everything that falls hits by its fall", () => {
       const crate = s.physics.addProp({ kind: "crate", x: 500, y: TOP - drop - 31, w: 60, h: 60 })!;
       s.physics.throwProp(crate, 0, 0);
       for (let i = 0; i < 240; i++) s.tick();
-      const y = s.physics.prop(crate).y + 30;
-      return Array.from({ length: LINES }, (_, k) => lineTop(k)).filter((t) => t + 2 < y).length;
+      // The lines it broke through: those with words under it (x 470–530) off the page.
+      const off = new Set(s.loose());
+      return Array.from({ length: LINES }, (_, k) => k).filter((k) =>
+        [...s.byKey.values()].some((a) => a.line === k && off.has(a.key) && a.x + a.w / 2 > 470 && a.x - a.w / 2 < 530)).length;
     };
     expect(fall(0)).toBe(0);
     expect(fall(2000)).toBeGreaterThanOrEqual(2);

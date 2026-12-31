@@ -650,15 +650,6 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
               { x0: px(p.x) - half.hw, x1: px(p.x) + half.hw }, "sensor")
           : { hit: "none" as const };
         if (hit.hit === "none") host.strikeNow(record, "sensor");
-        else if (hit.hit === "piece" && hit.loose !== null) {
-          // Judged before it resolves (L6, for bodies): what it broke wasn't there to stop it. Not the
-          // solver's bounce off that line: its fall from the step's start, less what the words took.
-          const mass = prop.body.getMass();
-          const omega = prop.body.getAngularVelocity();
-          prop.body.setLinearVelocity({ x: m(v0.x), y: m(Math.max(0, v0.y - (mass > 0 ? hit.taken / mass : v0.y))) });
-          prop.body.setAngularVelocity(omega);
-          host.capSpeed(prop.body);
-        }
       }
     }
     host.sensorMeets.clear();
