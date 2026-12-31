@@ -55,6 +55,8 @@ export type PropState = {
   mode: PropMode;
   /** Where it exists (ADR-031): drawn by plane, and it touches only its own plane. */
   plane: Plane;
+  /** In Back: the block whose pocket holds it (P3 A2: what it rests on through a layout change). */
+  pocket?: number;
   sleeping: boolean;
   /** ADR-030: dormant, without a body; drawn from its record. */
   dormant?: true;

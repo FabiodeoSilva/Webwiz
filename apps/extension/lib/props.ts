@@ -24,10 +24,10 @@ import { ABILITIES, type GrabGranularity, type JayMatter, type PiecePhysics } fr
 import type { Item, ObjectId } from "@webwiz/protocol";
 import type { OutlineBox, PageBox, PageLook, PropLook, DebrisViewport, StrainMark, DrawPlane } from "@webwiz/render";
 import { DEFAULT_DORMANCY, type Hit, type Hitter, type JayBody, type JayContact, type JayLoad, type Level, type Melee, type PropSurface, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
-import { healOnEpoch } from "./piece-heal";
+import { planEpoch, rigidBlocks, type HealReason, type LineRecord } from "./pieces/reconcile";
 import { previewModules } from "./preview";
 import { inkOf } from "./cue-ink";
-import { REACH_PX, type Press, itemLook, type PropsStatus, type LinkProp, type PropsOptions, TOO_HEAVY, createHost, PIECE_RENDERERS, type PieceRenderer } from "./props/host";
+import { REACH_PX, type Press, itemLook, type PropsStatus, type LinkProp, type PropsOptions, TOO_HEAVY, createHost, PIECE_RENDERERS, type PieceRenderer, type Prop } from "./props/host";
 
 import { installAdmission } from "./props/admission";
 import { installCarry } from "./props/carry";
@@ -35,6 +35,11 @@ import { installContact } from "./props/contact";
 import { installPublication } from "./props/publication";
 import { installRetirement } from "./props/retirement";
 import { installGloveHand } from "./props/glove-hand";
+
+/** P3 A2: how far below a piece's lowest point a line may be to hold it up, px. */
+const SUPPORT_PX = 4;
+/** P3 A2: how far a line's text reaches below its top, em (a line box's height). */
+const LINE_BAND_EM = 1.25;
 
 /** P3 A1: the most one after-frame slice of the page's matter record may take, ms (well inside the frame budget). */
 const MATTER_INDEX_SLICE_MS = 2;
@@ -53,6 +58,8 @@ export const createProps = (o: PropsOptions) => {
   const gloveHand = import.meta.env.MODE === "playtest" && o.gloveRoom ? installGloveHand(host, o, o.gloveRoom) : null;
   /** Counts layout changes (a new level, a page change that can move words, a text change): see `preview`. */
   let layoutEpoch = 0;
+  /** P3 A2: the level in play's text lines by block, and each line's block. */
+  let levelLines: { level: Level; lines: LineRecord[]; blockOf: Map<number, string> } | null = null;
   let previewMemo: { key: string; reading: Reading; box: OutlineBox | null } | null = null;
   return {
     /** End-to-end builds only: puts a loose prop at a document point, at rest's start (falling from there). */
@@ -75,6 +82,19 @@ export const createProps = (o: PropsOptions) => {
     /** The level in play (first, and after each rescan). */
     setLevel(next: Level) {
       layoutEpoch++;
+      // P3 A2: each level's text lines by block, to tell the blocks that only shifted from those that reflowed.
+      const before = levelLines;
+      const blockOf = new Map<number, string>();
+      const lines: LineRecord[] = [];
+      for (const q of next.platforms) {
+        if (q.kind !== "line" || q.charEnd <= q.charStart) continue;
+        const ref = o.blockRefOf?.(q.blockId) ?? null;
+        if (!ref) continue;
+        const block = `${ref.fp}:${ref.occ}`;
+        blockOf.set(q.blockId, block);
+        lines.push({ block, start: q.charStart, end: q.charEnd, x0: q.x0, x1: q.x1, y: q.y });
+      }
+      levelLines = { level: next, lines, blockOf };
       host.level = next;
       host.emPx = next.contentEmPx || host.emPx;
       host.holes.setLevel(next);
@@ -86,11 +106,66 @@ export const createProps = (o: PropsOptions) => {
           host.tx({ tx: "epoch", epoch: host.levels - 1, kept: [] });
           return;
         }
-        host.pieces.newEpoch(host.physics);
+        // P3 A2 (L7 stage 2): only the blocks that reflowed are reset. A block that only shifted
+        // keeps its breakage, and the loose pieces of it that rest on it move with it.
+        const rigid = before ? rigidBlocks(before.lines, lines) : new Map();
+        host.pieces.newEpoch(host.physics, rigid);
         const loose = [...host.props.values()].filter((p) => p.piece && p.body !== null);
-        const going = healOnEpoch(loose.map((p) => ({ key: p, held: host.cohortOf(p).some((q) => q.phase === "carried" || q.gloved === true) }))); // in Jay's hand or the lab's glove (G2)
-        host.tx({ tx: "epoch", epoch: host.levels - 1, kept: loose.filter((p) => !going.includes(p)).map((p) => p.obj) });
-        host.restoreMatter(going, "epoch");
+        const physics = host.physics;
+        const pieces = host.pieces;
+        // What each piece rests on: lines of the old level (under its shape's real bounds),
+        // or other loose pieces (the solver's own support contacts, or leaning on one's side).
+        const boxes = new Map(loose.map((p) => [p, physics ? physics.bounds(p.body!) : null] as const));
+        const byBody = new Map(loose.map((p) => [p.body!, p] as const));
+        const resting = new Map<Prop, Set<Prop>>();
+        for (const [under, over] of physics?.supports() ?? []) {
+          const a = byBody.get(under);
+          const b = byBody.get(over);
+          if (a && b) resting.set(b, (resting.get(b) ?? new Set()).add(a));
+        }
+        const piecesUnder = (p: Prop) => {
+          const b = boxes.get(p);
+          const out = new Set(resting.get(p) ?? []);
+          if (b) for (const q of loose) {
+            const c = boxes.get(q);
+            if (q !== p && c && c.x < b.x + b.w + SUPPORT_PX && b.x - SUPPORT_PX < c.x + c.w && c.y < b.y + b.h + SUPPORT_PX && b.y - SUPPORT_PX < c.y + c.h && c.y + c.h / 2 > b.y + b.h / 2) out.add(q);
+          }
+          return [...out];
+        };
+        const band = LINE_BAND_EM * host.emPx; // a line's text, below its top
+        const plan = planEpoch(loose.map((p) => {
+          const words = pieces.looseWords(p.body!);
+          const box = boxes.get(p) ?? { x: 0, y: 0, w: 0, h: 0 };
+          const bottom = box.y + box.h;
+          // In Back, its ground is its block's pocket (ADR-031, decision 7); in front, a line under it.
+          const pocket = physics?.prop(p.body!).pocket;
+          const support = !before ? [] : pocket !== undefined ? [before.blockOf.get(pocket) ?? `pocket:${pocket}`]
+            : boxes.get(p) ? [...new Set(before.level.platformsIn(box.x + 1, box.y - band, box.x + box.w - 1, bottom + SUPPORT_PX)
+              // On a line, or in a line's own text (held by its attached words, which come back with their block).
+              .filter((q) => q.kind === "line" && q.y <= bottom + SUPPORT_PX && q.y + band >= box.y).map((q) => before.blockOf.get(q.blockId)).filter((b): b is string => b !== undefined))] : [];
+          return {
+            key: p,
+            cohort: host.cohortOf(p).map((q) => q.obj).sort().join(","),
+            held: host.cohortOf(p).some((q) => q.phase === "carried" || q.gloved === true), // in Jay's hand or the lab's glove (G2)
+            resting: p.phase === "resting",
+            blocks: words && words.length > 0 && pieces.looseText(p.body!) ? [...new Set(words.map((w) => w.interval.block))] : null,
+            intact: pieces.looseIntact(p.body!),
+            support,
+            on: piecesUnder(p),
+            box,
+          };
+        }), rigid, host.wizardAt ? { x: host.wizardAt.x, y: host.wizardAt.y, w: host.wizardAt.w, h: host.wizardAt.h } : null);
+        for (const [p, shift] of plan.keep) {
+          const s = physics!.prop(p.body!);
+          physics!.placeProp(p.body!, s.x + shift.dx, s.y + shift.dy, s.angle);
+          p.phase = "flying"; // it comes to rest again where it is put
+          pieces.keepLoose(p.body!);
+        }
+        const kept = loose.filter((p) => !plan.heal.includes(p));
+        host.tx({ tx: "epoch", epoch: host.levels - 1, kept: kept.map((p) => p.obj), shifted: [...plan.keep.keys()].map((p) => p.obj), reasons: plan.reasons });
+        for (const [r, n] of Object.entries(plan.reasons)) host.epochReasons[r as HealReason] = (host.epochReasons[r as HealReason] ?? 0) + n;
+        host.epochShifted += plan.keep.size;
+        host.restoreMatter(plan.heal, "epoch");
       }
     },
     /** The page's reading and classifier, shared with targeting (Section 5.11): normalized once. */
@@ -507,6 +582,7 @@ export const createProps = (o: PropsOptions) => {
         maxCanvasAtoms: host.maxCanvasAtoms,
         maxBackingPixels: host.maxBackingPixels,
       },
+      epochs: { shifted: host.epochShifted, reasons: { ...host.epochReasons }, stale: [...host.props.values()].filter((p) => p.piece && p.body !== null && (p.atoms ?? []).some((a) => a.word.unchanged?.() === false)).length },
       matterIndex: host.pieces?.indexStatus() ?? { words: 0, lines: 0, bytes: 0, complete: false, slices: 0, buildMs: 0, sliceMaxMs: 0 },
       pieces: host.pieces?.status() ?? { live: 0, loose: 0, freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, aborted: 0, epoch: 0, reads: 0, lastReadMs: 0, strikeReads: 0, strikeWords: 0, recordLines: 0, pageLines: 0 },
       transactions: { ...host.txCounts },

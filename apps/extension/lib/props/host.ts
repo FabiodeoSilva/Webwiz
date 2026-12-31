@@ -14,6 +14,7 @@ import { createLedger, type Interval } from "../ledger";
 import { countTransactions, type RestoreCause, type TxCounts, type TxObserver } from "./transactions";
 import { createPieces, type LiveWord, type MatterIndexStatus, type PiecesStatus } from "../pieces";
 import { awakeCapacity } from "../pieces/strike-zones";
+import type { HealReason } from "../pieces/reconcile";
 import { wholeImageSpan } from "../image-pieces";
 
 /** Objects the game mints for its local room carry this prefix, so they never collide
@@ -223,6 +224,8 @@ export type PropsStatus = {
   pieces: PiecesStatus;
   /** P3 A1: the page's matter record. */
   matterIndex: MatterIndexStatus;
+  /** P3 A2: the epochs' reset reasons, and the pieces kept and moved with their blocks. */
+  epochs: { shifted: number; reasons: Partial<Record<HealReason, number>>; /** Loose pieces whose sources no longer check (they could never heal). */ stale: number };
   /** Matter transactions so far (#206): grants, publications, releases, restorations, layout epochs. */
   transactions: TxCounts;
   /** Presentation-only counters, never page text. */
@@ -357,6 +360,9 @@ export type Host = {
   nextObj: number;
   disposed: boolean;
   drawnCap: number;
+  /** P3 A2: the reset-reason counters (why loose pieces were restored at an epoch), and pieces moved with their blocks. */
+  epochReasons: Partial<Record<HealReason, number>>;
+  epochShifted: number;
   pendingPress: { wizard: Wizard; press: Press } | null;
   handsLocked: boolean;
   arriving: Item | null;
@@ -530,6 +536,8 @@ export const createHost = (o: PropsOptions): Host => {
   host.disposed = false;
   /** The drawn-props cap: MAX_DRAWN_PROPS, lowered only by end-to-end tests to reach it quickly. */
   host.drawnCap = MAX_DRAWN_PROPS;
+  host.epochReasons = {};
+  host.epochShifted = 0;
   host.dormantCap = DORMANT_ATOM_CAP;
   host.pendingPress = null;
   /** While the Store stows the held item (M2 S2), presses are dropped: nothing thrown that's already in the bag. */

@@ -21,6 +21,7 @@ import { LETTERS, letterAtoms, type LetterBudget } from "./pieces/letters";
 import { DEFAULT_STRIKE_ZONES, LETTER_LIMITS, type StrikeZoneTuning } from "@webwiz/content";
 import { strikeZones, strikeZonesDue, type Mover, type StrikeZone } from "./pieces/strike-zones";
 import { createMatterIndex } from "./pieces/matter-index";
+import { keptKey, type Shift } from "./pieces/reconcile";
 
 export type PiecesOptions = {
   tuning: PiecePhysics;
@@ -563,17 +564,31 @@ export const createPieces = (o: PiecesOptions) => {
      * resets, the zone is read again. Loose bodies keep their shape (props.ts heals those
      * the law says heal).
      */
-    newEpoch(physics: Physics | null) {
+    newEpoch(physics: Physics | null, rigid: ReadonlyMap<string, Shift> = new Map()) {
       dropCompounds(physics);
       live.clear();
-      cracked.clear();
-      cutPairs.clear();
+      // P3 A2: breakage stays with the blocks that only shifted; the rest resets.
+      for (const k of [...cracked]) if (!keptKey(k, rigid)) cracked.delete(k);
+      for (const k of [...cutPairs]) if (!k.split("|").every((w) => keptKey(w, rigid))) cutPairs.delete(k);
       wordsOfBlock.clear();
       wordsReading = null;
       inkOfWord.clear();
       readAt = null;
       dirty = true;
       counts.epoch++;
+    },
+    /** The words of a loose body (P3 A2), or undefined for a body that isn't one. */
+    looseWords: (body: number): readonly LiveWord[] | undefined => loose.get(body),
+    /**
+     * Whether a loose body's words are all text still where they were read (P3 A2): the same
+     * nodes, connected, the same text. Layout is not compared; the epoch decides that.
+     */
+    looseIntact: (body: number): boolean => (loose.get(body) ?? []).every((w) => sourceIntact({ ...w.source, generation }, generation)),
+    /** Whether every atom of a loose body is a word of text (not a rule, an image or a paint tile). */
+    looseText: (body: number): boolean => (loose.get(body) ?? []).every((w) => !isImageSource(w.source) && !isPaintSource(w.source) && !isRuleSource(w.source)),
+    /** A loose body kept through an epoch (P3 A2): its words' sources belong to this layout now. */
+    keepLoose(body: number) {
+      for (const w of loose.get(body) ?? []) w.source.generation = generation;
     },
     count: () => live.size,
     status: (): PiecesStatus => ({ live: live.size, loose: loose.size, ...counts }),

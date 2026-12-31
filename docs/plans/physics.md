@@ -577,3 +577,9 @@ C2 needs the large-page targets measured on the reference machine. The lane make
 - **What it does.** `apps/extension/lib/pieces/matter-index.ts` holds every plain word on the article's text lines (box, block, start, end, line; 32 B a word). It is built a 2 ms slice at a time after the frame, once he is playing, and zone reads take recorded lines from it. Full record in `docs/plans/P3.md`, "A1 as built".
 - **Measured.** United States: 21,708 words on 3,866 lines, 741 KB, about 300 ms over about 150 slices. The budget is 4 MB. The start-up and frame-budget gates pass.
 - **The sim is unchanged.** The record holds attached matter with no bodies. Bodies still wake only in his zone and strike zones (step 1).
+
+## P3 A2: L7 stage 2, local reconciliation (2026-12-31)
+
+- **What changes.** A layout epoch no longer restores every loose piece. A block whose lines all moved together (a late image above it) is rigid: its breakage stays, and its loose pieces at rest move with it, re-stamped to the new layout. Everything else is restored by cohort, as at stage 1. Full record in `docs/plans/P3.md`, "A2 as built".
+- **Sim.** `PropState.pocket`: the block whose pocket holds a Back piece, so the epoch knows what it rests on. Nothing else in sim changes.
+- **Counters.** `props.epochs.reasons` says why each piece was restored; `stale` counts loose pieces whose sources no longer check.

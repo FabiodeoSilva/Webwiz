@@ -8,6 +8,7 @@ import type { PageBox } from "@webwiz/render";
 import { matterKey, type Interval } from "../ledger";
 import type { LiveWord } from "../pieces";
 import type { Host, Prop } from "./host";
+import type { HealReason } from "../pieces/reconcile";
 
 /** One source a transaction touched, as the ledger, the masks and the views hold it now. */
 export type TxSource = {
@@ -53,7 +54,8 @@ export type TxRecord =
       sources: TxSource[];
     }
   /** A real layout change (L7): the epoch now, and the loose pieces kept because they're held. */
-  | { tx: "epoch"; epoch: number; kept: ObjectId[] };
+  /** L7: a layout epoch. P3 A2: `shifted`, the kept pieces moved with their blocks; `reasons`, why the others were restored. */
+  | { tx: "epoch"; epoch: number; kept: ObjectId[]; shifted?: ObjectId[]; reasons?: Partial<Record<HealReason, number>> };
 
 /** Why matter went home: healed, a layout epoch, reclaimed at the cap, a dropped sheet, a source changed, or removed from the hands. */
 export type RestoreCause = "heal" | "epoch" | "cap" | "dropped" | "invalidated" | "removed";
