@@ -2,7 +2,7 @@
 // (L4–L6) by the wizard and by props, and the impulses they carry.
 import { type Body, type Contact, type Fixture } from "planck";
 import { closingSpeed, contactImpulse, impactPolicy, type ContactNormal } from "../contact.js";
-import { cohesionStrength, groupAttachment, shatterThreshold } from "../matter.js";
+import { bondCrackCarry, cohesionStrength, groupAttachment, shatterThreshold } from "../matter.js";
 import { planGraphImpact } from "../matter-graph.js";
 import { type Host, PREVIEW, ONE_WAY_TOLERANCE_PX, m, lerp, px, type Hit, MAX_HITS, HIT_REPEAT_STEPS, type PieceEvent, type StrikeRecord, type StrikeResult, type Geometry, type PropData, type AtomData, type PhysicsOptions, type FractureGate, type Pose, type Atom, type Compound, type Box2, type Prop } from "./host.js";
 
@@ -283,16 +283,24 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     const sides = ([-1, 1] as const).filter((dir) => (dir < 0 ? k > 0 : k < atoms.length - 1));
     for (const dir of sides) {
       let side = load / sides.length;
+      // Where the lever is measured from: the blow, then (a running crack) the last break.
+      let from = lx;
       for (let j = k + dir; j >= 0 && j < atoms.length; j += dir) {
         const b = dir > 0 ? j - 1 : j; // the boundary between atoms b and b + 1
         const left = atoms[b]!;
         const right = atoms[b + 1]!;
         const bx = (left.lx + left.w / 2 + right.lx - right.w / 2) / 2;
         // The lever: from the blow to the boundary, never under half its height (the boundary bends about its edge).
-        if (side * Math.max(Math.abs(bx - lx), Math.min(left.h, right.h) / 2) > cohesionStrength(left, right)) {
+        if (side * Math.max(Math.abs(bx - from), Math.min(left.h, right.h) / 2) > cohesionStrength(left, right)) {
           cuts.push(b);
           events.push({ kind: "cut", a: left.key, b: right.key });
-          break;
+          // A brittle material's crack runs on (P3 B1): `crackCarry` of the load goes past the
+          // break, levered from it. Without it (words) the first break on a side ends the crack.
+          const carry = bondCrackCarry(left, right);
+          if (carry <= 0) break;
+          side *= carry;
+          from = bx;
+          continue;
         }
         if (!attached[j]) continue;
         const rest = crack(j, side);

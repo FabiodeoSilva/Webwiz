@@ -1,13 +1,34 @@
-// P3: a simple HR or single horizontal border matching a scanner rule.
-// Three whole-line source spans, never guessed from an HTML tag alone.
+// P3 B1: a simple HR or single horizontal border matching a scanner rule, as a row of
+// whole-line source spans (RULE_MATERIAL), never guessed from an HTML tag alone.
 import { sourceOf, structuralPath } from "@webwiz/adapters";
+import { RULE_MATERIAL, type RuleMaterialName, type RuleMaterialSpec } from "@webwiz/content";
 import type { PageBox } from "@webwiz/render";
 import type { Platform } from "@webwiz/sim";
 import type { LiveWord } from "./pieces";
 import { sourceIntact, type RuleSourceRecord } from "./source";
 import { notePreview } from "./preview";
 
-const FRAGMENTS = 3;
+/** FNV-1a over a string, to [0, 1): stable per element, never random (rule 3's spirit outside sim). */
+const unit = (text: string): number => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d) >>> 0; h ^= h >>> 12;
+  return (h >>> 0) / 0x1_0000_0000;
+};
+/** B1: what a rule is made of, by its element (the same rule is always the same material), weighted. */
+export const ruleMaterialOf = (selector: string): { name: RuleMaterialName; spec: RuleMaterialSpec } => {
+  const all = Object.entries(RULE_MATERIAL.materials) as [RuleMaterialName, RuleMaterialSpec][];
+  let at = unit(`material:${selector}`) * all.reduce((s, [, m]) => s + m.weight, 0);
+  for (const [name, spec] of all) { if ((at -= spec.weight) < 0) return { name, spec }; }
+  const [name, spec] = all[all.length - 1]!;
+  return { name, spec };
+};
+/** B1: segment `i`'s weld strength, as a share of its material's: 1 ± flaw, by its place on the rule. */
+export const ruleFlawOf = (selector: string, i: number, flaw: number): number => 1 + flaw * (2 * unit(`flaw:${selector}:${i}`) - 1);
+
+/** B1: as many segments as the painted length gives, about `segmentPx` each, 2 to `maxSegments`. */
+export const ruleSegmentCount = (lengthPx: number): number =>
+  Math.min(RULE_MATERIAL.maxSegments, Math.max(2, Math.round(lengthPx / RULE_MATERIAL.segmentPx)));
 const SPAN_UNITS = 1_000_000;
 const opaque = (v: string) => /^rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)$/.test(v);
 const close = (a: number, b: number) => Math.abs(a - b) <= 0.25;
@@ -15,12 +36,13 @@ const close = (a: number, b: number) => Math.abs(a - b) <= 0.25;
 /** Pure geometry helper: anchored fractions, not offsets from the moving zone. */
 export const ruleSegments = (box: PageBox, zone: PageBox) => {
   // Reach any part of the line, then admit it whole or not at all. Each
-  // source owns stable thirds even when the line extends outside the zone.
+  // source owns stable fractions even when the line extends outside the zone.
   if (![box.x, box.y, box.w, box.h].every(Number.isFinite) || box.w < 12 || box.h <= 0 || box.x >= zone.x + zone.w || box.x + box.w <= zone.x ||
       box.y >= zone.y + zone.h || box.y + box.h <= zone.y) return [];
   const segments: { from: number; to: number; box: PageBox }[] = [];
-  for (let i = 0; i < FRAGMENTS; i++) {
-    const from = Math.round(i / FRAGMENTS * SPAN_UNITS), to = Math.round((i + 1) / FRAGMENTS * SPAN_UNITS);
+  const n = ruleSegmentCount(box.w);
+  for (let i = 0; i < n; i++) {
+    const from = Math.round(i / n * SPAN_UNITS), to = Math.round((i + 1) / n * SPAN_UNITS);
     const b = { x: box.x + box.w * from / SPAN_UNITS, y: box.y, w: box.w * (to - from) / SPAN_UNITS, h: box.h };
     segments.push({ from, to, box: b });
   }

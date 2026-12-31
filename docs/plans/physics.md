@@ -584,6 +584,30 @@ C2 needs the large-page targets measured on the reference machine. The lane make
 - **Sim.** `PropState.pocket`: the block whose pocket holds a Back piece, so the epoch knows what it rests on. Nothing else in sim changes.
 - **Counters.** `props.epochs.reasons` says why each piece was restored; `stale` counts loose pieces whose sources no longer check.
 
+## P3 B1: rules as matter (2026-12-31)
+
+- **What it is.** A horizontal rule (an `<hr>`, or one painted top or bottom border) is a row of segments along its painted length: about 24 px each, 2 to 16 (`RULE_MATERIAL` in content). The preview's three fixed thirds are gone.
+- **The laws, no rule code.** The segments are one group, as a word's letters (L3): the page holds the whole rule, and the segments weld to each other. It is progressive matter, so a blow that beats the attachment peels it, and the hinge rule (P2 B2) hangs it from the edge farthest from the blow. The sim has no rule branch.
+- **Thickness sets mass and strength.** Mass and attachment go by area. A weld goes by its segments' mass times their thickness, so it grows with the square of the thickness.
+- **Materials (owner, 2026-12-31: "very flexible, very brittle, break in three parts, break in two").** Each rule is made of one material, picked by a stable hash of its element, so the same rule is always the same material. The shares on a page go by `weight`:
+  - **Glass** (3): brittle. Its crack runs on, so a thin rule shatters into 5 to 8 uneven pieces.
+  - **Wood** (5): tough. It snaps in one or two places, so 2 to 4 pieces, and a thick one holds and hangs.
+  - **Wire** (2): flexible. It snaps at most once; from 2 px it comes off whole and hangs.
+- **Each material has three numbers:**
+  - `cohesionSpeed`: weld strength, on the run's bending scale (load × px of lever).
+  - `crackCarry`: brittleness, the share of the load that runs on past a break, levered from the break. This is a new, optional `MatterMaterial` field. Absent (words, every other kind) means 0, and the first break on a side ends the crack, as before.
+  - `flaw`: each weld is up to this share weaker or stronger, by a hash of its place on the rule, so breaks land where the rule is weak, not at equal parts.
+- **Calibrated on Jay's kick** (`apps/extension/test/rules-matter.test.ts`, through `measureRule` and `matterOf`):
+  - The materials come in their shares and never change for a given rule.
+  - On the same thin rule, glass makes more pieces than wood, and wire at most two.
+  - Glass's crack runs on; with `crackCarry` 0 it breaks once, next to the boot.
+  - Wood rules break in different places; without flaws they all break alike.
+  - For every material, a thicker rule makes no more pieces, and 4 px wire hangs whole.
+  - Without flaws, a mirrored kick mirrors the result.
+  - Planted: a crack that never runs on, 2 tests fail; no flaws, 1 fails; one material for every rule, 5 fail.
+- **Bending.** A flexible rule that hangs from its hinge is still one rigid body. A bend between segments needs a joint between bodies, which the laws don't have yet. That is the next step and needs its own ruling.
+- **Still preview.** Rules stay behind `__PHYSICS_PREVIEW__` until their mask passes the five-point proof, which is its own PR.
+
 ### #271: resting bullets and Jay's rest (as built, 2026-12-31, in group Q)
 
 - **A slow body is no bullet.** After each step a loose body slower than `hitSpeedMin` stops being a bullet (`restIslands`). Pressed into another body, a resting bullet got a time-of-impact event every step, and Planck 1.5's `setAwake(true)` resets the sleep timer even on an awake body, so it never slept. Sim test `rest-bullet.test.ts`: a letter under five words (6 high) sleeps within 2 s of coming to rest, with 170 timer resets in 5 s; keeping the bullet flag gives 635 resets, and the stack never comes to rest within 8 s.
