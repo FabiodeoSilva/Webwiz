@@ -57,11 +57,18 @@ P1 (#153) proved feasibility. Before any finer granularity, it must rest on thes
 ### L5. Strikes are occluded
 
 - A kick or thrown piece hits the **first** thing along its path from the hip (or the piece's previous position) to the contact: a solid, a prop or a live piece. Nothing is struck through something else.
+- *Clarified (architect, 2026-12-31): the landing shock.* L5 covers strikes: the path of a blow. It doesn't cover load carried by bonds. A very hard landing (above `craterDropPx`) sends part of its leftover energy **through the weave**: along the bonds of attached matter, from the landing point to the words bonded to it, and on to theirs.
+  - The share falls off with each bond step and with distance, inside `craterRadiusPx`, which grows with the energy and is capped.
+  - Each word breaks or holds on its own share.
+  - The shock never crosses empty space, and never reaches loose or held pieces, or another plane.
+  - It counts toward the per-step fracture budget and the drawn cap, and it is atomic (all or nothing).
 
 ### L6. Landings are judged before they resolve
 
 - A landing strike is evaluated **before** the controller snaps the wizard onto the surface. If the attachment breaks, he doesn't land: no landed event, no air-jump refill, no ground contact. The rest of his motion continues against the new geometry, with bounded retries, so he never tunnels through a surface below.
-- The 1,100 px/s fall cap stays; the strike uses the closing speed at contact, and the drop height is only a tuning proxy for it.
+- The 1,100 px/s fall cap stays for **his motion**. *Amended (architect, 2026-12-31):* the landing **strike** uses the fall's energy, √(2·g·fallMultiplier·drop), with the drop measured from where the fall began. The drop is capped at `strikeDropMaxPx` (4,000 px, in content), so energy stays bounded. Height matters all the way up. The energy watcher counts this as Jay's work.
+- *Amended (2026-12-31):* the judge strikes **every** word under his feet. The impulse is split by contact width, like his standing load (ADR-029 decision 5), so a lone word breaks sooner than one between neighbours. After a line breaks, what's left of the energy (the impulse minus what the broken bonds took) goes to the next line, until a line holds or the energy is spent, at most 3 lines a step. Letters come off where their L3 bonds take less than their share.
+- Walking and ordinary jumps never break anything. A jump's own fall stays under `hardLandingDropPx`.
 
 ### L7. Layout epochs
 
