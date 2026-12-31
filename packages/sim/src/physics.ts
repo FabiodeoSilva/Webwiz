@@ -31,6 +31,8 @@ import { installContact } from "./physics/contact.js";
 import { installBodies } from "./physics/bodies.js";
 import { installStructure } from "./physics/structure.js";
 import { installJay } from "./physics/jay.js";
+import { installJayBody } from "./physics/jay-body.js";
+export type { LooseJay } from "./physics/jay-body.js";
 import { installPlanes } from "./physics/planes.js";
 import { installBoot } from "./physics/boot.js";
 export type { Plane } from "./physics/planes.js";
@@ -56,6 +58,7 @@ export const createPhysics = (opts: PhysicsOptions & { glove?: (host: Host) => G
   installBodies(host, opts);
   installStructure(host, opts);
   installJay(host, opts);
+  installJayBody(host);
   installFields(host);
   installLoad(host);
   installHinges(host);
@@ -83,6 +86,14 @@ export const createPhysics = (opts: PhysicsOptions & { glove?: (host: Host) => G
     step: host.step,
     surfaces: host.surfaces,
     setJay: host.setJay,
+    /** Out of control (ADR-032 spike, preview): his body becomes a dynamic body; false if there's no room. */
+    launchJay: host.launchJay,
+    /** His out-of-control body now, or null in control. */
+    jayLoose: host.jayLoose,
+    /** Back in control: his dynamic body goes. */
+    landJay: host.landJay,
+    /** His out-of-control body's prop id (not one of the game's props), or null. */
+    jayLooseId: () => host.jayLooseId,
     /** The kick's boot for the next step, from the kick's state (ADR-031, ruling 3). */
     setKick: host.setKick,
     /** The boot's pose this step, or null outside the strike's steps. */

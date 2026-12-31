@@ -132,6 +132,7 @@ export const installJay = (host: Host, opts: PhysicsOptions): void => {
   /** Where his body is this step: the controller's box, moving at its velocity. Null removes him. */
   host.setJay = (b: JayBody | null): void => {
     if (!host.jayMatter) return;
+    if (b !== null && host.jayLooseId !== null) return; // out of control, his dynamic body is him (ADR-032)
     if (b === null) {
       if (host.jay) host.world.destroyBody(host.jay);
       host.jay = null;

@@ -4,7 +4,8 @@
 // (body creation order is part of determinism), after every module has installed.
 import type { DormancyOptions, DormantInfo, DormantIsland } from "./dormancy.js";
 import { World, type Body, type Contact, type Fixture, type Joint } from "planck";
-import type { ForceField, JayMatter, PiecePhysics, PropKind, PropPhysics } from "@webwiz/content";
+import type { ForceField, JayBodyTuning, JayMatter, PiecePhysics, PropKind, PropPhysics } from "@webwiz/content";
+import type { LooseJay } from "./jay-body.js";
 import type { Accel } from "../fields.js";
 import { SPEED_CAP_EM_S } from "@webwiz/protocol";
 import { type ContactNormal } from "../contact.js";
@@ -406,6 +407,12 @@ export type Host = {
   /** His contacts whose push was off this step because the row is held by stone (ruling 4). */
   jayBlocked: Set<Contact>;
   setJay: (b: JayBody | null) => void;
+  /** Out of control (ADR-032 spike): his dynamic body's prop id, or null in control. */
+  jayLooseId: number | null;
+  launchJay: (b: { x: number; y: number; w: number; h: number; vx: number; vy: number }, massKg: number, gravityScale: number, t: JayBodyTuning) => boolean;
+  jayLoose: () => LooseJay | null;
+  isLooseJayContact: (c: Contact) => boolean;
+  landJay: () => void;
   isJayContact: (c: Contact) => boolean;
   /** The kick's boot (ADR-031, ruling 3): a kinematic body in Play for the strike's steps only. */
   boot: Body | null;
@@ -558,7 +565,8 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
   host.world.on("pre-solve", (contact: Contact) => {
     if (host.isJayContact(contact)) return host.jayPreSolve(contact);
     if (host.isBootContact(contact)) return host.bootPreSolve(contact); // the boot meets loose matter as a body (ADR-031, ruling 3)
-    let top = host.onTop.get(contact);
+    // His out-of-control body is judged from where it is at every step (ADR-032 spike).
+    let top = host.jayLooseId !== null && host.isLooseJayContact(contact) ? undefined : host.onTop.get(contact);
     if (top === undefined) {
       const now = host.propOnTop(contact);
       if (now === null) return;
