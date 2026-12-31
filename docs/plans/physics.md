@@ -601,3 +601,21 @@ C2 needs the large-page targets measured on the reference machine. The lane make
   - Seed 5 passes the unchanged watcher, and 40 seeds pass unchanged, on group/q and on the stack merged with Q.
   - The audit's row against the wall (q3-combined, both directions) passes.
   - Planted: without the row check, seed 5 fails on the merged stack.
+
+## An overloaded hinge gives way (as built, 2026-12-31, the architect on #305)
+
+- **What broke.** back-forward:126 failed about half the time on P3 A with Q. A 252 px picture lay 3.04 px inside a hinged word, past Planck's position tolerance (3 linear slops, 0.48 px). The hinge held, under its strength (reaction 269 against 506). So the island's position check never passed, and the pile never slept.
+- **The law (option 1).** A hinged word comes off its hinge when another dynamic body overlaps it past that tolerance for `hingeYieldSteps` steps in a row (15, `LETTER_PIECE_PHYSICS`), while the hinge is either at its limit or carrying that load. Carrying it means a reaction over 1.1 times the word's own weight per step.
+  - It breaks by the normal break path: `unhook`, the cut event, no added impulse.
+  - Static matter never counts, and neither does a rope.
+  - Absent or 0: hinges never yield this way.
+- **Refused for now:** option 2 (P3 A2).
+- **Tests (`sim/test/hinge-yield.test.ts`, with the shipped tuning and a 0.3 rad stop for the shelf).**
+  - A heavy picture half on a shelf word yields 15 deep steps after its first one (exactly 14 steps after the one-step setting), by one cut, and the pile sleeps.
+  - Planted: with no yield, the same pile never sleeps in 1,500 steps.
+  - A light picture resting within tolerance keeps its hinge, even with a one-step setting.
+  - Mirrored, the same holds. The picture rests within 6 px of the mirror, since Planck is not mirror-exact.
+  - A word pressed about 3 px into a stone block at its limit keeps its hinge.
+  - Planted: dropping the dynamic-only check fails the stone case, and returning no yield fails the yield and mirror cases.
+  - back-forward:126 passes 10 of 10.
+- **Seen, not changed:** with a 0.05 rad stop, a lone shelf word can sit just past its stop, outside the joint's angular slop, and never sleep. The shipped stop is 170°, where a hanging word is never at it.
