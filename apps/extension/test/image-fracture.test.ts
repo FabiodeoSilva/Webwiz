@@ -121,7 +121,7 @@ describe("P4.2 image fracture", () => {
     for (let i=0;i<180;i++) props.step(wizard);
     expect(props.status()).toMatchObject({ holes: { open: 1 }, pieces: { loose: 4, healed: 0 } });
   });
-  it("only real capacity pressure reclaims an entire settled image cohort, and only if the demand can fit", () => {
+  it("a full view refuses a second image's break, and nothing heals to make room (P3 A3, ruling 2)", () => {
     const { props, wizard } = fixture(true, true);
     props.setDrawnCap(4);
     props.strike(kick);
@@ -140,15 +140,16 @@ describe("P4.2 image fracture", () => {
     props.readLiveZone();
     expect(props.strike({ ...nextKick, v: { x: 20, y: 0 } })).toMatchObject({ hit: "piece", loose: null });
     expect(props.status().props.map((p) => p.obj)).toEqual(original); // no fracture strength
-    props.setDrawnCap(3);
+    // Settled and idle, the first image's tiles still fill the view: the break is refused and they stay.
     expect(props.strike(nextKick)).toMatchObject({ hit: "piece", loose: null });
-    expect(props.status().props.map((p) => p.obj)).toEqual(original); // request impossible even after reclamation
-    props.setDrawnCap(4);
-    expect(props.strike(nextKick)).toMatchObject({ hit: "piece", loose: null });
-    expect(props.status()).toMatchObject({ props: [], holes: { open: 0 }, pieces: { healed: 4 } });
+    expect(props.status().props.map((p) => p.obj)).toEqual(original);
+    expect(props.status().pieces.healed).toBe(0);
+    // With room in the view, it breaks.
+    props.setDrawnCap(8);
     props.readLiveZone();
     expect(props.strike(nextKick)).toMatchObject({ hit: "piece" });
-    expect(props.status()).toMatchObject({ holes: { open: 1 }, pieces: { loose: 4 } });
+    expect(props.status().props.length).toBeGreaterThan(original.length);
+    expect(props.status().pieces.healed).toBe(0);
   });
   it("allows settled tiles to be grabbed and thrown locally, but not saved as whole images", () => {
     const { props, wizard, newLevel } = fixture();

@@ -52,12 +52,14 @@ export const STEP_S = 1 / 60;
  * Fracture admission limit (architect, ruling 3 on P1): a loose word reserves one
  * drawn slot even when several words share a physical body. Ordinary arrivals/grabs
  * retain their existing policy; they also count when admitting a fracture.
+ * P3 A3 ruling 2: 60, counted per view (the view plus one screen on each side): a dormant
+ * piece out there has released its elements and takes no slot until it is drawn again.
  */
-export const MAX_DRAWN_PROPS = 30;
+export const MAX_DRAWN_PROPS = 60;
 /**
  * ADR-030: dormant atoms the game keeps at most (the owner's decision, 2026-12-23: 2,000).
  * Past it the oldest dormant island goes home first. Dormant atoms still count as drawn,
- * so while MAX_DRAWN_PROPS is 30 (until B4) this cap can't be reached in play.
+ * except out of view, where they release their elements (P3 A3): this bounds the page total.
  */
 export const DORMANT_ATOM_CAP = 2000;
 
@@ -113,6 +115,8 @@ export type Prop = {
    * and on which plane. A piece drawn still or away, and still so, gets no work that frame.
    */
   drawnAs?: { still: boolean; away: boolean; plane: string };
+  /** P3 A3: dormant and out of view, its elements released; redrawn from its record on coming back. */
+  released?: boolean;
   /** B4's preview-body renderer: the whole body as one element, for these atoms (their keys, in order). */
   bodyView?: { keys: string; view: PropView } | null;
   /** Last requested tilt of a carried fixture shell, session-local. */
@@ -225,6 +229,10 @@ export type PropsStatus = {
   /** P3 A1: the page's matter record. */
   matterIndex: MatterIndexStatus;
   /** P3 A2: the epochs' reset reasons, and the pieces kept and moved with their blocks. */
+  /** P3 A3 ruling 2: dormant pieces out of view with no elements now, and releases since the summon. */
+  released: { now: number; total: number };
+  /** Room left now: drawn slots in this view, bodies, hole rects. */
+  room: { bodies: number; atoms: number; rects: number };
   epochs: { shifted: number; reasons: Partial<Record<HealReason, number>>; /** Loose pieces whose sources no longer check (they could never heal). */ stale: number };
   /** Matter transactions so far (#206): grants, publications, releases, restorations, layout epochs. */
   transactions: TxCounts;
@@ -340,6 +348,8 @@ export type Host = {
   dropBaked: (bodies: Iterable<number>) => void;
   /** B4: piece views moved since the summon. */
   pieceWrites: number;
+  /** P3 A3: times a dormant piece out of view released its elements. */
+  releases: number;
   /** B4: of those, writes to a body asleep in that frame and the one before (none, by design). */
   stillWrites: number;
   /** B4 variants: body elements built and islands painted since the summon. */
@@ -431,7 +441,6 @@ export type Host = {
   cohortOf: (p: Prop) => Prop[];
   restoreMatter: (requested: readonly Prop[], via?: RestoreCause) => void;
   healPiece: (p: Prop, via?: RestoreCause) => void;
-  reclaimFor: (wizard: Wizard, demand: { bodies: number; atoms: number; rects: number; }) => void;
   /** ADR-030: before the step, the live zone for dormancy; after it, the dormant cap. */
   dormancyBefore: (wizard: Wizard) => void;
   dormancyAfter: (wizard: Wizard) => void;
@@ -476,6 +485,7 @@ export const createHost = (o: PropsOptions): Host => {
   host.debrisStats = { submitted: 0, drawn: 0, offscreen: 0, backingPixels: 0, reallocations: 0 };
   host.lastDrawn = null;
   host.pieceWrites = 0;
+  host.releases = 0;
   host.baked = new Map();
   host.stillWrites = 0;
   host.viewBuilds = 0;
@@ -595,7 +605,7 @@ export const createHost = (o: PropsOptions): Host => {
   // answers. Compound bodies reserve one draw slot per visible atom.
   host.capacity = (reserveOrdinary = 0) => {
     let drawn = reserveOrdinary;
-    for (const p of host.props.values()) drawn += p.piece ? (p.atoms?.length ?? 0) : 1;
+    for (const p of host.props.values()) drawn += p.piece ? (p.released ? 0 : (p.atoms?.length ?? 0)) : 1;
     return {
       bodies: Math.min(host.drawnCap, o.physics.maxDynamicProps) - (host.physics?.propCount() ?? 0) - host.bodiless() - reserveOrdinary,
       atoms: host.drawnCap - drawn,

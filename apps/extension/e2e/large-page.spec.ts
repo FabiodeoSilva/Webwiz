@@ -49,13 +49,26 @@ for (const name of PAGES) {
 
     // 1. Heavy damage: a heading thrown into a paragraph, section after section, down the page.
     const all = await sections(page);
-    const picks = all.filter((_, i) => i % Math.max(1, Math.floor(all.length / THROWS)) === 0).slice(0, THROWS);
+    const picks = all.map((_, i) => i).filter((i) => i % Math.max(1, Math.floor(all.length / THROWS)) === 0).slice(0, THROWS);
     const done: Box[] = [];
     const skipped: unknown[] = [];
-    for (const s of picks) {
+    for (const i of picks) {
+      // Measured again here: the page's layout moves as its images load and as it is damaged.
+      const s = (await sections(page))[i] ?? all[i]!;
       await page.evaluate((y) => window.scrollTo(0, y - 300), s.heading.y);
-      const obj = await gameCall<string | null>(serviceWorker, url, "grabAt", s.heading);
-      const why = async (what: string) => { const st = await status(serviceWorker); skipped.push({ what, props: st.props.props.length, holes: st.props.holes.open, refused: st.props.holes.refused }); };
+      // Whatever he still holds from the round before goes first. Where there's no room to let go
+      // it stays in his hand (ruling 3), so he lets go at the top of the page, over open space.
+      const holding = async () => (await status(serviceWorker)).props.props.some((p) => p.phase === "carried");
+      if (await holding()) {
+        await gameCall(serviceWorker, url, "placeWizard", { x: s.para.x + 20, y: 20, hold: true });
+        await page.waitForTimeout(300);
+        await gameCall(serviceWorker, url, "dropCarried");
+        await expect.poll(holding, { timeout: 5000 }).toBe(false);
+      }
+      // The heading, else the paragraph's first word (a heading already holed or moved by the damage).
+      const obj = (await gameCall<string | null>(serviceWorker, url, "grabAt", s.heading))
+        ?? (await gameCall<string | null>(serviceWorker, url, "grabAt", { x: s.para.x + 12, y: s.para.y + 10 }));
+      const why = async (what: string) => { const st = await status(serviceWorker); skipped.push({ what, props: st.props.props.length, holes: st.props.holes.open, refused: st.props.holes.refused, room: st.props.room, phases: st.props.props.map((p) => p.phase).filter((p) => p !== "resting") }); };
       if (!obj) { await why("no-object"); continue; }
       const phase = async () => (await status(serviceWorker)).props.props.find((p) => p.obj === obj)?.phase;
       try { await expect.poll(phase, { timeout: 3000 }).toBe("carried"); } catch { await why(`not-carried:${await phase()}`); continue; }

@@ -594,6 +594,8 @@ export const createProps = (o: PropsOptions) => {
         maxCanvasAtoms: host.maxCanvasAtoms,
         maxBackingPixels: host.maxBackingPixels,
       },
+      room: host.capacity(),
+      released: { now: [...host.props.values()].filter((p) => p.released === true).length, total: host.releases },
       epochs: { shifted: host.epochShifted, reasons: { ...host.epochReasons }, stale: [...host.props.values()].filter((p) => p.piece && p.body !== null && (p.atoms ?? []).some((a) => a.word.unchanged?.() === false)).length },
       matterIndex: host.pieces?.indexStatus() ?? { words: 0, lines: 0, bytes: 0, complete: false, slices: 0, buildMs: 0, sliceMaxMs: 0 },
       pieces: host.pieces?.status() ?? { live: 0, loose: 0, freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, aborted: 0, epoch: 0, reads: 0, lastReadMs: 0, strikeReads: 0, strikeWords: 0, recordLines: 0, pageLines: 0 },

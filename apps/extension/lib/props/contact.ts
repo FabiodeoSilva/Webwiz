@@ -13,10 +13,8 @@ export const installContact = (host: Host, _o: PropsOptions): void => {
     const result = host.physics.strike(r, host.gate());
     const demand = host.physics.takeCapacityDemand();
     host.absorb();
-    if (demand && r.prop === undefined && result.hit === "piece" && result.loose === null) {
-      host.capacityRefusals++;
-      if (host.wizardAt) host.reclaimFor(host.wizardAt, demand);
-    }
+    // P3 A3 ruling 2: a full view refuses the break; nothing heals to make room.
+    if (demand && r.prop === undefined && result.hit === "piece" && result.loose === null) host.capacityRefusals++;
     // A solver release is provisional until the source and views publish.
     if (result.hit==="piece" && result.loose!==null && ![...host.props.values()].some(p=>p.body===result.loose)) return {...result,loose:null};
     return result;
