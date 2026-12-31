@@ -3,13 +3,29 @@
 // owner chose between after playtesting B2 (the boxed outline was jarring; the studies
 // are in the P2 record): an iridescent liquid round the word, fireflies, fireflies that
 // pool into the liquid, iridescent fire, a leaking drip, and all three iridescent ones on
-// one shared rim. It draws only while there is a target (and for its short fade after);
-// otherwise no frame runs. With reduced motion every look holds still. Nothing is read
-// from the page: the box comes in, pixels go out, never over the word itself.
+// one shared rim. Then eight more from a second round (owner, 2026-12-30; `cue-lift.ts`):
+// the word lifts with a finish on it, or one negative square lands in it. It draws only
+// while there is a target (and for its short fade after); otherwise no frame runs. With
+// reduced motion every look holds still. Nothing is read from the page here: the box (and
+// for a word its text and computed style, read by the caller after the frame) comes in,
+// pixels go out. The first six never draw over the word; the lift looks cover it with our
+// copy of its paper and draw our copy of it, lifted.
 
-export type CueBox = { x: number; y: number; w: number; h: number };
-export const CUE_STYLES = ["liquid", "all", "fireflies", "pool", "fire", "drip"] as const;
+import { createLift, type CueInk, type LiftLook } from "./cue-lift.js";
+import { RIBBON_LOOKS } from "./cue-ribbon.js";
+export type { CueInk } from "./cue-lift.js";
+
+/** The target's box (document px), and for a word its text and style, which the lift looks redraw. */
+export type CueBox = { x: number; y: number; w: number; h: number; ink?: CueInk };
+/**
+ * The looks, in the menu's order: the default first (the iridescent liquid, which the lab ships too), then the ribbons, eight from the second round of studies (seven
+ * where the word lifts, and one negative square), then the first round's six.
+ */
+export const CUE_STYLES = ["liquid", ...RIBBON_LOOKS, "glitter", "sparkle", "chromatic", "shine", "micro", "rgb", "loose", "negative", "all", "fireflies", "pool", "fire", "drip"] as const;
+const LIFT_LOOKS: ReadonlySet<string> = new Set<LiftLook>([...RIBBON_LOOKS, "glitter", "sparkle", "chromatic", "shine", "micro", "rgb", "loose", "negative"]);
 export type CueStyle = typeof CUE_STYLES[number];
+/** The default look: the iridescent liquid (owner, 2026-12-30; the group's ruling keeps it over the ribbon mix). */
+export const DEFAULT_CUE: CueStyle = "liquid";
 
 type Rgb = readonly [number, number, number];
 /** Thin-film colours: rose, violet, sky, mint, gold. */
@@ -152,11 +168,17 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
   el.className = "cue";
   el.setAttribute("aria-hidden", "true");
   el.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;display:none";
-  root.appendChild(el);
+  // Behind Jay (owner, 12-30): a lifted word and its ribbons never cover him. Both are positioned
+  // with no z-index, so the one earlier in the layer paints first.
+  const jay = root.querySelector?.(".wizard") ?? null;
+  if (jay) root.insertBefore(el, jay);
+  else root.appendChild(el);
   const ctx = el.getContext("2d");
   const field = createField(doc);
   const still = () => win.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-  let style: CueStyle = opts.style ?? "liquid";
+  let style: CueStyle = opts.style ?? DEFAULT_CUE;
+  const lift = createLift(doc);
+  let dpr = 1;
   let box: CueBox | null = null, last: CueBox | null = null, changedAt = 0;
   let raf = 0, prev = 0, alpha = 0;
   /** The page's frame gap, smoothed; whether it is loaded; frames since the last draw; a change to draw. */
@@ -185,7 +207,7 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
   let sparks: Spark[] = [], drops: Drop[] = [];
   let spawn = 0, nextDrop = 0, pool = 0, settledAt = Infinity, placed = false;
 
-  const reset = () => { placed = false; rim = []; sparks = []; drops = []; blobs = []; flies = []; pool = 0; settledAt = Infinity; };
+  const reset = () => { lift.reset(); placed = false; rim = []; sparks = []; drops = []; blobs = []; flies = []; pool = 0; settledAt = Infinity; };
   const place = (b: CueBox) => {
     const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
     for (const p of [...blobs, ...flies]) { p.x = cx; p.y = cy; p.vx = p.vy = 0; }
@@ -322,6 +344,10 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     const parts: Part[] = [];
     const moving = t - changedAt < 120;
     const sz = sizeOf(b), grid = Math.max(1, Math.min(2.6, sz * 0.85));
+    if (LIFT_LOOKS.has(style)) {
+      lift(ctx, t, b, (t - changedAt) / 700, style as LiftLook, quiet, dpr);
+      return;
+    }
     switch (style) {
       case "liquid":
         pool = 1;
@@ -386,6 +412,9 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     for (const p of [...blobs, ...flies, ...rim]) if (placed && Number.isFinite(p.x)) { x0 = Math.min(x0, p.x - m); y0 = Math.min(y0, p.y - m); x1 = Math.max(x1, p.x + m); y1 = Math.max(y1, p.y + m); }
     for (const s of sparks) { x0 = Math.min(x0, s.x - m / 2); y0 = Math.min(y0, s.y - m / 2); x1 = Math.max(x1, s.x + m / 2); }
     for (const d of drops) { x0 = Math.min(x0, d.x - m / 2); x1 = Math.max(x1, d.x + m / 2); y1 = Math.max(y1, d.y + m / 2); }
+    // The ribbon flies between targets: where it drew last frame, with room for this frame's move.
+    const rb = LIFT_LOOKS.has(style) ? lift.bounds() : null;
+    if (rb) { x0 = Math.min(x0, rb.x0 - 40); y0 = Math.min(y0, rb.y0 - 40); x1 = Math.max(x1, rb.x1 + 40); y1 = Math.max(y1, rb.y1 + 40); }
     return { x: Math.floor(x0), y: Math.floor(y0), w: Math.ceil(x1 - x0), h: Math.ceil(y1 - y0) };
   };
 
@@ -412,7 +441,8 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     const b = box ?? last;
     if (!b || alpha < 0.02) { el.style.display = "none"; prev = 0; seen = 0; if (!box) reset(); return; }
     if (!placed) place(b);
-    const r = region(b), dpr = Math.min(2, win.devicePixelRatio || 1);
+    const r = region(b);
+    dpr = Math.min(2, win.devicePixelRatio || 1);
     const W = Math.ceil(r.w * dpr), H = Math.ceil(r.h * dpr);
     if (el.width !== W || el.height !== H) { el.width = W; el.height = H; el.style.width = `${r.w}px`; el.style.height = `${r.h}px`; }
     el.style.transform = `translate(${r.x}px, ${r.y}px)`;
@@ -429,7 +459,9 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
 
   return {
     show(next) {
-      const same = (a: CueBox | null, c: CueBox | null) => !!a && !!c && Math.abs(a.x - c.x) < 1 && Math.abs(a.y - c.y) < 1 && Math.abs(a.w - c.w) < 1 && Math.abs(a.h - c.h) < 1;
+      // The same box with other ink (another word in the same place) is a new target: the lift looks redraw its text.
+      const inkSame = (a: CueBox, c: CueBox) => a.ink === c.ink || (!!a.ink && !!c.ink && a.ink.text === c.ink.text && a.ink.font === c.ink.font && a.ink.color === c.ink.color && a.ink.paper === c.ink.paper);
+      const same = (a: CueBox | null, c: CueBox | null) => !!a && !!c && Math.abs(a.x - c.x) < 1 && Math.abs(a.y - c.y) < 1 && Math.abs(a.w - c.w) < 1 && Math.abs(a.h - c.h) < 1 && inkSame(a, c);
       if (same(next, box) || (!next && !box)) return;
       if (next) {
         if (!same(next, last)) { changedAt = win.performance.now() - lostMs; settledAt = Infinity; spawn = 0; }

@@ -99,6 +99,8 @@ export type Tuning = {
 /** Values for S1 (wizard 54 × 44 px per Section 5.7: his feet under a 220 px drawing, the owner's M3 ruling); round 1's rulings: fall gravity × 1.7, top speed about +30% after a 0.4 s run-up. */
 /** The one support angle (the ruling on ADR-029, decision 5), degrees: controller and contract. */
 export const MAX_SLOPE_DEG = 50;
+/** Text runs at least this tall, px, stand on their ink, not the font's box (extension doc, Section 5.5, amended): headings and display text. */
+export const INK_TRIM_MIN_PX = 24;
 
 export const DEFAULT_TUNING: Tuning = {
   maxSlopeDeg: MAX_SLOPE_DEG,

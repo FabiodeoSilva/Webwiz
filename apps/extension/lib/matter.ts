@@ -5,7 +5,7 @@
 import { IMAGE_MATERIAL, SURFACE_AREA_FLOOR_PX2, type PiecePhysics, type PropPhysics } from "@webwiz/content";
 import { defaultMatterMaterial, progressiveMatter, type MatterAssembly, type NewAtom } from "@webwiz/sim";
 import { paintBonds } from "./paint-pieces";
-import type { LiveWord } from "./pieces";
+import { bodyBox, type LiveWord } from "./pieces";
 import { isImageSource, isPaintSource, isRuleSource } from "./source";
 
 export const matterOf = (words: readonly LiveWord[], physics: PropPhysics, tuning: PiecePhysics): { atoms: NewAtom[]; assembly: MatterAssembly } => {
@@ -21,8 +21,8 @@ export const matterOf = (words: readonly LiveWord[], physics: PropPhysics, tunin
       : first && isPaintSource(first)
         ? { fracture: { mode: "shatter", count: first.count, threshold: first.layer === "background" && !first.stroke ? { basis: "total-mass", speed: IMAGE_MATERIAL.fractureSpeed } : { basis: "contact-attachment" } }, propKind: "word", bonds: paintBonds(words) }
         : progressiveMatter();
-  const atoms = words.map((w): NewAtom => ({
-    key: w.key, sourceSpan: w.interval, x: w.box.x + w.box.w / 2, y: w.box.y + w.box.h / 2, w: w.box.w, h: w.box.h,
+  const atoms = words.map((w): NewAtom => { const b = bodyBox(w); return {
+    key: w.key, sourceSpan: w.interval, x: b.x + b.w / 2, y: b.y + b.h / 2, w: b.w, h: b.h,
     material: !__PHYSICS_PREVIEW__ ? base : isRuleSource(w.source)
       ? { ...base, attachmentFloorKg: perPx * w.box.h, bondFloorKg: 0 }
       : isPaintSource(w.source) && (w.source.layer !== "background" || w.source.stroke)
@@ -33,6 +33,6 @@ export const matterOf = (words: readonly LiveWord[], physics: PropPhysics, tunin
     ...(w.sourceSolid !== undefined ? { sourceSolid: w.sourceSolid } : {}),
     // A letter's word (B1): the page holds the word, and its letters hold to each other (L3).
     ...(w.group !== undefined && !isRuleSource(w.source) && !isImageSource(w.source) && !isPaintSource(w.source) ? { group: w.group } : {}),
-  }));
+  }; });
   return { atoms, assembly };
 };

@@ -459,3 +459,27 @@ test("at the cap, a piece holding up a prop he stands on stays loose (support fr
   expect(after.props.props.some((p) => p.obj === second.obj)).toBe(true);
   expect(after.props.pieces.healed).toBe(0);
 });
+
+test("grab reach: a loose word resting beside him is outlined, and E takes it (owner's playtest, 12-30)", async ({ context, serviceWorker }, info) => {
+  test.skip(info.project.name === "timing");
+  test.setTimeout(120_000);
+  const page = await context.newPage();
+  await summon(page, serviceWorker);
+  const { obj, hole } = await oneRestingPiece(page, serviceWorker);
+  // Away from its hole, on the line above, so the page's own words are all around him.
+  const away = hole.x + 160;
+  expect(await gameCall(serviceWorker, TOASTER, "placePropAt", { obj, x: away, y: hole.y - 8 })).toBe(true);
+  await expect.poll(async () => (await status(serviceWorker)).props.props.find((p) => p.obj === obj)?.phase, { timeout: 15_000 }).toBe("resting");
+  const rested = (await status(serviceWorker)).props.props.find((p) => p.obj === obj)!;
+  // He stands 30 px from it on the line below, facing it: the page's words overlap his drawn body.
+  await gameCall(serviceWorker, TOASTER, "placeWizard", { x: rested.at!.x - rested.size.w / 2 - WIZARD.w - 30, y: hole.y + hole.h - WIZARD.h + 40 });
+  await expect.poll(async () => (await status(serviceWorker)).wizard.ground, { timeout: 5000 }).not.toBeNull();
+  await expect.poll(async () => {
+    const s = await status(serviceWorker);
+    const o = s.targeting.outline;
+    const p = s.props.props.find((q) => q.obj === obj);
+    return o !== null && p?.at != null && Math.abs(o.box.x + o.box.w / 2 - p.at.x) < 2 && Math.abs(o.box.y + o.box.h / 2 - p.at.y) < 2;
+  }, { timeout: 5000 }).toBe(true);
+  await page.keyboard.press("KeyE");
+  await expect.poll(async () => (await status(serviceWorker)).props.props.find((p) => p.obj === obj)?.phase, { timeout: 5000 }).toBe("carried");
+});

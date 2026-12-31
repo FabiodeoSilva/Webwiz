@@ -3,7 +3,7 @@
 import { bakeIsland, planDebrisSurface, createPieceView, createPropView, pieceRuns, type PageBox, type DebrisAtom, type DebrisViewport, type PieceAtom } from "@webwiz/render";
 import { publishBody, publishCohorts } from "../fracture";
 import { commitDebrisPaint, rasterDebris } from "../debris-routing";
-import type { LiveWord } from "../pieces";
+import { inkOffset, type LiveWord } from "../pieces";
 import { pieceObj } from "../ledger";
 import { isImageSource, isPaintSource, isRuleSource, isSurfaceSource } from "../source";
 import { itemLook, type Prop, type PropsOptions, type Host } from "./host";
@@ -303,7 +303,9 @@ export const installPublication = (host: Host, o: PropsOptions): void => {
           if (!pose) continue; // unchanged legacy DOM path
         }
         seen.add(a.word.key);
-        const x = pose.x + at.x - s.x, y = pose.y + at.y - s.y;
+        // A word trimmed to its ink (Section 5.5, amended) is drawn whole: its box hangs off its body by the trim.
+        const off = inkOffset(a.word);
+        const x = pose.x + at.x - s.x - off * Math.sin(pose.angle), y = pose.y + at.y - s.y + off * Math.cos(pose.angle);
         const snapshot = a.word.snapshot;
         const command: DebrisAtom | null = surface && snapshot.style && snapshot.text ? {
           id: a.word.key, x, y, angle: pose.angle, w: a.word.box.w, h: a.word.box.h,

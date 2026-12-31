@@ -2,8 +2,8 @@
 // operations they all use. Each module (admission, carry, publication, retirement) installs
 // its operations on the host; every call between them goes through it, so moving code
 // between modules never changes what runs.
-import { blockExtents, createClassifier, graphemeStarts, readPage, type BlockExtents, type GrabTarget, type Reading, type TextStyle } from "@webwiz/adapters";
-import { DEFAULT_JAY_MATTER, MAX_SLOPE_DEG, PLANE_LOOK, type GrabGranularity, type JayMatter, type PiecePhysics, type PropPhysics } from "@webwiz/content";
+import { blockExtents, createClassifier, createInk, domInk, graphemeStarts, readPage, type BlockExtents, type GrabTarget, type Reading, type TextStyle } from "@webwiz/adapters";
+import { DEFAULT_JAY_MATTER, INK_TRIM_MIN_PX, MAX_SLOPE_DEG, PLANE_LOOK, type GrabGranularity, type JayMatter, type PiecePhysics, type PropPhysics } from "@webwiz/content";
 import { type BlockRef, blockRef, codePointStart, seededRng, type Anchor, type GrabGranted, type Heal, type Item, type ObjectId, type PageRef, type PropSnapshot, type Res, type Rest, type RoomAuthority, type SavedSource, type Settle, type Throw as ThrowMsg } from "@webwiz/protocol";
 import { type BakedIsland, createDebrisRenderer, createPlaneStage, type DocumentLayer, type PlaneStage, type PageBox, type PageLook, type PropLook, type PropView, type DebrisStats, type DebrisViewport } from "@webwiz/render";
 import { DEFAULT_DORMANCY, createPhysics, gravityField, installGlove, type ClassifierRule, type Plane, type FractureGate, type Hit, type Hitter, type Level, type Physics, type Platform, type PropSurface, type Solid, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
@@ -198,6 +198,8 @@ export type PropsStatus = {
     /** The lab's hinge instrument (physics preview only; null in a p1 build): how far it has turned from where it first hung, and how far its hinge lets it, rad. */
     swing: number | null;
     hingeLimit: number | null;
+    /** Its hinge's pivot, document px (the same instrument; dormant, from its record). */
+    pivot: { x: number; y: number } | null;
   }[];
   /**
    * The lab's frame profile (physics preview only; null in a p1 build): the solver's bodies awake and
@@ -500,6 +502,8 @@ export const createHost = (o: PropsOptions): Host => {
         taken: (box) => host.taken(box),
         ledger: host.ledger,
         snapshot: (t, r) => host.snapshotOf(t, r),
+        // Big words are matter only where their letters are (Section 5.5, amended).
+        ...((m) => (m ? { ink: createInk(m, { minPx: INK_TRIM_MIN_PX }) } : {}))(domInk(o.win)),
       })
     : null;
   /** A hole opened or closed: the zone is read again. */

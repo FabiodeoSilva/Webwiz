@@ -99,9 +99,11 @@ describe("throwing and putting down (Heavy E)", () => {
     const all = new Map([["heavy", r.value()]]);
     expect(decodeReadings(encodeReadings(all)).get("heavy")).toMatchObject({ carryKg: 88 });
     expect(decodeTargets(encodeTargets(all)).get("heavy")!["rock"]).toMatchObject({ hitFreed: 3 });
-    const older = encodeReadings(all).split("_").slice(0, -3).join("_"); // a URL with the push readings: no carry fields
+    const older = encodeReadings(all).split("_").slice(0, -7).join("_"); // a URL with the push readings: no carry fields
     expect(decodeReadings(older).get("heavy")).toMatchObject({ carryKg: null, carrySpeed: 0 });
-    const part4 = encodeReadings(all).split("_").slice(0, -5).join("_"); // a part-4 URL: no push or carry fields
+    const heavy = encodeReadings(all).split("_").slice(0, -4).join("_"); // a Heavy E URL: no hanging fields
+    expect(decodeReadings(heavy).get("heavy")).toMatchObject({ carryKg: 88, hangPivot: null });
+    const part4 = encodeReadings(all).split("_").slice(0, -9).join("_"); // a part-4 URL: no push or carry fields
     expect(decodeReadings(part4).get("heavy")).toMatchObject({ carryKg: null, pushSpeed: null });
     expect(decodeTargets("heavy.rock:5~6~1~1~~").get("heavy")!["rock"]).toMatchObject({ moved: 5, hitFreed: null });
   });

@@ -9,7 +9,7 @@ import { LETTER_PIECE_PHYSICS } from "@webwiz/content";
 import type { Group, Rule } from "./lab-verdict";
 export type ReadingId = "topSpeed" | "jump" | "airJump" | "fall" | "landing" | "pieceSpeed" | "freed" | "refused" | "fpsLow"
   | "crouchH" | "wallSlide" | "wallKick" | "hang" | "swing" | "settle" | "unhooked" | "landingFreed" | "moved" | "scripts"
-  | "dropFreed" | "strained" | "pieces" | "split" | "pushSpeed" | "pushJitter" | "carrySpeed" | "carryJump" | "hitFreed";
+  | "dropFreed" | "strained" | "pieces" | "split" | "pushSpeed" | "pushJitter" | "carrySpeed" | "carryJump" | "hitFreed" | "hangDormant" | "hangWake";
 /** The values a check's own text quotes from the settings in use ($1, $2…): what the game should do. */
 export type ExpectId = "walk" | "run" | "ramp" | "sprint" | "jump" | "jump2" | "hingeLimit";
 /** One check (owner, 2026-12-27: measured, with its pass mark): the readings it shows, the settings
@@ -45,7 +45,9 @@ export const ALL_CHAMBERS = [
   { id:"text", title:"labTextTitle", checks:[{ readings:["freed","scripts"], rule:{ kind:"letters" } }, { readings:["scripts"], rule:{ kind:"whole" } },
     { readings:["pieceSpeed"], of:LARGE_LETTERS, rule:{ kind:"less", of:LARGE_LETTERS, than:SMALL_LETTERS } }] },
   { id:"hinges", title:"labHingesTitle", checks:[{ readings:["swing"] }, { readings:["settle"] }, { readings:["unhooked"], rule:{ kind:"atLeast", reading:"unhooked", value:1 } },
-    { readings:["swing"], quotes:["hingeLimit"], rule:{ kind:"atMost", reading:"swing", expect:"hingeLimit" } }] },
+    { readings:["swing"], quotes:["hingeLimit"], rule:{ kind:"atMost", reading:"swing", expect:"hingeLimit" } },
+    // ADR-030, amended 2026-12-29: left alone, a hanging word goes dormant and still hangs when he comes back.
+    { readings:["hangDormant", "hangWake"] }] },
   { id:"letgo", title:"labLetGoTitle", checks:[{}, { readings:["dropFreed"], rule:{ kind:"zero", reading:"dropFreed" } }] },
   { id:"impact", title:"labImpactTitle", checks:[{ readings:["fall","landing","landingFreed"], question:true }, { readings:["pieces"], of:BLOCK, rule:{ kind:"intact", of:BLOCK } }] },
   { id:"strain", title:"labStrainTitle", checks:[{}, { readings:["strained","moved"], of:STONE_TARGET, rule:{ kind:"still", of:STONE_TARGET, within:8 } }, {},

@@ -537,6 +537,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       now: () => win.performance.now(),
       preview: (x, y, grain) => props.preview(x, y, grain),
       pointerInRing: () => reach.inRing(),
+      looseNear: (body, r) => props.looseNear(body, r),
     });
     disposables.add(() => targeting.dispose());
     // M3 combat prototype: bugs, spiders and hearts (at most 5 bugs and 4 spiders: the tuning's bugMax and spiderMax ranges).

@@ -8,7 +8,7 @@
 //
 // Breakage (cracked attachments, cut boundaries) lasts while the layout does: a new
 // epoch (a real layout change, L7) drops it and the zone is read again, its words whole.
-import { REST_BLOCK_BASE, elementOf, langOf, textPieces, type GrabTarget, type Reading } from "@webwiz/adapters";
+import { REST_BLOCK_BASE, elementOf, langOf, textPieces, type GrabTarget, type Ink, type InkTrim, type Reading } from "@webwiz/adapters";
 import { DEFAULT_PROP_PHYSICS, type PiecePhysics, type PropPhysics } from "@webwiz/content";
 import type { Anchor, BlockRef, PropSnapshot } from "@webwiz/protocol";
 import { validHoleRect, type PageBox } from "@webwiz/render";
@@ -48,13 +48,26 @@ export type PiecesOptions = {
   ledger: Ledger;
   /** A word's look, as a grab would snapshot it (reads computed style: in the task after the frame). */
   snapshot(target: GrabTarget, reading: Reading): PropSnapshot | null;
+  /** Big text's ink (Section 5.5, amended): words and letters at least its minPx tall are trimmed to it. */
+  ink?: Ink;
 };
+
+/** A word's body: its box, trimmed to its ink when it was (Section 5.5, amended). */
+export const bodyBox = (w: Pick<LiveWord, "box" | "ink">): PageBox =>
+  w.ink ? { x: w.box.x, y: w.box.y + w.ink.top, w: w.box.w, h: Math.max(1, w.box.h - w.ink.top - w.ink.bottom) } : w.box;
+/** Where its drawing sits from its body's centre, px down: what the trim took off the top less the bottom, halved. */
+export const inkOffset = (w: Pick<LiveWord, "ink">): number => (w.ink ? (w.ink.bottom - w.ink.top) / 2 : 0);
 
 /** A live word: everything it needs to leave the page without reading layout. */
 export type LiveWord = LiveAtom & {
   anchor: Anchor;
   /** Its ink box on its line, document px. */
   box: PageBox;
+  /**
+   * How far its body comes in from `box` at the top and the bottom, px (Section 5.5, amended:
+   * big text is matter only where its letters are). Absent: the body is `box`.
+   */
+  ink?: InkTrim;
   /** Its characters on the page, and their rects (document px): its hole. */
   ranges: Range[];
   rects: HoleRect[];
@@ -112,6 +125,18 @@ export const createPieces = (o: PiecesOptions) => {
   /** Each word's letters as measured, by word and scroll, for this layout generation (B1). */
   const letterCache = new Map<string, LiveWord[] | null>();
   let letterGeneration = -1;
+  /**
+   * Each word's trim as first read this epoch (followup triage, ruling 4): its mass is fixed when it is
+   * admitted, so a font that loads later reweighs nothing until the page really reflows.
+   */
+  const inkOfWord = new Map<string, InkTrim | null>();
+  const wordInk = (key: string, read: () => InkTrim | null): InkTrim | null => {
+    const known = inkOfWord.get(key);
+    if (known !== undefined) return known;
+    const t = read();
+    inkOfWord.set(key, t);
+    return t;
+  };
   let lettersPending = false;
   const counts = { freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, aborted: 0, epoch: 0, reads: 0, lastReadMs: 0 };
   const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
@@ -205,12 +230,14 @@ export const createPieces = (o: PiecesOptions) => {
         if (b.x < z.x || b.x + b.w > z.x + z.w || b.y < z.y || b.y + b.h > z.y + z.h || (!o.letters && o.taken(b))) continue;
         const holder = parts[0]!.node.parentElement;
         if (!holder) continue;
-        const target: GrabTarget = { kind: "word", el: holder, box: b, anchor, text: block.text.slice(word.start, word.end), word: { start: word.start, end: word.end } };
+        const text = block.text.slice(word.start, word.end);
+        const ink = o.ink ? wordInk(key, () => o.ink!.trim(holder, text, b.h)) : null;
+        const target: GrabTarget = { kind: "word", el: holder, box: b, anchor, text, word: { start: word.start, end: word.end } };
         const snapshot = o.snapshot(target, reading);
         if (!snapshot) continue;
         const source = recordSource(ranges, generation);
         const unchanged = () => sourceIntact(source, generation); // DOM only, no layout read
-        out.set(key, { key, interval, unchanged, anchor, box: b, ranges, rects, snapshot, line: p.id, source, ...(p.source !== undefined ? { textSource: p.source } : {}) });
+        out.set(key, { key, interval, unchanged, anchor, box: b, ...(ink ? { ink } : {}), ranges, rects, snapshot, line: p.id, source, ...(p.source !== undefined ? { textSource: p.source } : {}) });
       }
     }
     const d = (t: LiveWord) => Math.hypot(t.box.x + t.box.w / 2 - c.x, t.box.y + t.box.h / 2 - c.y);
@@ -243,6 +270,7 @@ export const createPieces = (o: PiecesOptions) => {
       lettersPending = false;
       const plannedLive = new Map<string, LiveWord>();
       physics.activateMatter((activation) => {
+        o.ink?.reset(); // the run cap is per read of the zone
         const words = wordsIn(level, w).slice(0, o.tuning.maxPieces);
         const wanted: LiveWord[] = [];
         const containedWords = new Set<string>();
@@ -255,7 +283,13 @@ export const createPieces = (o: PiecesOptions) => {
           const key = `${word.key}@${sx},${sy}`;
           const cached = letterCache.get(key);
           if (cached !== undefined) return cached;
-          const atoms = letterAtoms(word, gen, sx, sy, budget);
+          const found = letterAtoms(word, gen, sx, sy, budget);
+          // Each letter on its own ink: an "o" is lower than the "S" before it.
+          const atoms = Array.isArray(found) ? found.map(({ ink: _whole, ...a }) => {
+            const el = a.ranges[0]?.startContainer.parentElement;
+            const ink = el && a.snapshot.text && o.ink ? wordInk(a.key, () => o.ink!.trim(el, a.snapshot.text!, a.box.h)) : null;
+            return ink ? { ...a, ink } : a;
+          }) : found;
           if (atoms === "later") { lettersPending = true; return null; }
           letterCache.set(key, atoms);
           return atoms;
@@ -415,6 +449,7 @@ export const createPieces = (o: PiecesOptions) => {
       cutPairs.clear();
       wordsOfBlock.clear();
       wordsReading = null;
+      inkOfWord.clear();
       readAt = null;
       dirty = true;
       counts.epoch++;

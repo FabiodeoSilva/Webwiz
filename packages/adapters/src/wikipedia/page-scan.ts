@@ -8,6 +8,7 @@
 // is placed): they are handed over then, once, with its drawn rules, through
 // takeNewSolids and takeNew; its lines follow block by block through takeNew.
 import type { LevelInput, PlatformInput, SolidInput } from "@webwiz/sim";
+import type { Ink } from "./ink.js";
 import { createScanner, type Scanner, type ScannerOptions } from "./layout.js";
 
 /** The first blockId of the rest of the page: far above any article's block count. */
@@ -23,11 +24,14 @@ export type PageScanner = Scanner & {
 export type PageScannerOptions = ScannerOptions & {
   /** The page's body; null scans the article alone. */
   body: Element | null;
+  /** Big text on its ink (Section 5.5, amended): one measure for the article and one for the rest, each with its own run cap. */
+  makeInk?: () => Ink;
 };
 
 export const createPageScanner = (o: PageScannerOptions): PageScanner => {
-  const article = createScanner(o);
-  const rest = o.body && o.body !== o.root && o.body.contains(o.root) ? createScanner({ ...o, root: o.body, skip: o.root, blockBase: REST_BLOCK_BASE, visibleOnly: true }) : null;
+  const inked = (): Pick<ScannerOptions, "ink"> => { const ink = o.makeInk?.(); return ink ? { ink } : {}; };
+  const article = createScanner({ ...o, ...inked() });
+  const rest = o.body && o.body !== o.root && o.body.contains(o.root) ? createScanner({ ...o, ...inked(), root: o.body, skip: o.root, blockBase: REST_BLOCK_BASE, visibleOnly: true }) : null;
   let articleDone = false;
   let restDone = rest === null;
   /** The rest's solids and rules handed over (its boxes pass ended). */

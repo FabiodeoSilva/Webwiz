@@ -22,10 +22,11 @@ import { scriptOf } from "./script";
 import { graphemeStarts, previewAt, type Reading } from "@webwiz/adapters";
 import { ABILITIES, type GrabGranularity, type JayMatter, type PiecePhysics } from "@webwiz/content";
 import type { Item, ObjectId } from "@webwiz/protocol";
-import type { PageBox, PageLook, PropLook, DebrisViewport, StrainMark, DrawPlane } from "@webwiz/render";
+import type { OutlineBox, PageBox, PageLook, PropLook, DebrisViewport, StrainMark, DrawPlane } from "@webwiz/render";
 import { DEFAULT_DORMANCY, type Hit, type Hitter, type JayBody, type JayContact, type JayLoad, type Level, type Melee, type PropSurface, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
 import { healOnEpoch } from "./piece-heal";
 import { previewModules } from "./preview";
+import { inkOf } from "./cue-ink";
 import { REACH_PX, type Press, itemLook, type PropsStatus, type LinkProp, type PropsOptions, TOO_HEAVY, createHost, PIECE_RENDERERS, type PieceRenderer } from "./props/host";
 
 import { installAdmission } from "./props/admission";
@@ -49,7 +50,7 @@ export const createProps = (o: PropsOptions) => {
   const gloveHand = import.meta.env.MODE === "playtest" && o.gloveRoom ? installGloveHand(host, o, o.gloveRoom) : null;
   /** Counts layout changes (a new level, a page change that can move words, a text change): see `preview`. */
   let layoutEpoch = 0;
-  let previewMemo: { key: string; reading: Reading; box: PageBox | null } | null = null;
+  let previewMemo: { key: string; reading: Reading; box: OutlineBox | null } | null = null;
   return {
     /** End-to-end builds only: puts a loose prop at a document point, at rest's start (falling from there). */
     placePropAt(obj: ObjectId, x: number, y: number): boolean {
@@ -370,10 +371,33 @@ export const createProps = (o: PropsOptions) => {
       return { obj: p.obj, href: p.snapshot.href ?? null, text: p.snapshot.text ?? "", box: { x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h } };
     },
     /**
+     * The loose prop nearest `body` that a grab could take, within `reachPx` of it, and its box
+     * (owner's playtest, 12-30: a word on a prop beside him, or on top of a big heading, is in
+     * reach while he jumps). Only what `restingAt` would take: resting, or slow in a fixture. No layout.
+     */
+    looseNear(body: PageBox, reachPx: number): { box: PageBox; gap: number } | null {
+      if (host.disposed || !host.physics) return null;
+      const physics = host.physics;
+      const near = new Set(host.geometry.bodiesIn({ x: body.x - reachPx, y: body.y - reachPx, w: body.w + 2 * reachPx, h: body.h + 2 * reachPx }));
+      let best: { box: PageBox; gap: number } | null = null;
+      for (const p of host.props.values()) {
+        if (p.body === null || !near.has(p.body) || p.gloved) continue;
+        if (p.phase !== "resting" && !(p.phase === "flying" && physics.fixtureBody(p.body))) continue;
+        const s = physics.prop(p.body);
+        if (p.phase === "flying" && Math.hypot(s.vx, s.vy) > 180) continue;
+        const box = { x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h };
+        const dx = Math.max(0, box.x - (body.x + body.w), body.x - (box.x + box.w));
+        const dy = Math.max(0, box.y - (body.y + body.h), body.y - (box.y + box.h));
+        const gap = Math.hypot(dx, dy);
+        if (gap <= reachPx && (!best || gap < best.gap)) best = { box, gap };
+      }
+      return best;
+    },
+    /**
      * What a grab at a document point would take, without taking it: its box, for the
      * outline (ADR-024, decision 2). Reads layout: in the task after the frame only.
      */
-    preview(x: number, y: number, grain: GrabGranularity): PageBox | null {
+    preview(x: number, y: number, grain: GrabGranularity): OutlineBox | null {
       if (host.disposed || !ABILITIES.wizard.grabs.includes(grain)) return null;
       const again = host.restingAt(x, y);
       if (again && host.physics && again.body !== null) {
@@ -388,7 +412,9 @@ export const createProps = (o: PropsOptions) => {
       const key = `${x}|${y}|${grain}|${host.holes.revision()}|${layoutEpoch}`;
       if (previewMemo && previewMemo.key === key && previewMemo.reading === r) return previewMemo.box;
       const target = previewAt(r, host.classifier, o.root, { x, y }, grain, host.extentsOf(r)) ?? (o.doc.body ? previewAt(host.readRest(), host.classifier, o.doc.body, { x, y }, grain, host.extentsOf(host.readRest())) : null);
-      const box = target && !host.taken(target.box) ? target.box : null;
+      // A word's text and style ride along for the cue's lift looks (read here, after the frame, with the hit tests).
+      const ink = target && !host.taken(target.box) ? inkOf(o.doc, target) : undefined;
+      const box: OutlineBox | null = target && !host.taken(target.box) ? (ink ? { ...target.box, ink } : target.box) : null;
       previewMemo = { key, reading: r, box };
       return box;
     },
@@ -413,7 +439,7 @@ export const createProps = (o: PropsOptions) => {
       /** The lab's hinge instrument (physics preview only): how far a hung body has turned from where it first hung, and its stops. */
       const hung = (body: number | null, s: { angle: number } | null) => {
         const h = __PHYSICS_PREVIEW__ && host.physics && body !== null && s ? host.physics.hinge(body) : null;
-        return { swing: h && s ? s.angle - h.angle0 : null, hingeLimit: h?.limit ?? null };
+        return { swing: h && s ? s.angle - h.angle0 : null, hingeLimit: h?.limit ?? null, pivot: h ? { x: h.x, y: h.y } : null };
       };
       return {
       dormancy: host.physics ? (() => { const d = host.physics.dormant(); return { bodies: host.physics.propCount(), dormant: d.reduce((n, i) => n + i.compounds.length, 0), dormantAtoms: host.physics.dormantAtoms(), islands: d.length }; })() : { bodies: 0, dormant: 0, dormantAtoms: 0, islands: 0 },

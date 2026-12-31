@@ -15,12 +15,11 @@ export const PAGE = "page";
 
 export const installHinges = (host: Host): void => {
   /** Join a loose compound to the page at (x, y), document px, by its atom `atom`. */
-  const pin = (c: Compound, atom: string, strength: number, x: number, y: number, angle0 = c.body.getAngle()): void => {
+  const pin = (c: Compound, atom: string, strength: number, x: number, y: number, angle0 = c.body.getAngle(), limit = host.pieceTuning().hingeLimit): void => {
     // Friction at the pivot: a motor held at rest, its torque a share of the body's own weight about it.
     const friction = host.pieceTuning().hingeFriction ?? 0;
     // Its swing stops this far either way from where it first hung (owner, 2026-12-29: one swung 367°);
     // measured from the angle it was first pinned at, so a repin after a split keeps the same stops.
-    const limit = host.pieceTuning().hingeLimit;
     const limited = limit !== undefined && limit > 0;
     const centre = c.body.getWorldCenter(), g = host.world.getGravity();
     const torque = friction * c.body.getMass() * Math.hypot(g.x, g.y) * Math.hypot(centre.x - m(x), centre.y - m(y));
@@ -79,6 +78,11 @@ export const installHinges = (host: Host): void => {
     const at = { x: x + px(b.x * cos - b.y * sin), y: y + px(b.x * sin + b.y * cos) };
     // A rope holds anywhere within its length; a hinge only at its pivot.
     if (Math.hypot(at.x - h.x, at.y - h.y) > (h.rope ?? 0) + 1) host.unhook(id);
+  };
+  /** ADR-030 decision 6 (amended): a woken hanging word, back on its hinge as it was, before its first awake step. */
+  host.rehang = (c, h): void => {
+    if (h.rope !== undefined) tie(c, h.atom, h.strength, h.x, h.y, h.rope);
+    else pin(c, h.atom, h.strength, h.x, h.y, h.angle0, h.limit);
   };
   host.repin = (h: Hinge, parts: readonly Compound[]): void => {
     const c = parts.find((q) => q.atoms.some((a) => a.key === h.atom));

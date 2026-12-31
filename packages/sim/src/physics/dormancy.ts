@@ -8,7 +8,8 @@
 // islands are ordered by their lowest matter key (decision 8). Off until the host turns it on.
 import { Box as BoxShape, type Body, type Contact, type Fixture } from "planck";
 import { FIXED_DT } from "../world.js";
-import { type Compound, type Host, type Pose, type Prop, m, px } from "./host.js";
+import { PAGE } from "./hinges.js";
+import { type Compound, type Hinge, type Host, type Pose, type Prop, m, px } from "./host.js";
 import { filterFor } from "./planes.js";
 
 /** ADR-030's settings: how long an island sleeps first, the wake margin, and the dormant-atom cap. */
@@ -22,7 +23,24 @@ export const DEFAULT_DORMANCY: DormancyOptions = { dormantAfterMs: 1000, wakeMar
 
 type Box = { x: number; y: number; w: number; h: number };
 /** listIndex: the body's place in Planck's body list at rest, the order its solver visited it in. */
-type Sleeper = { compound: Compound; prop: Omit<Prop, "body">; pose: Pose; listIndex: number };
+type Sleeper = { compound: Compound; prop: Omit<Prop, "body">; pose: Pose; listIndex: number; hinge?: HingeRecord };
+/**
+ * A hanging word's hinge while it is dormant (amended 2026-12-29): the atom it holds by (the matter
+ * key of the attachment it hangs from) and, in 24 bytes, its anchor in the body's own frame (px),
+ * the angle its stops are measured from, its stop (NaN: none), its strength and a rope's length
+ * (NaN: a hinge). The body doesn't move while dormant, so its pose gives the pivot back exactly.
+ */
+type HingeRecord = { atom: string; f: Float32Array };
+const recordOf = (h: Hinge, pose: Pose): HingeRecord => {
+  const dx = h.x - pose.x, dy = h.y - pose.y, cos = Math.cos(pose.angle), sin = Math.sin(pose.angle);
+  return { atom: h.atom, f: Float32Array.of(dx * cos + dy * sin, -dx * sin + dy * cos, h.angle0, h.limit ?? NaN, h.strength, h.rope ?? NaN) };
+};
+const hingeOf = (r: HingeRecord, pose: Pose): Omit<Hinge, "joint" | "anchor"> => {
+  const [lx, ly, angle0, limit, strength, rope] = r.f as unknown as [number, number, number, number, number, number];
+  const cos = Math.cos(pose.angle), sin = Math.sin(pose.angle);
+  return { atom: r.atom, strength, x: pose.x + lx * cos - ly * sin, y: pose.y + lx * sin + ly * cos, angle0,
+    ...(Number.isNaN(limit) ? {} : { limit }), ...(Number.isNaN(rope) ? {} : { rope }) };
+};
 /**
  * A touching pair's contact impulses at rest, keyed by matter (or by the static geometry's kind
  * and id), so that waking hands the solver back the weight each contact was carrying: without
@@ -194,8 +212,9 @@ export const installDormancy = (host: Host): void => {
     const inside = new Set(ids);
     for (const id of ids) {
       const since = host.sleepSince.get(id);
+      // A hinge never bars it (amended 2026-12-29): asleep this long, its swing has stopped, and its
+      // hinge is a support from attached matter, so it holds up nothing outside the island.
       if (since === undefined || host.stepCount - since < steps(o.dormantAfterMs)) return null;
-      if (host.hinges.has(id)) return null; // hanging from the page: not resting on anything of its own
     }
     // None supports a body outside the island.
     for (const [lower, upper] of host.supports()) if (inside.has(lower) && !inside.has(upper)) return null;
@@ -230,10 +249,13 @@ export const installDormancy = (host: Host): void => {
     const sleepers: Sleeper[] = ids.map((id) => {
       const prop = host.get(id), c = host.compounds.get(id)!, p = prop.body.getPosition();
       const { body: _body, ...rest } = prop;
-      return { compound: c, prop: rest, pose: { x: px(p.x), y: px(p.y), angle: prop.body.getAngle() }, listIndex: listIndex.get(prop.body)! };
+      const pose = { x: px(p.x), y: px(p.y), angle: prop.body.getAngle() }, h = host.hinges.get(id);
+      return { compound: c, prop: rest, pose, listIndex: listIndex.get(prop.body)!, ...(h ? { hinge: recordOf(h, pose) } : {}) };
     });
     for (const id of ids) {
       const prop = host.get(id);
+      const h = host.hinges.get(id);
+      if (h) { host.world.destroyBody(h.anchor); host.hinges.delete(id); } // its joint goes with its body
       host.world.destroyBody(prop.body);
       host.props.delete(id);
       host.compounds.delete(id);
@@ -289,6 +311,10 @@ export const installDormancy = (host: Host): void => {
       c.body.setAngularVelocity(0);
       c.body.setAwake(true);
       host.compounds.set(c.id, c);
+      // On its hinge again before its first awake step, at the recorded pivot, angle, stops and strength.
+      // Its atom is the hinge's anchor key: without it the hinge can't be re-made, so it lets go, with the cut.
+      if (s.hinge && c.atoms.some((a) => a.key === s.hinge!.atom)) host.rehang(c, hingeOf(s.hinge, s.pose));
+      else if (s.hinge) host.pieceEvents.push({ kind: "cut", a: s.hinge.atom, b: PAGE });
     }
     for (const [k, w] of island.warm) warming.set(k, w);
     host.pieceEvents.push({ kind: "woken", island: id, ids: order.map((s) => s.compound.id) });
@@ -406,6 +432,10 @@ export const installDormancy = (host: Host): void => {
   /** A dormant compound and its recorded pose, by compound id. */
   host.dormantCompound = (id: number): { compound: Compound; pose: Pose } | undefined => {
     for (const island of host.dormant.values()) for (const s of island.sleepers) if (s.compound.id === id) return { compound: s.compound, pose: s.pose };
+    return undefined;
+  };
+  host.dormantHinge = (id: number) => {
+    for (const island of host.dormant.values()) for (const s of island.sleepers) if (s.compound.id === id) return s.hinge ? hingeOf(s.hinge, s.pose) : undefined;
     return undefined;
   };
   host.dormantProp = (id: number): { prop: Omit<Prop, "body">; pose: Pose } | undefined => {
