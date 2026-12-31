@@ -196,7 +196,9 @@ export const installPublication = (host: Host, _opts: PhysicsOptions): void => {
           for (let i = b + 1; i < atoms.length; i++) mb += atoms[i]!.mass * (jv / total + omega * (atoms[i]!.lx - cbar)) * (atoms[i]!.lx - xb);
           if (at > xb) mb -= jv * (at - xb);
           moment += mb;
-          if (axialSpeed !== undefined) {
+          // Along the run, only impacts load a weld (L3, P3 B2): steady contact under load, the
+          // friction of a support he stands over, never shears it apart.
+          if (axialSpeed !== undefined && l.impact === true) {
             // Internal impulse needed to move the right sub-run with the
             // whole body. Contacts on that side supply part of it directly.
             // Gravity in free fall accelerates all atoms alike: no fake load.
@@ -220,5 +222,6 @@ export const installPublication = (host: Host, _opts: PhysicsOptions): void => {
 
     }
     host.contactLoads.clear();
+    host.closingAt.clear();
   };
 };

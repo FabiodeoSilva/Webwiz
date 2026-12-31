@@ -563,6 +563,7 @@ C2 needs the large-page targets measured on the reference machine. The lane make
   - D11: it wakes at the same pivot (within 0.5 px) and angle (0.5°), with no pop (D3's bound). Its strength holds and it still stops at 170°.
   - D12: a word on a hanging word (held level by a stiff hinge) goes dormant with it and wakes after it, bottom up.
   - D13: reclaimed at a cap, it drops whole with no hinge left.
+  - Loose words: on a support, he stands on a loose word's end and walks across it, and it holds (`seesaw.test.ts`). In `sim/test/pieces.test.ts`, a tilted word set down on the floor holds; dropped from 60 px it sheds the same letters as P2 calibrated.
   - Planted: waking without re-making the hinge fails D11 and D12.
 - **The lab, Hanging words, check 5:** "Left alone, it goes dormant, and still hangs when Jay comes back". It reads the bodies just before and after it went dormant, and when it wakes, how far its pivot moved and how far it turned. The pivot is the hinge instrument, so it reads only in a preview build. A `p1` build shows "?" for it.
 
@@ -613,7 +614,8 @@ C2 needs the large-page targets measured on the reference machine. The lane make
 - **No seesaw code.** A B1 rule that came off the page whole is one rigid body of welded segments. Put across a narrow support, it tips under Jay's weight (ADR-029, decision 5) and under what rests on it.
 - **What it took: three fixes to the laws, none for seesaws.**
   - **His weight counts in a loose body's fracture (L3).** The fracture balances the impulses on a body in a step, but his weight is a force, not a contact. It saw the support push up against him with nothing pressing down, and bent the rule apart. Now his weight is one of its loads, where his feet press.
-  - **A rule's weld fails by bending only.** Rules had inherited the letters' axial yield (`looseAxialSpeed`, glyphs that slide apart along a word, P2), which B1 never calibrated. The support's friction under him pulled the welds apart at 8× their bending load.
+  - **A bond fails by bending or by impact, never by steady contact under load (architect, on #327).** The letters' axial yield (`looseAxialSpeed`, glyphs that slide apart along a word, P2) loads a weld only from an impact: a contact that begins closing at `hitSpeedMin` or more (its speed at begin-contact, before the step's forces; pre-solve's velocities already carry his weight), or a strike. The support's friction under him had pulled a rule's welds apart at 8× their bending load, and split a loose word under him.
+  - **A rule's weld fails by bending only.** Rules don't take the letters' axial yield even for impacts: a tipping rule's end meets the floor faster than `hitSpeedMin`, and that number was never calibrated for rules (restored, 4 seesaw tests fail).
   - **A solid that a prop lies over isn't between him and the prop.** On a slope, his flat-bottomed box dips a pixel or two under the surface on its low side. Beside the support's corner, that made the support a wall. Over the corner, the no-crushing clamp stood him on the support and let the rule go, and he fell through it. Now he rises onto the corner instead of stopping, and he stays on the rule while the support holds his box out of itself. The box never overlaps a solid (B4-01/B4-02).
 - **Tests.**
   - `apps/extension/test/seesaw.test.ts`, on a rule made as the game makes it (`measureRule`, then `matterOf`):
@@ -626,7 +628,8 @@ C2 needs the large-page targets measured on the reference machine. The lane make
   - `packages/sim/test/jay-weight.test.ts`: on a 4 px prop tipped over the support, he walks across the fulcrum without stopping or letting go, and the other end goes down.
   - Planted:
     - no weight in the fracture: the thin-glass test fails;
-    - the letters' axial yield: 4 fail;
+    - the letters' axial yield on rules: 4 fail;
+    - steady contact shearing a bond (the old path): the loose-word test and the set-down case fail;
     - the side wall: 2 fail;
     - the clamp letting go: 2 fail.
 

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { sourceOf } from "@webwiz/adapters";
 import { DEFAULT_PROP_PHYSICS, DEFAULT_TUNING, LETTER_PIECE_PHYSICS, RULE_MATERIAL, type RuleMaterialName } from "@webwiz/content";
 import { seededRng, type Command } from "@webwiz/protocol";
-import { FIXED_DT, buildLevel, type FractureGate, createPhysics, createWorld, groundOf, loadOf, step } from "@webwiz/sim";
+import { FIXED_DT, buildLevel, defaultMatterMaterial, type FractureGate, createPhysics, createWorld, groundOf, loadOf, progressiveMatter, step } from "@webwiz/sim";
 import { matterOf } from "../lib/matter";
 import { measureRule } from "../lib/rule-pieces";
 
@@ -53,6 +53,27 @@ const scene = (opts: { t?: number; material?: RuleMaterialName } = {}) => {
   for (let i = 0; i < 30; i++) physics.step();
   const rule = () => physics.props().find((p) => p.id === id)!;
   return { physics, id, rule, level, t };
+};
+/**
+ * A loose word as the plank (architect, on #327): `n` letters of 10 × 18 px, the letters' own
+ * material (what matterOf gives every word), one group, off the page the same way as the rule.
+ */
+const wordScene = (opts: { n?: number; w?: number; h?: number; support?: typeof SUPPORT } = {}) => {
+  const { n = 24, w = 10, h: t = 18, support = SUPPORT } = opts;
+  const x0 = support.x + support.w / 2 - (n * w) / 2;
+  const level = buildLevel({ platforms: [], solids: [support], width: 1000, height: FLOOR, contentEmPx: 16 });
+  const physics = createPhysics({ level, physics: DEFAULT_PROP_PHYSICS, gravityPx: DEFAULT_TUNING.gravity, rng: seededRng(1), pieces: T });
+  const material = defaultMatterMaterial(DEFAULT_PROP_PHYSICS, T);
+  const y = support.y - t / 2;
+  const atoms = Array.from({ length: n }, (_, i) => ({ key: `l${i}`, x: x0 + i * w + w / 2, y, w, h: t, material, group: "w" }));
+  if (physics.addCompound(atoms, atoms.map(() => false), progressiveMatter()) === null) throw new Error("no word");
+  const mid = support.x + support.w / 2, top = y - t / 2;
+  physics.strike({ from: { x: mid, y: top - 20 }, to: { x: mid, y: top + 1 }, v: { x: 0, y: 10 }, mass: 0.01, half: { x: 0, y: 2 } }, open);
+  const [id] = physics.compounds().loose;
+  if (id === undefined || physics.compounds().loose.length !== 1 || physics.compounds().attached.length !== 0) throw new Error(`the word didn't come off whole: ${JSON.stringify(physics.compounds())}`);
+  for (let i = 0; i < 30; i++) physics.step();
+  const rule = () => physics.props().find((p) => p.id === id)!;
+  return { physics, id, rule, level, t, x0, length: n * w };
 };
 const steps = (s: number) => Math.round(s / FIXED_DT);
 /** How much lower the left end is than the right, px. */
@@ -164,5 +185,22 @@ describe("B2: the seesaw (no seesaw code: a B1 rule across a support, and weight
     let top = y0;
     for (let i = 0; i < steps(1.5); i++) { j.tick(); top = Math.min(top, propOf(s, word).y); }
     expect(y0 - top).toBeLessThan(10);
+  });
+
+  it("a loose word holds him (architect, on #327): he stands on its end and walks across it, and it stays whole", () => {
+    // Its letters' bonds fail by bending (L3) or impact, never by the steady friction of the
+    // support under his weight: the letters' axial yield is for impacts.
+    const WIDE = { x: 100, y: FLOOR - 40, w: 800, h: 40, blockId: -1 };
+    const s = wordScene({ n: 8, support: WIDE });
+    const j = withJay(s as unknown as ReturnType<typeof scene>, s.x0 + s.length - 4 - DEFAULT_TUNING.wizardWidth);
+    for (let i = 0; i < steps(1); i++) j.tick();
+    expect(groundOf(j.world.wizard)).toMatchObject({ kind: "prop", id: s.id });
+    expect(s.physics.compounds().loose).toEqual([s.id]); // stood on its end
+    j.tick([{ t: "move", x: -1 }]);
+    for (let i = 0; i < steps(2) && j.world.wizard.x > s.x0 + 2; i++) j.tick();
+    expect(j.world.wizard.x).toBeLessThanOrEqual(s.x0 + 2); // across it
+    j.tick([{ t: "move", x: 0 }]);
+    for (let i = 0; i < steps(0.5); i++) j.tick();
+    expect(s.physics.compounds().loose).toEqual([s.id]); // and it held
   });
 });

@@ -306,7 +306,10 @@ export type Host = {
   sensorMeets: Set<number>;
   pieceContact: (contact: Contact) => boolean;
   strikeWithProps: () => void;
-  contactLoads: Map<number, { x: number; y: number; jx: number; jy: number; }[]>;
+  /** Impulses on loose compounds this step, for their fracture (L3); `impact`: a contact closing at hitSpeedMin or more, or a strike. */
+  contactLoads: Map<number, { x: number; y: number; jx: number; jy: number; impact?: boolean }[]>;
+  /** Each contact on a loose compound that began this step: how fast it was closing as it began, px/s. */
+  closingAt: Map<Contact, number>;
   /** Loose compounds hanging from the page (B2), by compound id. */
   hinges: Map<number, Hinge>;
   /** A compound coming off the page with a pending hinge hangs from it (hinges.ts). */
@@ -579,7 +582,32 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
   // Props meeting attached words (sensors): noted in the solver's callback, struck after the step (L4, L5).
   host.sensorMeets = new Set<number>();
   // Contact impulses on loose compounds, for their fracture (L3).
-  host.contactLoads = new Map<number, { x: number; y: number; jx: number; jy: number }[]>();
+  host.contactLoads = new Map<number, { x: number; y: number; jx: number; jy: number; impact?: boolean }[]>();
+  host.closingAt = new Map<Contact, number>();
+  // An impact (L3, P3 B2), not a steady load: how fast a contact on a loose compound closes as it
+  // begins, at the start of the step (begin-contact runs before the step's forces are integrated;
+  // pre-solve's velocities already carry them, so a steady weight would read as an impact).
+  host.world.on("begin-contact", (contact: Contact) => {
+    if (host.compounds.size === 0 || contact.getManifold().pointCount === 0) return;
+    const loose = [contact.getFixtureA(), contact.getFixtureB()].some((f) => {
+      const d = f.getUserData() as PropData | null;
+      const c = d !== null && "prop" in d ? host.compounds.get(d.prop) : undefined;
+      return c?.loose === true && c.atoms.length > 1;
+    });
+    if (!loose) return;
+    const wm = contact.getWorldManifold(null);
+    if (!wm) return;
+    const a = contact.getFixtureA().getBody(), b = contact.getFixtureB().getBody();
+    let closing = 0;
+    for (let i = 0; i < contact.getManifold().pointCount; i++) {
+      const pt = wm.points[i];
+      if (!pt) continue;
+      const va = a.getLinearVelocityFromWorldPoint(pt), vb = b.getLinearVelocityFromWorldPoint(pt);
+      // The normal points from A to B: they close when A moves along it faster than B.
+      closing = Math.max(closing, px((va.x - vb.x) * wm.normal.x + (va.y - vb.y) * wm.normal.y));
+    }
+    host.closingAt.set(contact, closing);
+  });
   host.world.on("post-solve", (contact: Contact, impulse) => {
     if (host.compounds.size === 0) return;
     const fa = contact.getFixtureA();
@@ -601,7 +629,8 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
         // The solver's tangent is (normal.y, -normal.x). Include friction
         // for P2's axial load; P1 keeps its original normal-only behavior.
         const jt = c.atoms.some((a) => a.material.axialSpeed !== undefined) ? (impulse.tangentImpulses[i] ?? 0) : 0;
-        list.push({ x: px(pt.x), y: px(pt.y), jx: px(sign * (wm.normal.x * jn + wm.normal.y * jt)), jy: px(sign * (wm.normal.y * jn - wm.normal.x * jt)) });
+        list.push({ x: px(pt.x), y: px(pt.y), jx: px(sign * (wm.normal.x * jn + wm.normal.y * jt)), jy: px(sign * (wm.normal.y * jn - wm.normal.x * jt)),
+          impact: (host.closingAt.get(contact) ?? 0) >= host.physics.hitSpeedMin });
       }
       host.contactLoads.set(c.id, list);
     });
