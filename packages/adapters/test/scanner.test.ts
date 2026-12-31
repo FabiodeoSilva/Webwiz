@@ -2,7 +2,7 @@
 // fake clock: frames end within their budget, and a slow unit never stalls the scan.
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
-import { REST_BLOCK_BASE, createPageScanner, createScanner, elementAtPath, structuralPath, type Box, type TextLayout } from "../src/index.js";
+import { REST_BLOCK_BASE, createInk, createPageScanner, createScanner, elementAtPath, structuralPath, type Box, type InkMeasure, type TextLayout } from "../src/index.js";
 
 const page = (paragraphs: number) => {
   const win = new Window({ url: "https://en.wikipedia.org/wiki/X", width: 1280, height: 800 });
@@ -376,5 +376,60 @@ describe("a full scan prunes dead source references (R4, finding 9)", () => {
     expect(sourceCount()).toBe(kept);
     while (!scanner.step(2)) clock.t += 16;
     expect(sourceCount()).toBe(kept - 1);
+  });
+});
+
+describe("big text on its ink (Section 5.5, amended)", () => {
+  /** A 220 px heading over body paragraphs; the heading's line box is 258 px tall (the font's ascent plus descent), the body's 16. */
+  const scan = (ink: boolean) => {
+    const win = new Window({ url: "https://en.wikipedia.org/wiki/X", width: 1280, height: 800 });
+    const doc = win.document as unknown as Document;
+    const root = doc.createElement("div");
+    root.className = "mw-parser-output";
+    const h = doc.createElement("h2");
+    h.textContent = "STONE";
+    root.appendChild(h);
+    for (let i = 0; i < 3; i++) {
+      const p = doc.createElement("p");
+      p.textContent = `Paragraph ${i} `.repeat(10);
+      root.appendChild(p);
+    }
+    doc.body.appendChild(root);
+    const tops = new Map<Node, number>();
+    let next = 0;
+    const layout: TextLayout = {
+      fragments: (node) => {
+        const big = node.parentElement?.tagName === "H2";
+        const n = (node.nodeValue ?? "").length;
+        if (!tops.has(node)) { tops.set(node, next); next += big ? 260 : Math.ceil(n / 40) * 20; }
+        const top = tops.get(node)!;
+        return big ? [{ left: 0, right: 600, top, bottom: top + 258 }]
+          : Array.from({ length: Math.ceil(n / 40) }, (_, i) => ({ left: 0, right: Math.min(40, n - i * 40) * 8, top: top + i * 20, bottom: top + i * 20 + 16 }));
+      },
+      charBox: () => null,
+      contentBoxes: () => [],
+    };
+    const measure: InkMeasure = {
+      fontOf: (el) => ({ font: el.tagName === "H2" ? "220px serif" : "16px serif", transform: "none", smallCaps: false }),
+      ready: () => true,
+      // Capitals 0.69 em under a 0.917 em ascent: 50 px of air above STONE at 220 px.
+      measure: (f) => { const s = parseFloat(f.font); return { fontAscent: s * 0.917 + 4, fontDescent: s * 0.219 + 4, inkAscent: s * 0.69, inkDescent: 0 }; },
+    };
+    const scanner = createScanner({ doc, win: win as unknown as globalThis.Window, root, density: "A", now: () => 0, layout, ...(ink ? { ink: createInk(measure, { minPx: 24 }) } : {}) });
+    while (!scanner.step(1000)) { /* the whole page */ }
+    return scanner.levelInput().platforms;
+  };
+
+  it("the 220 px line's surface lies on its capitals, within 3 px above them, never below; body text is unchanged", () => {
+    const trimmed = scan(true), plain = scan(false);
+    const head = trimmed.find((p) => p.charStart === 0)!;
+    const before = plain.find((p) => p.charStart === 0)!;
+    const inkTop = before.y + (220 * 0.917 + 4) - 220 * 0.69; // the rect's top plus the air above the capitals
+    expect(head.y).toBeLessThanOrEqual(inkTop);
+    expect(inkTop - head.y).toBeLessThanOrEqual(3);
+    // Byte-identical but for `source`, a number per element counted across every scan (two pages here).
+    const body = (ps: typeof plain) => JSON.stringify(ps.filter((p) => p.charStart !== 0).map(({ source: _s, ...p }) => p));
+    expect(body(trimmed)).toBe(body(plain));
+    expect(trimmed.length).toBe(plain.length);
   });
 });

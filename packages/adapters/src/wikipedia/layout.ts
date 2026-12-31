@@ -18,6 +18,7 @@
 // - The scan is incremental: blocks near the viewport first, within a time budget
 //   per frame (≤ 2 ms, Section 9). Layout reads are grouped per block.
 
+import type { Ink } from "./ink.js";
 import { blockRef, createNormalizer, type BlockRef, type NormBlock, type TextSpan } from "@webwiz/protocol";
 import type { LevelInput, PlatformDensity, PlatformInput, SolidInput } from "@webwiz/sim";
 import { toNormTree } from "./dom-tree.js";
@@ -35,8 +36,12 @@ export type TextLayout<N = Node> = {
   contentBoxes(el: N): Box[];
 };
 
-/** Part of a line: a box and the normalized characters in it; `math` marks a formula (one U+FFFC, its whole box). */
-export type Fragment = { box: Box; start: number; end: number; math?: boolean; cell?: number };
+/**
+ * Part of a line: a box and the normalized characters in it; `math` marks a formula (one U+FFFC, its whole box).
+ * `inkTop`, in the box's coordinates, is where the ink begins in a run tall enough to be trimmed
+ * (Section 5.5, amended: big text is walked on its letters); its surface sits there, not at the box's top.
+ */
+export type Fragment = { box: Box; start: number; end: number; math?: boolean; cell?: number; inkTop?: number };
 export type Line = { x0: number; x1: number; top: number; bottom: number; start: number; end: number };
 
 const hasArea = (b: Box) => b.right > b.left && b.bottom > b.top;
@@ -153,7 +158,7 @@ export const groupLines = (fragments: readonly Fragment[]): Line[] => {
       lines.push({
         x0: f.box.left,
         x1: f.box.right,
-        top: f.box.top,
+        top: f.inkTop ?? f.box.top,
         bottom: f.box.bottom,
         start: f.start,
         end: f.end,
@@ -171,7 +176,7 @@ export const groupLines = (fragments: readonly Fragment[]): Line[] => {
     open.end = Math.max(open.end, f.end);
     if (!f.math && (!open.hasText || width > open.widest)) {
       open.widest = width;
-      open.top = f.box.top;
+      open.top = f.inkTop ?? f.box.top;
       open.textTop = f.box.top;
       open.textBottom = f.box.bottom;
       open.hasText = true;
@@ -289,9 +294,9 @@ export const visiblePlatforms = (lines: readonly Line[], fragments: readonly Fra
       if (last && f.box.left <= last.x1 + gap && last.cell === f.cell) {
         last.x1 = Math.max(last.x1, f.box.right);
         last.start = Math.min(last.start, f.start);
-        if (!f.math && (!last.text || w > last.widest)) Object.assign(last, { top: f.box.top, widest: w, text: true });
+        if (!f.math && (!last.text || w > last.widest)) Object.assign(last, { top: f.inkTop ?? f.box.top, widest: w, text: true });
       } else {
-        pieces.push({ x0: f.box.left, x1: f.box.right, start: f.start, top: f.box.top, widest: f.math ? 0 : w, text: !f.math, cell: f.cell });
+        pieces.push({ x0: f.box.left, x1: f.box.right, start: f.start, top: f.inkTop ?? f.box.top, widest: f.math ? 0 : w, text: !f.math, cell: f.cell });
       }
     }
     if (pieces.length <= 1) {
@@ -569,6 +574,11 @@ export type ScannerOptions = {
   visibleOnly?: boolean;
   /** Preview: give uniform frame corners one geometric owner. */
   partitionFrames?: boolean;
+  /**
+   * Big text's surfaces on its ink (Section 5.5, amended; visible surfaces only): runs at least
+   * its `minPx` tall are measured once each. Absent: every surface on its rect, as before.
+   */
+  ink?: Ink;
 };
 
 export type Scanner = {
@@ -927,6 +937,7 @@ export const createScanner = (o: ScannerOptions): Scanner => {
       return true;
     }
     if (queue === null) {
+      o.ink?.reset(); // the run cap is per scan
       candidates = kept;
       queue = kept.filter((b) => !reused.has(b));
       previous = new Map();
@@ -951,12 +962,33 @@ export const createScanner = (o: ScannerOptions): Scanner => {
       return true;
     }
     if (job.fragmenter.step()) {
-      const cell = cellOf((spans[job.span] as TextSpan<Node>).node);
-      for (const f of job.fragmenter.fragments()) job.fragments.push(cell === undefined ? f : { ...f, cell });
+      const node = (spans[job.span] as TextSpan<Node>).node;
+      const cell = cellOf(node);
+      const inked = inkOf(node);
+      for (const f of job.fragmenter.fragments()) {
+        const trim = inked ? inked(f) : null;
+        const g = trim ? { ...f, inkTop: f.box.top + trim.top } : f;
+        job.fragments.push(cell === undefined ? g : { ...g, cell });
+      }
       job.fragmenter = null;
       job.span++;
     }
     return true;
+  };
+
+  /** A text node's trim, for visible surfaces with an ink measure; its computed-font read is counted as a layout read. */
+  const inkOf = (node: Node) => {
+    const ink = o.ink;
+    const el = node.parentElement;
+    if (!ink || !el || geometryOf(o.density) !== "visible" || node.nodeType !== 3) return null;
+    const text = node.textContent ?? "";
+    return (f: Fragment) => {
+      if (f.math) return null;
+      const before = ink.reads();
+      const t = ink.trim(el, text, f.box.bottom - f.box.top);
+      layoutReads += ink.reads() - before;
+      return t;
+    };
   };
 
   const contentEmPx = () => {

@@ -12,9 +12,9 @@
 //   change, where it was, to land again: block numbers may have shifted).
 // - Pauses while the tab is hidden, and while the pause menu is open (the loop
 //   stops and input is freed); keys are released when the window loses focus.
-import { createPageScanner, elementAtPath, structuralPath, type PageScanner } from "@webwiz/adapters";
+import { createInk, createPageScanner, domInk, elementAtPath, structuralPath, type InkCache, type PageScanner } from "@webwiz/adapters";
 import type { PlatformDensity, Tuning } from "@webwiz/content";
-import { DEFAULT_BINDINGS, DEFAULT_JAY_MATTER, type JayMatter } from "@webwiz/content";
+import { DEFAULT_BINDINGS, DEFAULT_JAY_MATTER, INK_TRIM_MIN_PX, type JayMatter } from "@webwiz/content";
 import { createCommandLog } from "@webwiz/effects";
 import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
@@ -184,8 +184,12 @@ export const startPlay = (o: PlayOptions) => {
   let tuning = o.tuning;
   let matter: JayMatter = DEFAULT_JAY_MATTER; // ADR-029's six (the playtest panel can change them)
   // The whole page (ADR-024, decision 6): the article first, the rest of the body once playable.
+  // Big text on its ink (Section 5.5, amended): one canvas measure for the game; none without OffscreenCanvas.
+  const inkMeasure = domInk(win);
+  const inkCache: InkCache = new Map();
+  const makeInk = inkMeasure ? () => createInk(inkMeasure, { minPx: INK_TRIM_MIN_PX, cache: inkCache }) : undefined;
   const makeScanner = (density: PlatformDensity): PageScanner =>
-    createPageScanner({ doc, win, root: o.root, body: doc.body, density, partitionFrames: o.partitionFrames, now: () => win.performance.now() });
+    createPageScanner({ doc, win, root: o.root, body: doc.body, density, partitionFrames: o.partitionFrames, now: () => win.performance.now(), ...(makeInk ? { makeInk } : {}) });
 
   const ctorStart = win.performance.now();
   let scanner = makeScanner(tuning.density);
