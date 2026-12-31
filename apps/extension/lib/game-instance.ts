@@ -66,6 +66,8 @@ export type GameInstance = {
   gloveTake?(x: number, y: number): "held" | "asking" | "refused" | "none";
   gloveTo?(x: number, y: number): void;
   gloveLetGo?(): void;
+  /** The lab's glove (G3): a stroke, document px, cuts the bonds of text it crosses. */
+  gloveCut?(path: readonly { x: number; y: number }[]): { cut: number; refused: boolean };
   /** What the glove holds (its object), or null. */
   gloveHeld?(): string | null;
   /** While time is stopped, lives one step of the game (1/60 s) on the next frame. */

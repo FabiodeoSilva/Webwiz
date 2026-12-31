@@ -17,6 +17,17 @@
 - One lab step per PR: G2, then G3, then G4.
 - *As built (G2):* see lab.md, "The glove as a hand". Words still in their paragraph aren't taken
   by the glove yet: a drag across one belongs to G3 (a cut, then a peel).
+- *As built (G3):* `glove.cut(path)` in `sim` (playtest builds only, like the rest of the
+  glove). A bond is crossed when a stroke segment crosses the line between its two atoms'
+  centres; crossed bonds go through the same split as a crack (`cut` events, the zone keeps the
+  pair apart on its next read), and attachment is untouched, so by L3 both halves stay on the
+  page. Text only (words, links, headings); images, rules and paint aren't cut. The pieces a cut
+  would free count against the capacity first: past it, nothing is cut and the lab says "No room
+  for more pieces". A press on attached text is a tug: the pull, capped at the glove's force,
+  loads that letter's attachment each step through `loadPath`, and once it gives the glove holds
+  the piece as in G2. The tug follows its letter by key, because a zone read rebuilds a cut word
+  under new compound ids. Tests: `packages/sim/test/glove-cut.test.ts`, and the G3 case in
+  `e2e/playtest.spec.ts` (Words room).
 
 Where a ruling differs from the proposal below (4: the body's own velocity, not the mouse's;
 7: a load on bonds, not a third cause), the ruling wins.
