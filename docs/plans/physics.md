@@ -657,6 +657,25 @@ C2 needs the large-page targets measured on the reference machine. The lane make
 - **Not done (Architect, P3 A2):** the 1-in-56 hinged pile that jitters against an attached word. It gets its own rest test in P3 A2; until then, watch the nightly.
 - A 10-high tower of words, which slept as bullets, now leans a little more each second and topples after about 10 s. That's real motion, not timer resets (none after 6 s): bullets had stiffened it.
 
+## P3 B3: borders and frames (2026-12-31)
+
+- **A frame is one compound of side segments.** Each border side is a row of segments, as a rule is (`ruleSegmentCount` along it). A horizontal side owns its corners, in its end segments; a vertical side lies between them. The segments bond where their edges touch (`paintBonds`): along each side, and at a corner where two sides meet. Unrelated edges never bond: a top and a bottom border share nothing.
+- **Held by the page, side by side.** Each side is its own attachment group. One material for the element (`ruleMaterialOf`), its thickness setting strength, as for rules.
+- **Hinges by material.** A new `hinges` field on `RuleMaterialSpec`: wood and wire leave what broke off hanging at its break (P2 B2's hinge, one per blow); glass snaps clean. This applies to rules too, so a glass rule no longer hangs.
+- **Masks.** The nine-slice image grows from 3 × 3 to (across + 2) × (down + 2), one pixel per segment, so a hole covers only the part of a side that left. One-sided borders use it too, behind the same CSP probe; without the image, borders stay page.
+- **Collision.** A segment's hole cuts only its span: `rule-span` for thin horizontal sides, the new `solid-span` for the others (the level cuts the solid along its long axis).
+- **Removed:** U3.3's support network for frames (`frame-support.ts`). Corner bonds and the page's hold do its work now.
+- **Refused (stay page):** dashed or dotted sides, rounded corners, box shadows, border images, sides painted unlike the rest, and table cells (merged borders).
+- **Measured, Jay's kick into the middle of the left side of a 200 × 160 frame, flaw-free (`frames-matter.test.ts`):**
+
+  | Material | 1 px | 2 px | 4 px |
+  | --- | --- | --- | --- |
+  | glass | the struck side shatters (8 cuts), the far side stays | 5 cuts, the far side stays | holds |
+  | wood | 2 cuts, the piece hangs | 2 cuts, hangs at a corner | holds |
+  | wire | 2 cuts, hangs | comes off whole | holds |
+
+- **Plants, each failing its tests:** no corner bonds; one segment a side; `hinges` always true (glass hangs); no corner hinge, no crack carry and every corner hinging in the sim (`frame-graph.test.ts`); no span pieces (`holes.test.ts`).
+
 ## The kick's boot and a row held by stone (2026-12-31, the architect on #305)
 
 - **What broke.** Energy test, seed 5, on the stack merged with Q. The kick's boot, a kinematic body, drove two letters at 705 px/s into a row packed against the page's right side. Two steps later the solver gave that overlap back: the row's lightest letter left at 165 px/s against a bound of about 91. That is its body velocity, not a position jump read as speed: it moved −2.7 px in the step at −163 px/s. Over 40 seeds, 3 failed (5, 34, 40).

@@ -101,7 +101,16 @@ describe("B1: rules as matter", () => {
     expect(glass.cuts.length).toBeGreaterThanOrEqual(4);
     const once = outcome(1, -1, 240, { ...flawless("glass"), crackCarry: 0 });
     expect(once.cuts).toEqual([[8, 9]]);
-    expect(once.hinges).toEqual([0]);
+    // Glass snaps clean (P3 B3): no hinge.
+    expect(once.hinges).toEqual([]);
+  });
+
+  it("by material, a break may leave a rule hanging (P3 B3): wood and wire hinge, glass falls clean", () => {
+    const glass = outcome(1, -1, 240, { ...flawless("glass"), crackCarry: 0 });
+    const wood = outcome(1, -1, 240, { ...flawless("glass"), crackCarry: 0, hinges: true });
+    expect(glass.cuts).toEqual(wood.cuts);
+    expect(glass.hinges).toEqual([]);
+    expect(wood.hinges).toEqual([0]);
   });
 
   it("flaws: rules of one material break in different places; without flaws, all alike", () => {

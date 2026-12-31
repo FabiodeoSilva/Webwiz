@@ -4,7 +4,7 @@ import { Box, Edge, type Body } from "planck";
 
 /** How square to a push the stone must be to hold the body: within 60° of it. */
 const HELD_COS = 0.5;
-import type { Level } from "../level.js";
+import type { Level, Solid } from "../level.js";
 import { FIXED_DT } from "../world.js";
 import { type Host, PREVIEW, ONE_WAY_TOLERANCE_PX, m, lerp, px, type Geometry, type PhysicsOptions, type Prop, type Pose } from "./host.js";
 
@@ -175,6 +175,8 @@ export const installStatics = (host: Host, _opts: PhysicsOptions): void => {
       return;
     }
   };
+  const solidSpans = (s: Solid): [number, number][] =>
+    host.level.solidPiecesOf(s).map((q) => s.h >= s.w ? [q.y, q.y + q.h] : [q.x, q.x + q.w]);
   /** Keeps static bodies for the Level geometry near props, in id order, up to the cap. */
   host.syncStatics = () => {
     // Keep intact fixtures and sleeping islands when a different source changes.
@@ -182,8 +184,9 @@ export const installStatics = (host: Host, _opts: PhysicsOptions): void => {
     host.holesSeen = host.level.holesVersion();
     if (changed) {
       for (const [key, previous] of host.platformSpans) {
-        const platform = host.level.platforms[Number(key.slice("platform:".length))]!;
-        const next = host.level.piecesOf(platform);
+        // A solid's pieces too (P3 B3), as spans along its long axis.
+        const next = key.startsWith("solid:") ? solidSpans(host.level.solids[Number(key.slice("solid:".length))]!)
+          : host.level.piecesOf(host.level.platforms[Number(key.slice("platform:".length))]!);
         if (previous.length === next.length && previous.every(([a,b], i) => a === next[i]![0] && b === next[i]![1])) continue;
         host.world.destroyBody(host.statics.get(key)!);
         host.statics.delete(key);
@@ -247,11 +250,14 @@ export const installStatics = (host: Host, _opts: PhysicsOptions): void => {
           });
         }
       } else {
-        const s = host.level.solids[id]!;
-        body.createFixture(new Box(m(s.w / 2), m(s.h / 2), { x: m(s.x + s.w / 2), y: m(s.y + s.h / 2) }), {
-          friction: host.physics.friction,
-          userData: { kind, id } satisfies Geometry,
-        });
+        const whole = host.level.solids[id]!;
+        host.platformSpans.set(key, solidSpans(whole));
+        for (const s of host.level.solidPiecesOf(whole)) {
+          body.createFixture(new Box(m(s.w / 2), m(s.h / 2), { x: m(s.x + s.w / 2), y: m(s.y + s.h / 2) }), {
+            friction: host.physics.friction,
+            userData: { kind, id } satisfies Geometry,
+          });
+        }
       }
       host.statics.set(key, body);
     }

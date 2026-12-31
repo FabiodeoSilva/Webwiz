@@ -134,20 +134,23 @@ export const THROW = { fullSpeedKg: 32 } as const;
  * - `crackCarry`: brittleness, the share of the load that runs on past a break (0: one break).
  * - `flaw`: each weld is ± this share weaker or stronger, by a hash of its place: breaks land
  *   where the rule is weak, not at equal parts.
+ * - `hinges` (P3 B3): whether a break may leave it hanging (the hinge rule, P2 B2; a frame's
+ *   corner). Glass doesn't: it snaps clean and falls.
  * Calibrated on Jay's kick (apps/extension/test/rules-matter.test.ts).
  */
 export type RuleMaterialName = "glass" | "wood" | "wire";
-export type RuleMaterialSpec = { weight: number; cohesionSpeed: number; crackCarry: number; flaw: number };
+/** `hinges` (P3 B3): a broken weld or corner of it can become a hinge; glass snaps clean and falls. */
+export type RuleMaterialSpec = { weight: number; cohesionSpeed: number; crackCarry: number; flaw: number; hinges: boolean };
 export const RULE_MATERIAL = {
   segmentPx: 24,
   maxSegments: 16,
   materials: {
     /** Brittle: a kick shatters it into several uneven pieces. */
-    glass: { weight: 3, cohesionSpeed: 400_000, crackCarry: 0.6, flaw: 0.6 },
+    glass: { weight: 3, cohesionSpeed: 400_000, crackCarry: 0.6, flaw: 0.6, hinges: false },
     /** Tough: snaps in one place, two or three pieces; thick, it holds and hangs. */
-    wood: { weight: 5, cohesionSpeed: 1_000_000, crackCarry: 0.25, flaw: 0.3 },
+    wood: { weight: 5, cohesionSpeed: 1_000_000, crackCarry: 0.25, flaw: 0.3, hinges: true },
     /** Flexible: a kick rarely breaks it; it comes off whole and hangs. */
-    wire: { weight: 2, cohesionSpeed: 6_000_000, crackCarry: 0, flaw: 0.1 },
+    wire: { weight: 2, cohesionSpeed: 6_000_000, crackCarry: 0, flaw: 0.1, hinges: true },
   } satisfies Record<RuleMaterialName, RuleMaterialSpec>,
 } as const;
 

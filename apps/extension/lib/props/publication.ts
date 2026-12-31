@@ -83,7 +83,8 @@ export const installPublication = (host: Host, o: PropsOptions): void => {
       const words = group.flatMap((l) => l.words);
       const atoms = host.holes.batchPooled(() => {
         if (!words.some((w) => isSurfaceSource(w.source))) return publishBody(words, {
-          open: (w) => isRuleSource(w.source) ? host.holes.openRule(w.source, w.rects) : host.holes.openText(w.ranges, w.rects, w.textSource),
+          // A border's segment (P3 B3) opens its own hole, as a rule's segment does.
+          open: (w) => isRuleSource(w.source) ? host.holes.openRule(w.source, w.rects) : isPaintSource(w.source) ? host.holes.openPaint(w.source, w.rects) : host.holes.openText(w.ranges, w.rects, w.textSource),
           close: (hole) => host.holes.close(hole),
           view: host.atomView,
           destroy: view=>view.destroy(),

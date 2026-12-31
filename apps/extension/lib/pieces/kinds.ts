@@ -5,7 +5,8 @@
 import type { PropPhysics } from "@webwiz/content";
 import type { PageBox } from "@webwiz/render";
 import type { Level, Physics, Platform, Solid, Wizard, MatterAssembly } from "@webwiz/sim";
-import { frameSupportNetwork, type FrameCohort } from "../frame-support";
+import type { FrameCohort } from "../frame-containment";
+import { FRAME_SIDES } from "../frame-mask";
 import { planFrameContainment } from "../frame-containment";
 import { measureImage } from "../image-pieces";
 import { matterOf } from "../matter";
@@ -66,6 +67,8 @@ const surfaces: ZoneKind = {
     let n = 0;
     const frames = o.paint && o.paintFrames?.() === true;
     const frameCohorts = new Map<number, FrameCohort[]>();
+    // A frame's sides (P3 B3), gathered to be one compound, bonded at its corners.
+    const frameSides = new Map<number, LiveWord[]>();
     const admit = (group: LiveWord[]) => {
       if (!group.length || n + group.length > Math.floor(o.tuning.maxPieces / 3) ||
           group.some((a) => plannedLive.has(a.key) || o.ledger.ownerOf(a.interval) !== null ||
@@ -83,12 +86,17 @@ const surfaces: ZoneKind = {
       n += group.length;
       return true;
     };
+    const gather = (group: LiveWord[]) => {
+      const source = group[0]?.source;
+      if (source && isPaintSource(source) && source.frame) frameSides.set(source.sourceId, [...(frameSides.get(source.sourceId) ?? []), ...group]);
+      else admit(group);
+    };
     for (const solid of solids.sort((a,b) => distance(a) - distance(b) || a.id - b.id)) {
       const el = o.imageOwner?.(solid);
       if (!el || o.imageAvailable?.(el) === false) continue;
       const image = o.images ? measureImage(el, solid, generation(), emPx, materialPhysics.density.image) : [];
       const group = image.length ? image : o.paint ? measurePaint(el, solid, generation(), emPx, frames, o.frameMasked?.(el) === true) : [];
-      admit(group);
+      gather(group);
     }
     // Thin horizontal frame sides are one-way rule platforms. They share
     // the same paint ledger, mask, material and cohort path as solid sides.
@@ -99,17 +107,20 @@ const surfaces: ZoneKind = {
         if (n + 3 > Math.floor(o.tuning.maxPieces / 3)) break;
         const el = o.ruleOwner?.(p);
         if (!el || o.imageAvailable?.(el) === false) continue;
-        admit(measurePaint(el, p, generation(), emPx, true, o.frameMasked?.(el) === true));
+        gather(measurePaint(el, p, generation(), emPx, true, o.frameMasked?.(el) === true));
       }
     }
+    // A frame is admitted whole or not at all: every side it paints measured (merged or unmeasured
+    // sides: none of it), less the segments already off the page (in holes).
+    for (const sides of frameSides.values()) {
+      const first = sides[0]!.source;
+      if (!isPaintSource(first) || !first.frame) continue;
+      const expected = FRAME_SIDES.filter((_, i) => first.frame![i]! > 0);
+      const measured = new Set(sides.map((w) => isPaintSource(w.source) ? w.source.layer : "background"));
+      if (expected.some((side) => !measured.has(side)) || measured.size !== expected.length) continue;
+      admit(sides.filter((w) => isPaintSource(w.source) && o.paintAvailable?.(w.source) !== false));
+    }
     if (o.structureFrames) {
-      const discard = (cohorts: readonly FrameCohort[]) => {
-        for (const c of cohorts) {
-          activation.removeCompound(c.compound);
-          for (const key of c.keys) plannedLive.delete(key);
-        }
-      };
-      const networks = [];
       const tryContainment = (cohorts: readonly FrameCohort[]) => {
         if (!o.containmentFrames || o.detachedFrameSides?.(cohorts[0]!.source.el).length) return false;
         const shell = cohorts.flatMap((c) => c.keys.map((key) => plannedLive.get(key)!));
@@ -128,15 +139,8 @@ const surfaces: ZoneKind = {
         for (const k of plan.wordKeys) containedWords.add(k);
         return true;
       };
-      for (const cohorts of frameCohorts.values()) {
-        const network = frameSupportNetwork(cohorts, o.detachedFrameSides?.(cohorts[0]!.source.el) ?? []);
-        if (network) { if (!tryContainment(cohorts)) networks.push(network); }
-        else discard(cohorts); // merged, unmeasured, or outside the budget: no speculative collapse
-      }
-      if (!activation.setSupportNetworks(networks)) {
-        const attached = new Set(activation.compounds().attached);
-        for (const cohorts of frameCohorts.values()) discard(cohorts.filter((c) => attached.has(c.compound)));
-      }
+      // A frame is held by the page and by its corners (P3 B3), not by a support network.
+      for (const cohorts of frameCohorts.values()) tryContainment(cohorts);
     }
   },
 };
