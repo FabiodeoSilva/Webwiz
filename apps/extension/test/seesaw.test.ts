@@ -213,10 +213,20 @@ describe("B2: the seesaw (no seesaw code: a B1 rule across a support, and weight
     expect(s.physics.compounds().loose.length).toBeGreaterThan(1);
   });
 
-  it("a 16-letter word on a wide support holds itself", () => {
+  it("a 16-letter word on a wide support holds itself, and him at its middle and at one end (architect, on #327)", () => {
+    // The support's push spread under the atoms touching it, by width × the load above them; his
+    // weight ramping on over 6 steps; the solver's rebound (no real gap, impactGapPx) is no impact.
     const WIDE = { x: 100, y: FLOOR - 40, w: 800, h: 40, blockId: -1 };
-    const s = wordScene({ n: 16, support: WIDE });
-    for (let i = 0; i < steps(2); i++) s.physics.step();
-    expect(s.physics.compounds().loose).toEqual([s.id]);
+    const alone = wordScene({ n: 16, support: WIDE });
+    for (let i = 0; i < steps(2); i++) alone.physics.step();
+    expect(alone.physics.compounds().loose).toEqual([alone.id]);
+    for (const end of [false, true]) {
+      const s = wordScene({ n: 16, support: WIDE });
+      const x = end ? s.x0 + s.length - 4 - DEFAULT_TUNING.wizardWidth : s.x0 + s.length / 2 - DEFAULT_TUNING.wizardWidth / 2;
+      const j = withJay(s as unknown as ReturnType<typeof scene>, x);
+      for (let i = 0; i < steps(2); i++) j.tick();
+      expect(groundOf(j.world.wizard), end ? "at one end" : "at its middle").toMatchObject({ kind: "prop", id: s.id });
+      expect(s.physics.compounds().loose, end ? "at one end" : "at its middle").toEqual([s.id]);
+    }
   });
 });

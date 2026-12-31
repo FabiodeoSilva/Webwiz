@@ -615,6 +615,20 @@ C2 needs the large-page targets measured on the reference machine. The lane make
 - **What it took: three fixes to the laws, none for seesaws.**
   - **His weight counts in a loose body's fracture (L3).** The fracture balances the impulses on a body in a step, but his weight is a force, not a contact. It saw the support push up against him with nothing pressing down, and bent the rule apart. Now his weight is one of its loads, where his feet press.
   - **A bond fails by bending or by impact, never by steady contact under load (architect, on #327).** The letters' axial yield (`looseAxialSpeed`, glyphs that slide apart along a word, P2) loads a weld only from an impact: a contact that begins closing at `hitSpeedMin` or more (its speed at begin-contact, before the step's forces; pre-solve's velocities already carry his weight), or a strike. The support's friction under him had pulled a rule's welds apart at 8× their bending load, and split a loose word under him.
+  - **Loose words under him (architect, on #327, solver rebound).** Three changes, all to the laws:
+    - A steady load spreads over the atoms touching the support, by contact width × the load above each atom. Touch is read from the shapes, because a compound is often one fixture and its manifold gives one point at an end. Impacts keep their real points.
+    - An impact needs a real gap: the two bodies were more than `impactGapPx` (4 px, content) apart within `impactGapSteps` (8) steps before the contact begins. Otherwise the contact is steady and can't make the letters' axial yield. The solver's rebound under his weight re-touches within a pixel or two.
+    - His weight ramps on over 6 steps (ADR-029, decision 5, as built). A sleeping loose body isn't checked for bending under him, because its support's push isn't solved while it sleeps.
+  - **Word planks stay brittle (the architect's fallback (c)): seesaws are rules only.** On the 40 px support, with him at one end for 1 s, pieces after:
+
+    | Letters | 8 | 12 | 16 | 24 |
+    | --- | --- | --- | --- | --- |
+    | 10 × 18 | 1 (doesn't tip) | 5 | 4 | 8 |
+    | 14 × 24 | 3 | 4 | 6 | 4 |
+    | 20 × 32 | 4 | 6 | 6 | 10 |
+    | 26 × 44 | 4 | 6 | 6 | 9 |
+
+    They fail by bending: a word over a fulcrum is a lever, and P2's letter tuning stays. A dropped crate splits every word plank, as an impact.
   - **A rule's weld fails by bending only.** Rules don't take the letters' axial yield even for impacts: a tipping rule's end meets the floor faster than `hitSpeedMin`, and that number was never calibrated for rules (restored, 4 seesaw tests fail).
   - **A solid that a prop lies over isn't between him and the prop.** On a slope, his flat-bottomed box dips a pixel or two under the surface on its low side. Beside the support's corner, that made the support a wall. Over the corner, the no-crushing clamp stood him on the support and let the rule go, and he fell through it. Now he rises onto the corner instead of stopping, and he stays on the rule while the support holds his box out of itself. The box never overlaps a solid (B4-01/B4-02).
 - **Tests.**
@@ -624,6 +638,7 @@ C2 needs the large-page targets measured on the reference machine. The lane make
     - Wood and wire of every thickness, and 4 px glass, hold him whole and tip.
     - Glass of 1 to 3 px snaps under him.
     - Three crates on an end lift the other end; over the support, they don't.
+    - A 16-letter word on a wide support holds itself, and him at its middle and at one end. A body-text word across the 40 px support snaps under him.
     - Landing on the high end from 200 px throws a word off the low end, more than 60 px up, identically twice; without his weight, nothing is thrown.
   - `packages/sim/test/jay-weight.test.ts`: on a 4 px prop tipped over the support, he walks across the fulcrum without stopping or letting go, and the other end goes down.
   - Planted:
@@ -632,6 +647,7 @@ C2 needs the large-page targets measured on the reference machine. The lane make
     - steady contact shearing a bond (the old path): the loose-word test and the set-down case fail;
     - the side wall: 2 fail;
     - the clamp letting go: 2 fail.
+    - `impactGapPx` 0: the 16-letter word under him fails.
 
 ### #271: resting bullets and Jay's rest (as built, 2026-12-31, in group Q)
 

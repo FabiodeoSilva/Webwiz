@@ -29,6 +29,16 @@ export type PropPhysics = {
    */
   hitSpeedMin: number;
   /**
+   * An impact on a loose compound needs a real gap (P3 B2, architect on #327): the two were
+   * apart by more than this within the last `impactGapSteps` steps before closing, px. Closer,
+   * it's a steady contact: spread over the touching atoms, and it can't make the letters' axial
+   * yield. The solver's rebound under a heavy load re-touches within a pixel or two. Absent: any
+   * contact that begins may be an impact (P2's behaviour).
+   */
+  impactGapPx?: number;
+  /** How many steps back a gap counts, for `impactGapPx`. */
+  impactGapSteps?: number;
+  /**
    * Jay's body is at rest below this speed, px/s (#271). The controller can report a hair of speed
    * while he stands still on a prop; given to his kinematic body, the solver moved it and he was
    * teleported back, and Planck wakes what it teleports and what touches it, so a letter leaning on
@@ -50,6 +60,8 @@ export const DEFAULT_PROP_PHYSICS: PropPhysics = {
   maxStaticBodies: 300,
   maxDynamicProps: 150,
   hitSpeedMin: 150,
+  impactGapPx: 4,
+  impactGapSteps: 8,
   jayRestSpeedPx: 1,
   jaySamePlacePx: 0.05,
 };
