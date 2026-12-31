@@ -31,7 +31,9 @@ export type Rule =
   /** Latin breaks into single letters. */
   | { kind: "letters" }
   /** Arabic and Japanese leave whole: no more pieces of each than it had words before the kick. */
-  | { kind: "whole" };
+  | { kind: "whole" }
+  /** A push read steady: his speed changes from one step to the next by at most 5% of it (ADR-029 decision 6, amended). */
+  | { kind: "steady" };
 
 /** `inconclusive`: there is a reading, but it can't decide: a reading of 0, or two that are the same. */
 export type Suggestion = { verdict: "y" | "n" | null; expected?: number; measured?: number; delta?: number; inconclusive?: "zero" | "same" };
@@ -87,6 +89,12 @@ export const suggest = (rule: Rule, r: Readings, want: Record<ExpectId, number>)
       if (!(n > 0)) return r.unhooked > 0 || r.settle !== null ? CANT("zero", { measured: 0, expected }) : NONE;
       // A hundredth of a radian of slack: the solver's own give at a stop.
       return { verdict: n <= expected + 0.01 ? "y" : "n", measured: n, expected };
+    }
+    case "steady": {
+      if (r.pushSpeed === null || r.pushJitter === null) return NONE;
+      if (!(r.pushSpeed > 0)) return CANT("zero", { measured: r.pushJitter, expected: 0 });
+      const expected = TOLERANCE * r.pushSpeed;
+      return { verdict: r.pushJitter <= expected ? "y" : "n", measured: r.pushJitter, expected };
     }
     case "still": {
       if (r.strained === 0) return NONE; // he hasn't pulled on it yet: a 0 here would be no test at all

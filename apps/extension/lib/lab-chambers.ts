@@ -9,7 +9,7 @@ import { LETTER_PIECE_PHYSICS } from "@webwiz/content";
 import type { Group, Rule } from "./lab-verdict";
 export type ReadingId = "topSpeed" | "jump" | "airJump" | "fall" | "landing" | "pieceSpeed" | "freed" | "refused" | "fpsLow"
   | "crouchH" | "wallSlide" | "wallKick" | "hang" | "swing" | "settle" | "unhooked" | "landingFreed" | "moved" | "scripts"
-  | "dropFreed" | "strained" | "pieces" | "split";
+  | "dropFreed" | "strained" | "pieces" | "split" | "pushSpeed" | "pushJitter";
 /** The values a check's own text quotes from the settings in use ($1, $2…): what the game should do. */
 export type ExpectId = "walk" | "run" | "ramp" | "sprint" | "jump" | "jump2" | "hingeLimit";
 /** One check (owner, 2026-12-27: measured, with its pass mark): the readings it shows, the settings
@@ -46,7 +46,8 @@ export const ALL_CHAMBERS = [
     { readings:["swing"], quotes:["hingeLimit"], rule:{ kind:"atMost", reading:"swing", expect:"hingeLimit" } }] },
   { id:"letgo", title:"labLetGoTitle", checks:[{}, { readings:["dropFreed"], rule:{ kind:"zero", reading:"dropFreed" } }] },
   { id:"impact", title:"labImpactTitle", checks:[{ readings:["fall","landing","landingFreed"], question:true }, { readings:["pieces"], of:BLOCK, rule:{ kind:"intact", of:BLOCK } }] },
-  { id:"strain", title:"labStrainTitle", checks:[{}, { readings:["strained","moved"], of:STONE_TARGET, rule:{ kind:"still", of:STONE_TARGET, within:8 } }, {}] },
+  { id:"strain", title:"labStrainTitle", checks:[{}, { readings:["strained","moved"], of:STONE_TARGET, rule:{ kind:"still", of:STONE_TARGET, within:8 } }, {},
+    { readings:["pushSpeed","pushJitter"], rule:{ kind:"steady" } }] },
   { id:"stress", title:"labStressTitle", checks:[{ readings:["fpsLow"], rule:{ kind:"atLeast", reading:"fpsLow", value:50 } }, {}] },
   // P2's exit (owner, 2026-12-29): the script list and the whole-word rules, then dormancy (ADR-030).
   { id:"scripts", title:"labScriptsTitle", checks:[{}, {}, {}, {}] },
@@ -243,6 +244,8 @@ const specimens = (id:ChamberId,t:Translate):Spec[] => {
     case "strain": return [
       // Over his 96 kg limit at heading density: about 100,000 px².
       {tag:"h2",text:"STONE",at:[320,440],style:{fontSize:"150px",fontWeight:"800",lineHeight:"1.1",fontFamily:"Georgia, serif",letterSpacing:"0.02em",margin:"0",padding:"0",border:"0"},name:"monument"},
+      // Words to knock loose and push along together: the more of them, the slower (ADR-029 decision 6, amended).
+      p("push these heavy words along",820,600,{fontSize:"30px"},"push-words"),
     ];
     case "scripts": return [
       // Break into letters (the plan's script list): Greek, Cyrillic, Hebrew, Armenian, Georgian, Korean.
