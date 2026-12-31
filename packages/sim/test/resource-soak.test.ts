@@ -10,7 +10,7 @@ import { resourceErrors, type FixtureTag, type SolverBody } from "./support/reso
 const PROPS: PropPhysics = {
   density: { heading: 1.2, image: 2, link: 0.8, word: 0.8, crate: 1.5 },
   friction: 0.6, restitution: 0, throwSpeedMax: 1400, throwSpin: 6,
-  staticMarginPx: 160, maxStaticBodies: 24, maxDynamicProps: 12, hitSpeedMin: 150,
+  staticMarginPx: 160, maxStaticBodies: 24, maxDynamicProps: 12, hitSpeedMin: 150, jayRestSpeedPx: 1, jaySamePlacePx: 0.05,
 };
 const PIECES: PiecePhysics = {
   maxPieces: 200, zoneHalfW: 260, zoneHalfH: 120, zoneMovePx: 80,

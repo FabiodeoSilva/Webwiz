@@ -31,8 +31,9 @@ const TARGETS: Target[] = [
   { name: "heading", selector: ".mw-parser-output .mw-heading2", kinds: ["heading"], stand: (r) => ({ x: r.left, y: r.bottom + 12 - WIZARD_H }) },
   // The infobox's rows, its image or its frame: anything inside it. Near its left edge the
   // drop from his hand lands on one row; further in, it slides along the label column and hits
-  // the rows below as well.
-  { name: "table", selector: ".mw-parser-output table.infobox", kinds: ["infobox", "table-part", "image", "link", "text"], stand: (r) => ({ x: r.left + 10, y: r.bottom - 60 - WIZARD_H }) },
+  // the rows below as well. He stands on its bottom edge: higher up, his hand is inside the
+  // infobox's picture, and a release inside a wall is refused (ADR-031, triage ruling 3).
+  { name: "table", selector: ".mw-parser-output table.infobox", kinds: ["infobox", "table-part", "image", "link", "text"], stand: (r) => ({ x: r.left + 10, y: r.bottom - 10 - WIZARD_H }) },
 ];
 
 /** The target's box (document px), scrolled to the middle of the view; a paragraph tall enough to stand inside. */
