@@ -120,9 +120,11 @@ describe("the grab cue's look is pinned", () => {
   };
   for (const [name, box] of [["word", word], ["heading", heading]] as const) {
     for (const style of CUE_STYLES) {
+      // 90 frames of a field look over a heading is ~1.5 s here and up to 11 s on the CI runner:
+      // the hash is the check, the time isn't (the frame-budget gate measures that in the browser).
       it(`${style} on a ${name}`, () => {
         expect(run(style, box).hash).toBe(expected[name]![style]);
-      });
+      }, 30_000);
     }
   }
 });
