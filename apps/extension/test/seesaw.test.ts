@@ -203,4 +203,20 @@ describe("B2: the seesaw (no seesaw code: a B1 rule across a support, and weight
     for (let i = 0; i < steps(0.5); i++) j.tick();
     expect(s.physics.compounds().loose).toEqual([s.id]); // and it held
   });
+  it("a body-text word across the support snaps under him (architect, on #327): its letters fail by bending", () => {
+    // 16 letters of 10 × 18 px over the 40 px support, him at one end: a lever, and the letters'
+    // welds (P2's tuning) don't carry him. A correct result, as thin glass.
+    const s = wordScene({ n: 16 });
+    expect(s.physics.compounds().loose).toEqual([s.id]); // it holds itself
+    const j = withJay(s as unknown as ReturnType<typeof scene>, s.x0 + s.length - 4 - DEFAULT_TUNING.wizardWidth);
+    for (let i = 0; i < steps(1); i++) j.tick();
+    expect(s.physics.compounds().loose.length).toBeGreaterThan(1);
+  });
+
+  it("a 16-letter word on a wide support holds itself", () => {
+    const WIDE = { x: 100, y: FLOOR - 40, w: 800, h: 40, blockId: -1 };
+    const s = wordScene({ n: 16, support: WIDE });
+    for (let i = 0; i < steps(2); i++) s.physics.step();
+    expect(s.physics.compounds().loose).toEqual([s.id]);
+  });
 });

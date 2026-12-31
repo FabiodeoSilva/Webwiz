@@ -277,7 +277,7 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
     const c = host.compounds.get(load.id);
     if (c?.loose && c.atoms.length > 1) {
       const list = host.contactLoads.get(c.id) ?? [];
-      for (const p of load.points) list.push({ x: p.x, y: p.y, jx: 0, jy: px(share * FIXED_DT) });
+      for (const p of load.points) list.push({ x: p.x, y: p.y, jx: 0, jy: px(share * FIXED_DT), weight: true });
       host.contactLoads.set(c.id, list);
     }
   };

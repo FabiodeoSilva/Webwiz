@@ -3,6 +3,7 @@
 import { bondMass, cohesionStrength, bondAxialSpeed } from "../matter.js";
 import { bondsWithin, worstGraphBond } from "../matter-graph.js";
 import { type Host, PREVIEW, m, px, type PhysicsOptions, type FractureGate, type Atom, type Compound } from "./host.js";
+import { FIXED_DT } from "../world.js";
 
 export const installPublication = (host: Host, _opts: PhysicsOptions): void => {
   /**
@@ -150,6 +151,75 @@ export const installPublication = (host: Host, _opts: PhysicsOptions): void => {
     if(hinge)host.repin(hinge,made);
   };
   host.fractureLoose = (): void => {
+    // Steady loads (P3 B2, architect on #327): the solver shares a resting body's push between its
+    // fixtures arbitrarily. A pressing body that holds it up spreads its push over the atoms that
+    // touch it, by contact width times the load above each: the atom's own weight, his feet on it,
+    // and what rests on it; load over atoms that touch nothing goes to the nearest touching atom.
+    // Bodies pressing down spread theirs over their spans by width. Impacts keep their points.
+    for (const [id, byBody] of host.steadyLoads) {
+      const c = host.compounds.get(id);
+      const list = host.contactLoads.get(id) ?? [];
+      if (!c) continue;
+      const p = c.body.getPosition(), angle = c.body.getAngle(), cos = Math.cos(angle), sin = Math.sin(angle);
+      const along = (x: number, y: number) => (x - px(p.x)) * cos + (y - px(p.y)) * sin;
+      const across = (jx: number, jy: number) => -jx * sin + jy * cos; // + presses down on the run
+      const atomAt = (at: number) => {
+        let best = 0, d = Infinity;
+        c.atoms.forEach((a, i) => { const e = Math.max(a.lx - a.w / 2 - at, at - a.lx - a.w / 2, 0); if (e < d) { d = e; best = i; } });
+        return best;
+      };
+      const groups = [...byBody.values()];
+      const holds = groups.filter((g) => across(g.jx, g.jy) < 0);
+      const g0 = host.world.getGravity();
+      const weight = c.atoms.map((a) => a.mass * px(Math.hypot(g0.x, g0.y)) * FIXED_DT);
+      const above = weight.slice();
+      for (const l of list) if (l.weight) above[atomAt(along(l.x, l.y))]! += Math.max(0, across(l.jx, l.jy));
+      for (const g of groups) if (!holds.includes(g)) {
+        const total = g.spans.reduce((s, sp) => s + sp.w, 0);
+        for (const sp of g.spans) above[atomAt(along(sp.x, sp.y))]! += Math.max(0, across(g.jx, g.jy)) * sp.w / total;
+        for (const sp of g.spans) list.push({ x: sp.x, y: sp.y, jx: g.jx * sp.w / total, jy: g.jy * sp.w / total });
+      }
+      for (const [body, g] of byBody) {
+        if (!holds.includes(g)) continue;
+        // The atoms touching it: each atom's underside (in the compound's pose) within 2 px of the
+        // body's top, over their overlap. A compound is often one fixture, whose manifold has a
+        // point or two at its ends, so the touch is read from the shapes, not the manifold.
+        const touching = new Map<number, { x: number; y: number; w: number }>();
+        for (let f = body.getFixtureList(); f; f = f.getNext()) {
+          const box = f.getAABB(0), bx0 = px(box.lowerBound.x), bx1 = px(box.upperBound.x), top = px(box.lowerBound.y);
+          c.atoms.forEach((a, i) => {
+            const end = (lx: number) => ({ x: px(p.x) + lx * cos - (a.ly + a.h / 2) * sin, y: px(p.y) + lx * sin + (a.ly + a.h / 2) * cos });
+            const e0 = end(a.lx - a.w / 2), e1 = end(a.lx + a.w / 2);
+            const [l, r] = e0.x <= e1.x ? [e0, e1] : [e1, e0];
+            const x0 = Math.max(l.x, bx0), x1 = Math.min(r.x, bx1);
+            if (!(x1 > x0)) return;
+            const yAt = (x: number) => r.x === l.x ? l.y : l.y + (r.y - l.y) * (x - l.x) / (r.x - l.x);
+            if (Math.min(Math.abs(yAt(x0) - top), Math.abs(yAt(x1) - top)) > 2) return;
+            const t = touching.get(i), w = x1 - x0, x = (x0 + x1) / 2, y = yAt(x);
+            touching.set(i, t ? { x: (t.x * t.w + x * w) / (t.w + w), y: (t.y * t.w + y * w) / (t.w + w), w: t.w + w } : { x, y, w });
+          });
+        }
+        if (touching.size === 0) for (const sp of g.spans) {
+          const i = atomAt(along(sp.x, sp.y)), t = touching.get(i);
+          touching.set(i, t ? { x: (t.x * t.w + sp.x * sp.w) / (t.w + sp.w), y: (t.y * t.w + sp.y * sp.w) / (t.w + sp.w), w: t.w + sp.w } : sp);
+        }
+        const share = new Map<number, number>();
+        const keys = [...touching.keys()];
+        above.forEach((load, i) => {
+          if (!(load > 0)) return;
+          let k = keys[0]!, d = Infinity;
+          for (const j of keys) { const e = Math.abs(c.atoms[j]!.lx - c.atoms[i]!.lx); if (e < d || (e === d && j < k)) { d = e; k = j; } }
+          share.set(k, (share.get(k) ?? 0) + load);
+        });
+        const wsum = keys.reduce((s, k) => s + touching.get(k)!.w * (share.get(k) ?? 0), 0);
+        for (const k of keys) {
+          const sp = touching.get(k)!, f = wsum > 0 ? sp.w * (share.get(k) ?? 0) / wsum : sp.w / g.spans.reduce((s, x) => s + x.w, 0);
+          list.push({ x: sp.x, y: sp.y, jx: g.jx * f, jy: g.jy * f });
+        }
+      }
+      host.contactLoads.set(id, list);
+    }
+    host.steadyLoads.clear();
     for (const id of [...host.contactLoads.keys()].sort((a, b) => a - b)) {
       const loads = host.contactLoads.get(id)!;
       const c = host.compounds.get(id);

@@ -261,6 +261,7 @@ export const installDormancy = (host: Host): void => {
       host.compounds.delete(id);
       host.sleepSince.delete(id);
       host.contactLoads.delete(id);
+      host.steadyLoads.delete(id);
       host.sensorMeets.delete(id);
       host.posesAtStepStart.delete(id);
       host.velocityAtStepStart.delete(id);

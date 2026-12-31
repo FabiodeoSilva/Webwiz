@@ -308,9 +308,16 @@ export type Host = {
   pieceContact: (contact: Contact) => boolean;
   strikeWithProps: () => void;
   /** Impulses on loose compounds this step, for their fracture (L3); `impact`: a contact closing at hitSpeedMin or more, or a strike. */
-  contactLoads: Map<number, { x: number; y: number; jx: number; jy: number; impact?: boolean }[]>;
+  contactLoads: Map<number, { x: number; y: number; jx: number; jy: number; impact?: boolean; weight?: boolean }[]>;
   /** Each contact on a loose compound that began this step: how fast it was closing as it began, px/s. */
   closingAt: Map<Contact, number>;
+  /**
+   * Steady contacts on loose compounds this step (P3 B2, architect on #327), by compound, then by
+   * the body pressing: their summed impulse and each contact's span (centre and width, px). The
+   * solver shares a resting body's push between its fixtures arbitrarily; L3's bending check
+   * spreads it over the spans by width instead.
+   */
+  steadyLoads: Map<number, Map<Body, { jx: number; jy: number; spans: { x: number; y: number; w: number }[] }>>;
   /** Loose compounds hanging from the page (B2), by compound id. */
   hinges: Map<number, Hinge>;
   /** A compound coming off the page with a pending hinge hangs from it (hinges.ts). */
@@ -583,8 +590,9 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
   // Props meeting attached words (sensors): noted in the solver's callback, struck after the step (L4, L5).
   host.sensorMeets = new Set<number>();
   // Contact impulses on loose compounds, for their fracture (L3).
-  host.contactLoads = new Map<number, { x: number; y: number; jx: number; jy: number; impact?: boolean }[]>();
+  host.contactLoads = new Map<number, { x: number; y: number; jx: number; jy: number; impact?: boolean; weight?: boolean }[]>();
   host.closingAt = new Map<Contact, number>();
+  host.steadyLoads = new Map();
   // An impact (L3, P3 B2), not a steady load: how fast a contact on a loose compound closes as it
   // begins, at the start of the step (begin-contact runs before the step's forces are integrated;
   // pre-solve's velocities already carry them, so a steady weight would read as an impact).
@@ -622,6 +630,32 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
       const c = host.compounds.get(d.prop);
       if (!c || !c.loose || c.atoms.length < 2) return;
       const list = host.contactLoads.get(c.id) ?? [];
+      const impact = (host.closingAt.get(contact) ?? 0) >= host.physics.hitSpeedMin;
+      if (!impact) {
+        // A steady load: summed here, spread over the touching spans in the fracture (L3).
+        let jx = 0, jy = 0, sx = 0, sy = 0, n = 0, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        for (let i = 0; i < count; i++) {
+          const jn = impulse.normalImpulses[i] ?? 0;
+          const pt = wm.points[i];
+          if (!pt) continue;
+          const jt = c.atoms.some((a) => a.material.axialSpeed !== undefined) ? (impulse.tangentImpulses[i] ?? 0) : 0;
+          if (jn > 0) { jx += px(sign * (wm.normal.x * jn + wm.normal.y * jt)); jy += px(sign * (wm.normal.y * jn - wm.normal.x * jt)); }
+          const x = px(pt.x), y = px(pt.y);
+          sx += x; sy += y; n++;
+          x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+        }
+        if (n === 0) return;
+        const other = (sign < 0 ? fb : fa).getBody();
+        const byBody = host.steadyLoads.get(c.id) ?? new Map();
+        const g = byBody.get(other) ?? { jx: 0, jy: 0, spans: [] };
+        g.jx += jx; g.jy += jy;
+        // A point contact (one manifold point) is a pixel wide.
+        g.spans.push({ x: sx / n, y: sy / n, w: Math.max(1, Math.hypot(x1 - x0, y1 - y0)) });
+        byBody.set(other, g);
+        host.steadyLoads.set(c.id, byBody);
+        host.contactLoads.set(c.id, list);
+        return;
+      }
       for (let i = 0; i < count; i++) {
         const jn = impulse.normalImpulses[i] ?? 0;
         const pt = wm.points[i];
@@ -630,8 +664,7 @@ export const initHost = (host: Host, opts: PhysicsOptions): void => {
         // The solver's tangent is (normal.y, -normal.x). Include friction
         // for P2's axial load; P1 keeps its original normal-only behavior.
         const jt = c.atoms.some((a) => a.material.axialSpeed !== undefined) ? (impulse.tangentImpulses[i] ?? 0) : 0;
-        list.push({ x: px(pt.x), y: px(pt.y), jx: px(sign * (wm.normal.x * jn + wm.normal.y * jt)), jy: px(sign * (wm.normal.y * jn - wm.normal.x * jt)),
-          impact: (host.closingAt.get(contact) ?? 0) >= host.physics.hitSpeedMin });
+        list.push({ x: px(pt.x), y: px(pt.y), jx: px(sign * (wm.normal.x * jn + wm.normal.y * jt)), jy: px(sign * (wm.normal.y * jn - wm.normal.x * jt)), impact: true });
       }
       host.contactLoads.set(c.id, list);
     });
