@@ -116,6 +116,8 @@ const play = (seed: number, v: Variant) => {
     const w = world.wizard;
     if (wasBlocked) creep = Math.max(creep, dir * (w.x - lastX));
     wasBlocked = world.contacts.some((c) => c.blocked === true);
+    // Measured, not geometric (ruling 5): a blocked contact carries no impulse between him and the row.
+    for (const c of world.contacts) if (c.blocked && c.impulse !== 0) bad.push({ i, blockedImpulse: c.impulse });
     if (wasBlocked) stoppedAt ??= w.x;
     lastX = w.x;
     trace.push(w.x, w.y, ...[s.a, s.b, s.rider].flatMap((id) => { const q = p.prop(id); return [q.x, q.y, q.angle]; }));
@@ -135,10 +137,12 @@ describe("Q3: heavy throw into a pushed row backed by a wall (audit §6.4)", () 
     ["one extra body fits", { dir: 1, budget: 1 }],
     ["no extra body fits", { dir: 1, budget: 0 }],
   ];
+  // Seeds 1 to 8, and seed 11 (followup triage, ruling 5; its mirror is the mirrored variant's).
+  const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 11];
   for (const [name, v] of variants) {
-    it(`${name}: no stone penetration, one plane each, every letter once, Jay stops (seeds 1 to 8)`, () => {
+    it(`${name}: no stone penetration, one plane each, every letter once, Jay stops (seeds 1 to 8 and 11)`, () => {
       const bad: unknown[] = [];
-      for (let seed = 1; seed <= 8; seed++) {
+      for (const seed of SEEDS) {
         const r = play(seed, v);
         if (r.bad.length) bad.push({ seed, first: r.bad.slice(0, 3) });
       }
