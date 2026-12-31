@@ -20,7 +20,7 @@ import { seededRng, type BlockRef, type ElementRef } from "@webwiz/protocol";
 import type { Disposables } from "@webwiz/platform";
 import { CAMERA_TUNING, type CameraTuning, CLIMB_MS, type CombatFrame, climbOffset, IMPACT_SECONDS, initialCamera, jayBody, planCamera, startClimb, WIZARD_SIZE, type Climb, type JayInput, type ScreenLayer, type Strain, type StrainMark, type WizardPose } from "@webwiz/render";
 import { sameLayout } from "./same-layout";
-import { FIXED_DT, carryLoad, createDropWatch, createLandingJudge, resetDrop, createMelee, cancelMelee, kickRecord, watchDrop, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, jayBodyOf, loadOf, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
+import { FIXED_DT, carryLoad, createDropWatch, createImpactJudge, createLandingJudge, resetDrop, createMelee, cancelMelee, kickRecord, watchDrop, meleePoint, meleePoseProgress, stepCombat, canMelee, buildLevel, createSwarm, createWorld, detach, jayBodyOf, loadOf, fixedSteps, groundOf, heightOf, onGround, reanchor, resetSwarm, step, type Bug, type Level, type Spider, type Swarm, type World } from "@webwiz/sim";
 import { browserOrImeKey, createKeyInput, keyOrigin, nativeControl, nativeControlKey, typingEvent } from "./input";
 import type { ContextHint } from "./controls";
 import { floorProbe } from "./floor-probe";
@@ -320,7 +320,11 @@ export const startPlay = (o: PlayOptions) => {
       world.matter = matter;
       // Landings judged before they resolve (P1, L6): a strike on the line under his feet, whose holes open in the same call.
       const pt = o.props.pieceTuning();
-      if (pt) world.judge = createLandingJudge({ world, physics: { strike: (r) => o.props.strike(r) }, watch: dropWatch, pieces: pt, wordDensity: o.props.wordDensity(), onLoose: () => {} });
+      if (pt) {
+        world.judge = createLandingJudge({ world, physics: { strike: (r) => o.props.strike(r) }, watch: dropWatch, pieces: pt, wordDensity: o.props.wordDensity(), onLoose: () => {} });
+        // The same law sideways and from below (L6, impacts): his leading face at speed.
+        world.impact = createImpactJudge({ world, physics: { strike: (r) => o.props.strike(r) }, pieces: pt, wordDensity: o.props.wordDensity(), onLoose: () => {} });
+      }
       swarm = createSwarm(tuning);
       playableAfterMs = win.performance.now() - startedAt;
       return;

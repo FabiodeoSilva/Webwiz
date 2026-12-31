@@ -619,3 +619,21 @@ C2 needs the large-page targets measured on the reference machine. The lane make
   - Planted: dropping the dynamic-only check fails the stone case, and returning no yield fails the yield and mirror cases.
   - back-forward:126 passes 10 of 10.
 - **Seen, not changed:** with a 0.05 rad stop, a lone shelf word can sit just past its stop, outside the joint's angular slop, and never sleep. The shipped stop is 170°, where a hanging word is never at it.
+
+## Impacts, rules 1–5 (as built, 2026-12-31, docs/proposals/impacts.md)
+
+- **One law, one code path.** `strikeFace` (sim `physics/contact.ts`) strikes with a moving face along an axis: every attached word that the face meets first takes a share by contact width, split and then helped per L3 word. The strike is atomic over all its breaks.
+- **Who calls it:**
+  - his feet on a landing (the landing judge);
+  - his leading side and his head (`createImpactJudge`, from the world's sideways and upward moves);
+  - a falling prop's bottom face.
+- **Below `strikeSpeedMin` nothing is judged.** It is 912 px/s, 1.2 × his wall jump, his fastest own move. Above it:
+  - a break slows him by what it took, over `jayMassKg`, and he goes on through;
+  - a hold stops him at the face and bounces him back by `strikeRestitution`.
+- **Seen:** at 70 kg, any text breaks above `strikeSpeedMin`. The only hold is a strike that can't commit (the fracture budget is spent).
+- **Differs from the page, for the architect:**
+  - `hardLandingDropPx` is 130, not 270;
+  - a break slows him over his own mass, not the landing's proxy mass;
+  - the footprint splits shares, then helps the words that held;
+  - falling props strike with their bottom face.
+- **Tests:** `sim/test/impacts.test.ts`, 20 tests, each rule planted once.

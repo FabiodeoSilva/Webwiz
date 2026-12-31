@@ -4,7 +4,7 @@ import { type Body, type Contact, type Fixture } from "planck";
 import { closingSpeed, contactImpulse, impactPolicy, type ContactNormal } from "../contact.js";
 import { cohesionStrength, groupAttachment, shatterThreshold } from "../matter.js";
 import { planGraphImpact } from "../matter-graph.js";
-import { type Host, PREVIEW, ONE_WAY_TOLERANCE_PX, m, lerp, px, type Hit, MAX_HITS, HIT_REPEAT_STEPS, type PieceEvent, type StrikeRecord, type StrikeResult, type Geometry, type PropData, type AtomData, type PhysicsOptions, type FractureGate, type Pose, type Atom, type Compound, type Box2, type Prop } from "./host.js";
+import { type Host, PREVIEW, ONE_WAY_TOLERANCE_PX, m, lerp, px, type Hit, MAX_HITS, HIT_REPEAT_STEPS, type PieceEvent, type StrikeRecord, type StrikeResult, type Geometry, type PropData, type AtomData, type PhysicsOptions, type FractureGate, type Pose, type Atom, type Compound, type Box2, type Prop, type StrikeFace } from "./host.js";
 
 /** How far a solid's top may sit above his feet and still be the floor he stands on, px (rounding, not a kerb). */
 const FLOOR_SLACK_PX = 0.5;
@@ -484,7 +484,6 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     const j = host.impulseOf(r, at, n, 0, { x: 0, y: 0 });
     if (!j) return { hit: "piece", id: target.c.id, atom, at, impulse: { x: 0, y: 0 }, taken: 0, loose: null };
     const id = target.c.id;
-    const total = Math.hypot(j.x, j.y);
     host.refusedForRoom = false;
     const loaded = host.loadPath(target.c, target.k, r, at, n, j);
     // Refused for want of room (L8, triage ruling 5): the word stays, so it meets the prop as solid
@@ -496,62 +495,78 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     // pays for what it breaks, but a strike that breaks nothing gives it no second,
     // scripted impulse. Its landing stays the solver's contact, which makes the hit
     // (reaction regression from f4b700d: the reaction slowed falling props under hitSpeedMin).
-    // It pays what the words took, not the whole blow (hard landings, rule 5): a falling
-    // body that breaks through keeps the rest of its fall for the line below.
-    const paid = loaded.loose !== null && total > 0 ? Math.min(1, loaded.taken / total) : 1;
-    if (mode !== "sensor" || loaded.loose !== null) react({ x: j.x * paid, y: j.y * paid });
+    if (mode !== "sensor" || loaded.loose !== null) react(j);
     return { hit: "piece", id, atom, at, impulse: j, ...loaded };
   };
   /**
-   * A landing's strike on its whole footprint (L6, as amended 2026-12-31): every attached
-   * word whose top is the first thing under the span from `from.y` to `to.y` takes the
-   * blow, split by contact width (as his standing load is, ADR-029 decision 5). Atomic: if
-   * the gate can't take everything that would come off, nothing breaks and the line takes
-   * the whole blow. A solid above those words occludes them (L5). A preview compound
-   * (shatter, an explicit graph) under it takes the single strike at the span's middle.
+   * A strike on a whole face (L6, impacts): his feet on a landing, his leading side or his
+   * head at speed, a falling prop's bottom. Every attached word whose near face is the first
+   * thing the face meets along its motion (the axis, from `from` to `to`) takes the blow,
+   * split by contact width across it (as his standing load is, ADR-029 decision 5). Atomic: if
+   * the gate can't take everything that would come off, nothing breaks and the words take the
+   * whole blow. A solid met first occludes them (L5). A preview compound (shatter, an explicit
+   * graph) takes the single strike at the face's middle.
    */
-  const strikeFootprint = (r: StrikeRecord, span: { x0: number; x1: number }, mode: "manual" | "sensor" = "manual"): StrikeResult => {
-    const y0 = Math.min(r.from.y, r.to.y);
-    const y1 = Math.max(r.from.y, r.to.y);
-    type Under = { c: Compound; k: number; top: number; x0: number; x1: number };
+  const strikeFace = (r: StrikeRecord, face: StrikeFace, mode: "manual" | "sensor" = "manual"): StrikeResult => {
+    const along = face.axis === "y" ? (q: { x: number; y: number }) => q.y : (q: { x: number; y: number }) => q.x;
+    const dir = Math.sign(along(r.to) - along(r.from));
+    if (dir === 0) return { hit: "none" };
+    const s0 = Math.min(along(r.from), along(r.to));
+    const s1 = Math.max(along(r.from), along(r.to));
+    /** A box's extent: along the motion (its near face first) and across it. */
+    const extent = (cx: number, cy: number, hw: number, hh: number) => {
+      const [c, h, k, kh] = face.axis === "y" ? [cy, hh, cx, hw] : [cx, hw, cy, hh];
+      return { near: c - dir * h, far: c + dir * h, lo: k - kh, hi: k + kh };
+    };
+    type Under = { c: Compound; k: number; near: number; lo: number; hi: number };
     const under: Under[] = [];
-    for (const c of [...host.compounds.values()].sort((a, b) => a.id - b.id)) {
+    for (const c of [...host.compounds.values()].sort((p, q) => p.id - q.id)) {
       if (c.loose) continue;
       c.atoms.forEach((a, k) => {
         if (r.supportSolid !== undefined && a.sourceSolid !== r.supportSolid) return;
         const box = host.atomBox(c, a);
         const half = host.halfBounds(box.w, box.h, box.angle);
-        const top = box.y - half.hh;
-        const ax0 = Math.max(span.x0, box.x - half.hw);
-        const ax1 = Math.min(span.x1, box.x + half.hw);
-        if (ax1 > ax0 && top <= y1 && box.y + half.hh >= y0) under.push({ c, k, top: Math.max(top, y0), x0: ax0, x1: ax1 });
+        const e = extent(box.x, box.y, half.hw, half.hh);
+        const lo = Math.max(face.lo, e.lo);
+        const hi = Math.min(face.hi, e.hi);
+        if (hi > lo && Math.min(e.near, e.far) <= s1 && Math.max(e.near, e.far) >= s0) {
+          // Already inside it at the start: met where the motion starts.
+          const near = dir > 0 ? Math.max(e.near, s0) : Math.min(e.near, s1);
+          under.push({ c, k, near, lo, hi });
+        }
       });
     }
     if (under.length === 0) return { hit: "none" };
-    const top = Math.min(...under.map((u) => u.top));
-    const struck = under.filter((u) => u.top <= top + FOOTPRINT_TOP_PX);
+    const first = dir > 0 ? Math.min(...under.map((u) => u.near)) : Math.max(...under.map((u) => u.near));
+    const struck = under.filter((u) => Math.abs(u.near - first) <= FOOTPRINT_TOP_PX);
     const sources = new Set(struck.map((u) => u.c.atoms[u.k]!.sourceSolid));
-    for (const s of host.level.solidsIn(span.x0, y0, span.x1, top)) {
-      if (s.y < top - 1e-8 && s.y + s.h >= y0 && s.x < span.x1 && s.x + s.w > span.x0 && !sources.has(s.id)) return { hit: "solid", id: s.id, at: { x: (span.x0 + span.x1) / 2, y: s.y } };
+    const point = (at: number, across: number) => (face.axis === "y" ? { x: across, y: at } : { x: at, y: across });
+    const mid = (face.lo + face.hi) / 2;
+    const bx = face.axis === "y" ? [face.lo, s0, face.hi, s1] : [s0, face.lo, s1, face.hi];
+    for (const sd of host.level.solidsIn(bx[0]!, bx[1]!, bx[2]!, bx[3]!)) {
+      if (sources.has(sd.id)) continue;
+      const e = extent(sd.x + sd.w / 2, sd.y + sd.h / 2, sd.w / 2, sd.h / 2);
+      if (e.hi > face.lo && e.lo < face.hi && (e.near - first) * dir < -1e-8 && Math.max(e.near, e.far) >= s0 && Math.min(e.near, e.far) <= s1)
+        return { hit: "solid", id: sd.id, at: point(e.near, mid) };
     }
-    const mid = (span.x0 + span.x1) / 2;
+    const top = first;
     if (PREVIEW && struck.some((u) => u.c.explicit || u.c.assembly.fracture.mode !== "progressive")) {
-      return host.strikeNow({ ...r, from: { x: mid, y: r.from.y }, to: { x: mid, y: r.to.y } }, mode);
+      return host.strikeNow({ ...r, from: point(along(r.from), mid), to: point(along(r.to), mid) }, mode);
     }
-    const n = { nx: 0, ny: -1 };
-    const at = { x: mid, y: top };
+    const n = face.axis === "y" ? { nx: 0, ny: -dir } : { nx: -dir, ny: 0 };
+    const at = point(top, mid);
     const j = host.impulseOf(r, at, n, 0, { x: 0, y: 0 });
-    const first = struck.reduce((a, b) => (b.x1 - b.x0 > a.x1 - a.x0 ? b : a));
-    const head = { hit: "piece" as const, id: first.c.id, atom: first.c.atoms[first.k]!.key, at };
+    const widest = struck.reduce((p, q) => (q.hi - q.lo > p.hi - p.lo ? q : p));
+    const head = { hit: "piece" as const, id: widest.c.id, atom: widest.c.atoms[widest.k]!.key, at };
     if (!j) return { ...head, impulse: { x: 0, y: 0 }, taken: 0, loose: null };
     host.refusedForRoom = false;
     const total = Math.hypot(j.x, j.y);
-    const width = struck.reduce((s, u) => s + (u.x1 - u.x0), 0);
+    const width = struck.reduce((sum, u) => sum + (u.hi - u.lo), 0);
     // One plan per compound, all checked against the gate before any commits.
     const byCompound = new Map<Compound, { k: number; at: { x: number; y: number }; load: number; key: string }[]>();
     for (const u of struck) {
       const blows = byCompound.get(u.c) ?? [];
-      blows.push({ k: u.k, at: { x: (u.x0 + u.x1) / 2, y: top }, load: (total * (u.x1 - u.x0)) / width, key: u.c.atoms[u.k]!.key });
+      blows.push({ k: u.k, at: point(top, (u.lo + u.hi) / 2), load: (total * (u.hi - u.lo)) / width, key: u.c.atoms[u.k]!.key });
       byCompound.set(u.c, blows);
     }
     const plans = [...byCompound].map(([c, blows]) => ({ c, blows, plan: planRun(c, blows) }));
@@ -568,19 +583,19 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
     }
     // Each struck word now: what came off takes the rest of the blow, as far as a free body would take it.
     const owner = (key: string) => [...host.compounds.values()].find((q) => q.atoms.some((a) => a.key === key));
-    const loose = new Map<Compound, { load: number; x: number }>();
+    const loose = new Map<Compound, { load: number; x: number; y: number }>();
     for (const p of plans) for (const b of p.blows) {
       const q = owner(b.key);
       if (!q?.loose) continue;
-      const e = loose.get(q) ?? { load: 0, x: 0 };
-      loose.set(q, { load: e.load + b.load, x: e.x + b.at.x * b.load });
+      const e = loose.get(q) ?? { load: 0, x: 0, y: 0 };
+      loose.set(q, { load: e.load + b.load, x: e.x + b.at.x * b.load, y: e.y + b.at.y * b.load });
     }
     if (loose.size === 0) return { ...head, impulse: j, taken: total, loose: null };
     const struckLoad = [...loose.values()].reduce((s, e) => s + e.load, 0);
     const rest = Math.max(0, total - absorbed);
     let given = 0;
     for (const [q, e] of [...loose].sort(([a], [b]) => a.id - b.id)) {
-      const p = { x: e.load > 0 ? e.x / e.load : mid, y: top };
+      const p = e.load > 0 ? { x: e.x / e.load, y: e.y / e.load } : at;
       const free = host.impulseOf(r, p, n, host.bodyAt(q.body, p, n).inv, { x: 0, y: 0 });
       const give = Math.min((rest * e.load) / struckLoad, free ? Math.hypot(free.x, free.y) : 0);
       if (give > 0) q.body.applyLinearImpulse({ x: m((j.x * give) / total), y: m((j.y * give) / total) }, { x: m(p.x), y: m(p.y) }, true);
@@ -592,7 +607,7 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
   };
   host.strike = (r: StrikeRecord, g?: FractureGate): StrikeResult => {
     host.open(g);
-    return r.footprint ? strikeFootprint(r, r.footprint) : host.strikeNow(r);
+    return r.face ? strikeFace(r, r.face) : host.strikeNow(r);
   };
   /** A contact with an attached word's sensor: noted for a prop not in the hand. True for any contact with one. */
   host.pieceContact = (contact: Contact): boolean => {
@@ -646,8 +661,8 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
         // Falling (more down than across): its whole bottom face strikes, as his feet do (hard landings, rule 5).
         const falling = v0.y > 0 && v0.y >= Math.abs(v0.x);
         const hit = falling
-          ? strikeFootprint({ ...record, from: { x: start.x, y: start.y + half.hh - LANDING_REACH_PX }, to: { x: px(p.x), y: px(p.y) + half.hh + LANDING_REACH_PX }, half: { x: 0, y: 0 } },
-              { x0: px(p.x) - half.hw, x1: px(p.x) + half.hw }, "sensor")
+          ? strikeFace({ ...record, from: { x: start.x, y: start.y + half.hh - LANDING_REACH_PX }, to: { x: px(p.x), y: px(p.y) + half.hh + LANDING_REACH_PX }, half: { x: 0, y: 0 } },
+              { axis: "y", lo: px(p.x) - half.hw, hi: px(p.x) + half.hw }, "sensor")
           : { hit: "none" as const };
         if (hit.hit === "none") host.strikeNow(record, "sensor");
       }

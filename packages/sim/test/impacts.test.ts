@@ -1,14 +1,16 @@
-// Hard landings (docs/proposals/hard-landings.md, rules 1–5; physics.md L6 as amended 2026-12-31):
-// anything that falls hits as hard as its fall. The landing strike uses the fall's energy (the drop
-// capped at strikeDropMaxPx), every word under his feet takes a share by contact width, and what's
-// left after a line breaks goes on to the next one. Ledge catches are judged the same way from his
-// hands; falling props go through lines by the same rule.
+// Impacts (docs/proposals/impacts.md, rules 1–5; physics.md L6 as amended 2026-12-31): anything
+// that moves fast hits what it meets. One law: the face of his body that meets text first (feet,
+// side, head) strikes it along its normal at his speed toward it, before his motion cap (a fall's
+// from its drop, capped at strikeDropMaxPx); every word on that face takes a share by contact width;
+// what's left after a break goes on along his motion. Below strikeSpeedMin nothing is judged: lines
+// stay one-way. Ledge catches are judged from his hands; falling props by the same rule.
 import { describe, expect, it } from "vitest";
 import { seededRng, type Command } from "@webwiz/protocol";
 import {
   FIXED_DT,
   advanceMelee,
   createDropWatch,
+  createImpactJudge,
   createLandingJudge,
   createMelee,
   createPhysics,
@@ -19,6 +21,7 @@ import {
   type NewAtom,
   type PieceEvent,
   type PlatformInput,
+  type StrikeRecord,
 } from "../src/index.js";
 import { level } from "./support/movement.js";
 
@@ -45,6 +48,8 @@ type Spec = {
   mirror?: boolean;
   pieces?: Partial<typeof LETTER_PIECE_PHYSICS>;
   gate?: FractureGate;
+  /** A solid floor at this line's top, left of the lines (x 0 to x0): somewhere to stand beside them. */
+  floorAt?: number;
 };
 
 const open: FractureGate = { admissible: { has: () => true }, budget: { bodies: Infinity, atoms: Infinity } };
@@ -71,7 +76,8 @@ const scene = (s: Spec) => {
     }
   }
   const platforms: PlatformInput[] = Array.from({ length: LINES }, (_, i) => ({ x0: Math.min(X(x0), X(x1)), x1: Math.max(X(x0), X(x1)), y: lineTop(i), blockId: i, charStart: 0, charEnd: 10, kind: "line" }));
-  const lv = level({ width: W, height: 1400, platforms });
+  const solids = s.floorAt === undefined ? [] : [{ x: s.mirror ? W - x0 : 0, y: lineTop(s.floorAt), w: x0, h: 40, blockId: 99 }];
+  const lv = level({ width: W, height: 1400, platforms, solids });
   const tuning = DEFAULT_TUNING;
   const world = createWorld(lv, tuning, { x: X(s.spawnX) - (s.mirror ? tuning.wizardWidth : 0), y: TOP - s.drop - tuning.wizardHeight });
   const pieces = { ...LETTER_PIECE_PHYSICS, ...s.pieces };
@@ -105,7 +111,10 @@ const scene = (s: Spec) => {
   world.matter = DEFAULT_JAY_MATTER;
   const melee = createMelee();
   const watch = createDropWatch();
-  world.judge = createLandingJudge({ world, physics: { strike: (r) => physics.strike(r, gate) }, watch, pieces, wordDensity: DEFAULT_PROP_PHYSICS.density.word, onLoose: settle });
+  const records: StrikeRecord[] = [];
+  const strike = (r: StrikeRecord) => { records.push(r); return physics.strike(r, gate); };
+  world.judge = createLandingJudge({ world, physics: { strike }, watch, pieces, wordDensity: DEFAULT_PROP_PHYSICS.density.word, onLoose: settle });
+  world.impact = createImpactJudge({ world, physics: { strike }, pieces, wordDensity: DEFAULT_PROP_PHYSICS.density.word, onLoose: settle });
   let landed = 0;
   const tick = (commands: Command[] = []) => {
     physics.step(gate);
@@ -131,7 +140,7 @@ const scene = (s: Spec) => {
     return i < 0 ? LINES : i;
   };
   const letterCuts = () => events.filter((e) => e.kind === "cut" && byKey.get(e.a)?.word !== undefined && byKey.get(e.a)!.word === byKey.get(e.b)?.word).length;
-  return { world, physics, lv, events, loose, tick, run, lineUnder, letterCuts, landed: () => landed, byKey };
+  return { world, physics, lv, events, loose, tick, run, lineUnder, letterCuts, landed: () => landed, byKey, records };
 };
 
 const LADDER = [200, 400, 1000, 2000] as const;
@@ -142,7 +151,7 @@ const ladder = (w: number, o: Partial<Spec> = {}) =>
     return s.lineUnder();
   });
 
-describe("hard landings: everything that falls hits by its fall", () => {
+describe("impacts: anything that moves fast hits what it meets", () => {
   it("the shipped values: the drop cap is 4,000 px", () => {
     expect(LETTER_PIECE_PHYSICS.strikeDropMaxPx).toBe(4000);
   });
@@ -257,5 +266,89 @@ describe("hard landings: everything that falls hits by its fall", () => {
     };
     expect(fall(0)).toBe(0);
     expect(fall(2000)).toBeGreaterThanOrEqual(2);
+  });
+
+  describe("any direction: the face he meets first", () => {
+    // Columns of lone words (30 px, 30 px apart: unbonded) from x 500; he stands on a floor beside them at line 4.
+    const column = (o: Partial<Spec> = {}) => scene({ words: () => [{ w: 30, gap: 30 }], x0: 500, x1: 900, spawnX: 440, drop: TOP - lineTop(4), floorAt: 4, ...o });
+    const thrown = (speed: number, mirror = false) => {
+      const s = column({ mirror });
+      for (let i = 0; i < 5; i++) s.tick();
+      s.world.wizard.vx = mirror ? -speed : speed; // thrown: a knockback or a launch, never his own move
+      for (let i = 0; i < 20; i++) s.tick();
+      return s;
+    };
+    it("the shipped strike speed is 1.2 × his fastest own move", () => {
+      const t = DEFAULT_TUNING;
+      expect(LETTER_PIECE_PHYSICS.strikeSpeedMin).toBeCloseTo(1.2 * Math.max(t.walkSpeed, t.runSpeed, t.sprintSpeed, t.jumpSpeed, t.wallJumpSpeed), 9);
+    });
+    it("side ladder: thrown into a column of words at 600, 1,200 and 2,000 px/s, the breaks rise with speed; walking in breaks nothing", () => {
+      const breaks = [600, 1200, 2000].map((v) => thrown(v).loose().length);
+      expect(breaks[0], JSON.stringify(breaks)).toBe(0);
+      expect(breaks[1]!, JSON.stringify(breaks)).toBeGreaterThanOrEqual(breaks[0]!);
+      expect(breaks[2]!, JSON.stringify(breaks)).toBeGreaterThan(breaks[1]!);
+      const walk = column();
+      for (let i = 0; i < 120; i++) walk.tick(i === 0 ? [{ t: "move", x: 1 }] : []);
+      expect(walk.world.wizard.x).toBeGreaterThan(500); // he walked in among the words
+      expect(walk.loose()).toEqual([]);
+    });
+    // At his 70 kg, any text breaks above strikeSpeedMin; what holds is a strike that can't commit
+    // (atomic, the fracture budget spent): solid for that contact.
+    const spent: FractureGate = { admissible: { has: () => true }, budget: { bodies: 0, atoms: 0 } };
+    it("side: a hit that holds stops him at the words and bounces him back", () => {
+      const s = column({ gate: spent });
+      for (let i = 0; i < 5; i++) s.tick();
+      s.world.wizard.x = 500 - s.world.wizard.w - 6; // 6 px short of the words
+      s.world.wizard.vx = 1200;
+      s.tick();
+      expect(s.loose()).toEqual([]);
+      expect(s.world.wizard.x + s.world.wizard.w).toBeLessThanOrEqual(500 + 1e-6);
+      expect(s.world.wizard.vx).toBeLessThan(0);
+    });
+    it("side, mirrored: the same", () => {
+      for (const v of [1200, 2000]) expect(thrown(v, true).loose().length).toBe(thrown(v).loose().length);
+    });
+
+    // He stands on line 5, under lines 0–4 (his 44 px body spans lines 3 and 4; his head is just under line 2).
+    const under = (words: Spec["words"], mirror = false) => scene({ words, spawnX: 480, drop: TOP - lineTop(5), mirror });
+    const launch = (s: ReturnType<typeof scene>, vy: number) => {
+      for (let i = 0; i < 5; i++) s.tick();
+      s.world.wizard.vy = vy;
+      s.world.wizard.contact = { kind: "air" };
+      s.tick();
+    };
+    it("from below: a fast upward hit breaks the line above; an ordinary jump passes through it", () => {
+      const hit = under(() => [{ w: 30, gap: 30 }]);
+      launch(hit, -2400);
+      expect(hit.loose().some((k) => k.startsWith("2:"))).toBe(true);
+      const jump = under(() => [{ w: 30, gap: 30 }]);
+      for (let i = 0; i < 5; i++) jump.tick();
+      jump.tick([{ t: "jump", down: true }]);
+      for (let i = 0; i < 20; i++) jump.tick();
+      expect(jump.world.wizard.y + jump.world.wizard.h).toBeLessThan(lineTop(3)); // up through line 2's level
+      expect(jump.loose()).toEqual([]);
+    });
+    it("from below: a hit that holds stops him under the words and bounces him down", () => {
+      const s = scene({ words: () => [{ w: 30, gap: 30 }], spawnX: 480, drop: TOP - lineTop(5), gate: spent });
+      launch(s, -2400);
+      expect(s.loose()).toEqual([]);
+      expect(s.world.wizard.y).toBeGreaterThanOrEqual(lineTop(2) + 20 - 1e-6);
+      expect(s.world.wizard.vy).toBeGreaterThan(0);
+    });
+    it("diagonal: a 45° hit loads the face it meets first, along that face's normal", () => {
+      for (const mirror of [false, true]) {
+        const s = column({ mirror });
+        for (let i = 0; i < 5; i++) s.tick();
+        s.records.length = 0;
+        s.world.wizard.vx = mirror ? -1600 : 1600;
+        s.world.wizard.vy = -1600;
+        s.world.wizard.contact = { kind: "air" };
+        s.tick();
+        const first = s.records[0]!;
+        expect(first.face?.axis).toBe("x");
+        expect(first.v.y).toBe(0);
+        expect(Math.sign(first.v.x)).toBe(mirror ? -1 : 1);
+      }
+    });
   });
 });
