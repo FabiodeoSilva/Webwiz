@@ -143,7 +143,7 @@ The first build (rigid page welds and neighbour springs) is replaced by the laws
 - **Thrown props** strike along their path from the step's start pose and velocity, with their own half-size; the struck prop or word takes the impulse, the thrower the reaction. A prop in the hand never strikes; a gently placed prop breaks nothing.
 - **L7, epochs:** only a rescan (resize, the root's size, an image or the fonts loading, appearance, a content change) starts an epoch. It drops the attached compounds and heals every loose piece nobody holds; held ones stay (named test 7). Scrolling doesn't.
 - **L8, healing (integrity amendment):** no timer and no passive cap healing. The gate measures dynamic bodies, drawn atoms (including pending ordinary props), and pooled rectangles. When a direct strike would otherwise fracture an admitted source but is blocked by capacity, select enough entirely sleeping, safe cohorts to cover the shortage, or restore nothing. Reclamation does not replay the blocked strike. All shared-mask owners restore together; the next strike sees refreshed geometry. A new ordinary grab cannot exceed the same body/draw budgets; re-grabbing existing debris needs no new slot. The cached per-atom rectangle reservation remains conservative for shared image and paint masks; reclamation counts actual pooled rectangles returned once per mask. Incidental impacts cannot reclaim debris. Existing ordinary-prop healing and real layout-epoch restoration remain unchanged.
-- **Drawn props (architect, ruling 3):** each loose word is its own element in the document layer until pieces share one pooled canvas. Until then, no new loose piece breaks off past 30 drawn props. The element budget is unchanged.
+- **Drawn props (architect, ruling 3):** each loose word is its own element in the document layer until pieces share one pooled canvas. Until then, no new loose piece breaks off past 30 drawn props. The element budget is unchanged. **Amended (P3 A3, ruling 2):** 60 drawn props, counted per view (the view plus one screen on each side); dormant pieces out there release their elements and take no slot; nothing heals to make room (the L8 reclaim on a refused strike is removed).
 - **Atomic fracture (decision record after #161, findings 1 and 6; A1):** a break commits only if all of it can. Before each step and strike, the game hands the engine a `FractureGate`, as data: the admissible atoms and a budget (loose bodies left under the 30 drawn props). A word is admissible when its exact text nodes are still in the page and still its ranges' containers, no range collapsed, its text unchanged code unit for code unit, its geometry generation current (it moves on with every mutation, resize, font or style change the game sees), its interval unclaimed, and our sheet is there (`lib/source.ts`). Matching text alone never authorizes a break. The engine plans the blow on a copy of the attachments and commits only if every compound that would come off is admissible and in the budget; otherwise the strike lands as on a solid (nothing cracks, cuts or comes off, and a judged landing sees support). A split takes one body from the budget. Publishing a break opens all its masks or none (`lib/fracture.ts`); a body that still can't be published, or one split off a refused parent, is welded back home (`physics.reattach`). By construction that never happens: it's the guard, and what failure injection exercises (`aborted` in the debug status). **Sheet loss fails closed:** if the site drops our sheet, every hidden word shows again, so every piece not held or stood on goes home at once; a held one is let go, a stood-on one goes once he's off it; nothing new breaks off until the next game. Tests: `sim/test/pieces.test.ts` (A1), `extension/test/pieces-laws.test.ts` (A1), `extension/test/source.test.ts`, `e2e/source.spec.ts`, `e2e/pieces.spec.ts` (the dropped sheet), each planted.
 - **Ephemeral:** a piece is never an item, never in the hand's Store record, the bag or a ghost run.
 - **Cap:** `maxDynamicProps` is 150 (the budget ruling); pieces count against it.
@@ -566,6 +566,24 @@ C2 needs the large-page targets measured on the reference machine. The lane make
   - Planted: waking without re-making the hinge fails D11 and D12.
 - **The lab, Hanging words, check 5:** "Left alone, it goes dormant, and still hangs when Jay comes back". It reads the bodies just before and after it went dormant, and when it wakes, how far its pivot moved and how far it turned. The pivot is the hinge instrument, so it reads only in a preview build. A `p1` build shows "?" for it.
 
+## P3 A1 step 1: strike zones (2026-12-31)
+
+- **What it does.** Beside Jay's live zone, each fast body (at most 2, at 60 px/s or faster) gets a zone: its 0.3 s sweep plus 24 px. Words in it are attached matter, so a blow far from him meets the words it would meet beside him. Code: `apps/extension/lib/pieces/strike-zones.ts`; tuning `DEFAULT_STRIKE_ZONES` in `content` (not in `PiecePhysics`). The record is in `docs/plans/P3.md`, "A1 as built".
+- **The solver's capacity.** `maxPieces` in the solver stays the attached-atom capacity (T2). The extension now passes it his zone's cap plus every strike zone's (`awakeCapacity`, 108), and keeps 60 as his zone's own cap. The sim is unchanged.
+- **Tests.** Unit: `apps/extension/test/strike-zones.test.ts`. End to end: `e2e/matter-everywhere.spec.ts`, with a plant (`strikeZones: 0` makes the far throw break nothing).
+
+## P3 A1 step 2: the page's matter record (2026-12-31)
+
+- **What it does.** `apps/extension/lib/pieces/matter-index.ts` holds every plain word on the article's text lines (box, block, start, end, line; 32 B a word). It is built a 2 ms slice at a time after the frame, once he is playing, and zone reads take recorded lines from it. Full record in `docs/plans/P3.md`, "A1 as built".
+- **Measured.** United States: 21,708 words on 3,866 lines, 741 KB, about 300 ms over about 150 slices. The budget is 4 MB. The start-up and frame-budget gates pass.
+- **The sim is unchanged.** The record holds attached matter with no bodies. Bodies still wake only in his zone and strike zones (step 1).
+
+## P3 A2: L7 stage 2, local reconciliation (2026-12-31)
+
+- **What changes.** A layout epoch no longer restores every loose piece. A block whose lines all moved together (a late image above it) is rigid: its breakage stays, and its loose pieces at rest move with it, re-stamped to the new layout. Everything else is restored by cohort, as at stage 1. Full record in `docs/plans/P3.md`, "A2 as built".
+- **Sim.** `PropState.pocket`: the block whose pocket holds a Back piece, so the epoch knows what it rests on. Nothing else in sim changes.
+- **Counters.** `props.epochs.reasons` says why each piece was restored; `stale` counts loose pieces whose sources no longer check.
+
 ### #271: resting bullets and Jay's rest (as built, 2026-12-31, in group Q)
 
 - **A slow body is no bullet.** After each step a loose body slower than `hitSpeedMin` stops being a bullet (`restIslands`). Pressed into another body, a resting bullet got a time-of-impact event every step, and Planck 1.5's `setAwake(true)` resets the sleep timer even on an awake body, so it never slept. Sim test `rest-bullet.test.ts`: a letter under five words (6 high) sleeps within 2 s of coming to rest, with 170 timer resets in 5 s; keeping the bullet flag gives 635 resets, and the stack never comes to rest within 8 s.
@@ -583,3 +601,21 @@ C2 needs the large-page targets measured on the reference machine. The lane make
   - Seed 5 passes the unchanged watcher, and 40 seeds pass unchanged, on group/q and on the stack merged with Q.
   - The audit's row against the wall (q3-combined, both directions) passes.
   - Planted: without the row check, seed 5 fails on the merged stack.
+
+## An overloaded hinge gives way (as built, 2026-12-31, the architect on #305)
+
+- **What broke.** back-forward:126 failed about half the time on P3 A with Q. A 252 px picture lay 3.04 px inside a hinged word, past Planck's position tolerance (3 linear slops, 0.48 px). The hinge held, under its strength (reaction 269 against 506). So the island's position check never passed, and the pile never slept.
+- **The law (option 1).** A hinged word comes off its hinge when another dynamic body overlaps it past that tolerance for `hingeYieldSteps` steps in a row (15, `LETTER_PIECE_PHYSICS`), while the hinge is either at its limit or carrying that load. Carrying it means a reaction over 1.1 times the word's own weight per step.
+  - It breaks by the normal break path: `unhook`, the cut event, no added impulse.
+  - Static matter never counts, and neither does a rope.
+  - Absent or 0: hinges never yield this way.
+- **Refused for now:** option 2 (P3 A2).
+- **Tests (`sim/test/hinge-yield.test.ts`, with the shipped tuning and a 0.3 rad stop for the shelf).**
+  - A heavy picture half on a shelf word yields 15 deep steps after its first one (exactly 14 steps after the one-step setting), by one cut, and the pile sleeps.
+  - Planted: with no yield, the same pile never sleeps in 1,500 steps.
+  - A light picture resting within tolerance keeps its hinge, even with a one-step setting.
+  - Mirrored, the same holds. The picture rests within 6 px of the mirror, since Planck is not mirror-exact.
+  - A word pressed about 3 px into a stone block at its limit keeps its hinge.
+  - Planted: dropping the dynamic-only check fails the stone case, and returning no yield fails the yield and mirror cases.
+  - back-forward:126 passes 10 of 10.
+- **Seen, not changed:** with a 0.05 rad stop, a lone shelf word can sit just past its stop, outside the joint's angular slop, and never sleep. The shipped stop is 170°, where a hanging word is never at it.

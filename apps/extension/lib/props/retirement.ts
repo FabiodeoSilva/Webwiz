@@ -1,7 +1,6 @@
 // Retirement (P2 A1): matter leaving the page (heal, reclaim at the cap, the dropped
 // sheet), in one synchronous boundary (restoreMatter).
 import { groundOf, type Wizard } from "@webwiz/sim";
-import { near, pickAtCap, TOUCH_SLACK_PX } from "../piece-heal";
 import { isSurfaceSource } from "../source";
 import { HEAL_FLOAT_S, STEP_S, type Prop, type PropsOptions, type Host } from "./host";
 import { occupancyOf, sourcesOf, type RestoreCause } from "./transactions";
@@ -84,9 +83,6 @@ export const installRetirement = (host: Host, o: PropsOptions): void => {
   };
   host.healPiece = (p: Prop, via: RestoreCause = "heal") => host.restoreMatter([p], via);
 
-  /** Reclaim only on real denied fracture demand, never merely because the cap is full.
-   * Plan complete cohorts against all three scarce resources before restoring anything.
-   * The blocked strike is not replayed: the next strike uses the new geometry. */
   /**
    * ADR-030. Before the step: the live zone (the pieces' zone around him) is where islands stay
    * awake, unless bodies are under pressure (four fifths of the body room in use).
@@ -108,50 +104,9 @@ export const installRetirement = (host: Host, o: PropsOptions): void => {
       const ids = new Set(p.dormant().find((i) => i.id === island)?.compounds ?? []);
       const members = [...host.props.values()].filter((q) => q.body !== null && ids.has(q.body));
       if (members.length === 0) { p.dropDormant(island); continue; } // nothing of ours: only the record goes
-      host.restoreMatter([...new Set(members.flatMap((q) => host.cohortOf(q)))], "cap"); // whole cohorts, as reclaimFor restores
+      host.restoreMatter([...new Set(members.flatMap((q) => host.cohortOf(q)))], "cap"); // whole cohorts
       if (p.dormantReclaimOrder()[0] === island) return; // it couldn't go (a cohort member is held): try again next step
     }
-  };
-  host.reclaimFor = (wizard: Wizard, demand: { bodies: number; atoms: number; rects: number }) => {
-    if (!host.physics) return;
-    const all = [...host.props.values()].filter((q) => q.body !== null);
-    const loose = all.filter((p) => p.piece);
-    const ground = groundOf(wizard);
-    const him = { x: wizard.x, y: wizard.y, w: wizard.w, h: wizard.h };
-    const supporting = new Set(host.physics.supports().map(([lower]) => lower));
-    let candidates = loose.map((p) => {
-      const cohort = host.cohortOf(p);
-      const cohortBodies = new Set(cohort.flatMap((q) => (q.body === null ? [] : [q.body])));
-      return {
-        key: p,
-        looseSince: Math.min(...cohort.map((q) => q.looseSince ?? 0)),
-        box: host.boxOf(p),
-        held: cohort.some((q) => q.body === null || q.phase !== "resting" || host.physics!.prop(q.body).mode !== "resting" || !host.physics!.prop(q.body).sleeping),
-        stoodOn: ground?.kind === "prop" && cohort.some((q) => ground.id === q.body),
-        supporting: cohort.some((q) => supporting.has(q.body!)),
-        touchingWizard: cohort.some((q) => near(host.boxOf(q), him, TOUCH_SLACK_PX)),
-        destinationBlocked: cohort.some((q) => (q.atoms ?? []).some((a) => a.hole !== null && host.geometry.holeBlocked(a.hole, { except: cohortBodies, also: [him] }))),
-        sourceCurrent: cohort.every((q) => (q.atoms ?? []).every((a) => a.word.unchanged?.() !== false)),
-        dormant: cohort.every((q) => q.body !== null && host.physics!.prop(q.body).dormant === true),
-      };
-    });
-    const selected = new Set<Prop>();
-    const remaining = { ...demand };
-    while (remaining.bodies > 0 || remaining.atoms > 0 || remaining.rects > 0) {
-      const pick = pickAtCap(candidates, him);
-      if (!pick) return; // no partial reclamation for a request that still cannot fit
-      const cohort = host.cohortOf(pick);
-      const ids = new Set(cohort.flatMap((q) => (q.atoms ?? []).flatMap((a) => a.hole === null ? [] : [a.hole])));
-      // A dormant piece (ADR-030) has no body: restoring it frees drawn atoms and rects, not bodies.
-      const freed = { bodies: cohort.filter((q) => q.body !== null && host.physics!.prop(q.body).dormant !== true).length, atoms: cohort.reduce((n, q) => n + (q.atoms?.length ?? 0), 0), rects: [...ids].reduce((n, id) => n + host.holes.pooledCost(id), 0) };
-      candidates = candidates.filter((c) => !cohort.includes(c.key));
-      if (!(remaining.bodies > 0 && freed.bodies || remaining.atoms > 0 && freed.atoms || remaining.rects > 0 && freed.rects)) continue;
-      for (const p of cohort) selected.add(p);
-      remaining.bodies -= freed.bodies;
-      remaining.atoms -= freed.atoms;
-      remaining.rects -= freed.rects;
-    }
-    host.restoreMatter([...selected], "cap");
   };
 
   /**

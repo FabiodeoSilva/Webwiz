@@ -14,6 +14,7 @@ import { readFileSync } from "node:fs";
 import type { Page, Worker } from "@playwright/test";
 import { manifest, pageHtml } from "@webwiz/test-fixtures";
 import { articleUrl, expect, gameCall, gameStatus, test, toggleGame } from "./fixtures";
+import { wallClock } from "./wall-clock";
 
 const TOASTER = articleUrl("Toaster");
 const MESSAGES = JSON.parse(readFileSync(new URL("../public/_locales/en/messages.json", import.meta.url), "utf8")) as Record<string, { message: string }>;
@@ -199,9 +200,9 @@ test("cost: a site changing the page every frame with a hole open; selector work
   // Wall clock, the timing lane only: the frame-budget bar (50 fps), and within 10% of the
   // same churn with no hole open (our observer's share; measured 57–60 against 60).
   if (timing) {
-    expect(churn.fps, costA).toBeGreaterThanOrEqual(50);
-    expect(churn.fps, costA).toBeGreaterThanOrEqual(0.9 * base.fps);
-    expect(h.trackMaxMs, costA).toBeLessThan(4);
+    wallClock("churn fps", churn.fps, { atLeast: 50 }, costA);
+    expect(churn.fps, costA).toBeGreaterThanOrEqual(0.9 * base.fps); // paired within the test: our observer's share
+    wallClock("track max ms", h.trackMaxMs, { atMost: 4 }, costA);
   }
   // Dismiss with the hole open: our sheet leaves, the site's stays, B shows.
   await toggleGame(serviceWorker, TOASTER);
@@ -236,5 +237,5 @@ test("cost: a site changing the page every frame with a hole open; selector work
   });
   const costB = `H2 cost (b): one tracking pass over the 64 deepest elements of ${LONGEST_FIXTURE}: median ${passMs.toFixed(3)} ms`;
   console.log(costB);
-  if (timing) expect(passMs, costB).toBeLessThan(2);
+  if (timing) wallClock("pass ms", passMs, { atMost: 2 }, costB);
 });

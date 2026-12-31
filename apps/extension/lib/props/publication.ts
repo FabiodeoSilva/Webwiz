@@ -270,6 +270,18 @@ export const installPublication = (host: Host, o: PropsOptions): void => {
       const s = host.physics.prop(p.body);
       const held = p.phase === "carried" || p.phase === "throwing";
       const still = !held && (s.sleeping || s.dormant === true), away = !held && awayOf(s);
+      // P3 A3 ruling 2: dormant out of view, its elements go; it takes no drawn slot until it's back in view.
+      if (s.dormant === true && away && !surface) {
+        if (!p.released) {
+          for (const a of p.atoms) if (a.view) { a.view.destroy(); a.view = null; }
+          if (p.bodyView) { p.bodyView.view.destroy(); p.bodyView = null; }
+          p.released = true;
+          p.drawnAs = undefined;
+          host.releases++;
+        }
+        continue;
+      }
+      p.released = false;
       const last = p.drawnAs;
       // Unchanged since it was drawn so: its views stand where they are. The debris canvas
       // repaints every frame, so its pieces still go to the painter (it culls by itself).

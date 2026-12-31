@@ -55,6 +55,8 @@ export type PropState = {
   mode: PropMode;
   /** Where it exists (ADR-031): drawn by plane, and it touches only its own plane. */
   plane: Plane;
+  /** In Back: the block whose pocket holds it (P3 A2: what it rests on through a layout change). */
+  pocket?: number;
   sleeping: boolean;
   /** ADR-030: dormant, without a body; drawn from its record. */
   dormant?: true;
@@ -204,7 +206,8 @@ export type PendingHinge = { atom: string; side: -1 | 1; strength: number };
 export type Compound = { id: number; body: Body; atoms: Atom[]; loose: boolean; assembly: MatterAssembly; bonds: ResolvedBond[]; explicit: boolean; hinge?: PendingHinge };
 /** A loose compound hanging from the page by its last edge (B2): the joint, its static anchor, and what it holds. */
 /** `angle0`: the body's angle when it was first pinned, which a revolute hinge's limit (`limit`, rad either way) is measured from, across repins too. */
-export type Hinge = { joint: Joint; anchor: Body; atom: string; strength: number; x: number; y: number; rope?: number; angle0: number; limit?: number };
+/** `crushed`: steps in a row another dynamic body has overlapped it past the solver's tolerance while it held that load (#305). */
+export type Hinge = { joint: Joint; anchor: Body; atom: string; strength: number; x: number; y: number; rope?: number; angle0: number; limit?: number; crushed?: number };
 /**
  * A run of neighbouring words on a line, attached to the page: one static compound
  * (centres and sizes, px; `attached[i]` false for a word whose attachment broke

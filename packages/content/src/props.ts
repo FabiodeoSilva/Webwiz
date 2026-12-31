@@ -153,6 +153,12 @@ export type PiecePhysics = {
    * 2026-12-29: a hinge swung 367°). Absent: a free pivot.
    */
   hingeLimit?: number;
+  /**
+   * B2, the architect on #305 (an overloaded hinge gives way): a hinged word that another dynamic
+   * body overlaps past the solver's tolerance this many steps in a row, while its hinge is at its
+   * limit or carrying that load, comes off its hinge. Absent or 0: hinges never yield this way.
+   */
+  hingeYieldSteps?: number;
   /** Optional readable spin ceiling for a letter-fracture playtest (rad/s). */
   maxSpinRadS?: number;
   /** Loose glyph bonds also yield to along-word load (impulse per kg, px/s). */
@@ -207,6 +213,23 @@ export const DEFAULT_PIECE_PHYSICS: PiecePhysics = {
 
 /** The preview's surfaces (rules and paint, U3): their attachment per px of length is this area's
  * floor, as they were calibrated. Letters no longer use it (B1). */
+/**
+ * P3 A1, matter everywhere: a moving body far from him brings its own small zone, so a blow
+ * anywhere on the page meets attached words as one beside him does. Up to `strikeZones` of them,
+ * the fastest first, each of `strikePieces` words at most, around a body moving at `strikeSpeedMin`
+ * px/s or more: its box, grown by `strikeMarginPx` and by where it will be in `strikeLookaheadS`
+ * seconds. A zone is read again once the body would leave it within a third of that time. The
+ * extension's alone: the solver never sees a zone.
+ */
+export type StrikeZoneTuning = {
+  strikeZones: number;
+  strikePieces: number;
+  strikeSpeedMin: number;
+  strikeMarginPx: number;
+  strikeLookaheadS: number;
+};
+export const DEFAULT_STRIKE_ZONES: StrikeZoneTuning = { strikeZones: 2, strikePieces: 24, strikeSpeedMin: 60, strikeMarginPx: 24, strikeLookaheadS: 0.3 };
+
 export const SURFACE_AREA_FLOOR_PX2 = DEFAULT_PIECE_PHYSICS.minAreaPx2 / 6;
 
 /** P2 B1: letters. No floor of their own: a letter's attachment is its word's, summed over its
@@ -222,4 +245,6 @@ export const LETTER_PIECE_PHYSICS: PiecePhysics = {
   // ±170° from where it first hung (architect, 2026-12-29): room to swing through hanging straight
   // down and up the far side, and never round the pivot.
   hingeLimit: (170 * Math.PI) / 180,
+  // The architect on #305: a picture lying 3 px inside a hanging word kept the pile awake for good.
+  hingeYieldSteps: 15,
 };

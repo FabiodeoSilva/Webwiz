@@ -535,7 +535,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
         return text === key ? "" : text; // no text rather than a key on screen
       },
       now: () => win.performance.now(),
-      preview: (x, y, grain) => props.preview(x, y, grain),
+      preview: (x, y, grain, ink) => props.preview(x, y, grain, ink),
       pointerInRing: () => reach.inRing(),
       looseNear: (body, r) => props.looseNear(body, r),
     });

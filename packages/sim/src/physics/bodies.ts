@@ -293,6 +293,7 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
       vy: px(v.y),
       mode: prop.mode,
       plane: prop.plane,
+      ...(prop.plane === "back" && prop.pocket !== undefined ? { pocket: prop.pocket } : {}),
       sleeping: !prop.body.isAwake(),
     };
   };

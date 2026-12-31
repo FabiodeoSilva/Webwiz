@@ -9,6 +9,7 @@
 import { longestLegacyFixture } from "./support/longest-fixture";
 import { CONTROL_END, CONTROL_START, createTraceSummary, PLAY_MARK, type TraceEvent } from "./support/trace-summary";
 import { articleUrl, expect, gameCall, gameStatus, test, toggleGame } from "./fixtures";
+import { wallClock } from "./wall-clock";
 
 // The longest captured page (legacy engine): United States while the long article is pinned (Section 15).
 const LONGEST_FIXTURE = longestLegacyFixture();
@@ -130,9 +131,9 @@ test("the longest fixture runs at 50 fps or more while playing, within the frame
   expect(g.length).toBeGreaterThanOrEqual(MIN_GAME_FRAMES);
   // Wall clock: nightly and on the reference machine only (ADR-022, decision 3).
   if (timing) {
-    expect(framesPerSecond).toBeGreaterThanOrEqual(50);
-    expect(pct(g, 0.95)).toBeLessThanOrEqual(5);
-    expect(pct(g, 0.99)).toBeLessThanOrEqual(8);
+    wallClock("fps", framesPerSecond, { atLeast: 50 });
+    wallClock("game p95 ms", pct(g, 0.95), { atMost: 5 });
+    wallClock("game p99 ms", pct(g, 0.99), { atMost: 8 });
   }
   // Counted, every run (ADR-019): work per frame and no forced layout.
   // An idle or permanently held loop cannot satisfy the work gate vacuously.

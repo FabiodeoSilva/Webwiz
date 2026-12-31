@@ -71,3 +71,20 @@ describe("the grab preview's page answer is kept while nothing it reads changed"
     expect(calls).toHaveLength(4);
   });
 });
+
+describe("the outline's grid over a target asks the page once per point (P3 A3)", () => {
+  it("keeps the answers of a grid's points, so asking them again costs no hit test", () => {
+    const props = setup();
+    const grid = Array.from({ length: 16 }, (_, i) => ({ x: 100 + (i % 4) * 24, y: 200 + Math.floor(i / 4) * 14 }));
+    for (const p of grid) props.preview(p.x, p.y, "word");
+    expect(calls).toHaveLength(16);
+    for (let round = 0; round < 3; round++) for (const p of grid) props.preview(p.x, p.y, "word");
+    expect(calls).toHaveLength(16);
+  });
+  it("asks again when the look needs the word's ink", () => {
+    const props = setup();
+    props.preview(100, 200, "word");
+    props.preview(100, 200, "word", true);
+    expect(calls).toHaveLength(2);
+  });
+});

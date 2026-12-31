@@ -18,10 +18,15 @@ import { admissibleOf, isImageSource, isPaintSource, isRuleSource, recordSource,
 import { matterOf } from "./matter";
 import { ZONE_KINDS, type ZoneRead } from "./pieces/kinds";
 import { LETTERS, letterAtoms, type LetterBudget } from "./pieces/letters";
-import { LETTER_LIMITS } from "@webwiz/content";
+import { DEFAULT_STRIKE_ZONES, LETTER_LIMITS, type StrikeZoneTuning } from "@webwiz/content";
+import { strikeZones, strikeZonesDue, type Mover, type StrikeZone } from "./pieces/strike-zones";
+import { createMatterIndex } from "./pieces/matter-index";
+import { keptKey, type Shift } from "./pieces/reconcile";
 
 export type PiecesOptions = {
   tuning: PiecePhysics;
+  /** P3 A1: the zones a moving body brings (default DEFAULT_STRIKE_ZONES). */
+  strikes?: StrikeZoneTuning;
   drawLimit?: () => number;
   /** P2 candidate: split verified plain words into immutable grapheme atoms. */
   letters?: boolean;
@@ -106,13 +111,23 @@ export type PiecesStatus = {
   /** Zone reads so far, and the last one's duration, ms. */
   reads: number;
   lastReadMs: number;
+  /** Strike zones read so far (P3 A1): zone reads with at least one, and the words they read. */
+  strikeReads: number;
+  strikeWords: number;
+  /** Lines zone reads took from the page's matter record, and lines they walked on the page (P3 A1). */
+  recordLines: number;
+  pageLines: number;
 };
 
+
+/** The page's matter record (P3 A1): words and lines in it, bytes, whether it is whole, and the cost of building it, ms. */
+export type MatterIndexStatus = { words: number; lines: number; bytes: number; complete: boolean; slices: number; buildMs: number; sliceMaxMs: number };
 
 export const createPieces = (o: PiecesOptions) => {
   /** Live (attached) words by key (block fingerprint, copy and start offset). */
   const live = new Map<string, LiveWord>();
   const materialPhysics = o.propPhysics ?? DEFAULT_PROP_PHYSICS;
+  const strikeT = o.strikes ?? DEFAULT_STRIKE_ZONES;
   /** Words whose attachment cracked, and neighbour pairs cut: kept until the layout changes. */
   const cracked = new Set<string>();
   const cutPairs = new Set<string>();
@@ -138,7 +153,7 @@ export const createPieces = (o: PiecesOptions) => {
     return t;
   };
   let lettersPending = false;
-  const counts = { freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, aborted: 0, epoch: 0, reads: 0, lastReadMs: 0 };
+  const counts = { freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, aborted: 0, epoch: 0, reads: 0, lastReadMs: 0, strikeReads: 0, strikeWords: 0, recordLines: 0, pageLines: 0 };
   const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
   const centreOf = (w: Wizard) => ({ x: w.x + w.w / 2, y: w.y + w.h / 2 });
@@ -180,53 +195,137 @@ export const createPieces = (o: PiecesOptions) => {
   /** Not a plain word (a link, a heading, a footnote mark, a formula): not live in P1. */
   const NOT_PLAIN = "a, h1, h2, h3, h4, h5, h6, sup, sub, math, .mwe-math-element, .reference, figure, table";
 
+  /** The bodies the solver moves now (P3 A1): loose and thrown matter, never what he holds or what is dormant. */
+  const moversOf = (physics: Physics): Mover[] =>
+    physics.props().filter((q) => q.mode !== "carried" && !q.dormant && !q.sleeping).map((q) => ({ id: q.id, x: q.x, y: q.y, w: q.w, h: q.h, vx: q.vx, vy: q.vy }));
+  /** The strike zones read last (P3 A1). */
+  let readStrikes: StrikeZone[] = [];
+
   /**
-   * Every plain word on the article's text lines in the zone, nearest the wizard first,
-   * measured for leaving: one range per text piece, its rects, its look. A word a claim
-   * covers (L1) or that is in a hole isn't live, nor is one broken over two lines.
+   * Every plain word on the article's text lines in the zones, measured for leaving: one range
+   * per text piece, its rects, its look. A word a claim covers (L1) or that is in a hole isn't
+   * live, nor is one broken over two lines. His zone comes first, nearest him first, up to
+   * `maxPieces`; then each strike zone (P3 A1), nearest its middle first, up to `strikePieces`.
+   * A word in two zones is the first one's.
    */
-  const wordsIn = (level: Level, w: Wizard): LiveWord[] => {
+  const wordsIn = (level: Level, w: Wizard, strikes: readonly StrikeZone[] = []): LiveWord[][] => {
     const c = centreOf(w);
-    const z = zoneOf(w);
+    const zones = [{ box: zoneOf(w), at: c, cap: o.tuning.maxPieces }, ...strikes.map((s) => ({ box: s.read, at: { x: s.read.x + s.read.w / 2, y: s.read.y + s.read.h / 2 }, cap: strikeT.strikePieces }))];
+    const taken = new Set<string>();
+    return zones.map((zone) => {
+      const found = wordsInZone(level, zone.box).filter((x) => !taken.has(x.key));
+      const d = (t: LiveWord) => Math.hypot(t.box.x + t.box.w / 2 - zone.at.x, t.box.y + t.box.h / 2 - zone.at.y);
+      const mine = found.sort((a, b) => d(a) - d(b) || (a.key < b.key ? -1 : 1)).slice(0, zone.cap);
+      for (const x of mine) taken.add(x.key);
+      return mine;
+    });
+  };
+
+  /** Every plain word inside one zone, unordered. */
+  /** A text line the zone reads from: an article line with text, its block resolved. */
+  const lineOf = (reading: Reading, p: Platform) => {
+    if (p.kind !== "line" || p.blockId < 0 || p.blockId >= REST_BLOCK_BASE || p.charEnd <= p.charStart) return null;
+    const ref = o.blockRefOf(p.blockId);
+    if (!ref) return null;
+    const found = reading.table.resolve(ref);
+    const block = found.index === null ? undefined : reading.blocks[found.index];
+    if (!block || found.index === null) return null;
+    return { ref, index: found.index, block };
+  };
+  /** The line's words by text offsets (what segmentation gives), not yet measured. */
+  const wordsOnLine = (reading: Reading, p: Platform, line: NonNullable<ReturnType<typeof lineOf>>) => {
+    const el = elementOf(reading, { kind: "text", block: line.ref, offset: p.charStart });
+    return blockWords(reading, line.index, line.block.text, el ? langOf(el) : "")
+      .filter((word) => !(word.end <= p.charStart || word.start < p.charStart || word.start >= p.charEnd));
+  };
+  /**
+   * A plain word measured: its text pieces, ranges, rects and box, document px. Null for a word
+   * in a link, heading, footnote mark or formula, one with no box, or one broken over two lines
+   * (one body in two places).
+   */
+  const measureWord = (reading: Reading, ref: BlockRef, word: { start: number; end: number }, sx: number, sy: number) => {
+    const anchor: Anchor = { kind: "text", block: ref, offset: word.start };
+    const parts = textPieces(reading, anchor, word.start, word.end);
+    if (parts.length === 0 || parts.some((t) => t.node.parentElement?.closest(NOT_PLAIN))) return null;
+    const ranges: Range[] = [];
+    const rects: HoleRect[] = [];
+    let box: { x0: number; y0: number; x1: number; y1: number } | null = null;
+    for (const t of parts) {
+      const range = reading.doc.createRange();
+      range.setStart(t.node, t.start);
+      range.setEnd(t.node, t.end);
+      ranges.push(range);
+      for (const r of range.getClientRects()) {
+        if (r.width <= 0 || r.height <= 0) continue;
+        rects.push({ x: r.left + sx, y: r.top + sy, w: r.width, h: r.height });
+        box = box ? { x0: Math.min(box.x0, r.left), y0: Math.min(box.y0, r.top), x1: Math.max(box.x1, r.right), y1: Math.max(box.y1, r.bottom) } : { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom };
+      }
+    }
+    if (!box) return null;
+    const b: PageBox = { x: box.x0 + sx, y: box.y0 + sy, w: box.x1 - box.x0, h: box.y1 - box.y0 };
+    if (rects.some((r) => r.y + r.h / 2 < b.y + b.h / 4 || r.y + r.h / 2 > b.y + (3 * b.h) / 4)) return null;
+    return { anchor, parts, ranges, rects, box: b };
+  };
+
+  /**
+   * P3 A1 step 2: every plain word on the article's text lines, recorded once per layout
+   * (generation) and level, a slice of lines at a time after the frame. A zone read takes a
+   * recorded line's words from it, so only the words in the zone are measured again.
+   */
+  const index = createMatterIndex();
+  const build = { level: null as Level | null, generation: -1, lines: [] as Platform[], next: 0, slices: 0, buildMs: 0, sliceMaxMs: 0 };
+  const indexCurrent = (level: Level) => build.level === level && build.generation === generation;
+  const indexSlice = (level: Level, budgetMs: number) => {
+    const t0 = performance.now();
+    if (!indexCurrent(level)) {
+      index.clear();
+      Object.assign(build, { level, generation, lines: level.platforms.filter((p) => p.kind === "line").sort((a, b) => a.id - b.id), next: 0, slices: 0, buildMs: 0, sliceMaxMs: 0 });
+    }
+    const reading = o.read();
+    const sx = reading.doc.defaultView?.scrollX ?? 0;
+    const sy = reading.doc.defaultView?.scrollY ?? 0;
+    while (build.next < build.lines.length && performance.now() - t0 < budgetMs) {
+      const p = build.lines[build.next++]!;
+      const line = lineOf(reading, p);
+      if (!line) continue;
+      const words = [];
+      for (const word of wordsOnLine(reading, p, line)) {
+        const m = measureWord(reading, line.ref, word, sx, sy);
+        if (m) words.push({ ...m.box, block: line.index, start: word.start, end: word.end });
+      }
+      index.addLine(p.id, words);
+    }
+    if (build.next >= build.lines.length && !index.sealed()) index.seal();
+    const ms = performance.now() - t0;
+    build.slices++;
+    build.buildMs += ms;
+    build.sliceMaxMs = Math.max(build.sliceMaxMs, ms);
+  };
+
+  const wordsInZone = (level: Level, z: PageBox): LiveWord[] => {
     const reading = o.read();
     const doc = reading.doc;
     const sx = doc.defaultView?.scrollX ?? 0;
     const sy = doc.defaultView?.scrollY ?? 0;
     const out = new Map<string, LiveWord>();
+    // A px of slack: the record keeps boxes as f32, and the fresh measurement below decides.
+    const near = { x: z.x - 1, y: z.y - 1, w: z.w + 2, h: z.h + 2 };
+    const recorded = indexCurrent(level);
     for (const p of level.platformsIn(z.x, z.y, z.x + z.w, z.y + z.h)) {
-      if (p.kind !== "line" || p.blockId < 0 || p.blockId >= REST_BLOCK_BASE || p.charEnd <= p.charStart) continue;
-      const ref = o.blockRefOf(p.blockId);
-      if (!ref) continue;
-      const found = reading.table.resolve(ref);
-      const block = found.index === null ? undefined : reading.blocks[found.index];
-      if (!block || found.index === null) continue;
-      const el = elementOf(reading, { kind: "text", block: ref, offset: p.charStart });
-      for (const word of blockWords(reading, found.index, block.text, el ? langOf(el) : "")) {
-        if (word.end <= p.charStart || word.start < p.charStart || word.start >= p.charEnd) continue;
+      const line = lineOf(reading, p);
+      if (!line) continue;
+      const { ref, block } = line;
+      const fromRecord = recorded && index.hasLine(p.id);
+      if (fromRecord) counts.recordLines++;
+      else counts.pageLines++;
+      const words = fromRecord ? index.wordsOn(p.id, near) : wordsOnLine(reading, p, line);
+      for (const word of words) {
         const key = `${ref.fp}:${ref.occ}:${word.start}`;
         const interval: Interval = { block: `${ref.fp}:${ref.occ}`, start: word.start, end: word.end };
         if (out.has(key) || (!o.letters && o.ledger.ownerOf(interval) !== null)) continue;
-        const anchor: Anchor = { kind: "text", block: ref, offset: word.start };
-        const parts = textPieces(reading, anchor, word.start, word.end);
-        if (parts.length === 0 || parts.some((t) => t.node.parentElement?.closest(NOT_PLAIN))) continue;
-        const ranges: Range[] = [];
-        const rects: HoleRect[] = [];
-        let box: { x0: number; y0: number; x1: number; y1: number } | null = null;
-        for (const t of parts) {
-          const range = doc.createRange();
-          range.setStart(t.node, t.start);
-          range.setEnd(t.node, t.end);
-          ranges.push(range);
-          for (const r of range.getClientRects()) {
-            if (r.width <= 0 || r.height <= 0) continue;
-            rects.push({ x: r.left + sx, y: r.top + sy, w: r.width, h: r.height });
-            box = box ? { x0: Math.min(box.x0, r.left), y0: Math.min(box.y0, r.top), x1: Math.max(box.x1, r.right), y1: Math.max(box.y1, r.bottom) } : { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom };
-          }
-        }
-        if (!box) continue;
-        const b: PageBox = { x: box.x0 + sx, y: box.y0 + sy, w: box.x1 - box.x0, h: box.y1 - box.y0 };
-        // One line only: a word broken over two lines would be one body in two places.
-        if (rects.some((r) => r.y + r.h / 2 < b.y + b.h / 4 || r.y + r.h / 2 > b.y + (3 * b.h) / 4)) continue;
+        const m = measureWord(reading, ref, word, sx, sy);
+        if (!m) continue;
+        const { anchor, parts, ranges, rects, box: b } = m;
         if (b.x < z.x || b.x + b.w > z.x + z.w || b.y < z.y || b.y + b.h > z.y + z.h || (!o.letters && o.taken(b))) continue;
         const holder = parts[0]!.node.parentElement;
         if (!holder) continue;
@@ -240,8 +339,7 @@ export const createPieces = (o: PiecesOptions) => {
         out.set(key, { key, interval, unchanged, anchor, box: b, ...(ink ? { ink } : {}), ranges, rects, snapshot, line: p.id, source, ...(p.source !== undefined ? { textSource: p.source } : {}) });
       }
     }
-    const d = (t: LiveWord) => Math.hypot(t.box.x + t.box.w / 2 - c.x, t.box.y + t.box.h / 2 - c.y);
-    return [...out.values()].sort((a, b) => d(a) - d(b) || (a.key < b.key ? -1 : 1));
+    return [...out.values()];
   };
 
   /** Every attached compound out of the simulation (those a fracture split off too). */
@@ -253,12 +351,22 @@ export const createPieces = (o: PiecesOptions) => {
 
   return {
     zoneOf,
+    /** Whether the page's matter record still lacks lines for this level and layout (P3 A1). */
+    indexDue: (level: Level | null): boolean => level !== null && !(indexCurrent(level) && index.sealed()),
+    /** Records the next lines of the page's matter, within `budgetMs` (a read after the frame; no writes). */
+    indexSlice,
+    /** The record's size and cost so far (P3 A1). */
+    indexStatus: (): MatterIndexStatus => ({ words: index.words(), lines: index.lines(), bytes: index.bytes(), complete: index.sealed(), slices: build.slices, buildMs: build.buildMs, sliceMaxMs: build.sliceMaxMs }),
     /** Whether the zone needs reading again (cheap: inside the frame). */
-    due(w: Wizard | null, level: Level | null): boolean {
+    due(w: Wizard | null, level: Level | null, physics: Physics | null = null): boolean {
       if (!w || !level) return false;
       if (dirty || !readAt) return true;
       const c = centreOf(w);
-      return Math.hypot(c.x - readAt.x, c.y - readAt.y) >= o.tuning.zoneMovePx;
+      if (Math.hypot(c.x - readAt.x, c.y - readAt.y) >= o.tuning.zoneMovePx) return true;
+      if (!physics) return false;
+      // P3 A1: a body moving far from him needs its zone read, and one that has come to rest gives its zone back.
+      const movers = moversOf(physics);
+      return strikeZonesDue(movers, zoneOf(w), readStrikes, strikeT) || (readStrikes.length > 0 && strikeZones(movers, zoneOf(w), strikeT).length === 0);
     },
     /**
      * Reads the zone and makes its words live (in the task after the frame: reads
@@ -271,7 +379,15 @@ export const createPieces = (o: PiecesOptions) => {
       const plannedLive = new Map<string, LiveWord>();
       physics.activateMatter((activation) => {
         o.ink?.reset(); // the run cap is per read of the zone
-        const words = wordsIn(level, w).slice(0, o.tuning.maxPieces);
+        const strikes = strikeZones(moversOf(physics), zoneOf(w), strikeT);
+        readStrikes = strikes;
+        // His zone's words, then the strike zones' (P3 A1): the cap grows with the bodies moving, never with the page.
+        const cap = o.tuning.maxPieces + strikes.length * strikeT.strikePieces;
+        // One group per zone, his first; each zone is admitted against its own budget, so his never crowds a strike's out.
+        const groups = wordsIn(level, w, strikes);
+        const budgets = [o.tuning.maxPieces, ...strikes.map(() => strikeT.strikePieces)];
+        const words = groups.flat();
+        if (strikes.length > 0) { counts.strikeReads++; counts.strikeWords += groups.slice(1).reduce((n, g) => n + g.length, 0); }
         const wanted: LiveWord[] = [];
         const containedWords = new Set<string>();
         // The preview kinds are built only into preview builds (ADR-028); letters are in release (B1).
@@ -298,10 +414,16 @@ export const createPieces = (o: PiecesOptions) => {
           ? { o, activation, level, w, emPx, words, wanted, plannedLive, containedWords, zoneOf, centreOf, materialPhysics, generation: () => generation, cracked, letterAtoms: lettersOf, remaining: 0 }
           : null;
         for (const k of kinds) if (k.phase === "surface") k.admit(z!);
-        const remaining = o.tuning.maxPieces - plannedLive.size;
-        if (z) z.remaining = remaining;
-        for (const k of kinds) if (k.phase === "line") k.admit(z!);
-        if (!kinds.some((k) => k.replacesWords)) wanted.push(...words.slice(0, remaining - wanted.length));
+        const remaining = cap - plannedLive.size;
+        // Each zone's words in turn, each up to its own budget: what one leaves unused isn't passed on.
+        let upTo = -plannedLive.size;
+        groups.forEach((group, i) => {
+          upTo = Math.min(remaining, upTo + budgets[i]!);
+          if (z) { z.words = group; z.remaining = Math.max(0, upTo); }
+          for (const k of kinds) if (k.phase === "line") k.admit(z!);
+          if (!kinds.some((k) => k.replacesWords)) wanted.push(...group.slice(0, Math.max(0, upTo - wanted.length)));
+          upTo = wanted.length;
+        });
         const byLine = new Map<number, LiveWord[]>();
         for (const x of wanted) byLine.set(x.line, [...(byLine.get(x.line) ?? []), x]);
         for (const line of [...byLine.keys()].sort((a, b) => a - b)) {
@@ -442,17 +564,31 @@ export const createPieces = (o: PiecesOptions) => {
      * resets, the zone is read again. Loose bodies keep their shape (props.ts heals those
      * the law says heal).
      */
-    newEpoch(physics: Physics | null) {
+    newEpoch(physics: Physics | null, rigid: ReadonlyMap<string, Shift> = new Map()) {
       dropCompounds(physics);
       live.clear();
-      cracked.clear();
-      cutPairs.clear();
+      // P3 A2: breakage stays with the blocks that only shifted; the rest resets.
+      for (const k of [...cracked]) if (!keptKey(k, rigid)) cracked.delete(k);
+      for (const k of [...cutPairs]) if (!k.split("|").every((w) => keptKey(w, rigid))) cutPairs.delete(k);
       wordsOfBlock.clear();
       wordsReading = null;
       inkOfWord.clear();
       readAt = null;
       dirty = true;
       counts.epoch++;
+    },
+    /** The words of a loose body (P3 A2), or undefined for a body that isn't one. */
+    looseWords: (body: number): readonly LiveWord[] | undefined => loose.get(body),
+    /**
+     * Whether a loose body's words are all text still where they were read (P3 A2): the same
+     * nodes, connected, the same text. Layout is not compared; the epoch decides that.
+     */
+    looseIntact: (body: number): boolean => (loose.get(body) ?? []).every((w) => sourceIntact({ ...w.source, generation }, generation)),
+    /** Whether every atom of a loose body is a word of text (not a rule, an image or a paint tile). */
+    looseText: (body: number): boolean => (loose.get(body) ?? []).every((w) => !isImageSource(w.source) && !isPaintSource(w.source) && !isRuleSource(w.source)),
+    /** A loose body kept through an epoch (P3 A2): its words' sources belong to this layout now. */
+    keepLoose(body: number) {
+      for (const w of loose.get(body) ?? []) w.source.generation = generation;
     },
     count: () => live.size,
     status: (): PiecesStatus => ({ live: live.size, loose: loose.size, ...counts }),

@@ -142,7 +142,11 @@ test("a grabbed image is hidden with its space kept; dismissing while carrying r
   await expect.poll(async () => (await status(serviceWorker)).props.props[0]?.phase).toBe("carried");
   await expect.poll(async () => (await look()).visibility).toBe("hidden");
   expect((await look()).height).toBeCloseTo(shown, 0); // never display: none
-  expect((await status(serviceWorker)).props.holes).toMatchObject({ open: 1, hidden: 1, refused: 0, sheet: true });
+  // One element hole, the image's. Landing beside it he can knock a one-letter word loose under his
+  // weight (it happens under load); that letter's text hole is counted in `open` too.
+  const holes = (await status(serviceWorker)).props.holes;
+  expect(holes).toMatchObject({ hidden: 1, refused: 0, sheet: true });
+  expect(holes.open - holes.text, JSON.stringify(holes)).toBe(1);
 
   await toggleGame(serviceWorker, TOASTER); // dismiss while carrying
   await expect.poll(async () => (await look()).visibility).toBe("visible");

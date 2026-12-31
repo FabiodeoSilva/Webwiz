@@ -3,7 +3,7 @@
 // its operations on the host; every call between them goes through it, so moving code
 // between modules never changes what runs.
 import { blockExtents, createClassifier, createInk, domInk, graphemeStarts, readPage, type BlockExtents, type GrabTarget, type Reading, type TextStyle } from "@webwiz/adapters";
-import { DEFAULT_JAY_MATTER, INK_TRIM_MIN_PX, MAX_SLOPE_DEG, PLANE_LOOK, type GrabGranularity, type JayMatter, type PiecePhysics, type PropPhysics } from "@webwiz/content";
+import { DEFAULT_JAY_MATTER, DEFAULT_STRIKE_ZONES, INK_TRIM_MIN_PX, MAX_SLOPE_DEG, PLANE_LOOK, type GrabGranularity, type JayMatter, type PiecePhysics, type PropPhysics } from "@webwiz/content";
 import { type BlockRef, blockRef, codePointStart, seededRng, type Anchor, type GrabGranted, type Heal, type Item, type ObjectId, type PageRef, type PropSnapshot, type Res, type Rest, type RoomAuthority, type SavedSource, type Settle, type Throw as ThrowMsg } from "@webwiz/protocol";
 import { type BakedIsland, createDebrisRenderer, createPlaneStage, type DocumentLayer, type PlaneStage, type PageBox, type PageLook, type PropLook, type PropView, type DebrisStats, type DebrisViewport } from "@webwiz/render";
 import { DEFAULT_DORMANCY, createPhysics, gravityField, installGlove, type ClassifierRule, type Plane, type FractureGate, type Hit, type Hitter, type Level, type Physics, type Platform, type PropSurface, type Solid, type StrikeRecord, type StrikeResult, type Wizard } from "@webwiz/sim";
@@ -12,7 +12,9 @@ import { createGeometry, type GeometryQuery } from "../geometry";
 import { createGrabHistory, type GrabRecord } from "../grab-history";
 import { createLedger, type Interval } from "../ledger";
 import { countTransactions, type RestoreCause, type TxCounts, type TxObserver } from "./transactions";
-import { createPieces, type LiveWord, type PiecesStatus } from "../pieces";
+import { createPieces, type LiveWord, type MatterIndexStatus, type PiecesStatus } from "../pieces";
+import { awakeCapacity } from "../pieces/strike-zones";
+import type { HealReason } from "../pieces/reconcile";
 import { wholeImageSpan } from "../image-pieces";
 
 /** Objects the game mints for its local room carry this prefix, so they never collide
@@ -50,12 +52,14 @@ export const STEP_S = 1 / 60;
  * Fracture admission limit (architect, ruling 3 on P1): a loose word reserves one
  * drawn slot even when several words share a physical body. Ordinary arrivals/grabs
  * retain their existing policy; they also count when admitting a fracture.
+ * P3 A3 ruling 2: 60, counted per view (the view plus one screen on each side): a dormant
+ * piece out there has released its elements and takes no slot until it is drawn again.
  */
-export const MAX_DRAWN_PROPS = 30;
+export const MAX_DRAWN_PROPS = 60;
 /**
  * ADR-030: dormant atoms the game keeps at most (the owner's decision, 2026-12-23: 2,000).
  * Past it the oldest dormant island goes home first. Dormant atoms still count as drawn,
- * so while MAX_DRAWN_PROPS is 30 (until B4) this cap can't be reached in play.
+ * except out of view, where they release their elements (P3 A3): this bounds the page total.
  */
 export const DORMANT_ATOM_CAP = 2000;
 
@@ -111,6 +115,8 @@ export type Prop = {
    * and on which plane. A piece drawn still or away, and still so, gets no work that frame.
    */
   drawnAs?: { still: boolean; away: boolean; plane: string };
+  /** P3 A3: dormant and out of view, its elements released; redrawn from its record on coming back. */
+  released?: boolean;
   /** B4's preview-body renderer: the whole body as one element, for these atoms (their keys, in order). */
   bodyView?: { keys: string; view: PropView } | null;
   /** Last requested tilt of a carried fixture shell, session-local. */
@@ -220,6 +226,14 @@ export type PropsStatus = {
   statics: { alive: number; wanted: number };
   holes: HolesStatus;
   pieces: PiecesStatus;
+  /** P3 A1: the page's matter record. */
+  matterIndex: MatterIndexStatus;
+  /** P3 A2: the epochs' reset reasons, and the pieces kept and moved with their blocks. */
+  /** P3 A3 ruling 2: dormant pieces out of view with no elements now, and releases since the summon. */
+  released: { now: number; total: number };
+  /** Room left now: drawn slots in this view, bodies, hole rects. */
+  room: { bodies: number; atoms: number; rects: number };
+  epochs: { shifted: number; reasons: Partial<Record<HealReason, number>>; /** Loose pieces whose sources no longer check (they could never heal). */ stale: number };
   /** Matter transactions so far (#206): grants, publications, releases, restorations, layout epochs. */
   transactions: TxCounts;
   /** Presentation-only counters, never page text. */
@@ -334,6 +348,8 @@ export type Host = {
   dropBaked: (bodies: Iterable<number>) => void;
   /** B4: piece views moved since the summon. */
   pieceWrites: number;
+  /** P3 A3: times a dormant piece out of view released its elements. */
+  releases: number;
   /** B4: of those, writes to a body asleep in that frame and the one before (none, by design). */
   stillWrites: number;
   /** B4 variants: body elements built and islands painted since the summon. */
@@ -354,6 +370,9 @@ export type Host = {
   nextObj: number;
   disposed: boolean;
   drawnCap: number;
+  /** P3 A2: the reset-reason counters (why loose pieces were restored at an epoch), and pieces moved with their blocks. */
+  epochReasons: Partial<Record<HealReason, number>>;
+  epochShifted: number;
   pendingPress: { wizard: Wizard; press: Press } | null;
   handsLocked: boolean;
   arriving: Item | null;
@@ -422,7 +441,6 @@ export type Host = {
   cohortOf: (p: Prop) => Prop[];
   restoreMatter: (requested: readonly Prop[], via?: RestoreCause) => void;
   healPiece: (p: Prop, via?: RestoreCause) => void;
-  reclaimFor: (wizard: Wizard, demand: { bodies: number; atoms: number; rects: number; }) => void;
   /** ADR-030: before the step, the live zone for dormancy; after it, the dormant cap. */
   dormancyBefore: (wizard: Wizard) => void;
   dormancyAfter: (wizard: Wizard) => void;
@@ -467,6 +485,7 @@ export const createHost = (o: PropsOptions): Host => {
   host.debrisStats = { submitted: 0, drawn: 0, offscreen: 0, backingPixels: 0, reallocations: 0 };
   host.lastDrawn = null;
   host.pieceWrites = 0;
+  host.releases = 0;
   host.baked = new Map();
   host.stillWrites = 0;
   host.viewBuilds = 0;
@@ -527,6 +546,8 @@ export const createHost = (o: PropsOptions): Host => {
   host.disposed = false;
   /** The drawn-props cap: MAX_DRAWN_PROPS, lowered only by end-to-end tests to reach it quickly. */
   host.drawnCap = MAX_DRAWN_PROPS;
+  host.epochReasons = {};
+  host.epochShifted = 0;
   host.dormantCap = DORMANT_ATOM_CAP;
   host.pendingPress = null;
   /** While the Store stows the held item (M2 S2), presses are dropped: nothing thrown that's already in the bag. */
@@ -565,7 +586,7 @@ export const createHost = (o: PropsOptions): Host => {
   host.ensurePhysics = (): Physics | null => {
     if (!host.physics && host.level) {
       // The game's one field until spells use the others (P2 A5): gravity, the wizard's.
-      host.physics = createPhysics({ level: host.level, physics: o.physics, gravityPx: o.gravityPx, fields: [gravityField(o.gravityPx)], rng: seededRng(1), jay: host.jayMatter, maxSlopeDeg: MAX_SLOPE_DEG, ...(o.pieces ? { pieces: o.pieces } : {}),
+      host.physics = createPhysics({ level: host.level, physics: o.physics, gravityPx: o.gravityPx, fields: [gravityField(o.gravityPx)], rng: seededRng(1), jay: host.jayMatter, maxSlopeDeg: MAX_SLOPE_DEG, ...(o.pieces ? { pieces: { ...o.pieces, maxPieces: awakeCapacity(o.pieces.maxPieces, DEFAULT_STRIKE_ZONES) } } : {}),
         // The lab's glove (G2): its joint only in playtest builds; the release build drops the module.
         ...(import.meta.env.MODE === "playtest" ? { glove: installGlove } : {}) });
       // ADR-030: sleeping loose matter gives up its bodies (in release since the owner's 2026-12-24 decision).
@@ -584,7 +605,7 @@ export const createHost = (o: PropsOptions): Host => {
   // answers. Compound bodies reserve one draw slot per visible atom.
   host.capacity = (reserveOrdinary = 0) => {
     let drawn = reserveOrdinary;
-    for (const p of host.props.values()) drawn += p.piece ? (p.atoms?.length ?? 0) : 1;
+    for (const p of host.props.values()) drawn += p.piece ? (p.released ? 0 : (p.atoms?.length ?? 0)) : 1;
     return {
       bodies: Math.min(host.drawnCap, o.physics.maxDynamicProps) - (host.physics?.propCount() ?? 0) - host.bodiless() - reserveOrdinary,
       atoms: host.drawnCap - drawn,

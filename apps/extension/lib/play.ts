@@ -622,7 +622,7 @@ export const startPlay = (o: PlayOptions) => {
   // A continuous stream of actions cannot starve background scanning/targeting.
   let previousAction: LayoutAction | null = null;
   let lastAction: LayoutAction = "link";
-  const backgroundDue = () => scanning || o.props.liveZoneDue() || relayoutProps ||
+  const backgroundDue = () => scanning || o.props.liveZoneDue() || (world !== null && o.props.matterIndexDue()) || relayoutProps ||
     (world !== null && (o.targeting.due(world.wizard) || o.reactions.due()));
   // Only preview builds mask page paint through selector rules (U3) that need watching.
   const pollCssom = __PHYSICS_PREVIEW__ ? createCssomWatch(doc, o.props.ownsSheet) : null;
@@ -661,7 +661,10 @@ export const startPlay = (o: PlayOptions) => {
           if (pollCssom()) appearanceChanged();
         }
         const publishScan = scanning ? scanWork() : undefined;
-        if (!pending && !swapPending && o.props.liveZoneDue()) o.props.readLiveZone();
+        const zoneRead = !pending && !swapPending && o.props.liveZoneDue();
+        if (zoneRead) o.props.readLiveZone();
+        // P3 A1: the page's matter record, a slice at a time once he is playing, and never in the frame a scan or a zone read took.
+        else if (world && !scanning && !pending && !swapPending && o.props.matterIndexDue()) o.props.matterIndexSlice();
         const publishHoles = relayoutProps && !scanning ? o.props.prepareRelayout() : undefined;
         const publishTarget = world && o.targeting.due(world.wizard)
           ? o.targeting.prepareFrame(world.wizard, world.level) : undefined;
