@@ -1,12 +1,30 @@
 // P3 B1: a simple HR or single horizontal border matching a scanner rule, as a row of
 // whole-line source spans (RULE_MATERIAL), never guessed from an HTML tag alone.
 import { sourceOf, structuralPath } from "@webwiz/adapters";
-import { RULE_MATERIAL } from "@webwiz/content";
+import { RULE_MATERIAL, type RuleMaterialName, type RuleMaterialSpec } from "@webwiz/content";
 import type { PageBox } from "@webwiz/render";
 import type { Platform } from "@webwiz/sim";
 import type { LiveWord } from "./pieces";
 import { sourceIntact, type RuleSourceRecord } from "./source";
 import { notePreview } from "./preview";
+
+/** FNV-1a over a string, to [0, 1): stable per element, never random (rule 3's spirit outside sim). */
+const unit = (text: string): number => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d) >>> 0; h ^= h >>> 12;
+  return (h >>> 0) / 0x1_0000_0000;
+};
+/** B1: what a rule is made of, by its element (the same rule is always the same material), weighted. */
+export const ruleMaterialOf = (selector: string): { name: RuleMaterialName; spec: RuleMaterialSpec } => {
+  const all = Object.entries(RULE_MATERIAL.materials) as [RuleMaterialName, RuleMaterialSpec][];
+  let at = unit(`material:${selector}`) * all.reduce((s, [, m]) => s + m.weight, 0);
+  for (const [name, spec] of all) { if ((at -= spec.weight) < 0) return { name, spec }; }
+  const [name, spec] = all[all.length - 1]!;
+  return { name, spec };
+};
+/** B1: segment `i`'s weld strength, as a share of its material's: 1 ± flaw, by its place on the rule. */
+export const ruleFlawOf = (selector: string, i: number, flaw: number): number => 1 + flaw * (2 * unit(`flaw:${selector}:${i}`) - 1);
 
 /** B1: as many segments as the painted length gives, about `segmentPx` each, 2 to `maxSegments`. */
 export const ruleSegmentCount = (lengthPx: number): number =>

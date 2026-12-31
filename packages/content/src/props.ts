@@ -102,14 +102,29 @@ export const THROW = { fullSpeedKg: 32 } as const;
  * page holds the rule, peeling it from the blow's end with the hinge rule (P2 B2), and the
  * segments weld to each other. Mass and both strengths come from the painted thickness: mass and
  * attachment by area, a weld by its segments' mass times their thickness, so a weld grows with the
- * square of it. `cohesionSpeed` is on the run's bending scale (load × px of lever, contact.ts):
- * calibrated so Jay's kick snaps a 1 px rule at the joint next to his boot, and a 4 px rule 240 px
- * long comes off whole and hangs from its far end (packages/sim/test/rules-matter.test.ts).
+ * square of it.
+ *
+ * Each rule is made of one of `materials`, picked by a stable hash of its element (the same rule
+ * is always the same material), with `weight` its share of the page's rules:
+ * - `cohesionSpeed`: weld strength, on the run's bending scale (load × px of lever, contact.ts).
+ * - `crackCarry`: brittleness, the share of the load that runs on past a break (0: one break).
+ * - `flaw`: each weld is ± this share weaker or stronger, by a hash of its place: breaks land
+ *   where the rule is weak, not at equal parts.
+ * Calibrated on Jay's kick (apps/extension/test/rules-matter.test.ts).
  */
+export type RuleMaterialName = "glass" | "wood" | "wire";
+export type RuleMaterialSpec = { weight: number; cohesionSpeed: number; crackCarry: number; flaw: number };
 export const RULE_MATERIAL = {
-  segmentPx: 30,
+  segmentPx: 24,
   maxSegments: 16,
-  cohesionSpeed: 1_000_000,
+  materials: {
+    /** Brittle: a kick shatters it into several uneven pieces. */
+    glass: { weight: 3, cohesionSpeed: 400_000, crackCarry: 0.6, flaw: 0.6 },
+    /** Tough: snaps in one place, two or three pieces; thick, it holds and hangs. */
+    wood: { weight: 5, cohesionSpeed: 1_000_000, crackCarry: 0.25, flaw: 0.3 },
+    /** Flexible: a kick rarely breaks it; it comes off whole and hangs. */
+    wire: { weight: 2, cohesionSpeed: 6_000_000, crackCarry: 0, flaw: 0.1 },
+  } satisfies Record<RuleMaterialName, RuleMaterialSpec>,
 } as const;
 
 export const IMAGE_MATERIAL = {

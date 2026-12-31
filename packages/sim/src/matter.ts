@@ -19,6 +19,11 @@ export type MatterMaterial = Readonly<{
   axialSpeed?: number;
   /** B2: the last attachment edge a blow peels becomes a hinge to the page instead of letting go. */
   weldBreaksTo?: "hinge";
+  /**
+   * P3 B1, brittleness: the share of a blow's load, 0 to 1, that runs on past a weld it breaks,
+   * levered from the break. 0 or absent (words): the first break on a side ends the crack.
+   */
+  crackCarry?: number;
 }>;
 
 export type MatterFracture =
@@ -76,7 +81,8 @@ export const validMatterMaterial = (m: MatterMaterial): boolean =>
   m.restitution <= 1 &&
   [m.attachmentSpeed, m.cohesionSpeed].every((n) => Number.isFinite(n) && n > 0) &&
   (m.axialSpeed === undefined || (Number.isFinite(m.axialSpeed) && m.axialSpeed > 0)) &&
-  (m.weldBreaksTo === undefined || m.weldBreaksTo === "hinge");
+  (m.weldBreaksTo === undefined || m.weldBreaksTo === "hinge") &&
+  (m.crackCarry === undefined || (Number.isFinite(m.crackCarry) && m.crackCarry >= 0 && m.crackCarry <= 1));
 
 export const validMatterAssembly = (assembly: MatterAssembly): boolean => {
   const f = assembly.fracture;
@@ -132,6 +138,10 @@ export const bondMass = (a: MatterBondEnd, b: MatterBondEnd): number =>
 
 export const cohesionStrength = (a: MatterBondEnd, b: MatterBondEnd): number =>
   bondMass(a, b) * Math.min(a.material.cohesionSpeed, b.material.cohesionSpeed) * Math.min(a.h, b.h);
+
+/** A crack runs on past a weld only as far as the tougher end lets it (P3 B1). */
+export const bondCrackCarry = (a: MatterBondEnd, b: MatterBondEnd): number =>
+  Math.min(a.material.crackCarry ?? 0, b.material.crackCarry ?? 0);
 
 export const bondAxialSpeed = (a: MatterBondEnd, b: MatterBondEnd): number | undefined => {
   const x = a.material.axialSpeed, y = b.material.axialSpeed;

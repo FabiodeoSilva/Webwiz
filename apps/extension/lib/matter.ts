@@ -2,13 +2,20 @@
 // DOM identity, masks and texture snapshots never enter the solver. These
 // mappings preserve the current P1–P4 preview feel; later primitives can use
 // an existing material or author another numeric profile, without sim branches.
-import { IMAGE_MATERIAL, RULE_MATERIAL, SURFACE_AREA_FLOOR_PX2, type PiecePhysics, type PropPhysics } from "@webwiz/content";
-import { defaultMatterMaterial, progressiveMatter, type MatterAssembly, type NewAtom } from "@webwiz/sim";
+import { IMAGE_MATERIAL, SURFACE_AREA_FLOOR_PX2, type RuleMaterialSpec, type PiecePhysics, type PropPhysics } from "@webwiz/content";
+import { defaultMatterMaterial, progressiveMatter, type MatterAssembly, type MatterMaterial, type NewAtom } from "@webwiz/sim";
 import { paintBonds } from "./paint-pieces";
+import { ruleFlawOf, ruleMaterialOf } from "./rule-pieces";
 import { bodyBox, type LiveWord } from "./pieces";
 import { isImageSource, isPaintSource, isRuleSource } from "./source";
 
-export const matterOf = (words: readonly LiveWord[], physics: PropPhysics, tuning: PiecePhysics): { atoms: NewAtom[]; assembly: MatterAssembly } => {
+/** A rule's segment (P3 B1): its rule's material, its weld as strong as its place's flaw makes it. */
+export const ruleAtomMaterial = (base: MatterMaterial, attachmentFloorKg: number, selector: string, from: number, spec: RuleMaterialSpec = ruleMaterialOf(selector).spec): MatterMaterial => {
+  return { ...base, attachmentFloorKg, bondFloorKg: 0, cohesionSpeed: spec.cohesionSpeed * ruleFlawOf(selector, Math.round(from * 1e6), spec.flaw), crackCarry: spec.crackCarry };
+};
+
+/** `ruleMaterial`: what its rules are made of, in place of what their elements make them (tests). */
+export const matterOf = (words: readonly LiveWord[], physics: PropPhysics, tuning: PiecePhysics, ruleMaterial?: RuleMaterialSpec): { atoms: NewAtom[]; assembly: MatterAssembly } => {
   const base = defaultMatterMaterial(physics, tuning);
   // Rules and paint keep their U3 calibration: a floor per px of length from the surface area floor.
   const perPx = base.attachmentFloorKg * SURFACE_AREA_FLOOR_PX2 / tuning.minAreaPx2;
@@ -23,7 +30,7 @@ export const matterOf = (words: readonly LiveWord[], physics: PropPhysics, tunin
   const atoms = words.map((w): NewAtom => { const b = bodyBox(w); return {
     key: w.key, sourceSpan: w.interval, x: b.x + b.w / 2, y: b.y + b.h / 2, w: b.w, h: b.h,
     material: !__PHYSICS_PREVIEW__ ? base : isRuleSource(w.source)
-      ? { ...base, attachmentFloorKg: perPx * w.box.h, bondFloorKg: 0, cohesionSpeed: RULE_MATERIAL.cohesionSpeed }
+      ? ruleAtomMaterial(base, perPx * w.box.h, w.source.selector, w.source.from, ruleMaterial)
       : isPaintSource(w.source) && (w.source.layer !== "background" || w.source.stroke)
         ? { ...base, attachmentFloorKg: perPx * (w.source.layer === "left" || w.source.layer === "right" ? w.source.whole.w : w.source.whole.h), bondFloorKg: 0 }
       : isImageSource(w.source)
