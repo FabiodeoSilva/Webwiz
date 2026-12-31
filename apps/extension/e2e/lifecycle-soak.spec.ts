@@ -46,6 +46,10 @@ const grabDrop = async (page: Page, sw: Worker, url: string) => {
   expect(obj).not.toBeNull();
   await expect.poll(async () => (await gameStatus(sw, url))?.props.props.find((p) => p.obj === obj)?.phase).toBe("carried");
   expect((await gameStatus(sw, url))!.props.holes.open).toBeGreaterThan(0);
+  // Clear of the lead picture: at his spawn, the heading in his hand is inside it, and a release
+  // inside a wall is refused (ADR-031, triage ruling 3).
+  await gameCall(sw, url, "placeWizard", { x: 250, y: 200 });
+  await expect.poll(async () => (await gameStatus(sw, url))!.wizard.onGround).toBe(true);
   await gameCall(sw, url, "dropCarried");
   await expect.poll(async () => {
     const p = (await gameStatus(sw, url))?.props.props.find((p) => p.obj === obj);
