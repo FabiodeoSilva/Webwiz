@@ -1,4 +1,4 @@
-import {byId,transform,add,sub,mul,rotate,dist,rad,clamp,wrap,ground,solve} from './rig.mjs';
+import {byId,sides,transform,add,sub,mul,rotate,dist,rad,clamp,wrap,ground,solve} from './rig.mjs';
 const ns='http://www.w3.org/2000/svg';
 const smooth=(v,a,b)=>{const t=clamp((v-a)/(b-a),0,1);return t*t*(3-2*t)};
 const pair=(a,b,t)=>t<=0?[[a,1]]:t>=1?[[b,1]]:[[a,1-t],[b,t]];
