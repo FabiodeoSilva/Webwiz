@@ -14,6 +14,8 @@ export type PlaceholderWizard = {
   /** His box now (B4: shorter crouched), px. */
   size(w: number, h: number): void;
   position(): { x: number; y: number };
+  /** Out of control (ADR-032 spike): his body's angle, rad, about his box's centre; 0 upright. */
+  tilt(rad: number): void;
 };
 
 export const createPlaceholderWizard = (layer: DocumentLayer): PlaceholderWizard => {
@@ -21,11 +23,21 @@ export const createPlaceholderWizard = (layer: DocumentLayer): PlaceholderWizard
   el.className = "wizard";
   layer.root.appendChild(el);
   let pos = { x: 0, y: 0 };
+  let angle = 0;
+  const place = () => {
+    el.style.transform = angle === 0 ? `translate3d(${pos.x}px, ${pos.y}px, 0px)` : `translate3d(${pos.x}px, ${pos.y}px, 0px) rotate(${angle}rad)`;
+  };
   const wizard: PlaceholderWizard = {
     el,
     moveTo(x, y) {
       pos = { x, y };
-      el.style.transform = `translate3d(${x}px, ${y}px, 0px)`;
+      place();
+    },
+    tilt(rad) {
+      if (rad === angle) return;
+      angle = rad;
+      el.style.transformOrigin = angle === 0 ? "" : "50% 50%";
+      place();
     },
     position: () => ({ ...pos }),
     pose(p) {

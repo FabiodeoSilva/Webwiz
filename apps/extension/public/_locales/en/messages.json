@@ -739,6 +739,10 @@
     "message": "Bring him here",
     "description": "The claim card (M2 N3): the button that moves the game to this tab, with whatever the wizard holds."
   },
+  "pauseJayBody": {
+    "message": "Jay as a body when thrown (preview)",
+    "description": "Pause menu switch, preview builds only (ADR-032 spike): when he is thrown or falls hard, Jay becomes a physical body."
+  },
   "claimNo": {
     "message": "Leave him there",
     "description": "The claim card (M2 N3): the button that leaves the game in the other tab."

@@ -68,6 +68,8 @@ export type PauseMenuStrings = {
   build: string;
   /** What each action does and its keys, in order. */
   bindings: readonly (readonly [action: string, keys: string])[];
+  /** Preview builds (ADR-032 spike): the switch for out-of-control Jay as a body; absent, no switch. */
+  jayBodySwitch?: string;
 };
 
 export type PauseMenuActions = {
@@ -87,6 +89,8 @@ export type PauseMenuActions = {
   consentRetry(): void;
   /** Yes or No on the claim card; the caller closes the menu (Esc on the card is the caller's No). */
   claimAnswered(bring: boolean): void;
+  /** The out-of-control switch changed (preview builds). */
+  jayBodyChanged?(on: boolean): void;
 };
 
 export type PauseView = "main" | "controls" | "privacy" | "consent" | "claim";
@@ -107,6 +111,8 @@ export type PauseMenu = {
   openConsent(): void;
   /** Opens the claim card (M2 N3): "Bring him here?" */
   openClaim(): void;
+  /** The out-of-control switch as the game has it (preview builds). */
+  setJayBody(on: boolean): void;
   destroy(): void;
 };
 
@@ -174,6 +180,16 @@ export const createPauseMenu = (screen: ScreenLayer, strings: PauseMenuStrings, 
   const cardSwitches = switchPair(null);
   views.main = make("div", "main");
   views.main.append(button(strings.resume, () => actions.resume()), controlsButton, privacyButton, button(strings.echo, () => actions.echo()), button(strings.recenter, () => actions.recenter()), button(strings.dismiss, () => actions.dismiss()));
+  // Preview builds: out-of-control Jay as a body (ADR-032 spike), a switch at the foot of the main view.
+  const jayBody = make("input");
+  jayBody.type = "checkbox";
+  jayBody.setAttribute("role", "switch");
+  if (strings.jayBodySwitch !== undefined) {
+    jayBody.addEventListener("change", () => actions.jayBodyChanged?.(jayBody.checked));
+    const label = make("label");
+    label.append(jayBody, doc.createTextNode(strings.jayBodySwitch));
+    views.main.append(label);
+  }
 
   views.controls = make("div", "controls");
   const list = make("dl");
@@ -228,6 +244,9 @@ export const createPauseMenu = (screen: ScreenLayer, strings: PauseMenuStrings, 
     },
     openClaim() {
       openAt("claim");
+    },
+    setJayBody(on) {
+      jayBody.checked = on;
     },
     close() {
       if (current === null) return;
