@@ -583,3 +583,16 @@ C2 needs the large-page targets measured on the reference machine. The lane make
 - **What changes.** A layout epoch no longer restores every loose piece. A block whose lines all moved together (a late image above it) is rigid: its breakage stays, and its loose pieces at rest move with it, re-stamped to the new layout. Everything else is restored by cohort, as at stage 1. Full record in `docs/plans/P3.md`, "A2 as built".
 - **Sim.** `PropState.pocket`: the block whose pocket holds a Back piece, so the epoch knows what it rests on. Nothing else in sim changes.
 - **Counters.** `props.epochs.reasons` says why each piece was restored; `stale` counts loose pieces whose sources no longer check.
+
+## P3 B1: rules as matter (2026-12-31)
+
+- **What it is.** A horizontal rule (an `<hr>`, or one painted top or bottom border) is a row of segments along its painted length: about 30 px each, 2 to 16 (`RULE_MATERIAL` in content). The preview's three fixed thirds are gone.
+- **The laws, no rule code.** The segments are one group, as a word's letters (L3): the page holds the whole rule, and the segments weld to each other. It is progressive matter, so a blow that beats the attachment peels it, and the hinge rule (P2 B2) hangs it from the edge farthest from the blow. The sim has no rule branch.
+- **Thickness sets mass and strength.** Mass and attachment go by area. A weld goes by its segments' mass times their thickness, so it grows with the square of the thickness. `cohesionSpeed` is on the run's bending scale (load × px of lever), so it is large: 1,000,000.
+- **Calibrated on Jay's kick** (`apps/extension/test/rules-matter.test.ts`, through `measureRule` and `matterOf`):
+  - A 1 px rule snaps at the joint next to the boot, and the rest hangs from its far end.
+  - 2 and 3 px rules break farther from the boot.
+  - A 4 px rule, 240 px long, comes off whole and hangs at its hinge. This is how I read "bends at hinges before it breaks"; a bend between segments would need a joint between bodies, which the laws don't have.
+  - Mirroring the kick mirrors every result, and a 900 px rule is 16 segments.
+  - Planted: with letters' cohesion, 2 tests fail; with the segments not grouped, 3 fail; with three thirds, 3 fail.
+- **Still preview.** Rules stay behind `__PHYSICS_PREVIEW__` until their mask passes the five-point proof, which is its own PR.

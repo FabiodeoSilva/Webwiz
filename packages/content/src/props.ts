@@ -96,6 +96,22 @@ export const THROW = { fullSpeedKg: 32 } as const;
 /** P4 image preview: one Wizard carrying capacity and throw energy budget.
  * With image density 2, 96 kg = 49,152 visible CSS px² (256 × 192 px).
  * This is gameplay tuning, not a claim about real-world image mass. */
+/**
+ * P3 B1, rules as matter: a horizontal rule is a row of segments along its painted length, about
+ * `segmentPx` each, 2 to `maxSegments` of them. They are one group (L3, as a word's letters): the
+ * page holds the rule, peeling it from the blow's end with the hinge rule (P2 B2), and the
+ * segments weld to each other. Mass and both strengths come from the painted thickness: mass and
+ * attachment by area, a weld by its segments' mass times their thickness, so a weld grows with the
+ * square of it. `cohesionSpeed` is on the run's bending scale (load × px of lever, contact.ts):
+ * calibrated so Jay's kick snaps a 1 px rule at the joint next to his boot, and a 4 px rule 240 px
+ * long comes off whole and hangs from its far end (packages/sim/test/rules-matter.test.ts).
+ */
+export const RULE_MATERIAL = {
+  segmentPx: 30,
+  maxSegments: 16,
+  cohesionSpeed: 1_000_000,
+} as const;
+
 export const IMAGE_MATERIAL = {
   carryLimitKg: 96,
   /** Whole-cohort fracture threshold per kg; provisional brittle image material. */

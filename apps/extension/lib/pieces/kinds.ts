@@ -141,7 +141,7 @@ const surfaces: ZoneKind = {
   },
 };
 
-/** Rules: the scanner's own owner, a full three-atom cohort or none. */
+/** Rules (B1): the scanner's own owner, the whole row of segments or none. */
 const rules: ZoneKind = {
   id: "rules",
   phase: "line",
@@ -151,15 +151,16 @@ const rules: ZoneKind = {
     const zone = zoneOf(w);
     const platforms = level.platformsIn(zone.x, zone.y, zone.x + zone.w, zone.y + zone.h).filter((p) => p.kind === "rule" && p.source !== undefined);
     // The scanner already knows the actual owner, including CSS borders.
-    // Admit a full three-atom cohort, never partial geometry or extra budget.
+    // Admit the whole row, never partial geometry or extra budget.
     const c = centreOf(w);
     const distance = (p: Platform) => Math.hypot(Math.max(p.x0 - c.x, c.x - p.x1, 0), p.y - c.y);
     for (const p of platforms.sort((a, b) => distance(a) - distance(b) || a.id - b.id)) {
-      if (wanted.length + 3 > Math.min(remaining, Math.floor(o.tuning.maxPieces / 3))) break;
+      if (wanted.length + 2 > Math.min(remaining, Math.floor(o.tuning.maxPieces / 3))) break;
       const el = o.ruleOwner?.(p);
       if (!el) continue;
       const group = measureRule(el, p, zone, generation(), o.ruleMasked?.(el) ?? false, emPx);
-      if (group.length !== 3 || group.some((a) => o.ledger.ownerOf(a.interval) !== null || o.taken(a.box))) continue;
+      if (!group.length || wanted.length + group.length > Math.min(remaining, Math.floor(o.tuning.maxPieces / 3)) ||
+          group.some((a) => o.ledger.ownerOf(a.interval) !== null || o.taken(a.box))) continue;
       for (const a of group) wanted.push({ ...a, unchanged: () => sourceIntact(a.source, generation()) });
     }
   },

@@ -4,7 +4,7 @@ import { sourceOf, structuralPath } from "@webwiz/adapters";
 import { createDocumentLayer } from "@webwiz/render";
 import { buildLevel } from "@webwiz/sim";
 import { borderRulePaint, createHoles, ruleClip } from "../lib/holes";
-import { measureRule, ruleSegments } from "../lib/rule-pieces";
+import { measureRule, ruleSegments, ruleSegmentCount } from "../lib/rule-pieces";
 import { isPaintSource, isRuleSource, sourceIntact } from "../lib/source";
 import { measurePaint } from "../lib/paint-pieces";
 import { createLedger } from "../lib/ledger";
@@ -49,7 +49,9 @@ describe("P3 standalone rule fragments", () => {
     expect(all.every((a) => isRuleSource(a.source) && sourceIntact(a.source, 7))).toBe(true);
     expect(measureRule(hr, { ...p, x1: 220 }, z, 7, false, 16)).toEqual([]);
     expect(measureRule(hr, p, { ...z, x: 124, w: 48 }, 7, false, 16).map((a) => a.key)).toEqual(all.map((a) => a.key));
-    expect(ruleSegments({ x: 100, y: 200, w: 120, h: 2 }, z)).toHaveLength(3);
+    // B1: as many segments as the length gives (about 30 px), 2 to 16.
+    expect(ruleSegments({ x: 100, y: 200, w: 120, h: 2 }, z)).toHaveLength(4);
+    expect([12, 40, 96, 240, 900].map(ruleSegmentCount)).toEqual([2, 2, 3, 8, 16]);
     const ledger = createLedger();
     expect(ledger.claim("held", [all[1]!.interval])).toBe(true);
     const changed = ruleSegments({ x: 100, y: 200, w: 120, h: 2 }, z);
