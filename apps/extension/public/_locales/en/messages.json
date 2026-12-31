@@ -58,6 +58,8 @@
   "playtestCue_beam": { "message": "Beam of light" },
   "playtestCue_blaze": { "message": "Torch" },
   "playtestCue_bolt": { "message": "Electricity" },
+  "playtestCue_ghost": { "message": "Ghost" },
+  "playtestCue_ice": { "message": "Ice" },
   "tuningTitle": {
     "message": "Tuning (S1 playtest)",
     "description": "S1 playtest build only: the tuning panel."

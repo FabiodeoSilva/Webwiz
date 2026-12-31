@@ -17,7 +17,7 @@ import {
   TARGET_REACH_PX,
   type GrabGranularity,
 } from "@webwiz/content";
-import { createHud, createOutline, jayBody, type CueStyle, type DocumentLayer, type InspectCard, type PageBox, type ScreenLayer } from "@webwiz/render";
+import { createHud, createOutline, jayBody, type CueBox, type CueObstacle, type CueStyle, type DocumentLayer, type InspectCard, type PageBox, type ScreenLayer } from "@webwiz/render";
 import type { Level, Wizard } from "@webwiz/sim";
 
 /** Targets are looked for again when the wizard has moved this far, px, or this long has passed, ms. */
@@ -65,7 +65,21 @@ const clip = (s: string, n: number) => {
 };
 
 export const createTargeting = (o: TargetingOptions) => {
-  const outline = createOutline(o.layer);
+  /** The level the last frame saw: the beam of light bounces off its lines of text in view. */
+  let seenLevel: Level | null = null;
+  const linesInView = (): CueObstacle[] => {
+    const lv = seenLevel, win = globalThis.window;
+    if (!lv || !win) return [];
+    const em = lv.contentEmPx, x0 = win.scrollX, y0 = win.scrollY;
+    const lines = lv.platformsIn(x0, y0 - em, x0 + win.innerWidth, y0 + win.innerHeight).filter((p) => p.kind === "line" && p.x1 - p.x0 > 8);
+    const blocks = new Map<number, CueBox>();
+    for (const p of lines) {
+      const b = blocks.get(p.blockId), box = { x: p.x0, y: p.y, w: p.x1 - p.x0, h: em };
+      blocks.set(p.blockId, b ? { x: Math.min(b.x, box.x), y: Math.min(b.y, box.y), w: Math.max(b.x + b.w, box.x + box.w) - Math.min(b.x, box.x), h: Math.max(b.y + b.h, box.y + box.h) - Math.min(b.y, box.y) } : box);
+    }
+    return lines.slice(0, 200).map((p) => ({ x: p.x0, y: p.y, w: p.x1 - p.x0, h: em, block: blocks.get(p.blockId)! }));
+  };
+  const outline = createOutline(o.layer, undefined, linesInView);
   const hud = createHud(o.screen);
   let outlined: TargetingStatus["outline"] = null;
   /** Where E grabs: the point of the outlined word in the selected target, or null. */
@@ -160,6 +174,7 @@ export const createTargeting = (o: TargetingOptions) => {
     lookAt: (): Point | null => (outlined ? { x: outlined.box.x + outlined.box.w / 2, y: outlined.box.y + outlined.box.h / 2 } : null),
     /** The task after the frame: find what's in reach, apply Tab and Q, draw. */
     prepareFrame(w: Wizard, level: Level) {
+      seenLevel = level;
       const now = o.now();
       const pointer = o.pointerInRing();
       let aim = pointer?.x !== pointerSeen?.x || pointer?.y !== pointerSeen?.y;

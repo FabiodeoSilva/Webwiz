@@ -6,7 +6,7 @@ export * from "./toast.js";
 export * from "./wizard.js";
 export * from "./props.js";
 export * from "./outline.js";
-export { CUE_STYLES, type CueStyle } from "./cue.js";
+export { bouncesFor, CUE_STYLES, gemSpots, type CueBox, type CueObstacle, type CueStyle } from "./cue.js";
 export * from "./reach-ring.js";
 export * from "./hud.js";
 export * from "./keys-card.js";

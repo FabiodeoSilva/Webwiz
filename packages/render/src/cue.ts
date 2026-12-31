@@ -9,7 +9,27 @@
 // clouds lie over the word itself (owner, 2026-12-30), as a film or a mist it reads through.
 
 export type CueBox = { x: number; y: number; w: number; h: number };
-export const CUE_STYLES = ["liquid", "all", "fireflies", "glints", "pool", "fire", "drip", "bubble", "clouds", "confetti", "gems", "party", "smoke", "slime", "magic", "beam", "blaze", "bolt"] as const;
+/** Something on the page the beam may bounce off (a line of text), and the block it belongs to. */
+export type CueObstacle = CueBox & { block?: CueBox };
+
+/**
+ * How many times the beam bounces on its way (owner, 2026-12-31: "mainly 1 time. Sometimes 0 ...
+ * maybe by distance"): a near target none, a middling one once, a far one twice, and a long way
+ * now and then three times. `roll` is a number in [0, 1).
+ */
+export const bouncesFor = (distance: number, roll: number): number =>
+  distance < 150 ? 0 : distance < 500 ? 1 : distance > 700 && roll < 0.15 ? 3 : 2;
+
+/**
+ * Where the gems sit in a target (owner, 2026-12-31: "4 corners ... and one in the center"): x, y and
+ * radius. Each corner gem's width is two fifths of the box's shorter side, 7 to 14 px; the middle one
+ * is a little larger. Its centre is inside the box, so the stone sits on the corner.
+ */
+export const gemSpots = (b: CueBox): [number, number, number][] => {
+  const d = Math.max(7, Math.min(14, Math.min(b.w, b.h) * 0.4)), r = d / 2, i = r * 0.7;
+  return [[b.x + i, b.y + i, r], [b.x + b.w - i, b.y + i, r], [b.x + b.w - i, b.y + b.h - i, r], [b.x + i, b.y + b.h - i, r], [b.x + b.w / 2, b.y + b.h / 2, r * 1.3]];
+};
+export const CUE_STYLES = ["liquid", "all", "fireflies", "glints", "pool", "fire", "drip", "bubble", "clouds", "confetti", "gems", "party", "smoke", "slime", "magic", "beam", "blaze", "bolt", "ghost", "ice"] as const;
 export type CueStyle = typeof CUE_STYLES[number];
 
 type Rgb = readonly [number, number, number];
@@ -194,7 +214,7 @@ const lerpBox = (a: CueBox, b: CueBox, e: number): CueBox => ({ x: a.x + (b.x - 
  * `obstacles`, if given, names the things on the page the beam of light may bounce off on its way to
  * a new target (block boxes, in the same coordinates as `show`); it is asked once per hop.
  */
-export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win?: Window; obstacles?: () => readonly CueBox[] } = {}): Cue => {
+export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win?: Window; obstacles?: () => readonly CueObstacle[] } = {}): Cue => {
   const doc = root.ownerDocument ?? (root as unknown as Document);
   const win = opts.win ?? doc.defaultView!;
   /**
@@ -271,7 +291,7 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
   let flight: { from: CueBox; to: CueBox; start: number; dur: number; arc: number; spin: number } | null = null, flightSide = 1;
   /** Where the field was last drawn, so the canvas keeps all of it (a letter's liquid reaches past its box). */
   let extent: Extent | null = null;
-  const reset = () => { hop = null; hops = []; swirls = []; nextTwister = 0; flowPrev = null; flowV = [0, 0]; flowLog = []; drift = []; trailOf = []; rpuffs = []; rpuffDue = 0; reddies = []; reddyDue = 0; bits = []; popFor = null; nextRain = 0; trails.clear(); placed = false; rim = []; sparks = []; drops = []; blobs = []; flies = []; pool = 0; settledAt = Infinity; flight = null; extent = null; };
+  const reset = () => { hop = null; hops = []; swirls = []; nextTwister = 0; flowPrev = null; flowV = [0, 0]; flowLog = []; drift = []; trailOf = []; rpuffs = []; rpuffDue = 0; reddies = []; reddyDue = 0; bits = []; popFor = null; nextRain = 0; trails.clear(); placed = false; rim = []; sparks = []; drops = []; blobs = []; flies = []; pool = 0; settledAt = Infinity; flight = null; extent = null; gemSet = null; popped = []; ghost = null; };
   const place = (b: CueBox) => {
     const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
     for (const p of [...blobs, ...flies]) { p.x = cx; p.y = cy; p.vx = p.vy = 0; }
@@ -904,7 +924,7 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
    * one's after it, and between them (blended, on an arc) during it; so the head flies across first
    * and the rest of the ribbon streams after it.
    */
-  type Hop = { from: CueBox; start: number; dur: number; arc: number; path?: [number, number][] };
+  type Hop = { from: CueBox; start: number; dur: number; arc: number; path?: [number, number][]; hits?: (CueObstacle | null)[] };
   /** A point a share q (0 to 1) of the way along a polyline. */
   const pathAt = (path: readonly [number, number][], q: number): [number, number] => {
     let L = 0; for (let i = 1; i < path.length; i++) L += Math.hypot(path[i]![0] - path[i - 1]![0], path[i]![1] - path[i - 1]![1]);
@@ -923,7 +943,8 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
    * that get there in one to three bounces, the one whose bounces come nearest 45° is taken, then
    * the shortest. With no window to measure, the walls are a margin round the two targets.
    */
-  const bouncePath = (x0: number, y0: number, x1: number, y1: number, tol: number): [number, number][] => {
+  const bouncePath = (x0: number, y0: number, x1: number, y1: number, tol: number, want: number): { path: [number, number][]; hits: (CueObstacle | null)[] } => {
+    if (want <= 0) return { path: [[x0, y0], [x1, y1]], hits: [] };
     const iw = win.innerWidth, ih = win.innerHeight, ok = Number.isFinite(iw) && iw > 0 && Number.isFinite(ih) && ih > 0;
     const sx = Number.isFinite(win.scrollX) ? win.scrollX : 0, sy = Number.isFinite(win.scrollY) ? win.scrollY : 0, m = 4;
     const L = ok ? sx + m : Math.min(x0, x1) - 160, R = ok ? sx + iw - m : Math.max(x0, x1) + 160, T = ok ? sy + m : Math.min(y0, y1) - 120, B = ok ? sy + ih - m : Math.max(y0, y1) + 120;
@@ -931,36 +952,48 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     const inside = (o: CueBox, x: number, y: number) => x > o.x - 2 && x < o.x + o.w + 2 && y > o.y - 2 && y < o.y + o.h + 2;
     const obs = (opts.obstacles?.() ?? []).filter((o) => o.w > 6 && o.h > 6 && !inside(o, x0, y0) && !inside(o, x1, y1) && o.x < R && o.x + o.w > L && o.y < B && o.y + o.h > T)
       .map((o) => ({ o, d: Math.hypot(o.x + o.w / 2 - (x0 + x1) / 2, o.y + o.h / 2 - (y0 + y1) / 2) })).sort((p, q) => p.d - q.d).slice(0, 40).map((p) => p.o);
-    let best: [number, number][] | null = null, bestScore = Infinity;
+    // Every way that gets there, by how many bounces it takes, with its score (bounces near 45°, then short).
+    const found: { path: [number, number][]; hits: (CueObstacle | null)[]; score: number }[][] = [[], [], [], []];
     for (let a = 0; a < 720; a++) {
       const th = (a + 0.5) / 720 * Math.PI * 2;
       let dx = Math.cos(th), dy = Math.sin(th), px = x0, py = y0, len = 0, off = 0;
-      const pts: [number, number][] = [[x0, y0]];
+      const pts: [number, number][] = [[x0, y0]], hits: (CueObstacle | null)[] = [];
       for (let bnc = 0; bnc <= 3; bnc++) {
         // How far to the next wall, and the target's nearest point on this leg.
         let tx = dx > 0 ? (R - px) / dx : dx < 0 ? (L - px) / dx : Infinity, ty = dy > 0 ? (B - py) / dy : dy < 0 ? (T - py) / dy : Infinity;
+        let hx: CueObstacle | null = null, hy: CueObstacle | null = null;
         // A box in the way: where the ray first meets one of its sides.
         for (const o of obs) {
           const ex = dx > 0 ? (o.x - px) / dx : dx < 0 ? (o.x + o.w - px) / dx : -1, ey = dy > 0 ? (o.y - py) / dy : dy < 0 ? (o.y + o.h - py) / dy : -1;
-          if (ex > 0.5 && ex < Math.min(tx, ty)) { const yy = py + dy * ex; if (yy >= o.y && yy <= o.y + o.h) tx = ex; }
-          if (ey > 0.5 && ey < Math.min(tx, ty)) { const xx = px + dx * ey; if (xx >= o.x && xx <= o.x + o.w) ty = ey; }
+          if (ex > 0.5 && ex < Math.min(tx, ty)) { const yy = py + dy * ex; if (yy >= o.y && yy <= o.y + o.h) { tx = ex; hx = o; } }
+          if (ey > 0.5 && ey < Math.min(tx, ty)) { const xx = px + dx * ey; if (xx >= o.x && xx <= o.x + o.w) { ty = ey; hy = o; } }
         }
         const tw = Math.max(0, Math.min(tx, ty));
         const tp = (x1 - px) * dx + (y1 - py) * dy;
         if (bnc > 0 && tp > 0 && tp < tw && Math.hypot(px + dx * tp - x1, py + dy * tp - y1) < tol) {
-          pts.push([x1, y1]); len += tp;
-          const score = off + len * 0.002 + (bnc - 1) * 0.15;
-          if (score < bestScore) { bestScore = score; best = pts.slice(); }
+          found[bnc]!.push({ path: [...pts, [x1, y1]], hits: hits.slice(), score: off + (len + tp) * 0.002 });
           break;
         }
         if (!Number.isFinite(tw) || bnc === 3) break;
-        px += dx * tw; py += dy * tw; len += tw; pts.push([px, py]);
+        px += dx * tw; py += dy * tw; len += tw; pts.push([px, py]); hits.push(tx <= ty ? hx : hy);
         // How far this bounce is from 45°.
         off += Math.abs(Math.abs(Math.atan2(Math.abs(dy), Math.abs(dx))) - Math.PI / 4);
         if (tx <= ty) dx = -dx; else dy = -dy;
       }
     }
-    return best ?? [[x0, y0], [x1, y1]];
+    // Off a word, if any way gets there so (owner: "bounces off a random word"): the count asked for,
+    // else the nearest count (fewer first); only with none off a word, off the walls. Among the good
+    // ways of that count, one at random, so it is a different word each time.
+    const order = [want, want - 1, want + 1, want - 2, want + 2].filter((n) => n >= 1 && n <= 3);
+    for (const offWord of [true, false]) for (const n of order) {
+      const ways = found[n]!.filter((w) => !offWord || w.hits.some((h) => h));
+      if (!ways.length) continue;
+      ways.sort((p, q) => p.score - q.score);
+      const best = ways[0]!.score, good = ways.filter((w) => w.score <= best + 0.35).slice(0, 8);
+      const pick = good[Math.floor(Math.random() * good.length)]!;
+      return { path: pick.path, hits: pick.hits };
+    }
+    return { path: [[x0, y0], [x1, y1]], hits: [] };
   };
   let hop: Hop | null = null;
   /**
@@ -1111,6 +1144,30 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
       ctx.globalAlpha = A0;
       for (const [x, y] of [[x0, y0], [x1, y1], [hx, hy]] as const) ext = grow(ext, x, y, 30 * g);
     } else litArea(b, sz, now, 1, quiet);
+    // Off a line of text, the word it struck flashes, and the light floods the block it is in, then
+    // ebbs (owner, 2026-12-31), outlasting the shaft.
+    if (!quiet) for (const hh of hops) {
+      if (!hh.path || !hh.hits?.length || now > hh.start + hh.dur + 900) continue;
+      const p = hh.path;
+      let Lt = 0; const lens = [0]; for (let i = 1; i < p.length; i++) lens.push(Lt += Math.hypot(p[i]![0] - p[i - 1]![0], p[i]![1] - p[i - 1]![1]));
+      for (let i = 1; i < p.length - 1; i++) {
+        const hit = hh.hits[i - 1], since = now - (hh.start + lens[i]! / (Lt || 1) * hh.dur);
+        if (!hit || since < 0 || since >= 900) continue;
+        const [bx2] = p[i]!, ww = Math.min(hit.w, 46 * g), wx = Math.max(hit.x, Math.min(hit.x + hit.w - ww, bx2 - ww / 2));
+        const kw = since < 420 ? 1 - since / 420 : 0, kb = Math.sin(Math.PI * Math.min(1, since / 900)) * (1 - since / 900);
+        if (hit.block && kb > 0.01) {
+          ctx.globalAlpha = A0 * kb * (lightPage ? 0.16 : 0.2); ctx.fillStyle = lightPage ? "rgb(60,200,110)" : "rgb(120,245,170)";
+          ctx.beginPath(); ctx.roundRect(hit.block.x - 4 * g, hit.block.y - 3 * g, hit.block.w + 8 * g, hit.block.h + 6 * g, 6 * g); ctx.fill();
+          ext = grow(grow(ext, hit.block.x - 6 * g, hit.block.y - 6 * g, 0), hit.block.x + hit.block.w + 6 * g, hit.block.y + hit.block.h + 6 * g, 0);
+        }
+        if (kw > 0.01) {
+          ctx.globalAlpha = A0 * kw * 0.75; ctx.fillStyle = lightPage ? "rgb(150,255,190)" : "rgb(230,255,240)";
+          ctx.beginPath(); ctx.roundRect(wx - 2 * g, hit.y - 1 * g, ww + 4 * g, hit.h + 2 * g, 3 * g); ctx.fill();
+          ext = grow(grow(ext, wx - 4 * g, hit.y - 4 * g, 0), wx + ww + 4 * g, hit.y + hit.h + 4 * g, 0);
+        }
+      }
+      ctx.globalAlpha = A0;
+    }
     const P = 3 + 2 * g + 34 * g;
     ext = grow(ext, b.x - P, b.y - P, 0); ext = grow(ext, b.x + b.w + P, b.y + b.h + P, 0);
     return ext;
@@ -1332,7 +1389,6 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
 
   // ---------- Gems (owner, 2026-12-30: "purely based on jewels ... floating jewels") ----------
   /** Ruby, sapphire, emerald, topaz, aquamarine, rose quartz, diamond (no amethyst: no purple). */
-  const STONES: readonly Rgb[] = [[220, 30, 70], [35, 85, 215], [15, 165, 105], [250, 165, 30], [60, 195, 225], [250, 115, 165], [170, 205, 245]];
   const shadeOf = (c: Rgb, k: number) => k >= 0
     ? `rgb(${(c[0] + (255 - c[0]) * k) | 0},${(c[1] + (255 - c[1]) * k) | 0},${(c[2] + (255 - c[2]) * k) | 0})`
     : `rgb(${(c[0] * (1 + k)) | 0},${(c[1] * (1 + k)) | 0},${(c[2] * (1 + k)) | 0})`;
@@ -1360,51 +1416,212 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     ctx.beginPath(); pts.forEach(([u, v], i) => { const q = P(u, v, 1); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }); ctx.closePath(); ctx.stroke();
   };
   /**
-   * Gems (owner, 2026-12-30: "smaller, much smaller ... variety of sizes ... twinkle, twinkle"):
-   * many stones, mostly specks, a few small cut stones, each flashing often, and glitter dust between.
+   * Gems (owner, 2026-12-31: "4 corners ... and one in the center ... embedded in it while it's
+   * highlighted ... popping out when the highlight ends"): five cut stones set into the target, lit
+   * from the top left, still while it is highlighted. Each snaps in with a glint; when the highlight
+   * ends or moves on, they pop out, spinning, fall and fade. Emerald, ruby, sapphire and topaz.
    */
-  const drawGems = (t: number, b: CueBox, list: readonly Fly[], sz: number, quiet: boolean) => {
+  const SET_STONES: readonly Rgb[] = [[15, 165, 105], [220, 30, 70], [35, 85, 215], [250, 165, 30]];
+  type Popped = { x: number; y: number; vx: number; vy: number; r: number; c: Rgb; rot: number; vr: number; age: number };
+  let gemSet: { b: CueBox; t0: number; first: number } | null = null, popped: Popped[] = [];
+  const GEM_LIGHT = -Math.PI * 0.75, POP_MS = 750;
+  const popGems = (bx: CueBox, first: number) => {
+    const cx = bx.x + bx.w / 2, cy = bx.y + bx.h / 2;
+    for (const [i, [x, y, r]] of gemSpots(bx).entries()) {
+      const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy) || 1, sp = 0.06 + Math.random() * 0.07;
+      popped.push({ x, y, vx: dx / d * sp + (Math.random() - 0.5) * 0.04, vy: -0.16 - Math.random() * 0.1, r, c: SET_STONES[(first + i) % 4]!, rot: 0, vr: (Math.random() - 0.5) * 0.02, age: 0 });
+    }
+    while (popped.length > 15) popped.shift();
+  };
+  const drawGems = (t: number, dt: number, b: CueBox, quiet: boolean) => {
     if (!ctx) return;
-    const A0 = ctx.globalAlpha, grow = Math.sqrt(sz);
-    for (const [i, p] of list.entries()) {
-      // Depth (owner, 2026-12-30: "fade a little bit more when they're behind"): each gem swings
-      // round the target, in front and behind; behind it is smaller and faint, and over the word
-      // it is hidden by it, in front it is bright and lies over the word.
-      const z = quiet ? Math.sin(p.ph * 3) : Math.sin(t * 0.00045 * (0.7 + (i % 3) * 0.2) + p.ph * 3), onWord = p.x > b.x && p.x < b.x + b.w && p.y > b.y && p.y < b.y + b.h;
-      const A = A0 * (z >= 0 ? 0.6 + 0.4 * z : 0.6 + 0.45 * z) * (onWord && z < 0 ? 0.3 : 1), h = hash(i + 31);
-      const r = (1.1 + 4.4 * h * h * h) * grow * (0.82 + 0.22 * z), c = STONES[(i * 3) % STONES.length]!, bob = quiet ? 0 : Math.sin(t * 0.0018 + i) * 1.2 * grow, y = p.y + bob;
-      const rot = p.ph + (quiet ? 0 : Math.sin(t * 0.0006 + p.ph) * 0.5), light = -2.2 + (quiet ? 0 : t * 0.0011 * (i % 2 ? 1 : -1) + p.ph);
-      if (r > 2.6) gem(p.x, y, r, rot, i % 4, c, light, A);
-      else {
-        // A speck: a tiny diamond, its upper half catching the light.
-        const k = Math.cos(light - rot), cs = Math.cos(rot), sn = Math.sin(rot), P = (u: number, v: number) => [p.x + (u * cs - v * sn) * r, y + (u * sn + v * cs) * r] as const;
-        ctx.globalAlpha = A;
-        for (const [half, tone] of [[-1, 0.45 * k], [1, -0.3 * k]] as const) {
-          ctx.fillStyle = shadeOf(c, tone); ctx.beginPath();
-          const a1 = P(-0.75, 0), a2 = P(0, half), a3 = P(0.75, 0);
-          ctx.moveTo(a1[0], a1[1]); ctx.lineTo(a2[0], a2[1]); ctx.lineTo(a3[0], a3[1]); ctx.fill();
-        }
-      }
-      // It twinkles: a white star with a glow in its colour, often and briefly.
-      const cyc = ((t * (0.8 + (i % 5) * 0.12) + i * 977) % (1500 + (i % 4) * 400)) / (1500 + (i % 4) * 400), flare = quiet ? 0 : Math.exp(-(((cyc - 0.5) / 0.09) ** 2));
-      if (flare > 0.05 && z > -0.3) {
-        const z = (r * 1.3 + 2.2 * grow) * flare + 0.6;
-        ctx.globalAlpha = A * flare * 0.35; ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; star(p.x, y - r * 0.2, Math.PI / 4, z * 1.8, z * 1.8);
-        ctx.globalAlpha = A * flare; ctx.fillStyle = "#fff"; star(p.x, y - r * 0.2, Math.PI / 4, z, z);
+    const A0 = ctx.globalAlpha, sameBox = (p: CueBox, q: CueBox) => Math.abs(p.x - q.x) < 1 && Math.abs(p.y - q.y) < 1 && Math.abs(p.w - q.w) < 1 && Math.abs(p.h - q.h) < 1;
+    // A new target, or none: the stones set in the old one pop out.
+    if (gemSet && (!box || !sameBox(gemSet.b, b))) { if (!quiet) popGems(gemSet.b, gemSet.first); gemSet = null; }
+    if (box && !gemSet) gemSet = { b, t0: t, first: Math.floor(hash(Math.round(b.x) * 7 + Math.round(b.y) * 13) * 4) };
+    if (gemSet) {
+      const since = quiet ? 1e9 : t - gemSet.t0;
+      for (const [i, [x, y, r]] of gemSpots(gemSet.b).entries()) {
+        // In: each lands a beat after the last, overshooting a little, then sits still.
+        const e = Math.max(0, Math.min(1, (since - i * 45) / 160)), k = e < 1 ? 1.5 - 0.5 * smooth5(e) : 1;
+        if (e <= 0) continue;
+        const c = SET_STONES[(gemSet.first + i) % 4]!;
+        // Its setting: a dark seat under the stone, so it looks sunk in, not lying on top.
+        ctx.globalAlpha = A0 * e * 0.5; ctx.fillStyle = "rgb(20,20,30)";
+        ctx.beginPath(); ctx.arc(x + r * 0.12, y + r * 0.15, r * 1.08, 0, Math.PI * 2); ctx.fill();
+        gem(x, y, r * k, Math.PI / 8, 0, c, GEM_LIGHT, A0 * e);
+        // The table's highlight, top left.
+        ctx.globalAlpha = A0 * e * 0.85; ctx.fillStyle = "rgb(255,255,255)";
+        ctx.beginPath(); ctx.ellipse(x - r * 0.28, y - r * 0.3, r * 0.22, r * 0.13, -0.6, 0, Math.PI * 2); ctx.fill();
+        // The glint as it lands, and now and then one after (each stone in turn).
+        const glint = since - i * 45 - 140, later = (t + i * 977) % 3400;
+        const gk = glint > 0 && glint < 260 ? Math.sin(Math.PI * glint / 260) : !quiet && later < 240 ? Math.sin(Math.PI * later / 240) * 0.8 : 0;
+        if (gk > 0.02) { ctx.globalAlpha = A0 * gk; ctx.fillStyle = "rgb(255,255,250)"; star(x - r * 0.3, y - r * 0.35, Math.PI / 4, r * 1.3 * gk, r * 1.3 * gk); }
       }
     }
-    // Glitter dust round the target: points that blink in and out, out of step.
-    const g0 = ring(b, 8 + 3 * sz, sz), nd = Math.round(Math.min(30, 10 + g0.per / 30));
-    if (!quiet) for (let j = 0; j < nd; j++) {
-      const [x, y] = rimAt(g0.L, g0.R, g0.T, g0.B, g0.rad, ((j * 0.618 + t * 0.00003) % 1 + 1) % 1), tw = Math.max(0, Math.sin(t * 0.005 * (0.7 + (j % 4) * 0.2) + j * 2.4)) ** 8;
-      if (tw < 0.05) continue;
-      const o = Math.sin(j * 1.7) * 6 * sz;
-      ctx.globalAlpha = A0 * tw; ctx.fillStyle = j % 3 ? "#fff" : "rgb(255,214,120)";
-      star(x + o * 0.6, y + o * 0.4, Math.PI / 4, (1.4 + 1.6 * tw) * grow, (1.4 + 1.6 * tw) * grow);
+    // The popped stones fall and spin, fading, whatever the cue's own fade.
+    for (const p of popped) {
+      p.age += dt; p.vy += 0.0009 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt;
+      const a = Math.max(0, 1 - p.age / POP_MS);
+      if (a > 0.02) gem(p.x, p.y, p.r, Math.PI / 8 + p.rot, 0, p.c, GEM_LIGHT - p.rot, a * a);
     }
+    popped = popped.filter((p) => p.age < POP_MS);
     ctx.globalAlpha = A0;
   };
-
+  /**
+   * The ghost (owner, 2026-12-31: "translucent ... possessing the target ... not cliché"): a faceless,
+   * cold, translucent wisp, a soft head thinning into a tail, smoky inside with a faint bright edge.
+   * Its outline is points on springs, so it squeezes as it seeps into the target. Once in, the target
+   * glows cold and our drawing of it shivers; then it breathes out, now and then, while it holds it.
+   */
+  type GhostPt = { x: number; y: number; vx: number; vy: number };
+  let ghost: { b: CueBox; t0: number; fx: number; fy: number; pts: GhostPt[] } | null = null;
+  const GHOST_N = 16, SEEP_MS = 650;
+  const ghostAt = (t: number) => {
+    if (!ghost) return null;
+    const { b: gb, t0, fx, fy } = ghost, cx = gb.x + gb.w / 2, cy = gb.y + gb.h / 2, e = smooth5((t - t0) / SEEP_MS);
+    return { x: fx + (cx - fx) * e, y: fy + (cy - fy) * e - Math.sin(Math.PI * e) * 14, e, cx, cy };
+  };
+  const drawGhost = (t: number, dt: number, b: CueBox, sz: number, quiet: boolean): Extent | null => {
+    if (!ctx) return null;
+    const A0 = ctx.globalAlpha, g = Math.sqrt(sz), c = ctx;
+    const sameBox = (p: CueBox, q: CueBox) => Math.abs(p.x - q.x) < 1 && Math.abs(p.y - q.y) < 1 && Math.abs(p.w - q.w) < 1 && Math.abs(p.h - q.h) < 1;
+    if (!ghost || !sameBox(ghost.b, b)) {
+      // It leaves where it was for the new target; the first time, it drifts in from the upper left.
+      const at = ghostAt(t), fx = at ? at.x : b.x - 50 * g, fy = at ? at.y : b.y - 36 * g;
+      ghost = { b, t0: quiet ? -1e9 : t, fx, fy, pts: ghost?.pts ?? Array.from({ length: GHOST_N }, () => ({ x: fx, y: fy, vx: 0, vy: 0 })) };
+    }
+    const at = ghostAt(t)!, since = t - ghost.t0;
+    const tint = lightPage ? "120,170,215" : "185,225,255", edge = lightPage ? "90,140,200" : "235,250,255";
+    let ext: Extent | null = grow(null, b.x - 12 * g, b.y - 12 * g, 0);
+    ext = grow(ext, b.x + b.w + 12 * g, b.y + b.h + 12 * g, 0);
+    // The possession: a cold glow over the target, soft edged, that shivers as it takes hold, then
+    // breathes slowly while it holds it.
+    const hold = Math.max(0, Math.min(1, (since - SEEP_MS * 0.7) / 300));
+    if (hold > 0) {
+      const shiver = since < SEEP_MS + 600 && !quiet ? Math.sin(since * 0.11) * 1.4 * g * (1 - (since - SEEP_MS * 0.7) / (600 + SEEP_MS * 0.3)) : 0;
+      const breath = quiet ? 0.5 : 0.5 + 0.5 * Math.sin(t * 0.0026), pad = 2 + 2 * g, rad = Math.min(b.h / 2 + pad, 8 * g);
+      c.fillStyle = `rgb(${tint})`;
+      for (let k = 0; k < 5; k++) {
+        c.globalAlpha = A0 * hold * (0.05 + 0.025 * breath) * (since < SEEP_MS + 300 && !quiet ? 1.6 : 1);
+        c.beginPath(); c.roundRect(b.x - pad - k * 2 * g + shiver, b.y - pad * 0.8 - k * 1.6 * g, b.w + 2 * (pad + k * 2 * g), b.h + 1.6 * (pad + k * 1.6 * g), rad + k * g); c.fill();
+      }
+      // Smoke drifting inside it.
+      c.save(); c.beginPath(); c.roundRect(b.x - pad + shiver, b.y - pad * 0.8, b.w + 2 * pad, b.h + 1.6 * pad, rad); c.clip();
+      for (let i = 0; i < 4; i++) {
+        const u = ((quiet ? 0.2 * i : t * 0.00005 * (1 + i * 0.3)) + hash(i + 3)) % 1, px = b.x + u * b.w, py = b.y + b.h * (0.3 + 0.4 * hash(i + 9)), r = Math.max(b.h * 0.6, 8 * g);
+        const gr = c.createRadialGradient(px, py, 0, px, py, r); gr.addColorStop(0, `rgba(${edge},0.16)`); gr.addColorStop(1, `rgba(${edge},0)`);
+        c.globalAlpha = A0 * hold; c.fillStyle = gr; c.fillRect(px - r, py - r, r * 2, r * 2);
+      }
+      c.restore();
+      // The breath out: every 3.2 s a thin wisp leaves its top and fades as it rises.
+      if (!quiet && since > SEEP_MS + 400) {
+        const ph = ((t - ghost.t0 - SEEP_MS - 400) % 3200) / 3200;
+        if (ph < 0.45) {
+          const q = ph / 0.45, wx = b.x + b.w * (0.35 + 0.3 * hash(Math.floor((t - ghost.t0) / 3200))), wy = b.y - q * 22 * g, r = (3 + 5 * q) * g;
+          const gr = c.createRadialGradient(wx, wy, 0, wx, wy, r); gr.addColorStop(0, `rgba(${edge},${0.3 * (1 - q)})`); gr.addColorStop(1, `rgba(${edge},0)`);
+          c.globalAlpha = A0; c.fillStyle = gr; c.beginPath(); c.ellipse(wx + Math.sin(q * 5) * 3 * g, wy, r * 0.7, r, 0, 0, Math.PI * 2); c.fill();
+          ext = grow(ext, wx, wy, r + 4);
+        }
+      }
+    }
+    // The wisp itself, while it seeps in: a teardrop whose outline points chase their places on springs.
+    const body = quiet ? 0 : 1 - Math.max(0, Math.min(1, (since - SEEP_MS * 0.75) / (SEEP_MS * 0.5)));
+    if (body > 0.01) {
+      const dx = at.cx - ghost.fx, dy = at.cy - ghost.fy, dl = Math.hypot(dx, dy) || 1, ux = dx / dl, uy = dy / dl;
+      // It squeezes to the target's height as it goes in.
+      const full = 11 * g, fit = Math.max(3, b.h / 2), rH = full + (Math.min(full, fit) - full) * at.e, tail = rH * (2.6 - at.e);
+      for (let i = 0; i < GHOST_N; i++) {
+        const a = i / GHOST_N * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+        // Along its way: the head ahead (cos > 0), the tail drawn out behind and thin.
+        const along = ca > 0 ? ca * rH : ca * tail, across = sa * rH * (ca > 0 ? 1 : 0.35 + 0.65 * (1 + ca)), wob = Math.sin(t * 0.006 + i * 1.7) * 1.2 * g;
+        const tx = at.x + ux * along - uy * (across + wob), ty = at.y + uy * along + ux * (across + wob), p = ghost.pts[i]!;
+        const k = 0.0009, damp = Math.exp(-dt / 90);
+        p.vx = (p.vx + (tx - p.x) * k * dt) * damp; p.vy = (p.vy + (ty - p.y) * k * dt) * damp;
+        p.x += p.vx * dt; p.y += p.vy * dt;
+        if (Math.hypot(p.x - tx, p.y - ty) > 60 * g) { p.x = tx; p.y = ty; p.vx = 0; p.vy = 0; }
+        ext = grow(ext, p.x, p.y, 6 * g);
+      }
+      const P = ghost.pts, path = () => {
+        c.beginPath(); const m0 = [(P[0]!.x + P[GHOST_N - 1]!.x) / 2, (P[0]!.y + P[GHOST_N - 1]!.y) / 2] as const; c.moveTo(m0[0], m0[1]);
+        for (let i = 0; i < GHOST_N; i++) { const p = P[i]!, q = P[(i + 1) % GHOST_N]!; c.quadraticCurveTo(p.x, p.y, (p.x + q.x) / 2, (p.y + q.y) / 2); }
+        c.closePath();
+      };
+      const gr = c.createRadialGradient(at.x, at.y, 0, at.x, at.y, rH * 2.2);
+      gr.addColorStop(0, `rgba(${tint},0.42)`); gr.addColorStop(0.6, `rgba(${tint},0.22)`); gr.addColorStop(1, `rgba(${tint},0.05)`);
+      c.globalAlpha = A0 * body; c.fillStyle = gr; path(); c.fill();
+      // Smoky inside: two soft swirls turning in the head.
+      for (let j = 0; j < 2; j++) {
+        const a = t * 0.004 * (j ? -1 : 1) + j * 2, sx = at.x + Math.cos(a) * rH * 0.35, sy = at.y + Math.sin(a) * rH * 0.35, rr = rH * 0.7;
+        const sg = c.createRadialGradient(sx, sy, 0, sx, sy, rr); sg.addColorStop(0, `rgba(${edge},0.22)`); sg.addColorStop(1, `rgba(${edge},0)`);
+        c.fillStyle = sg; c.fillRect(sx - rr, sy - rr, rr * 2, rr * 2);
+      }
+      c.globalAlpha = A0 * body * 0.55; c.strokeStyle = `rgb(${edge})`; c.lineWidth = Math.max(0.7, 0.8 * g); path(); c.stroke();
+    }
+    c.globalAlpha = A0;
+    return ext;
+  };
+  /**
+   * Ice (owner, 2026-12-31: "translucent ... painterly, fake ice ... highlights and darks"): the target
+   * frozen under a pale cool sheet, its facets a shade darker or lighter, white streaks slanting across,
+   * a bright rim top left and a dark one bottom right, two or three cracks, and sparkles where facets
+   * meet. It frosts over from the left as it is picked.
+   */
+  const drawIce = (t: number, b: CueBox, sz: number, quiet: boolean): Extent => {
+    const c = ctx!, A0 = c.globalAlpha, g = Math.sqrt(sz), pad = 2 + 1.5 * g, rad = Math.min(b.h / 2, 5 * g);
+    const x0 = b.x - pad, y0 = b.y - pad * 0.8, w = b.w + 2 * pad, h = b.h + 1.6 * pad, seed = Math.round(b.x) * 3 + Math.round(b.y) * 7 + Math.round(b.w);
+    const spread = quiet ? 1 : smooth5((t - changedAt) / 260), clipW = w * spread;
+    const shape = () => { c.beginPath(); c.roundRect(x0, y0, w, h, rad); };
+    c.save(); c.beginPath(); c.rect(x0 - 2, y0 - 2, clipW + 4, h + 4); c.clip();
+    // The sheet.
+    c.globalAlpha = A0 * 0.3; c.fillStyle = lightPage ? "rgb(165,215,245)" : "rgb(190,230,255)"; shape(); c.fill();
+    c.save(); shape(); c.clip();
+    // Facets: a strip of slanted quads across it, each a shade off the sheet.
+    const n = Math.max(2, Math.round(w / (18 * g))), cuts: [number, number][] = [];
+    for (let i = 0; i <= n; i++) cuts.push([x0 + w * i / n + (i && i < n ? (hash(seed + i) - 0.5) * w / n * 0.6 : 0), x0 + w * i / n + (i && i < n ? (hash(seed + i + 50) - 0.5) * w / n * 0.8 : 0)]);
+    const mids: [number, number][] = [];
+    for (let i = 0; i < n; i++) {
+      const [a0, b0] = cuts[i]!, [a1, b1] = cuts[i + 1]!, my = y0 + h * (0.35 + 0.3 * hash(seed + i + 90)), dark = hash(seed + i + 20) < 0.5;
+      for (const [top, ya, yb] of [[true, y0, my], [false, my, y0 + h]] as const) {
+        c.globalAlpha = A0 * (dark !== top ? 0.12 : 0.1); c.fillStyle = dark !== top ? (lightPage ? "rgb(60,120,170)" : "rgb(90,150,200)") : "rgb(255,255,255)";
+        const xa = top ? a0 : (a0 + b0) / 2, xb = top ? a1 : (a1 + b1) / 2, xc = top ? (a1 + b1) / 2 : b1, xd = top ? (a0 + b0) / 2 : b0;
+        c.beginPath(); c.moveTo(xa, ya); c.lineTo(xb, ya); c.lineTo(xc, yb); c.lineTo(xd, yb); c.closePath(); c.fill();
+      }
+      mids.push([(a1 + b1) / 2, my]);
+    }
+    // White streaks, slanting up to the right.
+    c.strokeStyle = "rgb(255,255,255)"; c.lineCap = "round";
+    for (let i = 0; i < 3; i++) {
+      const sx = x0 + w * (0.15 + 0.3 * i + 0.1 * hash(seed + i + 7)), len = Math.min(h * 1.2, 26 * g);
+      c.globalAlpha = A0 * (0.5 - i * 0.12); c.lineWidth = (2.2 - i * 0.5) * g;
+      c.beginPath(); c.moveTo(sx, y0 + h * 0.85); c.lineTo(sx + len * 0.6, y0 + h * 0.85 - len); c.stroke();
+    }
+    // Cracks: thin jagged lines from an edge inward.
+    c.strokeStyle = lightPage ? "rgb(70,120,165)" : "rgb(225,245,255)"; c.lineWidth = Math.max(0.6, 0.6 * g);
+    for (let i = 0; i < 2 + (hash(seed) < 0.5 ? 1 : 0); i++) {
+      let px = x0 + w * hash(seed + i * 11 + 3), py = hash(seed + i * 11 + 4) < 0.5 ? y0 : y0 + h;
+      const dir = py === y0 ? 1 : -1;
+      c.globalAlpha = A0 * 0.45; c.beginPath(); c.moveTo(px, py);
+      for (let k = 0; k < 3; k++) { px += (hash(seed + i * 11 + k + 5) - 0.5) * 10 * g; py += dir * h * 0.18; c.lineTo(px, py); }
+      c.stroke();
+    }
+    c.restore();
+    // The rims: bright along the top and left, dark along the bottom and right.
+    c.lineWidth = Math.max(1, 1.2 * g);
+    c.globalAlpha = A0 * 0.8; c.strokeStyle = "rgb(255,255,255)";
+    c.beginPath(); c.moveTo(x0 + 0.5, y0 + h - rad); c.lineTo(x0 + 0.5, y0 + rad); c.arcTo(x0 + 0.5, y0 + 0.5, x0 + rad, y0 + 0.5, rad); c.lineTo(x0 + w - rad, y0 + 0.5); c.stroke();
+    c.globalAlpha = A0 * 0.45; c.strokeStyle = lightPage ? "rgb(40,85,130)" : "rgb(70,120,170)";
+    c.beginPath(); c.moveTo(x0 + w - 0.5, y0 + rad); c.lineTo(x0 + w - 0.5, y0 + h - rad); c.arcTo(x0 + w - 0.5, y0 + h - 0.5, x0 + w - rad, y0 + h - 0.5, rad); c.lineTo(x0 + rad, y0 + h - 0.5); c.stroke();
+    // Sparkles where the facets meet, each flashing in its own time.
+    c.fillStyle = "rgb(255,255,255)";
+    for (const [i, [mx, my]] of mids.slice(0, -1).entries()) {
+      const ph = quiet ? 0.5 : ((t * 0.0006 + hash(seed + i + 40)) % 1), k = ph < 0.18 ? Math.sin(Math.PI * ph / 0.18) : 0;
+      if (k > 0.02) { c.globalAlpha = A0 * k; star(mx, my, Math.PI / 4, 3.2 * g * k, 3.2 * g * k); }
+    }
+    c.restore();
+    c.globalAlpha = A0;
+    return grow(grow(null, x0 - 4, y0 - 4, 0), x0 + w + 4, y0 + h + 4, 0);
+  };
   const fliesStep = (t: number, b: CueBox, quiet: boolean, more = 1) => {
     const sz = sizeOf(b), cx = b.x + b.w / 2, cy = b.y + b.h / 2, rx = b.w / 2 + 10 * sz, ry = b.h / 2 + 8 * sz;
     ensureFlies(Math.round(more * Math.max(6, Math.min(16, Math.round((b.w + b.h) / 45)))), cx, cy);
@@ -1546,7 +1763,13 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
         fliesStep(t, b, quiet, 1.5); drawParty(t, dt, b, sz, quiet);
         break;
       case "gems":
-        fliesStep(t, b, quiet, 2.4); drawGems(t, b, flies, sz, quiet);
+        drawGems(t, dt, b, quiet);
+        break;
+      case "ghost":
+        extent = drawGhost(t, dt, b, sz, quiet);
+        break;
+      case "ice":
+        extent = drawIce(t, b, sz, quiet);
         break;
       case "glints": {
         // More of them, closer together (owner: "way too far in between. It's not enough").
@@ -1610,6 +1833,7 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     for (const c of bits) { x0 = Math.min(x0, c.x - m / 2); y0 = Math.min(y0, c.y - m / 2); x1 = Math.max(x1, c.x + m / 2); y1 = Math.max(y1, c.y + m / 2); }
     for (const p of [...blobs, ...flies, ...rim]) if (placed && Number.isFinite(p.x)) { x0 = Math.min(x0, p.x - m); y0 = Math.min(y0, p.y - m); x1 = Math.max(x1, p.x + m); y1 = Math.max(y1, p.y + m); }
     for (const s of sparks) { x0 = Math.min(x0, s.x - m / 2); y0 = Math.min(y0, s.y - m / 2); x1 = Math.max(x1, s.x + m / 2); }
+    for (const p of popped) { x0 = Math.min(x0, p.x - 2 * p.r); y0 = Math.min(y0, p.y - 2 * p.r); x1 = Math.max(x1, p.x + 2 * p.r); y1 = Math.max(y1, p.y + 2 * p.r); }
     for (const d of drops) { x0 = Math.min(x0, d.x - m / 2); x1 = Math.max(x1, d.x + m / 2); y1 = Math.max(y1, d.y + m / 2); }
     // All of the last frame's field, a little more (it moves), and both ends of a flight.
     if (extent) { x0 = Math.min(x0, extent.x0 - 8); y0 = Math.min(y0, extent.y0 - 8); x1 = Math.max(x1, extent.x1 + 8); y1 = Math.max(y1, extent.y1 + 8); }
@@ -1638,7 +1862,7 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
     const clock = t - lostMs;
     alpha += ((box ? 1 : 0) - alpha) * Math.min(1, dt / (box ? 120 : 150));
     const b = box ?? last;
-    if (!b || alpha < 0.02) { el.style.display = "none"; prev = 0; seen = 0; if (!box) reset(); return; }
+    if (!b || (alpha < 0.02 && !popped.length)) { el.style.display = "none"; prev = 0; seen = 0; if (!box) reset(); return; }
     if (!placed) place(b);
     const r = region(b), dpr = Math.min(2, win.devicePixelRatio || 1);
     const W = Math.ceil(r.w * dpr), H = Math.ceil(r.h * dpr);
@@ -1679,7 +1903,8 @@ export const createCue = (root: Node & ParentNode, opts: { style?: CueStyle; win
               // From where the light is now: the last hop's head if it is still under way.
               const p = hops.at(-1), x1 = next.x + next.w / 2, y1 = next.y + next.h / 2;
               const [x0, y0] = p?.path && changedAt < p.start + p.dur ? pathAt(p.path, smooth5((changedAt - p.start) / p.dur)) : [last.x + last.w / 2, last.y + last.h / 2];
-              hop.path = bouncePath(x0, y0, x1, y1, Math.max(3, Math.min(next.h, next.w) / 2));
+              const way = bouncePath(x0, y0, x1, y1, Math.max(3, Math.min(next.h, next.w) / 2), bouncesFor(Math.hypot(x1 - x0, y1 - y0), Math.random()));
+              hop.path = way.path; hop.hits = way.hits;
               let Lp = 0; for (let i = 1; i < hop.path.length; i++) Lp += Math.hypot(hop.path[i]![0] - hop.path[i - 1]![0], hop.path[i]![1] - hop.path[i - 1]![1]);
               // Light is quick: the time grows with the way, but never past 0.9 s.
               hop.dur = Math.min(900, 320 + Lp * 0.35);

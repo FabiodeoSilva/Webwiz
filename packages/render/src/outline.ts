@@ -2,7 +2,7 @@
 // a grab would take, in the document layer, so it scrolls with the page. One element (a
 // canvas, `cue.ts`), made once. Its look is one of the owner's six (the boxed outline was
 // jarring after playtesting B2); the iridescent liquid by default (owner, 2026-12-30), and playtest builds can switch it.
-import { createCue, type CueStyle } from "./cue.js";
+import { createCue, type CueObstacle, type CueStyle } from "./cue.js";
 import type { DocumentLayer } from "./document-layer.js";
 
 export type OutlineBox = { x: number; y: number; w: number; h: number };
@@ -19,8 +19,9 @@ export type Outline = {
   destroy(): void;
 };
 
-export const createOutline = (layer: DocumentLayer, style?: CueStyle): Outline => {
-  const cue = createCue(layer.root, style ? { style } : {});
+/** `obstacles`: the lines of text in view, which the beam of light may bounce off (read only when it travels). */
+export const createOutline = (layer: DocumentLayer, style?: CueStyle, obstacles?: () => readonly CueObstacle[]): Outline => {
+  const cue = createCue(layer.root, { ...(style ? { style } : {}), ...(obstacles ? { obstacles } : {}) });
   return {
     show: (b) => cue.show(b),
     setStyle: (s) => cue.setStyle(s),

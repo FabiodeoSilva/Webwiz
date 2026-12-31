@@ -3,7 +3,7 @@
 // for each look, with a seeded Math.random. A change that makes the cue cheaper must
 // keep these hashes; a change to how it looks updates them on purpose.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createCue, CUE_STYLES, film, type CueStyle } from "../src/cue.js";
+import { bouncesFor, createCue, CUE_STYLES, film, gemSpots, type CueObstacle, type CueStyle } from "../src/cue.js";
 
 /** FNV-1a over a stream of strings and bytes. */
 const hasher = () => {
@@ -114,8 +114,9 @@ describe("the grab cue's look is pinned", () => {
   const heading = { x: 100, y: 120, w: 260, h: 40 };
   const expected: Record<string, Record<CueStyle, string>> = {
     // Liquid v2 (2026-12-30) moved every field look: the field's margin now covers its whole surface.
-    word: { all: "e72bad87", liquid: "36d7e3c0", fireflies: "76f4a7a5", glints: "398e2649", pool: "429db8d8", fire: "9e7d0a2e", drip: "e44b4cdc", bubble: "1fff63b5", clouds: "d6222bd3", confetti: "40fc57cb", gems: "03dc8f62", party: "9a7550c2", smoke: "7ddb0872", slime: "e60e357c", magic: "821270fd", beam: "59152ff2", blaze: "d054bd01", bolt: "92c9edb1" },
-    heading: { all: "637b846b", liquid: "37e9f3f2", fireflies: "a29400ef", glints: "debd5025", pool: "833b2d9a", fire: "22e16bf0", drip: "98ca8a41", bubble: "2481ff4b", clouds: "c851dd4f", confetti: "aff74a4e", gems: "4e4f9be0", party: "2f5ecc39", smoke: "be9858b0", slime: "7304a5a0", magic: "0e05685d", beam: "d9b8bed7", blaze: "abbb2c5b", bolt: "50b8f056" },
+    // 2026-12-31: gems set in, the beam's bounces by distance (a 40 px move goes straight), ghost and ice.
+    word: { all: "e72bad87", liquid: "36d7e3c0", fireflies: "76f4a7a5", glints: "398e2649", pool: "429db8d8", fire: "9e7d0a2e", drip: "e44b4cdc", bubble: "1fff63b5", clouds: "d6222bd3", confetti: "40fc57cb", gems: "61537570", party: "9a7550c2", smoke: "7ddb0872", slime: "e60e357c", magic: "821270fd", beam: "0507e8a6", blaze: "d054bd01", bolt: "92c9edb1", ghost: "3cc73b48", ice: "2b34d163" },
+    heading: { all: "637b846b", liquid: "37e9f3f2", fireflies: "a29400ef", glints: "debd5025", pool: "833b2d9a", fire: "22e16bf0", drip: "98ca8a41", bubble: "2481ff4b", clouds: "c851dd4f", confetti: "aff74a4e", gems: "a80598a7", party: "2f5ecc39", smoke: "be9858b0", slime: "7304a5a0", magic: "0e05685d", beam: "8264af09", blaze: "abbb2c5b", bolt: "50b8f056", ghost: "628ffdde", ice: "82f72391" },
   };
   for (const [name, box] of [["word", word], ["heading", heading]] as const) {
     for (const style of CUE_STYLES) {
@@ -333,5 +334,120 @@ describe("liquid v2 (owner, 2026-12-30)", () => {
     expect(start).toBeGreaterThanOrEqual(0);
     expect(peak).toBeGreaterThanOrEqual(start);
     expect((peak - start + 1) * px).toBeLessThanOrEqual(4.5);
+  });
+});
+
+describe("the owner's looks of 2026-12-31: gems, the beam's bounces, the ghost and ice", () => {
+  type Call = { f: string; a: number[] };
+  /** A cue whose canvas logs every call with its numbers, frame by frame; `obstacles` are the lines it may bounce off. */
+  const trace = (style: CueStyle, frames: number, script: (i: number, cue: ReturnType<typeof createCue>) => void, obstacles?: () => readonly CueObstacle[]) => {
+    const out: { calls: Call[]; shown: boolean; at: [number, number] }[] = [];
+    let calls: Call[] = [];
+    const el = { width: 300, height: 150, className: "", style: {} as Record<string, string>, setAttribute: () => {}, remove: () => {}, getContext: () => ctx };
+    const ctx = new Proxy({} as Record<string, unknown>, {
+      get(t, p: string) {
+        if (p in t) return t[p];
+        if (p === "createImageData") return (w: number, h: number) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) });
+        if (p === "createRadialGradient" || p === "createLinearGradient") return (...a: number[]) => { calls.push({ f: p, a }); return { addColorStop: () => {} }; };
+        return (...a: unknown[]) => { calls.push({ f: p, a: a.filter((v): v is number => typeof v === "number") }); };
+      },
+      set(t, p: string, v) { t[p] = v; return true; },
+    });
+    const doc = { createElement: () => el };
+    let pending: ((t: number) => void) | null = null, now = 1000;
+    const win = { requestAnimationFrame: (f: (t: number) => void) => { pending = f; return 1; }, cancelAnimationFrame: () => {}, performance: { now: () => now }, devicePixelRatio: 1, matchMedia: () => ({ matches: false }), innerWidth: 1000, innerHeight: 800, scrollX: 0, scrollY: 0 };
+    const root = { ownerDocument: doc, appendChild: () => {} } as unknown as Node & ParentNode;
+    vi.spyOn(Math, "random").mockImplementation(seeded(11));
+    const cue = createCue(root, { style, win: win as unknown as Window, ...(obstacles ? { obstacles } : {}) });
+    for (let i = 0; i < frames; i++) {
+      script(i, cue);
+      now += 16.7;
+      calls = [];
+      const f = pending as ((t: number) => void) | null;
+      pending = null;
+      f?.(now);
+      const m = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(el.style["transform"] ?? "");
+      out.push({ calls, shown: el.style["display"] === "block" && !!f, at: [Number(m?.[1]), Number(m?.[2])] });
+    }
+    cue.destroy();
+    return out;
+  };
+  const word = { x: 300, y: 400, w: 60, h: 18 };
+
+  it("bounces by distance: none when near, once in the middle, twice when far, now and then three times on a long way", () => {
+    expect(bouncesFor(100, 0)).toBe(0);
+    expect(bouncesFor(149, 0.9)).toBe(0);
+    expect(bouncesFor(150, 0.9)).toBe(1);
+    expect(bouncesFor(499, 0)).toBe(1);
+    expect(bouncesFor(600, 0)).toBe(2);
+    expect(bouncesFor(800, 0.5)).toBe(2);
+    expect(bouncesFor(800, 0.1)).toBe(3);
+  });
+
+  it("sets five gems: one at each corner, inside the box, and a larger one in the middle", () => {
+    const spots = gemSpots(word);
+    expect(spots).toHaveLength(5);
+    for (const [x, y, r] of spots.slice(0, 4)) {
+      expect(x).toBeGreaterThan(word.x); expect(x).toBeLessThan(word.x + word.w);
+      expect(y).toBeGreaterThan(word.y); expect(y).toBeLessThan(word.y + word.h);
+      expect(r * 2).toBeGreaterThanOrEqual(7); expect(r * 2).toBeLessThanOrEqual(14);
+    }
+    expect(spots[4]![2]).toBeGreaterThan(spots[0]![2]);
+    expect(spots[4]![0]).toBe(word.x + word.w / 2);
+    // A heading's stones are bigger than a word's, but never past 14 px.
+    expect(gemSpots({ x: 0, y: 0, w: 400, h: 60 })[0]![2] * 2).toBe(14);
+  });
+
+  it("the gems sit still while it is highlighted, then pop out and fall when it ends", () => {
+    const out = trace("gems", 120, (i, cue) => { if (i === 0) cue.show(word); if (i === 40) cue.show(null); });
+    const ys = (k: number) => out[k]!.calls.filter((c) => c.f === "moveTo").map((c) => c.a[1]!);
+    // Still: the stones' outlines are drawn in the same places frame after frame (glints aside).
+    const still = (k: number) => out[k]!.calls.filter((c) => c.f === "moveTo").slice(0, 10).map((c) => c.a.map((v) => Math.round(v)).join(","));
+    expect(still(30)).toEqual(still(36));
+    // Once let go, the stones go on being drawn as the cue fades, and fall below the word.
+    expect(out[60]!.shown).toBe(true);
+    expect(Math.max(...ys(70))).toBeGreaterThan(word.y + word.h + 10);
+    // And all is gone once they have fallen.
+    expect(out[119]!.shown).toBe(false);
+  });
+
+  it("a gems target that moves on pops the old stones and sets new ones", () => {
+    const next = { ...word, x: word.x + 200 };
+    const out = trace("gems", 70, (i, cue) => { if (i === 0) cue.show(word); if (i === 40) cue.show(next); });
+    const xs = out[50]!.calls.filter((c) => c.f === "moveTo").map((c) => c.a[0]!);
+    expect(xs.some((x) => x < word.x + word.w + 30)).toBe(true); // the old ones, flying off
+    expect(xs.some((x) => x > next.x)).toBe(true); // the new ones, set in
+  });
+
+  /** Lines of text over the top half of the window, in one block. */
+  const block = { x: 50, y: 120, w: 900, h: 200 };
+  const lines: CueObstacle[] = Array.from({ length: 8 }, (_, i) => ({ x: 50, y: 120 + i * 25, w: 900, h: 18, block }));
+  const floods = (out: ReturnType<typeof trace>) => out.some((f) => f.calls.some((c) => c.f === "roundRect" && c.a[2]! > block.w));
+
+  it("the beam bounces off a line of text on a far hop, flashing the word and flooding its block", () => {
+    const far = { ...word, x: word.x + 520 };
+    const out = trace("beam", 120, (i, cue) => { if (i === 0) cue.show(word); if (i === 30) cue.show(far); }, () => lines);
+    expect(floods(out)).toBe(true);
+  });
+
+  it("the beam goes straight on a near hop: no bounce, nothing flooded", () => {
+    const near = { ...word, x: word.x + 100 };
+    const out = trace("beam", 120, (i, cue) => { if (i === 0) cue.show(word); if (i === 30) cue.show(near); }, () => lines);
+    expect(floods(out)).toBe(false);
+  });
+
+  it("the ghost seeps in from beside the target, then holds it", () => {
+    const out = trace("ghost", 200, (i, cue) => { if (i === 0) cue.show(word); });
+    // At first the canvas reaches up and left to the wisp; later only the target's own reach.
+    expect(out[3]!.at[0]).toBeLessThan(word.x - 45);
+    expect(out[199]!.at[0]).toBeGreaterThan(word.x - 45);
+    expect(out[199]!.calls.some((c) => c.f === "roundRect")).toBe(true);
+  });
+
+  it("ice frosts over from the left, then covers the whole target", () => {
+    const out = trace("ice", 40, (i, cue) => { if (i === 0) cue.show(word); });
+    const clipW = (k: number) => out[k]!.calls.find((c) => c.f === "rect")!.a[2]!;
+    expect(clipW(2)).toBeLessThan(word.w * 0.6);
+    expect(clipW(39)).toBeGreaterThan(word.w);
   });
 });
