@@ -187,7 +187,8 @@ test("a delayed intrinsic-size image, resize burst and host mutation preserve th
     expect(await gameCall(sw, URL, "placeWizard", { x: center(preWord).x - WIZARD.w / 2, y: decoy.y - WIZARD.h - 3 })).toBe(true);
     await expect.poll(async () => {
       const s = await status(sw);
-      return s.wizard.ground === "platform" && Math.abs(s.wizard.y + WIZARD.h - decoy.y) <= 2;
+      const feet = s.wizard.y + WIZARD.h; // on the ink's top, as onAnchor's band (ink trim, Section 5.5)
+      return s.wizard.ground === "platform" && feet >= decoy.y - 2 && feet <= decoy.y + decoy.h / 4;
     }, { timeout: TIMEOUT, message: "the old hole must no longer cut a new host line" }).toBe(true);
     await sameCarry();
 
