@@ -77,6 +77,7 @@ button,select{font:inherit}
 .drop{position:absolute;width:8px;height:10px;border-radius:50% 50% 50% 50%/60% 60% 40% 40%;background:var(--link);pointer-events:none;z-index:22}
 .kitsch #article{filter:grayscale(1) contrast(1.15)}
 #drift[hidden]{display:none}
+.water{left:0;top:0;z-index:21}
 .stream{position:absolute;pointer-events:none;z-index:19;height:12px;border-radius:6px;transform:translateY(-50%);
   background:repeating-linear-gradient(100deg,color-mix(in srgb,var(--link) 85%,#fff) 0 10px,var(--link) 10px 26px,color-mix(in srgb,var(--link) 75%,#000) 26px 34px);
   background-size:68px 100%;animation:flow .5s linear infinite;box-shadow:0 2px 0 color-mix(in srgb,var(--link) 40%,transparent);opacity:.92}
@@ -226,93 +227,223 @@ function drops(x, y) { for (let i = 0; i < 6; i++) { const d = document.createEl
   d.animate([{ transform: "translate(0,0)" }, { transform: `translate(${dx * .6}px,${-up}px)`, offset: .45 }, { transform: `translate(${dx}px,6px)`, opacity: 0 }], { duration: 520 * slowF(), easing: "ease-out" }).finished.then(() => d.remove()); } }
 function wobble(letters, ms) { return letters.map((el, i) => el.animate([{ transform: "translateY(0)" }, { transform: "translateY(-5px) scaleY(1.15)" }, { transform: "translateY(3px) scaleY(.9)" }, { transform: "translateY(0)" }], { duration: 520, delay: i * 45, iterations: Math.ceil(ms / 520), easing: "ease-in-out" })); }
 
-/* --- the liquid link: links are water, and Jay knows it --- */
-const stream = (x, y, w) => { const el = document.createElement("div"); el.className = "stream" + (slowF() > 1 ? " slow" : ""); el.style.left = x + "px"; el.style.top = y + "px"; el.style.width = w + "px"; stage.append(el); return el; };
+/* --- the liquid link: links are water, and Jay knows it. One canvas draws the water. --- */
+const wc = document.createElement("canvas"); wc.className = "fx water"; stage.append(wc);
+const wx = wc.getContext("2d"), things = new Set(); let looping = false, base = [29, 43, 216];
+const refreshInk = () => { const a = art.querySelector("a"), m = a && getComputedStyle(a).color.match(/\d+(\.\d+)?/g); if (m) base = m.slice(0, 3).map(Number); };
+const sh = (k, a = 1) => { const [r, g, b] = base.map(v => (k >= 0 ? v + (255 - v) * k : v * (1 + k)) | 0); return `rgba(${r},${g},${b},${a})`; };
+function frame(now) {
+  const d = devicePixelRatio || 1, W = Math.ceil(stage.clientWidth), H = Math.ceil(stage.scrollHeight);
+  if (wc.width !== W * d || wc.height !== H * d) { wc.width = W * d; wc.height = H * d; wc.style.width = W + "px"; wc.style.height = H + "px"; }
+  wx.setTransform(d, 0, 0, d, 0, 0); wx.clearRect(0, 0, W, H);
+  for (const t of things) if (t.draw(now) === false) things.delete(t);
+  if (things.size) requestAnimationFrame(frame); else { looping = false; wx.clearRect(0, 0, W, H); }
+}
+const add = t => { things.add(t); if (!looping) { looping = true; refreshInk(); requestAnimationFrame(frame); } return t; };
+const drop_ = t => things.delete(t);
+const E = { out: k => 1 - (1 - k) ** 3, in: k => k ** 3, io: k => (k < .5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2), back: k => 1 + 2.4 * (k - 1) ** 3 + 1.4 * (k - 1) ** 2 };
+function tw(o, to, ms, e = E.out) { const from = {}; for (const k in to) from[k] = o[k]; const t0 = performance.now();
+  return new Promise(res => { const st = now => { const k = Math.min(1, (now - t0) / ms), v = e(k); for (const p in to) o[p] = from[p] + (to[p] - from[p]) * v; k < 1 ? requestAnimationFrame(st) : res(); }; requestAnimationFrame(st); }); }
+const secs = now => now / 1000 / slowF();
 const at = (dx, dy, extra = "") => `translate(${dx}px,${dy}px) ${extra}`;
-function crown(x, y, n = 9) { for (let i = 0; i < n; i++) { const d = document.createElement("div"); d.className = "drop"; d.style.left = (x - 4) + "px"; d.style.top = (y - 6) + "px"; stage.append(d);
-  const a = Math.PI * (i / (n - 1)), dx = -Math.cos(a) * (30 + (i % 3) * 14), up = 30 + Math.sin(a) * 50;
-  d.animate([{ transform: "translate(0,0) scale(.6)" }, { transform: `translate(${dx * .7}px,${-up}px) scale(1)`, offset: .45 }, { transform: `translate(${dx}px,8px) scale(.5)`, opacity: 0 }], { duration: 640 * slowF(), easing: "cubic-bezier(.2,.8,.4,1)" }).finished.then(() => d.remove()); } }
-function idleRipples(x, y) { let on = true; (async () => { while (on) { ripples(x, y, 1); await wait(420 * slowF()); } })(); return () => (on = false); }
+
+// a stream along a line: a moving surface, glints carried by the current, a soft shadow on the page
+function Stream(x0, y, w, h = 12) { return add({ x0, x1: x0 + w, y, h, a: 1, speed: 1, ph: 0, last: 0, draw(now) {
+  const dt = this.last ? (now - this.last) / 1000 / slowF() : 0; this.last = now; this.ph += dt * this.speed;
+  const { x0, x1, y, h } = this, t = this.ph; if (x1 - x0 < 1) return;
+  const top = x => y - h / 2 + Math.sin(x / 17 - t * 7) * 1.7 + Math.sin(x / 6.5 + t * 3.1) * .6;
+  const tap = x => Math.max(0, Math.min(1, (x - x0) / 16, (x1 - x) / 16));
+  wx.save(); wx.globalAlpha = this.a;
+  wx.fillStyle = "rgba(0,0,0,.10)"; wx.beginPath(); wx.ellipse((x0 + x1) / 2, y + h / 2 + 2, (x1 - x0) / 2, 3, 0, 0, Math.PI * 2); wx.fill();
+  wx.beginPath(); wx.moveTo(x0, y);
+  for (let x = x0; x <= x1; x += 2) wx.lineTo(x, y + (top(x) - y) * tap(x));
+  for (let x = x1; x >= x0; x -= 2) wx.lineTo(x, y + (h / 2) * tap(x));
+  wx.closePath();
+  const g = wx.createLinearGradient(0, y - h / 2, 0, y + h / 2); g.addColorStop(0, sh(.6)); g.addColorStop(.3, sh(.15)); g.addColorStop(1, sh(-.4));
+  wx.fillStyle = g; wx.fill();
+  wx.lineCap = "round"; wx.strokeStyle = "rgba(255,255,255,.9)"; const span = x1 - x0;
+  for (let i = 0; i < span / 26; i++) {
+    const gx = x0 + (((i * 26 + t * 150) % span) + span) % span, len = 3 + (i % 4) * 2.5; if (tap(gx) < 1 || tap(gx + len) < 1) continue;
+    wx.lineWidth = i % 3 ? 1.2 : 1.8; wx.beginPath(); wx.moveTo(gx, top(gx) + 2.2); wx.lineTo(gx + len, top(gx + len) + 2.2); wx.stroke();
+  }
+  wx.restore();
+} }); }
+
+// a wake behind whatever rides the stream: two white lines opening back from him
+function Wake(stream, el, dir = 1) { return add({ a: 1, draw(now) {
+  const j = rel(el), x = j.x + 32 - dir * 10, y = stream.y - 2, t = secs(now);
+  if (x < stream.x0 + 6 || x > stream.x1 - 6 || el.style.opacity === "0") return;
+  wx.save(); wx.globalAlpha = this.a; wx.strokeStyle = "rgba(255,255,255,.85)"; wx.lineWidth = 1.4; wx.lineCap = "round";
+  for (let i = 0; i < 3; i++) { const k = (t * 3 + i / 3) % 1, L = 8 + k * 22;
+    wx.globalAlpha = this.a * (1 - k); wx.beginPath(); wx.moveTo(x - dir * L, y - 3 - k * 2); wx.quadraticCurveTo(x - dir * L * .5, y - 1, x, y); wx.stroke(); }
+  wx.restore();
+} }); }
+
+// a pool: the link's surface seen at an angle, lit near edge, dark far edge, rings drifting out
+function Pool(x, y) { return add({ x, y, rx: 0, ry: 0, a: 1, calm: 1, draw(now) {
+  const { x, y, rx, ry } = this, t = secs(now); if (rx < 1) return;
+  wx.save(); wx.globalAlpha = this.a;
+  wx.beginPath(); wx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  const g = wx.createRadialGradient(x, y - ry * .5, 1, x, y, rx); g.addColorStop(0, sh(.5)); g.addColorStop(.55, sh(.02)); g.addColorStop(1, sh(-.5));
+  wx.fillStyle = g; wx.fill(); wx.save(); wx.clip();
+  wx.strokeStyle = "rgba(255,255,255,.4)"; wx.lineWidth = 1.2;
+  for (let i = 0; i < 3; i++) { const k = (t * .8 + i / 3) % 1; wx.globalAlpha = this.a * (1 - k) * .9 * this.calm; wx.beginPath(); wx.ellipse(x, y, rx * k, ry * k, 0, 0, Math.PI * 2); wx.stroke(); }
+  wx.restore();
+  wx.lineWidth = 2; wx.strokeStyle = sh(-.6, .9); wx.beginPath(); wx.ellipse(x, y, rx, ry, 0, Math.PI * 1.05, Math.PI * 1.95); wx.stroke();
+  wx.strokeStyle = "rgba(255,255,255,.75)"; wx.lineWidth = 1.6; wx.beginPath(); wx.ellipse(x, y, rx, ry, 0, Math.PI * .12, Math.PI * .88); wx.stroke();
+  wx.fillStyle = "rgba(255,255,255,.8)"; wx.beginPath(); wx.ellipse(x - rx * .38, y - ry * .32, rx * .16, ry * .2, -.15, 0, Math.PI * 2); wx.fill();
+  wx.restore();
+} }); }
+
+// a ring on the page, once
+function Ripple(x, y, maxR = 70, delay = 0) { const t0 = performance.now() + delay * slowF(), dur = 720 * slowF();
+  return add({ draw(now) { const k = (now - t0) / dur; if (k < 0) return; if (k >= 1) return false; const e = E.out(k);
+    wx.save(); wx.strokeStyle = sh(0, (1 - k) * .75); wx.lineWidth = 2.2 * (1 - k) + .4; wx.beginPath(); wx.ellipse(x, y, maxR * e, maxR * .27 * e, 0, 0, Math.PI * 2); wx.stroke(); wx.restore(); } }); }
+
+// thrown water: drops stretched along their flight, each leaving a tiny ring where it lands
+function Spray(x, y, n, { up = 300, side = 150, floor = y, lean = 0 } = {}) { let last = performance.now();
+  const ps = Array.from({ length: n }, (_, i) => { const a = -Math.PI / 2 + lean + (n > 1 ? i / (n - 1) - .5 : 0) * 2.3, sp = .55 + Math.random() * .55;
+    return { x: x + (Math.random() - .5) * 8, y: y - 2, vx: Math.cos(a) * side * sp * 1.7, vy: Math.sin(a) * up * sp - up * .35, r: 1.5 + Math.random() * 2.4 }; });
+  return add({ draw(now) { const dt = Math.min(.05, (now - last) / 1000) / slowF(); last = now; let alive = 0;
+    for (const p of ps) { if (p.dead) continue; p.vy += 1500 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+      if (p.vy > 0 && p.y >= floor) { p.dead = true; if (p.r > 2.4) Ripple(p.x, floor, 12); continue; } alive++;
+      const s = Math.min(2.6, 1 + Math.hypot(p.vx, p.vy) / 450);
+      wx.save(); wx.translate(p.x, p.y); wx.rotate(Math.atan2(p.vy, p.vx));
+      wx.fillStyle = sh(.08); wx.beginPath(); wx.ellipse(0, 0, p.r * s, p.r, 0, 0, Math.PI * 2); wx.fill();
+      wx.fillStyle = "rgba(255,255,255,.85)"; wx.beginPath(); wx.arc(p.r * .35 * s, -p.r * .35, p.r * .33, 0, Math.PI * 2); wx.fill(); wx.restore(); }
+    if (!alive) return false; } }); }
+
+// a drop, hanging from a neck (neck = the y it hangs from) or falling free; it may carry a tiny Jay
+function Drip(x, y) { return add({ x, y, r: 0, neck: null, sx: 1, sy: 1, a: 1, rider: 0, draw(now) {
+  const { x, y, r } = this; if (r < .4) return; const t = secs(now);
+  wx.save(); wx.globalAlpha = this.a;
+  if (this.neck != null && this.neck < y - r) {   // the neck: thin at the top, swelling into the drop
+    const nw = Math.max(1, r * .16);
+    wx.beginPath(); wx.moveTo(x - nw, this.neck); wx.lineTo(x + nw, this.neck);
+    wx.bezierCurveTo(x + nw, y - r * 1.2, x + r * .9, y - r * .9, x + r * this.sx, y); wx.lineTo(x - r * this.sx, y);
+    wx.bezierCurveTo(x - r * .9, y - r * .9, x - nw, y - r * 1.2, x - nw, this.neck); wx.fillStyle = sh(.05); wx.fill();
+  }
+  wx.translate(x, y); wx.scale(this.sx, this.sy);
+  wx.beginPath(); wx.moveTo(0, -r * (this.neck == null ? 1.9 : 1)); wx.bezierCurveTo(r * .55, -r * 1.3, r, -r * .6, r, 0); wx.arc(0, 0, r, 0, Math.PI); wx.bezierCurveTo(-r, -r * .6, -r * .55, -r * 1.3, 0, -r * (this.neck == null ? 1.9 : 1));
+  const g = wx.createRadialGradient(-r * .3, -r * .35, r * .1, 0, 0, r * 1.2); g.addColorStop(0, sh(.55)); g.addColorStop(.6, sh(.05)); g.addColorStop(1, sh(-.45)); wx.fillStyle = g; wx.fill();
+  if (this.rider > 0) {   // him, small, inside the water: hat and face, bobbing
+    wx.save(); wx.globalAlpha = this.a * this.rider * .85; const k = r / 14, b = Math.sin(t * 5) * r * .06; wx.translate(0, b);
+    wx.fillStyle = "#ffd9b8"; wx.beginPath(); wx.arc(0, r * .18, 4.2 * k, 0, Math.PI * 2); wx.fill();
+    wx.fillStyle = "#3b4cf0"; wx.beginPath(); wx.moveTo(-4.6 * k, -r * .05); wx.lineTo(0, -r * .62); wx.lineTo(4.6 * k, -r * .05); wx.closePath(); wx.fill();
+    wx.restore();
+  }
+  wx.fillStyle = "rgba(255,255,255,.85)"; wx.beginPath(); wx.ellipse(-r * .38, -r * .3, r * .26, r * .17, -.5, 0, Math.PI * 2); wx.fill();
+  wx.strokeStyle = "rgba(255,255,255,.45)"; wx.lineWidth = Math.max(1, r * .1); wx.beginPath(); wx.arc(0, 0, r * .72, Math.PI * .15, Math.PI * .55); wx.stroke();
+  wx.restore();
+} }); }
+
+/* water sounds: a burst for the splash, a bloop for a drop letting go, a running stream while one is open */
+function sfx(kind) {
+  if (!$("sound").checked) return () => {};
+  try {
+    audio = audio || new AudioContext(); const t = audio.currentTime, out = audio.createGain(); out.connect(audio.destination);
+    const noise = (sec, decay) => { const n = Math.floor(audio.sampleRate * sec), b = audio.createBuffer(1, n, audio.sampleRate), d = b.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (decay ? (1 - i / n) ** decay : 1); const s = audio.createBufferSource(); s.buffer = b; return s; };
+    const bloop = (f0, f1, dur, vol) => { const o = audio.createOscillator(), g = audio.createGain(); o.type = "sine"; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+      g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + dur * 1.4); o.connect(g); g.connect(out); o.start(t); o.stop(t + dur * 1.5); };
+    if (kind === "splash") { const s = noise(.5, 3), f = audio.createBiquadFilter(); f.type = "bandpass"; f.frequency.setValueAtTime(2400, t); f.frequency.exponentialRampToValueAtTime(600, t + .45); f.Q.value = .7;
+      out.gain.value = .55; s.connect(f); f.connect(out); s.start(t); bloop(260, 70, .18, .5); return () => {}; }
+    if (kind === "plip") { bloop(1500, 420, .08, .35); return () => {}; }
+    if (kind === "bloop") { bloop(520, 140, .14, .4); return () => {}; }
+    // a stream: looping noise, low-passed, its level breathing
+    const s = noise(2, 0), f = audio.createBiquadFilter(), lfo = audio.createOscillator(), lg = audio.createGain(); s.loop = true; f.type = "lowpass"; f.frequency.value = 900;
+    lfo.frequency.value = 1.7; lg.gain.value = .05; lfo.connect(lg); lg.connect(out.gain); out.gain.setValueAtTime(.0001, t); out.gain.exponentialRampToValueAtTime(.16, t + .25);
+    s.connect(f); f.connect(out); s.start(t); lfo.start(t);
+    return () => { const n = audio.currentTime; out.gain.cancelScheduledValues(n); out.gain.setValueAtTime(out.gain.value || .1, n); out.gain.exponentialRampToValueAtTime(.0001, n + .4); s.stop(n + .45); lfo.stop(n + .45); };
+  } catch (e) { return () => {}; }
+}
 
 async function liquidOut(link, r, cx, cy, jx, jfeet, letters) {
-  const s = slowF(), ux = cx - jx, uy = r.y + r.h + 2 - jfeet; // the underline, where his feet go
-  const waves = wobble(letters, 1400 * s);
+  const s = slowF(), ux = cx - jx, sy = r.y + r.h + 2, uy = sy - jfeet; // the underline, where his feet go
+  const waves = wobble(letters, 1600 * s);
   if (drift === "current") {
-    // he steps in waist-deep, sits back, and the current takes him off the page to the right
-    const end = rel(stage).w - 10, st = stream(r.x, r.y + r.h + 2, r.w);
-    st.animate([{ width: r.w + "px" }, { width: (end - r.x) + "px" }], { duration: 300 * s, easing: "ease-out", fill: "forwards" });
-    tone("rush");
-    await jay.animate([{ transform: at(ux, uy) }, { transform: at(ux, uy + 30), clipPath: "inset(0 0 32% 0)" }], { duration: 260 * s, easing: "ease-in", fill: "forwards" }).finished;
-    ripples(cx, r.y + r.h + 2, 2);
-    await jay.animate([{ transform: at(ux, uy + 30, "rotate(0)"), clipPath: "inset(0 0 32% 0)" }, { transform: at(ux + 40, uy + 34, "rotate(-14deg)"), clipPath: "inset(0 0 36% 0)", offset: .25 },
-      { transform: at(end - jx, uy + 34, "rotate(-14deg)"), clipPath: "inset(0 0 36% 0)", opacity: 0 }], { duration: 700 * s, easing: "cubic-bezier(.5,0,.8,.6)", fill: "forwards" }).finished;
-    await st.animate([{ left: r.x + "px", width: (end - r.x) + "px" }, { left: end + "px", width: "0px" }], { duration: 260 * s, easing: "ease-in", fill: "forwards" }).finished; st.remove();
+    // he steps in waist-deep, leans back, and the current takes him off the page to the right
+    const end = stage.clientWidth - 6, st = Stream(r.x, sy, r.w), hush = sfx("stream");
+    st.speed = .4; tw(st, { x1: end, speed: 1 }, 380 * s);
+    await jay.animate([{ transform: at(ux, uy) }, { transform: at(ux + 4, uy + 30, "rotate(4deg)"), clipPath: "inset(0 0 32% 0)" }], { duration: 300 * s, easing: "cubic-bezier(.4,0,.7,1)", fill: "forwards" }).finished;
+    Ripple(cx, sy, 40); Spray(cx + 6, sy, 5, { up: 140, side: 70 }); sfx("plip");
+    const wk = Wake(st, jay, 1);
+    await jay.animate([{ transform: at(ux + 4, uy + 30, "rotate(4deg)"), clipPath: "inset(0 0 32% 0)" },
+      { transform: at(ux + 30, uy + 33, "rotate(-12deg)"), clipPath: "inset(0 0 35% 0)", offset: .22 },
+      { transform: at(end - jx - 20, uy + 33, "rotate(-14deg)"), clipPath: "inset(0 0 35% 0)", opacity: 1, offset: .92 },
+      { transform: at(end - jx, uy + 33, "rotate(-14deg)"), clipPath: "inset(0 0 35% 0)", opacity: 0 }], { duration: 900 * s, easing: "cubic-bezier(.45,0,.75,.7)", fill: "forwards" }).finished;
+    drop_(wk); hush(); await tw(st, { x0: end, speed: 2 }, 320 * s, E.in); drop_(st);
   } else if (drift === "splash") {
-    // a neat dive through the link's surface; a crown of splash, rings, then calm
-    const sy = r.y + r.h + 2, pud = ring("surface", cx, sy, 10);
-    pud.animate([{ width: "10px", height: "4px" }, { width: Math.max(90, r.w + 30) + "px", height: "20px" }], { duration: 220 * s, easing: "ease-out", fill: "forwards" });
-    await jay.animate([{ transform: at(ux, uy) }, { transform: at(ux, uy - 50, "rotate(100deg)"), offset: .5 }, { transform: at(ux, uy + 10, "rotate(178deg) scale(.9,1.1)") }], { duration: 300 * s, easing: "ease-in", fill: "forwards" }).finished;
-    tone("splash"); crown(cx, sy); ripples(cx, sy, 3);
-    await jay.animate([{ transform: at(ux, uy + 10, "rotate(178deg)"), clipPath: "inset(0 0 0 0)" }, { transform: at(ux, uy + 96, "rotate(180deg)"), clipPath: "inset(100% 0 0 0)" }], { duration: 220 * s, easing: "ease-in", fill: "forwards" }).finished;
-    await pud.animate([{ width: Math.max(90, r.w + 30) + "px", height: "20px" }, { width: "0px", height: "0px" }], { duration: 420 * s, delay: 200 * s, fill: "forwards", easing: "ease-in" }).finished; pud.remove();
+    // a neat dive through the link's surface: crown, rings, the surface heals over him
+    const pool = Pool(cx, sy), w = Math.max(46, r.w / 2 + 16);
+    tw(pool, { rx: w, ry: 9 }, 240 * s, E.back);
+    // he turns about his feet: head-down, his head meets the surface when his feet are 96 px above it
+    await jay.animate([{ transform: at(ux, uy) }, { transform: at(ux, uy + 6, "scale(1.1,.88)"), offset: .22 }, { transform: at(ux, uy - 150, "rotate(100deg)"), offset: .6 }, { transform: at(ux, uy - 96, "rotate(180deg) scale(.94,1.06)") }],
+      { duration: 420 * s, easing: "cubic-bezier(.35,0,.6,1)", fill: "forwards" }).finished;
+    sfx("splash"); Spray(cx, sy, 16, { up: 340, side: 120, floor: sy }); Ripple(cx, sy, 90); Ripple(cx, sy, 70, 160);
+    tw(pool, { rx: w * 1.25, ry: 11 }, 120 * s);
+    // in he goes: what's below the surface is hidden, in step with the descent (head first = his local top)
+    await jay.animate([{ transform: at(ux, uy - 96, "rotate(180deg)"), clipPath: "inset(0 0 0 0)" }, { transform: at(ux, uy, "rotate(180deg)"), clipPath: "inset(100% 0 0 0)" }], { duration: 260 * s, easing: "linear", fill: "forwards" }).finished;
+    await wait(220 * s); pool.calm = .5; await tw(pool, { rx: 0, ry: 0 }, 420 * s, E.io); drop_(pool);
   } else {
     // the underline gathers into a drop; he steps onto it, becomes part of it, and it lets go
-    const sy = r.y + r.h + 2, b = document.createElement("div"); b.className = "bead"; b.style.left = cx + "px"; b.style.top = (sy + 2) + "px"; stage.append(b);
-    letters.forEach((el, i) => el.animate([{ transform: "none" }, { transform: `translateY(${4 + Math.abs(i - letters.length / 2)}px)` }], { duration: 300 * s, fill: "forwards", easing: "ease-in" }));
-    await Promise.all([b.animate([{ transform: "translate(-50%,0) scale(.3)" }, { transform: "translate(-50%,0) scale(2.6,3)" }], { duration: 380 * s, easing: "ease-out", fill: "forwards" }).finished,
-      jay.animate([{ transform: at(ux, uy) }, { transform: at(ux, uy + 46, "scale(.25)"), opacity: 0 }], { duration: 380 * s, easing: "ease-in", fill: "forwards" }).finished]);
-    tone("plip");
-    const fall = rel(stage).h - sy + 200;
-    await b.animate([{ transform: "translate(-50%,0) scale(2.6,3)" }, { transform: "translate(-50%,10px) scale(2.2,3.8)", offset: .15 }, { transform: `translate(-50%,${fall}px) scale(2,3.4)` }], { duration: 700 * s, easing: "cubic-bezier(.55,0,.9,.4)", fill: "forwards" }).finished;
-    b.remove(); letters.forEach(el => el.getAnimations().forEach(a => a.cancel()));
+    const line = Stream(r.x, sy, r.w, 3); line.speed = .2;
+    const d = Drip(cx, sy + 4); d.neck = sy;
+    letters.forEach((el, i) => el.animate([{ transform: "none" }, { transform: `translateY(${3 + (letters.length / 2 - Math.abs(i - letters.length / 2)) * .9}px)` }], { duration: 420 * s, fill: "forwards", easing: "ease-in" }));
+    tw(line, { x0: cx - 3, x1: cx + 3 }, 420 * s, E.io); tw(d, { r: 7, y: sy + 9 }, 420 * s);
+    await jay.animate([{ transform: at(ux, uy) }, { transform: at(ux, uy - 10, "scale(.9,1.1)"), offset: .3 }, { transform: at(ux, uy + 16, "scale(.18)"), opacity: 0 }], { duration: 420 * s, easing: "ease-in", fill: "forwards" }).finished;
+    drop_(line); d.rider = 1; sfx("plip");
+    await tw(d, { r: 14, y: sy + 24 }, 360 * s, E.back);                 // heavier with him in it
+    await tw(d, { y: sy + 44, sy: 1.15, sx: .9 }, 320 * s, E.io);          // the neck stretches
+    d.neck = null; sfx("bloop");
+    const bead = Drip(cx, sy + 3); bead.r = 3; bead.neck = sy; tw(bead, { r: 0, y: sy }, 260 * s);   // what's left springs back
+    letters.forEach(el => el.getAnimations().forEach(a => a.cancel())); letters.forEach((el, i) => el.animate([{ transform: "translateY(4px)" }, { transform: "translateY(-3px)" }, { transform: "none" }], { duration: 320 * s, delay: i * 12 * s }));
+    await tw(d, { y: stage.clientHeight + 300, sy: 1.35, sx: .82 }, 700 * s, E.in); drop_(d); drop_(bead);
   }
   waves.forEach(a => a.cancel()); jay.style.clipPath = "";
 }
 
-// the arrival: opens now, flows while the page gets ready, and lets him out on emerge()
+// the arrival: opens now, keeps moving while the page gets ready, and lets him out on emerge()
 function openWater(px, feet) {
-  const s = slowF(), left = rel(art.querySelector(".from")).x;
+  const s = slowF();
   if (drift === "current") {
-    const st = stream(left, feet, 0), full = px + 80 - left;
-    st.animate([{ width: "0px" }, { width: full + "px" }], { duration: 300 * s, easing: "ease-out", fill: "forwards" });
-    tone("rush");
+    const left = rel(art.querySelector(".from")).x - 4, st = Stream(left, feet, 0), full = px + 70 - left, hush = sfx("stream");
+    tw(st, { x1: left + full }, 360 * s);
     return { emerge: async () => {
-      jay.style.opacity = 1;
-      await jay.animate([{ transform: at(left - px, 34, "rotate(-14deg)"), clipPath: "inset(0 0 36% 0)", opacity: 0 }, { transform: at(left - px + 30, 34, "rotate(-14deg)"), clipPath: "inset(0 0 36% 0)", opacity: 1, offset: .15 },
-        { transform: at(-6, 32, "rotate(-6deg)"), clipPath: "inset(0 0 34% 0)", offset: .7 }, { transform: at(0, 30), clipPath: "inset(0 0 32% 0)" }], { duration: 620 * s, easing: "cubic-bezier(.2,.7,.4,1)" }).finished;
-      // he hops out onto the bank and shakes off
-      drops(px, feet); tone("plip");
-      await jay.animate([{ transform: at(0, 30), clipPath: "inset(0 0 32% 0)" }, { transform: at(0, -40, "scale(.9,1.1)"), clipPath: "inset(0 0 0 0)", offset: .45 }, { transform: "scale(1.15,.85)", offset: .8 }, { transform: "none" }], { duration: 480 * s, easing: "ease-out" }).finished;
-      jay.animate([{ transform: "rotate(0)" }, { transform: "rotate(-6deg)" }, { transform: "rotate(6deg)" }, { transform: "rotate(0)" }], { duration: 260 * s });
-      await st.animate([{ left: left + "px", width: full + "px" }, { left: (left + full) + "px", width: "0px" }], { duration: 320 * s, easing: "ease-in", fill: "forwards" }).finished; st.remove();
+      jay.style.opacity = 1; const wk = Wake(st, jay, 1);
+      await jay.animate([{ transform: at(left - px - 10, 33, "rotate(-14deg)"), clipPath: "inset(0 0 35% 0)", opacity: 0 },
+        { transform: at(left - px + 20, 33, "rotate(-14deg)"), clipPath: "inset(0 0 35% 0)", opacity: 1, offset: .12 },
+        { transform: at(-8, 32, "rotate(-6deg)"), clipPath: "inset(0 0 34% 0)", offset: .72 }, { transform: at(0, 30, "rotate(2deg)"), clipPath: "inset(0 0 32% 0)" }], { duration: 720 * s, easing: "cubic-bezier(.2,.7,.35,1)", fill: "forwards" }).finished;
+      drop_(wk); st.speed = .5;
+      // he climbs out onto the bank, then shakes himself dry
+      sfx("plip"); Ripple(px, feet, 44); Spray(px, feet, 6, { up: 160, side: 60, floor: feet });
+      await jay.animate([{ transform: at(0, 30, "rotate(2deg)"), clipPath: "inset(0 0 32% 0)" }, { transform: at(0, -36, "scale(.9,1.12)"), clipPath: "inset(0 0 0 0)", offset: .45 }, { transform: "scale(1.16,.84)", offset: .82 }, { transform: "none" }], { duration: 520 * s, easing: "ease-out", fill: "forwards" }).finished;
+      jay.getAnimations().forEach(a => a.cancel());
+      Spray(px, feet - 60, 9, { up: 120, side: 200, floor: feet }); Spray(px, feet - 30, 5, { up: 80, side: 160, floor: feet });
+      jay.animate([{ transform: "rotate(0)" }, { transform: "rotate(-7deg)" }, { transform: "rotate(7deg)" }, { transform: "rotate(-4deg)" }, { transform: "rotate(0)" }], { duration: 360 * s });
+      hush(); await tw(st, { x0: left + full, speed: 1.6 }, 380 * s, E.in); drop_(st);
     } };
   }
   if (drift === "splash") {
-    const pud = ring("surface", px, feet, 10);
-    pud.animate([{ width: "10px", height: "4px" }, { width: "96px", height: "22px" }], { duration: 240 * s, fill: "forwards", easing: "ease-out" });
-    const stop = idleRipples(px, feet);
+    const pool = Pool(px, feet); tw(pool, { rx: 48, ry: 10 }, 260 * s, E.back);
     return { emerge: async () => {
-      stop(); jay.style.opacity = 1; tone("splash"); crown(px, feet, 11); ripples(px, feet, 2);
-      await jay.animate([{ transform: "translateY(80px) scale(.8,1.2)", clipPath: "inset(0 0 100% 0)" }, { transform: "translateY(-46px) scale(.9,1.15)", clipPath: "inset(0 0 0 0)", offset: .5 },
-        { transform: "translateY(0) scale(1.2,.8)", offset: .82 }, { transform: "none" }], { duration: 560 * s, easing: "ease-out" }).finished;
-      await pud.animate([{ width: "96px", height: "22px" }, { width: "0px", height: "0px" }], { duration: 320 * s, fill: "forwards", easing: "ease-in" }).finished; pud.remove();
+      jay.style.opacity = 1; sfx("splash"); Spray(px, feet, 18, { up: 380, side: 110, floor: feet }); Ripple(px, feet, 90); tw(pool, { rx: 60, ry: 12 }, 140 * s);
+      await jay.animate([{ transform: "translateY(86px) scale(.8,1.2)", clipPath: "inset(0 0 100% 0)" }, { transform: "translateY(-48px) scale(.9,1.15)", clipPath: "inset(0 0 0 0)", offset: .5 },
+        { transform: "translateY(0) scale(1.2,.8)", offset: .82 }, { transform: "none" }], { duration: 580 * s, easing: "ease-out" }).finished;
+      pool.calm = .4; Ripple(px, feet, 60); await tw(pool, { rx: 0, ry: 0 }, 360 * s, E.io); drop_(pool);
     } };
   }
-  // drip: a drop gathers at the top of the view and hangs, swelling, until the page is ready
-  const top = Math.max(0, 30 - stage.getBoundingClientRect().top), th = document.createElement("div"), b = document.createElement("div");
-  th.className = "thread"; th.style.left = px + "px"; th.style.top = top + "px"; th.style.height = "0px"; stage.append(th);
-  b.className = "bead"; b.style.left = px + "px"; b.style.top = top + "px"; stage.append(b);
-  th.animate([{ height: "0px" }, { height: "26px" }], { duration: 300 * s, fill: "forwards", easing: "ease-out" });
-  const swell = b.animate([{ transform: "translate(-50%,26px) scale(1.6,1.8)" }, { transform: "translate(-50%,30px) scale(2.3,2.9)" }, { transform: "translate(-50%,28px) scale(2.1,2.6)" }], { duration: 900 * s, iterations: Infinity, direction: "alternate", easing: "ease-in-out" });
+  // drip: a drop gathers at the top of the view and hangs there, swelling and swaying, until the page is ready
+  const top = Math.max(0, 40 - stage.getBoundingClientRect().top), d = Drip(px, top + 6); d.neck = top; d.rider = 0;
+  tw(d, { r: 10, y: top + 30 }, 420 * s, E.back);
+  let hang = true; (async () => { const t0 = performance.now(); while (hang) { const k = (performance.now() - t0) / 1000 / s; d.sx = 1 + Math.sin(k * 4) * .05; d.y = top + 30 + Math.sin(k * 2.2) * 3 + Math.min(10, k * 6); d.r = 10 + Math.min(4, k * 3); await new Promise(requestAnimationFrame); } })();
   return { emerge: async () => {
-    swell.cancel(); th.remove(); tone("plip");
-    await b.animate([{ transform: "translate(-50%,28px) scale(2.2,2.8)" }, { transform: `translate(-50%,${feet - top - 30}px) scale(1.8,3.4)` }], { duration: 360 * s, easing: "cubic-bezier(.55,0,1,.5)", fill: "forwards" }).finished;
-    b.remove(); tone("splash");
-    const pud = ring("surface", px, feet, 10);
-    pud.animate([{ width: "10px", height: "6px" }, { width: "110px", height: "18px", offset: .4 }, { width: "84px", height: "16px" }], { duration: 300 * s, fill: "forwards", easing: "ease-out" });
-    drops(px, feet); ripples(px, feet, 2); jay.style.opacity = 1;
-    await jay.animate([{ transform: "translateY(6px) scale(1.6,.1)", opacity: .3 }, { transform: "translateY(0) scale(.85,1.25)", opacity: 1, offset: .55 }, { transform: "scale(1.1,.9)", offset: .8 }, { transform: "none" }], { duration: 520 * s, easing: "ease-out" }).finished;
-    await pud.animate([{ width: "84px", height: "16px" }, { width: "0px", height: "0px" }], { duration: 300 * s, fill: "forwards", easing: "ease-in" }).finished; pud.remove();
+    hang = false; d.rider = 1; await tw(d, { y: d.y + 10, sy: 1.15, sx: .9 }, 160 * s, E.io); d.neck = null; sfx("bloop");
+    await tw(d, { y: feet - d.r, sy: 1.3, sx: .85 }, 380 * s, E.in); drop_(d);
+    sfx("splash"); const pool = Pool(px, feet); tw(pool, { rx: 52, ry: 10 }, 160 * s, E.out); Spray(px, feet, 12, { up: 220, side: 150, floor: feet }); Ripple(px, feet, 80);
+    jay.style.opacity = 1;
+    await jay.animate([{ transform: "translateY(4px) scale(1.7,.08)", opacity: .2 }, { transform: "translateY(-14px) scale(.84,1.24)", opacity: 1, offset: .55 }, { transform: "scale(1.12,.88)", offset: .8 }, { transform: "none" }], { duration: 560 * s, easing: "ease-out" }).finished;
+    pool.calm = .4; await tw(pool, { rx: 0, ry: 0 }, 320 * s, E.io); drop_(pool);
   } };
 }
 
@@ -427,7 +558,10 @@ async function travelFrom(a) {
 $("look").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; look = b.dataset.look;
   document.querySelectorAll("#look button").forEach(x => x.setAttribute("aria-pressed", x === b)); $("drift").hidden = look !== "liquid"; });
 $("drift").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; drift = b.dataset.drift;
-  document.querySelectorAll("#drift button").forEach(x => x.setAttribute("aria-pressed", x === b)); });
+  document.querySelectorAll("#drift button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  statusEl.textContent = { current: "Current: he wades into the link and the stream carries him off; on the next page it runs along the rule and lets him out on the bank.",
+    splash: "Splash: a clean dive through the link's surface; on the next page he comes up through a pool that ripples while the page loads.",
+    drip: "Drip: the underline gathers into a drop around him and lets go; on the next page a drop hangs and swells until the page is ready, then falls." }[drift]; });
 $("summon").addEventListener("click", async () => { if (busy) return; busy = true; await arrive(null); busy = false; });
 addEventListener("keydown", e => { if (early && /^Arrow/.test(e.key)) { early(); e.preventDefault(); } });
 addEventListener("resize", () => { if (!busy) { const sp = spawnPoint(); placeJay(sp.x, sp.y); } });
