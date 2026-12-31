@@ -608,6 +608,28 @@ C2 needs the large-page targets measured on the reference machine. The lane make
 - **Bending.** A flexible rule that hangs from its hinge is still one rigid body. A bend between segments needs a joint between bodies, which the laws don't have yet. That is the next step and needs its own ruling.
 - **Still preview.** Rules stay behind `__PHYSICS_PREVIEW__` until their mask passes the five-point proof, which is its own PR.
 
+## P3 B2: the seesaw (2026-12-31)
+
+- **No seesaw code.** A B1 rule that came off the page whole is one rigid body of welded segments. Put across a narrow support, it tips under Jay's weight (ADR-029, decision 5) and under what rests on it.
+- **What it took: three fixes to the laws, none for seesaws.**
+  - **His weight counts in a loose body's fracture (L3).** The fracture balances the impulses on a body in a step, but his weight is a force, not a contact. It saw the support push up against him with nothing pressing down, and bent the rule apart. Now his weight is one of its loads, where his feet press.
+  - **A rule's weld fails by bending only.** Rules had inherited the letters' axial yield (`looseAxialSpeed`, glyphs that slide apart along a word, P2), which B1 never calibrated. The support's friction under him pulled the welds apart at 8× their bending load.
+  - **A solid that a prop lies over isn't between him and the prop.** On a slope, his flat-bottomed box dips a pixel or two under the surface on its low side. Beside the support's corner, that made the support a wall. Over the corner, the no-crushing clamp stood him on the support and let the rule go, and he fell through it. Now he rises onto the corner instead of stopping, and he stays on the rule while the support holds his box out of itself. The box never overlaps a solid (B4-01/B4-02).
+- **Tests.**
+  - `apps/extension/test/seesaw.test.ts`, on a rule made as the game makes it (`measureRule`, then `matterOf`):
+    - T9 for rules: it tips toward his end within 0.5 s, and back when he walks past the fulcrum.
+    - Without his weight, it stays level.
+    - Wood and wire of every thickness, and 4 px glass, hold him whole and tip.
+    - Glass of 1 to 3 px snaps under him.
+    - Three crates on an end lift the other end; over the support, they don't.
+    - Landing on the high end from 200 px throws a word off the low end, more than 60 px up, identically twice; without his weight, nothing is thrown.
+  - `packages/sim/test/jay-weight.test.ts`: on a 4 px prop tipped over the support, he walks across the fulcrum without stopping or letting go, and the other end goes down.
+  - Planted:
+    - no weight in the fracture: the thin-glass test fails;
+    - the letters' axial yield: 4 fail;
+    - the side wall: 2 fail;
+    - the clamp letting go: 2 fail.
+
 ### #271: resting bullets and Jay's rest (as built, 2026-12-31, in group Q)
 
 - **A slow body is no bullet.** After each step a loose body slower than `hitSpeedMin` stops being a bullet (`restIslands`). Pressed into another body, a resting bullet got a time-of-impact event every step, and Planck 1.5's `setAwake(true)` resets the sleep timer even on an awake body, so it never slept. Sim test `rest-bullet.test.ts`: a letter under five words (6 high) sleeps within 2 s of coming to rest, with 170 timer resets in 5 s; keeping the bullet flag gives 635 resets, and the stack never comes to rest within 8 s.

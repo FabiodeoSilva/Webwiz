@@ -341,6 +341,15 @@ const edgeTopAt = (q: PropSurface, x: number): number => {
   }
   return top;
 };
+/**
+ * A prop surface lies over a solid where they overlap from x0 to x1 (P3 B2: a rule tipped across
+ * a support): what he stands on is on top of the solid, so the solid isn't between him and it.
+ * On a slope his flat box's low corner dips under the surface; the solid doesn't stop or lift him.
+ */
+const liesOver = (q: PropSurface, s: { x: number; y: number; w: number }, x0: number, x1: number): boolean => {
+  const a = Math.max(x0, s.x), b = Math.min(x1, s.x + s.w);
+  return a <= b && edgeTopAt(q, a) <= s.y + 1e-6 && edgeTopAt(q, b) <= s.y + 1e-6;
+};
 
 /**
  * Jay's weight on the prop he stands on (ADR-029, decision 5): his mass, and where his feet
@@ -957,6 +966,13 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
   let nx = w.x + moveX;
   for (const s of level.solidsIn(Math.min(w.x, nx), w.y, Math.max(w.x, nx) + w.w, w.y + w.h)) {
     if (!(w.y < s.y + s.h - TOUCH_PX && w.y + w.h > s.y + TOUCH_PX)) continue; // standing on it, or under it, isn't a side hit
+    // On a sloped prop that lies over the solid's near corner (P3 B2: a rule tipped across a
+    // support), his box's low corner dips under the slope, but his feet are on what lies over the
+    // solid: its side isn't a wall.
+    // On a slope over the solid's corner (P3 B2), his flat box's low corner dips under the surface
+    // he rides, which lies over the corner: he rises the pixel or two onto it, not into a wall.
+    const near = moveX > 0 ? s.x : s.x + s.w;
+    if (rideSurface && liesOver(rideSurface, s, near, near) && clearance(world, w.x, s.y, s.y - w.h)) { w.y = s.y - w.h; continue; }
     if (moveX > 0 && w.x + w.w <= s.x && nx + w.w > s.x) nx = s.x - w.w;
     else if (moveX < 0 && w.x >= s.x + s.w && nx < s.x + s.w) nx = s.x + s.w;
   }
@@ -995,12 +1011,15 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
       const targetY = foot.y - w.h;
       let safeY = targetY;
       let support: Ground | null = null;
+      let held = false;
       for (const s of level.solidsIn(w.x, Math.min(w.y, targetY), w.x + w.w, Math.max(w.y, targetY) + w.h)) {
         if (!feetOver(w, s.x, s.x + s.w)) continue;
         if (targetY < w.y && w.y >= s.y + s.h && safeY < s.y + s.h) safeY = s.y + s.h;
         else if (targetY > w.y && w.y + w.h <= s.y && safeY + w.h > s.y) {
           safeY = s.y - w.h;
-          support = { kind: "solid", id: s.id };
+          // A solid the prop lies over (P3 B2) holds his box out of itself, but he stays on the prop.
+          support = liesOver(under, s, w.x, w.x + w.w) ? null : { kind: "solid", id: s.id };
+          if (!support) held = true;
         }
       }
       if (safeY + w.h > level.height) {
@@ -1008,7 +1027,8 @@ export const step = (world: World, commands: readonly Command[], dt: number): St
         support = { kind: "floor" };
       }
       w.y = safeY;
-      if (safeY !== targetY) {
+      if (safeY !== targetY && held && support === null) w.contact = { kind:"ground", surface:propGround(under) };
+      else if (safeY !== targetY) {
         // No crushing/teleportation: a one-way prop can pass Jay, but cannot
         // push him through a solid. Release this support until he clears it.
         dropProp(w, under);

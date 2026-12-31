@@ -11,7 +11,11 @@ import { isImageSource, isPaintSource, isRuleSource } from "./source";
 
 /** A rule's segment (P3 B1): its rule's material, its weld as strong as its place's flaw makes it. */
 export const ruleAtomMaterial = (base: MatterMaterial, attachmentFloorKg: number, selector: string, from: number, spec: RuleMaterialSpec = ruleMaterialOf(selector).spec): MatterMaterial => {
-  return { ...base, attachmentFloorKg, bondFloorKg: 0, cohesionSpeed: spec.cohesionSpeed * ruleFlawOf(selector, Math.round(from * 1e6), spec.flaw), crackCarry: spec.crackCarry };
+  // A weld fails by bending, its material's strength (P3 B2). The letters' axial yield (glyphs
+  // that slide apart along a word, P2) isn't a weld's: on a rule across a support, the support's
+  // friction under Jay pulled its welds apart at 8× their bending load.
+  const { axialSpeed: _letters, ...weld } = base;
+  return { ...weld, attachmentFloorKg, bondFloorKg: 0, cohesionSpeed: spec.cohesionSpeed * ruleFlawOf(selector, Math.round(from * 1e6), spec.flaw), crackCarry: spec.crackCarry };
 };
 
 /** `ruleMaterial`: what its rules are made of, in place of what their elements make them (tests). */

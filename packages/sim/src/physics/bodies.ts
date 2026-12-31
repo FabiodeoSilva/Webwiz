@@ -271,6 +271,15 @@ export const installBodies = (host: Host, opts: PhysicsOptions): void => {
     // resting (the B4 settle flake: asleep for a step every half second).
     const wake = !sameLoad(borne, load);
     for (const p of load.points) prop.body.applyForce({ x: 0, y: share }, { x: m(p.x), y: m(p.y) }, wake);
+    // A loose compound's fracture (L3) balances every load on it this step: the contacts the
+    // solver reports and, here, his weight where his feet press. Without it the support's push
+    // against his weight bent the body alone, and a rule across a support broke under him at once.
+    const c = host.compounds.get(load.id);
+    if (c?.loose && c.atoms.length > 1) {
+      const list = host.contactLoads.get(c.id) ?? [];
+      for (const p of load.points) list.push({ x: p.x, y: p.y, jx: 0, jy: px(share * FIXED_DT) });
+      host.contactLoads.set(c.id, list);
+    }
   };
   /** A dormant compound's state from its record: where it went dormant, at rest (ADR-030). */
   host.dormantState = (id: number): PropState | null => {
