@@ -5,11 +5,13 @@
 // pendulum from breaking, not a scripted prop); its letter bonds stay its own (L3). The hinge
 // lets go when its reaction passes its share, or when he takes the word: the word drops whole and
 // the cut between that atom and the page is reported.
-import { RevoluteJoint, RopeJoint } from "planck";
+import { RevoluteJoint, RopeJoint, Settings } from "planck";
 import { PX_PER_M } from "../matter.js";
 import { FIXED_DT } from "../world.js";
 import { type Compound, type Hinge, type Host, m, px } from "./host.js";
 
+/** A hinge carries another body's load when its reaction passes this many times its word's own weight (#305). */
+const YIELD_LOAD = 1.1;
 /** The page's side of a hinge's cut event. */
 export const PAGE = "page";
 
@@ -112,6 +114,30 @@ export const installHinges = (host: Host): void => {
       body.setAngularVelocity(to);
     }
   };
+  /**
+   * An overloaded hinge gives way (the architect on #305): another dynamic body has lain inside
+   * this word deeper than the solver's tolerance (3 × linearSlop, 0.48 px) for hingeYieldSteps
+   * steps in a row, while the hinge was at its limit or carrying more than the word's own weight.
+   * Planck sleeps an island only once its positions are solved, so a picture held 3 px inside a
+   * hanging word kept the pile awake for good. Static matter alone never counts.
+   */
+  const overloaded = (body: Compound["body"], h: Hinge, impulse: number): boolean => {
+    const steps = host.pieceTuning().hingeYieldSteps ?? 0;
+    if (steps <= 0 || h.rope !== undefined) return false;
+    let deep = false;
+    for (let e = body.getContactList(); e && !deep; e = e.next) {
+      const k = e.contact;
+      if (!k.isTouching() || !k.isEnabled() || !e.other?.isDynamic()) continue;
+      const wm = k.getWorldManifold(null);
+      for (let i = 0; i < k.getManifold().pointCount && !deep; i++) deep = (wm?.separations[i] ?? 0) < -3 * Settings.linearSlop;
+    }
+    const g = host.world.getGravity();
+    const weight = body.getMass() * Math.hypot(g.x, g.y) * FIXED_DT * PX_PER_M;
+    const angle = (h.joint as RevoluteJoint).getJointAngle?.() ?? 0;
+    const atLimit = h.limit !== undefined && Math.abs(angle) >= h.limit - Settings.angularSlop;
+    h.crushed = deep && (atLimit || impulse > YIELD_LOAD * weight) ? (h.crushed ?? 0) + 1 : 0;
+    return h.crushed >= steps;
+  };
   host.checkHinges = (): void => {
     for (const [id, h] of [...host.hinges]) {
       const c = host.compounds.get(id);
@@ -121,7 +147,7 @@ export const installHinges = (host: Host): void => {
       // His hand takes the word off its hinge; otherwise the reaction impulse this step, kg·px/s, against its share.
       const f = h.joint.getReactionForce(1 / FIXED_DT);
       const impulse = Math.hypot(f.x, f.y) * FIXED_DT * PX_PER_M;
-      if (prop.mode !== "carried" && impulse <= h.strength) continue;
+      if (prop.mode !== "carried" && impulse <= h.strength && !overloaded(c.body, h, impulse)) continue;
       host.unhook(id);
     }
   };
