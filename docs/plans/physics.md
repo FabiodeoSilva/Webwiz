@@ -571,3 +571,9 @@ C2 needs the large-page targets measured on the reference machine. The lane make
 - **What it does.** Beside Jay's live zone, each fast body (at most 2, at 60 px/s or faster) gets a zone: its 0.3 s sweep plus 24 px. Words in it are attached matter, so a blow far from him meets the words it would meet beside him. Code: `apps/extension/lib/pieces/strike-zones.ts`; tuning `DEFAULT_STRIKE_ZONES` in `content` (not in `PiecePhysics`). The record is in `docs/plans/P3.md`, "A1 as built".
 - **The solver's capacity.** `maxPieces` in the solver stays the attached-atom capacity (T2). The extension now passes it his zone's cap plus every strike zone's (`awakeCapacity`, 108), and keeps 60 as his zone's own cap. The sim is unchanged.
 - **Tests.** Unit: `apps/extension/test/strike-zones.test.ts`. End to end: `e2e/matter-everywhere.spec.ts`, with a plant (`strikeZones: 0` makes the far throw break nothing).
+
+## P3 A1 step 2: the page's matter record (2026-12-31)
+
+- **What it does.** `apps/extension/lib/pieces/matter-index.ts` holds every plain word on the article's text lines (box, block, start, end, line; 32 B a word). It is built a 2 ms slice at a time after the frame, once he is playing, and zone reads take recorded lines from it. Full record in `docs/plans/P3.md`, "A1 as built".
+- **Measured.** United States: 21,708 words on 3,866 lines, 741 KB, about 300 ms over about 150 slices. The budget is 4 MB. The start-up and frame-budget gates pass.
+- **The sim is unchanged.** The record holds attached matter with no bodies. Bodies still wake only in his zone and strike zones (step 1).

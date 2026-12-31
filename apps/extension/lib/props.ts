@@ -36,6 +36,9 @@ import { installPublication } from "./props/publication";
 import { installRetirement } from "./props/retirement";
 import { installGloveHand } from "./props/glove-hand";
 
+/** P3 A1: the most one after-frame slice of the page's matter record may take, ms (well inside the frame budget). */
+const MATTER_INDEX_SLICE_MS = 2;
+
 export { LOCAL_OBJECT_PREFIX, MAX_DRAWN_PROPS, itemLook, itemName } from "./props/host";
 export type { GrabRecord, LinkProp, Press, PropFrom, PropObserver, PropPhase, PropsOptions, PropsStatus } from "./props/host";
 
@@ -114,6 +117,12 @@ export const createProps = (o: PropsOptions) => {
     cancelPress: () => { host.pendingPress = null; },
     hasPendingAction: () => host.pendingPress !== null || (host.arriving !== null && host.level !== null && host.canArrive()),
     liveZoneDue: () => host.pieces !== null && host.pieces.due(host.wizardAt, host.level, host.physics),
+    /** P3 A1: the page's matter record still lacks lines (it is built after the game is playable). */
+    matterIndexDue: () => host.pieces !== null && !host.disposed && host.wizardAt !== null && host.pieces.indexDue(host.level),
+    /** Records the next lines of the page's matter: a DOM read after the frame, no writes. */
+    matterIndexSlice() {
+      if (host.pieces && !host.disposed && host.level) host.pieces.indexSlice(host.level, MATTER_INDEX_SLICE_MS);
+    },
     /** DOM read and simulation update only; no page/layer paint mutation. */
     readLiveZone() {
       if (host.pieces && !host.disposed && host.level && host.wizardAt && host.pieces.due(host.wizardAt, host.level, host.physics)) {
@@ -498,7 +507,8 @@ export const createProps = (o: PropsOptions) => {
         maxCanvasAtoms: host.maxCanvasAtoms,
         maxBackingPixels: host.maxBackingPixels,
       },
-      pieces: host.pieces?.status() ?? { live: 0, loose: 0, freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, aborted: 0, epoch: 0, reads: 0, lastReadMs: 0, strikeReads: 0, strikeWords: 0 },
+      matterIndex: host.pieces?.indexStatus() ?? { words: 0, lines: 0, bytes: 0, complete: false, slices: 0, buildMs: 0, sliceMaxMs: 0 },
+      pieces: host.pieces?.status() ?? { live: 0, loose: 0, freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, aborted: 0, epoch: 0, reads: 0, lastReadMs: 0, strikeReads: 0, strikeWords: 0, recordLines: 0, pageLines: 0 },
       transactions: { ...host.txCounts },
       };
     },

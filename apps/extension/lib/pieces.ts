@@ -20,6 +20,7 @@ import { ZONE_KINDS, type ZoneRead } from "./pieces/kinds";
 import { LETTERS, letterAtoms, type LetterBudget } from "./pieces/letters";
 import { DEFAULT_STRIKE_ZONES, LETTER_LIMITS, type StrikeZoneTuning } from "@webwiz/content";
 import { strikeZones, strikeZonesDue, type Mover, type StrikeZone } from "./pieces/strike-zones";
+import { createMatterIndex } from "./pieces/matter-index";
 
 export type PiecesOptions = {
   tuning: PiecePhysics;
@@ -112,8 +113,14 @@ export type PiecesStatus = {
   /** Strike zones read so far (P3 A1): zone reads with at least one, and the words they read. */
   strikeReads: number;
   strikeWords: number;
+  /** Lines zone reads took from the page's matter record, and lines they walked on the page (P3 A1). */
+  recordLines: number;
+  pageLines: number;
 };
 
+
+/** The page's matter record (P3 A1): words and lines in it, bytes, whether it is whole, and the cost of building it, ms. */
+export type MatterIndexStatus = { words: number; lines: number; bytes: number; complete: boolean; slices: number; buildMs: number; sliceMaxMs: number };
 
 export const createPieces = (o: PiecesOptions) => {
   /** Live (attached) words by key (block fingerprint, copy and start offset). */
@@ -145,7 +152,7 @@ export const createPieces = (o: PiecesOptions) => {
     return t;
   };
   let lettersPending = false;
-  const counts = { freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, aborted: 0, epoch: 0, reads: 0, lastReadMs: 0, strikeReads: 0, strikeWords: 0 };
+  const counts = { freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, aborted: 0, epoch: 0, reads: 0, lastReadMs: 0, strikeReads: 0, strikeWords: 0, recordLines: 0, pageLines: 0 };
   const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
   const centreOf = (w: Wizard) => ({ x: w.x + w.w / 2, y: w.y + w.h / 2 });
@@ -214,46 +221,110 @@ export const createPieces = (o: PiecesOptions) => {
   };
 
   /** Every plain word inside one zone, unordered. */
+  /** A text line the zone reads from: an article line with text, its block resolved. */
+  const lineOf = (reading: Reading, p: Platform) => {
+    if (p.kind !== "line" || p.blockId < 0 || p.blockId >= REST_BLOCK_BASE || p.charEnd <= p.charStart) return null;
+    const ref = o.blockRefOf(p.blockId);
+    if (!ref) return null;
+    const found = reading.table.resolve(ref);
+    const block = found.index === null ? undefined : reading.blocks[found.index];
+    if (!block || found.index === null) return null;
+    return { ref, index: found.index, block };
+  };
+  /** The line's words by text offsets (what segmentation gives), not yet measured. */
+  const wordsOnLine = (reading: Reading, p: Platform, line: NonNullable<ReturnType<typeof lineOf>>) => {
+    const el = elementOf(reading, { kind: "text", block: line.ref, offset: p.charStart });
+    return blockWords(reading, line.index, line.block.text, el ? langOf(el) : "")
+      .filter((word) => !(word.end <= p.charStart || word.start < p.charStart || word.start >= p.charEnd));
+  };
+  /**
+   * A plain word measured: its text pieces, ranges, rects and box, document px. Null for a word
+   * in a link, heading, footnote mark or formula, one with no box, or one broken over two lines
+   * (one body in two places).
+   */
+  const measureWord = (reading: Reading, ref: BlockRef, word: { start: number; end: number }, sx: number, sy: number) => {
+    const anchor: Anchor = { kind: "text", block: ref, offset: word.start };
+    const parts = textPieces(reading, anchor, word.start, word.end);
+    if (parts.length === 0 || parts.some((t) => t.node.parentElement?.closest(NOT_PLAIN))) return null;
+    const ranges: Range[] = [];
+    const rects: HoleRect[] = [];
+    let box: { x0: number; y0: number; x1: number; y1: number } | null = null;
+    for (const t of parts) {
+      const range = reading.doc.createRange();
+      range.setStart(t.node, t.start);
+      range.setEnd(t.node, t.end);
+      ranges.push(range);
+      for (const r of range.getClientRects()) {
+        if (r.width <= 0 || r.height <= 0) continue;
+        rects.push({ x: r.left + sx, y: r.top + sy, w: r.width, h: r.height });
+        box = box ? { x0: Math.min(box.x0, r.left), y0: Math.min(box.y0, r.top), x1: Math.max(box.x1, r.right), y1: Math.max(box.y1, r.bottom) } : { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom };
+      }
+    }
+    if (!box) return null;
+    const b: PageBox = { x: box.x0 + sx, y: box.y0 + sy, w: box.x1 - box.x0, h: box.y1 - box.y0 };
+    if (rects.some((r) => r.y + r.h / 2 < b.y + b.h / 4 || r.y + r.h / 2 > b.y + (3 * b.h) / 4)) return null;
+    return { anchor, parts, ranges, rects, box: b };
+  };
+
+  /**
+   * P3 A1 step 2: every plain word on the article's text lines, recorded once per layout
+   * (generation) and level, a slice of lines at a time after the frame. A zone read takes a
+   * recorded line's words from it, so only the words in the zone are measured again.
+   */
+  const index = createMatterIndex();
+  const build = { level: null as Level | null, generation: -1, lines: [] as Platform[], next: 0, slices: 0, buildMs: 0, sliceMaxMs: 0 };
+  const indexCurrent = (level: Level) => build.level === level && build.generation === generation;
+  const indexSlice = (level: Level, budgetMs: number) => {
+    const t0 = performance.now();
+    if (!indexCurrent(level)) {
+      index.clear();
+      Object.assign(build, { level, generation, lines: level.platforms.filter((p) => p.kind === "line").sort((a, b) => a.id - b.id), next: 0, slices: 0, buildMs: 0, sliceMaxMs: 0 });
+    }
+    const reading = o.read();
+    const sx = reading.doc.defaultView?.scrollX ?? 0;
+    const sy = reading.doc.defaultView?.scrollY ?? 0;
+    while (build.next < build.lines.length && performance.now() - t0 < budgetMs) {
+      const p = build.lines[build.next++]!;
+      const line = lineOf(reading, p);
+      if (!line) continue;
+      const words = [];
+      for (const word of wordsOnLine(reading, p, line)) {
+        const m = measureWord(reading, line.ref, word, sx, sy);
+        if (m) words.push({ ...m.box, block: line.index, start: word.start, end: word.end });
+      }
+      index.addLine(p.id, words);
+    }
+    if (build.next >= build.lines.length && !index.sealed()) index.seal();
+    const ms = performance.now() - t0;
+    build.slices++;
+    build.buildMs += ms;
+    build.sliceMaxMs = Math.max(build.sliceMaxMs, ms);
+  };
+
   const wordsInZone = (level: Level, z: PageBox): LiveWord[] => {
     const reading = o.read();
     const doc = reading.doc;
     const sx = doc.defaultView?.scrollX ?? 0;
     const sy = doc.defaultView?.scrollY ?? 0;
     const out = new Map<string, LiveWord>();
+    // A px of slack: the record keeps boxes as f32, and the fresh measurement below decides.
+    const near = { x: z.x - 1, y: z.y - 1, w: z.w + 2, h: z.h + 2 };
+    const recorded = indexCurrent(level);
     for (const p of level.platformsIn(z.x, z.y, z.x + z.w, z.y + z.h)) {
-      if (p.kind !== "line" || p.blockId < 0 || p.blockId >= REST_BLOCK_BASE || p.charEnd <= p.charStart) continue;
-      const ref = o.blockRefOf(p.blockId);
-      if (!ref) continue;
-      const found = reading.table.resolve(ref);
-      const block = found.index === null ? undefined : reading.blocks[found.index];
-      if (!block || found.index === null) continue;
-      const el = elementOf(reading, { kind: "text", block: ref, offset: p.charStart });
-      for (const word of blockWords(reading, found.index, block.text, el ? langOf(el) : "")) {
-        if (word.end <= p.charStart || word.start < p.charStart || word.start >= p.charEnd) continue;
+      const line = lineOf(reading, p);
+      if (!line) continue;
+      const { ref, block } = line;
+      const fromRecord = recorded && index.hasLine(p.id);
+      if (fromRecord) counts.recordLines++;
+      else counts.pageLines++;
+      const words = fromRecord ? index.wordsOn(p.id, near) : wordsOnLine(reading, p, line);
+      for (const word of words) {
         const key = `${ref.fp}:${ref.occ}:${word.start}`;
         const interval: Interval = { block: `${ref.fp}:${ref.occ}`, start: word.start, end: word.end };
         if (out.has(key) || (!o.letters && o.ledger.ownerOf(interval) !== null)) continue;
-        const anchor: Anchor = { kind: "text", block: ref, offset: word.start };
-        const parts = textPieces(reading, anchor, word.start, word.end);
-        if (parts.length === 0 || parts.some((t) => t.node.parentElement?.closest(NOT_PLAIN))) continue;
-        const ranges: Range[] = [];
-        const rects: HoleRect[] = [];
-        let box: { x0: number; y0: number; x1: number; y1: number } | null = null;
-        for (const t of parts) {
-          const range = doc.createRange();
-          range.setStart(t.node, t.start);
-          range.setEnd(t.node, t.end);
-          ranges.push(range);
-          for (const r of range.getClientRects()) {
-            if (r.width <= 0 || r.height <= 0) continue;
-            rects.push({ x: r.left + sx, y: r.top + sy, w: r.width, h: r.height });
-            box = box ? { x0: Math.min(box.x0, r.left), y0: Math.min(box.y0, r.top), x1: Math.max(box.x1, r.right), y1: Math.max(box.y1, r.bottom) } : { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom };
-          }
-        }
-        if (!box) continue;
-        const b: PageBox = { x: box.x0 + sx, y: box.y0 + sy, w: box.x1 - box.x0, h: box.y1 - box.y0 };
-        // One line only: a word broken over two lines would be one body in two places.
-        if (rects.some((r) => r.y + r.h / 2 < b.y + b.h / 4 || r.y + r.h / 2 > b.y + (3 * b.h) / 4)) continue;
+        const m = measureWord(reading, ref, word, sx, sy);
+        if (!m) continue;
+        const { anchor, parts, ranges, rects, box: b } = m;
         if (b.x < z.x || b.x + b.w > z.x + z.w || b.y < z.y || b.y + b.h > z.y + z.h || (!o.letters && o.taken(b))) continue;
         const holder = parts[0]!.node.parentElement;
         if (!holder) continue;
@@ -279,6 +350,12 @@ export const createPieces = (o: PiecesOptions) => {
 
   return {
     zoneOf,
+    /** Whether the page's matter record still lacks lines for this level and layout (P3 A1). */
+    indexDue: (level: Level | null): boolean => level !== null && !(indexCurrent(level) && index.sealed()),
+    /** Records the next lines of the page's matter, within `budgetMs` (a read after the frame; no writes). */
+    indexSlice,
+    /** The record's size and cost so far (P3 A1). */
+    indexStatus: (): MatterIndexStatus => ({ words: index.words(), lines: index.lines(), bytes: index.bytes(), complete: index.sealed(), slices: build.slices, buildMs: build.buildMs, sliceMaxMs: build.sliceMaxMs }),
     /** Whether the zone needs reading again (cheap: inside the frame). */
     due(w: Wizard | null, level: Level | null, physics: Physics | null = null): boolean {
       if (!w || !level) return false;

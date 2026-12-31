@@ -12,7 +12,7 @@ import { createGeometry, type GeometryQuery } from "../geometry";
 import { createGrabHistory, type GrabRecord } from "../grab-history";
 import { createLedger, type Interval } from "../ledger";
 import { countTransactions, type RestoreCause, type TxCounts, type TxObserver } from "./transactions";
-import { createPieces, type LiveWord, type PiecesStatus } from "../pieces";
+import { createPieces, type LiveWord, type MatterIndexStatus, type PiecesStatus } from "../pieces";
 import { awakeCapacity } from "../pieces/strike-zones";
 import { wholeImageSpan } from "../image-pieces";
 
@@ -221,6 +221,8 @@ export type PropsStatus = {
   statics: { alive: number; wanted: number };
   holes: HolesStatus;
   pieces: PiecesStatus;
+  /** P3 A1: the page's matter record. */
+  matterIndex: MatterIndexStatus;
   /** Matter transactions so far (#206): grants, publications, releases, restorations, layout epochs. */
   transactions: TxCounts;
   /** Presentation-only counters, never page text. */
