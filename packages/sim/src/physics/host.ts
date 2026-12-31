@@ -109,7 +109,7 @@ export type PieceEvent =
  * takes the reaction.
  */
 export type StrikeRecord = {
-  supportSolid?: number; from: { x: number; y: number }; to: { x: number; y: number }; v: { x: number; y: number }; mass: number; half?: { x: number; y: number }; prop?: number; /** The kick's sweep: it loads attached material only, and passes loose matter (its boot's body meets that). */ attachedOnly?: true; /** The kick's sweep: his feet, px. A solid whose top is here or lower is the floor he stands on, not a wall: the boot passes it. */ floor?: number };
+  supportSolid?: number; from: { x: number; y: number }; to: { x: number; y: number }; v: { x: number; y: number }; mass: number; half?: { x: number; y: number }; prop?: number; /** The kick's sweep: it loads attached material only, and passes loose matter (its boot's body meets that). */ attachedOnly?: true; /** The kick's sweep: his feet, px. A solid whose top is here or lower is the floor he stands on, not a wall: the boot passes it. */ floor?: number; /** A landing's footprint (L6): every word under this span takes the blow, split by contact width. */ footprint?: { x0: number; x1: number } };
 export type StrikeResult =
   | { hit: "none" }
   | { hit: "solid"; id: number; at: { x: number; y: number } }

@@ -4,7 +4,7 @@
 // first active tick, from the front of his body to the boot; and a landing, judged
 // before it resolves (L6), down through the line under his feet. Thrown props strike
 // on their own (physics.ts).
-import type { PiecePhysics, Tuning } from "@webwiz/content";
+import type { JayMatter, PiecePhysics, Tuning } from "@webwiz/content";
 import { GROUND_KICK, type Melee } from "./melee.js";
 import type { Physics, StrikeRecord } from "./physics.js";
 import { type Landing, type Wizard } from "./world.js";
@@ -103,18 +103,22 @@ export const watchDrop = (watch: DropWatch, w: Wizard): void => {
 
 /**
  * A landing's strike record (L6), judged before it resolves: down through the line
- * at the middle of his feet. Its speed is the closing speed at contact, uncapped: the
- * fall from where it began, never less than his velocity now.
+ * under the whole of his feet (or his hands, on a ledge), every word there taking its
+ * share by contact width. Its speed is the fall's: √(2·g·fallMultiplier·drop) from where
+ * the fall began, the drop capped at strikeDropMaxPx, never less than his velocity now.
+ * His own motion keeps its cap (maxFallSpeed); only the strike carries the whole fall.
  */
 export const landingRecord = (landing: Landing, watch: DropWatch, w: Wizard, tuning: Tuning, t: PiecePhysics, wordDensity: number): StrikeRecord => {
   // How far he fell: to his feet on a landing, to his top when his hands catch a ledge.
-  const drop = watch.top === null ? 0 : Math.max(0, landing.y - (watch.top + (landing.by === "hands" ? 0 : w.h)));
+  const fell = watch.top === null ? 0 : Math.max(0, landing.y - (watch.top + (landing.by === "hands" ? 0 : w.h)));
+  const drop = Math.min(fell, t.strikeDropMaxPx ?? Infinity);
   const closing = Math.max(landing.vy, Math.sqrt(2 * tuning.gravity * tuning.fallGravityMultiplier * drop));
   const x = (landing.x0 + landing.x1) / 2;
   return {
     ...(landing.solidId !== undefined ? { supportSolid: landing.solidId } : {}),
     from: { x, y: landing.y - LANDING_FROM_PX },
     to: { x, y: landing.y + LANDING_DEPTH_PX },
+    footprint: { x0: landing.x0, x1: landing.x1 },
     v: { x: landing.vx, y: closing },
     mass: landingMass(t, tuning, wordDensity),
   };
@@ -124,11 +128,13 @@ export const landingRecord = (landing: Landing, watch: DropWatch, w: Wizard, tun
  * The landing judge a World takes (L6): strikes the line under his feet with the
  * landing's record. When the struck word comes off the page, `onLoose` runs at once
  * (the caller cuts the loose words out of the level, L2), he goes on falling slowed by
- * what the word took, and the judge says the support broke. Nothing breaks: the
+ * what the words took, and the judge says the support broke; the next line down is
+ * judged with what's left (at most 3 a step, the world's retries). Nothing breaks: the
  * landing holds.
  */
 export const createLandingJudge = (o: {
-  world: { wizard: Wizard; tuning: Tuning };
+  /** With `matter`, a break slows him by what it took over his own mass (hard landings, rule 3); the landing's mass only judges whether a line breaks. Without it, over the landing's mass, as before. */
+  world: { wizard: Wizard; tuning: Tuning; matter?: Pick<JayMatter, "jayMassKg"> };
   physics: Pick<Physics, "strike">;
   watch: DropWatch;
   pieces: PiecePhysics;
@@ -142,7 +148,7 @@ export const createLandingJudge = (o: {
   o.onLoose();
   // He passes through slower by what the word took; his fall goes on from that speed.
   const g = tuning.gravity * tuning.fallGravityMultiplier;
-  const closing = Math.max(0, record.v.y - result.taken / record.mass);
+  const closing = Math.max(0, record.v.y - result.taken / (o.world.matter?.jayMassKg ?? record.mass));
   w.vy = Math.min(w.vy, closing);
   o.watch.top = landing.y - (landing.by === "hands" ? 0 : w.h) - (closing * closing) / (2 * g);
   return true;

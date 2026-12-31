@@ -171,7 +171,8 @@ export type PiecePhysics = {
   /**
    * The landing's tuning proxy (L6): the drop, px, at which the feet free the weakest
    * attachment. It sets the feet's effective mass; the strike itself is the closing
-   * speed at contact, uncapped (√(2 g h) of the drop), along the surface normal.
+   * speed at contact (√(2 g h) of the drop, h capped at strikeDropMaxPx), along the surface
+   * normal. Above a full jump's own fall (about 118 px), so jumping breaks nothing.
    */
   hardLandingDropPx: number;
   /**
@@ -183,6 +184,12 @@ export type PiecePhysics = {
   loadCapacity: number;
   /** Steps in a row over its load capacity before an attachment gives way. */
   loadBreakSteps: number;
+  /**
+   * The landing strike's longest drop, px (L6, as amended 2026-12-31): the strike carries the
+   * whole fall's energy up to this drop, so it stays bounded. His own motion keeps maxFallSpeed.
+   * Absent: no cap.
+   */
+  strikeDropMaxPx?: number;
 };
 
 export const DEFAULT_PIECE_PHYSICS: PiecePhysics = {
@@ -200,9 +207,11 @@ export const DEFAULT_PIECE_PHYSICS: PiecePhysics = {
   kickReachPx: 7,
   strikeRestitution: 0.2,
   strikeFriction: 0.6,
-  hardLandingDropPx: 270,
+  // 130 px (hard landings, 2026-12-31; was 270): with the footprint and his own mass, 2,000 px goes through two lines.
+  hardLandingDropPx: 130,
   loadCapacity: 200,
   loadBreakSteps: 6,
+  strikeDropMaxPx: 4000,
 };
 
 /** The preview's surfaces (rules and paint, U3): their attachment per px of length is this area's
