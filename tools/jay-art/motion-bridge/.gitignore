@@ -1,0 +1,7 @@
+node_modules/
+*.fbx
+*.zip
+*.html
+!studio.html
+private*.json
+reference.json
