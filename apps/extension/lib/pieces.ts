@@ -125,6 +125,18 @@ export const createPieces = (o: PiecesOptions) => {
   /** Each word's letters as measured, by word and scroll, for this layout generation (B1). */
   const letterCache = new Map<string, LiveWord[] | null>();
   let letterGeneration = -1;
+  /**
+   * Each word's trim as first read this epoch (followup triage, ruling 4): its mass is fixed when it is
+   * admitted, so a font that loads later reweighs nothing until the page really reflows.
+   */
+  const inkOfWord = new Map<string, InkTrim | null>();
+  const wordInk = (key: string, read: () => InkTrim | null): InkTrim | null => {
+    const known = inkOfWord.get(key);
+    if (known !== undefined) return known;
+    const t = read();
+    inkOfWord.set(key, t);
+    return t;
+  };
   let lettersPending = false;
   const counts = { freed: 0, cracked: 0, cut: 0, split: 0, healed: 0, aborted: 0, epoch: 0, reads: 0, lastReadMs: 0 };
   const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
@@ -219,7 +231,7 @@ export const createPieces = (o: PiecesOptions) => {
         const holder = parts[0]!.node.parentElement;
         if (!holder) continue;
         const text = block.text.slice(word.start, word.end);
-        const ink = o.ink?.trim(holder, text, b.h) ?? null;
+        const ink = o.ink ? wordInk(key, () => o.ink!.trim(holder, text, b.h)) : null;
         const target: GrabTarget = { kind: "word", el: holder, box: b, anchor, text, word: { start: word.start, end: word.end } };
         const snapshot = o.snapshot(target, reading);
         if (!snapshot) continue;
@@ -275,7 +287,7 @@ export const createPieces = (o: PiecesOptions) => {
           // Each letter on its own ink: an "o" is lower than the "S" before it.
           const atoms = Array.isArray(found) ? found.map(({ ink: _whole, ...a }) => {
             const el = a.ranges[0]?.startContainer.parentElement;
-            const ink = el && a.snapshot.text ? o.ink?.trim(el, a.snapshot.text, a.box.h) ?? null : null;
+            const ink = el && a.snapshot.text && o.ink ? wordInk(a.key, () => o.ink!.trim(el, a.snapshot.text!, a.box.h)) : null;
             return ink ? { ...a, ink } : a;
           }) : found;
           if (atoms === "later") { lettersPending = true; return null; }
@@ -437,6 +449,7 @@ export const createPieces = (o: PiecesOptions) => {
       cutPairs.clear();
       wordsOfBlock.clear();
       wordsReading = null;
+      inkOfWord.clear();
       readAt = null;
       dirty = true;
       counts.epoch++;

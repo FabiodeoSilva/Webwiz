@@ -5,6 +5,14 @@
 // least `minPx` tall is measured once with a canvas, on its own rendered text, and its
 // surface moves down to the top of its ink. Errors go upward: a surface may float a pixel,
 // never sink into the letters. Nothing here changes the page or reads its HTML.
+//
+// Safe cases only (the architect's followup triage, ruling 4): a run is trimmed only when its
+// rect is the font's own box at its computed size, within 2%. That one comparison catches a
+// transform, zoom or scaling with no extra read; anything else keeps its rect. A vertical
+// writing mode keeps its rect. Shadows are paint, not matter (neither the rect nor the canvas
+// ink holds them). A run is measured on its whole text, so its surface takes its tallest ink,
+// erring toward floating. A word's mass is fixed when it is admitted (from the body it had then),
+// so a font that arrives later reweighs nothing.
 
 /** A run's font as its element computes it (one computed-style read per element). */
 export type InkFont = {
@@ -12,6 +20,8 @@ export type InkFont = {
   font: string;
   transform: "none" | "uppercase" | "lowercase" | "capitalize";
   smallCaps: boolean;
+  /** A vertical writing mode: its rect is kept. */
+  vertical?: boolean;
 };
 /** What a canvas says of a string in a font, px: the font's ascent and descent, and the ink's. */
 export type InkMetrics = { fontAscent: number; fontDescent: number; inkAscent: number; inkDescent: number };
@@ -32,8 +42,8 @@ export const MAX_INK_RUNS = 256;
  * this far short, px, so the surface sits a pixel above the ink, never in it.
  */
 export const INK_SLACK_PX = 1;
-/** The rect and the font's own ascent plus descent must agree to this, px, or the rect isn't the font's box. */
-const BOX_AGREES_PX = 2;
+/** The rect and the font's own ascent plus descent must agree to this share, or the rect isn't the font's box (ruling 4). */
+export const BOX_AGREES = 0.02;
 
 export const applyTransform = (text: string, t: InkFont["transform"]): string =>
   t === "uppercase" ? text.toUpperCase() : t === "lowercase" ? text.toLowerCase() : t === "capitalize" ? text.replace(/(^|\s)(\p{L})/gu, (_, s: string, c: string) => s + c.toUpperCase()) : text;
@@ -68,7 +78,7 @@ export const createInk = (m: InkMeasure, o: { minPx: number; maxRuns?: number; c
         font = m.fontOf(el);
         fonts.set(el, font);
       }
-      if (!font) return null;
+      if (!font || font.vertical) return null;
       const shown = applyTransform(text, font.transform);
       if (shown.trim() === "") return null;
       const key = `${font.smallCaps ? "sc " : ""}${font.font}\u0000${shown}`;
@@ -81,7 +91,8 @@ export const createInk = (m: InkMeasure, o: { minPx: number; maxRuns?: number; c
         measured.set(key, metrics);
       }
       if (!metrics || !(metrics.inkAscent > 0)) return null;
-      if (Math.abs(metrics.fontAscent + metrics.fontDescent - height) > BOX_AGREES_PX) return null;
+      const box = metrics.fontAscent + metrics.fontDescent;
+      if (!(Math.abs(box - height) <= BOX_AGREES * box)) return null;
       return {
         top: Math.max(0, Math.floor(metrics.fontAscent - metrics.inkAscent - INK_SLACK_PX)),
         bottom: Math.max(0, Math.floor(metrics.fontDescent - Math.max(0, metrics.inkDescent) - INK_SLACK_PX)),
@@ -116,6 +127,7 @@ export const domInk = (win: Window): InkMeasure | null => {
         font: `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`,
         transform: t === "uppercase" || t === "lowercase" || t === "capitalize" ? t : "none",
         smallCaps: s.fontVariantCaps === "small-caps" || s.fontVariantCaps === "all-small-caps",
+        ...(s.writingMode && s.writingMode !== "horizontal-tb" ? { vertical: true } : {}),
       };
     },
     ready(font, text) {

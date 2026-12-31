@@ -72,6 +72,22 @@ describe("ink trims (Section 5.5, amended)", () => {
     expect(createInk(fake({ size: 60 }).m, { minPx: 24 }).trim(el(), "STONE", height(60) + 20)).toBeNull();
   });
 
+  it("safe cases only (followup triage ruling 4): the rect must be the font's box within 2%, so a scaled run keeps its rect", () => {
+    const ink = createInk(fake({ size: 150 }).m, { minPx: 24 });
+    const h = height(150);
+    expect(ink.trim(el(), "STONE", h * 1.015)).not.toBeNull();
+    expect(ink.trim(el(), "STONE", h * 0.985)).not.toBeNull();
+    expect(ink.trim(el(), "STONE", h * 1.03)).toBeNull();
+    expect(ink.trim(el(), "STONE", h * 0.5)).toBeNull(); // scaleY 0.5
+    expect(ink.trim(el(), "STONE", h * 1.5)).toBeNull(); // scaleY 1.5
+  });
+
+  it("a vertical writing mode keeps the rect", () => {
+    const { m } = fake({ size: 150 });
+    const vertical: InkMeasure = { ...m, fontOf: (e) => ({ ...m.fontOf(e)!, vertical: true }) };
+    expect(createInk(vertical, { minPx: 24 }).trim(el(), "STONE", height(150))).toBeNull();
+  });
+
   it("a line's surface sits at its widest run's ink; lines without ink keep their rect's top", () => {
     const f = (left: number, right: number, top: number, start: number, inkTop?: number): Fragment => ({ box: { left, right, top, bottom: top + 170 }, start, end: start + 5, ...(inkTop !== undefined ? { inkTop } : {}) });
     const opts = { blockId: 0, textLength: 10, density: "A" as const, scrollX: 0, scrollY: 0 };

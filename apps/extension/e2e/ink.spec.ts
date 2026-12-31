@@ -106,3 +106,92 @@ test("big text: surfaces on the ink (220 px and the page's own big letters), bod
   const moved = lines.filter((p) => !inBig(p) && !topSet.has(Math.round(p.y * 64) / 64));
   expect(moved.slice(0, 5), "body surfaces off their rects").toEqual([]);
 });
+
+// The safe cases (followup triage, ruling 4), each on its own heading of the same page, read
+// from the page's own pixels: the first row with a near-black pixel. Trimmed cases sit on that
+// row (within 3 px above, never below); the kept cases sit on their rect's top. DPR 2 reads its
+// screenshot in device px. The late font is a face the page asks for but hasn't loaded at the scan.
+type Case = { name: string; css: Partial<CSSStyleDeclaration>; text?: string; dir?: "rtl"; late?: true; keeps: boolean };
+const CASES: Case[] = [
+  { name: "plain", css: { fontSize: "150px" }, keeps: false },
+  { name: "scaleY 0.5", css: { fontSize: "150px", transform: "scaleY(0.5)", transformOrigin: "top left" }, keeps: true },
+  { name: "scaleY 1.5", css: { fontSize: "150px", transform: "scaleY(1.5)", transformOrigin: "top left" }, keeps: true },
+  // A pale shadow above the letters: paint, not matter, and not near-black, so the oracle reads the letters.
+  { name: "shadow", css: { fontSize: "150px", textShadow: "0 -30px 0 rgb(255, 170, 170)" }, keeps: false },
+  { name: "g I", css: { fontSize: "150px" }, text: "g I", keeps: false },
+  { name: "RTL", css: { fontSize: "150px" }, text: "אבג", dir: "rtl", keeps: false },
+  { name: "just under", css: { fontSize: "20px" }, keeps: true },
+  { name: "late font", css: { fontSize: "150px", fontFamily: "WebWizLate, serif" }, late: true, keeps: true },
+];
+
+for (const dpr of [1, 2]) test.describe(`at DPR ${dpr}`, () => {
+  test.use({ dpr });
+  test(`big text, the safe cases (ruling 4) at DPR ${dpr}`, async ({ context, serviceWorker }) => {
+    test.setTimeout(120_000);
+    const url = articleUrl("Hebrew_alphabet", "legacy");
+    const tab = await context.newPage();
+    await tab.setViewportSize({ width: 1280, height: 800 });
+    await tab.goto(url);
+    expect(await tab.evaluate(() => devicePixelRatio)).toBe(dpr);
+    const cases = dpr === 1 ? CASES : CASES.filter((c) => c.name === "plain" || c.name === "scaleY 0.5");
+    const runs = await tab.evaluate(async (cases) => {
+      const hs = [...document.querySelectorAll<HTMLElement>("#mw-content-text .mw-parser-output h2")];
+      // A face the page names but never loads before the scan (no source it can fetch): fonts.check is false.
+      document.fonts.add(new FontFace("WebWizLate", "url(data:font/woff2;base64,AAAA)"));
+      await document.fonts.ready;
+      return cases.map((c, i) => {
+        const h = hs[i]!;
+        Object.assign(h.style, c.css, { whiteSpace: "nowrap", display: "block" });
+        if (c.text !== undefined) h.textContent = c.text;
+        if (c.dir) h.dir = c.dir;
+        const out: { x0: number; x1: number; top: number; bottom: number }[] = [];
+        const walk = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          if (!(n.textContent ?? "").trim()) continue;
+          const r = document.createRange();
+          r.selectNodeContents(n);
+          for (const b of r.getClientRects()) if (b.width > 0) out.push({ x0: b.left + scrollX, x1: b.right + scrollX, top: b.top + scrollY, bottom: b.bottom + scrollY });
+        }
+        return out.sort((a, b) => b.x1 - b.x0 - (a.x1 - a.x0))[0] ?? null;
+      });
+    }, cases);
+    const inkTop = async (r: Run) => {
+      const png = await tab.screenshot({ fullPage: true, clip: { x: r.x0, y: r.top, width: r.x1 - r.x0, height: r.bottom - r.top } });
+      const row = await tab.evaluate(async (src) => {
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        const c = new OffscreenCanvas(img.width, img.height);
+        const g = c.getContext("2d")!;
+        g.drawImage(img, 0, 0);
+        const d = g.getImageData(0, 0, img.width, img.height).data;
+        for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) {
+          const i = (y * img.width + x) * 4;
+          if (d[i]! + d[i + 1]! + d[i + 2]! < 3 * 128) return { y, h: img.height };
+        }
+        return { y: -1, h: img.height };
+      }, `data:image/png;base64,${png.toString("base64")}`);
+      expect(row.y).toBeGreaterThanOrEqual(0);
+      if (dpr !== 1) expect(row.h, "the screenshot is in device px").toBeGreaterThan((r.bottom - r.top) * 1.5);
+      return r.top + (row.y * (r.bottom - r.top)) / row.h; // device px back to css px
+    };
+    const read = await Promise.all(cases.map(async (c, i) => {
+      const r = runs[i];
+      expect(r, `${c.name}: a run`).toBeTruthy();
+      return { c, r: { ...r!, size: 0 }, ink: await inkTop({ ...r!, size: 0 }) };
+    }));
+
+    await toggleGame(serviceWorker, url);
+    await expect.poll(async () => (await gameStatus(serviceWorker, url))?.scan.complete, { timeout: 20_000 }).toBe(true);
+    const lines = (await gameCall<Level>(serviceWorker, url, "level")).platforms.filter((p) => p.kind === "line");
+    for (const { c, r, ink } of read) {
+      const over = lines.filter((p) => p.x1 > r.x0 + 1 && p.x0 < r.x1 - 1 && p.y >= r.top - 0.5 && p.y <= r.bottom);
+      expect(over.length, `${c.name}: a surface over the run`).toBeGreaterThan(0);
+      for (const p of over) {
+        expect(p.y, `${c.name}: never below the ink (${ink})`).toBeLessThanOrEqual(ink);
+        if (c.keeps) expect(Math.abs(p.y - r.top), `${c.name}: keeps its rect (${r.top})`).toBeLessThanOrEqual(0.5);
+        else expect(ink - p.y, `${c.name}: within 3 px above the ink`).toBeLessThanOrEqual(3);
+      }
+    }
+  });
+});

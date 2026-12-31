@@ -25,6 +25,8 @@ export type ExtensionOptions = {
   timing: boolean;
   /** Records the context as video at this viewport size, into `dir` (S12's replays for testers); null for none. */
   filmed: { dir: string; width: number; height: number } | null;
+  /** The device pixel ratio the browser draws at (ruling 4's DPR 2 case); 1 by default. */
+  dpr: number;
 };
 
 const PAGES = new URL("./pages/", import.meta.url).pathname;
@@ -242,15 +244,16 @@ export const htmlChildren = (page: Page): Promise<number> => page.evaluate(() =>
 export const launchExtension = async (
   extensionPath: string,
   userDataDir: string,
-  opts: { backForwardCache?: boolean; filmed?: ExtensionOptions["filmed"] } = {},
+  opts: { backForwardCache?: boolean; filmed?: ExtensionOptions["filmed"]; dpr?: number } = {},
 ): Promise<BrowserContext> => {
   const path = resolve(extensionPath);
   if (!existsSync(join(path, "manifest.json"))) throw new Error(`No e2e build at ${path}: run \`pnpm build:e2e\`.`);
-  const { backForwardCache = false, filmed = null } = opts;
+  const { backForwardCache = false, filmed = null, dpr = 1 } = opts;
   const context = await chromium.launchPersistentContext(userDataDir, {
     channel: "chromium",
     args: [`--disable-extensions-except=${path}`, `--load-extension=${path}`],
     ...(backForwardCache ? { ignoreDefaultArgs: ["--disable-back-forward-cache"] } : {}),
+    ...(dpr !== 1 ? { deviceScaleFactor: dpr } : {}),
     ...(filmed ? { viewport: { width: filmed.width, height: filmed.height }, recordVideo: { dir: filmed.dir, size: { width: filmed.width, height: filmed.height } } } : {}),
   });
   await serveWikipedia(context);
@@ -316,8 +319,9 @@ export const test = base.extend<ExtensionOptions & { context: BrowserContext; se
   backForwardCache: [false, { option: true }],
   timing: [false, { option: true }],
   filmed: [null, { option: true }],
-  context: async ({ extensionPath, backForwardCache, filmed }, use) => {
-    const context = await launchExtension(extensionPath, "", { backForwardCache, filmed });
+  dpr: [1, { option: true }],
+  context: async ({ extensionPath, backForwardCache, filmed, dpr }, use) => {
+    const context = await launchExtension(extensionPath, "", { backForwardCache, filmed, dpr });
     await use(context);
     await context.close();
   },
