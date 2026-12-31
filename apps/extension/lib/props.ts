@@ -370,6 +370,29 @@ export const createProps = (o: PropsOptions) => {
       return { obj: p.obj, href: p.snapshot.href ?? null, text: p.snapshot.text ?? "", box: { x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h } };
     },
     /**
+     * The loose prop nearest `body` that a grab could take, within `reachPx` of it, and its box
+     * (owner's playtest, 12-30: a word on a prop beside him, or on top of a big heading, is in
+     * reach while he jumps). Only what `restingAt` would take: resting, or slow in a fixture. No layout.
+     */
+    looseNear(body: PageBox, reachPx: number): { box: PageBox; gap: number } | null {
+      if (host.disposed || !host.physics) return null;
+      const physics = host.physics;
+      const near = new Set(host.geometry.bodiesIn({ x: body.x - reachPx, y: body.y - reachPx, w: body.w + 2 * reachPx, h: body.h + 2 * reachPx }));
+      let best: { box: PageBox; gap: number } | null = null;
+      for (const p of host.props.values()) {
+        if (p.body === null || !near.has(p.body) || p.gloved) continue;
+        if (p.phase !== "resting" && !(p.phase === "flying" && physics.fixtureBody(p.body))) continue;
+        const s = physics.prop(p.body);
+        if (p.phase === "flying" && Math.hypot(s.vx, s.vy) > 180) continue;
+        const box = { x: s.x - s.w / 2, y: s.y - s.h / 2, w: s.w, h: s.h };
+        const dx = Math.max(0, box.x - (body.x + body.w), body.x - (box.x + box.w));
+        const dy = Math.max(0, box.y - (body.y + body.h), body.y - (box.y + box.h));
+        const gap = Math.hypot(dx, dy);
+        if (gap <= reachPx && (!best || gap < best.gap)) best = { box, gap };
+      }
+      return best;
+    },
+    /**
      * What a grab at a document point would take, without taking it: its box, for the
      * outline (ADR-024, decision 2). Reads layout: in the task after the frame only.
      */

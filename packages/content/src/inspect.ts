@@ -13,6 +13,13 @@ export const TARGET_REACH_PX = 96;
  */
 export const IMAGE_PREFERENCE_PX = TARGET_REACH_PX;
 /**
+ * Loose props (words off the page, resting) count as this much nearer than the page's word
+ * (owner's playtest, 12-30): his drawn body stands among lines of text, which are always 0 px
+ * away, so a loose word resting on a prop beside him or on top of a big heading wins whenever
+ * it is in reach, as images do.
+ */
+export const LOOSE_PREFERENCE_PX = TARGET_REACH_PX;
+/**
  * The reach ring (ADR-024, decision 1): a circle around the wizard's centre that takes
  * the mouse; its radius is the grab reach, from the wizard's centre, px.
  */

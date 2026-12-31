@@ -6,12 +6,13 @@
 //
 // Everything here reads layout (boxes, computed styles), so it runs in the task after
 // the frame, never inside the frame (ADR-019). The frame only asks whether it's due.
-import { targetsInReach, type Classifier, type Reading, type Target } from "@webwiz/adapters";
+import { gap, targetsInReach, type Classifier, type Reading, type Target } from "@webwiz/adapters";
 import {
   INSPECT_CSS_PROPERTIES,
   INSPECT_FALLBACK_PREFIX,
   INSPECT_MESSAGE_PREFIX,
   IMAGE_PREFERENCE_PX,
+  LOOSE_PREFERENCE_PX,
   MAX_TARGETS,
   TARGET_KINDS,
   TARGET_REACH_PX,
@@ -19,6 +20,7 @@ import {
 } from "@webwiz/content";
 import { createHud, createOutline, jayBody, type CueStyle, type DocumentLayer, type InspectCard, type PageBox, type ScreenLayer } from "@webwiz/render";
 import type { Level, Wizard } from "@webwiz/sim";
+import { grabPointIn, looseWins } from "./reach-aim";
 
 /** Targets are looked for again when the wizard has moved this far, px, or this long has passed, ms. */
 const MOVE_PX = 4;
@@ -57,6 +59,8 @@ export type TargetingOptions = {
   preview(x: number, y: number, grain: GrabGranularity): PageBox | null;
   /** The pointer, when it's in the reach ring (document px), or null. */
   pointerInRing(): Point | null;
+  /** The nearest loose prop a grab could take within `reachPx` of his drawn body, and how far it is; null for none. */
+  looseNear?(body: PageBox, reachPx: number): { box: PageBox; gap: number } | null;
 };
 
 const clip = (s: string, n: number) => {
@@ -102,11 +106,6 @@ export const createTargeting = (o: TargetingOptions) => {
     };
   };
 
-  /** The point in a box nearest to `p`, nudged inside so the hit test lands in it. */
-  const nearestIn = (b: PageBox, p: Point): Point => ({
-    x: Math.min(Math.max(p.x, b.x + 1), b.x + b.w - 1),
-    y: Math.min(Math.max(p.y, b.y + 1), b.y + b.h - 1),
-  });
 
   /** The word E would grab in the selected target, nearest the hands; the pointer's character wins while it's in the ring. */
   const aimOutline = (w: Wizard, target: Target | undefined) => {
@@ -120,13 +119,24 @@ export const createTargeting = (o: TargetingOptions) => {
         return;
       }
     }
-    if (!target) {
+    // Reach is from where his drawn body is (owner's playtest, 12-30): see reach-aim.
+    const body = jayBody(w);
+    const him = { ...w, airborne: w.contact.kind === "air" };
+    const at = target ? grabPointIn(him, body, TARGET_REACH_PX, target.box) : null;
+    const box = at ? o.preview(at.x, at.y, "word") : null;
+    // A loose word near him (on a prop beside him, on top of a big heading) against the page's word:
+    // the nearer to his body is outlined, and E takes it.
+    const loose = o.looseNear?.(body, TARGET_REACH_PX) ?? null;
+    const page = box ? gap(box, body) : target ? target.distance : null;
+    if (loose && looseWins(loose, page, LOOSE_PREFERENCE_PX)) {
+      grabPoint = grabPointIn({ ...him, airborne: true }, body, TARGET_REACH_PX, loose.box);
+      outlined = { box: loose.box, of: "word" };
+      return;
+    }
+    if (!target || !at) {
       outlined = null;
       return;
     }
-    const hands = { x: w.x + w.w / 2 + w.facing * (w.w / 2), y: w.y + w.h * 0.4 };
-    const at = nearestIn(target.box, hands);
-    const box = o.preview(at.x, at.y, "word");
     if (box) {
       grabPoint = at;
       outlined = { box, of: "word" };
