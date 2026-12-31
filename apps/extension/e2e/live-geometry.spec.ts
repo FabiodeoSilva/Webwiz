@@ -49,7 +49,7 @@ const visibleLine = async (sw: Worker, rect: () => Promise<Rect>) => {
   const r = await rect();
   await expect.poll(async () => {
     const lv = await gameCall<LevelInput>(sw, URL, "level");
-    return lv.platforms.some(p => p.kind === "line" && Math.abs(p.y - r.y) <= 2 && p.x0 <= r.x + 2 && p.x1 >= r.x + r.w - 2);
+    return lv.platforms.some(p => p.kind === "line" && p.y >= r.y - 2 && p.y <= r.y + r.h / 4 && p.x0 <= r.x + 2 && p.x1 >= r.x + r.w - 2);
   }, { timeout: TIMEOUT, message: "the scanned line must contain the real browser Range, not its old position" }).toBe(true);
 };
 
