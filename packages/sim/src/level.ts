@@ -39,7 +39,11 @@ export type Solid = SolidInput & { readonly id: number };
 export type HoleRect = { x: number; y: number; w: number; h: number };
 
 /** Optional scope for a detached paint layer: never cut overlapping text or another owner. */
-export type HoleScope = { source: number; surface: "solid" | "rule" | "rule-span" | "text" };
+/**
+ * `solid-span` (P3 B3): part of a solid, across its whole cross-section, along its long axis: a
+ * frame side's segments that came off. The rest of the solid stays, in pieces with its id.
+ */
+export type HoleScope = { source: number; surface: "solid" | "rule" | "rule-span" | "solid-span" | "text" };
 
 export type LevelInput = {
   platforms: readonly PlatformInput[];
@@ -61,6 +65,8 @@ export type Level = {
   platformsIn(x0: number, y0: number, x1: number, y1: number): Platform[];
   /** Solids touching the rectangle (edges inclusive), in id order. */
   solidsIn(x0: number, y0: number, x1: number, y1: number): Solid[];
+  /** A solid as its holes leave it (P3 B3): pieces with its id, none when covered. */
+  solidPiecesOf(s: Solid): Solid[];
   /**
    * Adds platforms as the scan measures them, with the next ids (ruling 3 on the
    * week 2 report: play starts before the whole page is scanned). Existing ids
@@ -131,7 +137,7 @@ export const buildLevel = (input: LevelInput): Level => {
   const cutting = (p: Platform): [number, number][] => {
     const spans: [number, number][] = [];
     for (const { rects, scope } of holes.values()) {
-      if (scope && (scope.surface === "solid" || p.source !== scope.source || (scope.surface === "text" ? p.kind === "rule" : p.kind !== "rule"))) continue;
+      if (scope && (scope.surface === "solid" || scope.surface === "solid-span" || p.source !== scope.source || (scope.surface === "text" ? p.kind === "rule" : p.kind !== "rule"))) continue;
       for (const r of rects) {
         if (scope && scope.surface !== "text" && (Math.abs(p.y - r.y) > 0.25 ||
           (scope.surface === "rule-span"
@@ -152,6 +158,32 @@ export const buildLevel = (input: LevelInput): Level => {
       }
     }
     return false;
+  };
+  /** What's left of a solid after its span holes (P3 B3), along its long axis; itself when none cut it. */
+  const solidPieces = (s: Solid): Solid[] => {
+    const alongY = s.h >= s.w;
+    const cuts: [number, number][] = [];
+    for (const { rects, scope } of holes.values()) {
+      if (scope?.surface !== "solid-span" || scope.source !== s.source) continue;
+      for (const r of rects) {
+        const across = alongY ? Math.abs(r.x - s.x) <= 0.25 && Math.abs(r.w - s.w) <= 0.25 : Math.abs(r.y - s.y) <= 0.25 && Math.abs(r.h - s.h) <= 0.25;
+        const a = alongY ? r.y : r.x, b = alongY ? r.y + r.h : r.x + r.w;
+        const lo = alongY ? s.y : s.x, hi = alongY ? s.y + s.h : s.x + s.w;
+        if (across && a < hi && b > lo) cuts.push([Math.max(lo, a), Math.min(hi, b)]);
+      }
+    }
+    if (!cuts.length) return [s];
+    cuts.sort((a, b) => a[0] - b[0]);
+    const pieces: Solid[] = [];
+    let at = alongY ? s.y : s.x;
+    const end = alongY ? s.y + s.h : s.x + s.w;
+    const piece = (a: number, b: number): Solid => alongY ? { ...s, y: a, h: b - a } : { ...s, x: a, w: b - a };
+    for (const [a, b] of cuts) {
+      if (a - at > 0.25) pieces.push(piece(at, a));
+      at = Math.max(at, b);
+    }
+    if (end - at > 0.25) pieces.push(piece(at, end));
+    return pieces;
   };
   for (const s of solids) solidGrid.add(s.id, s.x, s.y, s.x + s.w, s.y + s.h);
   const addSolid = (input: SolidInput) => {
@@ -174,7 +206,10 @@ export const buildLevel = (input: LevelInput): Level => {
       solidGrid
         .candidates(x0, y0, x1, y1)
         .map((id) => solids[id] as Solid)
-        .filter((s) => s.x + s.w >= x0 && s.x <= x1 && s.y + s.h >= y0 && s.y <= y1 && (holes.size === 0 || !covered(s))),
+        .filter((s) => holes.size === 0 || !covered(s))
+        .flatMap((s) => holes.size === 0 ? [s] : solidPieces(s))
+        .filter((s) => s.x + s.w >= x0 && s.x <= x1 && s.y + s.h >= y0 && s.y <= y1),
+    solidPiecesOf: (s) => holes.size === 0 ? [s] : covered(s) ? [] : solidPieces(s),
     addPlatforms: (inputs) => inputs.forEach(addPlatform),
     addSolids: (inputs) => inputs.forEach(addSolid),
     addHole: (id, rects, scope) => {

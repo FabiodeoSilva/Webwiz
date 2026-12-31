@@ -230,3 +230,36 @@ describe("props and holes", () => {
     expect(physics.prop(id).y).toBeCloseTo(POCKET_REST, 0);
   });
 });
+
+// P3 B3: a frame's side is a row of segments; when some come off, their part of the side's
+// collider goes with them, and the rest stays (`solid-span`, as `rule-span` does for a rule).
+describe("P3 B3: a solid cut by a span hole", () => {
+  const side = { x: 100, y: 100, w: 6, h: 120, source: 7, blockId: -1 };
+  const top = { x: 100, y: 100, w: 120, h: 8, source: 8, blockId: -1 };
+  const level = () => buildLevel({ platforms: [], solids: [side, top], width: 1000, height: 1000, contentEmPx: 16 });
+  const boxes = (l: ReturnType<typeof level>, id: number) =>
+    l.solidsIn(0, 0, 1000, 1000).filter((s) => s.id === id).map(({ x, y, w, h }) => ({ x, y, w, h }));
+  it("a vertical side loses only its holed span, in place, keeping its id; others stay whole", () => {
+    const l = level();
+    l.addHole(1, [{ x: 100, y: 140, w: 6, h: 40 }], { source: 7, surface: "solid-span" });
+    expect(boxes(l, 0)).toEqual([{ x: 100, y: 100, w: 6, h: 40 }, { x: 100, y: 180, w: 6, h: 40 }]);
+    expect(boxes(l, 1)).toEqual([{ x: 100, y: 100, w: 120, h: 8 }]);
+    expect(l.solidsIn(100, 150, 106, 170)).toEqual([]);
+  });
+  it("a horizontal solid loses its span along x; two holes leave three pieces; all of it, none", () => {
+    const l = level();
+    l.addHole(1, [{ x: 130, y: 100, w: 20, h: 8 }], { source: 8, surface: "solid-span" });
+    l.addHole(2, [{ x: 170, y: 100, w: 20, h: 8 }], { source: 8, surface: "solid-span" });
+    expect(boxes(l, 1)).toEqual([{ x: 100, y: 100, w: 30, h: 8 }, { x: 150, y: 100, w: 20, h: 8 }, { x: 190, y: 100, w: 30, h: 8 }]);
+    l.addHole(3, [{ x: 100, y: 100, w: 120, h: 8 }], { source: 8, surface: "solid-span" });
+    expect(boxes(l, 1)).toEqual([]);
+    l.removeHole(3); l.removeHole(2); l.removeHole(1);
+    expect(boxes(l, 1)).toEqual([{ x: 100, y: 100, w: 120, h: 8 }]);
+  });
+  it("a span hole of another source, or off the solid's cross-section, cuts nothing", () => {
+    const l = level();
+    l.addHole(1, [{ x: 100, y: 140, w: 6, h: 40 }], { source: 8, surface: "solid-span" });
+    l.addHole(2, [{ x: 101, y: 140, w: 3, h: 40 }], { source: 7, surface: "solid-span" });
+    expect(boxes(l, 0)).toEqual([{ x: 100, y: 100, w: 6, h: 120 }]);
+  });
+});

@@ -52,7 +52,7 @@ export const installHinges = (host: Host): void => {
     const a = h && c.atoms.find((q) => q.key === h.atom);
     if (!h || !a || !c.loose) return;
     // The atom's outer edge on the hinge's side, at its middle height, in world px.
-    const lx = a.lx + h.side * a.w / 2, ly = a.ly;
+    const lx = a.lx + (h.at ? h.at.x : h.side * a.w / 2), ly = a.ly + (h.at?.y ?? 0);
     const p = c.body.getPosition(), t = c.body.getAngle();
     pin(c, h.atom, h.strength, px(p.x) + lx * Math.cos(t) - ly * Math.sin(t), px(p.y) + lx * Math.sin(t) + ly * Math.cos(t));
   };

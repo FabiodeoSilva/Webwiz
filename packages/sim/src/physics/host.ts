@@ -202,7 +202,8 @@ export type Atom = { key: string; lx: number; ly: number; hx: number; hy: number
  * become a revolute joint when this compound comes off the page. `side` is which end of that atom
  * it holds (-1 its left edge, 1 its right); `strength` is that edge's share of the group's attachment.
  */
-export type PendingHinge = { atom: string; side: -1 | 1; strength: number };
+/** `at`: the pivot as an offset from the atom's centre, px (a frame's corner, P3 B3); absent, its outer edge on `side`. */
+export type PendingHinge = { atom: string; side: -1 | 1; strength: number; at?: { x: number; y: number } };
 export type Compound = { id: number; body: Body; atoms: Atom[]; loose: boolean; assembly: MatterAssembly; bonds: ResolvedBond[]; explicit: boolean; hinge?: PendingHinge };
 /** A loose compound hanging from the page by its last edge (B2): the joint, its static anchor, and what it holds. */
 /** `angle0`: the body's angle when it was first pinned, which a revolute hinge's limit (`limit`, rad either way) is measured from, across repins too. */

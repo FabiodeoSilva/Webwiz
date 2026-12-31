@@ -1,6 +1,6 @@
 // U2: bounded stable-key connectivity and an approximate deterministic
 // two-dimensional load model. No joints, DOM, timers or unbounded iteration.
-import { bondMass, bondAxialSpeed, groupAttachment, type MatterBond, type MatterBondEnd } from "./matter.js";
+import { bondMass, bondAxialSpeed, bondCrackCarry, groupAttachment, type MatterBond, type MatterBondEnd } from "./matter.js";
 
 export type GraphAtom = MatterBondEnd & { key: string; x: number; y: number; w: number; attached: boolean; group?: string };
 export type ResolvedBond = Readonly<{
@@ -110,12 +110,46 @@ export const planGraphImpact = (atoms: readonly GraphAtom[], bonds: readonly Res
     for (const {j,edge} of outgoing) {
       const b=atoms[j]!, origin=atoms[byKey.get(edge.a)!]!;
       const lever=Math.max(Math.abs((origin.x+edge.dx-at.x)*edge.nx+(origin.y+edge.dy-at.y)*edge.ny),edge.span/2);
-      if (share*lever > bondMoment(a,b,edge)) cuts.push(edge);
+      if (share*lever > bondMoment(a,b,edge)) {
+        cuts.push(edge);
+        // A brittle material's crack runs on (P3 B1, as on a rule's row): `crackCarry` of the
+        // load goes past the break. Without it the break ends the crack on this branch.
+        const carry=bondCrackCarry(a,b);
+        if (carry>0) pending[j]!+=share*carry;
+      }
       else pending[j]!+=share;
     }
   }
   const cutSet=new Set(cuts), surviving=bonds.filter((e) => !cutSet.has(e));
   return { attached, cracked, cuts, surviving, components: componentsOf(atoms,surviving), absorbed };
+};
+
+/**
+ * P3 B3, a frame's corners: a part that comes off where a bond to still-attached matter was cut,
+ * and whose ends both break to a hinge (`weldBreaksTo`), hangs from that bond's point, as a peeled
+ * word hangs from its last edge (P2 B2). Of such bonds, the one farthest from the blow. Its
+ * strength is the bond's own at its shortest lever. Null: none, so it falls free (glass).
+ */
+export const graphHinge = (atoms: readonly GraphAtom[], plan: { attached: readonly boolean[]; cuts: readonly ResolvedBond[]; components: readonly (readonly number[])[] }, at: { x: number; y: number }):
+    { atom: string; at: { x: number; y: number }; strength: number } | null => {
+  const byKey = new Map(atoms.map((q, i) => [q.key, i]));
+  const comp = new Map<number, number>();
+  plan.components.forEach((run, c) => { for (const i of run) comp.set(i, c); });
+  const held = plan.components.map((run) => run.some((i) => plan.attached[i]));
+  let best: { atom: string; at: { x: number; y: number }; strength: number; d: number } | null = null;
+  for (const e of plan.cuts) {
+    const ia = byKey.get(e.a)!, ib = byKey.get(e.b)!;
+    const ca = comp.get(ia)!, cb = comp.get(ib)!;
+    if (ca === cb || held[ca] === held[cb]) continue;
+    const a = atoms[ia]!, b = atoms[ib]!;
+    if (a.material.weldBreaksTo !== "hinge" || b.material.weldBreaksTo !== "hinge") continue;
+    const x = a.x + e.dx, y = a.y + e.dy;
+    const loose = held[ca] ? b : a;
+    const d = Math.hypot(x - at.x, y - at.y);
+    if (best && d <= best.d) continue;
+    best = { atom: loose.key, at: { x: x - loose.x, y: y - loose.y }, strength: bondMoment(a, b, e) / Math.max(e.span / 2, 1e-9), d };
+  }
+  return best && { atom: best.atom, at: best.at, strength: best.strength };
 };
 
 /** Assign an external contact to its nearest actual fixture (distance to box,

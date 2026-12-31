@@ -3,7 +3,7 @@
 import { type Body, type Contact, type Fixture } from "planck";
 import { closingSpeed, contactImpulse, impactPolicy, type ContactNormal } from "../contact.js";
 import { bondCrackCarry, cohesionStrength, groupAttachment, shatterThreshold } from "../matter.js";
-import { planGraphImpact } from "../matter-graph.js";
+import { graphHinge, planGraphImpact } from "../matter-graph.js";
 import { type Host, PREVIEW, ONE_WAY_TOLERANCE_PX, m, lerp, px, type Hit, MAX_HITS, HIT_REPEAT_STEPS, type PieceEvent, type StrikeRecord, type StrikeResult, type Geometry, type PropData, type AtomData, type PhysicsOptions, type FractureGate, type Pose, type Atom, type Compound, type Box2, type Prop } from "./host.js";
 
 /** How far a solid's top may sit above his feet and still be the floor he stands on, px (rounding, not a kerb). */
@@ -239,6 +239,10 @@ export const installContact = (host: Host, opts: PhysicsOptions): void => {
       if(off.length && !host.roomFor(off.length,off.flat().map((j)=>atoms[j]!))) return { loose:null,taken:total };
       atoms.forEach((a,i)=>a.attached=plan.attached[i]!);
       c.bonds = plan.surviving;
+      // A part that comes off at a hinge material's corner hangs from it (P3 B3).
+      delete c.hinge;
+      const hinge=graphHinge(host.graphAtoms(atoms),plan,{ x:at.x-px(origin.x), y:at.y-px(origin.y) });
+      if (hinge) c.hinge={ atom:hinge.atom, side:1, strength:hinge.strength, at:hinge.at };
       for(const key of plan.cracked) host.pieceEvents.push({kind:"cracked",atom:key});
       for(const e of plan.cuts) host.pieceEvents.push({kind:"cut",a:e.a,b:e.b});
       const mine=plan.components.findIndex((run)=>run.includes(k));
