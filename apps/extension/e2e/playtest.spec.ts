@@ -192,7 +192,7 @@ test("the private physics lab: one walk of sections, checks on the sky, the glas
   await page.locator(".itab[data-tab=look]").click();
   await row("cue").locator("button[data-value=fireflies]").click();
   await row("cue").locator(".dflt").click();
-  await row("cue").locator("button[data-value=all]").click(); // in use: back to what ships; the proposal stays
+  await row("cue").locator("button[data-value=liquid]").click(); // in use: back to what ships (the liquid, #303); the proposal stays
   await expect(row("cue").locator(".dflt")).toHaveAttribute("aria-pressed", "false");
   expect(new URL(page.url()).searchParams.get("defaults")).toBe("height:2.00,cue:fireflies");
   await row("boxes").locator("button[data-value=off]").click();
@@ -212,7 +212,7 @@ test("the private physics lab: one walk of sections, checks on the sky, the glas
   // The stats: flags, then the sections' own counters (freed, frame rate, the most at once), then the meter since this page opened.
   expect(text).toMatch(/\nStats\n {3}0 flags\n {3}pieces freed \d+ · lowest fps \d+ · worst frame \d+\.\d ms\n {3}most at once: \d+ bodies · \d+ asleep · most live words \d+ of 60/);
   expect(text).toMatch(/\n {3}meter since this page opened: \d+ bodies/);
-  expect(text).toContain("Proposed defaults\n   Height: 1.75 m → 2.00 m\n   Grab cue: All in one → Fireflies");
+  expect(text).toContain("Proposed defaults\n   Height: 1.75 m → 2.00 m\n   Grab cue: Iridescent liquid → Fireflies"); // the shipped cue is the liquid (#303)
   // The verdict and its reading, side by side, both at the height in use (2 m: 110 px a metre).
   expect(text).toMatch(/✓ A held jump rises 1\.02 m — rise \d\.\d\d m · suggests [✓✗]/); // at 2.00 m: 1.07 m smooth, 1.02 m as stepped
   expect(text).toContain("· He walks at 2.00 m/s, and runs at 2.64 m/s once D is held for 0.40 s (not tried) — top speed –");
@@ -570,7 +570,7 @@ test("the grab cue picker opens with a mouse click on the article, and the game 
   await page.mouse.click(130, 44); // the select, right of its label: opens its menu
   await page.keyboard.press("ArrowDown"); // the menu's next look; to the game it would be crouch
   await page.keyboard.press("Enter");
-  await expect.poll(cue).toBe("liquid");
+  await expect.poll(cue).toBe("all"); // the look after the liquid (CUE_STYLES)
 });
 
 test("the lab's speed test: each part of the scene off in turn, a verdict to copy, and everything back as it was", async ({ context, serviceWorker }) => {
