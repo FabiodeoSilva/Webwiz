@@ -113,21 +113,34 @@ export const installPlanes = (host: Host): void => {
     return true;
   };
   /**
-   * Where a release may enter Play (ruling 3): where it is if that is clear; else the nearest
-   * clear spot within one prop size along the throw, then upward, 1 px apart; else null (refused).
-   * The body is left where it was.
+   * Where a release may enter Play (ruling 3, amended 2026-12-31): where it is if that is clear;
+   * else the nearest clear spot, 1 px apart, along the throw (one prop size), then in front of him
+   * (his facing side), behind, down, and up last; else null (refused). The body is left where it was.
    */
-  host.releaseSpot = (prop: Prop, vx: number, vy: number): { x: number; y: number } | null => {
+  host.releaseSpot = (prop: Prop, vx: number, vy: number, facing: 1 | -1 = vx < 0 ? -1 : 1): { x: number; y: number } | null => {
     const at = prop.body.getPosition(), angle = prop.body.getAngle(), x0 = px(at.x), y0 = px(at.y);
     const try_ = (x: number, y: number): boolean => {
       prop.body.setTransform({ x: m(x), y: m(y) }, angle);
       return clearForRelease(prop);
     };
+    // Ruling 3 as amended (2026-12-31): where it is; a throw along the throw; then in front of
+    // him (his facing side), behind, down, and up last. Sideways it reaches one prop size, or
+    // past his torso plus 8 px, whichever is larger. Fixed order, nearest first in each.
     const size = Math.max(prop.w, prop.h), sp = Math.hypot(vx, vy);
-    let found: { x: number; y: number } | null = null;
-    if (try_(x0, y0)) found = { x: x0, y: y0 };
-    if (!found && sp > 0) for (let s = 1; s <= size && !found; s++) if (try_(x0 + vx / sp * s, y0 + vy / sp * s)) found = { x: x0 + vx / sp * s, y: y0 + vy / sp * s };
-    if (!found) for (let s = 1; s <= size && !found; s++) if (try_(x0, y0 - s)) found = { x: x0, y: y0 - s };
+    const torso = host.jay?.getFixtureList()?.getAABB(0);
+    const past = (side: 1 | -1): number => {
+      if (!torso) return 0;
+      const edge = px(side > 0 ? torso.upperBound.x : torso.lowerBound.x);
+      return Math.max(0, side * (edge - x0) + 8 + prop.w / 2);
+    };
+    const ways: [number, number, number][] = [];
+    if (sp > 0) ways.push([vx / sp, vy / sp, size]);
+    ways.push([facing, 0, Math.max(size, past(facing))], [-facing, 0, Math.max(size, past(-facing as 1 | -1))], [0, 1, size], [0, -1, size]);
+    let found: { x: number; y: number } | null = try_(x0, y0) ? { x: x0, y: y0 } : null;
+    for (const [dx, dy, reach] of ways) {
+      for (let s = 1; s <= reach && !found; s++) if (try_(x0 + dx * s, y0 + dy * s)) found = { x: x0 + dx * s, y: y0 + dy * s };
+      if (found) break;
+    }
     prop.body.setTransform(at, angle);
     return found;
   };
