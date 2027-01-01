@@ -1,0 +1,52 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Jay • Contours</title>
+<style>body{background:#101722;color:white;font:16px system-ui;margin:3vw auto;max-width:1050px;padding:0 14px}h1{letter-spacing:-1px}small{color:#8be4cb;letter-spacing:2px}nav,footer{display:flex;gap:12px;align-items:center;flex-wrap:wrap}button,select,label{font:inherit;padding:9px;color:white;background:#253448;border:0;border-radius:8px}button{cursor:pointer;background:#80edd1;color:#102432}main{display:flex;gap:10px;margin:18px 0}article{width:50%;background:#edf0ef;border-radius:16px;color:#273147;text-align:center;padding:12px 0}svg{display:block;width:100%;height:54vh}input{accent-color:#59c8aa;max-width:100%}#time{flex:1}</style>
+<small>WEBWIZ　 /　 CONTOURS 3.3</small><h1>Jay · Rig studio</h1>
+<nav><select id="view"><option>Profile<option>Quarter<option>Front<option>Back</select><select id="action"><option>Walk<option>Run<option>Idle<option>Rest</select><select id="hands"><option>Original hands</select><label><input type=checkbox id="bones"> Skeleton</label><label>Exaggeration <input type=range id="style" max=150 value=85></label></nav>
+<main></main><footer><button id="play">Pause</button><input id="time" type=range max=1000 value=0><button id="save">Save both SVGs</button><label>Motion Bridge JSON <input type=file id=clip accept=".json"></label></footer>
+<script>
+const files=ARTWORK
+RIGCODE
+const $=id=>document.getElementById(id)
+let motion,t=0,last=0,playing=true,rigs=[]
+function load(){
+ const main=document.querySelector('main');main.replaceChildren()
+ rigs=['Shirt','Coat'].map(s=>{
+  const box=document.createElement('article');main.append(box)
+  box.innerHTML=s+files[$('view').value+'-'+s]
+  const svg=box.querySelector('svg');svg.setAttribute('viewBox','-112 -60 800 1100')
+  const rig=bind(svg)
+  for(const e of svg.querySelectorAll('[data-option]'))if(e.dataset.slot?.endsWith('Hand')&&$('hands').selectedIndex)e.setAttribute('display',e.dataset.option===$('hands').value?'inline':'none')
+  return {...rig,svg}
+ })
+ draw()
+}
+function draw(){
+ const a=$('action').value
+ for(const r of rigs){
+  const p=a==="Imported"?fromBridge(motion.frames[Math.round(t*(motion.frames.length-1))],$("view").value):r.gait(t,a==='Run',+$('style').value/100,a==='Idle'||a==='Rest')
+  if(a==='Rest'){p.head=p.tip=p.lean=0;for(const s of sides)p[s].Arm=p[s].Hand=0}
+  r.drive(p)
+  r.svg.querySelector('.overlay')?.remove()
+  if($('bones').checked){
+   const g=document.createElementNS(r.svg.namespaceURI,'g');g.setAttribute('class','overlay')
+   const inv=r.svg.getScreenCTM().inverse()
+   for(const s of sides)for(const chain of [['Arm','Elbow','Hand'],['Hip','Knee','Foot']]){
+    const points=chain.map(k=>{let m=inv.multiply(r.get(s+k).getScreenCTM());return [m.e,m.f]})
+    g.innerHTML+='<polyline fill="none" stroke="'+(s==='right'?'#09899c':'#e95a33')+'" stroke-width="9" points="'+points.join(' ')+'"/>'+points.map(([x,y])=>'<circle cx="'+x+'" cy="'+y+'" r="10" fill="white" stroke="#16233a" stroke-width="4"/>').join('')
+   }
+   r.svg.append(g)
+  }
+ }
+}
+for(const v of ['relaxed','edge','open','point','fist','peace','thumbsUp','pinch','grip','flex'])$('hands').add(new Option(v,v))
+for(const id of ['view','hands','action','bones','style'])$(id).oninput=load
+$('play').onclick=()=>{$('play').textContent=(playing=!playing)?'Pause':'Play'}
+$('time').oninput=()=>{if(playing)$('play').click();t=$('time').value/1000;draw()}
+$('save').onclick=()=>{for(const r of rigs){const a=document.createElement('a');a.download=r.svg.dataset.rig+'.svg';a.href=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(r.svg)],{type:'image/svg+xml'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}}
+$("clip").onchange=async e=>{try{const data=JSON.parse(await e.target.files[0].text());if(data.schema!=="webwiz.poses.v1"||!data.frames.length||!Number.isFinite(data.duration)||!data.frames.every(f=>f.pose?.angles&&Number.isFinite(f.pose.y)&&sides.every(s=>["Hip","Ankle"].every(k=>Array.isArray(f.joints?.[k+(s==="right"?"N":"F")])))))throw Error();motion=data;if($("action").length===4)$("action").add(new Option("Imported"));$("action").value="Imported";t=0;draw()}catch{alert("Choose a Motion Bridge pose JSON file.")}}
+function tick(now){
+ if(playing&&last&&$('action').value!=='Rest'){t=(t+Math.min(now-last,70)/({Imported:Math.max(100,motion?.duration*1000),Walk:1060,Run:700,Idle:3000}[$('action').value]))%1;$('time').value=t*1000;draw()}
+ last=now;requestAnimationFrame(tick)
+}
+load();requestAnimationFrame(tick)
+</script>
