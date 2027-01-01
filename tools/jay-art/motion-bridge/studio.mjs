@@ -1,3 +1,4 @@
+import {bindContours} from './contours.mjs';
 import {links,readFBX,unpack} from './source.mjs';
 import {defaults,convert,soleSampler} from './project.mjs';
 import {ground,solve,rad,add,rotate,clamp} from '../rig-v6/rig.mjs';
@@ -5,6 +6,16 @@ import {mount,deform} from '../rig-v6/skin.mjs';
 import {gunzipSync,zipSync,strFromU8,strToU8} from 'three/addons/libs/fflate.module.js';
 const $=id=>document.getElementById(id),on=id=>$(id).checked;
 const skin=mount($('mesh'),artwork,parsePath),sole=soleSampler(skin.paths,deform);
+let adapter,fit,loopOffset=0;
+function dress(){
+ const outfit=$('outfit').value;
+ $('costumes').replaceChildren();
+ adapter=outfit==='legacy'?null:bindContours($('costumes'),contourArt[$('angle').value+'-'+outfit]);
+ $('angle').disabled=$('hands').disabled=!adapter;
+ adapter?.hand($('hands').value);
+}
+for(const item of ['relaxed','edge','open','point','fist','peace','thumbsUp','pinch','grip','flex'])$('hands').add(new Option(item,item));
+dress();
 const clips=JSON.parse(strFromU8(gunzipSync(Uint8Array.from(atob(archive),c=>c.charCodeAt(0)))));
 const mint='#75e1c6',amber='#ffbb62',ink='#17232f',white='#e6eff9';
 let compare=false,raf=0,current,clip,projection,index=0,mode='stick',orbit=36,playing=false,start=0,speed=1,busy=false;
@@ -91,7 +102,7 @@ function grid(perspective,x){
 function camera(deg,zoom,fitted=false){
  let min=227,max=227;
  if(settings.travel){
-  const xs=fitted?projection.poses.map(p=>solve(p).Pelvis.at[0]):projection.frames.map(f=>project({Hips:f.Hips},deg).Hips[0]);
+  const xs=fitted?(projection.contourXs??projection.poses.map(p=>solve(p).Pelvis.at[0])):projection.frames.map(f=>project({Hips:f.Hips},deg).Hips[0]);
   min=Math.min(...xs);max=Math.max(...xs);
  }
  const cx=(min+max)/2,z=Math.max(zoom,(max-min+(fitted?projection.rigSpan:1260))/1400);
@@ -100,6 +111,7 @@ function camera(deg,zoom,fitted=false){
 function draw(i){
  index=clamp(i,0,clip.frames.length-1);
  const f=projection.frames[index],pose=projection.poses[index],r=solve(pose);
+ const sk=adapter?adapter.joints(fit[index]):r;
  const src=project(f,orbit,true),raw=project(f,settings.yaw);
  if(projection.orbit!==orbit){
   projection.orbit=orbit;
@@ -108,24 +120,42 @@ function draw(i){
  const left=compare?projection.rigView:projection.camera,right=mode==='trace'?projection.flatView:projection.rigView;
  $('source').setAttribute('viewBox',left.box);
  $('target').setAttribute('viewBox',right.box);
- $('source').innerHTML=compare?grid(false,left.cx)+stick(r,on('overlay')):grid(true,left.cx)+trace(src,false,index,orbit);
+ if(!compare)$('source').innerHTML=grid(true,left.cx)+trace(src,false,index,orbit);
  $('orbit').textContent=compare?'Fitted pose':one(orbit)+'°';
- $('floor').innerHTML=grid(false,right.cx);
- $('mesh').style.display=mode==='costume'?'':'none';
- if(mode==='costume')skin.apply(r);
+ const q=fit?.[index],dressed=!!q&&mode==='costume';
+ $('mesh').style.display=mode==='costume'&&!q?'':'none';
+ $('costumes').style.display=dressed?'':'none';
+ let floorHtml=grid(false,right.cx);
+ if(dressed){
+  adapter.apply(q);
+  if(on('marks')){
+   const offset=(q.world-q.x+loopOffset)/adapter.unit;
+   floorHtml=poly([[right.cx-15000,ground],[right.cx+15000,ground]],'#7994a8',3);
+   for(let n=-10;n<=10;n++){
+    const z=right.cx+100*n-(offset%100);
+    floorHtml+=poly([[z,ground],[z,ground+19]],'#7390a6',3);
+   }
+   for(const [n,l] of q.legs.entries())if(l.locked){
+    const x=227+(q.x+adapter.hips[n]+l.dx-288)/adapter.unit;
+    floorHtml+=poly([[x-24,ground+6],[x+24,ground+6]],n?amber:mint,7);
+   }
+  }
+ }else if(mode==='costume')skin.apply(r);
+ $('floor').innerHTML=floorHtml;
+ if(compare)$('source').innerHTML=floorHtml+stick(sk,on('overlay'));
  let html='';
  if(on('ghost')&&index){
   const j=Math.max(0,index-3);
-  html='<g opacity=".22">'+(mode==='trace'?trace(project(projection.frames[j],settings.yaw),false,j):stick(solve(projection.poses[j])))+'</g>';
+  html='<g opacity=".22">'+(mode==='trace'?trace(project(projection.frames[j],settings.yaw),false,j):stick(adapter?adapter.joints(fit[j]):solve(projection.poses[j])))+'</g>';
  }
  const tags=on('overlay');
  if(mode==='trace')html+=trace(raw,tags);
- else if(mode==='stick'||tags)html+=stick(r,tags);
+ else if(mode==='stick'||tags)html+=stick(sk,tags);
  $('lines').innerHTML=html;
  $('time').textContent=(index+1)+' / '+clip.frames.length+'　'+(clip.duration*index/Math.max(1,clip.frames.length-1)).toFixed(2)+' s';
  $('track').value=index;
  const contacts=Object.keys(projection.locks[index]).map(k=>k==='N'?'near':'far');
- $('mode').textContent=mode!=='trace'&&contacts.length?'X lock · '+contacts.join(' + '):({trace:'Direct projection',stick:'V6 lengths',costume:'V6 skin'})[mode];
+ $('mode').textContent=mode!=='trace'&&contacts.length?'X lock · '+contacts.join(' + '):({trace:'Direct projection',stick:adapter?'Contours joints':'V6 lengths',costume:adapter?adapter.view+' · '+$('outfit').value:'V6 skin'})[mode];
 }
 function pause(){cancelAnimationFrame(raf);playing=false;$('play').textContent='Play'}
 function toggle(){
@@ -140,13 +170,17 @@ function tick(now){
  let t=(now-start)*speed/1000;
  if(t>=clip.duration){
   if(!on('loop')){pause();draw(clip.frames.length-1);return}
+  const count=Math.floor(t/clip.duration);
+  if(fit&&!settings.travel)loopOffset=(loopOffset+count*(fit.at(-1).world-fit[0].world))%(100*adapter.unit);
+  start+=count*clip.duration*1000/speed;
   t%=clip.duration;
  }
  const j=Math.round(t/clip.duration*(clip.frames.length-1));if(j!==index)draw(j);
  raf=requestAnimationFrame(tick);
 }
 function rebuild(){
- pause();projection=convert(clip,settings,sole);
+ pause();loopOffset=0;projection=convert(clip,settings,sole);
+ fit=adapter?.fit(projection,settings,sole,clip.fps);
  const {frames,scale,base}=projection;
  const highest=Math.max(...frames.map(f=>Math.max(...Object.values(f).map(v=>v[1]))));
  projection.srcZoom=Math.max(.83,((highest-base)*scale*1.58+182)/1260);
@@ -156,6 +190,12 @@ function rebuild(){
  const lateral=Math.max(...rigs.map(r=>Math.max(...['HatEnd','FingersN','FingersF','ToeN','ToeF','Skull'].map(k=>Math.abs(r[k].at[0]-r.Pelvis.at[0])))));
  projection.zoom=Math.max(.94,(ground-overhead+60)/1299,(lateral+158)/700);
  projection.rigSpan=Math.max(1260,2*(lateral+158));
+ if(fit){
+  const xs=fit.map(q=>227+q.x/adapter.unit);
+  projection.rigSpan=Math.max(1350,projection.rigSpan, ...fit.map(q=>Math.abs(q.tilt)>65?2010:Math.abs(q.tilt)>37?1550:1350));
+  projection.zoom=Math.max(.95,(1040-Math.min(...fit.map(q=>q.y)))/1120);
+  projection.contourXs=xs;
+ }else projection.contourXs=null;
  projection.flatView=camera(settings.yaw,projection.srcZoom);
  projection.rigView=camera(settings.yaw,projection.zoom,true);
  for(const [k,[,,,,unit]] of Object.entries(ch))$('val'+k).textContent=settings[k]+unit;
@@ -189,7 +229,7 @@ function list(){
  for(const {c,i} of hits){
   const b=document.createElement('button'),small=document.createElement('small');
   b.textContent=nameOf(c.name);small.textContent=c.pack.replace(/ Pack$/i,'')+' · '+c.duration.toFixed(2)+'s';
-  b.append(small);b.className=i===current?'active':'';b.onclick=()=>choose(i);$('clips').append(b);
+  b.append(small);b.className=i===current?'active':'';b.onclick=()=>{const resume=playing;choose(i);if(resume)toggle()};$('clips').append(b);
  }
  if(!hits.length)$('clips').textContent='No matching clips';
 }
@@ -212,7 +252,7 @@ function view(id,pair=false){
  $('source').style.cursor=pair?'default':'grab';
  $('source').setAttribute('aria-label',pair?'Fitted skeleton':'Orbitable 3D motion');
  $('leftTitle').textContent=pair?'01　Stick':'01　3D source';
- $('hint').textContent=pair?'V6 lengths':'Drag to orbit';
+ $('hint').textContent=pair?(adapter?'Contours joints':'V6 lengths'):'Drag to orbit';
  $('cam').hidden=pair;
  document.querySelector('.views').classList.toggle('pair',pair);
  draw(index);
@@ -247,16 +287,18 @@ function stem(){return (clip.pack+'-'+clip.name).replace(/[^a-zA-Z0-9_-]+/g,'-')
 function num(i){return String(i+1).padStart(4,'0')}
 function svgFrame(){
  const el=$('target').cloneNode(true);
- el.querySelector('#floor').remove();if(mode!=='costume')el.querySelector('#mesh').remove();
+ el.querySelector('#floor').remove();
+ if(mode!=='costume'||adapter)el.querySelector('#mesh').remove();
+ if(mode!=='costume'||!adapter)el.querySelector('#costumes').remove();
  el.setAttribute('width',700);el.setAttribute('height',750);el.removeAttribute('id');
  return new XMLSerializer().serializeToString(el);
 }
 $('svg').onclick=()=>download(svgFrame(),stem()+'-'+num(index)+'.svg','image/svg+xml');
 $('save').onclick=()=>{
- const data={schema:'webwiz.poses.v1',name:clip.name,pack:clip.pack,duration:clip.duration,fps:clip.fps,cyclic:projection.cyclic,settings,
+ const data={schema:'webwiz.poses.v1',art:adapter?{view:adapter.view,outfit:$('outfit').value,hands:$('hands').value}:null,name:clip.name,pack:clip.pack,duration:clip.duration,fps:clip.fps,cyclic:projection.cyclic,settings,
   coordinates:'SVG units, y down, angles clockwise local degrees',frames:projection.poses.map((pose,i)=>{
    const r=solve(pose);
-   return {locks:projection.locks[i],profileYaw:settings.yaw+projection.turns[i],t:clip.duration*i/Math.max(1,clip.frames.length-1),pose,trace:project(projection.frames[i],settings.yaw),joints:Object.fromEntries(Object.entries(r).map(([k,v])=>[k,v.at]))};
+   return {contours:fit?.[i],contourJoints:adapter?.joints(fit[i]),locks:projection.locks[i],profileYaw:settings.yaw+projection.turns[i],t:clip.duration*i/Math.max(1,clip.frames.length-1),pose,trace:project(projection.frames[i],settings.yaw),joints:Object.fromEntries(Object.entries(r).map(([k,v])=>[k,v.at]))};
   })};
  download(JSON.stringify(data,(_,v)=>typeof v==='number'?Math.round(v*1e5)/1e5:v),stem()+'.json','application/json');
 };
@@ -308,5 +350,14 @@ $('files').onchange=e=>{ingest(Array.from(e.target.files));e.target.value=''};
 document.ondragover=e=>{e.preventDefault();document.body.classList.add('drop')};
 document.ondragleave=()=>document.body.classList.remove('drop');
 document.ondrop=e=>{e.preventDefault();document.body.classList.remove('drop');ingest([...e.dataTransfer.files])};
+for(const id of ['outfit','angle'])$(id).onchange=()=>{
+ const resume=playing;dress();rebuild();view('costume',compare);
+ if(resume)toggle();
+};
+$('hands').onchange=()=>{adapter?.hand($('hands').value);draw(index)};
+$('marks').onchange=()=>draw(index);
 packs();choose(Math.max(0,clips.findIndex(c=>c.pack==='Male Locomotion Pack'&&c.name==='walking')));
 status(clips.length+' clips · Stored locally in this file');
+
+
+view('costume');toggle();

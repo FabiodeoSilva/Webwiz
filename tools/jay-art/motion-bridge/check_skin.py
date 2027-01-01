@@ -6,34 +6,50 @@ from playwright.sync_api import sync_playwright
 parser = argparse.ArgumentParser(description="Inspect every Jay SVG frame in the local motion library.")
 parser.add_argument("page", type=Path)
 parser.add_argument("--chromium", type=Path)
+parser.add_argument("--outfit", choices=["Coat", "Shirt", "legacy"], default="Coat")
+parser.add_argument("--view", choices=["Profile", "Quarter", "Front", "Back"], default="Profile")
 args = parser.parse_args()
 errors = []
 count = 0
 locked = 0
 
 # Use browser path bounds, independent of the rig's analytic sole sampler.
-# getBBox excludes stroke width. This measures the fill, including curved toes.
+# Legacy paths are in stage coordinates. Contours paths are foot-local.
 sample = """i => {
   document.querySelectorAll('#clips button')[i].click();
   const $ = id => document.getElementById(id);
   const track = $('track'), view = $('target').viewBox.baseVal;
-  const shoes = {near: $('shoe-base-near'), far: $('shoe-base-far')};
+  const legacy = $('outfit').value==='legacy';
+  const findShoe = id => $('costumes').querySelector('#'+id+'Foot').querySelectorAll('path')[1];
+  const shoes = legacy ? {near: $('shoe-base-near'), far: $('shoe-base-far')} :
+      {near: findShoe('right'), far: findShoe('left')};
+  const ink = legacy ? {} : Object.fromEntries(Object.entries(shoes).map(([key,path])=>{
+    const len=path.getTotalLength();
+    return [key,Array.from({length:514},(_,i)=>path.getPointAtLength(i*len/513))];
+  }));
   const result = {frames: 0, contacts: 0, issues: []};
   for (let j=0; j<=Number(track.max); j++){
     track.value = j;
     track.dispatchEvent(new Event('input'));
-    const b = $('jay').getBBox();
+    const b = $(legacy?'jay':'costumes').getBBox();
     const pad = Math.min(b.x-view.x, b.y-view.y,
         view.x+view.width-b.x-b.width, view.y+view.height-b.y-b.height);
     const check = (condition, message) => {
       if (!condition) result.issues.push([$('title').textContent, j+1, message]);
     };
     check(b.width>0 && b.height>0 && pad>=0, 'empty or cropped');
-    check(b.y+b.height <= 1167, 'below floor');
+    if(legacy)check(b.y+b.height <= 1167, 'below floor');
     for (const [side,shoe] of Object.entries(shoes)){
+      const bounds=shoe.getBBox();
+      let bottom=bounds.y+bounds.height;
+      if(!legacy){
+        const m=$('target').getScreenCTM().inverse().multiply(shoe.getScreenCTM());
+        const pen=Number(shoe.getAttribute('stroke-width'))/2;
+        bottom=Math.max(...ink[side].map(p=>m.b*p.x+m.d*p.y))+m.f+pen*Math.hypot(m.b,m.d);
+        check(bottom<=1166.1,side+' shoe below floor');
+      }
       if (!$('mode').textContent.includes(side)) continue;
-      const bounds = shoe.getBBox();
-      check(Math.abs(bounds.y+bounds.height-1166)<=1, side+' lock above floor');
+      check(Math.abs(bottom-1166)<=(legacy?1:.1), side+' lock off floor');
       result.contacts++;
     }
     result.frames++;
@@ -45,6 +61,9 @@ with sync_playwright() as pw:
     page = browser.new_page(viewport={"width": 1440, "height": 930})
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto(args.page.resolve().as_uri())
+    page.evaluate("()=>{if(document.querySelector('#play').textContent==='Pause') document.querySelector('#play').click()}")
+    page.select_option("#angle", args.view)
+    page.select_option("#outfit", args.outfit)
     page.click("#costume")
     clips = page.locator("#clips button").count()
     for i in range(clips):
