@@ -26,7 +26,7 @@ export function flexion(a,b,c){
 
 // Find low, nearly stationary feet in source world space. Never anchor the
 // backwards-moving foot of a treadmill clip to a fixed screen coordinate.
-export function plant(poses,m,cfg,side,fps){
+export function plant(poses,m,cfg,side,fps,cyclic=false){
  const {frames,first,base,scale}=m;
  const locks=frames.map(()=>({}));
  if(!cfg.plant||!cfg.grounding)return locks;
@@ -54,6 +54,17 @@ export function plant(poses,m,cfg,side,fps){
    const anchor=xs[Math.floor(xs.length/2)];
    if(xs.at(-1)-xs[0]>24)continue;
    for(let i=start;i<end;i++)correction[i]={anchor,dx:anchor-sample[i].x};
+  }
+  // The head and tail of a continuous support phase share a single
+  // anchor even if the two partial medians differ. Shift the whole tail,
+  // before the IK pass, rather than teleporting the duplicate endpoint.
+  if(cyclic&&correction[0]&&correction.at(-1)){
+   const tail=correction.at(-1).anchor;
+   const target=correction[0].anchor+roots.at(-1);
+   for(let i=poses.length-1;i>0&&correction[i]?.anchor===tail;i--){
+    if(tail===correction[0].anchor)break;
+    correction[i]={anchor:target,dx:target-sample[i].x};
+   }
   }
   poses.forEach((p,i)=>{
    let dx=correction[i]?.dx,weight=1;
@@ -192,3 +203,4 @@ export function support(poses,m,locks,cfg,sole,indexAt,fps){
   }
  });
 }
+

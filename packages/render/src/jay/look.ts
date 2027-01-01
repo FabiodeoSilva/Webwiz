@@ -221,9 +221,10 @@ const CLOTH: Record<string, [number, number]> = {
   drop: [0.7, 1.2], crouch: [0.2, 0.5], crouchwalk: [0.8, 1.1], slide: [1, 1.8], throw: [0.7, 1.4], kick: [0.85, 1.8],
 };
 
+type Slopes = Readonly<Record<Side, number>>;
 export type JayLook = {
   /** Poses him: the skeleton, the way he faces, the motion (for the cloth), seconds since the last draw. */
-  draw(pose: Pose, facing: -1 | 1, motion: string, dt: number, grip?: { x: number; y: number; progress: number; nearOnly?: boolean }, kick?: { x: number; y: number; progress: number; spark?: boolean }): void;
+  draw(pose: Pose, facing: -1 | 1, motion: string, dt: number, grip?: { x: number; y: number; progress: number; nearOnly?: boolean }, kick?: { x: number; y: number; progress: number; spark?: boolean }, slopes?: Slopes): void;
   /** Places him in a w × h box: the feet on the middle of its bottom, moved by `offset` (px). */
   place(w: number, h: number, offset?: { x: number; y: number }): void;
   readonly el: HTMLCanvasElement;
@@ -351,8 +352,7 @@ const makeFollow = (settings: FollowSettings) => {
   const state = { active:false, tip:0, brim:0, hair:0, hem:0, lift:0, badge:0,
     near:0, far:0, handL:0, handR:0, blink:0, gaze:0 };
   let facing = 0, clock = 0, prevY = 0, prevAngle = 0, prevL = 0, prevR = 0;
-  const update = (m: Measure, dt: number, dir: number, walking: boolean) => {
-    if (!walking) { state.active = false; return; }
+  const update = (m: Measure, dt: number, dir: number) => {
     const reset = !state.active;
     const turn = !reset && facing !== dir ? 1 : 0;
     state.active = true;
@@ -371,7 +371,7 @@ const makeFollow = (settings: FollowSettings) => {
     state.tip = enable(settings.tip)*tip(-20*pitch + 22*down - 12*separation,dt,reset);
     state.hair = enable(settings.hair)*hair(-7*pitch + 17*down,dt,reset);
     state.hem = enable(settings.hem)*hem(-10 - 20*pitch + 16*separation,dt,reset);
-    state.lift = enable(settings.hem)*lift(126*pressure - 17*down,dt,reset);
+    state.lift = enable(settings.hem)*lift(115*clamp(pressure,0,.55) - 17*down,dt,reset);
     state.badge = enable(settings.badge)*badge(5*pitch + 9*separation - 3*down,dt,reset);
     state.near = enable(settings.cuffs)*near(-6*left,dt,reset);
     state.far = enable(settings.cuffs)*far(-6*right,dt,reset);
@@ -642,8 +642,8 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, setting
   // Legs: drawn fresh each frame from the IK joints, in his own paints.
   const topStyle: Style = { ...BASE, ...top.style };
   const legStyle = (over: Partial<Style>): Style => ({ ...topStyle, ...over });
-  const drawLeg = (near: boolean, hip: Pt, f: Measure["foot"]["l"], rf: Measure["foot"]["l"], walking: boolean, pose: Pose) => {
-    const fac = near ? 1 : 0.88;
+  const drawLeg = (near: boolean, hip: Pt, f: Measure["foot"]["l"], rf: Measure["foot"]["l"], walking: boolean, pose: Pose, slope: number) => {
+    const fac = 1;
     const shade = near ? 0 : 0.12;
     const angle = (f.pitch - (walking ? 0.45 : rf.pitch)) * DEG;
     const flex = clamp(-(f.pitch - f.toe - (rf.pitch - rf.toe)) * DEG, -45, 15);
@@ -652,16 +652,30 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, setting
       return rot2(mul2(around(p, [54, 51], flex * wt), fac), angle);
     };
     let maxY = -Infinity;
-    for (const s of FOOT) for (const q of s.p) maxY = Math.max(maxY, local(q)[1]);
+    // A Bezier control point need not lie on the sole. Sample the
+    // drawn curve after the hinge warp to avoid hovering on toe-off.
+    let a = 0;
+    for (const seg of FOOT) {
+      if (seg.c === "M") a = local(seg.p[0]!)[1];
+      if (seg.c !== "C") continue;
+      const b = local(seg.p[0]!)[1], c = local(seg.p[1]!)[1], end = local(seg.p[2]!)[1];
+      maxY = Math.max(maxY, a, end);
+      if (Math.max(b, c) > maxY) for (let j = 1; j < 24; j++) {
+        const t = j / 24, u = 1 - t;
+        maxY = Math.max(maxY, u*u*u*a + 3*u*u*t*b + 3*u*t*t*c + t*t*t*end);
+      }
+      a = end;
+    }
     const contact = jayFootContact(f.ballZ, f.low, JAY_ANCHOR.x - top.at[0]);
-    const ankle: Pt = [contact[0] - local([54, walking ? 68 : 51])[0], contact[1] - maxY];
+    const grade = Math.atan(slope) * DEG;
+    const ankle = around([contact[0] - local([54, walking ? 68 : 51])[0], contact[1] - maxY], contact, grade);
     // Retain the projected knee's longitudinal and lateral position in
     // the hip-to-ankle frame. The shoe has a different pivot from the rig.
     const legSide = near ? "l" : "r";
     const knee = walking ? projectKnee(hip, ankle, pose, legSide) : solveKnee(hip, ankle);
     const calfLen = Math.hypot(...sub2(ankle, knee));
-    const topAt = mix2(knee, ankle, 1 - Math.min((near ? 62 : 55) / calfLen, 0.8));
-    const [wH, wK, wS] = near ? [29, 26, 27] : [23, 21, 22];
+    const topAt = mix2(knee, ankle, 1 - Math.min(62 / calfLen, 0.8));
+    const [wH, wK, wS] = [29, 26, 27];
     const n1 = normal2(hip, knee);
     const n2 = normal2(knee, ankle);
     const nk = norm2(add2(n1, n2));
@@ -687,7 +701,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, setting
       }
     }
     shape(hairs.segs, legStyle({ fill: null, stroke: near ? "#a06943" : "#845231", width: near ? 3.8 : 3.2, cap: "round" }), { warp: ident, shade: 0 });
-    const w = (q: Pt): Pt => add2(ankle, local(q));
+    const w = (q: Pt): Pt => add2(ankle, rot2(local(q), grade));
     const first = FOOT[0]?.p[0] ?? [0, 0];
     const last = FOOT[FOOT.length - 1];
     const left = w(first);
@@ -696,7 +710,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, setting
     const src = mix2(sr, right, 0.57);
     const sock = pathOf().M(sl).Q(slc, left).path(FOOT.slice(1), w).Q(src, sr).Z().segs;
     parts.push(near ? "footNear" : "footFar");
-    shape(sock, legStyle({ fill: "url(#sock)", width: near ? 8.2 : 7.4 }), pass);
+    shape(sock, legStyle({ fill: "url(#sock)", width: 8.2 }), pass);
     ctx.save();
     trace(sock, ident);
     ctx.clip();
@@ -742,7 +756,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, setting
   let faced: -1 | 1 | 0 = 0;
   let dpr = 0;
   let drawn: { head: number; lean: number } | null = null;
-  const paintFrame = (pose: Pose, facing: -1 | 1, motion: string, dt: number, grip?: Parameters<JayLook["draw"]>[4], kick?: Parameters<JayLook["draw"]>[5] ): void => {
+  const paintFrame = (pose: Pose, facing: -1 | 1, motion: string, dt: number, grip?: Parameters<JayLook["draw"]>[4], kick?: Parameters<JayLook["draw"]>[5], slopes?: Slopes): void => {
     {
       const ratio = Math.min(4, Math.max(1, win.devicePixelRatio || 1));
       if (ratio !== dpr) {
@@ -765,7 +779,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, setting
         const foot = m.foot[s];
         foot.low -= heelLength * Math.sin(Math.max(0, -foot.toe));
       }
-      if (!picking && (dt > 0 || !fx.active || motion !== "walk")) follow.update(m,dt,facing,motion==="walk");
+      if (!picking && (dt > 0 || !fx.active || motion !== "walk")) follow.update(m,dt,facing);
       const hipX = (m.pelvis[0] - r.pelvis[0]) * scale;
       const bob = -(m.pelvis[1] - r.pelvis[1]) * scale;
       const lean = soft(wrap(m.spine - r.spine) * DEG, 15, 0.4);
@@ -803,8 +817,8 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, setting
       ctx.setTransform(s, 0, 0, s, -VIEW.x * s, -VIEW.y * s);
       ctx.translate(top.at[0], top.at[1]);
       const walking = motion === "walk";
-      drawLeg(false, [(walking ? 256 : 241) + hipX, 850 + bob], m.foot.r, r.foot.r, walking, pose);
-      drawLeg(true, [(walking ? 232 : 205) + hipX, 843 + bob], m.foot.l, r.foot.l, walking, pose);
+      drawLeg(false, [(walking ? 256 : 241) + hipX, 850 + bob], m.foot.r, r.foot.r, walking, pose, slopes?.r ?? 0);
+      drawLeg(true, [(walking ? 232 : 205) + hipX, 843 + bob], m.foot.l, r.foot.l, walking, pose, slopes?.l ?? 0);
       ctx.translate(hipX, bob);
       rotAbout(lean, 223, 843);
       const base: Pass = { warp: ident, shade: 0, style: topStyle };
@@ -813,7 +827,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, setting
         const [rup, rel] = r.arm[side];
         // Arm angles are measured in world space. The robe parent has
         // already rotated, so remove that rotation once for the sleeves.
-        return [-wrap(up - rup) * DEG - (walking ? lean : 0), -wrap(el - rel) * DEG];
+        return [-wrap(up - rup) * DEG - lean, -wrap(el - rel) * DEG];
       };
       // The far sleeve first, darker and behind the robe; then the rest in the art's order.
       const localGrip = grip ? around(
@@ -854,7 +868,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, setting
       }
     }
   };
-  let lastDraw: { pose: Pose; facing: -1 | 1; motion: string; grip: Parameters<JayLook["draw"]>[4]; kick: Parameters<JayLook["draw"]>[5] } | null = null;
+  let lastDraw: { pose: Pose; facing: -1 | 1; motion: string; grip: Parameters<JayLook["draw"]>[4]; kick: Parameters<JayLook["draw"]>[5]; slopes: Slopes | undefined } | null = null;
   return {
     el: canvas,
     place(w, h, offset = { x: 0, y: 0 }) {
@@ -864,9 +878,9 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, setting
       canvas.style.left = `${f1(w / 2 + offset.x - (JAY_ANCHOR.x - VIEW.x) * JAY_PX_PER_UNIT)}px`;
       canvas.style.top = `${f1(h + offset.y - (JAY_ANCHOR.y - VIEW.y) * JAY_PX_PER_UNIT)}px`;
     },
-    draw(pose, facing, motion, dt, grip, kick) {
-      lastDraw = { pose, facing, motion, grip, kick };
-      paintFrame(pose, facing, motion, dt, grip, kick);
+    draw(pose, facing, motion, dt, grip, kick, slopes) {
+      lastDraw = { pose, facing, motion, grip, kick, slopes };
+      paintFrame(pose, facing, motion, dt, grip, kick, slopes);
     },
     angles: () => drawn,
     partAt(clientX, clientY) {
@@ -878,7 +892,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, setting
       const v = (clientY - box.top) / box.height;
       const px = Math.min(canvas.width - 1, Math.floor(u * canvas.width));
       const py = Math.min(canvas.height - 1, Math.floor(v * canvas.height));
-      const { pose, facing, motion, grip, kick } = lastDraw;
+      const { pose, facing, motion, grip, kick, slopes } = lastDraw;
       if (!pick) pick = doc.createElement("canvas").getContext("2d", { willReadFrequently: true });
       if (!pick) return null;
       if (pick.canvas.width !== canvas.width || pick.canvas.height !== canvas.height) { pick.canvas.width = canvas.width; pick.canvas.height = canvas.height; }
@@ -886,7 +900,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, setting
       ctx = pick;
       let found: JayPart | null = null;
       try {
-        paintFrame(pose, facing, motion, 0, grip, kick);
+        paintFrame(pose, facing, motion, 0, grip, kick, slopes);
         // The nearest solid pixel within 2 px: an edge is a blend of two colours, or of one and nothing.
         const data = pick.getImageData(Math.max(0, px - 2), Math.max(0, py - 2), 5, 5).data;
         let best = Infinity;

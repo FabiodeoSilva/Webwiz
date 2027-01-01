@@ -1,4 +1,5 @@
-import {bindContours} from './contours.mjs';
+import {initStage} from './stage.mjs';
+import {wardrobe} from './contours.mjs';
 import {links,readFBX,unpack} from './source.mjs';
 import {defaults,convert,soleSampler} from './project.mjs';
 import {ground,solve,rad,add,rotate,clamp} from '../rig-v6/rig.mjs';
@@ -10,7 +11,7 @@ let adapter,fit,loopOffset=0;
 function dress(){
  const outfit=$('outfit').value;
  $('costumes').replaceChildren();
- adapter=outfit==='legacy'?null:bindContours($('costumes'),contourArt[$('angle').value+'-'+outfit]);
+ adapter=outfit==='legacy'?null:wardrobe($('costumes'),contourArt,performanceArt,$('angle').value,outfit,rearArt);
  $('angle').disabled=$('hands').disabled=!adapter;
  adapter?.hand($('hands').value);
 }
@@ -136,7 +137,7 @@ function draw(i){
     floorHtml+=poly([[z,ground],[z,ground+19]],'#7390a6',3);
    }
    for(const [n,l] of q.legs.entries())if(l.locked){
-    const x=227+(q.x+adapter.hips[n]+l.dx-288)/adapter.unit;
+    const x=227+(q.x+adapter.hips(q)[n]+l.dx-288)/adapter.unit;
     floorHtml+=poly([[x-24,ground+6],[x+24,ground+6]],n?amber:mint,7);
    }
   }
@@ -155,7 +156,7 @@ function draw(i){
  $('time').textContent=(index+1)+' / '+clip.frames.length+'　'+(clip.duration*index/Math.max(1,clip.frames.length-1)).toFixed(2)+' s';
  $('track').value=index;
  const contacts=Object.keys(projection.locks[index]).map(k=>k==='N'?'near':'far');
- $('mode').textContent=mode!=='trace'&&contacts.length?'X lock · '+contacts.join(' + '):({trace:'Direct projection',stick:adapter?'Contours joints':'V6 lengths',costume:adapter?adapter.view+' · '+$('outfit').value:'V6 skin'})[mode];
+ $('mode').textContent=mode!=='trace'&&contacts.length?'X lock · '+contacts.join(' + '):({trace:'Direct projection',stick:adapter?'Contours joints':'V6 lengths',costume:adapter?q.view+' · '+$('outfit').value:'V6 skin'})[mode];
 }
 function pause(){cancelAnimationFrame(raf);playing=false;$('play').textContent='Play'}
 function toggle(){
@@ -180,7 +181,7 @@ function tick(now){
 }
 function rebuild(){
  pause();loopOffset=0;projection=convert(clip,settings,sole);
- fit=adapter?.fit(projection,settings,sole,clip.fps);
+ fit=adapter?.fit(projection,settings,sole,clip);
  const {frames,scale,base}=projection;
  const highest=Math.max(...frames.map(f=>Math.max(...Object.values(f).map(v=>v[1]))));
  projection.srcZoom=Math.max(.83,((highest-base)*scale*1.58+182)/1260);
@@ -217,6 +218,8 @@ function choose(i){
  $('track').max=clip.frames.length-1;$('play').disabled=clip.frames.length===1;
  $('notice').textContent=/strafe|turn|arc|side/i.test(clip.name)?'Sideways motion · try rotating the projection.':'';
  rebuild();list();
+ $('loop').checked=projection.cyclic;
+ if(adapter?.view==='Auto'&&/turn/i.test(clip.name))$('notice').textContent='Auto view · drawings follow the hip turn.';
  const active=$('clips').querySelector('.active');
  if(active){
   const y=active.getBoundingClientRect().top-$('clips').getBoundingClientRect().top;
@@ -275,7 +278,7 @@ $('source').onpointerdown=e=>{if(compare)return;drag=[e.clientX,orbit];$('source
 $('source').onpointermove=e=>{if(drag){orbit=(drag[1]+(e.clientX-drag[0])*.55)%360;draw(index)}};
 $('source').onpointerup=$('source').onpointercancel=()=>drag=null;
 document.onkeydown=e=>{
- if(busy||$('guide').open||/INPUT|SELECT/.test(e.target.tagName)||(e.key===' '&&e.target.tagName==='BUTTON'))return;
+ if(busy||$('stage').open||$('guide').open||/INPUT|SELECT/.test(e.target.tagName)||(e.key===' '&&e.target.tagName==='BUTTON'))return;
  const action={ArrowLeft:'prev',ArrowRight:'next',' ':'play'}[e.key];if(action){e.preventDefault();$(action).click()}
 };
 $('help').onclick=()=>$('guide').showModal();
@@ -360,4 +363,6 @@ packs();choose(Math.max(0,clips.findIndex(c=>c.pack==='Male Locomotion Pack'&&c.
 status(clips.length+' clips · Stored locally in this file');
 
 
+let resumeStage;
+initStage(artwork,()=>{resumeStage=playing;pause()},()=>{if(resumeStage&&!playing)toggle()});
 view('costume');toggle();

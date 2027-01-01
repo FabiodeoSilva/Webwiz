@@ -163,7 +163,7 @@ const grip = (p: Pose, y: number, z: number, sides: readonly Side[] = ["l", "r"]
   for (const s of sides) arm(p, s, y, z, 1, p[`upperarm_${s}`][0]);
 };
 type Plant = { side: Side; y: number; z: number };
-const plant = (p: Pose, targets: readonly Plant[]): void => {
+export const pinFeet = (p: Pose, targets: readonly Plant[]): void => {
   const list = targets.map((t): Reach => {
     const [a, b, c, d] = legNames(t.side) as [LegJoint, LegJoint, LegJoint, LegJoint];
     const l = len(p[c], p[d]);
@@ -431,7 +431,7 @@ export const makeMovement = (rig: Rig) => {
     switch (kind) {
       case "compress": return set(0.68, -0.1, 0.21, [[0.95, -0.25], [0.9, -0.4]], [[0.12, 0.32, 1, 0.5], [0.12, -0.3, 1, 0.48]]);
       case "launch": return set(0.96, -0.08, 0.12, [[1.68, 0.5], [1.6, -0.19]], [[0.12, -0.33, 1, 0.85], [0.31, 0.32, 1, 0.75]]);
-      case "apex": return set(0.94, -0.03, 0.19, [[1.35, 0.57], [1.42, -0.4]], [[0.6, 0.43, 1, 0.85], [0.38, -0.27, 1, 0.7]]);
+      case "apex": return set(0.94, -0.03, 0.19, [[1.2, -0.48], [1.53, 0.48]], [[0.64, 0.48, 1, 0.72], [0.34, -0.32, 1, 0.92]]);
       case "fall": return set(0.94, -0.06, -0.08, [[1.35, 0.43], [1.35, -0.37]], [[0.1, 0.27, 1, 0.45], [0.15, -0.13, 1, 0.72]]);
       case "impact": return set(0.56, -0.08, 0.31, [[0.94, 0.53], [0.87, -0.31]], [[0.12, 0.31, 1, 0.48], [0.12, -0.28, 1, 0.48]]);
       case "coil": return set(0.95, -0.08, -0.2, [[1.49, -0.35], [1.4, 0.47]], [[0.67, 0.37, 1, 1.1], [0.62, -0.05, 1, 1.0]]);
@@ -463,6 +463,9 @@ export const makeMovement = (rig: Rig) => {
       case "idle": {
         // A sleepy, friendly wizard: a brief one-sided "really?" hand gesture.
         p = I();
+        const breath = Math.sin(t * TAU / 3.1);
+        leanUpper(p, 0.026 * breath * strength);
+        tiltHead(p, -0.04 * Math.sin(t * TAU / 3.1 - 0.55) * strength);
         const f = smooth((u - 0.25) / 0.12) * smooth((0.83 - u) / 0.17) * strength;
         if (f > 0) {
           arm(p, "l", 1.15 + 0.16 * Math.sin(Math.PI * u), 0.38, f, 0.15);
@@ -574,8 +577,18 @@ export const makeMovement = (rig: Rig) => {
         }
       }
     }
-    if (targets.length) plant(p, targets);
+    if (targets.length) pinFeet(p, targets);
     for (const t of swings) exactFoot(p, t.side, t.y, t.z);
+    if (name === "run" || name === "sprint") {
+      for (const side of ["l", "r"] as const) {
+        if (contactWindow(name, side, u)) continue;
+        // Lift a trailing heel only after release, fade before touchdown.
+        const h = footHeight(p, side);
+        const trail = smooth((p.pelvis[2] - p[`foot_${side}`][2] + 0.1) / 0.44);
+        const lift = (name === "sprint" ? 0.165 : 0.105) * trail * smooth(h / 0.14);
+        shiftFoot(p, side, lift, -0.28 * lift);
+      }
+    }
     clearFloor(p);
     return p;
   };
@@ -607,11 +620,11 @@ export const makeMovement = (rig: Rig) => {
         }
         if (u > 0.39) {
           const k = smooth((u - 0.39) / 0.17);
-          plant(p, [{ side: "l", y: lerp(footHeight(p, "l"), y, k), z: lerp(p.ball_l[2], z + 0.19, k) }]);
+          pinFeet(p, [{ side: "l", y: lerp(footHeight(p, "l"), y, k), z: lerp(p.ball_l[2], z + 0.19, k) }]);
         }
         if (u > 0.76) {
           const k = smooth((u - 0.76) / 0.14);
-          plant(p, [{ side: "r", y: lerp(footHeight(p, "r"), y, k), z: lerp(p.ball_r[2], z + 0.4, k) }, { side: "l", y, z: z + 0.19 }]);
+          pinFeet(p, [{ side: "r", y: lerp(footHeight(p, "r"), y, k), z: lerp(p.ball_r[2], z + 0.4, k) }, { side: "l", y, z: z + 0.19 }]);
         }
       }
       return p;
@@ -619,7 +632,7 @@ export const makeMovement = (rig: Rig) => {
     if (w.ground) {
       const support = (["l", "r"] as const).filter((k) => footHeight(p, k) < 0.09);
       if (!support.length) support.push(footHeight(p, "l") < footHeight(p, "r") ? "l" : "r");
-      plant(p, support.map((side) => ({ side, y: 0, z: p[`ball_${side}`][2] })));
+      pinFeet(p, support.map((side) => ({ side, y: 0, z: p[`ball_${side}`][2] })));
     }
     clearFloor(p, Math.min(0, w.ground ? 0 : (w.floorBelow ?? -Infinity)));
     return p;

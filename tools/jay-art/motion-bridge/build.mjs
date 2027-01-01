@@ -17,6 +17,6 @@ for(const view of ['Profile','Front','Quarter','Back'])for(const suit of ['Coat'
  const name=view+'-'+suit;
  contours[name]=text('../contours/Rigs/'+name+'.svg');
 }
-const contents='const contourArt='+JSON.stringify(contours)+',artwork='+JSON.stringify(art)+',archive="'+archive+'";\n'+output.outputFiles[0].text;
+const contents='const rearArt='+JSON.stringify(text('rear-quarter.svg'))+',performanceArt='+JSON.stringify(text('performance.svg'))+',contourArt='+JSON.stringify(contours)+',artwork='+JSON.stringify(art)+',archive="'+archive+'";\n'+output.outputFiles[0].text;
 write(process.argv.find(s=>s.endsWith('.html'))||'Jay-Motion-Bridge.html',text('studio.html').replace('/*CODE*/',()=>contents.replace(/<\/script/gi,'<\\/script')).replace('<!--LICENSE-->',()=>'<!--'+lic+'-->'));
 

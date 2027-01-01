@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'">
-<title>Webwiz  /  Motion Bridge</title>
+<title>Webwiz  /  Motion Bridge 4</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#10161e;color:#edf1f5;font:14px system-ui,sans-serif;--mint:#75e1c6;--gold:#ffbb62;--line:#303944;color-scheme:dark}header,footer,.row,.tabs,.top{display:flex;align-items:center;gap:10px}header{padding:15px 24px;border-bottom:1px solid var(--line);background:#151d27}header svg{width:34px;height:34px}strong{font-size:20px;letter-spacing:-.7px}header span,.meta,small{color:#a4b4c7;font:12px ui-monospace,monospace}header span{font-size:11px;letter-spacing:2px}button,input,select{font:inherit;accent-color:var(--mint)}button,input[type=search],select{border:1px solid #354150;color:#e0e9f2;background:#1e2834;padding:9px 12px;border-radius:7px;min-width:0}button,select,input[type=range]{cursor:pointer}button:hover,button:focus-visible{border-color:var(--mint)}button.active,.primary{background:var(--mint);color:#112832;border-color:transparent;font-weight:650}button:disabled{opacity:.45;cursor:default}main{display:grid;grid-template-columns:262px minmax(0,1fr);min-height:calc(100dvh - 70px)}
 aside{border-right:1px solid var(--line);background:#131b25;padding:18px 14px;display:flex;flex-direction:column;gap:10px;height:calc(100dvh - 70px);position:sticky;top:0}
@@ -12,16 +12,22 @@ h2,.tag{color:#9eb0c6;font:600 11px ui-monospace,monospace;letter-spacing:1.6px;
 .bar .row{flex-wrap:wrap;gap:5px}.bar{flex-wrap:wrap}.checks{gap:8px 14px}.checks label{white-space:nowrap}.pane{min-width:0}#compare.active{background:#75e1c6;color:#0c2b25}
 @media(max-width:680px){.views.pair{grid-template-columns:1fr 1fr;gap:6px}.pair .pane>svg{height:260px}.pair .bar{font-size:12px;min-height:78px;padding:8px;align-content:center}.pair .bar button{font-size:11px;padding:5px}.pair .sub{bottom:6px;left:8px;right:8px;font-size:9px}.pair .sub span:first-child{display:none}.top .row,.panel .row{flex-wrap:wrap}header{padding:10px;gap:7px}header strong{font-size:15px}header button{font-size:12px;padding:8px}}
  .wardrobe{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin-bottom:12px;font-size:13px}.wardrobe strong{font-size:14px;color:#75e1c6;margin-right:5px}.wardrobe select{padding:6px}.wardrobe label{margin-left:auto}.pane>svg{height:clamp(290px,45vh,670px)}
+
+#stage{width:min(920px,96vw);max-width:96vw;padding:20px;background:#131e29}#stage .row{flex-wrap:wrap}
+#stage .arena{margin:12px 0;height:412px;overflow:hidden;position:relative;background:linear-gradient(#182433,#203246);border-radius:10px}
+#actor,#actor canvas,#terrain{position:absolute;left:0;top:0}#terrain{width:100%;height:412px}#readout{color:var(--mint);font:600 13px monospace}
+#duck[aria-pressed=true]{color:var(--mint);border-color:var(--mint)}
+@media(max-width:610px){header{flex-wrap:wrap}#stageButton{margin-left:0}}
 </style></head><body>
-<header><svg viewBox="0 0 40 40" fill="none" stroke="#75e1c6" stroke-width="4" stroke-linecap="round"><path d="M4 30L13 11 23 28 35 8"/><circle cx="13" cy="11" r="4" fill="#151d27"/><circle cx="23" cy="28" r="4" fill="#151d27"/></svg><strong>Motion Bridge</strong><span>WEBWIZ　/　JAY</span>
-<button id="help" class="spacer">Guide</button><button id="add" class="primary">＋ Import</button><input type="file" id="files" multiple accept=".fbx,.zip" hidden></header>
+<header><svg viewBox="0 0 40 40" fill="none" stroke="#75e1c6" stroke-width="4" stroke-linecap="round"><path d="M4 30L13 11 23 28 35 8"/><circle cx="13" cy="11" r="4" fill="#151d27"/><circle cx="23" cy="28" r="4" fill="#151d27"/></svg><strong>Motion Bridge 4</strong><span>WEBWIZ　/　JAY</span>
+<button id="stageButton" class="spacer">Game preview</button><button id="help">Guide</button><button id="add" class="primary">＋ Import</button><input type="file" id="files" multiple accept=".fbx,.zip" hidden></header>
 <main id="app"><aside><h2>Motion library　<output id="total"></output></h2>
 <input id="search" type="search" placeholder="Find a clip…" aria-label="Search motions"><select id="pack" aria-label="Pack"></select><div id="clips"></div><small>Local files only · FBX / ZIP</small></aside>
 <article><div class="top"><div><h1 id="title">Preparing clips…</h1><div class="meta" id="meta"></div></div><div class="row"><button id="save">Export 2D JSON</button><button id="svg">Frame SVG</button><button id="frames">SVG sequence</button></div></div>
-<div class="wardrobe"><strong>Contours 3.3</strong>
-<select id="angle" aria-label="Jay view"><option>Profile</option><option value="Quarter">Three-quarter</option><option>Front</option><option>Back</option></select>
+<div class="wardrobe"><strong>Contours 3.4</strong>
+<select id="angle" aria-label="Jay view"><option value="Auto">Auto view</option><option>Profile</option><option value="Quarter">Three-quarter</option><option>Front</option><option value="Rear">Rear three-quarter</option><option>Back</option></select>
 <select id="outfit" aria-label="Outfit"><option>Coat</option><option>Shirt</option><option value="legacy">Original V6</option></select>
-<select id="hands" aria-label="Hand shape"><option value="">Original hands</option></select>
+<select id="hands" aria-label="Hand shape"><option value="">Auto hands</option></select>
 <label><input id="marks" type="checkbox" checked> Floor marks</label>
 </div><div class="views"><div class="pane"><div class="bar"><b id="leftTitle">01　3D source</b><div class="row"><button id="cam">Side view</button><button id="compare" aria-pressed="false">Compare Jay</button></div></div>
 <svg id="source" viewBox="-700 -1330 1400 1500" aria-label="Orbitable 3D motion"></svg>
@@ -35,9 +41,16 @@ h2,.tag{color:#9eb0c6;font:600 11px ui-monospace,monospace;letter-spacing:1.6px;
 <div class="panel"><div class="channels" id="params"></div><div class="row checks"><label><input type="checkbox" id="swap">Swap sides</label><label><input type="checkbox" id="grounding" checked>Ground feet</label><label><input type="checkbox" id="plant" checked>Foot locks</label><label><input type="checkbox" id="stabilize" checked>Stabilize</label><label><input type="checkbox" id="follow" checked>Follow turns</label><label><input type="checkbox" id="secondary" checked>Follow-through</label><label><input type="checkbox" id="travel">Root travel</label><label><input type="checkbox" id="ghost">Previous pose</label><label><input type="checkbox" id="overlay">Joint labels</label><button id="reset" class="spacer">Reset</button></div></div>
 <footer><span id="status">Loading…</span><span id="notice"></span></footer>
 </article></main>
+<dialog id="stage" tabindex="-1">
+<div class="row"><strong>Game preview</strong><span id="readout"></span><form class="spacer" method="dialog"><button>Close</button></form></div>
+<div class="arena"><canvas id="terrain"></canvas><div id="actor"></div></div>
+<div class="row"><select id="pace" aria-label="Speed"><option value="0">Idle</option><option value="220" selected>Walk</option><option value="290">Run</option><option value="420">Sprint</option></select>
+<select id="grade" aria-label="Ground"><option value="flat">Flat floor</option><option value="rolling">Rolling ground</option></select>
+<button id="hop" class="primary">Jump</button><button id="duck">Crouch / slide</button><button id="hit">Kick</button></div>
+<p>Use ← and → to change direction. Hold Shift to sprint. Press Space twice to double jump. The game’s profile renderer runs here on a test surface. Clip export uses the main studio.</p></dialog>
 <dialog id="guide"><strong>Motion Bridge</strong>
 <p>Drop Mixamo FBX files or ZIP packs onto this window. The importer reads Y-up skeletons with Mixamo joint names. An extra T-pose is optional. Pack imports skip X Bot model duplicates.</p>
-<p><b>Trace</b> flattens the source joints directly. <b>Stick</b> shows the fitted joints of the selected rig. <b>Jay</b> shows the selected artwork. Contours uses V3 joint motion with a second leg fit to the drawn soles. The colored floor markers indicate ankle locks, and the ticks move with the ground. Enable Root travel to hold the floor fixed. Select Original V6 to compare the previous skin. Change projection to inspect turns or sideways movements. Dragging the source only rotates its camera. Compare Jay pairs the fitted stick figure and skin. Export always uses the right panel.</p>
+<p><b>Trace</b> flattens the source joints directly. <b>Stick</b> shows the fitted joints of the selected rig. <b>Jay</b> shows the selected artwork. Auto view changes the drawing on turn clips. Select Profile for a fixed side view. Auto hands selects a fist for running and an open palm for jumping. Contours uses V3 joint motion with a second leg fit to the drawn soles. The colored floor markers indicate ankle locks, and the ticks move with the ground. Enable Root travel to hold the floor fixed. Select Original V6 to compare the previous skin. Change projection to inspect turns or sideways movements. Dragging the source only rotates its camera. Compare Jay pairs the fitted stick figure and skin. Export always uses the right panel.</p>
 <p>Dim bars indicate low feet. Bright bars show horizontal locks on stationary feet. Foot locks require Ground feet. Stabilize reduces fast angle changes. Follow turns rotates the fitting plane with large hip turns. Follow-through moves the Contours hat tip. Original V6 also animates hair, beard, robe, cuffs and badge. Grounding adjusts height and preserves estimated flight. Root travel retains forward movement. Clips with turns or overlapping limbs may need manual adjustments.</p>
 <p>Use Space to play or pause and the arrow keys to step. Export saves local files. A sequence contains transparent SVG frames for the active view. JSON includes projected joints and the fitted poses. Archive imports last until you close this page.</p>
 <div id="diagnosis"></div><form method="dialog"><button class="primary">Close</button></form></dialog>

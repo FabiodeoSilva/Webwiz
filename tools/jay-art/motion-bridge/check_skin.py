@@ -7,7 +7,7 @@ parser = argparse.ArgumentParser(description="Inspect every Jay SVG frame in the
 parser.add_argument("page", type=Path)
 parser.add_argument("--chromium", type=Path)
 parser.add_argument("--outfit", choices=["Coat", "Shirt", "legacy"], default="Coat")
-parser.add_argument("--view", choices=["Profile", "Quarter", "Front", "Back"], default="Profile")
+parser.add_argument("--view", choices=["Profile", "Quarter", "Rear", "Front", "Back"], default="Profile")
 args = parser.parse_args()
 errors = []
 count = 0
@@ -23,10 +23,20 @@ sample = """i => {
   const findShoe = id => $('costumes').querySelector('#'+id+'Foot').querySelectorAll('path')[1];
   const shoes = legacy ? {near: $('shoe-base-near'), far: $('shoe-base-far')} :
       {near: findShoe('right'), far: findShoe('left')};
-  const ink = legacy ? {} : Object.fromEntries(Object.entries(shoes).map(([key,path])=>{
-    const len=path.getTotalLength();
-    return [key,Array.from({length:514},(_,i)=>path.getPointAtLength(i*len/513))];
-  }));
+  const cache = new Map();
+  function outline(path){
+    const d=path.getAttribute('d');
+    if(!cache.has(d)){
+      const len=path.getTotalLength();
+      cache.set(d,Array.from({length:193},(_,i)=>path.getPointAtLength(i*len/192)));
+    }
+    return cache.get(d);
+  }
+  const checkSeam = ['Walking','Standard run','Jump'].includes($('title').textContent) &&
+    $('meta').textContent.startsWith('Male Locomotion Pack');
+  if(checkSeam && !$('travel').checked)$('travel').click();
+  if(!checkSeam && $('travel').checked)$('travel').click();
+  const previous = {};
   const result = {frames: 0, contacts: 0, issues: []};
   for (let j=0; j<=Number(track.max); j++){
     track.value = j;
@@ -45,10 +55,25 @@ sample = """i => {
       if(!legacy){
         const m=$('target').getScreenCTM().inverse().multiply(shoe.getScreenCTM());
         const pen=Number(shoe.getAttribute('stroke-width'))/2;
-        bottom=Math.max(...ink[side].map(p=>m.b*p.x+m.d*p.y))+m.f+pen*Math.hypot(m.b,m.d);
+        bottom=Math.max(...outline(shoe).map(p=>m.b*p.x+m.d*p.y))+m.f+pen*Math.hypot(m.b,m.d);
         check(bottom<=1166.1,side+' shoe below floor');
       }
-      if (!$('mode').textContent.includes(side)) continue;
+      if (!$('mode').textContent.includes(side)) { delete previous[side]; continue; }
+      if(checkSeam){
+        // Check consecutive displayed contacts even if the solver assigned
+        // a new lock ID. That catches the old last-frame anchor jump.
+        // Legacy paths include the sock shaft. Its bounding box changes
+        // as the calf bends, so compare the actual flat sole controls.
+        let x;
+        if(legacy){
+          const values=shoe.getAttribute('d').match(/-?[0-9.]+/g).map(Number);
+          const flat=values.filter((_,j)=>j%2===0&&Math.abs(values[j+1]-bottom)<.02);
+          x=Math.max(...flat);
+        }else x=$('target').getScreenCTM().inverse().multiply(shoe.getScreenCTM()).e;
+        check(Number.isFinite(x),side+' missing contact');
+        if(side in previous)check(Math.abs(x-previous[side])<.1,side+' slipped');
+        previous[side]=x;
+      }
       check(Math.abs(bottom-1166)<=(legacy?1:.1), side+' lock off floor');
       result.contacts++;
     }

@@ -3,7 +3,7 @@
 // from the movement lab 03.1's posePlan / desiredPose / presenter). Presentation memory only:
 // nothing here feeds back into the sim. Pure: time arrives as dt.
 import { heelLength, walkStride, walkFoot, makeWalk, type WalkSettings } from "./walk.js";
-import { portalKickPose, footHeight, GAITS, isGait, leanUpper, shiftFoot, sinkBody, tiltHead, worldBlend, type MotionId, type Movement, type Surroundings } from "./motion.js";
+import { portalKickPose, pinFeet, footHeight, GAITS, isGait, leanUpper, shiftFoot, sinkBody, tiltHead, worldBlend, type MotionId, type Movement, type Surroundings } from "./motion.js";
 import { clamp, lerp, mod, smooth, JOINTS, type Pose, type Vec3 } from "./skeleton.js";
 
 /** What the driver reads from the sim each drawn frame (px, px/s, y down). */
@@ -71,7 +71,7 @@ const HEAD_TAU = 0.12;
  * are on the corner. `lean` is how far he leans with his acceleration, rad (+ forward).
  */
 /** `phase`: how far into its motion he is, 0 to 1 (a gait's stride, a jump's arc; the lab's flags). */
-export type JayFrame = { pose: Pose; facing: -1 | 1; motion: MotionId | "kick"; phase: number; offset: { x: number; y: number }; lean: number };
+export type JayFrame = { pose: Pose; facing: -1 | 1; motion: MotionId | "kick"; phase: number; offset: { x: number; y: number }; slopes: { l: number; r: number }; lean: number };
 
 /** His rest pose, standing: the measure every drawn angle is taken from. */
 export const jayRest = (movement: Movement): Pose =>
@@ -104,6 +104,10 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds, wal
   let sink = 0;
   let sinkV = 0;
   let head = 0;
+  // Stationary landings hold each foot from its first supported frame.
+  // Store forward distance only. The contact solver still owns height.
+  const restPins: Partial<Record<"l" | "r", number>> = {};
+  const release = () => { delete restPins.l; delete restPins.r; };
   const stepOffset = { l: 0, r: 0 };
 
   /** The game's speed as the lab's: walk, run and sprint speeds line up with its gaits'. */
@@ -164,6 +168,7 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds, wal
       lastFacing = 1;
       airKind = "jump";
       landDur = 0.21;
+      release();
       stepOffset.l = stepOffset.r = 0;
       key = "";
       elapsed = 0;
@@ -252,6 +257,7 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds, wal
         from = last ? (Object.fromEntries(JOINTS.map((n) => [n, [last![n][0], last![n][1], last![n][2] * (lastFacing === facing ? 1 : -1)] as Vec3])) as Pose) : null;
         elapsed = 0;
         key = next;
+        if (lastFacing !== facing) release();
         lastFacing = facing;
       }
       elapsed += dt;
@@ -295,17 +301,36 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds, wal
         }
       }
       const standing = i.contact === "ground" && i.climb === null;
+      const slopes = { l: 0, r: 0 };
+      if (standing && Math.abs(i.vx) < 0.5 && (mode === "idle" || mode === "jump")) {
+        const pins = [];
+        for (const side of ["l", "r"] as const) {
+          if (footHeight(p, side) > 0.02 && restPins[side] === undefined) continue;
+          const z = restPins[side] ??= p[`ball_${side}`][2];
+          pins.push({ side, y: 0, z });
+        }
+        pinFeet(p, pins);
+      } else release();
       if (standing && i.floor) {
         // Each foot on what's under it: a step down past an edge or into a hole, up onto a tilted prop.
         const steps = (["l", "r"] as const).map((s) => {
           const g = floorAt(p[`ball_${s}`][2]);
           const h = footHeight(p, s) - (p0.id === "walk" ? heelLength * Math.sin(walkFoot(p0.u, s).heel) : 0);
+          // Fit the sole to a continuous grade. Reject ledges and holes.
+          const z = p[`ball_${s}`][2], radius = 7 * JAY_M_PER_PX;
+          const rear = floorAt(z - radius), front = floorAt(z + radius);
+          if (g !== null && rear !== null && front !== null &&
+              Math.abs(rear + front - 2 * g) < 0.025) {
+            slopes[s] = clamp((rear - front) / (2 * radius), -0.55, 0.55) * (1 - smooth(h / 0.13));
+          }
           const to = g === null ? -STEP_DOWN : clamp(g, -STEP_DOWN, STEP_UP);
           const stance = 1 - smooth((h - 0.015) / 0.09);
           const target = to < 0 ? to * stance : Math.max(0, to - h);
           // Continuous weights and a short filter prevent flicker at line ends and heel strike.
           stepOffset[s] += (target - stepOffset[s]) * (1 - Math.exp(-dt / 0.035));
-          return { s, dy: Math.max(0, stepOffset[s]) + Math.min(0, stepOffset[s]) * stance };
+          // Track a planted shoe without the swing filter's one-frame lag.
+          const filtered = Math.max(0, stepOffset[s]) + Math.min(0, stepOffset[s]) * stance;
+          return { s, dy: g === null ? filtered : lerp(filtered, target, stance) };
         });
         const lowest = Math.min(0, ...steps.map((t) => t.dy));
         sinkBody(p, lowest / 2);
@@ -335,14 +360,14 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds, wal
         if (dz > 0.15) want = clamp(-0.55 * Math.atan2(dy, dz), -0.4, 0.35);
       }
       head += (want - head) * (1 - Math.exp(-dt / HEAD_TAU));
-      tiltHead(p, head);
+      tiltHead(p, head + (mode === "run" || mode === "sprint" ? 0.03 : 0));
       last = p;
       p0 = { id: p0.id, u: p0.u };
       const posed = kick ? portalKickPose(p, kick.progress, {
         z: kick.dx * facing * JAY_M_PER_PX,
         y: -kick.dy * JAY_M_PER_PX,
       }, i.carrying) : p;
-      return { pose: posed, facing, motion: kick ? "kick" : p0.id, phase: kick ? kick.progress : p0.u, offset, lean: leaning };
+      return { pose: posed, facing, motion: kick ? "kick" : p0.id, phase: kick ? kick.progress : p0.u, offset, slopes, lean: leaning };
     },
   };
 };

@@ -1,6 +1,7 @@
 // Contours is a skin adapter. Motion Bridge owns sampling, pose limits,
 // camera, timing and contact detection. All artwork pivots stay local.
 import {ground,rad,rotate,add,clamp,solve,wrap} from '../rig-v6/rig.mjs';
+import {animate,slipper,performanceParts,toePoint} from './acting.mjs';
 const unit=253/277, floor=944;
 const R=(a,x=0,y=0)=>'rotate('+[a,x,y].join(' ')+') ';
 const T=(x,y)=>'translate('+x+' '+y+') ';
@@ -27,7 +28,35 @@ function shoeSupport(foot){
  };
 }
 
-export function bindContours(svg,source){
+// Assemble a rear three-quarter rig from Jay's back, his turned cap,
+// a newly drawn cheek/ear/hair group, and the quarter-view slippers.
+function rearQuarter(art,suit,inset){
+ const parse=src=>new DOMParser().parseFromString(src,'image/svg+xml').documentElement;
+ const back=parse(art['Back-'+suit]),quarter=parse(art['Quarter-'+suit]);
+ const get=id=>back.querySelector('#'+id);
+ const bones=JSON.parse(back.dataset.bones);
+ back.dataset.rig='Rear-'+suit;
+ const head=get('head');
+ head.replaceChildren(parse(inset).querySelector('#rearHead'),quarter.querySelector('#hat'));
+ for(const id of ['torso','shirt','coat','collar','pelvis']){
+  get(id)?.setAttribute('transform','translate(60 0) scale(.78 1)');
+ }
+ get('crest')?.setAttribute('transform','translate(-35 3) rotate(-5 288 441)');
+ for(const [k,x,h] of [['right',339,317],['left',235,259]]){
+  const arm=get(k+'Arm').parentNode.parentNode;
+  arm.setAttribute('transform',T(x,386));
+  const hip=get(k+'Hip').parentNode.parentNode.parentNode;
+  hip.setAttribute('transform',T(h,614));
+  bones[k].x=x;bones[k].leg.x=h;
+  const toe=quarter.querySelector('#'+k+'Foot');
+  get(k+'Foot').replaceChildren(...Array.from(toe.children));
+  if(k==='left')get('spine').insertBefore(arm,get('neck'));
+ }
+ back.dataset.bones=JSON.stringify(bones);
+ return new XMLSerializer().serializeToString(back);
+}
+
+export function bindContours(svg,source,extras){
  const root=new DOMParser().parseFromString(source,'image/svg+xml').documentElement;
  const view=root.dataset.rig.split('-')[0],bones=JSON.parse(root.dataset.bones);
  const group=document.createElementNS(svg.namespaceURI,'g');
@@ -36,8 +65,10 @@ export function bindContours(svg,source){
  svg.replaceChildren(group);
  const get=id=>group.querySelector('#'+id);
  const tip=get('hatTip');
- const profile=view==='Profile',quarter=view==='Quarter';
- const depth=profile?1:quarter?.7:0,across=view==='Back'?-1:Math.sqrt(1-depth*depth);
+ const profile=view==='Profile',quarter=view==='Quarter'||view==='Rear';
+ const art=new DOMParser().parseFromString(extras,'image/svg+xml').documentElement;
+ const perform=performanceParts(get,art,profile);
+ const depth=profile?1:quarter?.7:0,across=(view==='Back'||view==='Rear'?-1:1)*Math.sqrt(1-depth*depth);
  const limbs=['right','left'].map((key,n)=>{
   const b=bones[key],leg=b.leg,part=k=>get(key+k);
   const thigh=part('Thigh').parentNode,foot=part('Foot');
@@ -46,7 +77,13 @@ export function bindContours(svg,source){
   part('Hip').parentNode.parentNode.removeAttribute('transform');
   foot.parentNode.parentNode.removeAttribute('transform');
   foot.parentNode.parentNode.parentNode.removeAttribute('transform');
-  return {key,b,leg,s:n?'F':'N',part,thigh,foot,support:shoeSupport(foot),
+  if(profile){
+   const seam='M-43 -62 Q2 -75 43 -62 L49 21 Q49 35 38 37 Q0 45 -44 34 Q-53 33 -51 24Z';
+   part('Shorts').querySelector('path').setAttribute('d',seam);
+   part('Checks').querySelector('path').setAttribute('d',seam);
+  }
+  const shoe=profile?slipper(part,art):null;
+  return {shoe,key,b,leg,s:n?'F':'N',part,thigh,foot,support:shoe?.height??shoeSupport(foot),
    toes:profile||quarter&&n===1?[[ -11,70],[66,70],[84,54]]:
     quarter?[[-21,68],[17,70],[36,57]]:
     [[9,58],[-43,67],[-69,54]].map(([x,y])=>[x*(foot.firstElementChild.getAttribute('transform').includes('scale(-1')?-1:1),y]),
@@ -54,10 +91,15 @@ export function bindContours(svg,source){
  });
  const hands=Array.from(group.querySelectorAll('[data-option][data-slot$="Hand"]'));
  for(const el of hands)el.dataset.original=el.getAttribute('display');
- function hand(id){
+ let override='',selected;
+ function hand(id){override=id;chooseHands(id)}
+ function chooseHands(id){
+  if(selected===id)return;
+  selected=id;
   for(const el of hands)el.setAttribute('display',id?el.dataset.option===id?'inline':'none':el.dataset.original);
  }
- function fit(projection,settings,sole,fps){
+ function fit(projection,settings,sole,clip){
+  const fps=clip.fps;
   const {frames,first,poses,scale,locks}=projection;
   const side=v=>v[2]*Math.cos(settings.yaw*rad)+v[0]*Math.sin(settings.yaw*rad);
   // The source's anatomical left drives the near (artwork right) limb.
@@ -76,14 +118,13 @@ export function bindContours(svg,source){
    const tilt=lean+across*clamp(Math.atan2(transverse(f.Neck)-transverse(f.Hips),f.Neck[1]-f.Hips[1])/rad,-24,24);
    const head=depth*r.Head.d+across*clamp(Math.atan2(transverse(f.Head)-transverse(f.Neck),f.Head[1]-f.Neck[1])/rad,-24,24);
    let y=3+p.y*unit;
-   const legs=limbs.map(({s,b,leg,support,key})=>{
+   const legs=limbs.map(({s})=>{
     const near=s==='N',k=near!==settings.swap?'Left':'Right';
     const a=r['Ankle'+s],h=r['Hip'+s];
     const lock=locks[i][s];
     const lift=lock?0:(ground-sole(r,s))*unit;
     const pitch=lock?0:clamp(a.d*depth,-48,75);
-    const height=support(pitch);
-    const ay=floor-lift-height;
+
     const lateralFoot=(transverse(f[k+'Foot'])-transverse(f[k+'UpLeg']))*unit*scale;
     const bias=profile?(near?-9:9):0;
     let dx=depth*(a.at[0]-h.at[0])*unit+across*lateralFoot+bias;
@@ -105,10 +146,11 @@ export function bindContours(svg,source){
     };
     const upper=limb('Arm','ForeArm',0,r['Shoulder'+s].d-3.1);
     const fore=limb('ForeArm','Hand',1,r['Elbow'+s].d-8.1);
-    return {dx,ay,pitch,lift,pole,upper,fore,wrist:p.angles['Wrist'+s]||0,locked:!!lock};
+    return {dx,pitch,lift,pole,upper,fore,wrist:p.angles['Wrist'+s]||0,locked:!!lock};
    });
    return {x,y,world,tilt,head,legs,tip:p.angles.Tip||0};
   });
+  animate(samples,projection,settings,clip,profile,depth);
   // Pick one reachable world anchor per contact interval. Join the two
   // halves of a plant crossing a loop boundary in the same coordinate space.
   for(const [n,{s,leg}] of limbs.entries()){
@@ -132,6 +174,7 @@ export function bindContours(svg,source){
    }
    for(const q of samples){
     const l=q.legs[n];
+    l.ay=floor-l.lift-limbs[n].support(l.pitch,l.flex);
     l.dx=clamp(l.dx,-246,246);
     const reach=Math.sqrt(252.95**2-l.dx**2);
     q.y=Math.max(q.y,l.ay-leg.y-reach);
@@ -152,6 +195,11 @@ export function bindContours(svg,source){
     q.tilt=clamp(q.tilt,-limit,limit);
     q.head=clamp(q.head,-90,90);
    }
+   solveLegs(q);
+  });
+  return samples;
+ }
+ function solveLegs(q){
    for(const [n,l] of q.legs.entries()){
     const {leg}=limbs[n];
     const dx=l.dx,dy=l.ay-q.y-leg.y;
@@ -164,8 +212,7 @@ export function bindContours(svg,source){
     Object.assign(l,{kx,ky,dy,hip:dir(kx,ky),shin:dir(dx-kx,dy-ky),
      a:Math.max(.01,Math.hypot(kx,ky)/leg.L1),b:Math.max(.01,Math.hypot(dx-kx,dy-ky)/leg.L2)});
    }
-  });
-  return samples;
+
  }
  // Expose precisely the same scaled and rotated chains used by the SVG.
  function joints(q){
@@ -178,7 +225,7 @@ export function bindContours(svg,source){
   limbs.forEach(({s,b,leg,toes},n)=>{
    const l=q.legs[n],hip=[leg.x,leg.y],ankle=add(hip,[l.dx,l.dy]);
    put('Hip'+s,hip);put('Knee'+s,add(hip,[l.kx,l.ky]));put('Ankle'+s,ankle);
-   ['Heel','Ball','Toe'].forEach((name,i)=>put(name+s,add(ankle,rotate(toes[i],l.pitch))));
+   ['Heel','Ball','Toe'].forEach((name,i)=>put(name+s,add(ankle,rotate(toePoint(toes[i],l.flex),l.pitch))));
    const shoulder=spine(b.x,b.y),elbow=add(shoulder,rotate([0,b.L1*l.upper.length],l.upper.angle));
    const wrist=add(elbow,rotate([0,b.L2*l.fore.length],l.fore.angle));
    put('Shoulder'+s,shoulder);put('Elbow'+s,elbow);put('Wrist'+s,wrist);
@@ -188,13 +235,21 @@ export function bindContours(svg,source){
   return r;
  }
  function apply(q){
+  chooseHands(override||q.hand);perform(q);
   set(group,T(227,ground)+("scale("+(1/unit)+") ")+T(q.x-288,q.y-floor));
   const body=R(q.tilt,288,605);
   set(get('spine'),body);
   set(get('head'),R(q.head-q.tilt,288,312));
   if(tip)set(tip,R(q.tip*.22,+tip.dataset.x,+tip.dataset.y));
-  limbs.forEach(({part,thigh,foot,outside},n)=>{
+  limbs.forEach(({part,thigh,foot,outside,shoe},n)=>{
    const l=q.legs[n];
+   shoe?.draw(l.flex);
+   // Keep the waistband attached when a bent thigh folds past the shirt.
+   if(profile){
+    set(part('Shorts'),R(q.tilt*.40));
+    const k=clamp((Math.abs(l.fore.angle-l.upper.angle)-30)/76,0,1);
+    for(const id of ['Cuff','CuffInside'])set(part(id),'scale('+(1-.15*k)+' '+(1-.09*k)+')');
+   }
    set(thigh,R(l.hip)+S(l.a));
    set(part('Knee'),S(1/l.a)+R(l.shin-l.hip)+S(l.b));
    set(foot,S(1/l.b)+R(l.pitch-l.shin));
@@ -205,5 +260,59 @@ export function bindContours(svg,source){
    set(part('Hand').firstElementChild,S(1/l.fore.length)+R(l.wrist));
   });
  }
- return {hand,fit,apply,joints,view,unit,hips:limbs.map(l=>l.leg.x)};
+ return {hand,fit,apply,joints,view,unit,group,solveLegs,hips:limbs.map(l=>l.leg.x)};
+}
+
+// Swap complete drawings at the turn beats. Only mount one at a time so
+// duplicate SVG IDs cannot make one costume borrow another's clipping paths.
+export function wardrobe(host,art,extras,selection,outfit,inset){
+ const cache=new Map();
+ let override='';
+ const load=view=>{
+  if(!cache.has(view)){
+   const node=document.createElementNS(host.namespaceURI,'g');
+   const src=view==='Rear'?rearQuarter(art,outfit,inset):art[view+'-'+outfit];
+   const rig=bindContours(node,src,extras);
+   rig.hand(override);cache.set(view,rig);
+  }
+  return cache.get(view);
+ };
+ const choose=a=>a>65?'Front':a>23?'Quarter':a< -68?'Back':a< -24?'Rear':'Profile';
+ const get=q=>load(q.view);
+ return {
+  unit,view:selection,
+  hand(id){override=id;for(const rig of cache.values())rig.hand(id)},
+  joints:q=>get(q).joints(q),
+  hips:q=>get(q).hips,
+  apply(q){
+   const rig=get(q);
+   if(host.firstChild!==rig.group)host.replaceChildren(rig.group);
+   rig.apply(q);
+  },
+  fit(projection,settings,sole,clip){
+   const follow=selection==='Auto'&&settings.follow&&/turn/i.test(clip.name);
+   const views=projection.turns.map(a=>follow?choose(a):selection==='Auto'?'Profile':selection);
+   const tracks=new Map();
+   for(const view of new Set(views))tracks.set(view,load(view).fit(projection,settings,sole,clip));
+   const result=views.map((view,i)=>Object.assign(tracks.get(view)[i],{view}));
+   if(tracks.size<2)return result;
+   // World travel remains in the original camera plane throughout a turn.
+   // Refit to the same ankle, including the change in drawn hip spacing.
+   const anchors=[];
+   const base=tracks.get(views[0]);
+   for(const [i,q] of result.entries()){
+    q.x=base[i].x;q.world=base[i].world;
+    const rig=get(q);
+    for(const [n,l] of q.legs.entries()){
+     if(!l.locked){anchors[n]=null;continue}
+     const root=q.world+rig.hips[n];
+     if(anchors[n]==null)anchors[n]=root+l.dx;
+     l.dx=clamp(anchors[n]-root,-246,246);
+     q.y=Math.max(q.y,l.ay-614-Math.sqrt(252.95**2-l.dx**2));
+    }
+    rig.solveLegs(q);
+   }
+   return result;
+  }
+ };
 }

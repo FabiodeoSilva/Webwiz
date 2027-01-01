@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-112 0 800 1000" stroke="#100918" stroke-linejoin="round">
+  <!-- Inset for the rear rigs. Right cheek in silhouette below the hat. -->
+  <g id="rearHead" stroke="#100918" stroke-linejoin="round">
+    <path d="M285 205 Q337 175 373 211 L377 243 Q398 254 378 260 Q373 294 352 300 Q332 302 317 295 L277 279Z" fill="#ffc686" stroke-width="5"/>
+    <path d="M368 270 Q362 286 341 291 L302 268 L302 233 Q343 261 368 270Z" fill="#ef935e" stroke="none"/>
+    <path d="M170 210 Q261 196 344 185 L369 196 L358 227 Q348 244 346 263 L329 267 L336 284 L309 286 L318 304 L291 301 L273 325 L255 308 L224 315 L235 299 Q211 301 193 290 L217 274 Q189 278 164 256 L190 246 Q166 235 156 223Z" fill="#64311f" stroke-width="5.8"/>
+    <path d="M174 225 Q271 227 357 204 L350 224 Q286 245 189 232Z" fill="#44201c" stroke="none"/>
+    <path d="M178 255 Q235 264 270 244 L260 266 L302 255 L282 285 L289 297 L273 318 L255 303 L233 310 L247 291 L205 287 L228 273Z" fill="#50251c" stroke="none"/>
+    <path d="M335 234 C311 212 293 235 304 255 Q316 275 338 268" fill="#ffc686" stroke-width="5"/>
+    <path d="M310 244 Q317 232 327 244 L329 253 Q319 241 317 254" fill="none" stroke="#cf6a3f" stroke-width="3.4" stroke-linecap="round"/>
+    <path d="M366 278 Q366 299 348 302 Q350 317 362 306 Q375 292 366 278Z" fill="#56291b" stroke-width="4"/>
+  </g>
+</svg>

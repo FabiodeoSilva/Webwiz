@@ -56,7 +56,9 @@ export function convert(clip,settings={},sole){
  }
  // Detect an actual matching endpoint in root-relative 3D coordinates.
  const end=frames.at(-1);
- const cyclic=frames.length>4&&Math.abs(first.Hips[1]-end.Hips[1])*scale<6&&
+ // Matching the start pose does not make a takeoff or landing periodic.
+ const oneShot=/(?:^|[ _-])(jump|land|drop|fall|turn|start|stop|dying)(?:$|[ _-])/i.test(clip.name);
+ const cyclic=!oneShot&&frames.length>4&&Math.abs(first.Hips[1]-end.Hips[1])*scale<6&&
   (!clip.forward||gap(clip.forward[0],clip.forward.at(-1))<.12)&&which.every(k=>['Hand','Foot','Leg','Arm'].every(j=>{
   const a=first[k+j],b=end[k+j];
   return Math.hypot(...a.map((v,n)=>v-first.Hips[n]-b[n]+end.Hips[n]))*scale<7;
@@ -76,7 +78,7 @@ export function convert(clip,settings={},sole){
   return p;
  });
  if(cfg.grounding&&cfg.plant)stance(poses,m);
- const locks=plant(poses,m,cfg,side,clip.fps);
+ const locks=plant(poses,m,cfg,side,clip.fps,cyclic);
  if(cfg.grounding)support(poses,m,locks,cfg,sole,windowIndex,clip.fps);
  if(cfg.secondary)followThrough(poses,clip.fps,cyclic);
  if(cyclic){
@@ -113,3 +115,4 @@ export function soleSampler(paths,deform){
   return bottom;
  };
 }
+
