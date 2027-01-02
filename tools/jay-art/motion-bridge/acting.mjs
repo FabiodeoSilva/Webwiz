@@ -5,7 +5,10 @@ const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
 const bell=x=>Math.exp(-x*x);
 const around=(point,center,a)=>add(center,rotate([point[0]-center[0],point[1]-center[1]],a));
 export function toePoint(p,flex){
- return p[0]<=36?p:around(p,[36,75],-flex*smooth((p[0]-36)/21));
+ // Keep the canvas fold and scale the whole slipper about the ankle.
+ const x=p[0]*(p[0]<0?42/31:1.5),y=p[1]*68/75;
+ const point=around([x,y],[54,51],-flex*smooth((x-24)/68));
+ return [point[0]*.83,point[1]*.83];
 }
 // Only the authored profile panels and slipper use these absolute commands.
 function commandsOf(path){
@@ -18,7 +21,7 @@ function commandsOf(path){
  }
  return commands;
 }
-function shape(path){
+export function shape(path){
  const commands=commandsOf(path);
  return warp=>{
   let d='';
@@ -57,7 +60,7 @@ export function slipper(part,art,turned=false){
  // The skin underpaint and the pink outline have identical contours.
  base.setAttribute('d',insert.querySelector('[data-sole]').getAttribute('d'));
  const paths=[base,...insert.querySelectorAll('path')].map(shape);
- let prev=-1;
+ let prev=NaN;
  function draw(flex){
   if(flex===prev)return;
   prev=flex;
@@ -186,7 +189,7 @@ export function animate(samples,projection,settings,clip,rollToes,depth){
     }
     l.wrist*=.48;
    }
-   l.flex=rollToes?clamp(l.pitch,0,46)*(1-.55*smooth(l.lift/40)):0;
+   l.flex=rollToes?clamp(l.pitch,-15,45)*(1-.55*smooth(l.lift/40)):0;
   }
  }
  // Continue a flat support into toe-off. In world space the ball stays
@@ -197,14 +200,14 @@ export function animate(samples,projection,settings,clip,rollToes,depth){
    const a=samples[i],leg=a.legs[n];
    if(!leg.locked)continue;
    if(i===span)continue;
-   const pin=a.world+leg.dx+36;
+   const pin=a.world+leg.dx+toePoint([36,75],0)[0];
    for(let j=1;j<=Math.ceil(.18*clip.fps);j++){
     const idx=i+j;
     if(idx>=count&&!projection.cyclic)break;
     const b=samples[idx<=span?idx:idx%span],l=b.legs[n];
     if(l.locked||l.pitch<0||l.lift>19)break;
     const drift=idx>span?samples[span].world-samples[0].world:0;
-    const target=pin-drift-b.world-rotate([36,75],l.pitch)[0];
+    const target=pin-drift-b.world-rotate(toePoint([36,75],l.flex),l.pitch)[0];
     l.dx+=clamp(target-l.dx,-39,39)*(1-smooth(l.lift/19));
    }
   }

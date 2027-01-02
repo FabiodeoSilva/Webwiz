@@ -109,10 +109,21 @@ test = """() => {
   $('wind').value=String(force);
   for(const speed of [0,80,248,420]){
    $('pace').value=String(speed);advance(42);
+   const tips=panes.map(host=>host.shadowRoot.getElementById('hatTip'));
+   const flutter=tips.map(()=>[]);
    const angles=[];
    let cover=0;
    for(let j=0;j<60;j++){
     advance(1);
+    tips.forEach((tip,index)=>{
+     const outline=tip.firstElementChild.getAttribute('d');
+     const pts=outline.match(/-?[0-9.]+/g).map(Number);
+     const [x,y]=index?[208,89]:[207,92];
+     if(tip.transform.baseVal.length||pts[0]!==+tip.dataset.x||pts[1]!==+tip.dataset.y||
+        pts.at(-4)!==x||pts.at(-3)!==y||tip.lastElementChild.getAttribute('d')!==outline)
+      throw Error('Tip disconnected from crown or ink');
+     flutter[index].push(pts[11]);
+    });
     const m=profile.getElementById('head').getScreenCTM();
     angles.push(Math.atan2(m.b,m.a)*180/Math.PI);
     const p=new DOMPoint(0,16).matrixTransform(profile.getElementById('rightThigh').getScreenCTM());
@@ -128,7 +139,9 @@ test = """() => {
    const pitch=Math.max(...angles)-Math.min(...angles);
    if(!speed&&cover<55)throw Error('Exposed standing hip '+force+' '+cover);
    if(speed===80&&pitch>4)throw Error('Walk nod '+pitch);
-   windChecks.push({force,speed,cover,pitch});
+   const ranges=flutter.map(values=>Math.max(...values)-Math.min(...values));
+   if(!force&&speed&&ranges.some(range=>!(range>5)))throw Error('Frozen hat '+speed+' '+ranges);
+   windChecks.push({force,speed,cover,pitch,ranges});
   }
  }
  $('pace').value='0';$('wind').value='0';advance(80);

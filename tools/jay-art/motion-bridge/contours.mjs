@@ -2,9 +2,10 @@
 // camera, timing and contact detection. All artwork pivots stay local.
 import {ground,rad,rotate,add,clamp,solve,wrap} from '../rig-v6/rig.mjs';
 export {artPerPixel} from './live.mjs';
+import {bindHatTip} from './hat.mjs';
 import {projectLive,easeLive,applyTake,hatInWind} from './live.mjs';
 import {bindFabric,bakeFabric} from './fabric.mjs';
-import {backOfHand,animate,slipper,performanceParts,toePoint} from './acting.mjs';
+import {backOfHand,animate,slipper,performanceParts,toePoint,shape} from './acting.mjs';
 const unit=253/277, floor=944;
 const R=(a,x=0,y=0)=>'rotate('+[a,x,y].join(' ')+') ';
 const T=(x,y)=>'translate('+x+' '+y+') ';
@@ -71,7 +72,7 @@ export function bindContours(svg,source,extras){
  group.append(...Array.from(root.children));
  svg.replaceChildren(group);
  const get=id=>group.querySelector('#'+id);
- const tip=get('hatTip');
+ const drawTip=bindHatTip(get('hatTip'),shape);
  const profile=view==='Profile',quarter=view==='Quarter'||view==='Rear';
  const art=new DOMParser().parseFromString(extras,'image/svg+xml').documentElement;
  const forward=profile||view==='Quarter';
@@ -301,7 +302,7 @@ export function bindContours(svg,source,extras){
    const [x,y]=h?rotate([h.x,h.y],-q.head):[0,0];
    set(hat,h?T(x,y)+R(h.turn,280,115):'');
   }
-  if(tip)set(tip,R(q.tip*.22,+tip.dataset.x,+tip.dataset.y));
+  drawTip(q);
   limbs.forEach(({part,thigh,foot,outside,shoe},n)=>{
    const l=q.legs[n];
    shoe?.draw(l.flex);

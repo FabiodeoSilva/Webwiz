@@ -4,6 +4,8 @@ import {JAY_M_PER_PX} from '../../../packages/render/src/jay/driver.ts';
 import {heelLength} from '../../../packages/render/src/jay/walk.ts';
 import {clamp,rad,rotate} from '../rig-v6/rig.mjs';
 
+import {hatLift} from './hat.mjs';
+import {toePoint} from './acting.mjs';
 import {PORTAL_KICK} from '../../../packages/render/src/jay/motion.ts';
 const ramp=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
 export const metresToArt=264;
@@ -25,7 +27,7 @@ export function projectLive(frame,limbs,profile,clock,floorAt){
   const s=n?'r':'l',joint=k=>p[k+'_'+s];
   const ball=joint('ball'),toe=joint('ball_leaf'),ankle=joint('foot');
   const sole=Math.atan2(ball[1]-toe[1],toe[2]-ball[2]);
-  const roll=Math.atan2(ankle[1]-ball[1],ball[2]-ankle[2])/rad-27.3;
+  const roll=Math.atan2(ankle[1]-ball[1],ball[2]-ankle[2])/rad-.45/rad;
   const low=Math.min(ball[1],toe[1])-(motion==='walk'?heelLength*Math.sin(Math.max(0,-sole)):0);
   const grade=Math.atan(frame.slopes[s]/depth)/rad;
   // The ankle and the forefoot have independent local rotations.
@@ -33,14 +35,14 @@ export function projectLive(frame,limbs,profile,clock,floorAt){
   const ms=frame.phase*PORTAL_KICK.total;
   const strike=motion==='kick'&&!n?ramp(ms/PORTAL_KICK.contact)*
    (1-ramp((ms-PORTAL_KICK.commit)/(PORTAL_KICK.total-PORTAL_KICK.commit))):0;
-  const rear=clamp(roll*depth,-44,72);
-  const pitch=grade+rear*(1-strike)-37*strike;
-  const swing=ramp(low/.15);
-  const ballRoll=clamp(rear,0,46);
-  const toeAngle=clamp(sole/rad*depth,-32,38);
-  const free=clamp(rear-toeAngle,-9,34);
-  const flex=(ballRoll+(free-ballRoll)*swing)*(1-strike)+21*strike;
-  const rocker=rotate([36,75],pitch);
+  // Tilt only the trailing airborne foot. Fade to the source landing
+  // as it passes underneath the pelvis, independent of facing.
+  const recover=motion==='run'||motion==='sprint'?
+   ramp((low-.025)/.13)*ramp((p.pelvis[2]-ball[2]-.015)/.19):0;
+  const rise=Math.max(0,(motion==='sprint'?58:48)-roll)*recover*.65;
+  const pitch=(grade+roll+rise)*(1-strike)-38*strike;
+  const flex=clamp(roll-sole/rad,-15,45)*(1-strike)+24*strike;
+  const rocker=rotate(toePoint([36,75],flex),pitch);
   // In stance the world ball stays fixed as the ankle rolls over it.
   const anchor=ball[2]*U*travel+(leg.x-288)+(profile?0:(n?8:-8));
   const dx=clamp(anchor-x-(leg.x-288)-rocker[0],-244,244);
@@ -49,12 +51,12 @@ export function projectLive(frame,limbs,profile,clock,floorAt){
   // Measure clearance before displacing the contact for perspective.
   const clearance=low*U+floorAt(ball[2]*facing/JAY_M_PER_PX)*artPerPixel;
   const lift=Math.max(-gap*artPerPixel,low*U);
-  const contact=clamp(1-Math.max(0,clearance)/19,0,1);
+  const contact=ramp(1-Math.max(0,clearance)/19);
   const height=lift*(1-contact)-gap*artPerPixel*contact;
   // Trace the visible sole over the hill, keeping the ankle attached
   // through heel roll and toe flex. Airborne feet don't follow the grade.
   const surface=px=>(floorAt(at+(px-rocker[0])*facing/(artPerPixel*travel))-gap)*artPerPixel;
-  const bottom=support(pitch,flex,clearance<28?surface:null);
+  const bottom=support(pitch,flex,clearance<48?px=>surface(px)*(1-ramp((clearance-12)/36)):null);
   const ay=944-height-bottom;
   y=Math.max(y,ay-leg.y-Math.sqrt(252.95**2-dx*dx));
   const arm=(a,b,len)=>{
@@ -108,7 +110,7 @@ export function projectLive(frame,limbs,profile,clock,floorAt){
  head+=gradeLean*depth*.23;
  const effort=motion==='sprint'||motion==='kick'||motion==='double';
  const blink=Math.exp(-(((clock%3.86-2.42)/.064)**2));
- const tip=clamp(fabric.flow*1.05+fabric.lift+fabric.energy*21*Math.sin(fabric.phase),-138,90);
+ const tip=hatLift(fabric);
  return {gradeLean:gradeLean*depth,x,y,world:0,tilt,head,legs,tip,blink,gaze,effort:+effort,
   wrapCoat:motion==='idle'||motion==='walk'?1:0,
   hand:effort||motion==='run'?'fist':motion==='jump'?'relaxed':'',fabric};
@@ -130,7 +132,8 @@ export function easeLive(q,last,dt){
  q.wrapCoat=mix(last.wrapCoat,q.wrapCoat,.079);
  q.tilt=turn(last.tilt,q.tilt,.024,590);
  q.head=turn(last.head,q.head,.032,440);
- q.y=mix(last.y,q.y,.019);
+ q.y=mix(last.y,q.y,.032);
+ q.tip=mix(last.tip,q.tip,.047);
  for(const [n,l] of q.legs.entries()){
   const prev=last.legs[n];
   for(const k of ['upper','fore']){
