@@ -5,7 +5,7 @@ const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
 const bell=x=>Math.exp(-x*x);
 const around=(point,center,a)=>add(center,rotate([point[0]-center[0],point[1]-center[1]],a));
 export function toePoint(p,flex){
- return p[0]<=46?p:around(p,[46,75],-flex*smooth((p[0]-46)/21));
+ return p[0]<=36?p:around(p,[36,75],-flex*smooth((p[0]-36)/21));
 }
 // Only the authored profile panels and slipper use these absolute commands.
 function commandsOf(path){
@@ -186,7 +186,7 @@ export function animate(samples,projection,settings,clip,rollToes,depth){
     }
     l.wrist*=.48;
    }
-   l.flex=rollToes?clamp(l.pitch,0,43)*(1-.85*smooth(l.lift/26)):0;
+   l.flex=rollToes?clamp(l.pitch,0,46)*(1-.55*smooth(l.lift/40)):0;
   }
  }
  // Continue a flat support into toe-off. In world space the ball stays
@@ -197,14 +197,14 @@ export function animate(samples,projection,settings,clip,rollToes,depth){
    const a=samples[i],leg=a.legs[n];
    if(!leg.locked)continue;
    if(i===span)continue;
-   const pin=a.world+leg.dx+46;
+   const pin=a.world+leg.dx+36;
    for(let j=1;j<=Math.ceil(.18*clip.fps);j++){
     const idx=i+j;
     if(idx>=count&&!projection.cyclic)break;
     const b=samples[idx<=span?idx:idx%span],l=b.legs[n];
     if(l.locked||l.pitch<0||l.lift>19)break;
     const drift=idx>span?samples[span].world-samples[0].world:0;
-    const target=pin-drift-b.world-rotate([46,75],l.pitch)[0];
+    const target=pin-drift-b.world-rotate([36,75],l.pitch)[0];
     l.dx+=clamp(target-l.dx,-39,39)*(1-smooth(l.lift/19));
    }
   }

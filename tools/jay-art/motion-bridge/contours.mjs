@@ -127,7 +127,7 @@ export function bindContours(svg,source,extras){
   }
   const shoe=forward?slipper(part,art,!profile&&n===0):null;
   return {shoe,key,b,leg,s:n?'F':'N',part,thigh,foot,support:shoe?.height??shoeSupport(foot),
-   toes:forward?[[-11,75],[46,75],[profile||n===1?92:86,55]]:quarter&&n===1?[[-11,70],[66,70],[84,54]]:
+   toes:forward?[[-11,75],[36,75],[profile||n===1?92:86,55]]:quarter&&n===1?[[-11,70],[66,70],[84,54]]:
     quarter?[[-21,68],[17,70],[36,57]]:
     [[9,58],[-43,67],[-69,54]].map(([x,y])=>[x*(foot.firstElementChild.getAttribute('transform').includes('scale(-1')?-1:1),y]),
    outside:!get('spine').contains(part('Arm'))};

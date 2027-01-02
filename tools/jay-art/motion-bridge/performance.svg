@@ -2,7 +2,7 @@
   <!-- Profile sock, local ankle origin. The sole meets the ball at (46,75).
        The names are used by the runtime, including in standalone SVG exports. -->
   <g id="slipper" stroke="#100918" stroke-linejoin="round" stroke-linecap="round">
-    <path data-sole="" fill="#ff9dc7" stroke-width="5.7" d="M-23 0 C-23 18 -31 32 -31 55 C-31 66 -22 75 -11 75 L46 75 L70 75 C82 75 92 65 92 53 C92 39 69 35 50 30 Q25 24 23 0"/>
+    <path data-sole="" fill="#ff9dc7" stroke-width="5.7" d="M-23 0 C-23 18 -31 32 -31 55 C-31 66 -22 75 -11 75 L36 75 L70 75 C82 75 92 65 92 53 C92 39 69 35 50 30 Q25 24 23 0"/>
     <path fill="#ec639e" opacity=".5" stroke="none" d="M-28 55 Q-24 68 -9 68 L46 68 L70 68 Q83 68 88 55 Q86 71 70 72 L46 72 L-9 72 Q-25 72 -28 55Z"/>
     <path fill="#ffcee1" stroke="none" d="M50 34 Q78 38 85 51 Q72 41 51 40Z"/>
     <path fill="none" stroke="#bf4679" stroke-width="2.4" d="M24 67 Q30 45 49 35"/>
@@ -10,7 +10,7 @@
   <!-- Forward three-quarter sock. Keep the ankle width and ball pivot,
        with more visible vamp and a slightly shorter, rounded toe. -->
   <g id="turnedSlipper" stroke="#100918" stroke-linejoin="round" stroke-linecap="round">
-    <path data-sole="" fill="#ff9dc7" stroke-width="5.7" d="M-23 0 C-23 20 -33 31 -33 54 C-33 69 -23 75 -9 75 L46 75 L62 75 C78 75 86 69 86 57 C86 40 66 33 46 30 Q23 25 23 0"/>
+    <path data-sole="" fill="#ff9dc7" stroke-width="5.7" d="M-23 0 C-23 20 -33 31 -33 54 C-33 69 -23 75 -9 75 L36 75 L62 75 C78 75 86 69 86 57 C86 40 66 33 46 30 Q23 25 23 0"/>
     <path fill="#eb5d9e" stroke="none" opacity=".52" d="M-30 53 Q-25 69 -7 69 L46 69 Q79 70 83 56 Q83 72 61 72 L-9 72 Q-31 72 -30 53Z"/>
     <path fill="#ffdaea" stroke="none" d="M33 42 Q59 29 78 52 Q58 42 33 47Z"/>
     <path fill="none" stroke="#d64589" stroke-width="3" d="M8 69 Q10 47 36 34"/>

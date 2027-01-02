@@ -4,6 +4,8 @@ import {JAY_M_PER_PX} from '../../../packages/render/src/jay/driver.ts';
 import {heelLength} from '../../../packages/render/src/jay/walk.ts';
 import {clamp,rad,rotate} from '../rig-v6/rig.mjs';
 
+import {PORTAL_KICK} from '../../../packages/render/src/jay/motion.ts';
+const ramp=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
 export const metresToArt=264;
 export const artPerPixel=JAY_M_PER_PX*metresToArt;
 export function projectLive(frame,limbs,profile,clock,floorAt){
@@ -26,9 +28,19 @@ export function projectLive(frame,limbs,profile,clock,floorAt){
   const roll=Math.atan2(ankle[1]-ball[1],ball[2]-ankle[2])/rad-27.3;
   const low=Math.min(ball[1],toe[1])-(motion==='walk'?heelLength*Math.sin(Math.max(0,-sole)):0);
   const grade=Math.atan(frame.slopes[s]/depth)/rad;
-  const pitch=clamp(roll*depth+grade,-44,72);
-  const flex=clamp(roll*depth,0,42)*clamp(1-Math.max(0,low)*4,0,1);
-  const rocker=rotate([46,75],pitch);
+  // The ankle and the forefoot have independent local rotations.
+  // Anticipate impact before the short extension, then uncurl on recovery.
+  const ms=frame.phase*PORTAL_KICK.total;
+  const strike=motion==='kick'&&!n?ramp(ms/PORTAL_KICK.contact)*
+   (1-ramp((ms-PORTAL_KICK.commit)/(PORTAL_KICK.total-PORTAL_KICK.commit))):0;
+  const rear=clamp(roll*depth,-44,72);
+  const pitch=grade+rear*(1-strike)-37*strike;
+  const swing=ramp(low/.15);
+  const ballRoll=clamp(rear,0,46);
+  const toeAngle=clamp(sole/rad*depth,-32,38);
+  const free=clamp(rear-toeAngle,-9,34);
+  const flex=(ballRoll+(free-ballRoll)*swing)*(1-strike)+21*strike;
+  const rocker=rotate([36,75],pitch);
   // In stance the world ball stays fixed as the ankle rolls over it.
   const anchor=ball[2]*U*travel+(leg.x-288)+(profile?0:(n?8:-8));
   const dx=clamp(anchor-x-(leg.x-288)-rocker[0],-244,244);
@@ -87,10 +99,17 @@ export function projectLive(frame,limbs,profile,clock,floorAt){
    l.fore.angle+=.65*((profile?1:.94)*(-72+43*drive)-l.fore.angle);
   });
  }
+ // Slopes are signed in facing space and fade out on raised feet.
+ // Follow the supporting leg, not the alternating average of both feet.
+ const {l,r}=frame.slopes;
+ const gradeLean=['walk','run','sprint'].includes(motion)?
+  clamp(-Math.atan(Math.abs(l)>Math.abs(r)?l:r)/rad*.34,-6,6):0;
+ tilt+=gradeLean*depth;
+ head+=gradeLean*depth*.23;
  const effort=motion==='sprint'||motion==='kick'||motion==='double';
  const blink=Math.exp(-(((clock%3.86-2.42)/.064)**2));
  const tip=clamp(fabric.flow*1.05+fabric.lift+fabric.energy*21*Math.sin(fabric.phase),-138,90);
- return {x,y,world:0,tilt,head,legs,tip,blink,gaze,effort:+effort,
+ return {gradeLean:gradeLean*depth,x,y,world:0,tilt,head,legs,tip,blink,gaze,effort:+effort,
   wrapCoat:motion==='idle'||motion==='walk'?1:0,
   hand:effort||motion==='run'?'fist':motion==='jump'?'relaxed':'',fabric};
 }
@@ -105,6 +124,9 @@ export function easeLive(q,last,dt){
   const d=Math.atan2(Math.sin((b-a)*rad),Math.cos((b-a)*rad))/rad;
   return a+clamp(mix(0,d,tau),-rate*dt,rate*dt);
  };
+ const slope=mix(last.gradeLean,q.gradeLean,.14);
+ q.tilt+=slope-q.gradeLean;
+ q.gradeLean=slope;
  q.wrapCoat=mix(last.wrapCoat,q.wrapCoat,.079);
  q.tilt=turn(last.tilt,q.tilt,.024,590);
  q.head=turn(last.head,q.head,.032,440);
