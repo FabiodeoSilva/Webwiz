@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'">
-<title>Webwiz  /  Motion Bridge 4</title>
+<title>Webwiz  /  Motion Bridge 5</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#10161e;color:#edf1f5;font:14px system-ui,sans-serif;--mint:#75e1c6;--gold:#ffbb62;--line:#303944;color-scheme:dark}header,footer,.row,.tabs,.top{display:flex;align-items:center;gap:10px}header{padding:15px 24px;border-bottom:1px solid var(--line);background:#151d27}header svg{width:34px;height:34px}strong{font-size:20px;letter-spacing:-.7px}header span,.meta,small{color:#a4b4c7;font:12px ui-monospace,monospace}header span{font-size:11px;letter-spacing:2px}button,input,select{font:inherit;accent-color:var(--mint)}button,input[type=search],select{border:1px solid #354150;color:#e0e9f2;background:#1e2834;padding:9px 12px;border-radius:7px;min-width:0}button,select,input[type=range]{cursor:pointer}button:hover,button:focus-visible{border-color:var(--mint)}button.active,.primary{background:var(--mint);color:#112832;border-color:transparent;font-weight:650}button:disabled{opacity:.45;cursor:default}main{display:grid;grid-template-columns:262px minmax(0,1fr);min-height:calc(100dvh - 70px)}
 aside{border-right:1px solid var(--line);background:#131b25;padding:18px 14px;display:flex;flex-direction:column;gap:10px;height:calc(100dvh - 70px);position:sticky;top:0}
@@ -13,14 +13,23 @@ h2,.tag{color:#9eb0c6;font:600 11px ui-monospace,monospace;letter-spacing:1.6px;
 @media(max-width:680px){.views.pair{grid-template-columns:1fr 1fr;gap:6px}.pair .pane>svg{height:260px}.pair .bar{font-size:12px;min-height:78px;padding:8px;align-content:center}.pair .bar button{font-size:11px;padding:5px}.pair .sub{bottom:6px;left:8px;right:8px;font-size:9px}.pair .sub span:first-child{display:none}.top .row,.panel .row{flex-wrap:wrap}header{padding:10px;gap:7px}header strong{font-size:15px}header button{font-size:12px;padding:8px}}
  .wardrobe{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin-bottom:12px;font-size:13px}.wardrobe strong{font-size:14px;color:#75e1c6;margin-right:5px}.wardrobe select{padding:6px}.wardrobe label{margin-left:auto}.pane>svg{height:clamp(290px,45vh,670px)}
 
-#stage{width:min(920px,96vw);max-width:96vw;padding:20px;background:#131e29}#stage .row{flex-wrap:wrap}
-#stage .arena{margin:12px 0;height:412px;overflow:hidden;position:relative;background:linear-gradient(#182433,#203246);border-radius:10px}
-#actor,#actor canvas,#terrain{position:absolute;left:0;top:0}#terrain{width:100%;height:412px}#readout{color:var(--mint);font:600 13px monospace}
-#duck[aria-pressed=true]{color:var(--mint);border-color:var(--mint)}
+#stage{outline:none;width:min(1090px,96vw);max-width:96vw;padding:20px;background:#131e29;border:1px solid #39495d;border-radius:16px}
+#stage .row{flex-wrap:wrap}#stage::backdrop{background:#080e15eb}
+#stage .arena{margin:14px 0;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px}
+#stage section{position:relative;height:434px;border-radius:10px;overflow:hidden;background:linear-gradient(#192738,#24384b)}
+#stage section h2{position:absolute;left:16px;top:12px;color:#c5d6e7}
+#actor,#actor canvas,#stage section>canvas,#stage .live{position:absolute;left:0;top:0}
+#stage section>canvas{width:100%;height:100%}
+#readout,#airflow{color:var(--mint);font:600 13px monospace}
+#stage [aria-pressed=true]{color:var(--mint);border-color:var(--mint)}
+#stage .wind{border-top:1px solid #344558;margin-top:14px;padding-top:14px}
+#stage p{color:#adbed1;margin:14px 0 0;font-size:13px}
+#wind{width:min(210px,40vw)}#airflow{min-width:94px}
+@media(max-width:630px){#stage{padding:10px}#stage section{height:306px}#stage section h2{font-size:9px;left:8px}#stage .row{gap:6px}#stage button,#stage select{font-size:12px;padding:7px}}
 @media(max-width:610px){header{flex-wrap:wrap}#stageButton{margin-left:0}}
 </style></head><body>
-<header><svg viewBox="0 0 40 40" fill="none" stroke="#75e1c6" stroke-width="4" stroke-linecap="round"><path d="M4 30L13 11 23 28 35 8"/><circle cx="13" cy="11" r="4" fill="#151d27"/><circle cx="23" cy="28" r="4" fill="#151d27"/></svg><strong>Motion Bridge 4</strong><span>WEBWIZ　/　JAY</span>
-<button id="stageButton" class="spacer">Game preview</button><button id="help">Guide</button><button id="add" class="primary">＋ Import</button><input type="file" id="files" multiple accept=".fbx,.zip" hidden></header>
+<header><svg viewBox="0 0 40 40" fill="none" stroke="#75e1c6" stroke-width="4" stroke-linecap="round"><path d="M4 30L13 11 23 28 35 8"/><circle cx="13" cy="11" r="4" fill="#151d27"/><circle cx="23" cy="28" r="4" fill="#151d27"/></svg><strong>Motion Bridge 5</strong><span>WEBWIZ　/　JAY</span>
+<button id="stageButton" class="spacer primary">Live motion</button><button id="help">Guide</button><button id="add" class="primary">＋ Import</button><input type="file" id="files" multiple accept=".fbx,.zip" hidden></header>
 <main id="app"><aside><h2>Motion library　<output id="total"></output></h2>
 <input id="search" type="search" placeholder="Find a clip…" aria-label="Search motions"><select id="pack" aria-label="Pack"></select><div id="clips"></div><small>Local files only · FBX / ZIP</small></aside>
 <article><div class="top"><div><h1 id="title">Preparing clips…</h1><div class="meta" id="meta"></div></div><div class="row"><button id="save">Export 2D JSON</button><button id="svg">Frame SVG</button><button id="frames">SVG sequence</button></div></div>
@@ -42,12 +51,21 @@ h2,.tag{color:#9eb0c6;font:600 11px ui-monospace,monospace;letter-spacing:1.6px;
 <footer><span id="status">Loading…</span><span id="notice"></span></footer>
 </article></main>
 <dialog id="stage" tabindex="-1">
-<div class="row"><strong>Game preview</strong><span id="readout"></span><form class="spacer" method="dialog"><button>Close</button></form></div>
-<div class="arena"><canvas id="terrain"></canvas><div id="actor"></div></div>
+<div class="row"><strong>Jay　/　Live motion</strong><span id="readout"></span>
+<form class="spacer" method="dialog"><button>Clip studio ↗</button></form></div>
+<div class="arena">
+<section id="profile"><canvas></canvas><div class="live"></div><h2>01　Profile</h2></section>
+<section id="quarter"><canvas></canvas><div class="live"></div><h2>02　Three-quarter</h2></section>
+<section id="game" hidden><canvas id="terrain"></canvas><div id="actor"></div><h2>Game canvas</h2></section>
+</div>
 <div class="row"><select id="pace" aria-label="Speed"><option value="0">Idle</option><option value="220" selected>Walk</option><option value="290">Run</option><option value="420">Sprint</option></select>
 <select id="grade" aria-label="Ground"><option value="flat">Flat floor</option><option value="rolling">Rolling ground</option></select>
+<select id="wardrobe" aria-label="Live outfit"><option value="Coat">Coat</option><option value="Shirt">Shirt &amp; shorts</option><option value="Split">Coat / shorts</option><option value="Game">Game canvas</option></select>
 <button id="hop" class="primary">Jump</button><button id="duck">Crouch / slide</button><button id="hit">Kick</button></div>
-<p>Use ← and → to change direction. Hold Shift to sprint. Press Space twice to double jump. The game’s profile renderer runs here on a test surface. Clip export uses the main studio.</p></dialog>
+<div class="row wind"><label for="wind">Wind</label><input type="range" id="wind" min="-480" max="480" value="-70" step="10"><output id="airflow"></output>
+<button id="calm">Calm</button><button id="gust">Gust</button>
+<select id="tempo" class="spacer" aria-label="Playback rate"><option value="1">1×</option><option value=".5">½×</option><option value=".25">¼×</option></select><button id="freeze">Pause</button><button id="single">Step</button></div>
+<p>Hold ← or → to steer and Shift to sprint. Press Space twice to double jump. Both views share the same movement and wind.</p></dialog>
 <dialog id="guide"><strong>Motion Bridge</strong>
 <p>Drop Mixamo FBX files or ZIP packs onto this window. The importer reads Y-up skeletons with Mixamo joint names. An extra T-pose is optional. Pack imports skip X Bot model duplicates.</p>
 <p><b>Trace</b> flattens the source joints directly. <b>Stick</b> shows the fitted joints of the selected rig. <b>Jay</b> shows the selected artwork. Auto view changes the drawing on turn clips. Select Profile for a fixed side view. Auto hands selects a fist for running and an open palm for jumping. Contours uses V3 joint motion with a second leg fit to the drawn soles. The colored floor markers indicate ankle locks, and the ticks move with the ground. Enable Root travel to hold the floor fixed. Select Original V6 to compare the previous skin. Change projection to inspect turns or sideways movements. Dragging the source only rotates its camera. Compare Jay pairs the fitted stick figure and skin. Export always uses the right panel.</p>

@@ -1,6 +1,8 @@
 // Contours is a skin adapter. Motion Bridge owns sampling, pose limits,
 // camera, timing and contact detection. All artwork pivots stay local.
 import {ground,rad,rotate,add,clamp,solve,wrap} from '../rig-v6/rig.mjs';
+import {projectLive} from './live.mjs';
+import {bindFabric,bakeFabric} from './fabric.mjs';
 import {animate,slipper,performanceParts,toePoint} from './acting.mjs';
 const unit=253/277, floor=944;
 const R=(a,x=0,y=0)=>'rotate('+[a,x,y].join(' ')+') ';
@@ -20,12 +22,16 @@ function shoeSupport(foot){
   points.push([flip*p.x,p.y]);
  }
  const ink=Number(path.getAttribute('stroke-width'))/2;
- return a=>{
+ const support=(a,flex,floor)=>{
   const x=Math.sin(a*rad),y=Math.cos(a*rad);
   let max=-Infinity;
-  for(const p of points)max=Math.max(max,x*p[0]+y*p[1]);
+  for(const p of points){
+   const px=p[0]*y-p[1]*x;
+   max=Math.max(max,x*p[0]+y*p[1]-(floor?floor(px):0));
+  }
   return max+ink;
  };
+ return support;
 }
 
 // Assemble a rear three-quarter rig from Jay's back, his turned cap,
@@ -89,6 +95,7 @@ export function bindContours(svg,source,extras){
     [[9,58],[-43,67],[-69,54]].map(([x,y])=>[x*(foot.firstElementChild.getAttribute('transform').includes('scale(-1')?-1:1),y]),
    outside:!get('spine').contains(part('Arm'))};
  });
+ const dress=profile||view==='Quarter'?bindFabric(get,limbs,profile):null;
  const hands=Array.from(group.querySelectorAll('[data-option][data-slot$="Hand"]'));
  for(const el of hands)el.dataset.original=el.getAttribute('display');
  let override='',selected;
@@ -197,6 +204,7 @@ export function bindContours(svg,source,extras){
    }
    solveLegs(q);
   });
+  if(dress)bakeFabric(samples,projection.cyclic,clip.duration,settings.secondary);
   return samples;
  }
  function solveLegs(q){
@@ -235,7 +243,7 @@ export function bindContours(svg,source,extras){
   return r;
  }
  function apply(q){
-  chooseHands(override||q.hand);perform(q);
+  chooseHands(override||q.hand);perform(q);dress?.(q);
   set(group,T(227,ground)+("scale("+(1/unit)+") ")+T(q.x-288,q.y-floor));
   const body=R(q.tilt,288,605);
   set(get('spine'),body);
@@ -244,12 +252,6 @@ export function bindContours(svg,source,extras){
   limbs.forEach(({part,thigh,foot,outside,shoe},n)=>{
    const l=q.legs[n];
    shoe?.draw(l.flex);
-   // Keep the waistband attached when a bent thigh folds past the shirt.
-   if(profile){
-    set(part('Shorts'),R(q.tilt*.40));
-    const k=clamp((Math.abs(l.fore.angle-l.upper.angle)-30)/76,0,1);
-    for(const id of ['Cuff','CuffInside'])set(part(id),'scale('+(1-.15*k)+' '+(1-.09*k)+')');
-   }
    set(thigh,R(l.hip)+S(l.a));
    set(part('Knee'),S(1/l.a)+R(l.shin-l.hip)+S(l.b));
    set(foot,S(1/l.b)+R(l.pitch-l.shin));
@@ -260,7 +262,12 @@ export function bindContours(svg,source,extras){
    set(part('Hand').firstElementChild,S(1/l.fore.length)+R(l.wrist));
   });
  }
- return {hand,fit,apply,joints,view,unit,group,solveLegs,hips:limbs.map(l=>l.leg.x)};
+ function live(frame,clock,floorAt){
+  const q=projectLive(frame,limbs,profile,clock,floorAt);
+  solveLegs(q);
+  apply(q);
+ }
+ return {hand,fit,apply,joints,view,unit,group,solveLegs,live,hips:limbs.map(l=>l.leg.x)};
 }
 
 // Swap complete drawings at the turn beats. Only mount one at a time so

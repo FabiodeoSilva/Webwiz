@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 const result=await build({stdin:{resolveDir:process.cwd(),contents:`
  export {makeRig} from '../../../packages/render/src/jay/skeleton.ts';
+ export {makeFabric,clothPoint} from '../../../packages/render/src/jay/fabric.ts';
  export {makeMovement,footHeight} from '../../../packages/render/src/jay/motion.ts';
  export {createJayDriver} from '../../../packages/render/src/jay/driver.ts';
  export {default as clips} from '../../../apps/extension/assets/jay/clips.json';
 `},bundle:true,write:false,platform:'node',format:'esm'});
-const {makeRig,makeMovement,createJayDriver,clips,footHeight}=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].contents).toString('base64'));
+const {makeFabric,clothPoint,makeRig,makeMovement,createJayDriver,clips,footHeight}=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].contents).toString('base64'));
 const controller=createJayDriver(makeMovement(makeRig(clips)),()=>({
  walkSpeed:220,runSpeed:290,sprintSpeed:420,jumpSpeed:720,maxFallSpeed:1100
 }));
@@ -54,3 +55,39 @@ for(const facing of [1,-1]){
  assert.equal(simulate(air,5).motion,'walljump');
 }
 console.log('Jay driver checks passed:',frames,'frames');
+
+// Wind can move a free edge, never the stance, skeletal pose or collar.
+const take=wind=>{
+ controller.reset();
+ simulate({wind:0},60);
+ return simulate({wind},45);
+};
+const right=take(380),left=take(-380);
+assert.deepEqual(right.pose,left.pose);
+assert.deepEqual(take(380).fabric,right.fabric);
+for(const f of [right,left]){
+ assert.deepEqual(clothPoint(f.fabric,0,.8).map(Math.abs),[0,0]);
+ assert(Math.abs(f.fabric.flow)>60);
+}
+assert(right.fabric.flow>0 && left.fabric.flow<0);
+const settle=simulate({wind:0},120);
+assert(Math.abs(settle.fabric.flow)<.1);
+const response=hz=>{
+ const sim=makeFabric();
+ const neutral={vx:0,vy:0,wind:0,facing:1,sides:[{arm:0,thigh:0},{arm:0,thigh:0}]};
+ sim.step(neutral,0);
+ let state;
+ for(let j=0;j<hz/2;j++){
+  const a=j/hz;
+  state=sim.step({...neutral,vx:420,sides:[{arm:a,thigh:a},{arm:-a,thigh:-a}]},1/hz);
+ }
+ assert(state.sides[0].lag>0 && state.sides[1].lag<0);
+ assert(state.flow< -55);
+ const turn=sim.step({...neutral,facing:-1},0);
+ assert.equal(turn.flow,-state.flow);
+ sim.reset();
+ assert.equal(Math.abs(sim.step(neutral,0).flow),0);
+ return state.flow;
+};
+assert(Math.abs(response(30)-response(120))<6);
+console.log('Fabric checks passed');

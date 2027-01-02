@@ -602,7 +602,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
           const kick = f.motion === "kick" && look.kick ? {
             x: look.kick.dx * f.facing, y: look.kick.dy, progress: look.kick.progress, spark: look.kick.spark ?? true,
           } : undefined;
-          jay.look.draw(f.pose, f.facing, f.motion, dt, grip, kick, f.slopes);
+          jay.look.draw(f.pose, f.facing, f.motion, dt, grip, kick, f.slopes, f.fabric);
           reach.moveTo(x + w / 2 + f.offset.x, y + h + f.offset.y - JAY_HEIGHT_PX / 2);
           return f.offset;
         }

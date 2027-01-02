@@ -85,7 +85,7 @@ with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=str(args.chromium.resolve()) if args.chromium else None)
     page = browser.new_page(viewport={"width": 1440, "height": 930})
     page.on("pageerror", lambda error: errors.append(str(error)))
-    page.goto(args.page.resolve().as_uri())
+    page.goto(args.page.resolve().as_uri()+'#clips')
     page.evaluate("()=>{if(document.querySelector('#play').textContent==='Pause') document.querySelector('#play').click()}")
     page.select_option("#angle", args.view)
     page.select_option("#outfit", args.outfit)

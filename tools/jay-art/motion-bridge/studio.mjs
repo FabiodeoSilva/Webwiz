@@ -364,5 +364,6 @@ status(clips.length+' clips · Stored locally in this file');
 
 
 let resumeStage;
-initStage(artwork,()=>{resumeStage=playing;pause()},()=>{if(resumeStage&&!playing)toggle()});
+initStage(artwork,contourArt,performanceArt,()=>{resumeStage=playing;pause()},()=>{if(resumeStage&&!playing)toggle()});
 view('costume');toggle();
+if(location.hash!=='#clips')$('stageButton').click();

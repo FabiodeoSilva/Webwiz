@@ -48,35 +48,35 @@ export function slipper(part,art){
  const path=insert.querySelector('[data-sole]');
  const ink=Number(path.getAttribute('stroke-width'))/2;
  const outline=commandsOf(path);
- function height(a,flex){
+ function height(a,flex,floor){
   const sin=Math.sin(a*rad),cos=Math.cos(a*rad);
-  let y=-Infinity,start=0;
-  for(const {pts} of outline){
+  let max=-Infinity,start;
+  for(const {op,pts} of outline){
    const v=pts.map(p=>{
     const [x,y]=toePoint(p,flex);
-    return x*sin+y*cos;
+    return [x*cos-y*sin,x*sin+y*cos];
    });
    const end=v.at(-1);
-   y=Math.max(y,end);
-   if(v.length>=2&&Math.max(...v)>y){
+   max=Math.max(max,end[1]-(floor?floor(end[0]):0));
+   // On a hill even a straight section of sole can touch between
+   // endpoints. Evaluate the ground under the rotated curve itself.
+   if(op!=='M'&&(floor||v.some(p=>p[1]>max))){
     for(let j=1;j<32;j++){
      const t=j/32,u=1-t;
-     y=Math.max(y,v.length===2?u*u*start+2*u*t*v[0]+t*t*end:
-      u*u*u*start+3*u*u*t*v[0]+3*u*t*t*v[1]+t*t*t*end);
+     const coord=k=>v.length===1?u*start[k]+t*end[k]:
+      v.length===2?u*u*start[k]+2*u*t*v[0][k]+t*t*end[k]:
+      u*u*u*start[k]+3*u*u*t*v[0][k]+3*u*t*t*v[1][k]+t*t*t*end[k];
+     max=Math.max(max,coord(1)-(floor?floor(coord(0)):0));
     }
    }
    start=end;
   }
-  return y+ink;
+  return max+ink;
  }
  return {draw,height};
 }
 
 export function performanceParts(get,art,profile){
- const panels=[];
- if(profile)for(const id of ['lining','rightPanel']){
-  for(const path of get(id)?.querySelectorAll('path')??[])panels.push(shape(path));
- }
  const mount=(id,slot)=>{
   const node=art.querySelector('#'+id).cloneNode(true);
   get(slot).append(node);return node;
@@ -87,7 +87,7 @@ export function performanceParts(get,art,profile){
  const eyes=['left','right'].map(key=>[get(key+'Eye'),get(key+'Brow')]);
  const turn=(e,a)=>'rotate('+[a,e.dataset.x,e.dataset.y].join(' ')+')';
  return q=>{
-  const {blink,gaze,effort:strain,hem,luff}=q;
+  const {blink,gaze,effort:strain}=q;
   for(const [eye,brow] of eyes){
    if(eye){
     const y=eye.dataset.y,k=1-.94*blink;
@@ -99,10 +99,6 @@ export function performanceParts(get,art,profile){
   belt.setAttribute('transform','translate(277 614) rotate('+q.tilt*.45+')');
   effort.setAttribute('display',strain>.58?'inline':'none');
   smile?.setAttribute('display',strain>.58?'none':'inline');
-  for(const path of panels)path(([x,y])=>{
-   const weight=smooth((y-484)/280),front=smooth((x-186)/142);
-   return [x-weight*(luff+front*hem*.16),y-weight*(hem*(.17+.83*front)+luff*.32*(1-front))];
-  });
  };
 }
 
@@ -160,10 +156,6 @@ export function animate(samples,projection,settings,clip,profile,depth){
    }
    l.flex=profile?clamp(l.pitch,0,43)*(1-.85*smooth(l.lift/26)):0;
   }
-  const raised=Math.max(...q.legs.map(l=>l.lift));
-  const delta=samples[Math.max(0,i-2)].y-q.y;
-  q.hem=clamp(raised*.38+crouch*34+(run?22:walk?10:0),0,72);
-  q.luff=secondary?clamp((run?24:walk?10:0)+delta*.4+flight*25+3*Math.sin(2*phase),-19,53):0;
  }
  // Continue a flat support into toe-off. In world space the ball stays
  // stationary while the ankle follows an arc. Fade into the free swing.

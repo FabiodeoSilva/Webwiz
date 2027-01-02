@@ -5,6 +5,7 @@
 // one small canvas in our document layer (ADR-007's canvas tile): one element against the budget,
 // never page HTML. Joint angles come from the lab skeleton projected onto his profile (z forward, y up).
 import { JAY_HEIGHT_PX, JAY_M_PER_PX } from "./driver.js";
+import { follower, clothPoint, type FabricState } from "./fabric.js";
 import { heelLength } from "./walk.js";
 import { PORTAL_KICK } from "./motion.js";
 import { clamp, type Pose, type Side } from "./skeleton.js";
@@ -23,9 +24,9 @@ export const jayFootContact = (ballZ: number, low: number, originX: number): Pt 
 type Pt = readonly [number, number];
 type Seg = { c: "M" | "C" | "Z"; p: Pt[] };
 
-// --- paths: absolute M/L/Q/C/Z, held as cubics so any warp maps control points ---------------
-const TOKENS = /[MLQCZmlqcz]|[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][-+]?\d+)?/g;
-/** Parses M/L/Q/C/Z, absolute or relative, with repeated coordinates. */
+// --- paths: absolute M/L/H/V/Q/C/Z, held as cubics so any warp maps control points ---------------
+const TOKENS = /[MLHVQCZmlhvqcz]|[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][-+]?\d+)?/g;
+/** Parses M/L/H/V/Q/C/Z, absolute or relative, with repeated coordinates. */
 export const parsePath = (d: string): Seg[] => {
   const t = d.match(TOKENS) ?? [];
   const out: Seg[] = [];
@@ -50,8 +51,12 @@ export const parsePath = (d: string): Seg[] => {
         cur = start = pt(rel);
         out.push({ c: "M", p: [cur] });
         break;
+      case "H":
+      case "V":
       case "L": {
-        const b = pt(rel);
+        const b: Pt = cmd.toUpperCase() === "H" ? [Number(t[i++]) + (rel ? cur[0] : 0), cur[1]]
+          : cmd.toUpperCase() === "V" ? [cur[0], Number(t[i++]) + (rel ? cur[1] : 0)]
+          : pt(rel);
         out.push({ c: "C", p: [mixp(cur, b, 1 / 3), mixp(cur, b, 2 / 3), b] });
         cur = b;
         break;
@@ -224,7 +229,7 @@ const CLOTH: Record<string, [number, number]> = {
 type Slopes = Readonly<Record<Side, number>>;
 export type JayLook = {
   /** Poses him: the skeleton, the way he faces, the motion (for the cloth), seconds since the last draw. */
-  draw(pose: Pose, facing: -1 | 1, motion: string, dt: number, grip?: { x: number; y: number; progress: number; nearOnly?: boolean }, kick?: { x: number; y: number; progress: number; spark?: boolean }, slopes?: Slopes): void;
+  draw(pose: Pose, facing: -1 | 1, motion: string, dt: number, grip?: { x: number; y: number; progress: number; nearOnly?: boolean }, kick?: { x: number; y: number; progress: number; spark?: boolean }, slopes?: Slopes, fabric?: FabricState): void;
   /** Places him in a w × h box: the feet on the middle of its bottom, moved by `offset` (px). */
   place(w: number, h: number, offset?: { x: number; y: number }): void;
   readonly el: HTMLCanvasElement;
@@ -330,20 +335,6 @@ export type FollowSettings = {
   cuffs?: boolean; wrists?: boolean; badge?: boolean; eyes?: boolean;
 };
 
-// Bounded damped followers in presentation space. The drag term is driven by
-// the velocity of the attachment, not an oscillator on an independent clock.
-const follower = (frequency: number, damping: number) => {
-  let value = 0, velocity = 0;
-  return (goal: number, dt: number, reset: boolean) => {
-    if (reset) { value = goal; velocity = 0; }
-    for (let t = Math.min(dt, .1); t > 1e-8; t -= 1/180) {
-      const h = Math.min(t, 1/180);
-      velocity += ((goal-value)*frequency*frequency - 2*damping*frequency*velocity)*h;
-      value += velocity*h;
-    }
-    return value;
-  };
-};
 const makeFollow = (settings: FollowSettings) => {
   const tip = follower(15,.53), brim = follower(22,.68), hair = follower(24,.65);
   const hem = follower(15,.74), lift = follower(19,.59), badge = follower(15,.58);
@@ -756,7 +747,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, setting
   let faced: -1 | 1 | 0 = 0;
   let dpr = 0;
   let drawn: { head: number; lean: number } | null = null;
-  const paintFrame = (pose: Pose, facing: -1 | 1, motion: string, dt: number, grip?: Parameters<JayLook["draw"]>[4], kick?: Parameters<JayLook["draw"]>[5], slopes?: Slopes): void => {
+  const paintFrame = (pose: Pose, facing: -1 | 1, motion: string, dt: number, grip?: Parameters<JayLook["draw"]>[4], kick?: Parameters<JayLook["draw"]>[5], slopes?: Slopes, fabric?: FabricState): void => {
     {
       const ratio = Math.min(4, Math.max(1, win.devicePixelRatio || 1));
       if (ratio !== dpr) {
@@ -780,6 +771,10 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, setting
         foot.low -= heelLength * Math.sin(Math.max(0, -foot.toe));
       }
       if (!picking && (dt > 0 || !fx.active || motion !== "walk")) follow.update(m,dt,facing);
+      if (fabric && settings.cuffs !== false) {
+        fx.near = fabric.sides[0].cuff * (settings.strength ?? 1);
+        fx.far = fabric.sides[1].cuff * (settings.strength ?? 1);
+      }
       const hipX = (m.pelvis[0] - r.pelvis[0]) * scale;
       const bob = -(m.pelvis[1] - r.pelvis[1]) * scale;
       const lean = soft(wrap(m.spine - r.spine) * DEG, 15, 0.4);
@@ -788,6 +783,11 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, setting
         const edge = clamp((p[0] - 222) / 142, -1, 1);
         const front = Math.max(0, edge);
         const back = Math.max(0, -edge);
+        if (fabric && settings.hem !== false) {
+          const [dx, dy] = clothPoint(fabric, (p[1] - 500) / 440, edge);
+          const gain = 1.15 * (settings.strength ?? 1);
+          return [p[0] + dx * gain, p[1] + dy * gain];
+        }
         if (fx.active) {
           const sway = fx.hem*q*q;
           return [p[0]+sway,p[1]-q*q*(fx.lift*(.69+.31*front)+sway*.25*edge)];
@@ -868,7 +868,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, setting
       }
     }
   };
-  let lastDraw: { pose: Pose; facing: -1 | 1; motion: string; grip: Parameters<JayLook["draw"]>[4]; kick: Parameters<JayLook["draw"]>[5]; slopes: Slopes | undefined } | null = null;
+  let lastDraw: { pose: Pose; facing: -1 | 1; motion: string; grip: Parameters<JayLook["draw"]>[4]; kick: Parameters<JayLook["draw"]>[5]; slopes: Slopes | undefined; fabric?: FabricState } | null = null;
   return {
     el: canvas,
     place(w, h, offset = { x: 0, y: 0 }) {
@@ -878,9 +878,9 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, setting
       canvas.style.left = `${f1(w / 2 + offset.x - (JAY_ANCHOR.x - VIEW.x) * JAY_PX_PER_UNIT)}px`;
       canvas.style.top = `${f1(h + offset.y - (JAY_ANCHOR.y - VIEW.y) * JAY_PX_PER_UNIT)}px`;
     },
-    draw(pose, facing, motion, dt, grip, kick, slopes) {
-      lastDraw = { pose, facing, motion, grip, kick, slopes };
-      paintFrame(pose, facing, motion, dt, grip, kick, slopes);
+    draw(pose, facing, motion, dt, grip, kick, slopes, fabric) {
+      lastDraw = { pose, facing, motion, grip, kick, slopes, fabric };
+      paintFrame(pose, facing, motion, dt, grip, kick, slopes, fabric);
     },
     angles: () => drawn,
     partAt(clientX, clientY) {
@@ -892,7 +892,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, setting
       const v = (clientY - box.top) / box.height;
       const px = Math.min(canvas.width - 1, Math.floor(u * canvas.width));
       const py = Math.min(canvas.height - 1, Math.floor(v * canvas.height));
-      const { pose, facing, motion, grip, kick, slopes } = lastDraw;
+      const { pose, facing, motion, grip, kick, slopes, fabric } = lastDraw;
       if (!pick) pick = doc.createElement("canvas").getContext("2d", { willReadFrequently: true });
       if (!pick) return null;
       if (pick.canvas.width !== canvas.width || pick.canvas.height !== canvas.height) { pick.canvas.width = canvas.width; pick.canvas.height = canvas.height; }
@@ -900,7 +900,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, setting
       ctx = pick;
       let found: JayPart | null = null;
       try {
-        paintFrame(pose, facing, motion, 0, grip, kick, slopes);
+        paintFrame(pose, facing, motion, 0, grip, kick, slopes, fabric);
         // The nearest solid pixel within 2 px: an edge is a blend of two colours, or of one and nothing.
         const data = pick.getImageData(Math.max(0, px - 2), Math.max(0, py - 2), 5, 5).data;
         let best = Infinity;

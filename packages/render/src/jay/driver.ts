@@ -2,6 +2,7 @@
 // it, the gait phase by distance travelled, and the lab's short cross-fades at changes (ported
 // from the movement lab 03.1's posePlan / desiredPose / presenter). Presentation memory only:
 // nothing here feeds back into the sim. Pure: time arrives as dt.
+import { makeFabric, type FabricState } from "./fabric.js";
 import { heelLength, walkStride, walkFoot, makeWalk, type WalkSettings } from "./walk.js";
 import { portalKickPose, pinFeet, footHeight, GAITS, isGait, leanUpper, shiftFoot, sinkBody, tiltHead, worldBlend, type MotionId, type Movement, type Surroundings } from "./motion.js";
 import { clamp, lerp, mod, smooth, JOINTS, type Pose, type Vec3 } from "./skeleton.js";
@@ -11,6 +12,8 @@ export type JayInput = {
   contact: "ground" | "wall" | "ledge" | "air";
   /** The wall's or ledge's side; 0 otherwise. */
   side: -1 | 0 | 1;
+  /** Ambient air velocity, positive to screen right in px/s. */
+  wind?: number;
   vx: number;
   vy: number;
   facing: -1 | 1;
@@ -71,13 +74,14 @@ const HEAD_TAU = 0.12;
  * are on the corner. `lean` is how far he leans with his acceleration, rad (+ forward).
  */
 /** `phase`: how far into its motion he is, 0 to 1 (a gait's stride, a jump's arc; the lab's flags). */
-export type JayFrame = { pose: Pose; facing: -1 | 1; motion: MotionId | "kick"; phase: number; offset: { x: number; y: number }; slopes: { l: number; r: number }; lean: number };
+export type JayFrame = { fabric: FabricState; pose: Pose; facing: -1 | 1; motion: MotionId | "kick"; phase: number; offset: { x: number; y: number }; slopes: { l: number; r: number }; lean: number };
 
 /** His rest pose, standing: the measure every drawn angle is taken from. */
 export const jayRest = (movement: Movement): Pose =>
   movement.contacts(movement.pose("idle", 0, 0, 0.75), "idle", 0, { ground: true, ledge: null, wallZ: null, floorBelow: null });
 
 export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds, walkSettings: WalkSettings = {}) => {
+  const fabric = makeFabric();
   const walk = makeWalk(movement.rig);
   const STRENGTH = 0.75;
   let time = 0;
@@ -162,6 +166,7 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds, wal
   return {
     /** Resets every cosmetic state (pause, teleport, a new page). */
     reset() {
+      fabric.reset();
       last = from = null;
       time = phase = 0;
       mode = "idle";
@@ -367,7 +372,15 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds, wal
         z: kick.dx * facing * JAY_M_PER_PX,
         y: -kick.dy * JAY_M_PER_PX,
       }, i.carrying) : p;
-      return { pose: posed, facing, motion: kick ? "kick" : p0.id, phase: kick ? kick.progress : p0.u, offset, slopes, lean: leaning };
+      const angle = (a: Vec3, b: Vec3) => Math.atan2(a[2] - b[2], a[1] - b[1]);
+      const limb = (s: "l" | "r") => ({
+        thigh: angle(posed[`thigh_${s}`], posed[`calf_${s}`]),
+        arm: angle(posed[`lowerarm_${s}`], posed[`hand_${s}`]),
+      });
+      // Low ambient breeze on the game clock. Explicit zero means still air.
+      const wind = i.wind ?? (-35 + 32 * Math.sin(time * 1.47) + 24 * Math.sin(time * 2.53));
+      const cloth = fabric.step({ vx: i.vx, vy: i.vy, wind, facing, sides: [limb("l"), limb("r")] }, dt);
+      return { fabric: cloth, pose: posed, facing, motion: kick ? "kick" : p0.id, phase: kick ? kick.progress : p0.u, offset, slopes, lean: leaning };
     },
   };
 };
