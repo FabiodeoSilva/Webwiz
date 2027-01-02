@@ -52,14 +52,23 @@ export function bindFabric(get,limbs,profile){
   // Fan the loose hem away from the stride. A continuous displacement
   // across velvet, outer panels and trim keeps their shared edges joined.
   const spread=Math.abs(q.legs[0].dx-q.legs[1].dx);
-  const sweep=12+24*smooth(spread/235)+16*s.energy;
+  const closed=profile?(q.wrapCoat??0):0;
+  const sweep=(12+24*smooth(spread/235)+16*s.energy)*(1-.72*closed);
 
   for(const panel of panels)panel((x,y)=>{
    const [dx,dy]=clothPoint(s,(y-395)/365,(x-center)/span);
    const loose=smooth((y-603)/168);
    const edge=smooth((x-center+span)/(2*span));
    const pinned=.18+.82*smooth((y-564)/185);
-   return [x+dx*pinned-loose*sweep*(.55+.76*edge),y+dy-loose*sweep*.13];
+   // A tailwind fills the skirt under the belt. Limit forward travel
+   // at the opening and turn the remaining impulse into lift. Use a
+   // continuous field for the lining, outer edge and flame trim.
+   const forward=Math.max(0,dx*pinned);
+   const limit=profile?29:23;
+   const excess=forward-limit*Math.tanh(forward/limit);
+   const hold=closed*edge*loose*Math.min(0,dx)*.44;
+   return [x+dx*pinned-excess-hold-loose*sweep*(.55+.76*edge),
+    y+dy-loose*sweep*.13-excess*.26];
   });
   tee((x,y)=>{
    const t=smooth((y-424)/140),e=clamp((x-290)/64,-1,1);

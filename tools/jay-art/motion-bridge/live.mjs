@@ -9,6 +9,9 @@ export const artPerPixel=JAY_M_PER_PX*metresToArt;
 export function projectLive(frame,limbs,profile,clock,floorAt){
  const {pose:p,motion,fabric,facing}=frame;
  const depth=profile?1:.78,across=profile?0:.63;
+ // The studio projects its ruler into depth. A page scrolls one full
+ // CSS pixel per pixel of travel, even when the drawing is turned.
+ const travel=frame.pageTravel?1:depth;
  const U=metresToArt;
  const axis=(a,b)=>depth*(b[2]-a[2])-across*(b[0]-a[0]);
  const angle=(a,b)=>Math.atan2(axis(a,b),b[1]-a[1])/rad;
@@ -27,9 +30,9 @@ export function projectLive(frame,limbs,profile,clock,floorAt){
   const flex=clamp(roll*depth,0,42)*clamp(1-Math.max(0,low)*4,0,1);
   const rocker=rotate([46,75],pitch);
   // In stance the world ball stays fixed as the ankle rolls over it.
-  const anchor=ball[2]*U*depth+(leg.x-288)+(profile?0:(n?8:-8));
+  const anchor=ball[2]*U*travel+(leg.x-288)+(profile?0:(n?8:-8));
   const dx=clamp(anchor-x-(leg.x-288)-rocker[0],-244,244);
-  const at=(anchor/(artPerPixel*depth))*facing;
+  const at=(anchor/(artPerPixel*travel))*facing;
   const gap=floorAt(at);
   // Measure clearance before displacing the contact for perspective.
   const clearance=low*U+floorAt(ball[2]*facing/JAY_M_PER_PX)*artPerPixel;
@@ -38,7 +41,7 @@ export function projectLive(frame,limbs,profile,clock,floorAt){
   const height=lift*(1-contact)-gap*artPerPixel*contact;
   // Trace the visible sole over the hill, keeping the ankle attached
   // through heel roll and toe flex. Airborne feet don't follow the grade.
-  const surface=px=>(floorAt(at+(px-rocker[0])*facing/(artPerPixel*depth))-gap)*artPerPixel;
+  const surface=px=>(floorAt(at+(px-rocker[0])*facing/(artPerPixel*travel))-gap)*artPerPixel;
   const bottom=support(pitch,flex,clearance<28?surface:null);
   const ay=944-height-bottom;
   y=Math.max(y,ay-leg.y-Math.sqrt(252.95**2-dx*dx));
@@ -62,12 +65,12 @@ export function projectLive(frame,limbs,profile,clock,floorAt){
  const cycle=frame.phase*2*Math.PI;
  let gaze=0;
  if(motion==='walk'){
-  // The little chin lift trails the chest. Let one arm linger on the
-  // backswing and let the eyes lead the occasional curious glance.
+  // The walk already has weight shift and head tracking. Keep the
+  // line of sight steady and leave the secondary beat to the eyes.
   const notice=Math.exp(-(((clock%5.6-2.35)/.44)**2));
   gaze=3.6*notice;
-  head+=depth*(-4+2.2*Math.sin(2*cycle-.8)+4*notice);
-  tilt+=depth*(2.4+2*Math.sin(2*cycle+.5)+1.9*Math.cos(cycle));
+  head=depth*(-2.7)+.28*head;
+  tilt=depth*2.5+.36*tilt;
   legs.forEach((l,n)=>{
    const swing=Math.cos(cycle-(n?.31:.53))*(n?-1:1);
    l.upper.angle+=depth*(swing*6+(n?-3:2));
@@ -88,7 +91,8 @@ export function projectLive(frame,limbs,profile,clock,floorAt){
  const blink=Math.exp(-(((clock%3.86-2.42)/.064)**2));
  const tip=clamp(fabric.flow*1.05+fabric.lift+fabric.energy*21*Math.sin(fabric.phase),-138,90);
  return {x,y,world:0,tilt,head,legs,tip,blink,gaze,effort:+effort,
-  hand:effort||motion==='run'?'fist':motion==='jump'?'open':'',fabric};
+  wrapCoat:motion==='idle'||motion==='walk'?1:0,
+  hand:effort||motion==='run'?'fist':motion==='jump'?'relaxed':'',fabric};
 }
 
 // Filter projected joints, never world contacts. A small 3D change can be
@@ -101,6 +105,7 @@ export function easeLive(q,last,dt){
   const d=Math.atan2(Math.sin((b-a)*rad),Math.cos((b-a)*rad))/rad;
   return a+clamp(mix(0,d,tau),-rate*dt,rate*dt);
  };
+ q.wrapCoat=mix(last.wrapCoat,q.wrapCoat,.079);
  q.tilt=turn(last.tilt,q.tilt,.024,590);
  q.head=turn(last.head,q.head,.032,440);
  q.y=mix(last.y,q.y,.019);
@@ -120,6 +125,7 @@ export function easeLive(q,last,dt){
 // component already provided by the game, so keep only their difference.
 export function applyTake(q,pose,take,limbs,profile,facing,floorAt,height){
  q.recorded=true;
+ q.wrapCoat=0;
  const t=take.weight**2*(3-2*take.weight);
  const mix=(a,b,w=t)=>a+w*(b-a);
  const turn=(a,b)=>a+t*Math.atan2(Math.sin((b-a)*rad),Math.cos((b-a)*rad))/rad;
@@ -150,4 +156,37 @@ export function applyTake(q,pose,take,limbs,profile,facing,floorAt,height){
   l.ay=944-l.lift-support(l.pitch,l.flex,height<6?surface:null);
   q.y=Math.max(q.y,l.ay-leg.y-Math.sqrt(252.95**2-l.dx**2));
  });
+}
+
+// Wind is in page space. Store the release direction there so a turn
+// cannot throw the hat to the other side of Jay. One release per gust.
+export function hatInWind(){
+ let start=-Infinity,sign=1,armed=true,lean=0,previous=0;
+ return (q,frame,clock,dt)=>{
+  const wind=frame.wind??0,force=Math.abs(wind);
+  const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
+  // A second gust can arrive on top of a sustained tailwind.
+  if(force<290||wind*sign<0||(previous<620&&force>=620))armed=true;
+  previous=force;
+  const free=['idle','walk','run','sprint'].includes(frame.motion);
+  if(free&&armed&&force>=435&&clock-start>2.1){
+   sign=Math.sign(wind);start=clock;armed=false;
+  }
+  const elapsed=clock-start;
+  const side=sign*frame.facing;
+  const t=clamp(elapsed/1.38,0,1);
+  const rise=smooth(t/.31),fall=smooth((1-t)/.37);
+  const air=rise*fall;
+  const arc=4*t*(1-t);
+  const drift=smooth(t/.52)*smooth((1-t)/.48);
+  const settle=Math.max(0,elapsed-1.38);
+  const bounce=Number.isFinite(settle)?Math.sin(settle*26)*Math.exp(-settle*11):0;
+  const pressure=smooth((force-70)/370)*Math.sign(wind)*frame.facing;
+  lean+=(pressure-lean)*(1-Math.exp(-Math.max(0,dt)/.14));
+  q.head+=-3.5*lean-11*air+2*bounce;
+  q.gaze+=side*3*air;
+  q.blink=Math.max(q.blink,Math.exp(-(((elapsed-1.365)/.054)**2)));
+  q.hat={x:side*drift*256,y:-air*(213+54*arc)+9*bounce,
+   turn:side*((t<.77?360*smooth((t-.18)/.59):0)+5*bounce)+lean*3,air};
+ };
 }

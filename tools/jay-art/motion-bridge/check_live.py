@@ -71,6 +71,10 @@ test = """() => {
      throw Error(id+' draws over '+leg);
    }
   }
+  for(const pivot of ['head','clasp','upperCoat']){
+   if(get(pivot)&&!(get(pivot).compareDocumentPosition(get('rightArm'))&Node.DOCUMENT_POSITION_FOLLOWING))
+    throw Error('Near sleeve is behind '+pivot);
+  }
   const chest=get('upperCoat').querySelector('use');
   if(chest.getAttribute('clip-path')!=='url(#jacketCut)'||!get('jacketCut'))
    throw Error('unclipped upper coat');
@@ -97,6 +101,49 @@ test = """() => {
   turns[name]=max;
  }
  $('grade').value='flat';
+ // A standing profile has a continuous outer side down to the hem.
+ // Check the real painted stack at the thigh in still air and a tailwind.
+ const windChecks=[];
+ const profile=panes[0].shadowRoot;
+ for(const force of [0,480]){
+  $('wind').value=String(force);
+  for(const speed of [0,80,248,420]){
+   $('pace').value=String(speed);advance(42);
+   const angles=[];
+   let cover=0;
+   for(let j=0;j<60;j++){
+    advance(1);
+    const m=profile.getElementById('head').getScreenCTM();
+    angles.push(Math.atan2(m.b,m.a)*180/Math.PI);
+    const p=new DOMPoint(0,16).matrixTransform(profile.getElementById('rightThigh').getScreenCTM());
+    const stack=profile.elementsFromPoint(p.x,p.y);
+    const a=stack.findIndex(el=>el.closest('#upperCoat'));
+    const b=stack.findIndex(el=>el.closest('#rightThigh'));
+    if(a>=0&&b>a)cover++;
+    for(const host of panes){
+     const box=host.shadowRoot.getElementById('rightPanel').getBoundingClientRect();
+     if(!(box.width>5&&box.height>5))throw Error('Lost front panel');
+    }
+   }
+   const pitch=Math.max(...angles)-Math.min(...angles);
+   if(!speed&&cover<55)throw Error('Exposed standing hip '+force+' '+cover);
+   if(speed===80&&pitch>4)throw Error('Walk nod '+pitch);
+   windChecks.push({force,speed,cover,pitch});
+  }
+ }
+ $('pace').value='0';$('wind').value='0';advance(80);
+ $('gust').click();advance(54);
+ for(const host of panes){
+  const root=host.shadowRoot;
+  if(root.getElementById('tousle').getAttribute('display')!=='inline'||
+     root.getElementById('hat').transform.baseVal.getItem(0).matrix.f>-120)throw Error('Hat did not lift');
+ }
+ advance(80);
+ for(const host of panes){
+  const root=host.shadowRoot;
+  if(root.getElementById('tousle').getAttribute('display')!=='none'||
+    Math.abs(root.getElementById('hat').transform.baseVal.getItem(0).matrix.f)>1)throw Error('Hat did not return');
+ }
  $('pace').value='420';
  // Sample the real hit stack wherever a leg and moving hem overlap.
  // Include both directions so mirroring cannot hide a reversed layer.
@@ -156,7 +203,7 @@ test = """() => {
  $('pace').value='80';peak('low walk',60);
  if(strikes.length<2||strikes.slice(1).some((j,i)=>Math.abs(j-strikes[i]-55)>2))
   throw Error('Unexpected 60 Hz walking cycle '+strikes);
- return {result,turns,overlaps,wraps,strikes};
+ return {result,turns,overlaps,wraps,strikes,windChecks};
 }"""
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=str(args.chromium.resolve()) if args.chromium else None)
@@ -166,6 +213,7 @@ with sync_playwright() as pw:
     page.goto(args.page.resolve().as_uri() + "#clips")
     page.evaluate("() => { document.querySelector('#stageButton').click(); document.querySelector('#freeze').click() }")
     measured = page.evaluate(test)
+    print("Wind tests",measured["windChecks"],flush=True)
     print("Walking stride crossings",measured["strikes"])
     print("Hem overlap samples",measured["overlaps"],flush=True)
     print("Waist overlap",measured["wraps"],flush=True)

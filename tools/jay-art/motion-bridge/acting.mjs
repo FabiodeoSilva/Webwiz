@@ -111,7 +111,7 @@ export function performanceParts(get,art,profile){
   for(const [eye,brow] of eyes){
    if(eye){
     const y=eye.dataset.y,k=1-.94*blink;
-    eye.setAttribute('transform','translate('+gaze+' '+(y*(1-k))+') scale(1 '+k+')');
+    eye.setAttribute('transform','translate('+gaze+' '+(y*(1-k)-4*(q.hat?.air??0))+') scale(1 '+k+')');
    }
    if(brow)brow.setAttribute('transform','translate(0 '+(5*strain-1.6*Math.abs(gaze))+') '+turn(brow,13*strain));
   }
@@ -148,7 +148,8 @@ export function animate(samples,projection,settings,clip,rollToes,depth){
   q.blink=secondary&&idle?Math.max(bell((t-1.2)/.064),bell((t-5.2)/.065),bell((t-5.47)/.05)):0;
   q.gaze=secondary&&idle?3*look:0;
   q.effort=run ? .85 : Math.max(flight,crouch);
-  q.hand=run?'fist':jump?'open':'';
+  q.hand=run?'fist':jump?'relaxed':'';
+  q.wrapCoat=idle||walk?1:0;
   if(idle&&secondary){
    q.y+=3.8*breath;
    q.tilt+=1.75*breath;

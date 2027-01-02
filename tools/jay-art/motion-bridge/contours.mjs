@@ -1,7 +1,8 @@
 // Contours is a skin adapter. Motion Bridge owns sampling, pose limits,
 // camera, timing and contact detection. All artwork pivots stay local.
 import {ground,rad,rotate,add,clamp,solve,wrap} from '../rig-v6/rig.mjs';
-import {projectLive,easeLive,applyTake} from './live.mjs';
+export {artPerPixel} from './live.mjs';
+import {projectLive,easeLive,applyTake,hatInWind} from './live.mjs';
 import {bindFabric,bakeFabric} from './fabric.mjs';
 import {backOfHand,animate,slipper,performanceParts,toePoint} from './acting.mjs';
 const unit=253/277, floor=944;
@@ -76,9 +77,13 @@ export function bindContours(svg,source,extras){
  const forward=profile||view==='Quarter';
  if(forward){
   backOfHand(get('rightHand'),art);
-  // The lining and tails stay behind
-  // both legs. Wrap the front over the waist and open above the knee by
-  // referencing the same moving paths above the waist only.
+  // The whole near arm goes over the clasp and face, including both
+  // sides of its bell sleeve. Move its pivot group, never the hand alone.
+  const spine=get('spine');
+  const near=Array.from(spine.children).find(node=>node.contains(get('rightArm')));
+  if(near)spine.append(near);
+  // Back lining in the rear plane, legs and shirt in the middle. A
+  // live reference to the same fabric wraps forward over the thighs.
   const coat=get('coat');
   if(coat){
    const front=document.createElementNS(svg.namespaceURI,'g');
@@ -91,13 +96,20 @@ export function bindContours(svg,source,extras){
     ?'M-60 275H460V573Q348 557 312 610Q270 676 195 685L-60 705Z'
     :'M-60 275H455V612Q373 623 304 585Q264 670 191 690L-60 702Z');
    cut.append(edge);
-   jacket.setAttribute('href','#coat');
+   jacket.setAttribute('href',profile?'#rightPanel':'#coat');
    jacket.setAttribute('clip-path','url(#jacketCut)');
    front.append(cut,jacket);
    coat.replaceWith(front);
    get('lining').after(coat);
   }
  }
+ const hat=forward&&get('hat');
+ const hair=hat&&art.querySelector('#tousle').cloneNode(true);
+ if(hat){
+  hair.setAttribute('display','none');
+  hat.before(hair);
+ }
+ const opening=profile&&get('jacketCut')?.firstElementChild;
  const perform=performanceParts(get,art,profile);
  const depth=profile?1:quarter?.7:0,across=(view==='Back'||view==='Rear'?-1:1)*Math.sqrt(1-depth*depth);
  const limbs=['right','left'].map((key,n)=>{
@@ -270,10 +282,25 @@ export function bindContours(svg,source,extras){
  }
  function apply(q){
   chooseHands(override||q.hand);perform(q);dress?.(q);
+  if(opening){
+   // In profile the whole side hangs in front at rest. Lift the
+   // opening smoothly for long strides. Keep the fast silhouette.
+   const w=q.wrapCoat??0;
+   opening.setAttribute('d','M-60 275H460V'+(573+295*w)+
+    'Q348 '+(557+305*w)+' 312 '+(610+252*w)+
+    'Q270 '+(676+189*w)+' 195 '+(685+178*w)+'L-60 875Z');
+  }
   set(group,T(227,ground)+("scale("+(1/unit)+") ")+T(q.x-288,q.y-floor));
   const body=R(q.tilt,288,605);
   set(get('spine'),body);
   set(get('head'),R(q.head-q.tilt,288,312));
+  if(hat){
+   const h=q.hat;
+   hair.setAttribute('display',h?.air>.08?'inline':'none');
+   // World-up lift, even as the head tips back to look at the hat.
+   const [x,y]=h?rotate([h.x,h.y],-q.head):[0,0];
+   set(hat,h?T(x,y)+R(h.turn,280,115):'');
+  }
   if(tip)set(tip,R(q.tip*.22,+tip.dataset.x,+tip.dataset.y));
   limbs.forEach(({part,thigh,foot,outside,shoe},n)=>{
    const l=q.legs[n];
@@ -295,7 +322,7 @@ export function bindContours(svg,source,extras){
   const mix=(x,y)=>x+(y-x)*t;
   const turn=(x,y)=>x+wrap(y-x)*t;
   const blend=(x,y,keys)=>Object.fromEntries(keys.map(key=>[key,mix(x[key],y[key])]));
-  const q={...a,...blend(a,b,['x','y','world','blink','gaze','effort','tip']),
+  const q={...a,...blend(a,b,['x','y','world','blink','gaze','effort','tip','wrapCoat']),
    tilt:turn(a.tilt,b.tilt),head:turn(a.head,b.head)};
   q.legs=a.legs.map((l,n)=>{
    const r=b.legs[n];
@@ -307,13 +334,13 @@ export function bindContours(svg,source,extras){
    return leg;
   });
   const x=a.fabric,y=b.fabric;
-  q.fabric={...blend(x,y,['top','mid','flow','lift','stride','energy']),
+  if(x&&y)q.fabric={...blend(x,y,['top','mid','flow','lift','stride','energy']),
    phase:turn(x.phase/rad,y.phase/rad)*rad,
    sides:x.sides.map((s,n)=>blend(s,y.sides[n],['lag','cuff']))};
   solveLegs(q);
   return q;
  }
- let lastLive=null,then=0;
+ let lastLive=null,then=0,windHat=hatInWind();
  function live(frame,clock,floorAt,take,track,height){
   const q=projectLive(frame,limbs,profile,clock,floorAt);
   if(take&&track){
@@ -321,12 +348,14 @@ export function bindContours(svg,source,extras){
    const recorded=tween(track[i],track[i+1],take.index-i);
    applyTake(q,recorded,take,limbs,profile,frame.facing,floorAt,height);
   }
+  windHat(q,frame,clock,lastLive?clock-then:0);
   easeLive(q,lastLive,clock-then);
   lastLive=q;then=clock;
   solveLegs(q);
   apply(q);
  }
- return {hand,fit,apply,joints,view,unit,group,solveLegs,live,tween,hips:limbs.map(l=>l.leg.x)};
+ function reset(){lastLive=null;then=0;windHat=hatInWind()}
+ return {hand,fit,apply,joints,view,unit,group,solveLegs,live,tween,reset,hips:limbs.map(l=>l.leg.x)};
 }
 
 // Swap complete drawings at the turn beats. Only mount one at a time so

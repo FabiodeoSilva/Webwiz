@@ -30,6 +30,11 @@
       <path fill="#20162c" stroke="#100918" stroke-width="5" d="M-47 -65 Q0 -74 45 -62 L47 -19 Q-2 -10 -46 -22Z"/>
       <path fill="#443655" d="M-43 -48 Q-1 -39 43 -47 L43 -33 Q0 -25 -44 -36Z"/>
     </g>
+    <!-- Hair behind the brim, exposed only when the hat lifts. -->
+    <g id="tousle" stroke-linejoin="round">
+      <path d="M192 215 Q189 191 218 173 L201 160 Q237 155 252 160 Q264 145 254 128 Q285 133 291 151 Q318 142 330 149 L320 157 Q345 153 354 176 Q309 186 263 210Z" fill="#64311f" stroke="#100918" stroke-width="5"/>
+      <path d="M217 165 Q239 161 253 168 Q271 158 265 139 Q282 146 284 161 L304 155 Q283 169 258 175Z" fill="#995128"/>
+    </g>
     <g id="effort">
       <path d="M338 269 Q350 265 365 268" stroke-linecap="round" fill="none" stroke="#100918" stroke-width="3.5"/>
     </g>

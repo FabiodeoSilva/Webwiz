@@ -79,6 +79,7 @@ import { createHitReactions } from "./reactions";
 import { createTargeting } from "./targeting";
 import { mountPlaytestTools } from "./playtest";
 import { TOAST_MS } from "./timings";
+import { mountJayView } from "./jay-view";
 import jayClips from "../assets/jay/clips.json";
 import jaySvg from "../assets/jay/jay-profile.svg?raw";
 
@@ -308,7 +309,12 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
     let tuningNow: () => Tuning = () => DEFAULT_TUNING;
     const movement = makeMovement(makeRig(jayClips as ClipData));
     const jay = {
-      driver: createJayDriver(movement, () => tuningNow()),
+      // Match the workbench walk cadence without changing world speed.
+      driver: createJayDriver(movement, () => {
+        const tuning = tuningNow();
+        return lab ? tuning : { ...tuning, walkSpeed: Math.min(80, tuning.walkSpeed) };
+      }),
+      view: lab ? null : mountJayView(wizard.el),
       look: createJayLook(wizard.el, readJayArt(win, jaySvg), jayRest(movement)),
       last: 0,
       at: { x: 0, y: 0 },
@@ -316,7 +322,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
       frame: null as { motion: string; phase: number } | null,
     };
     wizard.el.classList.add("has-jay");
-    disposables.add(() => jay.look.destroy());
+    disposables.add(() => { jay.view?.destroy(); jay.look.destroy(); });
     const spawn = spawnPoint(doc, win, lab);
 
     // Keep the layer the size of the page (Section 5.5's rescan triggers): window
@@ -585,6 +591,7 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
           // With the lab's time in charge, only a teleport counts: a stopped game lives no time however long the page waits.
           if (!jay.last || (gameDt === undefined && now - jay.last > 250) || jumped) {
             jay.driver.reset();
+            jay.view?.reset();
             jay.last = 0;
           }
           // The game's own time when the lab slows or stops it; otherwise the page's.
@@ -602,7 +609,16 @@ export const startGame = (win: Window = window, bridge: Bridge = defaultBridge()
           const kick = f.motion === "kick" && look.kick ? {
             x: look.kick.dx * f.facing, y: look.kick.dy, progress: look.kick.progress, spark: look.kick.spark ?? true,
           } : undefined;
-          jay.look.draw(f.pose, f.facing, f.motion, dt, grip, kick, f.slopes, f.fabric);
+          // Keep the existing hand sockets for ledges and carried props,
+          // and the lab's canvas part picking. Normal play uses three-quarter.
+          if (jay.view && !grip) {
+            jay.look.el.style.display = "none";
+            jay.view.draw(f, look, dt, w, h);
+          } else {
+            jay.view?.hide();
+            jay.look.el.style.display = "";
+            jay.look.draw(f.pose, f.facing, f.motion, dt, grip, kick, f.slopes, f.fabric);
+          }
           reach.moveTo(x + w / 2 + f.offset.x, y + h + f.offset.y - JAY_HEIGHT_PX / 2);
           return f.offset;
         }

@@ -74,7 +74,7 @@ const HEAD_TAU = 0.12;
  * are on the corner. `lean` is how far he leans with his acceleration, rad (+ forward).
  */
 /** `phase`: how far into its motion he is, 0 to 1 (a gait's stride, a jump's arc; the lab's flags). */
-export type JayFrame = { fabric: FabricState; pose: Pose; facing: -1 | 1; motion: MotionId | "kick"; phase: number; offset: { x: number; y: number }; slopes: { l: number; r: number }; lean: number };
+export type JayFrame = { wind?: number; fabric: FabricState; pose: Pose; facing: -1 | 1; motion: MotionId | "kick"; phase: number; offset: { x: number; y: number }; slopes: { l: number; r: number }; lean: number };
 
 /** His rest pose, standing: the measure every drawn angle is taken from. */
 export const jayRest = (movement: Movement): Pose =>
@@ -381,10 +381,14 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds, wal
         thigh: angle(posed[`thigh_${s}`], posed[`calf_${s}`]),
         arm: angle(posed[`lowerarm_${s}`], posed[`hand_${s}`]),
       });
-      // Low ambient breeze on the game clock. Explicit zero means still air.
-      const wind = i.wind ?? (-35 + 32 * Math.sin(time * 1.47) + 24 * Math.sin(time * 2.53));
+      // A brief crosswind on the simulation clock, alternating directions.
+      // Explicit wind (including zero) always wins. It cannot move the box.
+      const gustTime = (time + 18) % 27;
+      const gust = gustTime < 1.18 ? 590 * Math.sin(Math.PI * gustTime / 1.18) ** 2 : 0;
+      const wind = i.wind ?? (-35 + 32 * Math.sin(time * 1.47) + 24 * Math.sin(time * 2.53)
+        + (Math.floor((time + 18) / 27) % 2 ? -gust : gust));
       const cloth = fabric.step({ vx: i.vx, vy: i.vy, wind, facing, sides: [limb("l"), limb("r")] }, dt);
-      return { fabric: cloth, pose: posed, facing, motion: kick ? "kick" : p0.id, phase: kick ? kick.progress : p0.u, offset, slopes, lean: leaning };
+      return { wind, fabric: cloth, pose: posed, facing, motion: kick ? "kick" : p0.id, phase: kick ? kick.progress : p0.u, offset, slopes, lean: leaning };
     },
   };
 };
