@@ -97,6 +97,28 @@ const exactFoot = (p: Pose, s: Side, y: number, z: number, pitch = 0.48): number
   p[toe] = add(p[ball], [0, 0, leaf]);
   return len(p[ball], [T[0], y, z]);
 };
+// In a side view a wrist goal can pass directly over the elbow pole.
+// For unoccupied hands rotate the links instead, keeping both lengths and
+// a consistent elbow bend. Positive swing points towards Jay's back.
+const swingArm = (p: Pose, s: Side, swing: number, bend: number, weight = 1): void => {
+  const [a, b, c, finger] = armNames(s) as [ArmJoint, ArmJoint, ArmJoint, ArmJoint];
+  const link = (root: Vec3, end: Vec3, degrees: number): Vec3 => {
+    const v = sub(end, root);
+    const angle = Math.atan2(-v[2], -v[1]);
+    const delta = degrees * TAU / 360 - angle;
+    const theta = angle + weight * Math.atan2(Math.sin(delta), Math.cos(delta));
+    const x = lerp(v[0], (s === "l" ? 1 : -1) * .025, weight);
+    const r = Math.sqrt(Math.max(0, len(root, end) ** 2 - x*x));
+    return [x, -r * Math.cos(theta), -r * Math.sin(theta)];
+  };
+  const upper = link(p[a], p[b], swing);
+  const lower = link(p[b], p[c], swing - bend);
+  const tip = link(p[c], p[finger], swing - bend + 8);
+  p[b] = add(p[a], upper);
+  p[c] = add(p[b], lower);
+  p[finger] = add(p[c], tip);
+};
+
 /**
  * A portal kick is a presentation action, not a controller move or damage event. Its timing, ms
  * (chamber, contact, commit, done), is shared with the interaction controller and is sim's
@@ -125,8 +147,11 @@ export const portalKickPose = (base: Pose, progress: number, goal: { z: number; 
   exactFoot(p, "r", lerp(footHeight(base, "r"), Math.min(0, footHeight(base, "r")), amount), base.ball_r[2]);
   exactFoot(p, "l", lerp(y, y0, recover), lerp(z, z0, recover), lerp(pitch, 0.48, recover));
   leanUpper(p, lerp(-0.18, 0.14, extend) * amount);
-  if (!carrying) arm(p, "l", 1.12, -0.24, amount, p.upperarm_l[0]);
-  arm(p, "r", 1.28, lerp(0.25, -0.32, extend), amount, p.upperarm_r[0]);
+  // Counterbalance through the strike instead of snapping both wrists
+  // to new IK goals during the 35 ms extension.
+  const guard = smooth(t / PORTAL_KICK.contact) * (1 - recover);
+  if (!carrying) swingArm(p, "l", 62, 47, guard);
+  swingArm(p, "r", -27, 72, guard);
   // The final few frames ease to the original pose, including the exact foot angles.
   return recover > 0.75 ? worldBlend(p, base, smooth((recover - 0.75) / 0.25)) : p;
 };
@@ -162,16 +187,29 @@ const grip = (p: Pose, y: number, z: number, sides: readonly Side[] = ["l", "r"]
   fitReach(p, targets, 0.34);
   for (const s of sides) arm(p, s, y, z, 1, p[`upperarm_${s}`][0]);
 };
-type Plant = { side: Side; y: number; z: number };
+type Plant = { side: Side; y: number; z: number; pitch?: number };
 export const pinFeet = (p: Pose, targets: readonly Plant[]): void => {
   const list = targets.map((t): Reach => {
     const [a, b, c, d] = legNames(t.side) as [LegJoint, LegJoint, LegJoint, LegJoint];
     const l = len(p[c], p[d]);
-    return { root: a, position: [p[d][0], t.y + l * Math.sin(0.48), t.z - l * Math.cos(0.48)], length: len(p[a], p[b]) + len(p[b], p[c]) };
+    return { root: a, position: [p[d][0], t.y + l * Math.sin(t.pitch ?? 0.48), t.z - l * Math.cos(t.pitch ?? 0.48)], length: len(p[a], p[b]) + len(p[b], p[c]) };
   });
   fitReach(p, list, 0.24);
-  for (const t of targets) exactFoot(p, t.side, t.y, t.z);
+  for (const t of targets) exactFoot(p, t.side, t.y, t.z, t.pitch);
 };
+/** Blend into a newly active gait in contact space. A world-pose
+ * crossfade alone is overwritten when lockGait solves both ankles. */
+export const blendSteps = (p: Pose, from: Pose, t: number): void => {
+  for (const s of ["l", "r"] as const) {
+    const prev = from[`ball_${s}`], ankle = from[`foot_${s}`];
+    const ball = p[`ball_${s}`], next = p[`foot_${s}`];
+    const a = Math.atan2(ankle[1]-prev[1], Math.abs(prev[2]-ankle[2]));
+    const b = Math.atan2(next[1]-ball[1], ball[2]-next[2]);
+    const y = Math.max(0, lerp(footHeight(from, s), footHeight(p, s), t));
+    exactFoot(p, s, y, lerp(prev[2],ball[2],t), lerp(a,b,t));
+  }
+};
+
 /** The pole a knee bends toward: forward, as the lab's legs do. */
 const kneePole = (p: Pose, s: Side): Vec3 => {
   const A = p[`thigh_${s}`];
@@ -209,6 +247,30 @@ export const GAITS = {
 } as const;
 export type GaitId = keyof typeof GAITS;
 export const isGait = (id: string): id is GaitId => id in GAITS;
+// Continue the planted ball's world velocity through toe-off and contact.
+// The cubic return adds one whole stride with zero endpoint derivatives.
+// Use one smooth pitch curve throughout recovery, including the flight
+// interval where the previous contact solver released the ankle abruptly.
+export function strideFoot(name: "run" | "sprint", side: Side, phase: number) {
+  const { stance, stride } = GAITS[name];
+  const [start, end] = stance[side];
+  const duration = end - start;
+  const t = mod(phase - start);
+  const u = clamp((t - duration) / (1 - duration));
+  const fast = name === "sprint";
+  const center = fast ? .055 : .205;
+  // Delay the passing foot so the two shoes read separately at strike.
+  const swing = u - .74 * u*u * (1-u)*(1-u);
+  const z = center + stride * (duration * .5 - t + smooth(swing))
+    - .10 * smooth((u - .63) / .23) * smooth((1 - u) / .17);
+  const y = (fast ? .48 : .38) * smooth(u / .27) * smooth((1 - u) / .73)
+    + (fast ? .09 : .055) * smooth((u - .55) / .28) * smooth((1 - u) / .15);
+  const release = smooth((t / duration - .47) / .53);
+  const pitch = .48 + .49 * release + (fast ? .57 : .43) * smooth(u / .32)
+    - (fast ? 1.25 : 1.11) * smooth((u - .32) / .49) + .19 * smooth((u - .81) / .19);
+  return { side, y, z, pitch };
+}
+
 const ACTION_MARK = { throw: 0.46 } as const;
 const ACTION_CONTACT = { throw: { z: 0.71, y: 1.355 } } as const;
 const contactWindow = (name: GaitId, side: Side, u: number): { start: number; end: number; elapsed: number } | null => {
@@ -494,7 +556,10 @@ export const makeMovement = (rig: Rig) => {
         break;
       }
       case "crouch":
-        p = worldBlend(I(), P("crouch", u), smooth(u / 0.23) * smooth((1 - u) / 0.23));
+        k = smooth(u / 0.23) * smooth((1 - u) / 0.23);
+        p = worldBlend(I(), P("crouch", u), k);
+        swingArm(p, "l", 32, 74, k);
+        swingArm(p, "r", -12, 63, k);
         footGround(p);
         break;
       case "crouchwalk":
@@ -507,6 +572,25 @@ export const makeMovement = (rig: Rig) => {
       case "jump":
       case "double":
         p = sequence(id === "jump" ? jumpKeys : doubleKeys, u, t);
+        {
+          // Hold a single leading arm through the arc. On descent open
+          // both arms for balance, then fold them into the landing.
+          const rise = smooth((u - .08) / .30);
+          const fall = smooth((u - .41) / .34);
+          const land = smooth((u - .78) / .095);
+          // Blend from the resting chain at the ends, not the transient
+          // IK pole of the landing clip.
+          const weight = smooth(u / .17) * smooth((1 - u) / .13);
+          if (weight < 1) {
+            const rest = I();
+            for (const side of ["l","r"] as const) {
+              const [a,b,c,d] = armNames(side) as [ArmJoint,ArmJoint,ArmJoint,ArmJoint];
+              for (const j of [b,c,d]) p[j] = add(p[a], sub(rest[j], rest[a]));
+            }
+          }
+          swingArm(p, "l", 16 - 55 * rise + 21 * fall + 44 * land, 68 + 10 * rise - 39 * fall + 12 * land, weight);
+          swingArm(p, "r", 32 + 34 * rise - 18 * fall - 46 * land, 42 - 16 * rise + 17 * fall + 22 * land, weight);
+        }
         break;
       case "wallslide":
         p = wall(I(), false, t);
@@ -553,6 +637,28 @@ export const makeMovement = (rig: Rig) => {
 
   const lockGait = (p: Pose, name: GaitId, u: number, strength = 1): Pose => {
     if (name === "walk") return solveWalk(p, u);
+    if (name === "run" || name === "sprint") {
+      // Apply the same continuous reach constraint as the procedural walk.
+      const feet = (["l", "r"] as const).map(s => strideFoot(name, s, u));
+      // Remove the residual forward drift of the recorded root. Travel
+      // already comes from the player's speed, so it was counted twice.
+      const center = name === "sprint" ? -.09 : .06;
+      translateAll(p, 0, .86 * (center - p.pelvis[2]));
+      let dy = 0;
+      for (const f of feet) {
+        const hip = p[`thigh_${f.side}`], ball = p[`ball_${f.side}`];
+        const reach = restLength[`calf_${f.side}`] + restLength[`foot_${f.side}`] - .006;
+        const r = restLength[`ball_${f.side}`];
+        const dz = f.z - r * Math.cos(f.pitch) - hip[2];
+        const h = Math.sqrt(Math.max(.001, reach*reach - (ball[0]-hip[0])**2 - dz*dz));
+        const limit = f.y + r*Math.sin(f.pitch) + h - hip[1];
+        // Ease the pelvis onto the reach constraint before landing.
+        dy = softMin(dy, limit + .24 * smooth(f.y / .14), .06);
+      }
+      translateAll(p, dy);
+      for (const f of feet) exactFoot(p, f.side, f.y, f.z, f.pitch);
+      return p;
+    }
     const gait = GAITS[name];
     const targets: Plant[] = [];
     const swings: Plant[] = [];
@@ -573,22 +679,14 @@ export const makeMovement = (rig: Rig) => {
         const weight = Math.max(first, last);
         if (weight > 0) {
           const z = first > last ? startZ - gait.stride * (b - a) : startZ;
-          swings.push({ side, y: lerp(rawY, 0, weight), z: lerp(rawZ, z, weight) });
+          const foot = p[`foot_${side}`], ball = p[`ball_${side}`];
+          const pitch = Math.atan2(foot[1]-ball[1], ball[2]-foot[2]);
+          swings.push({ side, y: lerp(rawY, 0, weight), z: lerp(rawZ, z, weight), pitch: lerp(pitch, .48, weight) });
         }
       }
     }
     if (targets.length) pinFeet(p, targets);
-    for (const t of swings) exactFoot(p, t.side, t.y, t.z);
-    if (name === "run" || name === "sprint") {
-      for (const side of ["l", "r"] as const) {
-        if (contactWindow(name, side, u)) continue;
-        // Lift a trailing heel only after release, fade before touchdown.
-        const h = footHeight(p, side);
-        const trail = smooth((p.pelvis[2] - p[`foot_${side}`][2] + 0.1) / 0.44);
-        const lift = (name === "sprint" ? 0.165 : 0.105) * trail * smooth(h / 0.14);
-        shiftFoot(p, side, lift, -0.28 * lift);
-      }
-    }
+    for (const t of swings) exactFoot(p, t.side, t.y, t.z, t.pitch);
     clearFloor(p);
     return p;
   };

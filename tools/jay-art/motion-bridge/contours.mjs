@@ -1,9 +1,9 @@
 // Contours is a skin adapter. Motion Bridge owns sampling, pose limits,
 // camera, timing and contact detection. All artwork pivots stay local.
 import {ground,rad,rotate,add,clamp,solve,wrap} from '../rig-v6/rig.mjs';
-import {projectLive} from './live.mjs';
+import {projectLive,easeLive} from './live.mjs';
 import {bindFabric,bakeFabric} from './fabric.mjs';
-import {animate,slipper,performanceParts,toePoint} from './acting.mjs';
+import {backOfHand,animate,slipper,performanceParts,toePoint} from './acting.mjs';
 const unit=253/277, floor=944;
 const R=(a,x=0,y=0)=>'rotate('+[a,x,y].join(' ')+') ';
 const T=(x,y)=>'translate('+x+' '+y+') ';
@@ -73,6 +73,19 @@ export function bindContours(svg,source,extras){
  const tip=get('hatTip');
  const profile=view==='Profile',quarter=view==='Quarter'||view==='Rear';
  const art=new DOMParser().parseFromString(extras,'image/svg+xml').documentElement;
+ const forward=profile||view==='Quarter';
+ if(forward){
+  backOfHand(get('rightHand'),art);
+  // The trailing leg must pass behind the lining, even at full heel
+  // recovery. Leave the nearer leg between the lining and outer panels.
+  const lining=get('lining');
+  if(lining){
+   const root=get('root');
+   const farLeg=Array.from(root.children).find(el=>el.contains(get('leftHip')));
+   const back=Array.from(root.children).find(el=>el.contains(lining));
+   root.insertBefore(farLeg,back);
+  }
+ }
  const perform=performanceParts(get,art,profile);
  const depth=profile?1:quarter?.7:0,across=(view==='Back'||view==='Rear'?-1:1)*Math.sqrt(1-depth*depth);
  const limbs=['right','left'].map((key,n)=>{
@@ -88,14 +101,14 @@ export function bindContours(svg,source,extras){
    part('Shorts').querySelector('path').setAttribute('d',seam);
    part('Checks').querySelector('path').setAttribute('d',seam);
   }
-  const shoe=profile?slipper(part,art):null;
+  const shoe=forward?slipper(part,art,!profile&&n===0):null;
   return {shoe,key,b,leg,s:n?'F':'N',part,thigh,foot,support:shoe?.height??shoeSupport(foot),
-   toes:profile||quarter&&n===1?[[ -11,70],[66,70],[84,54]]:
+   toes:forward?[[-11,75],[46,75],[profile||n===1?92:86,55]]:quarter&&n===1?[[-11,70],[66,70],[84,54]]:
     quarter?[[-21,68],[17,70],[36,57]]:
     [[9,58],[-43,67],[-69,54]].map(([x,y])=>[x*(foot.firstElementChild.getAttribute('transform').includes('scale(-1')?-1:1),y]),
    outside:!get('spine').contains(part('Arm'))};
  });
- const dress=profile||view==='Quarter'?bindFabric(get,limbs,profile):null;
+ const dress=forward?bindFabric(get,limbs,profile):null;
  const hands=Array.from(group.querySelectorAll('[data-option][data-slot$="Hand"]'));
  for(const el of hands)el.dataset.original=el.getAttribute('display');
  let override='',selected;
@@ -157,7 +170,7 @@ export function bindContours(svg,source,extras){
    });
    return {x,y,world,tilt,head,legs,tip:p.angles.Tip||0};
   });
-  animate(samples,projection,settings,clip,profile,depth);
+  animate(samples,projection,settings,clip,forward,depth);
   // Pick one reachable world anchor per contact interval. Join the two
   // halves of a plant crossing a loop boundary in the same coordinate space.
   for(const [n,{s,leg}] of limbs.entries()){
@@ -214,7 +227,8 @@ export function bindContours(svg,source,extras){
     const D=Math.max(.01,Math.hypot(dx,dy));
     const along=(D*D+leg.L1**2-leg.L2**2)/(2*D);
     const high=Math.sqrt(Math.max(0,leg.L1**2-along**2));
-    const bend=depth*high+across*clamp(l.pole,-high,high);
+    const ordinary=depth*high+across*clamp(l.pole,-high,high);
+    const bend=l.extension?ordinary+(clamp(l.kneeOffset*D,0,high)-ordinary)*l.extension:ordinary;
     const mid=depth*clamp(along,-leg.L1,leg.L1)+(1-depth)*D*leg.L1/253;
     const kx=(dx*mid+dy*bend)/D,ky=(dy*mid-dx*bend)/D;
     Object.assign(l,{kx,ky,dy,hip:dir(kx,ky),shin:dir(dx-kx,dy-ky),
@@ -262,12 +276,40 @@ export function bindContours(svg,source,extras){
    set(part('Hand').firstElementChild,S(1/l.fore.length)+R(l.wrist));
   });
  }
+ // Interpolate targets and joint angles, then resolve both chains against
+ // their actual shoe outlines. Never interpolate a rendered SVG transform.
+ function tween(a,b,t){
+  if(!forward||!b||a.view!==b.view||t<=0)return a;
+  const mix=(x,y)=>x+(y-x)*t;
+  const turn=(x,y)=>x+wrap(y-x)*t;
+  const blend=(x,y,keys)=>Object.fromEntries(keys.map(key=>[key,mix(x[key],y[key])]));
+  const q={...a,...blend(a,b,['x','y','world','blink','gaze','effort','tip']),
+   tilt:turn(a.tilt,b.tilt),head:turn(a.head,b.head)};
+  q.legs=a.legs.map((l,n)=>{
+   const r=b.legs[n];
+   const link=k=>({angle:turn(l[k].angle,r[k].angle),length:mix(l[k].length,r[k].length)});
+   const leg={...blend(l,r,['dx','lift','pitch','flex','pole']),wrist:turn(l.wrist,r.wrist),
+    upper:link('upper'),fore:link('fore'),locked:l.locked&&r.locked};
+   leg.ay=floor-leg.lift-limbs[n].support(leg.pitch,leg.flex);
+   q.y=Math.max(q.y,leg.ay-limbs[n].leg.y-Math.sqrt(252.95**2-leg.dx**2));
+   return leg;
+  });
+  const x=a.fabric,y=b.fabric;
+  q.fabric={...blend(x,y,['top','mid','flow','lift','stride','energy']),
+   phase:turn(x.phase/rad,y.phase/rad)*rad,
+   sides:x.sides.map((s,n)=>blend(s,y.sides[n],['lag','cuff']))};
+  solveLegs(q);
+  return q;
+ }
+ let lastLive=null,then=0;
  function live(frame,clock,floorAt){
   const q=projectLive(frame,limbs,profile,clock,floorAt);
+  easeLive(q,lastLive,clock-then);
+  lastLive=q;then=clock;
   solveLegs(q);
   apply(q);
  }
- return {hand,fit,apply,joints,view,unit,group,solveLegs,live,hips:limbs.map(l=>l.leg.x)};
+ return {hand,fit,apply,joints,view,unit,group,solveLegs,live,tween,hips:limbs.map(l=>l.leg.x)};
 }
 
 // Swap complete drawings at the turn beats. Only mount one at a time so
@@ -290,6 +332,7 @@ export function wardrobe(host,art,extras,selection,outfit,inset){
   unit,view:selection,
   hand(id){override=id;for(const rig of cache.values())rig.hand(id)},
   joints:q=>get(q).joints(q),
+  tween:(a,b,t)=>get(a).tween(a,b,t),
   hips:q=>get(q).hips,
   apply(q){
    const rig=get(q);

@@ -109,10 +109,11 @@ function camera(deg,zoom,fitted=false){
  const cx=(min+max)/2,z=Math.max(zoom,(max-min+(fitted?projection.rigSpan:1260))/1400);
  return {cx,box:[cx-700*z,ground-1299*z,1400*z,1500*z].join(' ')};
 }
-function draw(i){
+function draw(i,inBetween=null){
  index=clamp(i,0,clip.frames.length-1);
  const f=projection.frames[index],pose=projection.poses[index],r=solve(pose);
- const sk=adapter?adapter.joints(fit[index]):r;
+ const q=inBetween??fit?.[index];
+ const sk=adapter?adapter.joints(q):r;
  const src=project(f,orbit,true),raw=project(f,settings.yaw);
  if(projection.orbit!==orbit){
   projection.orbit=orbit;
@@ -123,7 +124,7 @@ function draw(i){
  $('target').setAttribute('viewBox',right.box);
  if(!compare)$('source').innerHTML=grid(true,left.cx)+trace(src,false,index,orbit);
  $('orbit').textContent=compare?'Fitted pose':one(orbit)+'°';
- const q=fit?.[index],dressed=!!q&&mode==='costume';
+ const dressed=!!q&&mode==='costume';
  $('mesh').style.display=mode==='costume'&&!q?'':'none';
  $('costumes').style.display=dressed?'':'none';
  let floorHtml=grid(false,right.cx);
@@ -158,9 +159,10 @@ function draw(i){
  const contacts=Object.keys(projection.locks[index]).map(k=>k==='N'?'near':'far');
  $('mode').textContent=mode!=='trace'&&contacts.length?'X lock · '+contacts.join(' + '):({trace:'Direct projection',stick:adapter?'Contours joints':'V6 lengths',costume:adapter?q.view+' · '+$('outfit').value:'V6 skin'})[mode];
 }
-function pause(){cancelAnimationFrame(raf);playing=false;$('play').textContent='Play'}
+function pause(){
+ cancelAnimationFrame(raf);playing=false;$('play').textContent='Play'}
 function toggle(){
- if(playing){pause();return}
+ if(playing){pause();draw(index);return}
  if(clip.frames.length<2)return;
  if(index===clip.frames.length-1)draw(0);
  playing=true;$('play').textContent='Pause';start=performance.now()-index*clip.duration*1000/(clip.frames.length-1)/speed;
@@ -176,7 +178,11 @@ function tick(now){
   start+=count*clip.duration*1000/speed;
   t%=clip.duration;
  }
- const j=Math.round(t/clip.duration*(clip.frames.length-1));if(j!==index)draw(j);
+ const at=Math.max(0,t/clip.duration*(clip.frames.length-1));
+ const j=Math.floor(at),nearest=Math.round(at);
+ if(fit&&mode!=='trace'&&fit[j]?.fabric&&fit[j+1]?.view===fit[j].view){
+  draw(nearest,adapter.tween(fit[j],fit[j+1],at-j));
+ }else if(nearest!==index)draw(nearest);
  raf=requestAnimationFrame(tick);
 }
 function rebuild(){

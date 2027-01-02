@@ -51,7 +51,7 @@ export function initStage(svg,contours,extras,pause,resume){
     rig.live(f,clock,dx=>ground(x+dx)-ground(x)+h);
    }else{
     actor.style.transform=pos;
-    look.draw(f.pose,f.facing,f.motion,dt,undefined,strike?{x:32,y:-5,progress:strike.progress}:undefined,f.slopes,f.fabric);
+    look.draw(f.pose,f.facing,f.motion,dt,undefined,strike?{x:strike.dx*strike.facing,y:strike.dy,progress:strike.progress}:undefined,f.slopes,f.fabric);
    }
   }
   return {mount,draw};
@@ -87,7 +87,7 @@ export function initStage(svg,contours,extras,pause,resume){
   const ambient=+$('wind').value;
   const wind=ambient+(ambient>0?1:-1)*520*Math.sin(Math.PI*gust/.85)**2;
   $('airflow').textContent=(wind<0?'← ':wind>0?'→ ':'')+Math.round(Math.abs(wind))+' px/s';
-  const strike=kick>=0?{dx:32*face,dy:-5,facing:face,progress:kick/PORTAL_KICK.total}:null;
+  const strike=kick>=0?{dx:58*face,dy:-29,facing:face,progress:kick/PORTAL_KICK.total}:null;
   const f=driver.step({wind,contact:h?'air':'ground',side:0,vx:v,vy,facing:face,
    posture:crouch?'crouch':'stand',locomotion:sliding?'slide':Math.abs(v)>300?'sprint':'walk',
    carrying:false,airJumpsLeft:air,dropping:false,climb:null,ledge:null,kick:strike,look:null,width:54,

@@ -7,6 +7,24 @@
     <path fill="#ffcee1" stroke="none" d="M50 34 Q78 38 85 51 Q72 41 51 40Z"/>
     <path fill="none" stroke="#bf4679" stroke-width="2.4" d="M24 67 Q30 45 49 35"/>
   </g>
+  <!-- Forward three-quarter sock. Keep the ankle width and ball pivot,
+       with more visible vamp and a slightly shorter, rounded toe. -->
+  <g id="turnedSlipper" stroke="#100918" stroke-linejoin="round" stroke-linecap="round">
+    <path data-sole="" fill="#ff9dc7" stroke-width="5.7" d="M-23 0 C-23 20 -33 31 -33 54 C-33 69 -23 75 -9 75 L46 75 L62 75 C78 75 86 69 86 57 C86 40 66 33 46 30 Q23 25 23 0"/>
+    <path fill="#eb5d9e" stroke="none" opacity=".52" d="M-30 53 Q-25 69 -7 69 L46 69 Q79 70 83 56 Q83 72 61 72 L-9 72 Q-31 72 -30 53Z"/>
+    <path fill="#ffdaea" stroke="none" d="M33 42 Q59 29 78 52 Q58 42 33 47Z"/>
+    <path fill="none" stroke="#d64589" stroke-width="3" d="M8 69 Q10 47 36 34"/>
+  </g>
+  <!-- Dorsal marks in each original hand's local coordinates. -->
+  <g id="knuckles" fill="none" stroke="#703922" stroke-width="2.5" stroke-linecap="round">
+    <path data-pose="relaxed" d="M-4 72 Q-1 79 4 82 M10 67 Q11 73 14 77"/>
+    <path data-pose="edge" d="M0 71 L4 81 M11 62 L13 72 M18 48 L20 56"/>
+    <path data-pose="fist" d="M-15 57 Q-17 53 -16 49 M0 61 L-1 52 M16 60 L16 51"/>
+    <path data-pose="grip" d="M-9 61 L-11 51 M9 61 L7 51"/>
+    <path data-pose="point" d="M-15 56 L-16 47 M-2 60 L-3 51 M10 55 L10 47"/>
+    <path data-pose="peace" d="M-13 56 L-14 48 M2 55 L1 48"/>
+    <path data-pose="thumbsUp" d="M-6 68 L-7 60 M10 71 L9 60 M24 67 L22 56"/>
+  </g>
   <defs>
     <g id="waistband">
       <path fill="#20162c" stroke="#100918" stroke-width="5" d="M-47 -65 Q0 -74 45 -62 L47 -19 Q-2 -10 -46 -22Z"/>

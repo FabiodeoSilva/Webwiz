@@ -24,8 +24,8 @@ export function projectLive(frame,limbs,profile,clock,floorAt){
   const low=Math.min(ball[1],toe[1])-(motion==='walk'?heelLength*Math.sin(Math.max(0,-sole)):0);
   const grade=Math.atan(frame.slopes[s]/depth)/rad;
   const pitch=clamp(roll*depth+grade,-44,72);
-  const flex=profile?clamp(roll,0,42)*clamp(1-low*4,0,1):0;
-  const rocker=rotate([profile?46:n?46:22,72],pitch);
+  const flex=clamp(roll*depth,0,42)*clamp(1-Math.max(0,low)*4,0,1);
+  const rocker=rotate([46,75],pitch);
   // In stance the world ball stays fixed as the ankle rolls over it.
   const anchor=ball[2]*U*depth+(leg.x-288)+(profile?0:(n?8:-8));
   const dx=clamp(anchor-x-(leg.x-288)-rocker[0],-244,244);
@@ -48,12 +48,45 @@ export function projectLive(frame,limbs,profile,clock,floorAt){
   };
   const upper=arm(joint('upperarm'),joint('lowerarm'),.25);
   const fore=arm(joint('lowerarm'),joint('hand'),.24);
-  const wrist=clamp(fabric.sides[n].cuff*.77-fore.angle*.16,-32,32);
-  return {dx,ay,lift:height,pitch,flex,pole:0,upper,fore,wrist};
+  // Keep the hand aligned to the forearm. Sleeve inertia belongs to
+  // the fabric and must never reverse the wrist when an elbow turns.
+  const wrist=clamp(-fore.angle*.10,-11,11);
+  // A forward kick points partly into the camera. Retain its projected
+  // knee bend rather than forcing a short screen-space leg into a squat.
+  const hip=joint('thigh'),knee=joint('calf');
+  const az=ankle[2]-hip[2],ayUp=hip[1]-ankle[1];
+  const kneeOffset=(ayUp*(knee[2]-hip[2])-az*(hip[1]-knee[1]))/Math.max(.001,az*az+ayUp*ayUp);
+  const extension=motion==='kick'&&n===0?clamp((az-.28)/.45,0,1):0;
+  return {dx,ay,lift:height,pitch,flex,pole:0,upper,fore,wrist,extension,kneeOffset};
  });
  const effort=motion==='sprint'||motion==='kick'||motion==='double';
  const blink=Math.exp(-(((clock%3.86-2.42)/.064)**2));
  const tip=clamp(fabric.flow*1.05+fabric.lift+fabric.energy*21*Math.sin(fabric.phase),-138,90);
  return {x,y,world:0,tilt,head,legs,tip,blink,gaze:0,effort:+effort,
   hand:effort||motion==='run'?'fist':motion==='jump'?'open':'',fabric};
+}
+
+// Filter projected joints, never world contacts. A small 3D change can be
+// a large apparent turn when the forearm points directly into the camera.
+// Time constants use simulation seconds so slow playback follows the pose.
+export function easeLive(q,last,dt){
+ if(!last||dt<0||dt>.1)return;
+ const mix=(a,b,tau)=>a+(b-a)*(1-Math.exp(-dt/tau));
+ const turn=(a,b,tau,rate)=>{
+  const d=Math.atan2(Math.sin((b-a)*rad),Math.cos((b-a)*rad))/rad;
+  return a+clamp(mix(0,d,tau),-rate*dt,rate*dt);
+ };
+ q.tilt=turn(last.tilt,q.tilt,.024,590);
+ q.head=turn(last.head,q.head,.032,440);
+ q.y=mix(last.y,q.y,.019);
+ for(const [n,l] of q.legs.entries()){
+  const prev=last.legs[n];
+  for(const k of ['upper','fore']){
+   l[k].angle=turn(prev[k].angle,l[k].angle,.02,780);
+   l[k].length=mix(prev[k].length,l[k].length,.027);
+  }
+  l.wrist=turn(prev.wrist,l.wrist,.033,220);
+  // Never smooth through full extension. Lower the pelvis just enough.
+  q.y=Math.max(q.y,l.ay-614-Math.sqrt(252.95**2-l.dx**2));
+ }
 }

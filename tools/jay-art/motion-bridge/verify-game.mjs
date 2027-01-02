@@ -4,11 +4,11 @@ import {build} from 'esbuild';
 const result=await build({stdin:{resolveDir:process.cwd(),contents:`
  export {makeRig} from '../../../packages/render/src/jay/skeleton.ts';
  export {makeFabric,clothPoint} from '../../../packages/render/src/jay/fabric.ts';
- export {makeMovement,footHeight} from '../../../packages/render/src/jay/motion.ts';
- export {createJayDriver} from '../../../packages/render/src/jay/driver.ts';
+ export {makeMovement,footHeight,GAITS} from '../../../packages/render/src/jay/motion.ts';
+ export {createJayDriver,JAY_M_PER_PX} from '../../../packages/render/src/jay/driver.ts';
  export {default as clips} from '../../../apps/extension/assets/jay/clips.json';
 `},bundle:true,write:false,platform:'node',format:'esm'});
-const {makeFabric,clothPoint,makeRig,makeMovement,createJayDriver,clips,footHeight}=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].contents).toString('base64'));
+const {makeFabric,clothPoint,makeRig,makeMovement,createJayDriver,clips,footHeight,JAY_M_PER_PX,GAITS}=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].contents).toString('base64'));
 const controller=createJayDriver(makeMovement(makeRig(clips)),()=>({
  walkSpeed:220,runSpeed:290,sprintSpeed:420,jumpSpeed:720,maxFallSpeed:1100
 }));
@@ -91,3 +91,33 @@ const response=hz=>{
 };
 assert(Math.abs(response(30)-response(120))<6);
 console.log('Fabric checks passed');
+
+// The ball must cover exactly the distance the game travels while planted.
+// Check the solved skeleton rather than just the nominal phase curves.
+for (const [vx,name] of [[290,'run'],[420,'sprint']]) {
+ controller.reset();
+ const dt=1/60, input={vx,wind:0,locomotion:vx>300?'sprint':'walk'};
+ let prev=simulate(input,60);
+ const peak={roll:0,drift:0};
+ let plants=0;
+ for(let i=0;i<180;i++){
+  const next=simulate(input);
+  for(const side of ['l','r']){
+   const roll=({pose:p})=>{
+    const ankle=p['foot_'+side],ball=p['ball_'+side];
+    return Math.atan2(ankle[1]-ball[1],ball[2]-ankle[2]);
+   };
+   peak.roll=Math.max(peak.roll,Math.abs(roll(next)-roll(prev))*180/Math.PI);
+   const [a,b]=GAITS[name].stance[side];
+   if(prev.phase>=a && next.phase<=b && next.phase>prev.phase && prev.phase<b){
+    const delta=next.pose['ball_'+side][2]-prev.pose['ball_'+side][2];
+    peak.drift=Math.max(peak.drift,Math.abs(vx*dt+delta/JAY_M_PER_PX));
+    assert(Math.abs(footHeight(next.pose,side))<.001);
+    plants++;
+   }
+  }
+  prev=next;
+ }
+ console.log(name,plants,'stance intervals',peak);
+ assert(peak.roll<16 && peak.drift<.1 && plants>30);
+}

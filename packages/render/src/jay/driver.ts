@@ -4,7 +4,7 @@
 // nothing here feeds back into the sim. Pure: time arrives as dt.
 import { makeFabric, type FabricState } from "./fabric.js";
 import { heelLength, walkStride, walkFoot, makeWalk, type WalkSettings } from "./walk.js";
-import { portalKickPose, pinFeet, footHeight, GAITS, isGait, leanUpper, shiftFoot, sinkBody, tiltHead, worldBlend, type MotionId, type Movement, type Surroundings } from "./motion.js";
+import { blendSteps, portalKickPose, pinFeet, footHeight, GAITS, isGait, leanUpper, shiftFoot, sinkBody, tiltHead, worldBlend, type MotionId, type Movement, type Surroundings } from "./motion.js";
 import { clamp, lerp, mod, smooth, JOINTS, type Pose, type Vec3 } from "./skeleton.js";
 
 /** What the driver reads from the sim each drawn frame (px, px/s, y down). */
@@ -266,7 +266,8 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds, wal
         lastFacing = facing;
       }
       elapsed += dt;
-      const duration = mode === "hang" || mode === "wallslide" ? 0.035 : landTime > 0 ? 0.045 : i.contact === "ground" ? 0.1 : 0.065;
+      const duration = mode === "hang" || mode === "wallslide" ? 0.035 : landTime > 0 ? 0.085
+        : mode === "crouch" || mode === "crouchwalk" ? 0.16 : i.contact === "ground" ? 0.1 : 0.105;
       if (from && elapsed < duration) p = worldBlend(from, p, smooth(elapsed / duration));
       else from = null;
       // Hanging or climbing, the lab grips where it always does; his drawn feet move so his hands meet the corner.
@@ -296,6 +297,9 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds, wal
       // V4 already solved the heel and toe contacts. Running the legacy
       // ball-only solver here would overwrite the new ankle trajectories.
       if (p0.id !== "walk") p = movement.contacts(p, p0.id, p0.u, world);
+      if (from && (p0.id === "run" || p0.id === "sprint" || p0.id === "crouchwalk")) {
+        blendSteps(p, from, smooth(elapsed / duration));
+      }
       if (i.climb !== null && i.climb > 0.88) {
         p = worldBlend(p, movement.contacts(movement.pose("idle", 0, time, STRENGTH), "idle", 0, { ...world, ledge: null, ground: true }), smooth((i.climb - 0.88) / 0.12));
       }
@@ -307,7 +311,7 @@ export const createJayDriver = (movement: Movement, speeds: () => JaySpeeds, wal
       }
       const standing = i.contact === "ground" && i.climb === null;
       const slopes = { l: 0, r: 0 };
-      if (standing && Math.abs(i.vx) < 0.5 && (mode === "idle" || mode === "jump")) {
+      if (standing && Math.abs(i.vx) < 0.5 && (mode === "idle" || mode === "jump" || mode === "crouch")) {
         const pins = [];
         for (const side of ["l", "r"] as const) {
           if (footHeight(p, side) > 0.02 && restPins[side] === undefined) continue;

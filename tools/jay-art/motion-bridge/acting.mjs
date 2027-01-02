@@ -30,12 +30,32 @@ function shape(path){
  };
 }
 
-export function slipper(part,art){
- const sock=part('SockToe'),insert=art.querySelector('#slipper').cloneNode(true);
+// Leave the visible outline, wrist overlap and artist's mirror intact.
+// Only the near hand shows the backs of the fingers. The articulated
+// flex option is already assembled from individual digits.
+export function backOfHand(hand,art){
+ for(const pose of hand.querySelectorAll('[data-option]')){
+  const name=pose.dataset.option;
+  if(name==='flex')continue;
+  const silhouette=pose.querySelector('path');
+  const layer=silhouette.parentNode;
+  for(const node of [...layer.children])if(node!==silhouette&&node.localName!=='ellipse')node.remove();
+  const marks=art.querySelector('#knuckles').cloneNode(true);
+  marks.removeAttribute('id');
+  for(const path of [...marks.children])if(path.dataset.pose!==name)path.remove();
+  if(marks.children.length)layer.append(marks);
+  pose.dataset.surface='back';
+ }
+}
+
+export function slipper(part,art,turned=false){
+ const sock=part('SockToe'),insert=art.querySelector(turned?'#turnedSlipper':'#slipper').cloneNode(true);
  insert.removeAttribute('id');
  sock.querySelectorAll('path').forEach(p=>p.remove());
  sock.append(insert);
  const base=part('FootBase').querySelector('path');
+ // The skin underpaint and the pink outline have identical contours.
+ base.setAttribute('d',insert.querySelector('[data-sole]').getAttribute('d'));
  const paths=[base,...insert.querySelectorAll('path')].map(shape);
  let prev=-1;
  function draw(flex){
@@ -102,7 +122,7 @@ export function performanceParts(get,art,profile){
  };
 }
 
-export function animate(samples,projection,settings,clip,profile,depth){
+export function animate(samples,projection,settings,clip,rollToes,depth){
  const name=clip.name.toLowerCase(),secondary=settings.secondary;
  const stock=/^(male|female) locomotion pack$/i.test(clip.pack);
  const run=stock&&/^(running|standard run)$/.test(name);
@@ -154,12 +174,12 @@ export function animate(samples,projection,settings,clip,profile,depth){
     }
     l.wrist*=.48;
    }
-   l.flex=profile?clamp(l.pitch,0,43)*(1-.85*smooth(l.lift/26)):0;
+   l.flex=rollToes?clamp(l.pitch,0,43)*(1-.85*smooth(l.lift/26)):0;
   }
  }
  // Continue a flat support into toe-off. In world space the ball stays
  // stationary while the ankle follows an arc. Fade into the free swing.
- if(!profile||!settings.plant||!settings.grounding)return;
+ if(!rollToes||!settings.plant||!settings.grounding)return;
  for(const n of [0,1]){
   for(let i=0;i<count;i++){
    const a=samples[i],leg=a.legs[n];

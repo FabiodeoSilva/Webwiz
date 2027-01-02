@@ -44,14 +44,18 @@ const armKeys = [0,.06,.15,.26,.38,.5,.554,.635,.76,.89];
 const shoulder = track(armKeys,[-32,-34,-31,-17,5,18,20,14,-4,-21]);
 const elbow = track(armKeys,[23,22,21,23,29,35,39,38,33,27]);
 const swingTimes = [0,.04,.082,.22,.33,.42,.50,.562,.605,.66,.732,.80,.88,.935,.975];
-const pitch = track(swingTimes,[13,21,26,25,24,29,38,52,63,69,61,47,29,15,11]);
+const rawPitch = track(swingTimes,[13,21,26,25,24,29,38,52,63,69,61,47,29,15,11]);
+// Symmetric in phase, including the loop seam. Round the transition
+// from heel strike to flat support without delaying the contact point.
+const pitch = (t: number) => .44 * rawPitch(t)
+  + .28 * (rawPitch(mod(t - .048)) + rawPitch(mod(t + .048)));
 const lift = track(swingTimes,[0,0,0,0,0,0,0,0,0,.064,.132,.109,.053,.023,.007]);
 const toe = track(swingTimes,[13,5,0,0,0,0,0,0,0,-14,-20,-12,-3,5,12]);
 
 export const walkFoot = (phase: number, side: Side, stride = 1.22) => {
   const t = mod(phase - (side === "l" ? 0 : .5));
   const q = clamp((t - .605) / .395);
-  const flight = q + .37 * q * (1 - q);
+  const flight = q + .19 * q * (1 - q);
   const heel = Math.max(0, toe(t)) * rad;
   const z = .145 + stride * (.216 - t + smooth(flight)) - heelLength * (1 - cos(heel));
   return { t, z, heel, planted: t <= .605, heelOnly: t < .082 };
