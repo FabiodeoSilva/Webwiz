@@ -807,8 +807,9 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, setting
         if (fabric && settings.hem !== false) {
           const [dx, dy] = clothPoint(fabric, (p[1] - 500) / 440, edge);
           const gain = 1.15 * (settings.strength ?? 1);
-          const trail = smooth((p[1] - 690) / 245) * (38 + 56 * fabric.energy) * gain;
-          return [p[0] + dx * gain - trail, p[1] + dy * gain - trail * 0.14];
+          const free = smooth((p[1] - 819) / 123);
+          const trail = free * (27 + 39 * fabric.energy) * gain;
+          return [p[0] + dx * gain * (.25 + .75 * free) - trail, p[1] + dy * gain * (.38 + .62 * free) - trail * 0.14];
         }
         if (fx.active) {
           const sway = fx.hem*q*q;
@@ -873,6 +874,19 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, setting
           ctx.setTransform(legSpace);
           drawLeg(false, [(walking ? 256 : 241) + hipX, 850 + bob], m.foot.r, r.foot.r, walking, pose, slopes?.r ?? 0);
           drawLeg(true, [(walking ? 232 : 205) + hipX, 843 + bob], m.foot.l, r.foot.l, walking, pose, slopes?.l ?? 0);
+          ctx.restore();
+          // Only repaint the fitted waist. Clip the coat, never a leg:
+          // a strong gust can move the outline away from a raised thigh.
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(-100, 740);
+          ctx.lineTo(410, 740);
+          ctx.lineTo(410, 800);
+          ctx.bezierCurveTo(295, 808, 263, 907, 120, 900);
+          ctx.lineTo(-100, 900);
+          ctx.closePath();
+          ctx.clip();
+          drawArt(a, base);
           ctx.restore();
         }
       }

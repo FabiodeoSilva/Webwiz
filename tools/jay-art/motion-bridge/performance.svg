@@ -31,7 +31,7 @@
       <path fill="#443655" d="M-43 -48 Q-1 -39 43 -47 L43 -33 Q0 -25 -44 -36Z"/>
     </g>
     <g id="effort">
-      <path d="M335 267 Q349 258 366 267 Q353 277 335 267Z" fill="#fff5de" stroke="#100918" stroke-width="3.5"/>
+      <path d="M338 269 Q350 265 365 268" stroke-linecap="round" fill="none" stroke="#100918" stroke-width="3.5"/>
     </g>
   </defs>
 </svg>

@@ -115,7 +115,14 @@ export function performanceParts(get,art,profile){
    }
    if(brow)brow.setAttribute('transform','translate(0 '+(5*strain-1.6*Math.abs(gaze))+') '+turn(brow,13*strain));
   }
-  if(!profile)return;
+  if(!profile){
+   const neutral=get('mouth')?.querySelector('[data-option="neutral"]');
+   if(neutral&&smile){
+    neutral.setAttribute('display',strain>.58?'inline':'none');
+    smile.setAttribute('display',strain>.58?'none':'inline');
+   }
+   return;
+  }
   belt.setAttribute('transform','translate(277 614) rotate('+q.tilt*.45+')');
   effort.setAttribute('display',strain>.58?'inline':'none');
   smile?.setAttribute('display',strain>.58?'none':'inline');

@@ -16,6 +16,8 @@ test = """() => {
  const result={};
  const panes=Array.from(document.querySelectorAll('#stage .live'));
  const outline=new Map();
+ const strikes=[];
+ let ahead=false;
  function clearance(host){
   const c=host.parentElement.querySelector('canvas'),box=c.getBoundingClientRect();
   const pixels=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
@@ -42,8 +44,15 @@ test = """() => {
  for(const terrain of ['flat','rolling']){
   $('grade').value=terrain;
   advance(35);
-  for(let j=0;j<90;j++){
+  for(let j=0;j<(terrain==="flat"?130:90);j++){
    advance(1);
+   if(terrain==='flat'){
+    const root=panes[0].shadowRoot;
+    const lead=root.getElementById('rightFoot').getScreenCTM().e>
+     root.getElementById('leftFoot').getScreenCTM().e;
+    if(j&&lead&&!ahead)strikes.push(j);
+    ahead=lead;
+   }
    for(const host of panes){
     const name=terrain+' '+host.parentElement.id;
     result[name]=Math.max(result[name]??0,Math.abs(clearance(host)));
@@ -91,7 +100,7 @@ test = """() => {
  $('pace').value='420';
  // Sample the real hit stack wherever a leg and moving hem overlap.
  // Include both directions so mirroring cannot hide a reversed layer.
- const overlaps={};
+ const overlaps={},wraps={};
  for(const key of ['ArrowRight','ArrowLeft']){
   const send=type=>$('stage').dispatchEvent(new KeyboardEvent(type,{key}));
   send('keydown');
@@ -109,7 +118,15 @@ test = """() => {
       const p=new DOMPoint(x,y).matrixTransform(segment.getScreenCTM());
       const stack=root.elementsFromPoint(p.x,p.y);
       const leg=stack.findIndex(el=>segment.contains(el));
-      const layer=stack.findIndex(el=>el.closest('#lining,#coat,#upperCoat'));
+      const layer=stack.findIndex(el=>el.closest('#lining,#coat'));
+      const front=stack.findIndex(el=>el.closest('#upperCoat'));
+      if(leg>=0&&front>=0&&front<leg){
+       if(part==='Shin')throw Error('Waist overlaps shin '+host.parentElement.id+' '+side+' '+i);
+       if(y===4){
+        const view=host.parentElement.id;
+        wraps[view]=(wraps[view]||0)+1;
+       }
+      }
       if(leg<0||layer<0)continue;
       const sample=key+' '+host.parentElement.id+' '+side;
       if(layer<leg)throw Error('Hem covers '+part+' at '+sample+' step '+i);
@@ -122,16 +139,24 @@ test = """() => {
   $('stage').dispatchEvent(new KeyboardEvent('keyup',{key:'Shift'}));
  }
  $('wind').value='-70';
- $('pace').value='220';advance(30);
- for(const speed of [220,290,420]){
+ $('pace').value='80';advance(30);
+ for(const speed of [80,248,420]){
   $('pace').value=String(speed);advance(35);peak(speed,60);
  }
  $('pace').value='0';advance(60);
+ if(!$('jumpSource').hidden){
+  $('hop').click();advance(1);
+  if(!$('readout').textContent.startsWith('RECORDED'))throw Error('Expected recorded jump');
+  peak('recorded',148);
+  $('jumpSource').value='game';
+ }
  $('hop').click();peak('jump',55);
  $('hit').click();peak('kick',22);
  $('duck').click();peak('crouch',18);
- $('pace').value='220';peak('low walk',60);
- return {result,turns,overlaps};
+ $('pace').value='80';peak('low walk',60);
+ if(strikes.length<2||strikes.slice(1).some((j,i)=>Math.abs(j-strikes[i]-55)>2))
+  throw Error('Unexpected 60 Hz walking cycle '+strikes);
+ return {result,turns,overlaps,wraps,strikes};
 }"""
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=str(args.chromium.resolve()) if args.chromium else None)
@@ -141,7 +166,10 @@ with sync_playwright() as pw:
     page.goto(args.page.resolve().as_uri() + "#clips")
     page.evaluate("() => { document.querySelector('#stageButton').click(); document.querySelector('#freeze').click() }")
     measured = page.evaluate(test)
+    print("Walking stride crossings",measured["strikes"])
     print("Hem overlap samples",measured["overlaps"],flush=True)
+    print("Waist overlap",measured["wraps"],flush=True)
+    assert len(measured["wraps"])==2
     assert len(measured["overlaps"]) == 8, measured["overlaps"]
     bounds = measured["result"]
     turns = measured["turns"]

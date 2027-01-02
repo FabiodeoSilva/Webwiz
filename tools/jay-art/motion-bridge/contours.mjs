@@ -1,7 +1,7 @@
 // Contours is a skin adapter. Motion Bridge owns sampling, pose limits,
 // camera, timing and contact detection. All artwork pivots stay local.
 import {ground,rad,rotate,add,clamp,solve,wrap} from '../rig-v6/rig.mjs';
-import {projectLive,easeLive} from './live.mjs';
+import {projectLive,easeLive,applyTake} from './live.mjs';
 import {bindFabric,bakeFabric} from './fabric.mjs';
 import {backOfHand,animate,slipper,performanceParts,toePoint} from './acting.mjs';
 const unit=253/277, floor=944;
@@ -76,8 +76,8 @@ export function bindContours(svg,source,extras){
  const forward=profile||view==='Quarter';
  if(forward){
   backOfHand(get('rightHand'),art);
-  // The entire skirt, including both flame panels, belongs behind
-  // BOTH leg chains. Keep the original chest overlap with the shirt by
+  // The lining and tails stay behind
+  // both legs. Wrap the front over the waist and open above the knee by
   // referencing the same moving paths above the waist only.
   const coat=get('coat');
   if(coat){
@@ -88,8 +88,8 @@ export function bindContours(svg,source,extras){
    front.id='upperCoat';
    cut.id='jacketCut';
    edge.setAttribute('d',profile
-    ?'M90 276H466V489Q362 482 286 526Q221 560 90 553Z'
-    :'M90 276H466V537Q358 553 292 507Q208 556 90 543Z');
+    ?'M-60 275H460V573Q348 557 312 610Q270 676 195 685L-60 705Z'
+    :'M-60 275H455V612Q373 623 304 585Q264 670 191 690L-60 702Z');
    cut.append(edge);
    jacket.setAttribute('href','#coat');
    jacket.setAttribute('clip-path','url(#jacketCut)');
@@ -314,8 +314,13 @@ export function bindContours(svg,source,extras){
   return q;
  }
  let lastLive=null,then=0;
- function live(frame,clock,floorAt){
+ function live(frame,clock,floorAt,take,track,height){
   const q=projectLive(frame,limbs,profile,clock,floorAt);
+  if(take&&track){
+   const i=Math.floor(take.index);
+   const recorded=tween(track[i],track[i+1],take.index-i);
+   applyTake(q,recorded,take,limbs,profile,frame.facing,floorAt,height);
+  }
   easeLive(q,lastLive,clock-then);
   lastLive=q;then=clock;
   solveLegs(q);

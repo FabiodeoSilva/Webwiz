@@ -240,7 +240,7 @@ const clearFloor = (p: Pose, y = 0): void => {
 
 export const GAITS = {
   walk: { stride: 1.4, speed: 1.45, stance: { l: [0.1, 0.64], r: [0.6, 1.14] } },
-  run: { stride: 3.05, speed: 3.75, stance: { l: [0, 0.17], r: [0.45, 0.65] } },
+  run: { stride: 3.05, speed: 3.75, stance: { l: [0, 0.235], r: [0.5, 0.735] } },
   sprint: { stride: 3.95, speed: 6.4, stance: { l: [0.11, 0.35], r: [0.67, 0.83] } },
   crouchwalk: { stride: 1.55, speed: 1.15, stance: { l: [0, 0.65], r: [0.58, 1.13] } },
   carry: { stride: 1.42, speed: 1.45, stance: { l: [0, 0.65], r: [0.5, 1.12] } },
@@ -258,16 +258,27 @@ export function strideFoot(name: "run" | "sprint", side: Side, phase: number) {
   const t = mod(phase - start);
   const u = clamp((t - duration) / (1 - duration));
   const fast = name === "sprint";
-  const center = fast ? .055 : .205;
+  if (!fast) {
+    // Stay on the ball through push-off, tuck the heel behind the hip,
+    // then send the shoe forward. Both endpoints have ground velocity.
+    const drive = u * u * (1 - u) * (1 - u);
+    const z = .116 + stride * (.5 * duration - t + smooth(u)) - 1.94 * drive * Math.sin(Math.PI * 2 * u);
+    const y = .445 * smooth(u / .30) * smooth((1 - u) / .70)
+      + .045 * smooth((u - .48) / .22) * smooth((1 - u) / .25);
+    const pitch = .48 + .56 * smooth((t / duration - .45) / .55)
+      + .48 * smooth(u / .29) - 1.25 * smooth((u - .29) / .53) + .21 * smooth((u - .82) / .18);
+    return { side, y, z, pitch };
+  }
+  const center = .055;
   // Delay the passing foot so the two shoes read separately at strike.
   const swing = u - .74 * u*u * (1-u)*(1-u);
   const z = center + stride * (duration * .5 - t + smooth(swing))
     - .10 * smooth((u - .63) / .23) * smooth((1 - u) / .17);
-  const y = (fast ? .48 : .38) * smooth(u / .27) * smooth((1 - u) / .73)
-    + (fast ? .09 : .055) * smooth((u - .55) / .28) * smooth((1 - u) / .15);
+  const y = .48 * smooth(u / .27) * smooth((1 - u) / .73)
+    + .09 * smooth((u - .55) / .28) * smooth((1 - u) / .15);
   const release = smooth((t / duration - .47) / .53);
-  const pitch = .48 + .49 * release + (fast ? .57 : .43) * smooth(u / .32)
-    - (fast ? 1.25 : 1.11) * smooth((u - .32) / .49) + .19 * smooth((u - .81) / .19);
+  const pitch = .48 + .49 * release + .57 * smooth(u / .32)
+    - 1.25 * smooth((u - .32) / .49) + .19 * smooth((u - .81) / .19);
   return { side, y, z, pitch };
 }
 

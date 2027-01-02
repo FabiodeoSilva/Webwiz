@@ -386,11 +386,29 @@ packs();choose(Math.max(0,clips.findIndex(c=>c.pack==='Male Locomotion Pack'&&c.
 status(clips.length+' clips · Stored locally in this file');
 
 
+// Only use a compatible standing jump. No private samples in the build
+// unless the user imports them or explicitly builds with --private.
+function liveJump(){
+ const clip=clips.find(c=>isLocomotionJump(c)&&/^male /i.test(c.pack))??
+  clips.find(isLocomotionJump)??clips.find(c=>/^jump$/i.test(c.name));
+ if(!clip||clip.frames.length<3)return null;
+ const projection=convert(clip,defaults,sole);
+ const {frames,low,base,scale}=projection;
+ const air=frames.map(f=>(low(f)-base)*scale>8);
+ const peak=frames.reduce((j,f,i)=>f.Hips[1]>frames[j].Hips[1]?i:j,0);
+ if(!air[peak])return null;
+ let launch=peak,land=peak;
+ while(launch>0&&air[launch])launch--;
+ while(land<air.length-1&&air[land])land++;
+ if(!launch||land===air.length-1)return null;
+ return {clip,projection,settings:defaults,sole,launch,peak,land,
+  fps:(frames.length-1)/clip.duration,last:frames.length-1};
+}
 let resumeStage;
 initStage(artwork,contourArt,performanceArt,()=>{resumeStage=playing;pause()},action=>{
  if(action==='jumps'&&showJumps())return;
  if(resumeStage&&!playing)toggle();
-});
+},liveJump);
 view('costume');toggle();
 if(location.hash==='#jumps')showJumps();
 else if(location.hash!=='#clips')$('stageButton').click();

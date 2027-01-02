@@ -12,8 +12,8 @@ export function projectLive(frame,limbs,profile,clock,floorAt){
  const U=metresToArt;
  const axis=(a,b)=>depth*(b[2]-a[2])-across*(b[0]-a[0]);
  const angle=(a,b)=>Math.atan2(axis(a,b),b[1]-a[1])/rad;
- const tilt=clamp(angle(p.pelvis,p.neck_01)-8*depth,-36,64);
- const head=clamp(angle(p.neck_01,p.head_leaf)-18*depth,-38,48);
+ let tilt=clamp(angle(p.pelvis,p.neck_01)-8*depth,-36,64);
+ let head=clamp(angle(p.neck_01,p.head_leaf)-18*depth,-38,48);
  const x=p.pelvis[2]*U*depth;
  let y=242-p.pelvis[1]*U;
  const legs=limbs.map(({support,leg},n)=>{
@@ -59,10 +59,35 @@ export function projectLive(frame,limbs,profile,clock,floorAt){
   const extension=motion==='kick'&&n===0?clamp((az-.28)/.45,0,1):0;
   return {dx,ay,lift:height,pitch,flex,pole:0,upper,fore,wrist,extension,kneeOffset};
  });
+ const cycle=frame.phase*2*Math.PI;
+ let gaze=0;
+ if(motion==='walk'){
+  // The little chin lift trails the chest. Let one arm linger on the
+  // backswing and let the eyes lead the occasional curious glance.
+  const notice=Math.exp(-(((clock%5.6-2.35)/.44)**2));
+  gaze=3.6*notice;
+  head+=depth*(-4+2.2*Math.sin(2*cycle-.8)+4*notice);
+  tilt+=depth*(2.4+2*Math.sin(2*cycle+.5)+1.9*Math.cos(cycle));
+  legs.forEach((l,n)=>{
+   const swing=Math.cos(cycle-(n?.31:.53))*(n?-1:1);
+   l.upper.angle+=depth*(swing*6+(n?-3:2));
+   l.fore.angle+=depth*(swing*5-5+(n?3:-4)*notice);
+   l.wrist+=5*Math.sin(cycle-.85)*(n?-1:1);
+  });
+ }else if(motion==='run'){
+  // Counter the leading knee. A bent elbow clears the ribs at passing.
+  tilt+=depth*6;
+  head-=depth*4;
+  legs.forEach((l,n)=>{
+   const drive=(n?-1:1)*Math.cos(cycle+.15);
+   l.upper.angle+=.7*((profile?1:.91)*(15+50*drive)-l.upper.angle);
+   l.fore.angle+=.65*((profile?1:.94)*(-72+43*drive)-l.fore.angle);
+  });
+ }
  const effort=motion==='sprint'||motion==='kick'||motion==='double';
  const blink=Math.exp(-(((clock%3.86-2.42)/.064)**2));
  const tip=clamp(fabric.flow*1.05+fabric.lift+fabric.energy*21*Math.sin(fabric.phase),-138,90);
- return {x,y,world:0,tilt,head,legs,tip,blink,gaze:0,effort:+effort,
+ return {x,y,world:0,tilt,head,legs,tip,blink,gaze,effort:+effort,
   hand:effort||motion==='run'?'fist':motion==='jump'?'open':'',fabric};
 }
 
@@ -85,8 +110,44 @@ export function easeLive(q,last,dt){
    l[k].angle=turn(prev[k].angle,l[k].angle,.02,780);
    l[k].length=mix(prev[k].length,l[k].length,.027);
   }
-  l.wrist=turn(prev.wrist,l.wrist,.033,220);
+  l.wrist=turn(prev.wrist,l.wrist,.033,q.recorded?135:220);
   // Never smooth through full extension. Lower the pelvis just enough.
   q.y=Math.max(q.y,l.ay-614-Math.sqrt(252.95**2-l.dx**2));
  }
+}
+
+// Transfer the recorded shape once. Both feet share a vertical flight
+// component already provided by the game, so keep only their difference.
+export function applyTake(q,pose,take,limbs,profile,facing,floorAt,height){
+ q.recorded=true;
+ const t=take.weight**2*(3-2*take.weight);
+ const mix=(a,b,w=t)=>a+w*(b-a);
+ const turn=(a,b)=>a+t*Math.atan2(Math.sin((b-a)*rad),Math.cos((b-a)*rad))/rad;
+ const common=Math.max(0,Math.min(...pose.legs.map(l=>l.lift)));
+ q.tilt=turn(q.tilt,pose.tilt);
+ q.head=turn(q.head,pose.head);
+ q.y=mix(q.y,pose.y+common);
+ q.effort=mix(q.effort,pose.effort);
+ if(t>.4)q.hand=pose.hand;
+ // A running take-off retains the stance leg until it leaves the floor.
+ const weight=take.moving?t*clamp(height/25,0,1):t;
+ const depth=profile?1:.78;
+ q.legs.forEach((l,n)=>{
+  const r=pose.legs[n],{leg,support}=limbs[n];
+  for(const part of ['upper','fore']){
+   l[part].angle=turn(l[part].angle,r[part].angle);
+   l[part].length=mix(l[part].length,r[part].length);
+  }
+  l.wrist=turn(l.wrist,r.wrist);
+  if(!weight)return;
+  for(const k of ['pitch','flex','dx','pole'])l[k]=mix(l[k],r[k],weight);
+  const px=facing/(artPerPixel*depth);
+  const at=(leg.x-288+l.dx+q.x)*px;
+  const terrain=x=>(floorAt(at+x*px)-height)*artPerPixel;
+  const gap=terrain(0);
+  const surface=x=>terrain(x)-gap;
+  l.lift=mix(l.lift,r.lift-common-gap,weight);
+  l.ay=944-l.lift-support(l.pitch,l.flex,height<6?surface:null);
+  q.y=Math.max(q.y,l.ay-leg.y-Math.sqrt(252.95**2-l.dx**2));
+ });
 }

@@ -52,13 +52,14 @@ export function bindFabric(get,limbs,profile){
   // Fan the loose hem away from the stride. A continuous displacement
   // across velvet, outer panels and trim keeps their shared edges joined.
   const spread=Math.abs(q.legs[0].dx-q.legs[1].dx);
-  const sweep=20+34*smooth(spread/235)+22*s.energy;
+  const sweep=12+24*smooth(spread/235)+16*s.energy;
 
   for(const panel of panels)panel((x,y)=>{
    const [dx,dy]=clothPoint(s,(y-395)/365,(x-center)/span);
-   const loose=smooth((y-497)/265);
+   const loose=smooth((y-603)/168);
    const edge=smooth((x-center+span)/(2*span));
-   return [x+dx-loose*sweep*(.55+.76*edge),y+dy-loose*sweep*.13];
+   const pinned=.18+.82*smooth((y-564)/185);
+   return [x+dx*pinned-loose*sweep*(.55+.76*edge),y+dy-loose*sweep*.13];
   });
   tee((x,y)=>{
    const t=smooth((y-424)/140),e=clamp((x-290)/64,-1,1);
@@ -76,7 +77,8 @@ export function bindFabric(get,limbs,profile){
    });
    // Move the lining and bell together, pivot at the elbow, keep the hand on its joint.
    const fold=clamp((Math.abs(wrapAngle(l.fore.angle-l.upper.angle))-30)/76);
-   const pull=cuff+s.energy*4*Math.sin(s.phase-1+n*3);
+   const trail=Math.sin(s.phase-1+n*3);
+   const pull=cuff+s.energy*4*trail+(1-s.energy)*(cuff*.55+4*trail);
    const t='matrix('+(1-.13*fold)+' '+(-pull/245)+' '+(pull/108)+' '+(1-.085*fold)+' 0 0)';
    for(const id of ['Cuff','CuffInside'])part(id)?.setAttribute('transform',t);
   });
