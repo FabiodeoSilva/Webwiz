@@ -131,7 +131,7 @@ export function initStage(svg,contours,extras,pause,resume){
   }
   dress();freeze(false);clock=gust=cameraHeight=0;driver.reset();keys.clear();v=vy=h=x=0;face=air=1;kick=-1;sliding=crouch=false;
   $('duck').setAttribute('aria-pressed','false');
-  dialog.showModal();dialog.focus();then=performance.now();advance(0);raf=requestAnimationFrame(tick);
+  dialog.returnValue='';dialog.showModal();dialog.focus();then=performance.now();advance(0);raf=requestAnimationFrame(tick);
  };
  dialog.onkeydown=e=>{
   if(e.target.tagName==='INPUT'&&e.key!==' '||e.target.tagName==='SELECT'&&['ArrowUp','ArrowDown'].includes(e.key))return;
@@ -141,5 +141,5 @@ export function initStage(svg,contours,extras,pause,resume){
  };
  dialog.onkeyup=e=>keys.delete(e.key);
  window.addEventListener('blur',()=>keys.clear());
- dialog.onclose=()=>{cancelAnimationFrame(raf);resume()};
+ dialog.onclose=()=>{cancelAnimationFrame(raf);resume(dialog.returnValue)};
 }

@@ -56,8 +56,15 @@ test = """() => {
   const get=id=>host.shadowRoot.querySelector('#'+id);
   if(!get('rightSockToe').querySelector('[data-sole]'))throw Error('missing rolled toe');
   if(!get('rightHand').querySelector('[data-surface=back]'))throw Error('missing back of hand');
-  if(!(get('leftHip').compareDocumentPosition(get('lining'))&Node.DOCUMENT_POSITION_FOLLOWING))
-   throw Error('far leg over lining');
+  for(const id of ['lining','coat','rightPanel','leftPanel']){
+   for(const leg of ['leftHip','rightHip']){
+    if(get(id)&&!(get(id).compareDocumentPosition(get(leg))&Node.DOCUMENT_POSITION_FOLLOWING))
+     throw Error(id+' draws over '+leg);
+   }
+  }
+  const chest=get('upperCoat').querySelector('use');
+  if(chest.getAttribute('clip-path')!=='url(#jacketCut)'||!get('jacketCut'))
+   throw Error('unclipped upper coat');
   return ['right','left'].map(side=>[get(side+'Foot'),get(side+'Hand').firstElementChild]);
  });
  function angles(){
@@ -81,6 +88,41 @@ test = """() => {
   turns[name]=max;
  }
  $('grade').value='flat';
+ $('pace').value='420';
+ // Sample the real hit stack wherever a leg and moving hem overlap.
+ // Include both directions so mirroring cannot hide a reversed layer.
+ const overlaps={};
+ for(const key of ['ArrowRight','ArrowLeft']){
+  const send=type=>$('stage').dispatchEvent(new KeyboardEvent(type,{key}));
+  send('keydown');
+  $('stage').dispatchEvent(new KeyboardEvent('keydown',{key:'Shift'}));
+  $('wind').value=key==='ArrowRight'?'480':'-480';
+  advance(22);
+  $('gust').click();
+  for(let i=0;i<60;i++){
+   advance(1);
+   for(const host of panes){
+    const root=host.shadowRoot;
+    for(const side of ['left','right']){
+     for(const [part,x,y] of [['Thigh',-19,4],['Thigh',-16,29],['Thigh',0,75],['Shin',0,0],['Shin',0,35]]){
+      const segment=root.getElementById(side+part);
+      const p=new DOMPoint(x,y).matrixTransform(segment.getScreenCTM());
+      const stack=root.elementsFromPoint(p.x,p.y);
+      const leg=stack.findIndex(el=>segment.contains(el));
+      const layer=stack.findIndex(el=>el.closest('#lining,#coat,#upperCoat'));
+      if(leg<0||layer<0)continue;
+      const sample=key+' '+host.parentElement.id+' '+side;
+      if(layer<leg)throw Error('Hem covers '+part+' at '+sample+' step '+i);
+      overlaps[sample]=(overlaps[sample]||0)+1;
+     }
+    }
+   }
+  }
+  send('keyup');
+  $('stage').dispatchEvent(new KeyboardEvent('keyup',{key:'Shift'}));
+ }
+ $('wind').value='-70';
+ $('pace').value='220';advance(30);
  for(const speed of [220,290,420]){
   $('pace').value=String(speed);advance(35);peak(speed,60);
  }
@@ -89,7 +131,7 @@ test = """() => {
  $('hit').click();peak('kick',22);
  $('duck').click();peak('crouch',18);
  $('pace').value='220';peak('low walk',60);
- return {result,turns};
+ return {result,turns,overlaps};
 }"""
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=str(args.chromium.resolve()) if args.chromium else None)
@@ -99,11 +141,26 @@ with sync_playwright() as pw:
     page.goto(args.page.resolve().as_uri() + "#clips")
     page.evaluate("() => { document.querySelector('#stageButton').click(); document.querySelector('#freeze').click() }")
     measured = page.evaluate(test)
+    print("Hem overlap samples",measured["overlaps"],flush=True)
+    assert len(measured["overlaps"]) == 8, measured["overlaps"]
     bounds = measured["result"]
     turns = measured["turns"]
     page.select_option("#wardrobe", "Game")
     page.click("#single")
     assert page.locator("#actor canvas").is_visible()
+    if page.locator("#jumpClips").is_visible():
+        page.click("#jumpClips")
+        page.wait_for_selector("#stage", state="hidden")
+        assert page.input_value("#search") == "jump"
+        assert "jump" in page.inner_text("#title").lower()
+        assert page.get_attribute("#compare", "aria-pressed") == "false"
+        if page.locator("#styleOption").is_visible():
+            assert not page.is_checked("#stylizeJump")
+            page.check("#stylizeJump")
+            page.uncheck("#stylizeJump")
+        page.click("#stageButton")
+        page.locator("#stage form button[value=clips]").click()
+        assert page.locator("#stage").is_hidden()
     browser.close()
 print("Peak absolute walking support error (CSS px)", bounds)
 assert len(bounds) == 4 and all(v is not None and v <= 1 for v in bounds.values()), bounds

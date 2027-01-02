@@ -1,3 +1,4 @@
+import {isLocomotionJump} from './acting.mjs';
 import {initStage} from './stage.mjs';
 import {wardrobe} from './contours.mjs';
 import {links,readFBX,unpack} from './source.mjs';
@@ -186,6 +187,7 @@ function tick(now){
  raf=requestAnimationFrame(tick);
 }
 function rebuild(){
+ $('styleOption').hidden=!adapter||!isLocomotionJump(clip);
  pause();loopOffset=0;projection=convert(clip,settings,sole);
  fit=adapter?.fit(projection,settings,sole,clip);
  const {frames,scale,base}=projection;
@@ -242,7 +244,22 @@ function list(){
  }
  if(!hits.length)$('clips').textContent='No matching clips';
 }
+function showJumps(){
+ const i=clips.findIndex(c=>isLocomotionJump(c)&&/^male /i.test(c.pack));
+ const j=i>=0?i:clips.findIndex(c=>/jump/i.test(c.name));
+ if(j<0)return false;
+ $('pack').value='';$('search').value='jump';
+ $('angle').value=$('angle').value==='Profile'?'Profile':'Quarter';
+ $('outfit').value=$('wardrobe').value==='Shirt'?'Shirt':'Coat';
+ $('hands').value='';
+ $('stylizeJump').checked=settings.stylizeJump=false;
+ dress();choose(j);view('costume');toggle();
+ return true;
+}
 function packs(){
+ const count=clips.filter(c=>/jump/i.test(c.name)).length;
+ $('jumpClips').hidden=!count;
+ $('jumpClips').textContent='Jump clips ('+count+') ↗';
  $('search').value='';$('pack').replaceChildren(new Option('All packs',''));
  for(const pack of new Set(clips.map(c=>c.pack)))$('pack').add(new Option(pack,pack));
 }
@@ -250,7 +267,7 @@ for(const [k,[title,min,max,step]] of Object.entries(ch)){
  const l=document.createElement('label');l.innerHTML=title+'<output id="val'+k+'"></output><input type="range" id="'+k+'" min="'+min+'" max="'+max+'" step="'+step+'">';
  $('params').append(l);$(k).value=settings[k];$(k).oninput=()=>{settings[k]=+$(k).value;rebuild()};
 }
-for(const k of ['swap','grounding','travel','plant','stabilize','follow','secondary'])$(k).onchange=()=>{settings[k]=on(k);rebuild()};
+for(const k of ['swap','grounding','travel','plant','stabilize','follow','secondary','stylizeJump'])$(k).onchange=()=>{settings[k]=on(k);rebuild()};
 for(const k of ['overlay','ghost'])$(k).onchange=()=>draw(index);
 function view(id,pair=false){
  mode=id;compare=pair;
@@ -370,6 +387,10 @@ status(clips.length+' clips · Stored locally in this file');
 
 
 let resumeStage;
-initStage(artwork,contourArt,performanceArt,()=>{resumeStage=playing;pause()},()=>{if(resumeStage&&!playing)toggle()});
+initStage(artwork,contourArt,performanceArt,()=>{resumeStage=playing;pause()},action=>{
+ if(action==='jumps'&&showJumps())return;
+ if(resumeStage&&!playing)toggle();
+});
 view('costume');toggle();
-if(location.hash!=='#clips')$('stageButton').click();
+if(location.hash==='#jumps')showJumps();
+else if(location.hash!=='#clips')$('stageButton').click();

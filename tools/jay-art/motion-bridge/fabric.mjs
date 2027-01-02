@@ -49,9 +49,16 @@ export function bindFabric(get,limbs,profile){
  const center=profile?254:278,span=profile?87:138;
  return q=>{
   const s=q.fabric;
+  // Fan the loose hem away from the stride. A continuous displacement
+  // across velvet, outer panels and trim keeps their shared edges joined.
+  const spread=Math.abs(q.legs[0].dx-q.legs[1].dx);
+  const sweep=20+34*smooth(spread/235)+22*s.energy;
+
   for(const panel of panels)panel((x,y)=>{
    const [dx,dy]=clothPoint(s,(y-395)/365,(x-center)/span);
-   return [x+dx,y+dy];
+   const loose=smooth((y-497)/265);
+   const edge=smooth((x-center+span)/(2*span));
+   return [x+dx-loose*sweep*(.55+.76*edge),y+dy-loose*sweep*.13];
   });
   tee((x,y)=>{
    const t=smooth((y-424)/140),e=clamp((x-290)/64,-1,1);

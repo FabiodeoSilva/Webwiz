@@ -76,14 +76,26 @@ export function bindContours(svg,source,extras){
  const forward=profile||view==='Quarter';
  if(forward){
   backOfHand(get('rightHand'),art);
-  // The trailing leg must pass behind the lining, even at full heel
-  // recovery. Leave the nearer leg between the lining and outer panels.
-  const lining=get('lining');
-  if(lining){
-   const root=get('root');
-   const farLeg=Array.from(root.children).find(el=>el.contains(get('leftHip')));
-   const back=Array.from(root.children).find(el=>el.contains(lining));
-   root.insertBefore(farLeg,back);
+  // The entire skirt, including both flame panels, belongs behind
+  // BOTH leg chains. Keep the original chest overlap with the shirt by
+  // referencing the same moving paths above the waist only.
+  const coat=get('coat');
+  if(coat){
+   const front=document.createElementNS(svg.namespaceURI,'g');
+   const cut=document.createElementNS(svg.namespaceURI,'clipPath');
+   const edge=document.createElementNS(svg.namespaceURI,'path');
+   const jacket=document.createElementNS(svg.namespaceURI,'use');
+   front.id='upperCoat';
+   cut.id='jacketCut';
+   edge.setAttribute('d',profile
+    ?'M90 276H466V489Q362 482 286 526Q221 560 90 553Z'
+    :'M90 276H466V537Q358 553 292 507Q208 556 90 543Z');
+   cut.append(edge);
+   jacket.setAttribute('href','#coat');
+   jacket.setAttribute('clip-path','url(#jacketCut)');
+   front.append(cut,jacket);
+   coat.replaceWith(front);
+   get('lining').after(coat);
   }
  }
  const perform=performanceParts(get,art,profile);

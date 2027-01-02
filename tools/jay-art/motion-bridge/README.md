@@ -1,4 +1,4 @@
-# Jay Motion Bridge 6
+# Jay Motion Bridge 7
 
 An offline 3D-to-2D motion workbench for Jay. Motion Bridge V3 reads the source, fits the V6 reference skeleton and detects contacts. The Contours 3.4 adapter transfers the result to ten SVG rigs, using the original pivots and shoe outlines. The workbench runs independently of gameplay.
 
@@ -31,6 +31,8 @@ Check scan output for errors before building. Keep private.json, generated pages
 
 The page opens with Jay in profile and three-quarter. Both drawings use one frame from the extension's Jay driver, including its procedural walk, CC0 clips, terrain adaptation and transitions. The controls supply simulated inputs. Choose **Game canvas** to check the extension's existing profile renderer. **Clip studio** returns to recorded takes and export. Append `#clips` to open that workspace directly.
 
+**Game jump** uses the live driver. **Jump clips** opens the imported takes beside the orbitable 3D source. The shortcut appears when a clip name contains “jump”. It selects the standard Male Locomotion Pack jump when available, otherwise the first matching take. Append `#jumps` to open this comparison directly. In the two standard locomotion jumps, the default Contours fit follows the imported arm swing and knee timing. Enable **Stylize jump** to restore the exaggerated counter-swing and split knees. This option also applies to Contours exports. It leaves the underlying recording and game physics alone.
+
 - Start at idle with **Calm**, press **Gust**, then sprint and switch to idle. The top of the coat follows the body while the hem catches up. The wind control sets horizontal air velocity in world pixels per second. The extension uses a light breeze on the simulation clock unless JayInput.wind is set.
 - Select **Shirt & shorts** for both views or **Coat / shorts** to see both costumes. Use half speed or pause and step through a stride. The check pattern and its clipping path bend with the thigh, and each leg has independent lag.
 - Hold an arrow to steer, Shift to sprint, or press Space to jump. A second press in the air triggers a double jump. Try **Crouch / slide** at sprint speed. Rolling ground is a continuous floor probe. The preview omits page geometry, combat and collisions.
@@ -45,7 +47,7 @@ The walk rounds ankle pitch across the loop seam while retaining the heel and to
 
 Jump, double jump, kick and crouch use shoulder and elbow angles for the free arms. This avoids the elbow changing sides when a wrist crosses its pole. Live motion also smooths projected angles over simulation time. The preview uses a fixed kick target 58 px ahead and 29 px above the ground. In the game the interaction controller still sets the target and timing.
 
-Both forward SVG views draw the far leg behind the coat lining. The near hand retains its silhouette with dorsal markings in place of palm creases. The three-quarter near shoe uses a dedicated drawing from performance.svg. Both shoes flex around the ball, and the support calculation samples the same outline that gets painted.
+In profile and three-quarter, the lining, both loose panels and their trim draw behind both legs, even when the far foot passes the near one. Only the chest section is drawn again over the shirt, clipped above the hips. Stride width and wind pull the hem back. The game canvas uses the same layer order with checkered shorts at the hip joints. This is a 2D drawing rule, without a physical cloth collision simulation. The near hand retains its silhouette with dorsal markings in place of palm creases. The three-quarter near shoe uses a dedicated drawing from performance.svg. Both shoes flex around the ball, and the support calculation samples the same outline that gets painted.
 
 When playing a recorded clip in profile or three-quarter, the SVG and its fitted skeleton interpolate between source samples. Each interpolated pose resolves the knees and sole support again. The reference trace, stepping, JSON and SVG sequence exports retain the source frame timing. A change of drawing at a turn remains a discrete cut.
 
@@ -91,4 +93,4 @@ python check_live.py Jay-Motion-Bridge.html
 
 This renders every embedded pose using Profile and Coat. Use --view Quarter, Rear, Front or Back to test another view, and --outfit Shirt or legacy to change skins. The Contours test independently samples each transformed shoe outline including its stroke and checks the floor and lock heights within 0.1 SVG unit. The V6 test allows one unit on the fill bounds. These tests cannot assess acting, visual appeal or whether every intended contact was detected.
 
-check_live.py measures the lowest shoe against the rendered ground line on each of 90 walking frames per surface and view. Its tolerance is one CSS pixel, including canvas rasterization. It also checks the near-hand and shoe drawings, coat layer order, and the peak changes in rendered hand and foot angles across walks, runs, sprints, jumps, kicks and crouches. verify-game.mjs measures horizontal ball drift in the run and sprint stance intervals at 60 Hz.
+check_live.py measures the lowest shoe against the rendered ground line on each of 90 walking frames per surface and view. Its tolerance is one CSS pixel, including canvas rasterization. It also checks the near-hand and shoe drawings, coat layer order and leg overlap during a gust in both directions, and the peak changes in rendered hand and foot angles across walks, runs, sprints, jumps, kicks and crouches. verify-game.mjs measures horizontal ball drift in the run and sprint stance intervals at 60 Hz.

@@ -21,7 +21,7 @@ export function metrics(clip){
  footAngles.sort((a,b)=>a-b);
  return {frames,rest:clip.rest?at(clip,-1):null,first,scale,base,low,flat:footAngles[Math.floor(footAngles.length/2)]??38};
 }
-export const defaults={yaw:0,swap:false,follow:true,secondary:true,gain:1,arm:1,grounding:true,plant:true,stabilize:true,travel:false,smoothing:1};
+export const defaults={yaw:0,swap:false,follow:true,secondary:true,stylizeJump:false,gain:1,arm:1,grounding:true,plant:true,stabilize:true,travel:false,smoothing:1};
 export function convert(clip,settings={},sole){
  const cfg={...defaults,...settings},m=metrics(clip),{frames,first,scale}=m;
  const axis=a=>v=>v[2]*Math.cos(a*rad)+v[0]*Math.sin(a*rad);

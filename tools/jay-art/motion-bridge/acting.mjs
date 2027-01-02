@@ -122,11 +122,15 @@ export function performanceParts(get,art,profile){
  };
 }
 
+export function isLocomotionJump(clip){
+ return /^(male|female) locomotion pack$/i.test(clip.pack)&&/^jump$/i.test(clip.name);
+}
+
 export function animate(samples,projection,settings,clip,rollToes,depth){
  const name=clip.name.toLowerCase(),secondary=settings.secondary;
  const stock=/^(male|female) locomotion pack$/i.test(clip.pack);
  const run=stock&&/^(running|standard run)$/.test(name);
- const walk=stock&&name==='walking',jump=stock&&name==='jump',idle=stock&&name==='idle';
+ const walk=stock&&name==='walking',jump=isLocomotionJump(clip),idle=stock&&name==='idle';
  const count=samples.length,span=Math.max(1,count-1);
  const maxY=Math.max(...samples.map(q=>q.y)),minY=Math.min(...samples.map(q=>q.y));
  for(const [i,q] of samples.entries()){
@@ -145,7 +149,7 @@ export function animate(samples,projection,settings,clip,rollToes,depth){
    q.tip+=8*Math.sin(phase*2-1);
   }
   if(run)q.head+=depth*3;
-  if(jump)q.head-=depth*12*flight;
+  if(jump&&settings.stylizeJump)q.head-=depth*12*flight;
   for(const [n,l] of q.legs.entries()){
    const side=n?-1:1;
    if(idle&&secondary)l.upper.angle+=side*depth*(3*breath+7*look);
@@ -161,7 +165,7 @@ export function animate(samples,projection,settings,clip,rollToes,depth){
     l.lift+=smooth((l.lift-1)/10)*5;
     l.wrist*=.65;
    }
-   if(jump){
+   if(jump&&settings.stylizeJump){
     // Lead with one knee and counter-swing the opposite arm. Never
     // separate a planted foot or add time before takeoff.
     const clear=smooth((l.lift-1)/62);

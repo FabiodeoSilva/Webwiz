@@ -692,6 +692,27 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, setting
       }
     }
     shape(hairs.segs, legStyle({ fill: null, stroke: near ? "#a06943" : "#845231", width: near ? 3.8 : 3.2, cap: "round" }), { warp: ident, shade: 0 });
+    // The old canvas hid the raw hip cuts inside the robe. Give each
+    // exposed thigh its own checkered cuff in the same plane as its leg.
+    const axis = norm2(sub2(knee, hip));
+    const cuff = (x: number, y: number): Pt =>
+      add2(hip, add2(mul2(n1, x), mul2(axis, y)));
+    const shorts = pathOf().M(cuff(-38, -26)).Q(cuff(0, -42), cuff(38, -26))
+      .L(cuff(42, 45)).Q(cuff(0, 54), cuff(-42, 45)).Z().segs;
+    d(shorts, { fill: "#262037", width: 7 });
+    ctx.save();
+    trace(shorts, ident);
+    ctx.clip();
+    const checks = pathOf();
+    for (let row = 0; row < 4; row++) {
+      for (let col = row % 2; col < 4; col += 2) {
+        const x = 21 * col - 42, y = 21 * row - 34;
+        checks.M(cuff(x, y)).L(cuff(x + 21, y)).L(cuff(x + 21, y + 21)).L(cuff(x, y + 21)).Z();
+      }
+    }
+    d(checks.segs, { fill: "#fffaf3", stroke: null });
+    ctx.restore();
+    d(shorts, { fill: null, width: 7 });
     const w = (q: Pt): Pt => add2(ankle, rot2(local(q), grade));
     const first = FOOT[0]?.p[0] ?? [0, 0];
     const last = FOOT[FOOT.length - 1];
@@ -786,7 +807,8 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, setting
         if (fabric && settings.hem !== false) {
           const [dx, dy] = clothPoint(fabric, (p[1] - 500) / 440, edge);
           const gain = 1.15 * (settings.strength ?? 1);
-          return [p[0] + dx * gain, p[1] + dy * gain];
+          const trail = smooth((p[1] - 690) / 245) * (38 + 56 * fabric.energy) * gain;
+          return [p[0] + dx * gain - trail, p[1] + dy * gain - trail * 0.14];
         }
         if (fx.active) {
           const sway = fx.hem*q*q;
@@ -817,8 +839,7 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, setting
       ctx.setTransform(s, 0, 0, s, -VIEW.x * s, -VIEW.y * s);
       ctx.translate(top.at[0], top.at[1]);
       const walking = motion === "walk";
-      drawLeg(false, [(walking ? 256 : 241) + hipX, 850 + bob], m.foot.r, r.foot.r, walking, pose, slopes?.r ?? 0);
-      drawLeg(true, [(walking ? 232 : 205) + hipX, 843 + bob], m.foot.l, r.foot.l, walking, pose, slopes?.l ?? 0);
+      const legSpace = ctx.getTransform();
       ctx.translate(hipX, bob);
       rotAbout(lean, 223, 843);
       const base: Pass = { warp: ident, shade: 0, style: topStyle };
@@ -845,6 +866,15 @@ export const createJayLook = (box: HTMLElement, art: JayArt, rest: Pose, setting
           sleeveBend(ns, ne, k, amp, [0, 0], localGrip, grip ? 1 - smooth((grip.progress - 0.6) / 0.18) : 0);
         }
         drawArt(a, base);
+        if (a.id === "robe-back") {
+          // The lining and trim pass behind both thighs. Return to the
+          // world-aligned leg space so torso lean cannot move the feet.
+          ctx.save();
+          ctx.setTransform(legSpace);
+          drawLeg(false, [(walking ? 256 : 241) + hipX, 850 + bob], m.foot.r, r.foot.r, walking, pose, slopes?.r ?? 0);
+          drawLeg(true, [(walking ? 232 : 205) + hipX, 843 + bob], m.foot.l, r.foot.l, walking, pose, slopes?.l ?? 0);
+          ctx.restore();
+        }
       }
       // Small contact rays, painted within Jay's existing canvas, not a page mutation.
       // This indicates the physical gesture, not a successful authority reply.
