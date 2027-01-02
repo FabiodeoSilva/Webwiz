@@ -10,6 +10,16 @@ import {PORTAL_KICK} from '../../../packages/render/src/jay/motion.ts';
 const ramp=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
 export const metresToArt=264;
 export const artPerPixel=JAY_M_PER_PX*metresToArt;
+// Keep the counter-swing synchronized with the opposite foot. A shorter
+// arc reduces angular velocity without introducing a second walk clock.
+function quietWalkArms(leg,depth,far){
+ const turn=(far?-1:1)*Math.sqrt(1-depth*depth);
+ const shoulder=12*depth+21*turn;
+ const elbow=-23*depth+4*turn;
+ leg.upper.angle=shoulder+.68*(leg.upper.angle-shoulder);
+ leg.fore.angle=elbow+.68*(leg.fore.angle-elbow);
+ leg.wrist*=.68;
+}
 export function projectLive(frame,limbs,profile,clock,floorAt){
  const {pose:p,motion,fabric,facing}=frame;
  const depth=profile?1:.78,across=profile?0:.63;
@@ -90,6 +100,7 @@ export function projectLive(frame,limbs,profile,clock,floorAt){
    l.upper.angle+=depth*(swing*6+(n?-3:2));
    l.fore.angle+=depth*(swing*5-5+(n?3:-4)*notice);
    l.wrist+=5*Math.sin(cycle-.85)*(n?-1:1);
+   quietWalkArms(l,depth,n);
   });
  }else if(motion==='run'){
   // Counter the leading knee. A bent elbow clears the ribs at passing.
@@ -111,7 +122,7 @@ export function projectLive(frame,limbs,profile,clock,floorAt){
  const effort=motion==='sprint'||motion==='kick'||motion==='double';
  const blink=Math.exp(-(((clock%3.86-2.42)/.064)**2));
  const tip=hatLift(fabric);
- return {gradeLean:gradeLean*depth,x,y,world:0,tilt,head,legs,tip,blink,gaze,effort:+effort,
+ return {walking:motion==='walk',gradeLean:gradeLean*depth,x,y,world:0,tilt,head,legs,tip,blink,gaze,effort:+effort,
   wrapCoat:motion==='idle'||motion==='walk'?1:0,
   hand:effort||motion==='run'?'fist':motion==='jump'?'relaxed':'',fabric};
 }
@@ -137,7 +148,7 @@ export function easeLive(q,last,dt){
  for(const [n,l] of q.legs.entries()){
   const prev=last.legs[n];
   for(const k of ['upper','fore']){
-   l[k].angle=turn(prev[k].angle,l[k].angle,.02,780);
+   l[k].angle=turn(prev[k].angle,l[k].angle,q.walking?.04:.02,780);
    l[k].length=mix(prev[k].length,l[k].length,.027);
   }
   l.wrist=turn(prev.wrist,l.wrist,.033,q.recorded?135:220);

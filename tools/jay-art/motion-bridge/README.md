@@ -1,4 +1,4 @@
-# Jay Motion Bridge 16
+# Jay Motion Bridge 17
 
 An offline 3D-to-2D motion workbench for Jay. Motion Bridge V3 reads the source, fits the V6 reference skeleton and detects contacts. The Contours 3.5 adapter transfers the result to ten SVG rigs, using the original pivots and shoe outlines. The workbench can run offline. Normal extension play mounts the same three-quarter SVG rig in the document layer.
 

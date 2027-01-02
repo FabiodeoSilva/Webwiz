@@ -136,6 +136,18 @@ export function isLocomotionJump(clip){
  return /^(male|female) locomotion pack$/i.test(clip.pack)&&/^jump$/i.test(clip.name);
 }
 
+function easeWalkTake(samples){
+ // Center on each arm's own pose, including the projected shoulder offset.
+ for(const side of [0,1]){
+  for(const joint of ['upper','fore']){
+   const mean=samples.reduce((s,q)=>s+q.legs[side][joint].angle,0)/samples.length;
+   for(const q of samples){
+    const arm=q.legs[side][joint];
+    arm.angle=mean+.68*(arm.angle-mean);
+   }
+  }
+ }
+}
 export function animate(samples,projection,settings,clip,rollToes,depth){
  const name=clip.name.toLowerCase(),secondary=settings.secondary;
  const stock=/^(male|female) locomotion pack$/i.test(clip.pack);
@@ -192,6 +204,7 @@ export function animate(samples,projection,settings,clip,rollToes,depth){
    l.flex=rollToes?clamp(l.pitch,-15,45)*(1-.55*smooth(l.lift/40)):0;
   }
  }
+ if(walk&&rollToes)easeWalkTake(samples);
  // Continue a flat support into toe-off. In world space the ball stays
  // stationary while the ankle follows an arc. Fade into the free swing.
  if(!rollToes||!settings.plant||!settings.grounding)return;
